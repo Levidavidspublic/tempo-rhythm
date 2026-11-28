@@ -147,15 +147,17 @@ export function isCoderabbitCompletedStatus(status) {
 // The walkthrough comment ("summarize by coderabbit.ai") says "Failed" and "skipped" for pre-merge
 // checks. That is not the review failing to run. Only a separate CodeRabbit comment counts.
 const CR_BLOCK_COMMENT = /rate[\s-]*limit|failed|paused/i;
-function coderabbitBlockComment(comments) {
-  return [...comments]
-    .reverse()
-    .find(
-      (c) =>
-        isCoderabbitUser(c.user) &&
-        !/summarize by coderabbit\.ai/i.test(c.body || "") &&
-        CR_BLOCK_COMMENT.test(c.body || "")
-    );
+function coderabbitBlockComment(comments, headAt = 0) {
+  return [...comments].reverse().find((c) => {
+    if (!isCoderabbitUser(c.user)) return false;
+    if (/summarize by coderabbit\.ai/i.test(c.body || "")) return false;
+    if (!CR_BLOCK_COMMENT.test(c.body || "")) return false;
+    if (headAt > 0) {
+      const at = Date.parse(c.updated_at || c.created_at || 0) || 0;
+      if (at < headAt) return false;
+    }
+    return true;
+  });
 }
 
 // "clean"    = CodeRabbit status on the head SHA is success, description says the review completed
@@ -182,7 +184,7 @@ export function coderabbitState({
       detail: `${findings.length} unresolved CodeRabbit thread(s)`,
     };
 
-  const note = coderabbitBlockComment(comments);
+  const note = coderabbitBlockComment(comments, headAt);
   if (note) {
     const commentAt = Date.parse(note.updated_at || note.created_at || 0) || 0;
     const olderThanHead = headAt > 0 && commentAt < headAt;
