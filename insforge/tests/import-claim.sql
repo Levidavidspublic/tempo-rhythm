@@ -119,7 +119,7 @@ begin
     '{"role":"user","is_active":true,"approval_status":"approved","created_at":10,"updated_at":11}',
     100
   );
-  raise exception 'A released load accepted a staged user';
+  raise exception 'A released load accepted a staged user' using errcode = 'P0002';
 exception when sqlstate 'P0001' then null;
 end;
 $$;
@@ -134,7 +134,7 @@ insert into tempo_import.staged_users (
 do $$
 begin
   perform tempo_import.finalize_staged_load('00000000-0000-4000-8000-0000000004d1'::uuid, 2, 0, 0, 0);
-  raise exception 'A short load was finalized';
+  raise exception 'A short load was finalized' using errcode = 'P0002';
 exception when sqlstate 'P0001' then null;
 end;
 $$;

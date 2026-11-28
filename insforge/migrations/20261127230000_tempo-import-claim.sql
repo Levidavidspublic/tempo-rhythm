@@ -277,7 +277,7 @@ begin
       get diagnostics changed = row_count;
       if changed = 0 then
         execute pg_catalog.format(
-          'select user_id, legacy_convex_id, updated_at from public.%I where id = $1',
+          'select user_id, legacy_convex_id, updated_at from public.%I where id = $1 for update',
           staged_row.target_table
         ) into existing_user, existing_legacy, existing_updated using staged_row.id;
         if existing_user is distinct from p_user_id
