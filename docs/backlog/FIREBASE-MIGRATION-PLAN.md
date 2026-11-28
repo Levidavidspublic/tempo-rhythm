@@ -1,5 +1,7 @@
 # Tempo Flow: Convex to Firebase migration plan
 
+> Superseded 2026-11-25 by `docs/backlog/INSFORGE-MIGRATION-PLAN.md` (Amit's decision: Tempo's backend moves to InsForge and the Firebase move stops). Kept for reference.
+
 Dated 2026-11-20. Owner decision: Amit, 20 Nov 2026 ("Tempo Flow and OmniAgent are moving from Convex to Firebase"). Written by the round-1 orchestrator (Lane F2). This file is the single plan. Tickets are cut from the WORK LIST below, in order.
 
 Older files this plan builds on (still valid where they do not disagree): `docs/backlog/FIREBASE-DATA-MODEL.md` (where every table goes) and `docs/backlog/FIREBASE-ENV-MAPPING.md` (projects and variable names). Where they say "Convex stays", this plan wins.
@@ -68,7 +70,7 @@ Unchanged from `FIREBASE-DATA-MODEL.md`: owner data at `users/{uid}/{collection}
 
 Every Convex call a screen makes is moved in two small steps. Step A can start today. Step B needs the rails (FB-002, FB-013, FB-014).
 
-**Step A, the seam (ticket IDs ending in `a`).** The screen stops calling `useQuery(api.x.y)` / `useMutation(api.x.y)` directly. It calls a small hook from `apps/web/lib/data/<area>/`, for example `useTaskList(args)`. The hook is the old Convex call, moved as it is: same arguments, same return value. Nothing changes for the person using the app. Test: `bun:test` with `mock.module("convex/react", ...)` (the way `components/tasks/TaskViewsScreen.test.tsx` does it) checks the hook calls the same Convex function with the same arguments.
+**Step A, the seam (ticket IDs ending in `a`).** The screen stops calling `useQuery(api.x.y)` / `useMutation(api.x.y)` directly. It calls a small hook from `apps/web/lib/data/<area>/`, for example `useTaskList(args)`. The hook is the old Convex call, moved as it is: same arguments, same return value. Nothing changes for the person using the app. The hook file exports a small factory that takes the Convex hook as an argument, for example `makeUseTaskList(useQueryImpl)`, and the hook itself built from it: `export const useTaskList = makeUseTaskList(useQuery)`. Test: call the factory with a fake `useQuery` / `useMutation` and check it is given the same Convex function and the same arguments. Never use `mock.module` and never call the real hook in a test: in the full test run that fails with "Invalid hook call".
 
 **Step B, the Firebase half (ticket IDs ending in `b`).** Only the hook file changes, never the screen. The file gets a second implementation built on `useLiveList` / `useLiveDoc` and the existing `firestore-ops` and `firestore-docs` modules, and picks one at module level: `export const useTaskList = DATA_BACKEND === "firebase" ? useTaskListFirebase : useTaskListConvex;` (no hook is called inside an `if`). It must return the same shape as the Convex half. Test: the Firebase half against the in-memory store (FB-014).
 
