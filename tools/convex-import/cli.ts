@@ -189,19 +189,40 @@ async function applyStaged(
   psql: Awaited<ReturnType<typeof localPsql>>,
   dir: string,
   loadId: string,
-  files: { file: string }[]
+  files: { file: string }[],
+  expected: StageCounts
 ): Promise<StageCounts> {
   const role = ["-c", "SET ROLE project_admin"];
   const id = `'${loadId}'::uuid`;
+  const totals = [
+    expected.staged_users,
+    expected.staged_subscriptions,
+    expected.task_repeat_cfgs,
+    expected.tasks,
+  ];
+  if (totals.some((count) => !Number.isSafeInteger(count) || count < 0)) {
+    throw new CliError("Staged totals are not usable counts.");
+  }
   await psql([...role, "-c", `SELECT tempo_import.begin_staged_load(${id})`]);
   try {
     for (const { file } of files) {
       await psql([...role, "-c", "SET statement_timeout = '25s'", "-f", join(dir, file)]);
     }
-    await psql([...role, "-c", `SELECT tempo_import.finalize_staged_load(${id})`]);
+    await psql([
+      ...role,
+      "-c",
+      `SELECT tempo_import.finalize_staged_load(${id}, ${totals.join(", ")})`,
+    ]);
   } catch (error) {
-    await psql([...role, "-c", `SELECT tempo_import.release_staged_load(${id})`]);
-    throw error;
+    const applyError = error instanceof CliError ? error : new CliError("Staged apply failed.");
+    let cleanup: "released" | "failed" = "failed";
+    try {
+      await psql([...role, "-c", `SELECT tempo_import.release_staged_load(${id})`]);
+      cleanup = "released";
+    } catch {
+      cleanup = "failed";
+    }
+    throw new CliError(`${applyError.message} Load ${loadId} cleanup ${cleanup}.`);
   }
   const output = await psql([
     ...role,
@@ -236,6 +257,8 @@ async function runStaged(
   psql: Awaited<ReturnType<typeof localPsql>> | undefined
 ) {
   const loadId = randomUUID();
+  const loadDir = join(dir, loadId);
+  await mkdir(loadDir, { recursive: true, mode: 0o700 });
   const { chunks, counts, rejected, expected } = buildStage(source.tables, loadId);
   const report = {
     ...buildReport("dev", source, counts, rejected),
@@ -250,11 +273,11 @@ async function runStaged(
     tasks: "tasks",
   } as const;
   const manifest = chunks.map(({ file, bytes, rows }) => ({ file, bytes, rows }));
-  for (const chunk of chunks) await writePrivate(dir, chunk.file, chunk.sql);
-  await writePrivate(dir, "manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
+  for (const chunk of chunks) await writePrivate(loadDir, chunk.file, chunk.sql);
+  await writePrivate(loadDir, "manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
   try {
     if (psql && report.passed) {
-      const loaded = await applyStaged(psql, dir, loadId, manifest);
+      const loaded = await applyStaged(psql, loadDir, loadId, manifest, expected);
       report.staged.loaded = loaded;
       report.passed = Object.keys(expected).every(
         (key) => loaded[key as keyof StageCounts] === expected[key as keyof StageCounts]
@@ -270,7 +293,7 @@ async function runStaged(
       row.loaded = report.staged.loaded?.[target] ?? null;
       row.destinations = { [target]: row.loaded };
     }
-    await writePrivate(dir, "report.json", `${JSON.stringify(report, null, 2)}\n`);
+    await writePrivate(loadDir, "report.json", `${JSON.stringify(report, null, 2)}\n`);
   }
   const lines = Object.entries(expected).map(
     ([key, count]) =>

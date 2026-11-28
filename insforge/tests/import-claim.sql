@@ -16,7 +16,7 @@ insert into tempo_import.staged_rows (
   '00000000-0000-4000-8000-0000000004a2', 'claim-task-a', 'claim-a@example.invalid', 1,
   '{"title":"Kept","status":"todo","priority":"low","created_at":10,"updated_at":11}', 100
 );
-select tempo_import.finalize_staged_load('00000000-0000-4000-8000-0000000004a1'::uuid);
+select tempo_import.finalize_staged_load('00000000-0000-4000-8000-0000000004a1'::uuid, 1, 0, 0, 1);
 
 select tempo_import.begin_staged_load('00000000-0000-4000-8000-0000000004b1'::uuid);
 insert into tempo_import.staged_users (
@@ -93,7 +93,7 @@ end;
 $$;
 
 set local role project_admin;
-select tempo_import.finalize_staged_load('00000000-0000-4000-8000-0000000004c1'::uuid);
+select tempo_import.finalize_staged_load('00000000-0000-4000-8000-0000000004c1'::uuid, 1, 0, 0, 0);
 reset role;
 
 do $$
@@ -105,6 +105,74 @@ begin
       and claimed_at is not null
   ) then
     raise exception 'Finalizing did not claim a user verified while the load was open';
+  end if;
+end;
+$$;
+
+set local role project_admin;
+do $$
+begin
+  insert into tempo_import.staged_users (
+    load_id, email_lower, legacy_convex_id, gate, staged_at
+  ) values (
+    '00000000-0000-4000-8000-0000000004b1', 'late@example.invalid', 'claim-legacy-late',
+    '{"role":"user","is_active":true,"approval_status":"approved","created_at":10,"updated_at":11}',
+    100
+  );
+  raise exception 'A released load accepted a staged user';
+exception when sqlstate 'P0001' then null;
+end;
+$$;
+select tempo_import.begin_staged_load('00000000-0000-4000-8000-0000000004d1'::uuid);
+insert into tempo_import.staged_users (
+  load_id, email_lower, legacy_convex_id, gate, staged_at
+) values (
+  '00000000-0000-4000-8000-0000000004d1', 'claim-d@example.invalid', 'claim-legacy-d',
+  '{"role":"user","is_active":true,"approval_status":"approved","created_at":10,"updated_at":11}',
+  100
+);
+do $$
+begin
+  perform tempo_import.finalize_staged_load('00000000-0000-4000-8000-0000000004d1'::uuid, 2, 0, 0, 0);
+  raise exception 'A short load was finalized';
+exception when sqlstate 'P0001' then null;
+end;
+$$;
+do $$
+begin
+  if (select status from tempo_import.loads
+      where id = '00000000-0000-4000-8000-0000000004d1') is distinct from 'open' then
+    raise exception 'A count mismatch did not leave the load open';
+  end if;
+end;
+$$;
+
+select tempo_import.begin_staged_load('00000000-0000-4000-8000-0000000004e1'::uuid);
+insert into tempo_import.staged_users (
+  load_id, email_lower, legacy_convex_id, gate, staged_at
+) values (
+  '00000000-0000-4000-8000-0000000004e1', 'claim-a@example.invalid', 'claim-legacy-conflict',
+  '{"role":"user","is_active":true,"approval_status":"approved","created_at":10,"updated_at":11}',
+  100
+);
+select tempo_import.finalize_staged_load('00000000-0000-4000-8000-0000000004e1'::uuid, 1, 0, 0, 0);
+reset role;
+
+do $$
+begin
+  if (select email_verified from auth.users
+      where id = '00000000-0000-4000-8000-0000000004a3') is not true
+    or not exists (
+      select from tempo_import.staged_users
+      where load_id = '00000000-0000-4000-8000-0000000004a1' and claimed_at is not null
+    ) or exists (
+      select from tempo_import.staged_users
+      where load_id = '00000000-0000-4000-8000-0000000004e1' and claimed_at is not null
+    ) or not exists (
+      select from tempo_import.claim_conflicts
+      where load_id = '00000000-0000-4000-8000-0000000004e1'
+    ) then
+    raise exception 'A conflicting load rolled back verification or was marked claimed';
   end if;
 end;
 $$;

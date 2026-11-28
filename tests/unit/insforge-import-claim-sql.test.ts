@@ -13,8 +13,9 @@ describe("import claim migration", () => {
     );
     expect(grants).toEqual([
       "grant usage on schema tempo_import to project_admin",
+      "grant select on tempo_import.claim_conflicts to project_admin",
       "grant select, insert, update on tempo_import.loads, tempo_import.staged_users, tempo_import.staged_rows, tempo_import.pending_verifications to project_admin",
-      "grant execute on function tempo_import.begin_staged_load(uuid), tempo_import.finalize_staged_load(uuid), tempo_import.release_staged_load(uuid) to project_admin",
+      "grant execute on function tempo_import.begin_staged_load(uuid), tempo_import.finalize_staged_load(uuid, bigint, bigint, bigint, bigint), tempo_import.release_staged_load(uuid) to project_admin",
     ]);
     expect(sql).not.toMatch(/\bcreate\s+policy\b/i);
   });
