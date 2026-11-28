@@ -24,7 +24,7 @@ if (!isolated) {
       child.exited,
     ]);
     if (status !== 0) throw new Error(`sign-out checks failed:\n${stdout}${stderr}`);
-    expect(stderr).toContain("6 pass");
+    expect(stderr).toContain("7 pass");
     expect(stderr).toContain("0 fail");
   }, 60_000);
 }
@@ -174,6 +174,14 @@ if (actions && locale && waiting && react && reactServer) {
 
   test("Convex mode does not call the provider and still clears the cookies", async () => {
     setEnv("NEXT_PUBLIC_DATA_BACKEND", "convex");
+    const result = await signOutInsforge();
+    expect(result).toBeUndefined();
+    expect(fetchMock.mock.calls.length).toBe(0);
+    assertCookiesCleared();
+  });
+
+  test("a non-HTTPS provider URL still clears the cookies without a provider call", async () => {
+    setEnv("NEXT_PUBLIC_INSFORGE_URL", "http://insforge.example.invalid");
     const result = await signOutInsforge();
     expect(result).toBeUndefined();
     expect(fetchMock.mock.calls.length).toBe(0);

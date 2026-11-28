@@ -40,12 +40,24 @@ export async function signOutInsforge(): Promise<void> {
   const anonKey = process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY?.trim();
   if (parseDataBackend(process.env.NEXT_PUBLIC_DATA_BACKEND) === "insforge" && baseUrl && anonKey) {
     try {
+      if (new URL(baseUrl).protocol !== "https:") throw new Error("InsForge URL must use HTTPS");
+      const deadline = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+      const fetchUpstream = Object.assign(
+        (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+          fetch(input, {
+            ...init,
+            redirect: "error",
+            signal: init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline,
+          }),
+        { preconnect: fetch.preconnect }
+      );
       await createAuthActions({
         baseUrl,
         anonKey,
         cookies: store,
         retryCount: 0,
         timeout: UPSTREAM_TIMEOUT_MS,
+        fetch: fetchUpstream,
         options: sessionCookieOptions,
       }).signOut();
     } catch {
