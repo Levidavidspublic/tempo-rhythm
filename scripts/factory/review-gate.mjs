@@ -75,7 +75,7 @@ export function bugbotState({ headSha, checkRuns = [], threads = [], comments = 
 }
 
 const REVIEW_THREADS_QUERY =
-  "query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated path line comments(first:1){nodes{author{login} body url}}}}}}";
+  "query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated path line comments(first:1){nodes{author{login} body url}}}}}}}";
 
 export function mapReviewThread(t) {
   const c = t.comments.nodes[0] || {};
@@ -163,7 +163,13 @@ function coderabbitBlockComment(comments) {
 // "findings" = unresolved, non-outdated review thread started by coderabbitai.
 // "blocked"  = status description contains "skipped", or a CodeRabbit comment says rate limited / failed / paused.
 // "pending"  = no finished review yet.
-export function coderabbitState({ headSha, statuses = [], threads = [], comments = [] }) {
+export function coderabbitState({
+  headSha,
+  statuses = [],
+  threads = [],
+  comments = [],
+  headAt = 0,
+}) {
   const status = coderabbitStatus(statuses);
   const desc = String(status?.description || "");
   const findings = threads.filter(
@@ -178,9 +184,10 @@ export function coderabbitState({ headSha, statuses = [], threads = [], comments
 
   const note = coderabbitBlockComment(comments);
   if (note) {
-    const commentAt = Date.parse(note.created_at || 0) || 0;
+    const commentAt = Date.parse(note.updated_at || note.created_at || 0) || 0;
+    const olderThanHead = headAt > 0 && commentAt < headAt;
     const statusAt = Date.parse(status?.updated_at || status?.created_at || 0) || 0;
-    if (!isCoderabbitCompletedStatus(status) || commentAt > statusAt) {
+    if (!olderThanHead && (!isCoderabbitCompletedStatus(status) || commentAt > statusAt)) {
       const line = (note.body || "")
         .split("\n")[0]
         .replace(/<[^>]+>/g, "")
@@ -223,11 +230,18 @@ export async function fetchCoderabbit(owner, repo, number) {
   const comments = await ghAll(`/repos/${owner}/${repo}/issues/${number}/comments`);
   const threads = await fetchReviewThreads(owner, repo, number);
   const status = coderabbitStatus(statuses);
+  const commit = await gh(`/repos/${owner}/${repo}/commits/${pr.head.sha}`);
   return {
     pr,
     statuses,
     status,
-    ...coderabbitState({ headSha: pr.head.sha, statuses, threads, comments }),
+    ...coderabbitState({
+      headSha: pr.head.sha,
+      statuses,
+      threads,
+      comments,
+      headAt: Date.parse(commit.commit?.committer?.date || commit.commit?.author?.date || "") || 0,
+    }),
   };
 }
 
