@@ -20,6 +20,41 @@ export {
   resolveEnergySuggestion,
 } from "./habit-energy-suggestions";
 
+export {
+  BLOCK_CODEC_LIMITS,
+  type BlockErrorCode,
+  type BlockSegment,
+  type BrokenBlockSegment,
+  type MarkdownSegment,
+  pageMetaDataSchema,
+  parseTempoBlocks,
+  serializeTempoBlocks,
+  type TempoBlock,
+  taskDataSchema,
+  tempoBlockSchema,
+  templateDataSchema,
+  type ValidBlockSegment,
+} from "./blocks";
+
+export {
+  PAGE_TEXT_LIMITS,
+  type PageTextOptions,
+  type PageTextProjection,
+  pageSnippet,
+  projectPageText,
+} from "./page-summary";
+
+export {
+  type Backlink,
+  backlinksFor,
+  findWikiLinks,
+  isLinkableTitle,
+  type PageRef,
+  sameTitle,
+  titleKey,
+  type WikiLink,
+} from "./wiki-links";
+
 /**
  * Format a Unix timestamp (ms) to a locale date string
  */

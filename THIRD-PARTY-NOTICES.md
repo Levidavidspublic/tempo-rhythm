@@ -347,3 +347,10 @@ section here. Add the entry in the same PR that adds the dependency.
 - License: MIT
 - Source: https://github.com/dcastil/tailwind-merge
 - Used by: apps/web/package.json, apps/mobile/package.json
+
+### zod
+
+- Version: 4.3.6
+- License: MIT
+- Source: https://github.com/colinhacks/zod
+- Used by: packages/utils/package.json
