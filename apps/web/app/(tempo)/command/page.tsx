@@ -9,7 +9,7 @@
 "use client";
 
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { CommandPanel } from "@/components/tempo/CommandPalette";
+import { CommandPalette } from "@/components/tempo/CommandPalette";
 
 export default function Page() {
   const { t } = useLocale();
@@ -21,7 +21,7 @@ export default function Page() {
           <p className="tp-pagehead__sub">{t("cmd.page.sub")}</p>
         </div>
       </header>
-      <CommandPanel />
+      <CommandPalette open onOpenChange={() => undefined} />
     </div>
   );
 }
