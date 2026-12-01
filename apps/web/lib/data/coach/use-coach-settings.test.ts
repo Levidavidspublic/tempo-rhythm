@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { getFunctionName } from "convex/server";
-import { readFile } from "node:fs/promises";
 import { makeUseCoachSettings } from "./use-coach-settings";
 
 const marker = { dial: 5, taskLoad: 1, panicUntil: null, acceptedStreak: 0 };
@@ -39,15 +38,14 @@ describe("useCoachSettings", () => {
     expect(calls[0]?.args).toBe("skip");
   });
 
-  test("CoachControls reads coach settings through useCoachSettings", async () => {
-    const source = await readFile(
-      new URL("../../../components/coach-controls/CoachControls.tsx", import.meta.url),
-      "utf8"
-    );
+  test("uses the deployed coach:getSettings endpoint without generated API coupling", () => {
+    const calls: Array<Parameters<typeof getFunctionName>[0]> = [];
+    const useCoachSettings = makeUseCoachSettings((reference) => {
+      calls.push(reference);
+      return marker;
+    });
 
-    expect(source).toContain(
-      'import { useCoachSettings } from "@/lib/data/coach/use-coach-settings";'
-    );
-    expect(source).not.toContain("api.coach.getSettings");
+    expect(useCoachSettings({})).toBe(marker);
+    expect(getFunctionName(calls[0]!)).toBe("coach:getSettings");
   });
 });
