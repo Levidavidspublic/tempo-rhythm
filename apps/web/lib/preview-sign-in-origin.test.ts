@@ -5,8 +5,8 @@ import {
   previewSignInCookieHeaders,
   previewSignInHintFromCookie,
   previewSignInOrigin,
-  signPreviewHost,
   signedPreviewSignInHint,
+  signPreviewHost,
 } from "./preview-sign-in-origin";
 
 const BRANCH = "tempo-web-git-t-2069-limit-mock-upgrades-amit-levins-projects.vercel.app";
@@ -22,30 +22,48 @@ async function hintFor(host: string) {
 }
 
 describe("preview sign-in origin", () => {
-  test("preview uses the branch host from the environment", () => {
+  test("preview signs the requesting host when it is the branch or the deployment", () => {
     expect(
       previewSignInOrigin({
         vercelEnv: "preview",
         vercelBranchUrl: BRANCH,
         vercelUrl: DEPLOYMENT,
+        requestHost: BRANCH,
       })
     ).toBe(BRANCH_ORIGIN);
+    expect(
+      previewSignInOrigin({
+        vercelEnv: "preview",
+        vercelBranchUrl: BRANCH,
+        vercelUrl: DEPLOYMENT,
+        requestHost: DEPLOYMENT,
+      })
+    ).toBe(`https://${DEPLOYMENT}`);
   });
 
-  test("preview falls back to VERCEL_URL when the branch host is not a project preview", () => {
+  test("preview uses the deployment host when that is the page that asked", () => {
     expect(
       previewSignInOrigin({
         vercelEnv: "preview",
         vercelBranchUrl: "preview.tempoflow.dev",
         vercelUrl: DEPLOYMENT,
+        requestHost: DEPLOYMENT,
       })
     ).toBe(`https://${DEPLOYMENT}`);
     expect(
       previewSignInOrigin({
         vercelEnv: "preview",
         vercelUrl: `https://${DEPLOYMENT}`,
+        requestHost: DEPLOYMENT,
       })
     ).toBe(`https://${DEPLOYMENT}`);
+    expect(
+      previewSignInOrigin({
+        vercelEnv: "preview",
+        vercelBranchUrl: BRANCH,
+        vercelUrl: DEPLOYMENT,
+      })
+    ).toBeNull();
   });
 
   test("preview rejects other hosts and returns no origin when neither candidate is allowed", () => {
@@ -59,13 +77,32 @@ describe("preview sign-in origin", () => {
       `${BRANCH}:443`,
       `${BRANCH}/sign-in`,
     ]) {
-      expect(previewSignInOrigin({ vercelEnv: "preview", vercelUrl })).toBeNull();
+      expect(
+        previewSignInOrigin({ vercelEnv: "preview", vercelUrl, requestHost: vercelUrl })
+      ).toBeNull();
     }
     expect(
       previewSignInOrigin({
         vercelEnv: "preview",
         vercelBranchUrl: "preview.tempoflow.dev",
         vercelUrl: "preview.tempoflow.dev",
+        requestHost: "preview.tempoflow.dev",
+      })
+    ).toBeNull();
+    expect(
+      previewSignInOrigin({
+        vercelEnv: "preview",
+        vercelBranchUrl: BRANCH,
+        vercelUrl: DEPLOYMENT,
+        requestHost: "preview.tempoflow.dev",
+      })
+    ).toBeNull();
+    expect(
+      previewSignInOrigin({
+        vercelEnv: "preview",
+        vercelBranchUrl: BRANCH,
+        vercelUrl: DEPLOYMENT,
+        requestHost: LOOKALIKE,
       })
     ).toBeNull();
   });
@@ -76,6 +113,7 @@ describe("preview sign-in origin", () => {
         vercelEnv: "production",
         vercelBranchUrl: BRANCH,
         vercelUrl: DEPLOYMENT,
+        requestHost: BRANCH,
       })
     ).toBeNull();
     expect(attachPreviewSignInHost("/today?from=email", null)).toBe("/today?from=email");
@@ -88,9 +126,16 @@ describe("preview sign-in origin", () => {
         vercelEnv: "development",
         vercelBranchUrl: "localhost:3000",
         vercelUrl: DEPLOYMENT,
+        requestHost: DEPLOYMENT,
       })
     ).toBeNull();
-    expect(previewSignInOrigin({ vercelBranchUrl: BRANCH, vercelUrl: DEPLOYMENT })).toBeNull();
+    expect(
+      previewSignInOrigin({
+        vercelBranchUrl: BRANCH,
+        vercelUrl: DEPLOYMENT,
+        requestHost: BRANCH,
+      })
+    ).toBeNull();
   });
 
   test("a preview redirect stays a relative path and carries the signature", async () => {
@@ -115,6 +160,8 @@ describe("preview sign-in origin", () => {
       await signedPreviewSignInHint({
         vercelEnv: "preview",
         vercelBranchUrl: BRANCH,
+        vercelUrl: DEPLOYMENT,
+        requestHost: BRANCH,
         secret: SECRET,
       })
     ).toEqual(hint);
@@ -122,12 +169,32 @@ describe("preview sign-in origin", () => {
       await signedPreviewSignInHint({
         vercelEnv: "preview",
         vercelBranchUrl: BRANCH,
+        vercelUrl: DEPLOYMENT,
+        requestHost: DEPLOYMENT,
+        secret: SECRET,
+      })
+    ).toEqual(await hintFor(DEPLOYMENT));
+    expect(
+      await signedPreviewSignInHint({
+        vercelEnv: "preview",
+        vercelBranchUrl: BRANCH,
+        requestHost: BRANCH,
+      })
+    ).toEqual({ host: null });
+    expect(
+      await signedPreviewSignInHint({
+        vercelEnv: "preview",
+        vercelBranchUrl: BRANCH,
+        vercelUrl: DEPLOYMENT,
+        requestHost: "preview.tempoflow.dev",
+        secret: SECRET,
       })
     ).toEqual({ host: null });
     expect(
       await signedPreviewSignInHint({
         vercelEnv: "production",
         vercelBranchUrl: BRANCH,
+        requestHost: BRANCH,
         secret: SECRET,
       })
     ).toEqual({ host: null });
@@ -268,5 +335,18 @@ describe("preview sign-in bounce", () => {
         secret: "other-secret",
       })
     ).toBeNull();
+  });
+
+  test("a signed host does not follow a path that names another origin", async () => {
+    const hint = await hintFor(BRANCH);
+    const query = `tempo_preview_host=${BRANCH}&tempo_preview_sig=${hint.signature}&code=one-time`;
+    for (const url of [
+      `https://preview.tempoflow.dev//evil.example/path?${query}`,
+      `https://preview.tempoflow.dev/\\evil.example/?${query}`,
+    ]) {
+      expect(
+        await previewSignInBounce({ vercelEnv: "preview", method: "GET", url, secret: SECRET })
+      ).toBeNull();
+    }
   });
 });

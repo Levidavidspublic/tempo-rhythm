@@ -116,7 +116,10 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
     response.headers.set("cache-control", "no-store");
     return response;
   }
-  const hint = await signedPreviewSignInHint(previewEnv);
+  const hint = await signedPreviewSignInHint({
+    ...previewEnv,
+    requestHost: request.nextUrl.hostname,
+  });
   const cookies = previewSignInCookieHeaders(hint);
   if (!appProxyApplies(request.nextUrl.pathname)) {
     return withPreviewSignInHint(NextResponse.next(), cookies);

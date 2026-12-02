@@ -3,8 +3,9 @@
  *
  * Convex Auth builds the email link on SITE_URL and rejects any other absolute
  * address. On a preview deployment the link stays relative. This deployment
- * names its own host, from VERCEL_BRANCH_URL or VERCEL_URL, and signs that host
- * with TEMPO_PREVIEW_SIGN_IN_SECRET. The browser carries the host and signature
+ * names the host that served the page, when that host is VERCEL_BRANCH_URL or
+ * VERCEL_URL, and signs it with TEMPO_PREVIEW_SIGN_IN_SECRET. The browser
+ * carries the host and signature
  * in the link. A preview server forwards the unused code only when the
  * signature matches. Production and development never sign or forward.
  * A hostname that merely looks like this project's preview host is not enough.
@@ -53,10 +54,14 @@ export function previewSignInOrigin(env: {
   vercelEnv?: string;
   vercelBranchUrl?: string;
   vercelUrl?: string;
+  requestHost?: string;
 }): string | null {
   if (env.vercelEnv !== "preview") return null;
-  const host = previewHostname(env.vercelBranchUrl) ?? previewHostname(env.vercelUrl);
-  return host ? `https://${host}` : null;
+  const branch = previewHostname(env.vercelBranchUrl);
+  const deployment = previewHostname(env.vercelUrl);
+  const requestHost = previewHostname(env.requestHost);
+  if (!requestHost || (requestHost !== branch && requestHost !== deployment)) return null;
+  return `https://${requestHost}`;
 }
 
 function signingSecret(secret: string | undefined): string | null {
@@ -101,6 +106,7 @@ export async function signedPreviewSignInHint(env: {
   vercelEnv?: string;
   vercelBranchUrl?: string;
   vercelUrl?: string;
+  requestHost?: string;
   secret?: string;
 }): Promise<PreviewSignInHint | { host: null }> {
   const origin = previewSignInOrigin(env);
@@ -198,10 +204,36 @@ export async function previewSignInBounce(input: {
   const expected = await signPreviewHost(targetHost, input.secret);
   if (!expected || !signaturesMatch(signature, expected)) return null;
 
-  const target = new URL(current.pathname, `https://${targetHost}`);
+  const target = lockedPreviewTarget(current.pathname, targetHost);
+  if (!target) return null;
   target.search = current.search;
   target.hash = current.hash;
   target.searchParams.delete(PREVIEW_SIGN_IN_HOST_PARAM);
   target.searchParams.delete(PREVIEW_SIGN_IN_SIG_PARAM);
+  if (target.hostname !== targetHost || target.protocol !== "https:") return null;
   return target.toString();
+}
+
+/** A path of `//host` is a new origin. The signed host has to survive that parse. */
+function lockedPreviewTarget(pathname: string, targetHost: string): URL | null {
+  if (!pathname.startsWith("/") || pathname.startsWith("//") || pathname.includes("\\")) {
+    return null;
+  }
+  let target: URL;
+  try {
+    target = new URL(pathname, `https://${targetHost}`);
+  } catch {
+    return null;
+  }
+  if (
+    target.protocol !== "https:" ||
+    target.hostname !== targetHost ||
+    target.port ||
+    target.username ||
+    target.password ||
+    target.pathname !== pathname
+  ) {
+    return null;
+  }
+  return target;
 }
