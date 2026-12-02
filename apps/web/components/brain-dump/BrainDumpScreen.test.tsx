@@ -38,6 +38,7 @@ describe("Brain Dump sort deadline", () => {
     expect(BRAIN_DUMP_SORT_DEADLINE_MS).toBeLessThanOrEqual(30_000);
     expect(handleSort).toContain("bindBounded");
     expect(handleSort).toContain("BRAIN_DUMP_SORT_DEADLINE_MS");
+    expect(handleSort).toContain("attempt.closed()");
     expect(handleSort).not.toContain("setDraft");
     expect(screen).toContain('t("bd.stalled")');
     expect(screen).toContain('t("bd.retry")');
@@ -115,6 +116,44 @@ describe("Brain Dump sort deadline", () => {
     await sleep(0);
     expect(writes).toEqual(["new:new plan"]);
     expect(retry.commit(() => writes.push("second write"))).toBe(false);
+    expect(writes).toEqual(["new:new plan"]);
+  });
+
+  test("an older attempt that is still open cannot write once a newer one has started", async () => {
+    const gate = createAttemptGate();
+    const writes: string[] = [];
+    const first = deferred<string>();
+    const firstAttempt = gate.begin();
+
+    bindBounded({
+      attempt: firstAttempt,
+      work: first.promise,
+      ms: 50,
+      onValue: (value) => writes.push(`old:${value}`),
+      onTimeout: () => writes.push("old-timeout"),
+      onError: () => writes.push("old-error"),
+    });
+
+    const second = deferred<string>();
+    const retry = gate.begin();
+    expect(firstAttempt.closed()).toBe(false);
+    expect(firstAttempt.isCurrent()).toBe(false);
+
+    bindBounded({
+      attempt: retry,
+      work: second.promise,
+      ms: 50,
+      onValue: (value) => writes.push(`new:${value}`),
+      onTimeout: () => writes.push("new-timeout"),
+      onError: () => writes.push("new-error"),
+    });
+
+    first.resolve("old plan");
+    await sleep(0);
+    expect(writes).toEqual([]);
+
+    second.resolve("new plan");
+    await sleep(0);
     expect(writes).toEqual(["new:new plan"]);
   });
 

@@ -173,6 +173,10 @@ export function BrainDumpScreen() {
       // One deadline for the whole sort. A late result is dropped once this attempt closes.
       work: (async () => {
         const { isCrisis } = await convex.query(api.crisis.check, { text });
+        // The deadline may have passed, or Retry may have started. Do not start the next call.
+        if (attempt.closed() || !attempt.isCurrent()) {
+          return { kind: "dropped" as const };
+        }
         if (isCrisis) {
           const card = await convex.query(api.crisis.resourcesCard, {});
           return { kind: "crisis" as const, card };
@@ -181,6 +185,7 @@ export function BrainDumpScreen() {
         return { kind: "plan" as const, plan };
       })(),
       onValue: (result) => {
+        if (result.kind === "dropped") return;
         setIsSorting(false);
         switch (result.kind) {
           case "crisis":
