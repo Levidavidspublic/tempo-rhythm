@@ -5,8 +5,8 @@
 //  2 checks     wait until the latest run of every other check on the head SHA is green.
 //               GitHub's filter=latest still returns older runs of the same name. Keep the
 //               highest id per name, so an older cancelled or failed run does not fail the
-//               gate after a newer success. A newer failure still fails. Includes
-//               `google-style` (gate 3, runs on pull_request because it lints PR files).
+//               gate after a newer success. A newer failure still fails.
+//               (Gate 3 google-style was removed on 2026-12-02: Amit, stale Google formatting.)
 //  5 coderabbit CodeRabbit approval or no open CHANGES_REQUESTED; exit 2 = "can't keep up" -> fallback reviewer.
 //  6 merge      enable squash auto-merge, ONLY when base is integration. Never main/master.
 import { gh, ghAll, repoParts, summary, linkedTickets } from "./gh-api.mjs";
@@ -127,13 +127,9 @@ async function checks() {
   }
   const bad = res.filter((c) => !okConc(c));
   await summary([
-    "## 2 checks (incl. 3 google-style)",
+    "## 2 checks",
     ...res.map((c) => `- ${okConc(c) ? "ok" : "FAIL"} ${c.name}: ${c.conclusion}`),
   ]);
-  if (!res.some((c) => c.name === "google-style")) {
-    await summary(["- FAIL: google-style (gate 3) did not run"]);
-    throw new GateExit(1);
-  }
   if (bad.length) throw new GateExit(1);
 }
 
