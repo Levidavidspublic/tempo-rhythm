@@ -7,6 +7,7 @@ import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server
 import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
 import { hasVerifiedInsforgeSession } from "./lib/insforge/server-session";
+import { previewSignInBounce } from "./lib/preview-sign-in-origin";
 import {
   CALENDAR_E2E_BYPASS_OPTION,
   decideEntryRedirect,
@@ -88,6 +89,16 @@ function comingSoonProxy(request: NextRequest): NextResponse {
 export default function proxy(request: NextRequest, event: NextFetchEvent) {
   if (getSurface() === "coming-soon") {
     return comingSoonProxy(request);
+  }
+  const bounce = previewSignInBounce({
+    vercelEnv: process.env.VERCEL_ENV,
+    method: request.method,
+    url: request.url,
+  });
+  if (bounce) {
+    const response = NextResponse.redirect(bounce);
+    response.headers.set("cache-control", "no-store");
+    return response;
   }
   if (!appProxyApplies(request.nextUrl.pathname)) {
     return NextResponse.next();
