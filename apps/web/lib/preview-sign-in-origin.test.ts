@@ -5,8 +5,7 @@ import {
   previewSignInOrigin,
 } from "./preview-sign-in-origin";
 
-const BRANCH =
-  "tempo-web-git-t-2069-limit-mock-upgrades-amit-levins-projects.vercel.app";
+const BRANCH = "tempo-web-git-t-2069-limit-mock-upgrades-amit-levins-projects.vercel.app";
 const DEPLOYMENT = "tempo-web-abc123def-amit-levins-projects.vercel.app";
 const BRANCH_ORIGIN = `https://${BRANCH}`;
 
@@ -99,9 +98,9 @@ describe("preview sign-in bounce", () => {
   const codeLink = `https://preview.tempoflow.dev/?tempo_preview_host=${BRANCH}&code=one-time`;
 
   test("preview forwards the unused code to the deployment host", () => {
-    expect(
-      previewSignInBounce({ vercelEnv: "preview", method: "GET", url: codeLink })
-    ).toBe(`${BRANCH_ORIGIN}/?code=one-time`);
+    expect(previewSignInBounce({ vercelEnv: "preview", method: "GET", url: codeLink })).toBe(
+      `${BRANCH_ORIGIN}/?code=one-time`
+    );
   });
 
   test("preview keeps an in-app path and drops the host hint", () => {

@@ -10,8 +10,7 @@
 
 export const PREVIEW_SIGN_IN_HOST_PARAM = "tempo_preview_host";
 
-const PROJECT_PREVIEW_HOST =
-  /^tempo-web-(?:git-)?[a-z0-9-]+-amit-levins-projects\.vercel\.app$/;
+const PROJECT_PREVIEW_HOST = /^tempo-web-(?:git-)?[a-z0-9-]+-amit-levins-projects\.vercel\.app$/;
 
 export function isProjectPreviewHost(hostname: string): boolean {
   return PROJECT_PREVIEW_HOST.test(hostname);
