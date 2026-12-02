@@ -9,7 +9,7 @@ import { requestInsforgeOtp, verifyInsforgeOtp } from "@/app/sign-in/insforge-ac
 import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { normalizeSignInEmail } from "@/lib/email-link-sign-in";
-import { attachPreviewSignInHost, previewSignInOrigin } from "@/lib/preview-sign-in-origin";
+import { attachPreviewSignInHost, previewSignInHintFromCookie } from "@/lib/preview-sign-in-origin";
 
 export type SignInFormProps = {
   /** Page layout uses Soft Editorial; modal keeps compact dark styling */
@@ -126,15 +126,11 @@ export async function sendConvexMagicLink(
   signIn: ReturnType<typeof useAuthActions>["signIn"],
   email: string,
   nextPath?: string,
-  requestHost?: string | null
+  hint?: { host: string; signature: string } | null
 ): Promise<null> {
-  // The browser bundle does not receive VERCEL_ENV. A project preview hostname
-  // is the client signal; production and local hosts are not on that list, so
-  // those links stay unchanged. The server bounce still requires VERCEL_ENV.
-  const redirectTo = attachPreviewSignInHost(
-    nextPath,
-    previewSignInOrigin({ vercelEnv: "preview", requestHost })
-  );
+  // The signed host comes from this deployment's cookie. Without it the link
+  // stays as the caller wrote it, which is how production and local sign-in work.
+  const redirectTo = attachPreviewSignInHost(nextPath, hint ?? null);
   await signIn("resend", { email, ...(redirectTo ? { redirectTo } : {}) });
   return null;
 }
@@ -170,7 +166,7 @@ function ConvexSignInForm({ nextPath, ...props }: SignInFormProps) {
           signIn,
           email,
           nextPath,
-          typeof window === "undefined" ? null : window.location.host
+          previewSignInHintFromCookie(typeof document === "undefined" ? null : document.cookie)
         )
       }
     />
