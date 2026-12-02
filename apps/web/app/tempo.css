@@ -1576,18 +1576,47 @@ button.tp-list-row { width: 100%; border-inline: 0; border-top: 0; text-align: s
 }
 
 /* ================================================================
-   COACH BUTTON CLEARANCE (phone). Under 768 px the coach button
-   floats above the tab bar in the bottom inline-end corner (bottom
-   left in Hebrew), over the end of the page. Main ends a gap above
-   the button's top edge, plus the home-indicator inset, so a list's
-   last row and its actions scroll clear of it. Block axis only, so
-   it holds in both directions. Nothing moves; desktop is unchanged.
+   COACH BUTTON CLEARANCE (phone). Under 768 px the page is a column:
+   the task list scrolls in the middle, the coach button sits in its
+   own row at the inline end, and the tab bar sits in the row below
+   that. None of the three share a box, so a task field cannot sit
+   under the button or the last tab, and every tab label stays
+   tappable. Main still ends a gap above the button, plus the
+   home-indicator inset. Block axis only, so it holds in both
+   directions. Desktop is unchanged.
    ================================================================ */
 @layer components {
   @media (max-width: 767px) {
-    /* The button's bottom offset (tab bar + space-5), its 52 px height, a space-4 gap, the inset. */
+    /* biome-ignore lint/correctness/noInvalidGridAreas: every row string has the same cell count; Biome misreads the inline rule */
+    .tp-app,
+    .tp-app[data-coach="open"],
+    .tp-app[data-aside="open"] {
+      height: 100dvh;
+      overflow: hidden;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+      grid-template-areas: "top" "main" "aside" "fab" "tabs";
+    }
+    /* The button is no longer over the list, so the list only keeps a space-4 gap and the home-indicator inset. */
     .tp-app__main {
-      padding-block-end: calc(var(--tp-tabbar-h) + var(--tp-space-5) + var(--tp-space-12) + var(--tp-space-1) + var(--tp-space-4) + env(safe-area-inset-bottom, 0px));
+      min-height: 0;
+      overflow: auto;
+      padding-block-end: calc(var(--tp-space-4) + env(safe-area-inset-bottom, 0px));
+    }
+    .tp-coach-fab {
+      position: relative;
+      grid-area: fab;
+      inset: auto;
+      justify-self: end;
+      margin-block: var(--tp-space-2) var(--tp-space-1);
+      margin-inline-end: var(--tp-space-4);
+    }
+    .tp-tabbar {
+      position: relative;
+      grid-area: tabs;
+      inset: auto;
+      margin-inline: var(--tp-space-2);
+      margin-block-end: calc(var(--tp-space-2) + env(safe-area-inset-bottom, 0px));
     }
   }
 }
