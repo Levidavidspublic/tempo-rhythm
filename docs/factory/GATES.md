@@ -2,7 +2,7 @@
 
 Every per-PR gate for `tempo-rhythm`. Each row lists what the gate checks, its pass rule, and the
 job that runs it. The five required checks are wired into the `factory-integration` ruleset on
-`integration`; format-naming remains an advisory PR check. The Jev judge and process-check gates were removed on 2026-11-25 (Amit: "we're getting rid of the JEV checks in general. Was a mistake of mine."). Those files now live in `_to_delete/jev-judge/`.
+`integration`. The Google-style gates (`google-style`, `format-naming`) were removed on 2026-12-02 (Amit: stale rules): both workflows are disabled in Actions and merge-gate no longer waits for `google-style`. The Jev judge and process-check gates were removed on 2026-11-25 (Amit: "we're getting rid of the JEV checks in general. Was a mistake of mine."). Those files now live in `_to_delete/jev-judge/`.
 
 ## Required checks (ruleset `factory-integration`)
 
@@ -14,27 +14,15 @@ job that runs it. The five required checks are wired into the `factory-integrati
 | `config-guard` | Guarded files (`.github/**`, `scripts/factory/**`, `.cursor/**`, `AGENTS.md`, files that decide what a check checks) | only in a PR labelled `config`, opened by Division6066, that links no ticket | `.github/workflows/config-guard.yml` → `config-guard` |
 | `scope-guard` | every changed file sits inside the ticket's `scope:` front-matter; component tickets never touch the data folders or shared hot files | no file outside the ticket's scope (batch/promotion PRs have their own rules) | `.github/workflows/scope-guard.yml` → `scope-guard` |
 
-## Advisory gates (added 2026-11-01)
+## Google-style gates (removed 2026-12-02)
 
-| Gate | Checks | Pass rule | Job |
-| --- | --- | --- | --- |
-| `format-naming` | Formatting via `biome format` and naming via Biome's `useNamingConvention` (Google casing) on the PR's changed TS/JS files under `apps/` and `packages/` | no file needs reformatting and no identifier breaks Google naming | `.github/workflows/format-naming.yml` → `format-naming` |
+Removed by Amit (2 Dec 2026): Google formatting rules are stale. The former advisory workflows
+`.github/workflows/google-style.yml` (gts / pyink / shellcheck on changed files, merge-gate "gate 3")
+and `.github/workflows/format-naming.yml` (Biome format + Google naming, with
+`.github/scripts/google-naming.json`) are disabled in Actions (disabled, not deleted). merge-gate
+"2 checks" no longer waits for `google-style`. Biome formatting and lint still run in `ci`.
+Moving the files into `_to_delete/google-style/` needs a token with the `workflow` scope (open).
 
 ## Jev and process-check (removed 2026-11-25)
 
 Removed by Amit: "we're getting rid of the JEV checks in general. Was a mistake of mine." The former workflow `.github/workflows/jev-judge.yml` (jobs `process-check` and `jev-judge`) and the already-disabled `4 jev judge` job in `merge-gate.yml` are gone. The workflow and scripts were moved to `_to_delete/jev-judge/` (never deleted). Do not restore them. Do not use OpenRouter for anything else.
-
-## How to test a gate locally
-
-```bash
-# format-naming (on changed files under apps/ and packages/)
-bunx biome format --config-path=packages/config/biome.json <changed-ts-files>          # formatting (check mode)
-bunx biome lint --config-path=.github/scripts/google-naming.json --only=useNamingConvention <changed-ts-files>
-
-```
-
-Note on formatting: this repo's formatter (Biome) uses double quotes, which is the repo's
-convention. Google's TypeScript guide prefers single quotes; the formatting gate keeps the repo's
-Biome configuration (the formatter the repo already has) and the naming gate enforces Google's
-casing rules.
-

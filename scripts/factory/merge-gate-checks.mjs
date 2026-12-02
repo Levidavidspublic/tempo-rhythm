@@ -29,7 +29,7 @@ export function selectChecks(runs) {
   return latestRunPerName(runs).filter(isCountedCheck);
 }
 
-// Names the integration ruleset requires, plus google-style (gate 3).
+// Names the integration ruleset requires. (google-style, gate 3, removed 2026-12-02: Amit, stale.)
 // waitFor must not return until each of these has a run.
 export const REQUIRED_CHECK_NAMES = [
   "ci",
@@ -37,7 +37,6 @@ export const REQUIRED_CHECK_NAMES = [
   "secret-scan",
   "config-guard",
   "scope-guard",
-  "google-style",
 ];
 
 export function partitionWait(runs, requiredNames = []) {
