@@ -1576,21 +1576,21 @@ button.tp-list-row { width: 100%; border-inline: 0; border-top: 0; text-align: s
 }
 
 /* ================================================================
-   COACH BUTTON CLEARANCE (phone). Under 768 px the page is a column:
-   the task list scrolls in the middle, the coach button sits in its
-   own row at the inline end, and the tab bar sits in the row below
-   that. None of the three share a box, so a task field cannot sit
-   under the button or the last tab, and every tab label stays
-   tappable. Main still ends a gap above the button, plus the
-   home-indicator inset. Block axis only, so it holds in both
+   COACH BUTTON CLEARANCE (phone). Under 768 px, with the side column
+   closed, the page is a column: the task list scrolls in the middle,
+   the coach button sits in its own row at the inline end, and the tab
+   bar sits in the row below that. None of the three share a box, so a
+   task field cannot sit under the button or the last tab, and every
+   tab label stays tappable. Main still ends a gap above the button,
+   plus the home-indicator inset. Block axis only, so it holds in both
    directions. Desktop is unchanged.
+   When the side column is open, a later unlayered rule owns the grid.
+   The tab bar stays fixed there, so it is not pushed past the shell.
    ================================================================ */
 @layer components {
   @media (max-width: 767px) {
     /* biome-ignore lint/correctness/noInvalidGridAreas: every row string has the same cell count; Biome misreads the inline rule */
-    .tp-app,
-    .tp-app[data-coach="open"],
-    .tp-app[data-aside="open"] {
+    .tp-app:not([data-aside="open"]) {
       height: 100dvh;
       overflow: hidden;
       grid-template-columns: minmax(0, 1fr);
@@ -1598,12 +1598,12 @@ button.tp-list-row { width: 100%; border-inline: 0; border-top: 0; text-align: s
       grid-template-areas: "top" "main" "aside" "fab" "tabs";
     }
     /* The button is no longer over the list, so the list only keeps a space-4 gap and the home-indicator inset. */
-    .tp-app__main {
+    .tp-app:not([data-aside="open"]) .tp-app__main {
       min-height: 0;
       overflow: auto;
       padding-block-end: calc(var(--tp-space-4) + env(safe-area-inset-bottom, 0px));
     }
-    .tp-coach-fab {
+    .tp-app:not([data-aside="open"]) .tp-coach-fab {
       position: relative;
       grid-area: fab;
       inset: auto;
@@ -1611,7 +1611,7 @@ button.tp-list-row { width: 100%; border-inline: 0; border-top: 0; text-align: s
       margin-block: var(--tp-space-2) var(--tp-space-1);
       margin-inline-end: var(--tp-space-4);
     }
-    .tp-tabbar {
+    .tp-app:not([data-aside="open"]) .tp-tabbar {
       position: relative;
       grid-area: tabs;
       inset: auto;

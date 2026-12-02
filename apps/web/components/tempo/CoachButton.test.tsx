@@ -50,6 +50,8 @@ const declared = (rule: Rule, prop: string) =>
   new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`).exec(rule.body)?.[1]?.trim();
 const inPhone = (rule: Rule) => rule.at.includes(PHONE);
 const unconditional = (rule: Rule) => !rule.at.some((a) => a.startsWith("@media"));
+const targets = (rule: Rule, selector: string) =>
+  rule.selectors.some((item) => item === selector || item.endsWith(` ${selector}`));
 
 /** The `--tp-*` lengths in px, from the :root tokens in globals.css. */
 const tokens = new Map(
@@ -83,7 +85,7 @@ function phoneMainClearance(): Rule | undefined {
     .filter(
       (r) =>
         inPhone(r) &&
-        r.selectors.includes(".tp-app__main") &&
+        targets(r, ".tp-app__main") &&
         (declared(r, "padding") ||
           declared(r, "padding-bottom") ||
           declared(r, "padding-block-end"))
@@ -110,12 +112,8 @@ describe("on a phone, main scrolls clear of the coach button", () => {
   test("the coach button and the tab bar each have their own row, and main keeps a space-4 gap", () => {
     const fab = all.find((r) => unconditional(r) && r.selectors.includes(".tp-coach-fab"));
     expect(declared(fab as Rule, "min-height")).toBeDefined();
-    const phoneFab = all
-      .filter((r) => inPhone(r) && r.selectors.includes(".tp-coach-fab"))
-      .at(-1) as Rule;
-    const phoneTabs = all
-      .filter((r) => inPhone(r) && r.selectors.includes(".tp-tabbar"))
-      .at(-1) as Rule;
+    const phoneFab = all.filter((r) => inPhone(r) && targets(r, ".tp-coach-fab")).at(-1) as Rule;
+    const phoneTabs = all.filter((r) => inPhone(r) && targets(r, ".tp-tabbar")).at(-1) as Rule;
     expect(declared(phoneFab, "position")).toBe("relative");
     expect(declared(phoneFab, "grid-area")).toBe("fab");
     expect(declared(phoneTabs, "position")).toBe("relative");
@@ -170,7 +168,7 @@ const TAB_LABELS = {
 } as const;
 
 /** A phone shell: a scrolling task form, the coach button, and the five bottom tabs. */
-function phoneShell(lang: keyof typeof TAB_LABELS): string {
+function phoneShell(lang: keyof typeof TAB_LABELS, aside: "open" | "closed" = "closed"): string {
   const dir = lang === "he" ? "rtl" : "ltr";
   const tabs = TAB_LABELS[lang]
     .map(
@@ -182,7 +180,7 @@ function phoneShell(lang: keyof typeof TAB_LABELS): string {
     return `<label class="tp-field"><span class="tp-label">Task ${index + 1}</span><input class="tp-input" id="task-${index}" value="Task ${index + 1}"></label>`;
   }).join("");
   return `<!doctype html><html lang="${lang}" dir="${dir}" data-text-size="l"><head><meta charset="utf-8"><style>${phoneShellCss}</style></head><body>
-<div class="tp-app" data-coach="closed" data-rail="closed" data-aside="closed">
+<div class="tp-app" data-coach="closed" data-rail="closed" data-aside="${aside}">
   <header class="tp-topbar"><strong>Tasks</strong></header>
   <main class="tp-app__main" id="main">
     <form class="tp-form">${fields}</form>
@@ -280,7 +278,26 @@ describe("on a phone, the coach button, task inputs and tab labels do not overla
               const barBox = box(bar);
               if (overlaps(fabBox, barBox))
                 hits.push(`${place}: coach button overlaps the tab bar`);
-              for (const input of document.querySelectorAll<HTMLInputElement>(".tp-input")) {
+              const inputs = [...document.querySelectorAll<HTMLInputElement>(".tp-input")];
+              const first = inputs[0];
+              const last = inputs[inputs.length - 1];
+              const fullyInside = (el: Element) => {
+                const raw = box(el);
+                const port = el.closest(".tp-app__main");
+                if (!port) return false;
+                const edge = box(port);
+                return (
+                  raw.top >= edge.top - 0.5 &&
+                  raw.bottom <= edge.bottom + 0.5 &&
+                  raw.left >= edge.left - 0.5 &&
+                  raw.right <= edge.right + 0.5
+                );
+              };
+              if (place === "first screen" && first && !visible(first))
+                hits.push(`${place}: first task is not visible`);
+              if (place === "scrolled to the end" && last && !fullyInside(last))
+                hits.push(`${place}: last task is not fully visible`);
+              for (const input of inputs) {
                 const inputBox = visible(input);
                 if (!inputBox) continue;
                 if (overlaps(fabBox, inputBox))
@@ -327,6 +344,42 @@ describe("on a phone, the coach button, task inputs and tab labels do not overla
           }
           await page.close();
         }
+      }
+      for (const width of [360, 390]) {
+        const page = await browser.newPage({
+          viewport: { width, height: 844 },
+          deviceScaleFactor: 1,
+        });
+        await page.setContent(phoneShell("en", "open"), { waitUntil: "load" });
+        const found = await page.evaluate(() => {
+          const hits: string[] = [];
+          for (const tab of document.querySelectorAll<HTMLElement>(".tp-tab")) {
+            const label = tab.querySelector("span");
+            if (!label) {
+              hits.push("a tab has no label");
+              continue;
+            }
+            const rect = label.getBoundingClientRect();
+            const name = label.textContent ?? "";
+            if (rect.width < 8 || rect.height < 8) hits.push(`${name} has no visible label`);
+            if (
+              rect.top < -0.5 ||
+              rect.left < -0.5 ||
+              rect.bottom > window.innerHeight + 0.5 ||
+              rect.right > window.innerWidth + 0.5
+            ) {
+              hits.push(`${name} sits outside the screen`);
+            }
+            const top = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2
+            );
+            if (top !== label && !tab.contains(top)) hits.push(`${name} is not tappable`);
+          }
+          return hits;
+        });
+        for (const hit of found) problems.push(`${width}px aside open ${hit}`);
+        await page.close();
       }
       expect(problems).toEqual([]);
     } finally {
