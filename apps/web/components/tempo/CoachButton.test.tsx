@@ -1,7 +1,8 @@
 /**
  * On a phone the coach button must not cover a task field or a bottom tab (TEMPO-B07-26).
  * The source checks read tempo.css. The browser check paints the phone shell at 360px and
- * 390px and checks the visible boxes.
+ * 390px and checks the visible boxes. The painted CSS is the phone tokens, tempo.css, then
+ * the unlayered aside-open grid from globals.css, in that import order.
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -160,7 +161,25 @@ describe("on a phone, main scrolls clear of the coach button", () => {
 const rootStart = globalsCss.indexOf(":root {");
 const rootCss = globalsCss.slice(rootStart, globalsCss.indexOf("}", rootStart) + 1);
 const largeText = globalsCss.match(/\[data-text-size="l"\]\s*\{[^}]+\}/)?.[0] ?? "";
-const phoneShellCss = `${rootCss}\n${largeText}\n${tempoCss}`;
+
+/** The aside-open grid lives in globals.css after the tempo.css import, so it follows here too. */
+function asideOpenShellCss(css: string): string {
+  const start = css.indexOf('.tp-app[data-aside="open"]');
+  if (start < 0) throw new Error("globals.css has no aside-open grid");
+  const phone = css.indexOf("@media (max-width: 767px)", start);
+  if (phone < 0) throw new Error("globals.css aside-open grid has no phone rule");
+  let depth = 0;
+  for (let i = css.indexOf("{", phone); i < css.length; i++) {
+    if (css[i] === "{") depth += 1;
+    else if (css[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error("globals.css aside-open phone rule is unclosed");
+}
+
+const phoneShellCss = `${rootCss}\n${largeText}\n${tempoCss}\n${asideOpenShellCss(globalsCss)}`;
 
 const TAB_LABELS = {
   en: ["Today", "Tasks", "Pages", "Calendar", "More"],
