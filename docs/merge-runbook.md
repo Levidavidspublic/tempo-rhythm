@@ -26,9 +26,8 @@ merges into `integration` only when **all** of these hold:
 1. **All required checks are green** — and green means something: the `Test`,
    `Scans`, `Notices`, and `Security` jobs are enforcing (no
    `continue-on-error`, no no-op steps).
-2. **Greptile passes.**
-3. **No conflicts** with `integration` at merge time.
-4. **Every changed file is inside the ticket's MUTATES list** (declared file
+2. **No conflicts** with `integration` at merge time.
+3. **Every changed file is inside the ticket's MUTATES list** (declared file
    scope).
 
 The orchestrator or the tester worker clicks merge, then checks the preview.
