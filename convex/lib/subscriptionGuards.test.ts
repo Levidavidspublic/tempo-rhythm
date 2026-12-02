@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { updateUserType } from "../users";
-import {
-  assertClientMaySetUserType,
-  isMockPaymentsEnabled,
-} from "./subscriptionGuards";
+import { assertClientMaySetUserType, isMockPaymentsEnabled } from "./subscriptionGuards";
 
 describe("web mock payment control", () => {
   const configPath = fileURLToPath(new URL("../../apps/web/config/appConfig.ts", import.meta.url));
@@ -21,7 +18,7 @@ describe("web mock payment control", () => {
         "-e",
         `import { MOCK_PAYMENTS } from ${JSON.stringify(configPath)}; console.log(MOCK_PAYMENTS);`,
       ],
-      { env: { NODE_ENV: environment } },
+      { env: { NODE_ENV: environment } }
     );
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString().trim()).toBe(String(enabled));
