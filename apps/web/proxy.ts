@@ -8,6 +8,11 @@ import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
 import { hasVerifiedInsforgeSession } from "./lib/insforge/server-session";
 import {
+  previewSignInBounce,
+  previewSignInCookieHeaders,
+  signedPreviewSignInHint,
+} from "./lib/preview-sign-in-origin";
+import {
   CALENDAR_E2E_BYPASS_OPTION,
   decideEntryRedirect,
   hasAuthenticatedEntrySession,
@@ -84,18 +89,49 @@ function comingSoonProxy(request: NextRequest): NextResponse {
   }
 }
 
+function withPreviewSignInHint(response: Response, cookies: string[]): Response {
+  for (const cookie of cookies) response.headers.append("set-cookie", cookie);
+  return response;
+}
+
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
-export default function proxy(request: NextRequest, event: NextFetchEvent) {
+export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (getSurface() === "coming-soon") {
     return comingSoonProxy(request);
   }
+  const previewEnv = {
+    vercelEnv: process.env.VERCEL_ENV,
+    vercelBranchUrl: process.env.VERCEL_BRANCH_URL,
+    vercelUrl: process.env.VERCEL_URL,
+    secret: process.env.TEMPO_PREVIEW_SIGN_IN_SECRET,
+  };
+  const bounce = await previewSignInBounce({
+    vercelEnv: previewEnv.vercelEnv,
+    method: request.method,
+    url: request.url,
+    secret: previewEnv.secret,
+  });
+  if (bounce) {
+    const response = NextResponse.redirect(bounce);
+    response.headers.set("cache-control", "no-store");
+    return response;
+  }
+  const hint = await signedPreviewSignInHint({
+    ...previewEnv,
+    requestHost: request.nextUrl.hostname,
+  });
+  const cookies = previewSignInCookieHeaders(hint);
   if (!appProxyApplies(request.nextUrl.pathname)) {
-    return NextResponse.next();
+    return withPreviewSignInHint(NextResponse.next(), cookies);
   }
   if (isInsforgeRefreshRequest(request.nextUrl.pathname, request.method, DATA_BACKEND)) {
-    return NextResponse.next();
+    return withPreviewSignInHint(NextResponse.next(), cookies);
   }
-  return appProxy(request, event);
+  const continued = await appProxy(request, event);
+  return withPreviewSignInHint(
+    continued instanceof Response ? continued : NextResponse.next(),
+    cookies
+  );
 }
 
 export const config = {
