@@ -53,7 +53,9 @@ const unconditional = (rule: Rule) => !rule.at.some((a) => a.startsWith("@media"
 
 /** The `--tp-*` lengths in px, from the :root tokens in globals.css. */
 const tokens = new Map(
-  [...globalsCss.matchAll(/--tp-([a-z0-9-]+):\s*(\d+)px\s*;/g)].map((m) => [m[1], Number(m[2])] as const),
+  [...globalsCss.matchAll(/--tp-([a-z0-9-]+):\s*(\d+)px\s*;/g)].map(
+    (m) => [m[1], Number(m[2])] as const
+  )
 );
 
 /** A length in px: a sum of var(--tp-*) tokens, plain px, and env() at its fallback (no notch). */
@@ -82,7 +84,9 @@ function phoneMainClearance(): Rule | undefined {
       (r) =>
         inPhone(r) &&
         r.selectors.includes(".tp-app__main") &&
-        (declared(r, "padding") || declared(r, "padding-bottom") || declared(r, "padding-block-end")),
+        (declared(r, "padding") ||
+          declared(r, "padding-bottom") ||
+          declared(r, "padding-block-end"))
     )
     .at(-1);
 }
@@ -90,7 +94,11 @@ function phoneMainClearance(): Rule | undefined {
 describe("CoachButton", () => {
   test("is the floating .tp-coach-fab the phone clearance is measured against", () => {
     const html = renderToStaticMarkup(
-      createElement(LocaleProvider, null, createElement(CoachButton, { expanded: false, onOpen: () => {} })),
+      createElement(
+        LocaleProvider,
+        null,
+        createElement(CoachButton, { expanded: false, onOpen: () => {} })
+      )
     );
     expect(html).toContain('class="tp-coach-fab tp-glass"');
     expect(html).toContain('data-component="CoachButton"');
@@ -102,8 +110,12 @@ describe("on a phone, main scrolls clear of the coach button", () => {
   test("the coach button and the tab bar each have their own row, and main keeps a space-4 gap", () => {
     const fab = all.find((r) => unconditional(r) && r.selectors.includes(".tp-coach-fab"));
     expect(declared(fab as Rule, "min-height")).toBeDefined();
-    const phoneFab = all.filter((r) => inPhone(r) && r.selectors.includes(".tp-coach-fab")).at(-1) as Rule;
-    const phoneTabs = all.filter((r) => inPhone(r) && r.selectors.includes(".tp-tabbar")).at(-1) as Rule;
+    const phoneFab = all
+      .filter((r) => inPhone(r) && r.selectors.includes(".tp-coach-fab"))
+      .at(-1) as Rule;
+    const phoneTabs = all
+      .filter((r) => inPhone(r) && r.selectors.includes(".tp-tabbar"))
+      .at(-1) as Rule;
     expect(declared(phoneFab, "position")).toBe("relative");
     expect(declared(phoneFab, "grid-area")).toBe("fab");
     expect(declared(phoneTabs, "position")).toBe("relative");
@@ -117,11 +129,13 @@ describe("on a phone, main scrolls clear of the coach button", () => {
 
   test("the clearance comes after the locked phone padding, in the same layer, so it wins", () => {
     const main = phoneMainClearance() as Rule;
-    const locked = all.find((r) => inPhone(r) && r.selectors.includes(".tp-app__main") && declared(r, "padding"));
+    const locked = all.find(
+      (r) => inPhone(r) && r.selectors.includes(".tp-app__main") && declared(r, "padding")
+    );
     expect(locked).toBeDefined();
     expect(main.offset).toBeGreaterThan((locked as Rule).offset);
     expect(main.at.filter((a) => a.startsWith("@layer"))).toEqual(
-      (locked as Rule).at.filter((a) => a.startsWith("@layer")),
+      (locked as Rule).at.filter((a) => a.startsWith("@layer"))
     );
   });
 
@@ -139,7 +153,9 @@ describe("on a phone, main scrolls clear of the coach button", () => {
     expect(desktop.map((r) => declared(r, "padding"))).toEqual([
       "var(--tp-space-8) var(--tp-space-6) var(--tp-space-20)",
     ]);
-    expect(desktop.some((r) => declared(r, "padding-block-end") || declared(r, "padding-bottom"))).toBe(false);
+    expect(
+      desktop.some((r) => declared(r, "padding-block-end") || declared(r, "padding-bottom"))
+    ).toBe(false);
   });
 });
 
@@ -159,7 +175,7 @@ function phoneShell(lang: keyof typeof TAB_LABELS): string {
   const tabs = TAB_LABELS[lang]
     .map(
       (name, index) =>
-        `<a class="tp-tab" href="#tab-${index}"><svg class="tp-icon" viewBox="0 0 24 24" aria-hidden="true"></svg><span>${name}</span></a>`,
+        `<a class="tp-tab" href="#tab-${index}"><svg class="tp-icon" viewBox="0 0 24 24" aria-hidden="true"></svg><span>${name}</span></a>`
     )
     .join("");
   const fields = Array.from({ length: 8 }, (_, index) => {
@@ -185,7 +201,10 @@ function browserExecutable(): string {
     "/usr/bin/google-chrome-stable",
   ];
   const found = candidates.find((path) => existsSync(path));
-  if (!found) throw new Error(`No Playwright Chromium or system Chrome found; checked ${candidates.join(", ")}`);
+  if (!found)
+    throw new Error(
+      `No Playwright Chromium or system Chrome found; checked ${candidates.join(", ")}`
+    );
   return found;
 }
 
@@ -200,23 +219,41 @@ describe("on a phone, the coach button, task inputs and tab labels do not overla
       const problems: string[] = [];
       for (const width of [360, 390]) {
         for (const lang of ["en", "he"] as const) {
-          const page = await browser.newPage({ viewport: { width, height: 844 }, deviceScaleFactor: 1 });
+          const page = await browser.newPage({
+            viewport: { width, height: 844 },
+            deviceScaleFactor: 1,
+          });
           await page.setContent(phoneShell(lang), { waitUntil: "load" });
           for (const where of ["first screen", "scrolled to the end"]) {
             if (where === "scrolled to the end") {
               await page.evaluate(() => {
                 const main = document.querySelector(".tp-app__main");
-                if (main && main.scrollHeight > main.clientHeight + 1) main.scrollTop = main.scrollHeight;
+                if (main && main.scrollHeight > main.clientHeight + 1)
+                  main.scrollTop = main.scrollHeight;
                 const root = document.scrollingElement;
                 if (root) root.scrollTop = root.scrollHeight;
               });
             }
             const found = await page.evaluate((place) => {
               const hits: string[] = [];
-              type Box = { top: number; right: number; bottom: number; left: number; width: number; height: number };
+              type Box = {
+                top: number;
+                right: number;
+                bottom: number;
+                left: number;
+                width: number;
+                height: number;
+              };
               const box = (el: Element): Box => {
                 const r = el.getBoundingClientRect();
-                return { top: r.top, right: r.right, bottom: r.bottom, left: r.left, width: r.width, height: r.height };
+                return {
+                  top: r.top,
+                  right: r.right,
+                  bottom: r.bottom,
+                  left: r.left,
+                  width: r.width,
+                  height: r.height,
+                };
               };
               // A field that has scrolled under the list's edge is clipped. Only the painted part can overlap.
               const visible = (el: Element): Box | null => {
@@ -241,11 +278,13 @@ describe("on a phone, the coach button, task inputs and tab labels do not overla
               if (!fab || !bar) return ["missing coach button or tab bar"];
               const fabBox = box(fab);
               const barBox = box(bar);
-              if (overlaps(fabBox, barBox)) hits.push(`${place}: coach button overlaps the tab bar`);
+              if (overlaps(fabBox, barBox))
+                hits.push(`${place}: coach button overlaps the tab bar`);
               for (const input of document.querySelectorAll<HTMLInputElement>(".tp-input")) {
                 const inputBox = visible(input);
                 if (!inputBox) continue;
-                if (overlaps(fabBox, inputBox)) hits.push(`${place}: coach button overlaps ${input.id}`);
+                if (overlaps(fabBox, inputBox))
+                  hits.push(`${place}: coach button overlaps ${input.id}`);
                 if (overlaps(barBox, inputBox)) hits.push(`${place}: tab bar overlaps ${input.id}`);
                 const cy = inputBox.top + inputBox.height / 2;
                 const cx = inputBox.left + inputBox.width / 2;
@@ -261,10 +300,12 @@ describe("on a phone, the coach button, task inputs and tab labels do not overla
                   hits.push(`${place}: a tab has no label`);
                   continue;
                 }
-                if (overlaps(fabBox, tabBox)) hits.push(`${place}: coach button overlaps ${label.textContent}`);
+                if (overlaps(fabBox, tabBox))
+                  hits.push(`${place}: coach button overlaps ${label.textContent}`);
                 const labelBox = box(label);
                 const name = label.textContent ?? "";
-                if (labelBox.width < 8 || labelBox.height < 8) hits.push(`${place}: ${name} has no visible label`);
+                if (labelBox.width < 8 || labelBox.height < 8)
+                  hits.push(`${place}: ${name} has no visible label`);
                 if (
                   labelBox.top < -0.5 ||
                   labelBox.left < -0.5 ||
@@ -273,8 +314,12 @@ describe("on a phone, the coach button, task inputs and tab labels do not overla
                 ) {
                   hits.push(`${place}: ${name} sits outside the screen`);
                 }
-                const top = document.elementFromPoint(labelBox.left + labelBox.width / 2, labelBox.top + labelBox.height / 2);
-                if (top !== label && !tab.contains(top)) hits.push(`${place}: ${name} is not tappable`);
+                const top = document.elementFromPoint(
+                  labelBox.left + labelBox.width / 2,
+                  labelBox.top + labelBox.height / 2
+                );
+                if (top !== label && !tab.contains(top))
+                  hits.push(`${place}: ${name} is not tappable`);
               }
               return hits;
             }, where);
