@@ -1,6 +1,6 @@
 import type { useAuthActions as useConvexAuthActions } from "@convex-dev/auth/react";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
-import { createElement } from "react";
+import { Children, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DataBackend } from "../backend-flag";
 
@@ -45,6 +45,7 @@ mock.module("@/app/sign-in/insforge-actions", () => ({
 }));
 
 const { default: SignInPage } = await import("@/app/sign-in/page");
+const { default: SignUpPage } = await import("@/app/sign-up/page");
 const { default: VerifyPage } = await import("@/app/sign-in/verify/page");
 const {
   clearPendingInsforgeOtp,
@@ -99,6 +100,19 @@ test.each(nonOtpBackends)("%s keeps magic links on the page and in the modal", (
   expect(useAuthActions).toHaveBeenCalledTimes(2);
   expect(requestCode).not.toHaveBeenCalled();
   expect(() => renderToStaticMarkup(createElement(VerifyPage))).toThrow("NEXT_REDIRECT");
+});
+
+test("sign-up passes a canonical in-app destination to its form", () => {
+  searchParams = new URLSearchParams({ next: "/tasks/../today?view=week#top" });
+
+  function SignUpWithDestinationCheck() {
+    const page = SignUpPage();
+    const form = Children.only(page?.props.children);
+    expect(form.props.nextPath).toBe("/today?view=week#top");
+    return page;
+  }
+
+  renderToStaticMarkup(createElement(SignUpWithDestinationCheck));
 });
 
 test("the Convex Resend request preserves the callback path and omits it when absent", async () => {
