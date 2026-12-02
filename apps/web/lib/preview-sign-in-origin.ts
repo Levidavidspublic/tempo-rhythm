@@ -152,6 +152,17 @@ export function previewSignInHintFromCookie(
   return { host, signature };
 }
 
+/** A stored hint belongs to the page that set it. Any other page keeps a relative link. */
+export function previewSignInHintForPage(
+  cookieHeader: string | null | undefined,
+  pageHost: string | null | undefined
+): PreviewSignInHint | null {
+  const hint = previewSignInHintFromCookie(cookieHeader);
+  const host = pageHost?.trim().toLowerCase();
+  if (!hint || !host || hint.host !== host) return null;
+  return hint;
+}
+
 /** Relative path Convex Auth will prefix with SITE_URL. Absolute origins are not returned. */
 export function attachPreviewSignInHost(
   redirectTo: string | undefined,

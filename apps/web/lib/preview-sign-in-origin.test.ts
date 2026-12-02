@@ -3,6 +3,7 @@ import {
   attachPreviewSignInHost,
   previewSignInBounce,
   previewSignInCookieHeaders,
+  previewSignInHintForPage,
   previewSignInHintFromCookie,
   previewSignInOrigin,
   signedPreviewSignInHint,
@@ -203,11 +204,12 @@ describe("preview sign-in origin", () => {
       `tempo_preview_sig=${hint.signature}; Secure; SameSite=Lax; Path=/`,
     ]);
     expect(previewSignInCookieHeaders({ host: null })).toEqual([]);
-    expect(
-      previewSignInHintFromCookie(
-        `other=1; tempo_preview_host=${BRANCH}; tempo_preview_sig=${hint.signature}`
-      )
-    ).toEqual(hint);
+    const cookie = `other=1; tempo_preview_host=${BRANCH}; tempo_preview_sig=${hint.signature}`;
+    expect(previewSignInHintFromCookie(cookie)).toEqual(hint);
+    expect(previewSignInHintForPage(cookie, BRANCH)).toEqual(hint);
+    expect(previewSignInHintForPage(cookie, DEPLOYMENT)).toBeNull();
+    expect(previewSignInHintForPage(cookie, "preview.tempoflow.dev")).toBeNull();
+    expect(previewSignInHintForPage(cookie, null)).toBeNull();
   });
 });
 

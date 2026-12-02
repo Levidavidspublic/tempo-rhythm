@@ -9,7 +9,7 @@ import { requestInsforgeOtp, verifyInsforgeOtp } from "@/app/sign-in/insforge-ac
 import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { normalizeSignInEmail } from "@/lib/email-link-sign-in";
-import { attachPreviewSignInHost, previewSignInHintFromCookie } from "@/lib/preview-sign-in-origin";
+import { attachPreviewSignInHost, previewSignInHintForPage } from "@/lib/preview-sign-in-origin";
 
 export type SignInFormProps = {
   /** Page layout uses Soft Editorial; modal keeps compact dark styling */
@@ -128,8 +128,8 @@ export async function sendConvexMagicLink(
   nextPath?: string,
   hint?: { host: string; signature: string } | null
 ): Promise<null> {
-  // The signed host comes from this deployment's cookie. Without it the link
-  // stays as the caller wrote it, which is how production and local sign-in work.
+  // The signed host comes from this page's cookie. A cookie for another host,
+  // or no cookie, leaves the link as the caller wrote it.
   const redirectTo = attachPreviewSignInHost(nextPath, hint ?? null);
   await signIn("resend", { email, ...(redirectTo ? { redirectTo } : {}) });
   return null;
@@ -166,7 +166,10 @@ function ConvexSignInForm({ nextPath, ...props }: SignInFormProps) {
           signIn,
           email,
           nextPath,
-          previewSignInHintFromCookie(typeof document === "undefined" ? null : document.cookie)
+          previewSignInHintForPage(
+            typeof document === "undefined" ? null : document.cookie,
+            typeof window === "undefined" ? null : window.location.hostname
+          )
         )
       }
     />
