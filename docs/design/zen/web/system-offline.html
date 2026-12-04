@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tempo Flow - Offline</title>
+
+<style id="tp-page-css">
+.tp-hero{position:relative;overflow:hidden;padding:clamp(48px,9vw,104px) 0 clamp(28px,5vw,56px)}
+.tp-hero-in,.tp-wrap{position:relative;z-index:2;max-width:1120px;margin:0 auto;padding:0 24px}
+.tp-eyebrow{font-family:"IBM Plex Mono",monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#B3362B;margin:0 0 18px}
+.tp-h1{font-family:Newsreader,serif;font-weight:500;font-size:clamp(40px,7.2vw,76px);line-height:1.02;letter-spacing:-.015em;margin:0 0 22px;color:#1C1B19;max-width:20ch;text-wrap:balance}
+.tp-lede{font-size:clamp(17px,2vw,21px);line-height:1.58;color:#57514A;max-width:62ch;margin:0}
+.tp-sec{position:relative;overflow:hidden;padding:clamp(36px,6vw,68px) 0}
+.tp-h2{font-family:Newsreader,serif;font-weight:500;font-size:clamp(27px,3.3vw,40px);line-height:1.12;margin:0 0 16px;color:#1C1B19;text-wrap:balance}
+.tp-panel{position:relative;z-index:2;background:#FBF9F4;border:1px solid rgba(28,27,25,.10);border-radius:24px;padding:clamp(22px,4vw,44px);box-shadow:0 34px 64px -40px rgba(31,58,95,.36),inset 0 1px 0 rgba(255,255,255,.9)}
+.tp-prose p{font-size:17px;line-height:1.68;color:#3A3530;margin:0 0 16px;max-width:64ch}
+.tp-prose p:last-child{margin-bottom:0}
+.tp-prose em{font-style:normal;color:#1C1B19;font-weight:600}
+.tp-promise{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;list-style:none;padding:0;margin:26px 0 0}
+.tp-promise li{position:relative;padding:22px 22px 20px;border-radius:20px;background:rgba(251,249,244,.74);border:1px solid rgba(255,255,255,.78);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);box-shadow:0 22px 44px -32px rgba(31,58,95,.4),inset 0 1px 0 rgba(255,255,255,.9)}
+.tp-k{font-family:"IBM Plex Mono",monospace;font-size:12px;color:#B4436A;letter-spacing:.1em}
+.tp-promise h3{font-family:Newsreader,serif;font-size:22px;font-weight:500;margin:8px 0 6px;color:#1C1B19}
+.tp-promise p{margin:0;font-size:15.5px;line-height:1.56;color:#57514A}
+.tp-not{border-inline-start:4px solid #B4436A;background:#F3EEE3;border-radius:0 20px 20px 0;padding:clamp(22px,3.4vw,36px)}
+[dir="rtl"] .tp-not{border-radius:20px 0 0 20px}
+.tp-cta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center;padding:clamp(28px,5vw,56px) 24px clamp(48px,7vw,84px)}
+.tp-mainbtn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 30px;border-radius:999px;background:#1F3A5F;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:17px;box-shadow:0 22px 40px -22px rgba(31,58,95,.7),inset 0 1px 0 rgba(255,255,255,.22)}
+.tp-mainbtn:hover{background:#18304E}
+.tp-ver{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:baseline;margin:0 0 14px}
+.tp-ver h2{margin:0}
+.tp-ver .tp-num{font-family:"IBM Plex Mono",monospace;font-size:14px;color:#57514A}
+.tp-entry{padding:clamp(20px,3vw,30px) 0;border-top:1px solid rgba(28,27,25,.12)}
+.tp-entry:first-of-type{border-top:0}
+.tp-changes{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.tp-changes li{display:flex;gap:12px;align-items:flex-start;font-size:16.5px;line-height:1.6;color:#3A3530;max-width:70ch}
+.tp-mark{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:2px 11px 2px 9px;border-radius:999px;font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;margin-top:2px}
+.tp-mark--new{background:#E4EDF6;color:#1F3A5F}
+.tp-mark--better{background:#EFE9DB;color:#57514A}
+.tp-mark--fixed{background:#E2EDE4;color:#2F5A3B}
+.tp-offpanel{margin:clamp(32px,6vw,64px) auto 0;max-width:760px;text-align:center}
+.tp-officon{margin:0 auto 18px;display:block}
+.tp-offline{position:relative;z-index:5;max-width:1200px;margin:16px auto 0;padding:0 24px}
+.tp-offline>div{background:#F6E7C8;color:#4A3B12;border:1px solid rgba(74,59,18,.18);border-radius:18px;padding:14px 18px;font-size:14px;line-height:1.5;box-shadow:0 18px 36px -28px rgba(74,59,18,.5)}
+@media (prefers-reduced-motion: reduce){.tp-mainbtn{transition:none}}
+</style>
+<link rel="stylesheet" href="assets/tp-polish.css">
+</head>
+<body>
+
+
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"><link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;family=Source+Sans+3:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Assistant:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F3EA}
+a{color:#1F3A5F}a:hover{color:#1C1B19}
+.tf-arm{transform-box:view-box;transform-origin:100px 158px}
+.tf-body{transform-box:view-box;transform-origin:100px 222px}
+.tf-arm--steady{animation:tf-settle 3.2s cubic-bezier(.2,.8,.2,1) 1 both}
+.tf-arm--wobbly{animation:tf-tip 2.2s cubic-bezier(.2,.8,.2,1) 1 both}
+.tf-body--wobbly{animation:tf-shake .35s ease-in-out 4 alternate both}
+.tf-root:hover .tf-arm--steady{animation-name:tf-settle2}
+@keyframes tf-settle{0%{transform:rotate(-18deg)}22%{transform:rotate(13deg)}44%{transform:rotate(-8deg)}64%{transform:rotate(4deg)}82%{transform:rotate(-1.5deg)}100%{transform:rotate(0)}}
+@keyframes tf-settle2{0%{transform:rotate(-18deg)}22%{transform:rotate(13deg)}44%{transform:rotate(-8deg)}64%{transform:rotate(4deg)}82%{transform:rotate(-1.5deg)}100%{transform:rotate(0)}}
+@keyframes tf-tip{0%{transform:rotate(30deg)}20%{transform:rotate(-30deg)}40%{transform:rotate(28deg)}60%{transform:rotate(-26deg)}80%{transform:rotate(-20deg)}100%{transform:rotate(-22deg)}}
+@keyframes tf-swing{from{transform:rotate(-16deg)}to{transform:rotate(16deg)}}
+@keyframes tf-swing-fast{from{transform:rotate(-30deg)}to{transform:rotate(30deg)}}
+.tf-sweat{transform-box:fill-box;transform-origin:50% 0;animation:tf-drip 1.6s ease-in 3 both}
+.tf-sweat.s2{animation-delay:.35s}
+.tf-sweat.s3{animation-delay:.7s}
+@keyframes tf-drip{0%{transform:translateY(-4px) scale(.6);opacity:0}20%{opacity:1}70%{transform:translateY(20px) scale(1);opacity:0}100%{transform:none;opacity:1}}
+.tf-stress{animation:tf-flick .5s steps(2) 6 both}
+@keyframes tf-flick{0%{opacity:1}100%{opacity:.15}}
+@keyframes tf-shake{from{transform:rotate(-1.5deg)}to{transform:rotate(1.5deg)}}
+.tf-petal{animation:tf-drift 14s linear infinite;opacity:0}
+.tf-petal.p2{animation-delay:-4s;animation-duration:17s}
+.tf-petal.p3{animation-delay:-9s;animation-duration:19s}
+.tf-petal.p4{animation-delay:-12s;animation-duration:15s}
+@keyframes tf-drift{0%{transform:translate(0,-20px) rotate(0);opacity:0}10%{opacity:.9}90%{opacity:.8}100%{transform:translate(-160px,520px) rotate(220deg);opacity:0}}
+.tf-still .tf-arm,.tf-still .tf-body,.tf-still .tf-petal,.tf-still .tf-sweat,.tf-still .tf-stress{animation:none}
+.tf-still .tf-sweat{opacity:1}
+.tf-still .tf-petal{opacity:.8}
+@media (prefers-reduced-motion: reduce){.tf-arm,.tf-body,.tf-petal,.tf-sweat,.tf-stress{animation:none !important}.tf-petal{opacity:.8}.tf-sweat{opacity:1}}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #1F3A5F;outline-offset:2px}
+
+@media (max-width:640px){.tf-chip{left:2%!important}}
+.tf-blob{position:absolute;border-radius:50%;filter:blur(48px);pointer-events:none}
+.tf-float{animation:tf-bob 11s ease-in-out infinite alternate}
+.tf-float.f2{animation-duration:14s;animation-delay:-5s}
+.tf-float.f3{animation-duration:17s;animation-delay:-9s}
+@keyframes tf-bob{from{transform:translate3d(0,-4px,0)}to{transform:translate3d(0,5px,0)}}
+.tf-par{animation:tf-par linear both;animation-timeline:scroll(root);animation-range:0 900px}
+.tf-par.d1{--d:-40px}.tf-par.d2{--d:-90px}.tf-par.d3{--d:-150px}.tf-par.d0{--d:30px}
+@keyframes tf-par{from{transform:translateY(0)}to{transform:translateY(var(--d,0))}}
+.tf-reveal{animation:tf-in linear both;animation-timeline:view();animation-range:entry 0% entry 60%}
+@keyframes tf-in{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.tf-tilt{transition:transform 240ms cubic-bezier(.16,1,.3,1),box-shadow 240ms ease}
+.tf-tilt:hover{transform:perspective(900px) rotateX(4deg) rotateY(-5deg) translateY(-4px);box-shadow:0 30px 50px -26px rgba(31,58,95,.45)}
+.tf-step-in{animation:tf-step .6s cubic-bezier(.16,1,.3,1) both}
+.tf-step-in.s2{animation-delay:.18s}.tf-step-in.s3{animation-delay:.36s}.tf-step-in.s4{animation-delay:.54s}
+@keyframes tf-step{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.tf-bar{display:inline-block;width:4px;height:12px;border-radius:2px;background:#1F3A5F;animation:tf-eq 1.1s ease-in-out 4 alternate both}
+.tf-bar.b2{animation-delay:-.3s}.tf-bar.b3{animation-delay:-.6s}.tf-bar.b4{animation-delay:-.15s}.tf-bar.b5{animation-delay:-.45s}
+@keyframes tf-eq{from{height:6px}to{height:22px}}
+.tf-tab{min-height:44px;padding:0 18px;border-radius:999px;border:1.5px solid rgba(28,27,25,.25);background:rgba(255,255,255,.5);font-family:'Source Sans 3',sans-serif;font-size:15px;font-weight:600;color:#1C1B19;cursor:pointer}
+.tf-tab[aria-selected="true"]{background:#1F3A5F;color:#fff;border-color:#1F3A5F}
+.tf-still .tf-float,.tf-still .tf-par,.tf-still .tf-reveal,.tf-still .tf-step-in,.tf-still .tf-bar{animation:none}
+@media (prefers-reduced-motion: reduce){.tf-float,.tf-par,.tf-reveal,.tf-step-in,.tf-bar{animation:none !important}.tf-tilt:hover{transform:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tf-glass{background:#FBF9F4 !important}}
+@media (prefers-reduced-transparency: reduce){.tf-glass{background:#FBF9F4 !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}}
+
+.tf-depth{translate:calc(var(--mx,0) * var(--dx,12px)) calc(var(--my,0) * var(--dx,12px));transition:translate .9s cubic-bezier(.16,1,.3,1)}
+.tf-wc-layer{position:absolute;pointer-events:none;z-index:0}
+.tf-fibre{position:absolute;inset:0;pointer-events:none;z-index:0;width:100%;height:100%}
+.tf-reveal{animation:tf-in3d linear both;animation-timeline:view();animation-range:entry 0% entry 70%}
+@keyframes tf-in3d{from{opacity:0;transform:perspective(1100px) rotateX(9deg) translateY(36px) scale(.98)}to{opacity:1;transform:none}}
+.tf-fade-close{animation:tf-fadeclose linear both;animation-timeline:view();animation-range:entry 0% cover 45%}
+.tf-fade-close-t{animation:tf-fadeclose 1.4s cubic-bezier(.16,1,.3,1) .2s both}
+@keyframes tf-fadeclose{from{opacity:0;scale:.82;filter:blur(8px)}to{opacity:1;scale:1;filter:blur(0)}}
+.tf-bloom{animation:tf-bloom linear both;animation-timeline:view();animation-range:entry 0% cover 60%}
+@keyframes tf-bloom{from{opacity:0;scale:.7}to{opacity:1;scale:1}}
+.tf-still .tf-depth{translate:none}
+.tf-still .tf-fade-close,.tf-still .tf-fade-close-t,.tf-still .tf-bloom{animation:none}
+@media (prefers-reduced-motion: reduce){.tf-depth{translate:none !important;transition:none}.tf-fade-close,.tf-fade-close-t,.tf-bloom,.tf-reveal{animation:none !important}}
+
+/* round 6: per-card motion that starts when the card is in view */
+.tf-play .tf-arm,.tf-play .tf-body,.tf-play .tf-sweat,.tf-play .tf-stress,.tf-play .tf-wv,.tf-play .tf-steam,.tf-play .tf-ripple path{animation-play-state:paused}
+.tf-play.tf-on .tf-arm,.tf-play.tf-on .tf-body,.tf-play.tf-on .tf-sweat,.tf-play.tf-on .tf-stress,.tf-play.tf-on .tf-wv,.tf-play.tf-on .tf-steam,.tf-play.tf-on .tf-ripple path{animation-play-state:running}
+.tf-arm--leaning{animation:tf-sag 2.8s cubic-bezier(.3,.7,.2,1) .25s 1 both}
+@keyframes tf-sag{0%{rotate:-24deg}40%{rotate:-17deg}78%{rotate:3deg}100%{rotate:0deg}}
+.tf-body--leaning{animation:tf-slump 2.8s ease-out .25s 1 both}
+@keyframes tf-slump{0%{translate:0 -5px}70%{translate:0 1px}100%{translate:0 0}}
+.tf-arm--resting{animation:tf-rest 3.4s cubic-bezier(.2,.8,.2,1) .2s 1 both}
+@keyframes tf-rest{0%{rotate:14deg}100%{rotate:0deg}}
+.tf-steam{transform-box:fill-box;transform-origin:50% 100%;animation:tf-steam 4.2s ease-out 1.2s 2 both}
+.tf-steam.st2{animation-delay:2s}
+@keyframes tf-steam{0%{opacity:0;translate:0 7px;scale:1 .6}45%{opacity:.6}100%{opacity:.55;translate:0 0;scale:1 1}}
+.tf-wv-body{transform-box:fill-box;transform-origin:50% 100%;animation:tf-wvrise 1.7s cubic-bezier(.2,.9,.25,1) var(--d,.15s) 1 both}
+@keyframes tf-wvrise{0%{translate:-8% 64%;scale:1 .5;opacity:.3}62%{translate:1% -5%;scale:1 1.07;opacity:1}100%{translate:0 0;scale:1 1;opacity:1}}
+.tf-wv-crest{animation:tf-wvdraw .9s ease-out var(--d,1s) 1 both}
+.tf-wv-swell.sw1{animation:tf-wvdrift 19s ease-in-out infinite}
+.tf-wv-swell.sw2{animation:tf-wvdrift 23s ease-in-out -6s infinite reverse}
+.tf-ripple path{animation:tf-wvdraw 1.4s ease-out 1 both}
+.tf-ripple path:nth-child(2){animation-delay:.3s}.tf-ripple path:nth-child(3){animation-delay:.6s}
+@keyframes tf-wvdraw{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
+.tf-wv-foam{transform-box:fill-box;transform-origin:50% 50%;animation:tf-wvpop .55s cubic-bezier(.3,1.7,.5,1) calc(1.25s + var(--i)*75ms) 1 both}
+@keyframes tf-wvpop{0%{scale:0;opacity:0;translate:0 10px}100%{scale:1;opacity:1;translate:0 0}}
+.tf-wv-line{animation:tf-wvdraw .8s ease-out calc(1.3s + var(--i)*160ms) 1 both}
+.tf-wv-drift{animation:tf-wvdrift 17s ease-in-out 2s infinite}
+@keyframes tf-wvdrift{0%,100%{translate:0 0}37%{translate:-12px 2px}71%{translate:7px -1px}}
+.tf-iw{animation:tf-iwpaint .75s cubic-bezier(.4,.1,.3,1) calc(.2s + var(--i)*330ms) 1 both}
+@keyframes tf-iwpaint{from{clip-path:inset(-20% 100% -20% 0)}to{clip-path:inset(-20% -2% -20% 0)}}
+@media (prefers-reduced-motion: reduce){.tf-arm--leaning,.tf-body--leaning,.tf-arm--resting,.tf-steam,.tf-wv,.tf-iw,.tf-wv-swell,.tf-ripple path{animation:none!important}}
+.tf-still .tf-arm--leaning,.tf-still .tf-body--leaning,.tf-still .tf-arm--resting,.tf-still .tf-steam,.tf-still .tf-wv,.tf-still .tf-iw,.tf-still .tf-wv-swell,.tf-still .tf-ripple path{animation:none!important}
+
+.tf-char{filter:url(#tf-char)}
+.tf-char.tf-char-ink{filter:url(#tf-char-ink)}
+.tf-tex{filter:url(#tf-text-a)}
+/* Prestige-style blur-in on load, staggered with --i */
+.tf-in{animation:tf-blurin 1s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * 90ms + 120ms)}
+@keyframes tf-blurin{from{opacity:0;filter:blur(10px);translate:0 18px}to{opacity:1;filter:blur(0);translate:0 0}}
+.tf-navin{animation:tf-navin .9s cubic-bezier(.16,1,.3,1) both}
+@keyframes tf-navin{from{opacity:0;translate:0 -16px}to{opacity:1;translate:0 0}}
+/* fade in AND fade out as things pass through the viewport (individual properties, so hover tilts still work) */
+.tf-persp{perspective:1200px}
+.tf-reveal{animation:tf-life linear both;animation-timeline:view();animation-range:cover 0% cover 100%}
+@keyframes tf-life{0%{opacity:0;filter:blur(10px);translate:0 44px;rotate:x 10deg}16%{opacity:1;filter:blur(0);translate:0 0;rotate:x 0deg}84%{opacity:1;filter:blur(0);translate:0 0;rotate:x 0deg}100%{opacity:.18;filter:blur(5px);translate:0 -26px;rotate:x -4deg}}
+.tf-stag{animation:tf-life linear both;animation-timeline:view();animation-range:cover calc(var(--i,0) * 3%) cover calc(100% - var(--i,0) * 2%)}
+/* hero drifts back and fades as you scroll away from it */
+.tf-hero-exit{animation:tf-heroexit linear both;animation-timeline:scroll(root);animation-range:0 640px}
+@keyframes tf-heroexit{from{opacity:1;filter:blur(0);translate:0 0}to{opacity:.2;filter:blur(5px);translate:0 -50px}}
+/* AIMRAN-style keynote paragraph: words ink in as you scroll */
+.tf-kp{view-timeline-name:--kp}
+.tf-word{animation:tf-word linear both;animation-timeline:--kp}
+@keyframes tf-word{from{opacity:.16}to{opacity:1}}
+/* button sheen sweep (Prestige UI) */
+.tf-shine{position:relative;overflow:hidden;transition:translate .2s ease,box-shadow .2s ease}
+.tf-shine::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.38) 50%,transparent 70%);translate:-130% 0;transition:translate .9s cubic-bezier(.16,1,.3,1);pointer-events:none}
+.tf-shine:hover{translate:0 -2px;box-shadow:0 14px 26px -14px rgba(0,0,0,.45)}
+.tf-shine:hover::after{translate:130% 0}
+.tf-still .tf-in,.tf-still .tf-navin,.tf-still .tf-reveal,.tf-still .tf-stag,.tf-still .tf-hero-exit,.tf-still .tf-word{animation:none}
+@media (prefers-reduced-motion: reduce){.tf-in,.tf-navin,.tf-reveal,.tf-stag,.tf-hero-exit,.tf-word{animation:none !important}.tf-word{opacity:1}.tf-shine::after{display:none}.tf-shine:hover{translate:none}}
+
+.tp-tier{display:flex;flex-direction:column;gap:10px;border-radius:20px;padding:26px 22px;position:relative;height:100%;box-sizing:border-box}
+.tp-tier .tp-price{font-family:'IBM Plex Mono',monospace;font-size:44px;line-height:1;color:#1C1B19;letter-spacing:-.02em}
+.tp-tier .tp-per{font-size:15px;color:#57514A}
+.tp-tier ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:16px;color:#1C1B19}
+.tp-tier li{display:flex;gap:10px;align-items:flex-start}
+.tp-tier li svg{flex:none;margin-top:4px}
+.tp-feat{outline:2px solid #1F3A5F;outline-offset:-2px}
+.tp-badge{position:absolute;top:-13px;inset-inline-start:22px;background:#1F3A5F;color:#fff;font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:999px}
+.tp-meter{display:flex;gap:4px;align-items:flex-end;height:22px}
+.tp-meter i{display:block;width:8px;border-radius:3px;background:#D9D0C1}
+.tp-meter i.on{background:#1F3A5F}
+.tp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:999px;font-weight:600;text-decoration:none;font-size:16px;cursor:pointer}
+.tp-btn--main{background:#1F3A5F;color:#fff;border:none}
+.tp-btn--line{border:1.5px solid #1C1B19;color:#1C1B19;background:transparent}
+.tp-btn:focus-visible,.tp-faq summary:focus-visible,.tp-field:focus-visible{outline:2px solid #1F3A5F;outline-offset:2px}
+.tp-open{display:inline-flex;gap:8px;align-items:center;border:1.5px dashed #877C6B;border-radius:10px;padding:8px 12px;font-size:14px;color:#57514A;background:rgba(251,249,244,.7)}
+.tp-open b{font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.06em;color:#B3362B}
+.tp-faq{border-radius:16px;margin:0 0 10px;overflow:hidden}
+.tp-faq summary{list-style:none;cursor:pointer;padding:18px 22px;min-height:44px;display:flex;justify-content:space-between;gap:16px;align-items:center;font-family:Newsreader,serif;font-size:21px;color:#1C1B19}
+.tp-faq summary::-webkit-details-marker{display:none}
+.tp-faq summary .tp-plus{flex:none;width:28px;height:28px;border-radius:999px;border:1.5px solid #877C6B;display:grid;place-items:center;transition:rotate .24s cubic-bezier(.2,.8,.2,1)}
+.tp-faq[open] summary .tp-plus{rotate:45deg}
+.tp-faq .tp-a{padding:0 22px 20px;font-size:17px;line-height:1.6;color:#57514A;max-width:68ch}
+.tp-faq[open] .tp-a{animation:tp-ain .24s cubic-bezier(.2,.8,.2,1) both}
+@keyframes tp-ain{from{opacity:0;translate:0 -4px}to{opacity:1;translate:0 0}}
+.tp-num{font-family:'IBM Plex Mono',monospace;direction:ltr;unicode-bidi:isolate}
+.tp-field{width:100%;box-sizing:border-box;border:1.5px solid #877C6B;border-radius:10px;background:#FFFDF8;font-family:'Source Sans 3',sans-serif;font-size:17px;color:#1C1B19;padding:12px 16px}
+.tp-label{display:block;font-size:15px;font-weight:600;color:#1C1B19;margin:0 0 6px}
+.tp-help{font-size:14px;color:#57514A;margin:6px 0 0}
+.tp-promise-n{width:44px;height:44px;flex:none;display:grid;place-items:center;font-family:Newsreader,serif;font-size:22px;color:#1F3A5F;position:relative}
+@media (prefers-reduced-motion: reduce){.tp-faq[open] .tp-a{animation:none}.tp-faq summary .tp-plus{transition:none}}
+.tf-still .tp-faq[open] .tp-a{animation:none}
+
+html[dir="rtl"] body{font-family:'Assistant','Source Sans 3',sans-serif}
+html[dir="rtl"] h1,html[dir="rtl"] h2,html[dir="rtl"] h3,html[dir="rtl"] .tf-tex,html[dir="rtl"] summary{font-family:'Frank Ruhl Libre',Newsreader,serif!important;letter-spacing:0!important}
+html[dir="rtl"] .tf-in,html[dir="rtl"] .tf-navin,html[dir="rtl"] .tp-faq summary,html[dir="rtl"] .tp-badge{letter-spacing:0}
+html[dir="rtl"] .tp-num,html[dir="rtl"] .tp-price,html[dir="rtl"] .tp-meter{font-family:'IBM Plex Mono',monospace;direction:ltr;unicode-bidi:isolate}
+.tp-err{color:#8A2B22;font-size:14px;line-height:1.5;margin:6px 0 0}
+.tp-state-strip{display:flex;align-items:center;gap:10px;max-width:100%;height:40px;box-sizing:border-box;padding:0 16px;overflow-x:auto;overflow-y:hidden;background:#FBF9F4;border-bottom:1px solid #D9D0C1;font-family:'IBM Plex Mono',monospace;font-size:13px;color:#57514A;position:relative;z-index:60;white-space:nowrap}
+.tp-state-strip b{color:#1F3A5F;font-weight:500}
+.tp-state-strip a{color:#57514A;text-decoration:none;padding:6px 8px;border-radius:999px}
+.tp-state-strip a[aria-current="true"]{background:#1F3A5F;color:#fff}
+.tp-state-strip a:focus-visible{outline:2px solid #1F3A5F;outline-offset:2px}
+.tp-offline{background:#F5E9C9;border-bottom:1px solid #D9C48E;color:#4A3D1E;font-size:15px;padding:10px 16px;text-align:center}
+
+/* --- a11y + resilience --- */
+.tf-navin nav a,nav[aria-label="Footer"] a{min-height:44px;display:inline-flex;align-items:center}
+.tf-navin nav a[aria-current="page"]{border-bottom:0!important;box-shadow:inset 0 -2px 0 #B4436A}
+
+html,body{overflow-x:clip}
+.tp-skip{position:absolute;left:16px;top:-72px;z-index:100;background:#1C1B19;color:#F7F3EA;padding:12px 18px;border-radius:999px;font-family:'Source Sans 3',sans-serif;font-size:15px;font-weight:600;text-decoration:none}
+.tp-skip:focus,.tp-skip:focus-visible{top:12px}
+main:focus{outline:none}
+:is(a,button,input,select,textarea,summary):focus-visible{outline:2.5px solid #1F3A5F;outline-offset:3px}
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto!important}
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;animation-delay:0ms!important;transition-duration:.001ms!important;transition-delay:0ms!important}
+}
+</style>
+
+<a class="tp-skip" href="#main">Skip to content</a>
+<div class="tf-root" style="position:relative;background:#F7F3EA;color:#1C1B19;font-family:'Source Sans 3',sans-serif;min-height:100%;overflow-x:hidden">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<filter id="tf-wc" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="9"></feGaussianBlur></filter>
+<filter id="tf-wce" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="1.6"></feGaussianBlur></filter>
+<filter id="tf-wb" x="-10%" y="-40%" width="120%" height="180%"><feTurbulence type="fractalNoise" baseFrequency="0.02 0.08" numOctaves="3" seed="23" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="26" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="6"></feGaussianBlur></filter>
+<filter id="tf-tear" x="-2%" y="-50%" width="104%" height="200%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="29" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="16"></feDisplacementMap></filter>
+<filter id="tf-fibre"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="31" stitchTiles="stitch"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 0.36  0 0 0 0 0.32  0 0 0 0 0.27  0 0 0 0.075 0"></feColorMatrix></filter>
+<filter id="tf-char" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="6" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.22  0 0 0 0 0.18  0 0 0 0 0.14  0 0 0 0.32 0" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="grain"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="14" result="w"></feTurbulence><feColorMatrix in="w" type="matrix" values="0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0 0.25  0 0 0 0.5 -0.12" result="w2"></feColorMatrix><feComposite in="w2" in2="SourceAlpha" operator="in" result="wash"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="3" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="wash"></feMergeNode><feMergeNode in="grain"></feMergeNode></feMerge></filter>
+<filter id="tf-char-ink" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="6" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.09  0 0 0 0 0.08  0 0 0 0.38 0" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="grain"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="14" result="w"></feTurbulence><feColorMatrix in="w" type="matrix" values="0 0 0 0 0.3  0 0 0 0 0.28  0 0 0 0 0.26  0 0 0 0.55 -0.12" result="w2"></feColorMatrix><feComposite in="w2" in2="SourceAlpha" operator="in" result="wash"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="4" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="wash"></feMergeNode><feMergeNode in="grain"></feMergeNode></feMerge></filter>
+<filter id="tf-text-a" x="-2%" y="-10%" width="104%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="3" seed="7" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.97  0 0 0 0 0.95  0 0 0 0 0.91  0 0 0 0.55 -0.3" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="speck"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="5" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="1.1" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="speck"></feMergeNode></feMerge></filter>
+</defs></svg><svg class="tf-fibre" aria-hidden="true"><rect width="100%" height="100%" filter="url(#tf-fibre)"></rect></svg>
+<header data-component="SiteHeader" class="tf-navin" style="position:sticky;top:12px;z-index:20;max-width:1200px;margin:12px auto 0;padding:0 24px">
+<div class="tf-glass" style="background:rgba(251,249,244,.58);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08);border-radius:999px;padding:8px 10px 8px 18px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<a href="index.html" style="display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:#1C1B19"><svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32" style="width:30px;height:30px;flex:none;display:inline-block;vertical-align:middle"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg><span style="font-family:Newsreader,serif;font-size:21px;font-weight:500">Tempo Flow</span></a>
+<nav aria-label="Main" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;font-size:15px"><a href="public-pricing.html" style="color:#1C1B19;text-decoration:none;padding:6px 2px">Pricing</a><a href="public-about.html" style="color:#1C1B19;text-decoration:none;padding:6px 2px">About</a><a href="public-contact.html" style="color:#1C1B19;text-decoration:none;padding:6px 2px">Contact</a><a href="system-offline.html?lang=he" lang="he" style="color:#1C1B19;text-decoration:none;padding:6px 2px">&#1506;&#1489;&#1512;&#1497;&#1514;</a><a href="sign-in-sign-in.html" class="tf-shine" style="display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;background:#1C1B19;color:#F7F3EA;text-decoration:none;font-weight:600">Beta tester? Sign in</a></nav></div></header><main id="main" tabindex="-1">
+<section class="tp-hero" style="padding-bottom:0">
+<div aria-hidden="true" style="position:absolute;inset:-14% -8%;z-index:0;pointer-events:none;background:radial-gradient(46% 52% at 16% 28%,rgba(156,184,214,.30),transparent 72%),radial-gradient(40% 46% at 84% 14%,rgba(242,198,207,.22),transparent 74%)"></div>
+<div class="tp-hero-in">
+<div class="tp-panel tf-play" style="max-width:640px;margin:clamp(20px,4vw,48px) auto 0;text-align:center">
+<svg class="tp-officon" viewBox="0 0 64 64" width="56" height="56" role="img" aria-label="Tempo"><circle cx="32" cy="32" r="30" fill="#1F3A5F" opacity=".08"/><rect x="26" y="14" width="12" height="26" rx="6" fill="#1F3A5F"/><rect x="30.4" y="44" width="3.2" height="22" rx="1.6" fill="#1F3A5F" transform="rotate(-18 32 55)"/></svg>
+<h1 class="tp-h1" data-he="אין חיבור לאינטרנט." style="font-size:clamp(30px,4.4vw,44px);max-width:none;margin-bottom:12px">You're offline.</h1>
+<p class="tp-lede" data-he="אין חיבור כרגע. השינויים יישמרו כשתחזרי." style="margin:0 auto">Changes save when you're back.</p>
+</div>
+</div>
+</section>
+<section class="tp-sec"></section>
+</main><footer data-component="SiteFooter" class="tf-reveal" style="max-width:1200px;margin:0 auto;padding:32px 24px 48px;display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between;font-size:15px;color:#57514A">
+<div style="display:flex;align-items:center;gap:10px"><svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32" style="width:30px;height:30px;flex:none;display:inline-block;vertical-align:middle"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg><span>Tempo Flow · Find your rhythm.</span></div>
+<p style="margin:0;max-width:52ch">Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line.</p>
+<nav aria-label="Footer" style="display:flex;gap:18px;flex-wrap:wrap"><a href="public-pricing.html">Pricing</a><a href="public-about.html">About</a><a href="public-contact.html">Contact</a><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="system-offline.html?lang=he" lang="he">עברית</a></nav>
+</footer>
+</div>
+
+
+<script>(function(){var he=document.documentElement.lang==='he';
+if(he)document.title='Tempo Flow';
+var ban=document.querySelector('.tp-offline');if(ban)ban.remove();
+document.querySelectorAll('[data-he]').forEach(function(el){if(he)el.textContent=el.getAttribute('data-he')});
+})();</script>
+</body>
+</html><script>
+(function(){
+var reduce=false;try{reduce=matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
+var els=document.querySelectorAll('.tf-play');
+if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('tf-on');io.unobserve(e.target)}})},{threshold:.35});els.forEach(function(el){io.observe(el)})}else{els.forEach(function(el){el.classList.add('tf-on')})}
+var root=document.querySelector('.tf-root');
+if(root&&!reduce&&matchMedia('(pointer: fine)').matches){var raf=0,x=0,y=0;root.addEventListener('pointermove',function(e){x=e.clientX/innerWidth*2-1;y=e.clientY/innerHeight*2-1;if(!raf)raf=requestAnimationFrame(function(){raf=0;root.style.setProperty('--mx',x.toFixed(3));root.style.setProperty('--my',y.toFixed(3))})})}
+document.querySelectorAll('form[data-send]').forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();var p=document.querySelector('[data-sent]');if(p)p.hidden=false})});
+document.querySelectorAll('form[data-join]').forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();var p=f.parentNode.querySelector('[data-joined]')||document.querySelector('[data-joined]');if(p)p.hidden=false})});
+})();
+</script>
+<script src="assets/tp-polish.js" defer></script>
+</body></html>
+
+<script>
+(function(){
+var q=new URLSearchParams(location.search);
+var lang=q.get('lang')==='he'?'he':'en';
+var HE={
+"Skip to content":"\u05d3\u05d9\u05dc\u05d5\u05d2 \u05dc\u05ea\u05d5\u05db\u05df",
+"Pricing":"מחירים","About":"אודות","Contact":"יצירת קשר","עברית":"English","Beta tester? Sign in":"בודקי בטא? כניסה",
+"Clear prices.":"מחירים ברורים.","Always visible.":"תמיד גלויים.",
+"Join the free beta and wait for your spot, or start today with the $1 trial. We remind you 3 days, 1 day and 1 hour before a trial ends.":"מצטרפים לבטא החינמית ומחכים למקום, או מתחילים היום בניסיון ב-1$. נזכיר 3 ימים, יום אחד ושעה לפני שהניסיון נגמר.",
+"No hidden plans":"בלי תוכניות נסתרות","Every price on one page.":"כל מחיר בעמוד אחד.","Undo":"ביטול","Anything, for five minutes.":"כל דבר, לחמש דקות.",
+"$1 trial":"ניסיון ב-1$","In today, no waiting.":"נכנסים היום, בלי המתנה.","Free beta":"בטא חינמית","while in beta":"בזמן הבטא",
+"Ask to join. We let people in a few at a time.":"מבקשים להצטרף. מכניסים אנשים בהדרגה.","Wait for approval":"מחכים לאישור",
+"Approved beta testers get everything in Max, free":"בודקי בטא מאושרים מקבלים הכול ב-Max, בחינם","One email when your spot opens":"מייל אחד כשמתפנה מקום","No card needed":"לא צריך כרטיס",
+"Ask to join":"לבקש להצטרף","Start here":"מתחילים כאן","Trial":"ניסיון","for 3 weeks":"ל-3 שבועות",
+"Try everything. Then choose a plan, or stop.":"מנסים הכול. אחר כך בוחרים מסלול, או מפסיקים.",
+"Full live voice while you try":"שיחה קולית מלאה בזמן הניסיון","Instant access, no waiting for approval":"גישה מיידית, בלי המתנה לאישור",
+"We remind you 3 days, 1 day and 1 hour before it ends":"נזכיר 3 ימים, יום אחד ושעה לפני שזה נגמר","Everything in Max while you try it":"הכול מ-Max בזמן הניסיון",
+"Start now with the $1 trial":"מתחילים עכשיו עם ניסיון ב-1$","Pro":"פרו","a month":"לחודש",
+"Pages, templates, the coach and live voice.":"דפים, תבניות, המאמן והשיחה הקולית.","More live voice time":"יותר זמן שיחה קולית",
+"Notes, tasks, calendar and coach in one place":"פתקים, משימות, יומן ומאמן במקום אחד","Memory you can see, edit and export":"זיכרון שאפשר לראות, לערוך ולייצא",
+"Live voice time each month":"זמן שיחה קולית בכל חודש","Choose Pro":"בוחרים פרו","Max":"מקס",
+"Everything in Pro, with the most live voice time.":"הכול מפרו, עם הכי הרבה זמן שיחה קולית.","The most live voice time":"הכי הרבה זמן שיחה קולית",
+"Everything in Pro":"הכול מפרו","First to try new features":"ראשונים לנסות פיצ'רים חדשים","Choose Max":"בוחרים מקס",
+"Pay yearly and get two months free.":"בתשלום שנתי מקבלים חודשיים חינם.",
+"Prices to confirm: $20 / $50 (25 Oct decision) or the repo's $10 / $20 / $40. Trial length from the repo: 3 weeks.":"מחירים לאישור: 20$ / 50$ (החלטת 25 באוקטובר) או 10$ / 20$ / 40$ מהריפו. אורך הניסיון מהריפו: 3 שבועות.",
+"Every plan":"כל מסלול","What you always get.":"מה שתמיד מקבלים.",
+"Pages in plain Markdown, with templates that set themselves up":"דפים ב-Markdown פשוט, עם תבניות שמסדרות את עצמן",
+"A coach that remembers you, in your own words":"מאמן שזוכר אתכם, במילים שלכם",
+"English and Hebrew, right to left or left to right":"אנגלית ועברית, מימין לשמאל או משמאל לימין",
+"Undo anything for five minutes":"ביטול כל דבר לחמש דקות",
+"See, forget or export everything Tempo remembers":"לראות, לשכוח או לייצא כל מה ש-Tempo זוכר",
+"No streaks, no badges, no red numbers":"בלי רצפים, בלי תגים, בלי מספרים אדומים",
+"FAQ":"שאלות נפוצות","Questions":"שאלות",
+"Why do I have to ask to join?":"למה צריך לבקש להצטרף?",
+"We let people in a few at a time so we can listen and fix things fast. Ask with your email and we'll write when you're in. Don't want to wait? The $1 trial gets you in today.":"אנחנו מכניסים אנשים בהדרגה כדי להקשיב ולתקן מהר. מבקשים עם המייל ונכתוב כשנכנסתם. לא רוצים לחכות? הניסיון ב-1$ מכניס אתכם היום.",
+"Is there a password?":"יש סיסמה?",
+"No. You sign in with a link we email you. Nothing to remember.":"לא. נכנסים עם קישור שאנחנו שולחים במייל. אין מה לזכור.",
+"Does it work in Hebrew?":"זה עובד בעברית?",
+"Yes. The app, the coach and live voice work in English and Hebrew, right to left or left to right.":"כן. האפליקציה, המאמן והשיחה הקולית עובדים בעברית ובאנגלית, מימין לשמאל או משמאל לימין.",
+"Can the coach change things without asking?":"המאמן יכול לשנות דברים בלי לשאול?",
+"No. It shows you the exact change first. You accept, edit or reject it, and you can undo for 5 minutes.":"לא. הוא מראה קודם את השינוי המדויק. מאשרים, עורכים או דוחים, ואפשר לבטל במשך 5 דקות.",
+"What does Tempo remember about me?":"מה Tempo זוכר עליי?",
+"Only what helps the coach help you. You can see every memory, forget any of them, and export them all as Markdown.":"רק מה שעוזר למאמן לעזור לכם. אפשר לראות כל זיכרון, למחוק כל אחד, ולייצא הכול כ-Markdown.",
+"Is Tempo therapy?":"Tempo זה טיפול?",
+"No. Tempo is a coach for planning and doing. It is not a therapist or counselor.":"לא. Tempo הוא מאמן לתכנון ולעשייה. הוא לא מטפל ולא יועץ.",
+"Your brain deserves better than another to-do list.":"המוח שלכם מגיע ליותר מעוד רשימת מטלות.",
+"We're letting people in slowly, so the coach gets to know each of you. Pour the tea and save your spot.":"אנחנו מכניסים אנשים לאט, כדי שהמאמן יכיר כל אחד מכם. מוזגים תה ושומרים מקום.",
+"Join the waitlist":"להצטרף לרשימת ההמתנה",
+"Tempo Flow · Find your rhythm.":"Tempo Flow · מוצאים את הקצב.",
+"Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line.":"Tempo הוא מאמן, לא מטפל. אם אתם במשבר, פנו לקו החירום המקומי.",
+"Privacy":"פרטיות","Terms":"תנאים",
+"Tempo metronome mascot: In flow — arm swings steadily":"המטרונום של Tempo: בזרימה — היד נעה בקצב יציב",
+"Tempo metronome mascot: On a break — arm at rest, tea in hand":"המטרונום של Tempo: בהפסקה — היד נחה, תה ביד",
+"Tempo metronome — In flow — arm swings steadily":"מטרונום Tempo — בזרימה — היד נעה בקצב יציב",
+"Tempo metronome — On a break — arm at rest, tea in hand":"מטרונום Tempo — בהפסקה — היד נחה, תה ביד"
+};
+
+Object.assign(HE,{"Skip to content":"דילוג לתוכן","Tempo":"Tempo","What it is":"מה זה","Pricing":"מחירים","About":"אודות","Sign in":"כניסה","You're offline.":"אין חיבור לאינטרנט.","This page still works. Asking to join needs a connection.":"הדף עדיין עובד. כדי לבקש להצטרף צריך חיבור.","About Tempo":"אודות Tempo","A calm place for a busy brain":"מקום רגוע למוח עסוק","Tempo is an executive function aid for adults with ADHD, autism or learning disabilities. It is a coach, not a therapist or counselor.":"Tempo הוא כלי עזר לתפקודים ניהוליים למבוגרים עם ADHD, אוטיזם או לקויות למידה. הוא מאמן, לא מטפל ולא יועץ.","Why it exists":"למה הוא קיים","Most planners are made for brains that already start, switch and remember on their own. When that is the hard part, a long list just becomes one more thing to feel bad about.":"רוב המתכננים בנויים למוחות שכבר מתחילים, עוברים בין דברים וזוכרים לבד. כשזה החלק הקשה, רשימה ארוכה הופכת לעוד דבר להרגיש רע בגללו.","Tempo started as a tool its maker needed for his own brain. It keeps your notes and plans as simple pages, and adds a coach that remembers, paces you, and nudges you in your own words.":"Tempo התחיל ככלי שהיוצר שלו היה צריך בשביל המוח שלו. הוא שומר את הפתקים והתוכניות כדפים פשוטים, ומוסיף מאמן שזוכר, קובע קצב ומזכיר במילים שלך.","The coach can also change the app itself: add a task, fill a template, or build a new one. It never does this without showing you first.":"המאמן יכול גם לשנות את האפליקציה עצמה: להוסיף משימה, למלא תבנית או לבנות חדשה. הוא אף פעם לא עושה את זה בלי להראות לך קודם.","What we promise":"מה אנחנו מבטיחים","Calm by default":"רגוע כברירת מחדל","No streaks, no badges, no red numbers. One next step at a time.":"בלי רצפים, בלי תגים, בלי מספרים אדומים. צעד אחד בכל פעם.","You decide":"את/ה מחליטים","The coach suggests. You accept, edit or reject. Nothing changes behind your back.":"המאמן מציע. מאשרים, עורכים או דוחים. שום דבר לא משתנה מאחורי הגב.","Everything can be undone":"אפשר לבטל הכול","Every change shows an Undo for 5 minutes.":"כל שינוי מציג אפשרות ביטול למשך 5 דקות.","Prices you can always see":"מחירים שתמיד רואים","No hidden plans. We remind you before a trial ends.":"אין מסלולים נסתרים. נזכיר לפני שתקופת הניסיון נגמרת.","Your words stay yours":"המילים שלך נשארות שלך","See everything Tempo remembers, forget any of it, and export it all as Markdown.":"רואים כל מה ש-Tempo זוכר, מוחקים כל דבר, ומייצאים הכול כ-Markdown.","What Tempo is not":"מה Tempo לא","Tempo is not therapy and does not treat any condition. If you go three nights without sleep, or things feel like a crisis, Tempo stops coaching and shows real places to get help where you live.":"Tempo הוא לא טיפול ולא מטפל באף מצב. אם עברו שלושה לילות בלי שינה, או שמרגיש כמו משבר, Tempo מפסיק לאמן ומראה מקומות אמיתיים לקבל עזרה במקום שבו את/ה גרים.","Ask to join":"בקשה להצטרף","Terms":"תנאים","Privacy":"פרטיות","Contact":"יצירת קשר","What's new":"מה חדש","Tempo Flow. A coach, not a therapist.":"Tempo Flow. מאמן, לא מטפל.","Main":"ראשי","Language":"שפה","Footer":"כותרת תחתונה","You're reading a saved copy.":"את/ה קוראים עותק שמור.","Changelog":"יומן שינויים","What's new in Tempo":"מה חדש ב-Tempo","Small, steady changes. Newest first.":"שינויים קטנים ויציבים. החדש ביותר ראשון.","Version":"גרסה","9 October 2026":"9 באוקטובר 2026","New":"חדש","Live voice with the coach. Talk out loud, cut in any time, and read every reply as text.":"שיחה קולית עם המאמן. מדברים בקול, קוטעים מתי שרוצים, וקוראים כל תשובה כטקסט.","Hold to talk, like a walkie-talkie, if you'd rather not keep the mic open.":"לחיצה ארוכה כדי לדבר, כמו ווקי-טוקי, אם מעדיפים לא להשאיר את המיקרופון פתוח.","Fixed":"תוקן","Hebrew times and dates no longer flip around in the middle of a sentence.":"שעות ותאריכים בעברית כבר לא מתהפכים באמצע משפט.","28 September 2026":"28 בספטמבר 2026","\"What Tempo remembers\": see every memory, forget one, or export them all as Markdown.":"״מה Tempo זוכר״: רואים כל זיכרון, מוחקים אחד, או מייצאים הכול כ-Markdown.","Better":"שיפור","The coach now asks before it builds a new template, and shows exactly what it will add.":"המאמן שואל עכשיו לפני שהוא בונה תבנית חדשה, ומראה בדיוק מה יתווסף.","14 September 2026":"14 בספטמבר 2026","Full Hebrew, right to left, everywhere in the app.":"עברית מלאה, מימין לשמאל, בכל האפליקציה.","Undo now lasts 5 minutes for every change the coach makes.":"אפשר לבטל עכשיו במשך 5 דקות כל שינוי שהמאמן עושה.","The reading font setting now sticks after you sign in again.":"הגדרת גופן הקריאה נשמרת עכשיו גם אחרי כניסה מחדש.","1 September 2026":"1 בספטמבר 2026","First preview: Markdown pages, a daily template, and a coach you can type to.":"גרסת תצוגה ראשונה: דפי Markdown, תבנית יומית, ומאמן שאפשר לכתוב לו.","Sign in with an email link. No password.":"כניסה עם קישור במייל. בלי סיסמה.","Want to try it?":"רוצים לנסות?","Skip to the gallery":"דלגו לגלריה","Search or jump to":"חיפוש או מעבר אל","Today":"היום","Inbox":"תיבת קליטה","Coach":"מאמן","Notes":"פתקים","Templates":"תבניות","Reading font":"גופן קריאה","Settings":"הגדרות","Empty states":"מצבים ריקים","You're offline. Changes save when you're back.":"אין חיבור כרגע. השינויים יישמרו כשתחזרי לרשת.","Empty, loading, error and offline":"ריק, טעינה, שגיאה ואופליין","Every in-between state in Tempo, in one place. Each card says which screen it belongs to.":"כל מצבי הביניים של Tempo, במקום אחד. כל כרטיס אומר לאיזה מסך הוא שייך.","How these states talk":"איך המצבים האלה מדברים","Kind and plain. Nothing is ever her fault, and nothing counts what she missed.":"בטוב ובפשטות. שום דבר לא באשמתה, ושום דבר לא סופר מה היא פספסה.","Always one next step, as a secondary button or a link.":"תמיד צעד הבא אחד, ככפתור משני או כקישור.","Every error says \"Your data is safe.\" and offers Retry.":"כל שגיאה אומרת \"המידע שלך שמור.\" ומציעה לנסות שוב.","Offline keeps the content on screen and says when changes will save.":"במצב אופליין התוכן נשאר על המסך, וכתוב מתי השינויים יישמרו.","Loading shows the shape of what is coming, plus words for screen readers.":"בטעינה רואים את הצורה של מה שמגיע, ויש מילים לקוראי מסך.","Empty":"ריק","Loading":"טעינה","Error":"שגיאה","Offline":"אופליין","See it there":"לראות במסך","A clear day.":"יום פנוי.","Nothing planned yet. Add one small thing, or ask the coach to help you pick.":"עוד לא תוכנן כלום. אפשר להוסיף דבר קטן אחד, או לבקש מהמאמן עזרה בבחירה.","Add a task":"הוספת משימה","Your inbox is empty.":"תיבת הקליטה ריקה.","Anything on your mind? Put it here as it comes. Sorting can wait.":"משהו מעסיק אותך? אפשר לשים אותו כאן כשהוא עולה. המיון יכול לחכות.","Start a brain dump":"להתחיל פריקת מחשבות","Tasks":"משימות","No tasks here.":"אין כאן משימות.","When you add one, it shows up here. There's no rush.":"כשתוסיפי משימה, היא תופיע כאן. אין לחץ.","Habits":"הרגלים","No habits yet.":"עוד אין הרגלים.","Pick one small thing you'd like to do most days. There are no streaks to keep.":"בחרי דבר קטן אחד שהיית רוצה לעשות ברוב הימים. אין רצפים לשמור עליהם.","Add a habit":"הוספת הרגל","Coach history":"היסטוריית מאמן","No chats yet.":"עוד אין שיחות.","Your coach is here whenever you want to talk something through.":"המאמן כאן בכל פעם שתרצי לדבר על משהו.","Say hello":"להגיד שלום","Search · no results":"חיפוש · אין תוצאות","Nothing found for":"לא נמצא כלום עבור","That happens. Try fewer words, check the spelling, or search by meaning.":"זה קורה. אפשר לנסות פחות מילים, לבדוק את האיות, או לחפש לפי משמעות.","Search by meaning":"לחפש לפי משמעות","Templates · yours":"תבניות · שלך","No templates of your own yet.":"עוד אין לך תבניות משלך.","The built-in ones are always here. When a page keeps repeating, the coach can turn it into one.":"התבניות המובנות תמיד כאן. כשדף חוזר על עצמו, המאמן יכול להפוך אותו לתבנית.","Sketch an outline":"לשרטט מתווה","Page editor":"עורך הדפים","This page is empty.":"הדף הזה ריק.","Just start writing. Type / on a new line for tasks, time blocks and more.":"פשוט להתחיל לכתוב. הקלדת / בשורה חדשה מוסיפה משימות, בלוקי זמן ועוד.","Tasks, Inbox, Notes":"משימות, תיבת קליטה, פתקים","Loading your tasks":"טוען את המשימות שלך","List rows: a box and two lines each. Screen readers hear \"Loading your tasks\".":"שורות רשימה: ריבוע ושתי שורות בכל אחת. קוראי מסך שומעים \"טוען את המשימות שלך\".","Pages and templates":"דפים ותבניות","Loading this page":"טוען את הדף","A title, a meta line, then a block. The shimmer stops with reduced motion.":"כותרת, שורת פרטים, ואז בלוק. ההבהוב נעצר כשמבקשים פחות תנועה.","Coach is writing":"המאמן כותב","The words carry the meaning; the dots only move without reduced motion.":"המילים נושאות את המשמעות; הנקודות זזות רק כשלא ביקשו פחות תנועה.","Couldn't load your tasks.":"לא הצלחנו לטעון את המשימות שלך.","Your data is safe.":"המידע שלך שמור.","Retry":"לנסות שוב","The coach couldn't answer just now.":"המאמן לא הצליח לענות כרגע.","Your message is saved. Try again in a moment.":"ההודעה שלך שמורה. אפשר לנסות שוב עוד רגע.","Any page · one block":"כל דף · בלוק אחד","This part has a problem. The rest of the page is fine.":"בחלק הזה יש בעיה. שאר הדף בסדר.","Undo last change":"לבטל את השינוי האחרון","Only the broken block is replaced. Never shows code or raw data.":"רק הבלוק השבור מוחלף. אף פעם לא מוצג קוד או מידע גולמי.","Today, pages, tasks":"היום, דפים, משימות","Sits above the content. Everything stays on screen and editable.":"יושב מעל התוכן. הכל נשאר על המסך וניתן לעריכה.","You're offline. Your message will send when you're back.":"אין חיבור כרגע. ההודעה שלך תישלח כשתחזרי לרשת.","The chat stays readable. Voice calls wait for a connection.":"אפשר להמשיך לקרוא את השיחה. שיחות קוליות מחכות לחיבור.","Search and command bar":"חיפוש ושורת הפקודות","You're offline. Pages and tasks on this device are still searched.":"אין חיבור כרגע. עדיין מחפשים בדפים ובמשימות שבמכשיר.","Says what still works, not only what doesn't.":"אומר מה עדיין עובד, לא רק מה לא.","Pages":"דפים","Calendar":"לוח שנה","More":"עוד","Open pages":"פתיחת הדפים","Dark theme":"ערכת צבעים כהה","Maya Ronen":"מאיה רונן","Jump to a kind of state":"מעבר לסוג מצב","Loaded.":"נטען."});
+function applyHE(){
+  document.documentElement.lang='he';document.documentElement.dir='rtl';
+  document.body.classList.add('tp-he');document.title='Tempo Flow — מחירים';
+  var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentNode;if(!p)return 2;var t=p.nodeName;if(t==='SCRIPT'||t==='STYLE')return 2;return n.nodeValue.trim()?1:2;}});
+  var n,items=[];
+  while(n=w.nextNode())items.push(n);
+  items.forEach(function(node){var raw=node.nodeValue;var key=raw.trim();if(HE[key]){var lead=raw.match(/^\s*/)[0],trail=raw.match(/\s*$/)[0];node.nodeValue=lead+HE[key]+trail;}});
+  ['placeholder','aria-label','title'].forEach(function(attr){
+    document.querySelectorAll('['+attr+']').forEach(function(el){var v=el.getAttribute(attr);if(v&&HE[v.trim()])el.setAttribute(attr,HE[v.trim()]);});
+  });
+  document.querySelectorAll('a[href*="?lang=he"]').forEach(function(a){a.href=a.href.replace('?lang=he','?lang=en');a.setAttribute('lang','en');a.textContent='English';});
+}
+
+function strip(){
+  var wrap=document.createElement('div');wrap.className='tp-state-strip';wrap.setAttribute('aria-label','Prototype state strip');
+  var lbl=document.createElement('b');lbl.textContent='State';wrap.appendChild(lbl);
+  ['default','faq','offline'].forEach(function(s){
+    var a=document.createElement('a');a.href='?state='+s+(lang==='he'?'&lang=he':'');a.textContent=s;
+    if((q.get('state')||'default')===s)a.setAttribute('aria-current','true');
+    wrap.appendChild(a);
+  });
+  var he=document.createElement('a');he.href=lang==='he'?'?state='+(q.get('state')||'default'):'?state='+(q.get('state')||'default')+'&lang=he';
+  he.textContent=lang==='he'?'English':'עברית';he.setAttribute('lang',lang==='he'?'en':'he');wrap.appendChild(he);
+  var root=document.querySelector('.tf-root')||document.body;
+  root.insertBefore(wrap,root.firstChild);
+}
+
+function states(){
+  var state=q.get('state')||'default';
+  if(state==='faq'){var d=document.querySelector('.tp-faq');if(d)d.open=true;}
+  if(state==='offline'){
+    var b=document.createElement('div');b.className='tp-offline';b.setAttribute('role','status');
+    b.textContent=lang==='he'?'אין חיבור לאינטרנט. הדף עדיין עובד.':'You\'re offline. This page still works.';
+    var root=document.querySelector('.tf-root')||document.body;var header=root.querySelector('header');
+    if(header&&header.nextSibling)root.insertBefore(b,header.nextSibling);else root.appendChild(b);
+  }
+}
+
+if(lang==='he')applyHE();
+strip();
+states();
+})();
+</script>
