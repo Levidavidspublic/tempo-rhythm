@@ -1,0 +1,88 @@
+/* Tempo Flow - shared depth polish layer (9 Nov 2026)
+   Loaded after each screen's own styles. Adds the 2.5D pass:
+   one light source, layered paper shadows, watercolour mottling,
+   a settled reveal, and consistent hover depth. No layout changes. */
+
+:root {
+  --tp-polish-ease: cubic-bezier(.22, .68, .28, 1);
+  --tp-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, .92),
+    0 1px 2px -1px rgba(28, 27, 25, .10),
+    0 12px 24px -18px rgba(31, 58, 95, .34),
+    0 32px 64px -44px rgba(31, 58, 95, .40);
+  --tp-shadow-raise:
+    inset 0 1px 0 rgba(255, 255, 255, .96),
+    0 2px 5px -2px rgba(28, 27, 25, .13),
+    0 20px 36px -22px rgba(31, 58, 95, .42),
+    0 48px 88px -56px rgba(31, 58, 95, .46);
+}
+
+/* --- paper depth on app + marketing cards ------------------------------- */
+.tp-card,
+.tp-panel,
+.tp-tier,
+.tp-promise li {
+  box-shadow: var(--tp-shadow-card);
+  transition: box-shadow .2s var(--tp-polish-ease), transform .2s var(--tp-polish-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tp-card:hover,
+  .tp-tier:hover,
+  .tp-promise li:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--tp-shadow-raise);
+  }
+}
+
+.tp-card:focus-within,
+.tp-tier:focus-within {
+  box-shadow: var(--tp-shadow-raise);
+}
+
+/* --- one top-left light, one soft ground shadow (app + auth shells) ----- */
+.tp-planes::after,
+.tp-wash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(58% 44% at 10% -6%, rgba(255, 255, 255, .52), rgba(255, 255, 255, 0) 62%),
+    radial-gradient(72% 42% at 50% 106%, rgba(28, 27, 25, .055), rgba(28, 27, 25, 0) 70%);
+}
+
+
+/* --- glass on floating chrome keeps its own shadow; give it a light edge */
+.tf-glass {
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+
+/* --- the settled reveal (one pass, 240 ms, staggered in fours) --------- */
+.tp-polish-wait { opacity: 0; transform: translateY(10px); }
+.tp-polish-in {
+  animation: tp-polish-rise 240ms var(--tp-polish-ease) both;
+}
+@keyframes tp-polish-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* --- keyboard parity ---------------------------------------------------- */
+.tp-card:focus-visible,
+.tp-tier:focus-visible,
+.tp-panel:focus-visible {
+  outline: 2.5px solid #1F3A5F;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-card, .tp-tier, .tp-promise li, .tp-panel { transition: none; }
+  .tp-polish-wait { opacity: 1; transform: none; }
+  .tp-polish-in { animation: none; }
+  .tp-card:hover, .tp-tier:hover, .tp-promise li:hover { transform: none; }
+}
+
+/* --- one wordmark per view: the rail already carries it on wide screens */
+.tp-shell:not([data-narrow="true"]):not([data-phone="true"]) .tp-topbar-logo { display: none; }
