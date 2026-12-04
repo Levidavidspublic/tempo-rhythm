@@ -76,13 +76,13 @@ describe("whop event mapping", () => {
       mapWhopEvent(
         event(
           "membership.activated",
-          {
-            id: "mem_1",
-            status: "trialing",
-            variant_id: "plan_a",
-            product_id: "prod_a",
-            user_id: "user_a",
-          },
+          JSON.parse(`{
+            "id": "mem_1",
+            "status": "trialing",
+            "variant_id": "plan_a",
+            "product_id": "prod_a",
+            "user_id": "user_a"
+          }`),
           "2026-08-10T17:03:24.291Z"
         ),
         sent
@@ -133,12 +133,15 @@ describe("whop event mapping", () => {
 
   test("reads plan_id on older payloads and the cancel flag", () => {
     const record = mapWhopEvent(
-      event("membership.updated", {
-        id: "mem_1",
-        status: "canceled",
-        plan_id: "plan_old",
-        cancel_at_period_end: true,
-      }),
+      event(
+        "membership.updated",
+        JSON.parse(`{
+          "id": "mem_1",
+          "status": "canceled",
+          "plan_id": "plan_old",
+          "cancel_at_period_end": true
+        }`)
+      ),
       sent
     );
     expect(record?.planId).toBe("plan_old");
