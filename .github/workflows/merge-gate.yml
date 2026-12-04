@@ -80,7 +80,7 @@ jobs:
     if: needs.coderabbit.outputs.fallback == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    permissions: { contents: read, pull-requests: write, issues: write, id-token: write }
+    permissions: { contents: read, pull-requests: read, issues: read }
     steps:
       # Fallback reviewer is Opus only (Claude subscription via CLAUDE_CODE_OAUTH_TOKEN, never an API key).
       # FALLBACK_REVIEW_MODEL may only be "opus"; Sol, Astra, Fable, Terra are hard-blocked.
@@ -97,6 +97,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: anthropics/claude-code-action@97c53473391bff1901034d4b454b5bac7ab7a029 # v1
         with:
+          github_token: ${{ github.token }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: --model opus --allowedTools "Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Write(/tmp/verdict.txt)"
           prompt: |
