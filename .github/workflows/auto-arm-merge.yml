@@ -1,5 +1,6 @@
 name: Auto-arm merge
-# Auto-merge stays off (AGENTS.md). This workflow used to run
+# Superseded (2026-12-04): merge-gate.yml gate 6 arms auto-merge when MERGE_GATE_ENABLED=true.
+# This workflow used to run
 # `gh pr merge --auto --squash` for every non-draft PR into integration,
 # with contents: write and no collaborator check. It no longer arms merge.
 # The job remains so the check name stays, and the token cannot merge.

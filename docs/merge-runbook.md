@@ -20,7 +20,9 @@ feature branches  ──PR──▶  integration  ──(Amit, batched)──▶
 
 ## The merge gates (rule 1.4, Amit, 2 Oct 2026)
 
-Auto-merge is OFF until the merge-gate proof (D4) passes. Until then a PR
+Auto-merge is ON since 2026-12-04 (Amit): with repo variable `MERGE_GATE_ENABLED=true`,
+`merge-gate.yml` arms auto-merge after gates 1-5 pass, and the merge queue merges once the
+required checks are green. Without that variable, a PR
 merges into `integration` only when **all** of these hold:
 
 1. **All required checks are green** — and green means something: the `Test`,

@@ -4,8 +4,14 @@ name: merge-gate
 #   1 scope -> 2 checks (includes 3 google-style) -> 5 coderabbit (5b fallback) -> 6 merge
 #   The former "4 jev judge" job was removed on 2026-11-25 (Amit: Jev checks are gone).
 # pull_request_target: workflow + script come from the base branch; PR code is never checked out or run here.
-# OFF switch: repo variable MERGE_GATE_ENABLED must be "true" for gates 4-6 (judge spend, reviews, merge).
-# Gates 1-3 always run (read-only).
+# OFF switch: repo variable MERGE_GATE_ENABLED must be "true" for gates 5-6 (reviews, merge).
+# Gates 1-2 always run (read-only).
+# Auto-merge (Amit, 2026-12-04: "auto-merge once all the checks are clean"): with MERGE_GATE_ENABLED=true,
+# gate 6 arms auto-merge on every ready, same-repo PR into integration that is not REVIEW ONLY / DO NOT MERGE
+# and has no blocked:* label. GitHub then queues it (merge queue, squash) once the required checks are green.
+# A new push turns auto-merge off ("0 disarm") until gates 1-5 pass again on the new head, so the review
+# always covers the commit that merges. Arming uses FACTORY_BATCH_TOKEN (Division6066, R15) so merge_group
+# CI and the push workflows after the merge start; without it, github.token.
 on:
   pull_request_target:
     branches: [integration]
@@ -26,6 +32,18 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  disarm:
+    name: 0 disarm on new push
+    if: github.event.action == 'synchronize' && github.event.pull_request.auto_merge != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: write, pull-requests: write }
+    steps:
+      - name: Turn auto-merge off until gates 1-5 pass on the new head
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_BATCH_TOKEN || github.token }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto || echo "auto-merge was already off"
+
   scope:
     name: 1 scope
     runs-on: ubuntu-latest
@@ -118,4 +136,26 @@ jobs:
         with: { sparse-checkout: scripts/factory, persist-credentials: false }
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
       - run: bun scripts/factory/merge-gate.mjs merge
-      - run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto
+      - name: Hard guard - same repo, ready, not review-only, not blocked (read live)
+        id: guard
+        run: |
+          info=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,isDraft,isCrossRepository,title,labels,baseRefName)
+          why=""
+          [ "$(jq -r .state <<<"$info")" = OPEN ] || why="not open"
+          [ "$(jq -r .baseRefName <<<"$info")" = integration ] || why="base is not integration"
+          [ "$(jq -r .isDraft <<<"$info")" = false ] || why="draft"
+          [ "$(jq -r .isCrossRepository <<<"$info")" = false ] || why="head is a fork"
+          jq -e '.title | test("REVIEW ONLY|DO NOT MERGE"; "i") | not' <<<"$info" >/dev/null || why="title says do not merge"
+          jq -e '[.labels[].name | ascii_downcase | select(startswith("blocked") or . == "do-not-merge" or . == "review-only")] | length == 0' <<<"$info" >/dev/null || why="blocking label"
+          if [ -n "$why" ]; then
+            echo "## 6 merge" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Not armed: $why." >> "$GITHUB_STEP_SUMMARY"
+            echo "arm=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "arm=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Arm auto-merge (merge queue, squash)
+        if: steps.guard.outputs.arm == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_BATCH_TOKEN || github.token }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto
