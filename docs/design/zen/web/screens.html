@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo Flow - Screen index</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ground:#F7F3EA;--paper:#FBF9F4;--ink:#1C1B19;--muted:#57514A;--line:rgba(28,27,25,.14);--indigo:#1F3A5F;--seal:#B3362B;--sakura:#B4436A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:"Source Sans 3",system-ui,sans-serif;line-height:1.5}
+.wash{position:fixed;inset:0;pointer-events:none;background:radial-gradient(46% 40% at 12% 0%,rgba(156,184,214,.28),transparent 70%),radial-gradient(40% 36% at 92% 6%,rgba(242,198,207,.26),transparent 72%)}
+main{position:relative;max-width:1120px;margin:0 auto;padding:40px 24px 72px}
+.top{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;margin-bottom:28px}
+.brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+.brand span{font-family:Newsreader,serif;font-size:21px}
+.top nav{display:flex;gap:18px;font-size:15px}
+.top a{color:var(--ink)}
+h1{font-family:Newsreader,serif;font-weight:500;font-size:clamp(32px,6vw,52px);line-height:1.05;margin:8px 0 10px}
+.lede{color:var(--muted);max-width:62ch;margin:0 0 8px}
+.totals{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 8px}
+.pill{display:inline-flex;gap:6px;align-items:center;min-height:32px;padding:0 12px;border-radius:999px;background:var(--paper);border:1px solid var(--line);font-size:13px}
+.pill b{font-family:"IBM Plex Mono",monospace;font-size:12px}
+.grp{margin-top:34px}
+.grp h2{font-family:Newsreader,serif;font-weight:500;font-size:24px;margin:0 0 10px;display:flex;gap:10px;align-items:baseline}
+.count{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--muted)}
+.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:18px minmax(190px,1.1fr) minmax(120px,.9fr) minmax(200px,1.4fr) 74px;gap:12px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px}
+.dot{width:9px;height:9px;border-radius:50%;background:transparent;border:1.5px solid var(--muted);justify-self:center}
+.dot.on{background:#3B6948;border-color:#3B6948}
+.id{font-family:"IBM Plex Mono",monospace;font-size:12.5px;overflow-wrap:anywhere}
+.id a{color:var(--indigo)}
+.area{color:var(--muted)}
+.route{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.st{font-family:"IBM Plex Mono",monospace;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);text-align:end}
+.st.on{color:#2F5A3B}
+@media(max-width:760px){.row{grid-template-columns:16px 1fr 68px;grid-auto-rows:auto}.area{grid-column:2}.route{display:none}}
+</style><link rel="stylesheet" href="assets/tp-polish.css">
+</head>
+<body><div class="wash" aria-hidden="true"></div>
+<main>
+<div class="top"><a class="brand" href="index.html"><svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32" width="30" height="30"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg><span>Tempo Flow</span></a><nav aria-label="Main"><a href="index.html">Home</a><a href="all-screens.html">All screens</a><a href="mobile/index.html">Mobile</a><a href="DESIGN.md">Design</a><a href="public-pricing.html">Pricing</a><a href="public-about.html">About</a><a href="public-contact.html">Contact</a></nav></div>
+<h1>Every screen in Tempo</h1>
+<p class="lede">The build index for the alpha, MVP, Gen 1 and Gen 2 releases. Every screen in the PRD pack is built; open one to review it.</p>
+<div class="totals"><span class="pill"><b>85</b> built of <b>85</b></span><span class="pill"><b>0</b> queued</span><span class="pill">Updated 9 Nov 2026</span></div>
+
+<section class="grp">
+<h2>alpha <span class="count">59/59</span></h2>
+<ol class="list"><li class="row" id="public-coming-soon">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="public-coming-soon.html">public-coming-soon</a></span>
+<span class="area">Public site</span>
+<span class="route">web: (marketing)/  (until launch)</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="public-contact">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="public-contact.html">public-contact</a></span>
+<span class="area">Public site</span>
+<span class="route">web: (marketing)/contact</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="public-pricing">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="public-pricing.html">public-pricing</a></span>
+<span class="area">Public site</span>
+<span class="route">web: (marketing)/pricing</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="sign-in-sign-in">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="sign-in-sign-in.html">sign-in-sign-in</a></span>
+<span class="area">Sign-in</span>
+<span class="route">web: sign-in</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="sign-in-sign-up">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="sign-in-sign-up.html">sign-in-sign-up</a></span>
+<span class="area">Sign-in</span>
+<span class="route">web: sign-up</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="sign-in-link-sent">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="sign-in-link-sent.html">sign-in-link-sent</a></span>
+<span class="area">Sign-in</span>
+<span class="route">web: link-sent</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="sign-in-approval-pending">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="sign-in-approval-pending.html">sign-in-approval-pending</a></span>
+<span class="area">Sign-in</span>
+<span class="route">web: approval-pending</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="sign-in-onboarding">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="sign-in-onboarding.html">sign-in-onboarding</a></span>
+<span class="area">Sign-in</span>
+<span class="route">web: (bare)/onboarding</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="today-today">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="today-today.html">today-today</a></span>
+<span class="area">Today and reflection</span>
+<span class="route">web: (tempo)/today</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="today-brain-dump">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="today-brain-dump.html">today-brain-dump</a></span>
+<span class="area">Today and reflection</span>
+<span class="route">web: (tempo)/brain-dump</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="today-journal">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="today-journal.html">today-journal</a></span>
+<span class="area">Today and reflection</span>
+<span class="route">web: (tempo)/journal</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="today-insights">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="today-insights.html">today-insights</a></span>
+<span class="area">Today and reflection</span>
+<span class="route">web: (tempo)/insights</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="today-activity">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="today-activity.html">today-activity</a></span>
+<span class="area">Today and reflection</span>
+<span class="route">web: (tempo)/activity</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="today-notifications">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="today-notifications.html">today-notifications</a></span>
+<span class="area">Today and reflection</span>
+<span class="route">web: (tempo)/notifications</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="chat-coach-panel">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="chat-coach-panel.html">chat-coach-panel</a></span>
+<span class="area">Chat (coach)</span>
+<span class="route">web: (tempo)/today</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="chat-coach-thread">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="chat-coach-thread.html">chat-coach-thread</a></span>
+<span class="area">Chat (coach)</span>
+<span class="route">web: (tempo)/coach/[threadId]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="chat-coach-history">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="chat-coach-history.html">chat-coach-history</a></span>
+<span class="area">Chat (coach)</span>
+<span class="route">web: (tempo)/history</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="notes-notes-list">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="notes-notes-list.html">notes-notes-list</a></span>
+<span class="area">Notes</span>
+<span class="route">web: (tempo)/notes</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="notes-page-editor">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="notes-page-editor.html">notes-page-editor</a></span>
+<span class="area">Notes</span>
+<span class="route">web: (tempo)/notes/[id]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="notes-new-page">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="notes-new-page.html">notes-new-page</a></span>
+<span class="area">Notes</span>
+<span class="route">web: (tempo)/notes/new</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="notes-daily-note">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="notes-daily-note.html">notes-daily-note</a></span>
+<span class="area">Notes</span>
+<span class="route">web: (bare)/daily-note</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="notes-weekly-page">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="notes-weekly-page.html">notes-weekly-page</a></span>
+<span class="area">Notes</span>
+<span class="route">web: (tempo)/week/[week]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-tasks-list">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-tasks-list.html">tasks-tasks-list</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">web: (tempo)/tasks</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-task-sheet">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-task-sheet.html">tasks-task-sheet</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">apps/web/components/tasks/TaskSheet.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-goals">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-goals.html">tasks-goals</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">web: (tempo)/goals</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-goal-detail">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-goal-detail.html">tasks-goal-detail</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">web: (tempo)/goals/[id]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-goals-progress">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-goals-progress.html">tasks-goals-progress</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">web: (tempo)/goals/progress</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-projects">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-projects.html">tasks-projects</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">web: (tempo)/projects</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-project-detail">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-project-detail.html">tasks-project-detail</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">web: (tempo)/projects/[id]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-project-kanban">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-project-kanban.html">tasks-project-kanban</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">web: (tempo)/projects/[id]/kanban</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="tasks-nags">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="tasks-nags.html">tasks-nags</a></span>
+<span class="area">Tasks, goals, projects and nags</span>
+<span class="route">web: (tempo)/nags</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="calendar-calendar">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="calendar-calendar.html">calendar-calendar</a></span>
+<span class="area">Calendar and planning</span>
+<span class="route">web: (tempo)/calendar</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="calendar-plan">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="calendar-plan.html">calendar-plan</a></span>
+<span class="area">Calendar and planning</span>
+<span class="route">web: (tempo)/plan</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="habits-habits">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="habits-habits.html">habits-habits</a></span>
+<span class="area">Habits and routines</span>
+<span class="route">web: (tempo)/habits</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="habits-habit-detail">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="habits-habit-detail.html">habits-habit-detail</a></span>
+<span class="area">Habits and routines</span>
+<span class="route">web: (tempo)/habits/[id]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="habits-routines">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="habits-routines.html">habits-routines</a></span>
+<span class="area">Habits and routines</span>
+<span class="route">web: (tempo)/routines</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="habits-routine-detail">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="habits-routine-detail.html">habits-routine-detail</a></span>
+<span class="area">Habits and routines</span>
+<span class="route">web: (tempo)/routines/[id]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="search-search">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="search-search.html">search-search</a></span>
+<span class="area">Search and navigation</span>
+<span class="route">web: (tempo)/search</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="search-command-palette">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="search-command-palette.html">search-command-palette</a></span>
+<span class="area">Search and navigation</span>
+<span class="route">web: (tempo)/command</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="modules-modules">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="modules-modules.html">modules-modules</a></span>
+<span class="area">Modules and templates</span>
+<span class="route">web: (tempo)/modules</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="modules-module-preview">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="modules-module-preview.html">modules-module-preview</a></span>
+<span class="area">Modules and templates</span>
+<span class="route">web: (tempo)/modules/preview/[draftId]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="modules-templates">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="modules-templates.html">modules-templates</a></span>
+<span class="area">Modules and templates</span>
+<span class="route">web: (tempo)/templates</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="modules-template-builder">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="modules-template-builder.html">modules-template-builder</a></span>
+<span class="area">Modules and templates</span>
+<span class="route">web: (bare)/templates/builder</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="modules-template-run">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="modules-template-run.html">modules-template-run</a></span>
+<span class="area">Modules and templates</span>
+<span class="route">web: (bare)/templates/run/[id]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="modules-template-editor">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="modules-template-editor.html">modules-template-editor</a></span>
+<span class="area">Modules and templates</span>
+<span class="route">web: (tempo)/templates/editor/[id]</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="modules-template-sketch">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="modules-template-sketch.html">modules-template-sketch</a></span>
+<span class="area">Modules and templates</span>
+<span class="route">web: (tempo)/templates/sketch</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="settings-profile">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="settings-profile.html">settings-profile</a></span>
+<span class="area">Settings and memory</span>
+<span class="route">web: (tempo)/settings/profile</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="settings-preferences">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="settings-preferences.html">settings-preferences</a></span>
+<span class="area">Settings and memory</span>
+<span class="route">web: (tempo)/settings/preferences</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="settings-privacy">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="settings-privacy.html">settings-privacy</a></span>
+<span class="area">Settings and memory</span>
+<span class="route">web: (tempo)/settings/privacy</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="settings-memory">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="settings-memory.html">settings-memory</a></span>
+<span class="area">Settings and memory</span>
+<span class="route">web: (tempo)/settings/memory</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="settings-memory-import">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="settings-memory-import.html">settings-memory-import</a></span>
+<span class="area">Settings and memory</span>
+<span class="route">web: (tempo)/settings/memory/import</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="settings-ask-founder">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="settings-ask-founder.html">settings-ask-founder</a></span>
+<span class="area">Settings and memory</span>
+<span class="route">web: (tempo)/ask-founder</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="billing-billing">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="billing-billing.html">billing-billing</a></span>
+<span class="area">Plans and billing</span>
+<span class="route">web: (tempo)/settings/billing</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="billing-trial-end">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="billing-trial-end.html">billing-trial-end</a></span>
+<span class="area">Plans and billing</span>
+<span class="route">web: (bare)/billing/trial-end</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="public-landing">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="public-landing.html">public-landing</a></span>
+<span class="area">Public site</span>
+<span class="route">web: (marketing)</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="public-about">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="public-about.html">public-about</a></span>
+<span class="area">Public site</span>
+<span class="route">web: (marketing)/about</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="public-changelog">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="public-changelog.html">public-changelog</a></span>
+<span class="area">Public site</span>
+<span class="route">web: (marketing)/changelog</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="system-offline">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="system-offline.html">system-offline</a></span>
+<span class="area">System</span>
+<span class="route">web: sw.ts</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="system-empty-states">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="system-empty-states.html">system-empty-states</a></span>
+<span class="area">System</span>
+<span class="route">web: (tempo)/empty-states</span>
+<span class="st on">Built</span>
+</li>
+</ol>
+</section>
+<section class="grp">
+<h2>MVP <span class="count">13/13</span></h2>
+<ol class="list"><li class="row" id="mobile-today">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-today.html">mobile-today</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/(tabs)/today.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-capture">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-capture.html">mobile-capture</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/capture.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-coach">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-coach.html">mobile-coach</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/(tabs)/coach.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-voice-call">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-voice-call.html">mobile-voice-call</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/voice-call.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-tasks">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-tasks.html">mobile-tasks</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/(tabs)/tasks.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-notes">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-notes.html">mobile-notes</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/(tabs)/notes.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-journal">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-journal.html">mobile-journal</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/journal.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-habits">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-habits.html">mobile-habits</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/habits.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-calendar">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-calendar.html">mobile-calendar</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/calendar.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-routines">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-routines.html">mobile-routines</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/routines.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-templates">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-templates.html">mobile-templates</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/templates.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-settings">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-settings.html">mobile-settings</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/settings.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-onboarding">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-onboarding.html">mobile-onboarding</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (auth)/onboarding.tsx</span>
+<span class="st on">Built</span>
+</li>
+</ol>
+</section>
+<section class="grp">
+<h2>Gen 1 <span class="count">6/6</span></h2>
+<ol class="list"><li class="row" id="chat-voice-call">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="chat-voice-call.html">chat-voice-call</a></span>
+<span class="area">Chat (coach)</span>
+<span class="route">apps/web/components/coach/voice/VoiceCall.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="settings-byok">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="settings-byok.html">settings-byok</a></span>
+<span class="area">Settings and memory</span>
+<span class="route">web: (tempo)/settings/byok</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-study-decks">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-study-decks.html">mobile-study-decks</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/study/index.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-study-review">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-study-review.html">mobile-study-review</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/study/review.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-study-test">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-study-test.html">mobile-study-test</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/study/test.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-study-stats">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-study-stats.html">mobile-study-stats</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/study/stats.tsx</span>
+<span class="st on">Built</span>
+</li>
+</ol>
+</section>
+<section class="grp">
+<h2>Gen 2 <span class="count">7/7</span></h2>
+<ol class="list"><li class="row" id="billing-family-plan">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="billing-family-plan.html">billing-family-plan</a></span>
+<span class="area">Plans and billing</span>
+<span class="route">web: (tempo)/settings/family</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-enable-push">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-enable-push.html">mobile-enable-push</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/enable-push.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="mobile-notification-prefs">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="mobile-notification-prefs.html">mobile-notification-prefs</a></span>
+<span class="area">Mobile app (Expo)</span>
+<span class="route">mobile: (tempo)/notifications.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="desktop-settings">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="desktop-settings.html">desktop-settings</a></span>
+<span class="area">Desktop app (Tauri)</span>
+<span class="route">apps/desktop/src/ui/Settings.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="desktop-onboarding">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="desktop-onboarding.html">desktop-onboarding</a></span>
+<span class="area">Desktop app (Tauri)</span>
+<span class="route">apps/desktop/src/ui/Onboarding.tsx</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="marketplace-marketplace">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="marketplace-marketplace.html">marketplace-marketplace</a></span>
+<span class="area">Marketplace</span>
+<span class="route">web: (tempo)/marketplace</span>
+<span class="st on">Built</span>
+</li>
+<li class="row" id="marketplace-plugin-detail">
+<span class="dot on" aria-hidden="true"></span>
+<span class="id"><a href="marketplace-plugin-detail.html">marketplace-plugin-detail</a></span>
+<span class="area">Marketplace</span>
+<span class="route">web: (tempo)/marketplace/[slug]</span>
+<span class="st on">Built</span>
+</li>
+</ol>
+</section>
+<section class="grp"><h2>Extra <span class="count">1</span></h2><ol class="list"><li class="row"><span class="dot on" aria-hidden="true"></span><span class="id"><a href="admin-approvals.html">admin-approvals</a></span><span class="area">not in PRD</span><span class="route">built for review</span><span class="st on">Built</span></li></ol></section>
+</main><script src="assets/tp-polish.js" defer></script>
+</body></html>

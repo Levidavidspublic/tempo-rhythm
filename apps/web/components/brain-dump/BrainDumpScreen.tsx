@@ -16,6 +16,7 @@ import {
   tabSessionStore,
 } from "@/lib/brain-dump-session";
 import { addedNotice, nowTaskIds } from "@/lib/brain-dump-today";
+import { BRAIN_DUMP_SORT_DEADLINE_MS, bindBounded, createAttemptGate } from "@/lib/bounded-wait";
 import { dayTokens } from "@/lib/editor/markdown-model";
 import { localIsoDate } from "@/lib/period-pages";
 import { useLocalDayBounds } from "@/lib/useLocalDayBounds";
@@ -67,7 +68,9 @@ function readSavedPages(now: number): SavedPage[] {
 }
 
 function writeSavedPages(pages: SavedPage[], now: number) {
-  const live = pages.filter((page) => page.undoUntil > now).map(({ id, undoUntil }) => ({ id, undoUntil }));
+  const live = pages
+    .filter((page) => page.undoUntil > now)
+    .map(({ id, undoUntil }) => ({ id, undoUntil }));
   savedPagesInMemory = live;
   try {
     if (live.length === 0) window.sessionStorage.removeItem(SAVED_PAGES_KEY);
@@ -78,7 +81,11 @@ function writeSavedPages(pages: SavedPage[], now: number) {
 }
 
 const URGENCY_KEY = { now: "bd.now", soon: "bd.soon", later: "bd.later" } as const;
-const URGENCY_TONE: Record<Urgency, string | undefined> = { now: "caution", soon: "info", later: undefined };
+const URGENCY_TONE: Record<Urgency, string | undefined> = {
+  now: "caution",
+  soon: "info",
+  later: undefined,
+};
 
 /**
  * Brain dump (docs/design/v3/screens/web/brain-dump.html): type everything, sort it into a
@@ -105,6 +112,10 @@ export function BrainDumpScreen() {
   const [doneMessage, setDoneMessage] = useState("");
   const [doneOnToday, setDoneOnToday] = useState(false);
   const [isSorting, setIsSorting] = useState(false);
+  // The sort passed its deadline. The typed text stays; Retry starts a newer attempt.
+  const [stalled, setStalled] = useState(false);
+  const sortAttempts = useRef(createAttemptGate());
+  const sortButtonRef = useRef<HTMLButtonElement>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   // Pages "Save as a page" made here, newest first: each keeps its Open link and its own Undo
@@ -114,6 +125,9 @@ export function BrainDumpScreen() {
   const [undoingId, setUndoingId] = useState<string | null>(null);
 
   useEffect(() => setSavedPages(readSavedPages(Date.now())), []);
+  useEffect(() => {
+    if (stalled) sortButtonRef.current?.focus();
+  }, [stalled]);
   useEffect(() => {
     if (savedState) writeSavedPages(savedState, Date.now());
   }, [savedState]);
@@ -137,34 +151,76 @@ export function BrainDumpScreen() {
   const visibleCount = plan ? plan.priorities.length - rejected.length : 0;
   const busy = isSorting || isAdding || isSaving;
 
-  const handleSort = useCallback(async () => {
+  const handleSort = useCallback(() => {
     if (!canSubmit(draft)) {
+      setStalled(false);
       setError(t("bd.needText"));
       return;
     }
     setError("");
+    setStalled(false);
     setDoneMessage("");
     setPlan(null);
     setAccepted([]);
     setRejected([]);
     setCrisisCard(null);
     setIsSorting(true);
-    try {
-      const { isCrisis } = await convex.query(api.crisis.check, { text: draft });
-      if (isCrisis) {
-        setCrisisCard(await convex.query(api.crisis.resourcesCard, {}));
-        return;
-      }
-      const sorted = await prioritize({ rawText: draft });
-      setPlan(sorted);
-      // Kept at once, even if the person left while it was sorting, so the model call isn't wasted.
-      const kept = { draft, plan: sorted, accepted: [], rejected: [], savedPageId: null };
-      saveBrainDumpSession(tabSessionStore(), kept, Date.now());
-    } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : t("bd.error"));
-    } finally {
-      setIsSorting(false);
-    }
+    const attempt = sortAttempts.current.begin();
+    const text = draft;
+    bindBounded({
+      attempt,
+      ms: BRAIN_DUMP_SORT_DEADLINE_MS,
+      // One deadline for the whole sort. A late result is dropped once this attempt closes.
+      work: (async () => {
+        const { isCrisis } = await convex.query(api.crisis.check, { text });
+        // The deadline may have passed, or Retry may have started. Do not start the next call.
+        if (attempt.closed() || !attempt.isCurrent()) {
+          return { kind: "dropped" as const };
+        }
+        if (isCrisis) {
+          const card = await convex.query(api.crisis.resourcesCard, {});
+          return { kind: "crisis" as const, card };
+        }
+        const plan = await prioritize({ rawText: text });
+        return { kind: "plan" as const, plan };
+      })(),
+      onValue: (result) => {
+        if (result.kind === "dropped") return;
+        setIsSorting(false);
+        switch (result.kind) {
+          case "crisis":
+            setCrisisCard(result.card);
+            return;
+          case "plan": {
+            setPlan(result.plan);
+            // Kept at once, even if the person left while it was sorting, so the model call isn't wasted.
+            const kept = {
+              draft: text,
+              plan: result.plan,
+              accepted: [],
+              rejected: [],
+              savedPageId: null,
+            };
+            saveBrainDumpSession(tabSessionStore(), kept, Date.now());
+            return;
+          }
+          default: {
+            const unreachable: never = result;
+            return unreachable;
+          }
+        }
+      },
+      onTimeout: () => {
+        setIsSorting(false);
+        setStalled(true);
+        setError(t("bd.stalled"));
+      },
+      onError: (err) => {
+        setIsSorting(false);
+        setStalled(false);
+        setError(err instanceof Error && err.message ? err.message : t("bd.error"));
+      },
+    });
   }, [convex, draft, prioritize, t]);
 
   const handleAccept = useCallback((index: number) => {
@@ -187,7 +243,9 @@ export function BrainDumpScreen() {
       clearBrainDumpSession(tabSessionStore());
       // Now lines also go on today (lib/brain-dump-today.ts); one that fails stays in Tasks.
       const moved = await Promise.allSettled(
-        nowTaskIds(toAdd, result.taskIds).map((taskId) => updateTask({ taskId, dueAt: bounds.endMs - 1 })),
+        nowTaskIds(toAdd, result.taskIds).map((taskId) =>
+          updateTask({ taskId, dueAt: bounds.endMs - 1 })
+        )
       );
       const onToday = moved.filter((outcome) => outcome.status === "fulfilled").length;
       setDoneMessage(addedNotice(result.created, onToday, t));
@@ -241,7 +299,7 @@ export function BrainDumpScreen() {
         setUndoingId(null);
       }
     },
-    [removeNote, t, undoingId],
+    [removeNote, t, undoingId]
   );
 
   if (crisisCard) {
@@ -259,7 +317,11 @@ export function BrainDumpScreen() {
             ))}
           </ul>
           <div className="bd-actions">
-            <button type="button" className="tp-btn tp-btn--secondary" onClick={() => setCrisisCard(null)}>
+            <button
+              type="button"
+              className="tp-btn tp-btn--secondary"
+              onClick={() => setCrisisCard(null)}
+            >
               {t("bd.back")}
             </button>
           </div>
@@ -277,7 +339,11 @@ export function BrainDumpScreen() {
         </div>
       </header>
 
-      <section className="tp-surface" data-component="Surface" aria-labelledby={`${textareaId}-label`}>
+      <section
+        className="tp-surface"
+        data-component="Surface"
+        aria-labelledby={`${textareaId}-label`}
+      >
         <div className="tp-field" data-component="Field">
           <label className="tp-label" htmlFor={textareaId} id={`${textareaId}-label`}>
             {t("bd.label")}
@@ -322,14 +388,16 @@ export function BrainDumpScreen() {
         ))}
         <div className="bd-actions">
           <button
+            ref={sortButtonRef}
             type="button"
             className="tp-btn tp-btn--primary"
-            onClick={() => void handleSort()}
+            onClick={() => handleSort()}
             // Not disabled when empty: the press itself shows the "type something first" hint.
             disabled={busy}
+            data-stall={stalled ? "true" : undefined}
           >
             <TpIcon name="sparkle" size="sm" />
-            <span>{isSorting ? t("bd.sorting") : t("bd.sort")}</span>
+            <span>{isSorting ? t("bd.sorting") : stalled ? t("bd.retry") : t("bd.sort")}</span>
           </button>
           {draft ? (
             <button
@@ -342,6 +410,7 @@ export function BrainDumpScreen() {
                 setAccepted([]);
                 setRejected([]);
                 setError("");
+                setStalled(false);
               }}
             >
               {t("bd.clear")}
@@ -365,7 +434,9 @@ export function BrainDumpScreen() {
             <h2 className="tp-section__title" id="bd-order">
               {t("bd.order")}
             </h2>
-            <span className="tp-section__count tp-num">{t("bd.count").replace("{n}", String(visibleCount))}</span>
+            <span className="tp-section__count tp-num">
+              {t("bd.count").replace("{n}", String(visibleCount))}
+            </span>
           </div>
           {plan.summary ? (
             <p className="tp-muted" dir="auto">
@@ -383,7 +454,11 @@ export function BrainDumpScreen() {
             const rows = group.items.filter((entry) => !rejected.includes(entry.index));
             if (rows.length === 0) return null;
             return (
-              <section key={group.urgency} className="bd-group" aria-label={t(URGENCY_KEY[group.urgency])}>
+              <section
+                key={group.urgency}
+                className="bd-group"
+                aria-label={t(URGENCY_KEY[group.urgency])}
+              >
                 <h3 className="bd-group__title">
                   <span className="tp-badge" data-tone={URGENCY_TONE[group.urgency]}>
                     {t(URGENCY_KEY[group.urgency])}
@@ -393,7 +468,11 @@ export function BrainDumpScreen() {
                   {rows.map(({ index, item }) => {
                     const isAccepted = accepted.includes(index);
                     return (
-                      <li key={index} className="tp-import-row" data-choice={isAccepted ? "keep" : undefined}>
+                      <li
+                        key={index}
+                        className="tp-import-row"
+                        data-choice={isAccepted ? "keep" : undefined}
+                      >
                         <p className="tp-import-row__text" dir="auto">
                           <strong>{item.title}</strong>
                         </p>
@@ -406,9 +485,17 @@ export function BrainDumpScreen() {
                           <span className="bd-row__actions">
                             <button
                               type="button"
-                              className={isAccepted ? "tp-btn tp-btn--primary tp-btn--sm" : "tp-btn tp-btn--secondary tp-btn--sm"}
+                              className={
+                                isAccepted
+                                  ? "tp-btn tp-btn--primary tp-btn--sm"
+                                  : "tp-btn tp-btn--secondary tp-btn--sm"
+                              }
                               aria-pressed={isAccepted}
-                              disabled={isAdding || isSaving || (!isAccepted && accepted.length >= MAX_ACCEPTED)}
+                              disabled={
+                                isAdding ||
+                                isSaving ||
+                                (!isAccepted && accepted.length >= MAX_ACCEPTED)
+                              }
                               onClick={() => handleAccept(index)}
                             >
                               <TpIcon name="check" size="sm" />

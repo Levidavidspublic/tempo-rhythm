@@ -4,8 +4,21 @@ import {
   nextjsMiddlewareRedirect,
 } from "@convex-dev/auth/nextjs/server";
 import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
+import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
-import { decideEntryRedirect, PUBLIC_ROUTE_PATTERNS } from "./lib/rootEntry";
+import { hasVerifiedInsforgeSession } from "./lib/insforge/server-session";
+import {
+  previewSignInBounce,
+  previewSignInCookieHeaders,
+  signedPreviewSignInHint,
+} from "./lib/preview-sign-in-origin";
+import {
+  CALENDAR_E2E_BYPASS_OPTION,
+  decideEntryRedirect,
+  hasAuthenticatedEntrySession,
+  isInsforgeRefreshRequest,
+  PUBLIC_ROUTE_PATTERNS,
+} from "./lib/rootEntry";
 import { appProxyApplies, decideComingSoon, getSurface } from "./lib/surface";
 
 const isPublicRoute = createRouteMatcher([...PUBLIC_ROUTE_PATTERNS]);
@@ -21,36 +34,34 @@ const isCoreTaskViewRoute = createRouteMatcher([
 ]);
 
 // Wiring smoke specs (tests/e2e/wiring/) open these signed out under the same dev-only bypass.
-const isWiringE2ERoute = createRouteMatcher([...E2E_WIRING_ROUTES]);
+const isWiringE2eRoute = createRouteMatcher([...E2E_WIRING_ROUTES]);
 
 const appProxy = convexAuthNextjsMiddleware(async (request: NextRequest, ctx) => {
   if (
     process.env.NODE_ENV !== "production" &&
     process.env.TEMPO_E2E_AUTH_BYPASS === "1" &&
     process.env.NEXT_PUBLIC_TEMPO_E2E_AUTH_BYPASS === "1" &&
-    (isCoreTaskViewRoute(request) || isWiringE2ERoute(request))
+    (isCoreTaskViewRoute(request) || isWiringE2eRoute(request))
   ) {
     return;
   }
 
   const { convexAuth } = ctx;
-  const isCalendarE2EBypass =
+  const isCalendarE2eBypass =
     process.env.NODE_ENV !== "production" &&
     process.env.TEMPO_E2E_PUBLIC_CALENDAR === "1" &&
     request.nextUrl.pathname === "/calendar";
-  let isAuthenticated = false;
-  try {
-    isAuthenticated = await convexAuth.isAuthenticated();
-  } catch {
-    isAuthenticated = false;
-  }
+  const isAuthenticated = await hasAuthenticatedEntrySession(
+    convexAuth.isAuthenticated,
+    DATA_BACKEND === "insforge" ? () => hasVerifiedInsforgeSession(request) : undefined
+  );
 
   const redirectTo = decideEntryRedirect({
     pathname: request.nextUrl.pathname,
     search: request.nextUrl.search,
     isAuthenticated,
     isPublicRoute: isPublicRoute(request),
-    isCalendarE2EBypass,
+    [CALENDAR_E2E_BYPASS_OPTION]: isCalendarE2eBypass,
   });
   if (redirectTo) {
     return nextjsMiddlewareRedirect(request, redirectTo);
@@ -78,15 +89,49 @@ function comingSoonProxy(request: NextRequest): NextResponse {
   }
 }
 
+function withPreviewSignInHint(response: Response, cookies: string[]): Response {
+  for (const cookie of cookies) response.headers.append("set-cookie", cookie);
+  return response;
+}
+
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
-export default function proxy(request: NextRequest, event: NextFetchEvent) {
+export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (getSurface() === "coming-soon") {
     return comingSoonProxy(request);
   }
-  if (!appProxyApplies(request.nextUrl.pathname)) {
-    return NextResponse.next();
+  const previewEnv = {
+    vercelEnv: process.env.VERCEL_ENV,
+    vercelBranchUrl: process.env.VERCEL_BRANCH_URL,
+    vercelUrl: process.env.VERCEL_URL,
+    secret: process.env.TEMPO_PREVIEW_SIGN_IN_SECRET,
+  };
+  const bounce = await previewSignInBounce({
+    vercelEnv: previewEnv.vercelEnv,
+    method: request.method,
+    url: request.url,
+    secret: previewEnv.secret,
+  });
+  if (bounce) {
+    const response = NextResponse.redirect(bounce);
+    response.headers.set("cache-control", "no-store");
+    return response;
   }
-  return appProxy(request, event);
+  const hint = await signedPreviewSignInHint({
+    ...previewEnv,
+    requestHost: request.nextUrl.hostname,
+  });
+  const cookies = previewSignInCookieHeaders(hint);
+  if (!appProxyApplies(request.nextUrl.pathname)) {
+    return withPreviewSignInHint(NextResponse.next(), cookies);
+  }
+  if (isInsforgeRefreshRequest(request.nextUrl.pathname, request.method, DATA_BACKEND)) {
+    return withPreviewSignInHint(NextResponse.next(), cookies);
+  }
+  const continued = await appProxy(request, event);
+  return withPreviewSignInHint(
+    continued instanceof Response ? continued : NextResponse.next(),
+    cookies
+  );
 }
 
 export const config = {
