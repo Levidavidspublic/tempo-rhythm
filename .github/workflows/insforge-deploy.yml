@@ -11,12 +11,6 @@ on:
       - ".github/workflows/insforge-deploy.yml"
       - "scripts/factory/deploy-insforge-preview.mjs"
   workflow_dispatch:
-    inputs:
-      apply:
-        description: Apply pending migrations and deploy edge functions
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -28,10 +22,7 @@ concurrency:
 jobs:
   deploy:
     name: insforge deploy (preview)
-    if: >-
-      github.ref == 'refs/heads/integration' &&
-      ((github.event_name == 'workflow_dispatch' && !inputs.apply) ||
-       vars.INSFORGE_DEPLOY_ENABLED == 'true')
+    if: github.ref == 'refs/heads/integration' && vars.INSFORGE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,11 +32,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Check preview migration history and deploy when enabled
+      - name: Apply pending preview migrations and deploy edge functions
         env:
           INSFORGE_PREVIEW_ORIGIN: ${{ vars.INSFORGE_PREVIEW_ORIGIN }}
           INSFORGE_API_BASE_URL: ${{ secrets.INSFORGE_API_BASE_URL }}
           INSFORGE_API_KEY: ${{ secrets.INSFORGE_API_KEY }}
-          APPLY_PREVIEW: ${{ github.event_name == 'push' || inputs.apply }}
         working-directory: insforge
         run: node ../scripts/factory/deploy-insforge-preview.mjs

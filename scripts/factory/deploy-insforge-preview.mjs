@@ -158,7 +158,6 @@ async function main() {
     `Preview migrations applied: ${applied} (${remoteOnly} remote-only). ` +
     `Pending: ${pending.length}. Edge functions: ${sources.length}.`
   );
-  if (process.env.APPLY_PREVIEW !== "true") return;
   for (const migration of pending) {
     const { version, name, statements } = await (await request(origin, endpoint, "POST", migration)).json();
     if (version !== migration.version || name !== migration.name || !Array.isArray(statements) ||
