@@ -53,7 +53,9 @@ jobs:
           jq -e '[.labels[].name | ascii_downcase | select(startswith("blocked") or . == "do-not-merge" or . == "review-only")] | length == 0' <<<"$info" >/dev/null || why="blocking label"
           if [ -z "$why" ]; then echo "Auto-merge stays as it is."; exit 0; fi
           if [ "$armed" = true ]; then gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto; fi
-          if [ -n "$queued" ] && [ "$ACTION" != synchronize ]; then
-            gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id="$id" >/dev/null
+          if [ "$ACTION" != synchronize ]; then
+            # Read queue membership again: checks may have queued it after the first read.
+            queued=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{mergeQueueEntry{id}}}}' -f id="$id" --jq '.data.node.mergeQueueEntry.id // ""')
+            if [ -n "$queued" ]; then gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id="$id" >/dev/null; fi
           fi
           echo "Auto-merge turned off on #$PR: $why." | tee -a "$GITHUB_STEP_SUMMARY"
