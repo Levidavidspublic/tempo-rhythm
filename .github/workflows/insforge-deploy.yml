@@ -15,14 +15,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: insforge-deploy-preview
-  cancel-in-progress: false
-
 jobs:
   deploy:
     name: insforge deploy (preview)
     if: github.ref == 'refs/heads/integration' && vars.INSFORGE_DEPLOY_ENABLED == 'true'
+    concurrency:
+      group: insforge-deploy-preview
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
