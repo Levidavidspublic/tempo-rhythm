@@ -1,0 +1,61 @@
+name: merge-gate-disarm
+
+# Companion to merge-gate.yml (auto-merge, Amit 2026-12-04). Turns auto-merge OFF on a PR into
+# integration when:
+#   - a new commit is pushed (merge-gate gates 1-5, incl. the review, must pass again on the new head;
+#     merge-gate gate 6 then re-arms it), or
+#   - the PR becomes a draft, gets "REVIEW ONLY" / "DO NOT MERGE" in its title, or gets a
+#     blocked:* / do-not-merge / review-only label.
+# Plain pull_request event (not pull_request_target): it only reads the PR and disables auto-merge.
+# Forks are never armed, so their read-only token does not matter. Only disables; never arms or merges.
+
+on:
+  pull_request:
+    branches: [integration]
+    types: [synchronize, edited, labeled, converted_to_draft]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: merge-gate-disarm-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  disarm:
+    name: disarm auto-merge
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Turn auto-merge off (and leave the merge queue) when the head moved or the PR may not merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          EVENT_AT: ${{ github.event.pull_request.updated_at }}
+        run: |
+          set -o pipefail
+          info=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json id,autoMergeRequest,isDraft,title,labels)
+          id=$(jq -r .id <<<"$info")
+          queued=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{mergeQueueEntry{id}}}}' -f id="$id" --jq '.data.node.mergeQueueEntry.id // ""')
+          armed=$(jq -r '.autoMergeRequest != null' <<<"$info")
+          if [ "$armed" != true ] && [ -z "$queued" ]; then echo "Auto-merge is off and the PR is not queued. Nothing to do."; exit 0; fi
+          why=""
+          if [ "$ACTION" = synchronize ] && [ "$armed" = true ]; then
+            # Only a request made before this push. A newer one was armed by gate 6 for the new head.
+            enabled_at=$(jq -r .autoMergeRequest.enabledAt <<<"$info")
+            [[ "$enabled_at" > "$EVENT_AT" ]] || why="new commit pushed"
+          fi
+          [ "$(jq -r .isDraft <<<"$info")" = false ] || why="draft"
+          jq -e '.title | test("REVIEW ONLY|DO NOT MERGE"; "i") | not' <<<"$info" >/dev/null || why="title says do not merge"
+          jq -e '[.labels[].name | ascii_downcase | select(startswith("blocked") or . == "do-not-merge" or . == "review-only")] | length == 0' <<<"$info" >/dev/null || why="blocking label"
+          if [ -z "$why" ]; then echo "Auto-merge stays as it is."; exit 0; fi
+          if [ "$armed" = true ]; then gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto; fi
+          if [ "$ACTION" != synchronize ]; then
+            # Read queue membership again: checks may have queued it after the first read.
+            queued=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{mergeQueueEntry{id}}}}' -f id="$id" --jq '.data.node.mergeQueueEntry.id // ""')
+            if [ -n "$queued" ]; then gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id="$id" >/dev/null; fi
+          fi
+          echo "Auto-merge turned off on #$PR: $why." | tee -a "$GITHUB_STEP_SUMMARY"
