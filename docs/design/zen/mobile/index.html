@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo Flow - Mobile edition</title>
+<script type="application/json" data-od-external-dependencies>["https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;500;600&display=swap"]</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&amp;family=Source+Sans+3:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Assistant:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/tp-app.css">
+<style>
+:root{--g:#F7F3EA;--p:#FBF9F4;--ink:#1C1B19;--mut:#57514A;--ind:#1F3A5F;--seal:#B3362B;--line:rgba(28,27,25,.12);--done:#3B6948}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--g);color:var(--ink);font-family:"Source Sans 3",system-ui,sans-serif;line-height:1.5;-webkit-text-size-adjust:100%}
+.wrap{max-width:640px;margin:0 auto;padding:0 20px}
+header.top{border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(251,249,244,.9),rgba(247,243,234,.9));backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
+.bar{display:flex;align-items:center;gap:12px;min-height:64px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-family:Newsreader,Georgia,serif;font-size:20px}
+.brand svg{display:block;flex:none}
+.tools{margin-inline-start:auto;display:flex;gap:8px;flex-wrap:wrap}
+.chip{font:inherit;font-size:13px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--p);color:var(--mut);text-decoration:none;display:inline-flex;align-items:center;cursor:pointer}
+.chip[aria-pressed="true"]{border-color:var(--ind);color:var(--ind);background:rgba(31,58,95,.06)}
+.hero{padding:36px 0 8px}
+h1{font-family:Newsreader,Georgia,serif;font-weight:500;font-size:clamp(30px,6vw,40px);line-height:1.1;margin:0 0 10px}
+.lede{color:var(--mut);font-size:16px;margin:0 0 18px;max-width:52ch}
+.stats{display:flex;gap:18px;flex-wrap:wrap;margin:0 0 22px;padding:0;list-style:none}
+.stats b{font-family:"IBM Plex Mono",monospace;font-size:18px;display:block}
+.stats span{font-size:12px;color:var(--mut);letter-spacing:.02em}
+.search{display:flex;align-items:center;gap:8px;background:var(--p);border:1px solid var(--line);border-radius:12px;padding:0 12px;min-height:48px;margin:0 0 14px}
+.search input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:16px;color:var(--ink);outline-offset:4px}
+.search svg{flex:none;color:var(--mut)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 24px}
+section{margin:0 0 30px}
+h2{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:0 0 4px;font-weight:500}
+.note{color:var(--mut);font-size:13px;margin:0 0 12px}
+ol{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+li a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;min-height:60px;padding:12px 4px;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}
+li a:active{background:rgba(31,58,95,.05)}
+.t{font-size:16px;font-weight:500;overflow-wrap:anywhere}
+.meta{grid-column:1;font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+.tag{grid-column:2;grid-row:1/3;align-self:center;font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:4px 8px;white-space:nowrap}
+.tag.native{color:var(--done);border-color:rgba(59,105,72,.35)}
+footer{border-top:1px solid var(--line);padding:24px 0 48px;color:var(--mut);font-size:13px}
+footer a{color:var(--ind)}
+.empty{display:none;padding:32px 0;color:var(--mut)}
+</style>
+</head>
+<body data-surface="mobile">
+<header class="top"><div class="wrap bar">
+<a class="brand" href="index.html"><svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32" width="30" height="30"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg><span>Tempo Flow</span></a>
+<div class="tools"><a class="chip" href="../all-screens.html">All screens</a><a class="chip" href="../index.html">Web</a></div>
+</div></header>
+<main class="wrap">
+<div class="hero">
+<h1>The same 85 screens, held in one hand</h1>
+<p class="lede">Every screen in the PRD now has a phone layout. Nineteen arrived as mobile designs; the other 66 are the web screens reflowed for 390 px - one column, thumb-sized targets, the rail folded into the tab bar.</p>
+<ul class="stats"><li><b>85</b><span>screens</span></li><li><b>19</b><span>native mobile</span></li><li><b>66</b><span>reflowed</span></li><li><b>390</b><span>px baseline</span></li></ul>
+</div>
+<label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.25"/><path d="M15.5 15.5 20 20"/></svg><input id="q" type="search" placeholder="Search screens or areas" aria-label="Search screens"></label>
+<div class="filters" role="group" aria-label="Filter by release">
+<button class="chip" data-f="all" aria-pressed="true">All</button>
+<button class="chip" data-f="alpha" aria-pressed="false">alpha</button>
+<button class="chip" data-f="MVP" aria-pressed="false">MVP</button>
+<button class="chip" data-f="Gen 1" aria-pressed="false">Gen 1</button>
+<button class="chip" data-f="Gen 2" aria-pressed="false">Gen 2</button>
+</div>
+<div id="list"></div>
+<p class="empty" id="empty">No screens match that search.</p>
+<footer><p>Web edition: <a href="../index.html">index</a> - <a href="../all-screens.html">every screen, side by side</a>. Design system: <a href="../DESIGN.md">DESIGN.md</a>.</p><p>Previews open the phone build at 390 px. Append <code>&amp;state=</code> or <code>&amp;lang=he</code> to any screen to try a state or Hebrew.</p></footer>
+</main>
+<script>
+const ROWS=[{"id":"public-coming-soon","title":"Coming Soon","area":"Public site","release":"alpha","native":false},{"id":"public-contact","title":"Contact","area":"Public site","release":"alpha","native":false},{"id":"public-pricing","title":"Pricing","area":"Public site","release":"alpha","native":false},{"id":"sign-in-sign-in","title":"In Sign In","area":"Sign-in","release":"alpha","native":false},{"id":"sign-in-sign-up","title":"In Sign Up","area":"Sign-in","release":"alpha","native":false},{"id":"sign-in-link-sent","title":"In Link Sent","area":"Sign-in","release":"alpha","native":false},{"id":"sign-in-approval-pending","title":"In Approval Pending","area":"Sign-in","release":"alpha","native":false},{"id":"sign-in-onboarding","title":"In Onboarding","area":"Sign-in","release":"alpha","native":false},{"id":"today-today","title":"Today","area":"Today and reflection","release":"alpha","native":false},{"id":"today-brain-dump","title":"Brain Dump","area":"Today and reflection","release":"alpha","native":false},{"id":"today-journal","title":"Journal","area":"Today and reflection","release":"alpha","native":false},{"id":"today-insights","title":"Insights","area":"Today and reflection","release":"alpha","native":false},{"id":"today-activity","title":"Activity","area":"Today and reflection","release":"alpha","native":false},{"id":"today-notifications","title":"Notifications","area":"Today and reflection","release":"alpha","native":false},{"id":"chat-coach-panel","title":"Coach Panel","area":"Chat (coach)","release":"alpha","native":false},{"id":"chat-coach-thread","title":"Coach Thread","area":"Chat (coach)","release":"alpha","native":false},{"id":"chat-coach-history","title":"Coach History","area":"Chat (coach)","release":"alpha","native":false},{"id":"chat-voice-call","title":"Voice Call","area":"Chat (coach)","release":"Gen 1","native":false},{"id":"notes-notes-list","title":"Notes List","area":"Notes","release":"alpha","native":false},{"id":"notes-page-editor","title":"Page Editor","area":"Notes","release":"alpha","native":false},{"id":"notes-new-page","title":"New Page","area":"Notes","release":"alpha","native":false},{"id":"notes-daily-note","title":"Daily Note","area":"Notes","release":"alpha","native":false},{"id":"notes-weekly-page","title":"Weekly Page","area":"Notes","release":"alpha","native":false},{"id":"tasks-tasks-list","title":"Tasks List","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"tasks-task-sheet","title":"Task Sheet","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"tasks-goals","title":"Goals","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"tasks-goal-detail","title":"Goal Detail","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"tasks-goals-progress","title":"Goals Progress","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"tasks-projects","title":"Projects","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"tasks-project-detail","title":"Project Detail","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"tasks-project-kanban","title":"Project Kanban","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"tasks-nags","title":"Nags","area":"Tasks, goals, projects and nags","release":"alpha","native":false},{"id":"calendar-calendar","title":"Calendar","area":"Calendar and planning","release":"alpha","native":false},{"id":"calendar-plan","title":"Plan","area":"Calendar and planning","release":"alpha","native":false},{"id":"habits-habits","title":"Habits","area":"Habits and routines","release":"alpha","native":false},{"id":"habits-habit-detail","title":"Habit Detail","area":"Habits and routines","release":"alpha","native":false},{"id":"habits-routines","title":"Routines","area":"Habits and routines","release":"alpha","native":false},{"id":"habits-routine-detail","title":"Routine Detail","area":"Habits and routines","release":"alpha","native":false},{"id":"search-search","title":"Search","area":"Search and navigation","release":"alpha","native":false},{"id":"search-command-palette","title":"Command Palette","area":"Search and navigation","release":"alpha","native":false},{"id":"modules-modules","title":"Modules","area":"Modules and templates","release":"alpha","native":false},{"id":"modules-module-preview","title":"Module Preview","area":"Modules and templates","release":"alpha","native":false},{"id":"modules-templates","title":"Templates","area":"Modules and templates","release":"alpha","native":false},{"id":"modules-template-builder","title":"Template Builder","area":"Modules and templates","release":"alpha","native":false},{"id":"modules-template-run","title":"Template Run","area":"Modules and templates","release":"alpha","native":false},{"id":"modules-template-editor","title":"Template Editor","area":"Modules and templates","release":"alpha","native":false},{"id":"modules-template-sketch","title":"Template Sketch","area":"Modules and templates","release":"alpha","native":false},{"id":"settings-profile","title":"Profile","area":"Settings and memory","release":"alpha","native":false},{"id":"settings-preferences","title":"Preferences","area":"Settings and memory","release":"alpha","native":false},{"id":"settings-privacy","title":"Privacy","area":"Settings and memory","release":"alpha","native":false},{"id":"settings-memory","title":"Memory","area":"Settings and memory","release":"alpha","native":false},{"id":"settings-memory-import","title":"Memory Import","area":"Settings and memory","release":"alpha","native":false},{"id":"settings-ask-founder","title":"Ask Founder","area":"Settings and memory","release":"alpha","native":false},{"id":"settings-byok","title":"Byok","area":"Settings and memory","release":"Gen 1","native":false},{"id":"billing-billing","title":"Billing","area":"Plans and billing","release":"alpha","native":false},{"id":"billing-trial-end","title":"Trial End","area":"Plans and billing","release":"alpha","native":false},{"id":"billing-family-plan","title":"Family Plan","area":"Plans and billing","release":"Gen 2","native":false},{"id":"public-landing","title":"Landing","area":"Public site","release":"alpha","native":false},{"id":"public-about","title":"About","area":"Public site","release":"alpha","native":false},{"id":"public-changelog","title":"Changelog","area":"Public site","release":"alpha","native":false},{"id":"system-offline","title":"Offline","area":"System","release":"alpha","native":false},{"id":"system-empty-states","title":"Empty States","area":"System","release":"alpha","native":false},{"id":"mobile-today","title":"Today","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-capture","title":"Capture","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-coach","title":"Coach","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-voice-call","title":"Voice Call","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-tasks","title":"Tasks","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-notes","title":"Notes","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-journal","title":"Journal","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-habits","title":"Habits","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-calendar","title":"Calendar","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-routines","title":"Routines","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-templates","title":"Templates","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-settings","title":"Settings","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-onboarding","title":"Onboarding","area":"Mobile app (Expo)","release":"MVP","native":true},{"id":"mobile-study-decks","title":"Study Decks","area":"Mobile app (Expo)","release":"Gen 1","native":true},{"id":"mobile-study-review","title":"Study Review","area":"Mobile app (Expo)","release":"Gen 1","native":true},{"id":"mobile-study-test","title":"Study Test","area":"Mobile app (Expo)","release":"Gen 1","native":true},{"id":"mobile-study-stats","title":"Study Stats","area":"Mobile app (Expo)","release":"Gen 1","native":true},{"id":"mobile-enable-push","title":"Enable Push","area":"Mobile app (Expo)","release":"Gen 2","native":true},{"id":"mobile-notification-prefs","title":"Notification Prefs","area":"Mobile app (Expo)","release":"Gen 2","native":true},{"id":"desktop-settings","title":"Settings","area":"Desktop app (Tauri)","release":"Gen 2","native":false},{"id":"desktop-onboarding","title":"Onboarding","area":"Desktop app (Tauri)","release":"Gen 2","native":false},{"id":"marketplace-marketplace","title":"Marketplace","area":"Marketplace","release":"Gen 2","native":false},{"id":"marketplace-plugin-detail","title":"Plugin Detail","area":"Marketplace","release":"Gen 2","native":false}];
+const PH=['alpha','MVP','Gen 1','Gen 2'];
+const NOTE={'alpha':'Public site, sign-in and the core daily loop','MVP':'The phone app: today, capture, coach and the daily loop','Gen 1':'Coach voice, bring-your-own-key and study','Gen 2':'Family, desktop, marketplace and reminders'};
+const root=document.getElementById('list'), q=document.getElementById('q'), empty=document.getElementById('empty');
+let f='all';
+function render(){
+  root.innerHTML='';let n=0;const term=q.value.trim().toLowerCase();
+  for(const p of PH){
+    const rs=ROWS.filter(r=>r.release===p&&(f==='all'||f===p)&&(!term||(r.id+' '+r.title+' '+r.area).toLowerCase().includes(term)));
+    if(!rs.length)continue;n+=rs.length;
+    const sec=document.createElement('section');
+    sec.innerHTML='<h2>'+p+'</h2><p class="note">'+NOTE[p]+'</p><ol></ol>';
+    const ol=sec.querySelector('ol');
+    for(const r of rs){
+      const li=document.createElement('li');
+      li.innerHTML='<a href="'+r.id+'.html"><span class="t">'+r.title.replace(/</g,'&lt;')+'</span><span class="meta">'+r.id+' - '+r.area+'</span><span class="tag'+(r.native?' native':'')+'">'+(r.native?'native':'reflow')+'</span></a>';
+      ol.appendChild(li);
+    }
+    root.appendChild(sec);
+  }
+  empty.style.display=n?'none':'block';
+}
+q.addEventListener('input',render);
+for(const b of document.querySelectorAll('[data-f]')) b.addEventListener('click',()=>{f=b.dataset.f;for(const x of document.querySelectorAll('[data-f]')) x.setAttribute('aria-pressed',x===b?'true':'false');render();});
+render();
+</script>
+</body>
+</html>

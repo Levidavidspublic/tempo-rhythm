@@ -1,10 +1,17 @@
 name: merge-gate
 
 # Ordered merge gate (JOB 4, 2026-10-28). Each gate blocks the next:
-#   1 scope -> 2 checks (includes 3 google-style) -> 4 jev judge -> 5 coderabbit (5b fallback) -> 6 merge
+#   1 scope -> 2 checks (includes 3 google-style) -> 5 coderabbit (5b fallback) -> 6 merge
+#   The former "4 jev judge" job was removed on 2026-11-25 (Amit: Jev checks are gone).
 # pull_request_target: workflow + script come from the base branch; PR code is never checked out or run here.
-# OFF switch: repo variable MERGE_GATE_ENABLED must be "true" for gates 4-6 (judge spend, reviews, merge).
-# Gates 1-3 always run (read-only).
+# OFF switch: repo variable MERGE_GATE_ENABLED must be "true" for gates 5-6 (reviews, merge).
+# Gates 1-2 always run (read-only).
+# Auto-merge (Amit, 2026-12-04: "auto-merge once all the checks are clean"): with MERGE_GATE_ENABLED=true,
+# gate 6 arms auto-merge on every ready, same-repo PR into integration that is not REVIEW ONLY / DO NOT MERGE
+# and has no blocked:* label. GitHub then queues it (merge queue, squash) once the required checks are green.
+# merge-gate-disarm.yml turns auto-merge off on a new push, a blocking label/title or a draft, so the review
+# always covers the commit that merges. Arming uses FACTORY_BATCH_TOKEN (Division6066, R15) so merge_group
+# CI and the push workflows after the merge start; without it, github.token.
 on:
   pull_request_target:
     branches: [integration]
@@ -47,24 +54,11 @@ jobs:
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
       - run: bun scripts/factory/merge-gate.mjs checks
 
-  jev:
-    name: 4 jev judge
-    needs: checks
-    if: vars.MERGE_GATE_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
-        with: { sparse-checkout: scripts/factory, persist-credentials: false }
-      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-      - env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          JEV_MODEL: ${{ vars.JEV_MODEL || '~typesafe/jev-latest' }}
-        run: bun scripts/factory/merge-gate.mjs jev
 
   coderabbit:
     name: 5 coderabbit
-    needs: jev
+    needs: checks
+    if: vars.MERGE_GATE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     outputs:
@@ -117,7 +111,7 @@ jobs:
   merge:
     name: 6 merge
     needs: [coderabbit, fallback]
-    if: always() && needs.coderabbit.result == 'success' && (needs.fallback.result == 'success' || needs.fallback.result == 'skipped') && vars.MERGE_GATE_ENABLED == 'true'
+    if: ${{ !cancelled() && needs.coderabbit.result == 'success' && (needs.fallback.result == 'success' || needs.fallback.result == 'skipped') && vars.MERGE_GATE_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { contents: write, pull-requests: write, checks: read }
@@ -130,4 +124,42 @@ jobs:
         with: { sparse-checkout: scripts/factory, persist-credentials: false }
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
       - run: bun scripts/factory/merge-gate.mjs merge
-      - run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto
+      - name: Hard guard - same repo, ready, not review-only, not blocked (read live)
+        id: guard
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -o pipefail
+          info=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,isDraft,isCrossRepository,title,labels,baseRefName,headRefOid)
+          why=""
+          [ "$(jq -r .headRefOid <<<"$info")" = "$HEAD_SHA" ] || why="head moved since this run started (a newer run decides)"
+          [ "$(jq -r .state <<<"$info")" = OPEN ] || why="not open"
+          [ "$(jq -r .baseRefName <<<"$info")" = integration ] || why="base is not integration"
+          [ "$(jq -r .isDraft <<<"$info")" = false ] || why="draft"
+          [ "$(jq -r .isCrossRepository <<<"$info")" = false ] || why="head is a fork"
+          jq -e '.title | test("REVIEW ONLY|DO NOT MERGE"; "i") | not' <<<"$info" >/dev/null || why="title says do not merge"
+          jq -e '[.labels[].name | ascii_downcase | select(startswith("blocked") or . == "do-not-merge" or . == "review-only")] | length == 0' <<<"$info" >/dev/null || why="blocking label"
+          if [ -n "$why" ]; then
+            echo "## 6 merge" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Not armed: $why." >> "$GITHUB_STEP_SUMMARY"
+            echo "arm=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "arm=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Arm auto-merge (merge queue, squash)
+        if: steps.guard.outputs.arm == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_BATCH_TOKEN || github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -o pipefail
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"
+          # A blocking label or title may have arrived while arming: check again and turn it off.
+          info=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json isDraft,title,labels)
+          if jq -e '.isDraft or (.title | test("REVIEW ONLY|DO NOT MERGE"; "i")) or ([.labels[].name | ascii_downcase | select(startswith("blocked") or . == "do-not-merge" or . == "review-only")] | length > 0)' <<<"$info" >/dev/null; then
+            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto
+            id=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json id --jq .id)
+            queued=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{mergeQueueEntry{id}}}}' -f id="$id" --jq '.data.node.mergeQueueEntry.id // ""')
+            if [ -n "$queued" ]; then gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id="$id" >/dev/null; fi
+            echo "- Armed, then turned off: the PR became draft / do-not-merge while arming (and left the queue if it was queued)." >> "$GITHUB_STEP_SUMMARY"
+          fi

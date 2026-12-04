@@ -7,6 +7,7 @@ Tempo Flow is an overwhelm-first AI daily planner and personal operating system 
 - [Hard rules](../HARD_RULES.md)
 - [Ship state](../SHIP_STATE.md)
 - [CI](../CI.md)
+- [Compute plan](./Compute-plan.md) — shared GPU stages and rough prices (4 Dec 2026)
 - [Session workflow](../SESSION_WORKFLOW.md)
 - [Repository README](../../README.md)
 - [Open issues on GitHub](https://github.com/Division6066/tempo-rhythm/issues)

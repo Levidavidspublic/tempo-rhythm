@@ -516,6 +516,8 @@ const en = {
   "bd.allAside": "You set everything aside. Your dump is still above if you want to sort it again.",
   "bd.needText": "Type or paste whatever is on your mind first. A rough list is enough.",
   "bd.error": "That did not work. Your text is still here, so try again in a moment.",
+  "bd.stalled": "This is taking longer than usual. Your words are still here.",
+  "bd.retry": "Try again",
   "bd.back": "Back to my dump",
   // Today's brain-dump panel (TEMPO-B07-16); the rest of its copy reuses the bd.* keys above.
   "bd.today.heading": "Pour it out messy. Keep only the next useful moves.",
@@ -1149,6 +1151,8 @@ const he: Record<MessageKey, string> = {
   "bd.allAside": "הכול הונח בצד. הטקסט עדיין למעלה אם רוצים לסדר שוב.",
   "bd.needText": "קודם אפשר להקליד או להדביק את מה שבראש. רשימה גסה מספיקה.",
   "bd.error": "זה לא הצליח. הטקסט עדיין כאן, אפשר לנסות שוב בעוד רגע.",
+  "bd.stalled": "זה לוקח יותר מהרגיל. המילים שלך עדיין כאן.",
+  "bd.retry": "לנסות שוב",
   "bd.back": "חזרה לטקסט שלי",
   // Today's brain-dump panel (TEMPO-B07-16). Machine-drafted Hebrew: needs native review.
   "bd.today.heading": "אפשר לשפוך הכול, גם מבולגן. נשאיר רק את הצעדים הבאים.",
