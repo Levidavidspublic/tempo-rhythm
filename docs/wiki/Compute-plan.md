@@ -22,7 +22,7 @@ Labels:
 ## Tempo-specific
 
 - Tempo's $20 and $50 plans differ by how much voice the user gets. Voice is the most expensive part.
-- A small voice agent on a rented GPU would cut that cost a lot. How much: UNKNOWN until it's measured.
+- Hypothesis: a small voice agent on a rented GPU could cut that cost. Whether it does, and by how much, is UNKNOWN until the load test measures it.
 - Tempo's cost per user and its share of the shared GPUs: UNKNOWN. Measure them in the Beam load test.
 
 ## Open
