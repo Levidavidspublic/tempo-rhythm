@@ -36,7 +36,7 @@ class TestEvent {
   altKey = false;
   metaKey = false;
   view: unknown = globalThis;
-  relatedTarget: null = null;
+  relatedTarget = null;
   key = "";
   currentTarget: TestNode | null = null;
   srcElement: TestNode;
@@ -385,7 +385,7 @@ if (process.env.TEMPO_EXECUTOR_HUB_FIXTURE_CHILD !== "1") {
     calls.push({ name: "confirm", args });
     return confirmResult();
   };
-  mock.module("convex/react", () => ({
+  await mock.module("convex/react", () => ({
     useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useQuery: (ref: string, args: unknown) => {
       if (args === "skip") return undefined;
@@ -396,22 +396,22 @@ if (process.env.TEMPO_EXECUTOR_HUB_FIXTURE_CHILD !== "1") {
     useAction: (ref: string) =>
       ref === "start" ? start : ref === "disconnect" ? disconnect : confirm,
   }));
-  mock.module("next/navigation", () => ({ useRouter: () => router }));
-  mock.module("next/link", () => ({
+  await mock.module("next/navigation", () => ({ useRouter: () => router }));
+  await mock.module("next/link", () => ({
     default: ({ href, children, ...props }: { href: string; children: ReactElement }) =>
       createElement("a", { href, ...props }, children),
   }));
-  mock.module("@/components/providers/LocaleProvider", () => ({
+  await mock.module("@/components/providers/LocaleProvider", () => ({
     useLocale: () => ({
       lang,
       dir: lang === "he" ? "rtl" : "ltr",
       t: (key: keyof typeof MESSAGES.en) => translate(lang, key),
     }),
   }));
-  mock.module("@/components/tempo/TpIcon", () => ({
+  await mock.module("@/components/tempo/TpIcon", () => ({
     TpIcon: () => createElement("span", { "aria-hidden": true }),
   }));
-  mock.module("@/components/mcp/McpTokensCard", () => ({
+  await mock.module("@/components/mcp/McpTokensCard", () => ({
     McpTokensCard: () =>
       createElement(
         "section",
@@ -419,7 +419,7 @@ if (process.env.TEMPO_EXECUTOR_HUB_FIXTURE_CHILD !== "1") {
         "Existing personal assistant connection"
       ),
   }));
-  mock.module("@/convex/_generated/api", () => ({
+  await mock.module("@/convex/_generated/api", () => ({
     api: {
       users: { getProfile: "profile" },
       connections: {
@@ -430,9 +430,9 @@ if (process.env.TEMPO_EXECUTOR_HUB_FIXTURE_CHILD !== "1") {
       },
     },
   }));
-  mock.module("@/lib/executor-connection", () => helpers);
+  await mock.module("@/lib/executor-connection", () => helpers);
   const controls = await import("../../apps/web/components/you/Controls");
-  mock.module("@/components/you/Controls", () => controls);
+  await mock.module("@/components/you/Controls", () => controls);
   const { IntegrationsList } = await import("../../apps/web/components/settings/IntegrationsList");
 
   const elements = (tag: string, text?: string) => {
