@@ -1,19 +1,7 @@
 name: insforge-deploy
 
-# Amit (2026-12-04, chat): "Tempo and OmniAgent: I'm hosting them, not on Vercel. ... I've also
-# asked for the InsForge deployment and the hosting and deploy of Tempo. I'm moving off Vercel."
-#
-# What it does: after a push to integration that touches the InsForge backend, it applies every
-# pending migration in insforge/migrations to the PREVIEW InsForge project (tempo-flow), and
-# deploys each edge function in insforge/functions/<slug>/index.ts when that folder exists.
-# What it never does: touch the production InsForge project (tempo-flow-prod). Production stays
-# the promotion flow in AGENTS.md (release-go / deploy-live).
-#
-# Switch: runs only when the repo variable INSFORGE_DEPLOY_ENABLED is "true".
-# Secrets (preview project; never printed): INSFORGE_API_BASE_URL, INSFORGE_API_KEY.
-# Migrations must be additive and named <yyyymmddhhmmss>_<lowercase-hyphen-name>.sql, newer than
-# the latest migration already applied on the project (the CLI refuses anything else).
-
+# Keep the preview project's HTTPS origin in INSFORGE_PREVIEW_ORIGIN independently
+# of the connection secret. Production credentials belong to a separate project.
 on:
   push:
     branches: [integration]
@@ -21,7 +9,14 @@ on:
       - "insforge/migrations/**"
       - "insforge/functions/**"
       - ".github/workflows/insforge-deploy.yml"
+      - "scripts/factory/deploy-insforge-preview.mjs"
   workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply pending migrations and deploy edge functions
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -33,16 +28,12 @@ concurrency:
 jobs:
   deploy:
     name: insforge deploy (preview)
-    if: vars.INSFORGE_DEPLOY_ENABLED == 'true'
+    if: >-
+      github.ref == 'refs/heads/integration' &&
+      ((github.event_name == 'workflow_dispatch' && !inputs.apply) ||
+       vars.INSFORGE_DEPLOY_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: insforge
-    env:
-      INSFORGE_CLI: "@insforge/cli@0.2.8"
-      INSFORGE_API_BASE_URL: ${{ secrets.INSFORGE_API_BASE_URL }}
-      INSFORGE_API_KEY: ${{ secrets.INSFORGE_API_KEY }}
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
@@ -50,29 +41,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Check the secrets exist
-        run: |
-          if [ -z "$INSFORGE_API_BASE_URL" ] || [ -z "$INSFORGE_API_KEY" ]; then
-            echo "::error::Repo secrets INSFORGE_API_BASE_URL and INSFORGE_API_KEY (preview project) are required."
-            exit 1
-          fi
-      - name: Link the preview project
-        run: npx -y "$INSFORGE_CLI" link --api-base-url "$INSFORGE_API_BASE_URL" --api-key "$INSFORGE_API_KEY" -y > /dev/null
-      - name: Applied migrations (before)
-        run: npx -y "$INSFORGE_CLI" db migrations list
-      - name: Apply pending migrations
-        run: npx -y "$INSFORGE_CLI" db migrations up --all
-      - name: Deploy edge functions
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          deployed=0
-          for file in functions/*/index.ts; do
-            slug=$(basename "$(dirname "$file")")
-            npx -y "$INSFORGE_CLI" functions deploy "$slug" --file "$file"
-            deployed=$((deployed + 1))
-          done
-          echo "Edge functions deployed: $deployed" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Remove the local link
-        if: always()
-        run: rm -rf .insforge
+      - name: Check preview migration history and deploy when enabled
+        env:
+          INSFORGE_PREVIEW_ORIGIN: ${{ vars.INSFORGE_PREVIEW_ORIGIN }}
+          INSFORGE_API_BASE_URL: ${{ secrets.INSFORGE_API_BASE_URL }}
+          INSFORGE_API_KEY: ${{ secrets.INSFORGE_API_KEY }}
+          APPLY_PREVIEW: ${{ github.event_name == 'push' || inputs.apply }}
+        working-directory: insforge
+        run: node ../scripts/factory/deploy-insforge-preview.mjs
