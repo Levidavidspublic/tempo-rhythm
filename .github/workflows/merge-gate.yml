@@ -9,7 +9,7 @@ name: merge-gate
 # Auto-merge (Amit, 2026-12-04: "auto-merge once all the checks are clean"): with MERGE_GATE_ENABLED=true,
 # gate 6 arms auto-merge on every ready, same-repo PR into integration that is not REVIEW ONLY / DO NOT MERGE
 # and has no blocked:* label. GitHub then queues it (merge queue, squash) once the required checks are green.
-# A new push turns auto-merge off ("0 disarm") until gates 1-5 pass again on the new head, so the review
+# merge-gate-disarm.yml turns auto-merge off on a new push, a blocking label/title or a draft, so the review
 # always covers the commit that merges. Arming uses FACTORY_BATCH_TOKEN (Division6066, R15) so merge_group
 # CI and the push workflows after the merge start; without it, github.token.
 on:
@@ -32,18 +32,6 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
-  disarm:
-    name: 0 disarm on new push
-    if: github.event.action == 'synchronize' && github.event.pull_request.auto_merge != null
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: { contents: write, pull-requests: write }
-    steps:
-      - name: Turn auto-merge off until gates 1-5 pass on the new head
-        env:
-          GH_TOKEN: ${{ secrets.FACTORY_BATCH_TOKEN || github.token }}
-        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto || echo "auto-merge was already off"
-
   scope:
     name: 1 scope
     runs-on: ubuntu-latest
@@ -123,7 +111,7 @@ jobs:
   merge:
     name: 6 merge
     needs: [coderabbit, fallback]
-    if: always() && needs.coderabbit.result == 'success' && (needs.fallback.result == 'success' || needs.fallback.result == 'skipped') && vars.MERGE_GATE_ENABLED == 'true'
+    if: ${{ !cancelled() && needs.coderabbit.result == 'success' && (needs.fallback.result == 'success' || needs.fallback.result == 'skipped') && vars.MERGE_GATE_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { contents: write, pull-requests: write, checks: read }
@@ -138,9 +126,12 @@ jobs:
       - run: bun scripts/factory/merge-gate.mjs merge
       - name: Hard guard - same repo, ready, not review-only, not blocked (read live)
         id: guard
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          info=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,isDraft,isCrossRepository,title,labels,baseRefName)
+          info=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,isDraft,isCrossRepository,title,labels,baseRefName,headRefOid)
           why=""
+          [ "$(jq -r .headRefOid <<<"$info")" = "$HEAD_SHA" ] || why="head moved since this run started (a newer run decides)"
           [ "$(jq -r .state <<<"$info")" = OPEN ] || why="not open"
           [ "$(jq -r .baseRefName <<<"$info")" = integration ] || why="base is not integration"
           [ "$(jq -r .isDraft <<<"$info")" = false ] || why="draft"
@@ -158,4 +149,5 @@ jobs:
         if: steps.guard.outputs.arm == 'true'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_BATCH_TOKEN || github.token }}
-        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"
