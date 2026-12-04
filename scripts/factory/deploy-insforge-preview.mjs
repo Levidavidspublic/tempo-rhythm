@@ -133,16 +133,17 @@ async function functionSources() {
 async function deployFunction(origin, { slug, code }) {
   const path = `/api/functions/${encodeURIComponent(slug)}`;
   const exists = (await request(origin, path, "GET", undefined, [404])).status !== 404;
-  const data = { name: slug, description: "", code };
+  const data = { code, status: "active" };
   let result;
   if (!exists) {
-    result = await request(origin, "/api/functions", "POST", { slug, ...data }, [409]);
+    result = await request(origin, "/api/functions", "POST", { slug, name: slug, ...data }, [409]);
   }
   if (exists || result.status === 409) {
     result = await request(origin, path, "PUT", data);
   }
-  const { success, deployment } = await result.json();
-  if (success !== true || deployment?.status !== "success") {
+  const { success, deployment, function: deployed } = await result.json();
+  if (success !== true || deployment?.status !== "success" ||
+      deployed?.slug !== slug || deployed.status !== "active") {
     throw new PreviewDeployError(`InsForge did not confirm a successful edge function deployment: ${slug}.`);
   }
 }
