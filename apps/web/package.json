@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",
+    "build:hostinger": "next build --webpack",
     "start": "next start",
     "lint": "biome lint .",
     "format": "biome format --write .",

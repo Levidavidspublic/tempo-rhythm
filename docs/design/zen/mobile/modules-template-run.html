@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<!-- ART: tf-fibre paper grain, tf-blob watercolour field (tf-wc) and the 3-plane ink-mountain band (tf-wash2) | layer: background | motion: the wash drifts at most 8 px, still under prefers-reduced-motion -->
+<!-- ART: the paper page sheet, its cards and recessed rows, token hairline and shadows, one soft light from the top left | layer: midground | motion: none, the paper stays still -->
+<!-- ART: tf-glass top bar over the wash, inset highlight, solid fallback | layer: foreground | motion: none, it floats still -->
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo Flow - Weekly page</title>
+<script type="application/json" data-od-external-dependencies>["https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;500;600&family=Atkinson+Hyperlegible:wght@400;700&display=swap"]</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;family=Source+Sans+3:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Assistant:wght@400;500;600&amp;family=Atkinson+Hyperlegible:wght@400;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/tp-app.css">
+<link rel="stylesheet" href="../assets/tp-polish.css">
+<link rel="stylesheet" href="../assets/mobile.css">
+</head>
+<body data-surface="mobile" data-w="">
+<div class="od-strip" role="navigation" aria-label="Review controls">
+  <span class="od-strip-label">State</span>
+  <a data-state-link="default" href="?state=default">Default</a>
+  <a data-state-link="loading" href="?state=loading">Loading</a>
+  <a data-state-link="empty" href="?state=empty">Empty</a>
+  <a data-state-link="error" href="?state=error">Error</a>
+  <a data-state-link="offline" href="?state=offline">Offline</a>
+  <span class="od-strip-sep" aria-hidden="true"></span>
+  <span class="od-strip-label">Width</span>
+  <a data-width-link="390" href="?w=390">390</a>
+  <a data-width-link="1280" href="?w=1280">1280</a>
+  <span class="od-strip-sep" aria-hidden="true"></span>
+  <span class="od-strip-label">Lang</span>
+  <a data-lang-link="en" href="?lang=en">EN</a>
+  <a data-lang-link="he" href="?lang=he" lang="he">עברית</a>
+</div>
+<div class="tp-shell" id="shell" data-coach="closed" data-drawer="closed" data-surface="mobile" data-phone="true">
+  <div class="tp-planes" aria-hidden="true">
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<filter id="tf-fibre"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="31" stitchTiles="stitch"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 0.36  0 0 0 0 0.32  0 0 0 0 0.27  0 0 0 0.075 0"></feColorMatrix></filter>
+<filter id="tf-wc" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="9"></feGaussianBlur></filter>
+<filter id="tf-wash2" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="3" seed="7" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="18"></feDisplacementMap><feGaussianBlur stdDeviation="1.4"></feGaussianBlur></filter>
+<filter id="tf-text-a" x="-2%" y="-10%" width="104%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="3" seed="7" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.97  0 0 0 0 0.95  0 0 0 0 0.91  0 0 0 0.55 -0.3" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="speck"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="5" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="1.1" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="speck"></feMergeNode></feMerge></filter>
+</defs></svg>
+  <svg class="tf-fibre" aria-hidden="true"><rect width="100%" height="100%" filter="url(#tf-fibre)"></rect></svg>
+  <div class="tp-wash" aria-hidden="true">
+    <div class="tf-blob tp-wash-a"></div>
+    <div class="tf-blob tp-wash-b"></div>
+    <div class="tf-blob tp-wash-c"></div>
+    <div class="tp-hills">
+      <svg viewBox="0 0 1440 260" preserveAspectRatio="none">
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 150 C120 110 200 70 300 95 C390 118 450 60 560 70 C680 80 720 140 840 120 C960 100 1020 40 1140 60 C1260 80 1340 130 1440 110 L1440 260 Z" style="fill:var(--tp-wave-wash)" opacity=".16"></path></g>
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 190 C140 160 230 120 340 150 C460 182 520 120 640 130 C760 140 820 190 960 175 C1080 162 1160 120 1280 140 C1360 152 1400 170 1440 165 L1440 260 Z" style="fill:var(--tp-accent)" opacity=".18"></path></g>
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 230 C160 215 260 190 400 205 C560 222 640 200 780 210 C920 220 1040 198 1180 212 C1300 224 1380 215 1440 220 L1440 260 Z" style="fill:var(--tp-accent)" opacity=".26"></path></g>
+      </svg>
+    </div>
+  </div>
+</div>
+  <a class="tp-skip" href="#main" data-i18n="skip">Skip to the question</a>
+  
+  <div class="tp-main">
+    <header class="tp-topbar" data-component="TopBar">
+      <button class="tp-iconbtn tp-menu-btn" id="menu-btn" type="button" data-i18n-aria="top.menu" aria-expanded="false" aria-controls="rail-panel">
+        <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="tp-topbar-logo" href="index.html" data-component="Logo"><svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg><span>Tempo Flow</span></a>
+      <span class="tp-topbar-spacer"></span>
+      <span class="tp-status" data-component="MascotStatus">
+        <span class="tp-mascot-slot" data-mascot-art="steady" role="img" aria-label="Tempo metronome: Steady"></span>
+        <span class="tp-status-word" data-i18n="mascot.steady">Steady</span>
+      </span>
+      <a class="tp-avatar" href="settings-profile.html" data-i18n-aria="top.avatar">MR</a>
+    </header>
+    <main class="tp-page tp-page--wide" id="main" data-component="Page">
+      <div class="tp-offline" id="offline" data-component="OfflineBanner" role="status" hidden>
+        <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.6 18.4h9a3.8 3.8 0 0 0 .6-7.6 5.5 5.5 0 0 0-10.4-.7 4.1 4.1 0 0 0 .8 8.3Z"/><path d="M4 4 20 20"/></svg>
+        <div>
+          <strong data-i18n="st.offline">You're offline. Your answers stay here, and the page is made when you're back.</strong>
+          
+        </div>
+      </div>
+      <div id="content">
+
+<header class="tp-page-head"><a class="tp-crumb" href="modules-templates.html">Templates</a><h1 class="tp-page-title tf-tex" data-i18n="top.title">Weekly page</h1><p class="tp-page-meta"><span class="tp-pill-note"><span data-i18n="step.word">Step</span> <span class="tp-num">2</span> <span data-i18n="step.of">of</span> <span class="tp-num">4</span></span></p></header>
+
+<div class="tp-blocksurface">
+  <form class="tp-stack--3" data-component="TemplateRun">
+    <section class="tp-card">
+      <div class="tp-section-head"><h2 class="tp-section-title" data-i18n="q2">What three things matter this week?</h2></div>
+      <div class="tp-fieldset"><label class="tp-label" for="run-name" data-i18n="a1.label">Page name</label><input class="tp-input" id="run-name" type="text" value="Week 42"><p class="tp-help" data-i18n="a1.help">We filled in this week's name. Change it if you like.</p></div>
+      <div class="tp-fieldset" style="margin-block-start:var(--tp-space-4)"><label class="tp-label" for="run-three" data-i18n="a2.label">Write one per line. Small is fine.</label><textarea class="tp-textarea" id="run-three" rows="4">Finish the Thursday talk Book the moving van with Yoni Sleep before midnight</textarea><p class="tp-help" data-i18n="a2.help">These become the first three tasks on the page.</p></div>
+      <div class="tp-fieldset" style="margin-block-start:var(--tp-space-4)"><span class="tp-label" data-i18n="a3.label">How much energy do you expect to have?</span><div class="tp-choice"><label><input type="radio" name="week-energy"><span><b data-i18n="en.quiet">Quiet</b></span></label><label><input type="radio" name="week-energy" checked><span><b data-i18n="en.steady">Steady</b></span></label><label><input type="radio" name="week-energy"><span><b data-i18n="en.push">Push</b></span></label></div><p class="tp-help" style="margin-block-start:var(--tp-space-2)" data-i18n="a3.help">The plan for the week gets lighter or fuller to match. You can change it any day.</p></div>
+      <div class="tp-fieldset" style="margin-block-start:var(--tp-space-4)"><span class="tp-label" data-i18n="a4.label">Which fixed things should go on the page?</span>
+        <ul class="tp-rows"><li class="tp-row"><span class="tp-tick" role="img" aria-checked="false" style="pointer-events:none"><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17l9-10"/></svg></span><div class="tp-row-main"><span class="tp-row-title" data-i18n="ev1">Dentist</span><div class="tp-row-meta"><span class="tp-meta-item" data-i18n="d.wed">Wed</span></div></div></li><li class="tp-row"><span class="tp-tick" role="img" aria-checked="true" style="pointer-events:none"><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17l9-10"/></svg></span><div class="tp-row-main"><span class="tp-row-title" data-i18n="ev2">Thursday talk</span><div class="tp-row-meta"><span class="tp-meta-item" data-i18n="d.thu">Thu</span></div></div></li><li class="tp-row"><span class="tp-tick" role="img" aria-checked="false" style="pointer-events:none"><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17l9-10"/></svg></span><div class="tp-row-main"><span class="tp-row-title" data-i18n="ev3">Dinner with Dana</span><div class="tp-row-meta"><span class="tp-meta-item" data-i18n="d.fri">Fri</span></div></div></li></ul>
+      </div>
+    </section>
+    <div class="tp-actions">
+      <button class="tp-btn tp-btn--ghost" type="button" data-i18n="btn.back">Back</button>
+      <button class="tp-btn tp-btn--ghost" type="button" data-i18n="btn.skip">Skip this one</button>
+      <button class="tp-btn tp-btn--main" type="button" style="margin-inline-start:auto" data-i18n="btn.make">Make the page</button>
+    </div>
+  </form>
+
+  <aside class="tp-card" aria-labelledby="steps-h">
+    <div class="tp-section-head"><h2 class="tp-section-title" id="steps-h" data-i18n="steps.h">Steps</h2><span class="tp-pill-note" data-i18n="side.label">Your progress</span></div>
+    <ol class="tp-steps" style="flex-direction:column;align-items:stretch">
+      <li data-done="true"><b>1</b><span data-i18n="s1">Name the page</span></li>
+      <li data-current="true"><b>2</b><span data-i18n="s2">Three things that matter</span></li>
+      <li><b>3</b><span data-i18n="s3">Energy this week</span></li>
+      <li><b>4</b><span data-i18n="s4">Fixed things</span></li>
+    </ol>
+    <div class="tp-section-head" style="margin-block-start:var(--tp-space-4)"><h2 class="tp-section-title" data-i18n="gets.h">The page will get</h2></div>
+    <ul class="tp-rows">
+      <li class="tp-row"><div class="tp-row-main"><span class="tp-row-title tp-small" data-i18n="gets.1">A week strip, Monday to Sunday</span></div></li><li class="tp-row"><div class="tp-row-main"><span class="tp-row-title tp-small" data-i18n="gets.2">Your three things, as tasks</span></div></li><li class="tp-row"><div class="tp-row-main"><span class="tp-row-title tp-small" data-i18n="gets.3">An energy check-in</span></div></li><li class="tp-row"><div class="tp-row-main"><span class="tp-row-title tp-small" data-i18n="gets.4">The fixed things you pick</span></div></li>
+    </ul>
+    <p class="tp-tiny tp-muted" data-i18n="gets.note">Your draft saves as you go. Leaving is safe.</p>
+  </aside>
+</div>
+
+      </div>
+<div id="state-loading" data-component="StateLoading" role="status" hidden>
+      <h1 class="tp-page-title tf-tex">Loading the template</h1>
+      <div class="tp-skeleton" aria-hidden="true" style="margin-block-start:var(--tp-space-6)"><i class="w1"></i><i class="w2"></i><i class="w3"></i><i class="w2"></i><i class="w1"></i></div>
+    </div>
+<div id="state-empty" data-component="StateEmpty" hidden>
+      <h1 class="tp-page-title tf-tex" data-i18n="empty.title">No questions in this one.</h1>
+      <p class="tp-state-body" data-i18n="empty.body">This template doesn't ask anything, so the page can be made straight away.</p>
+      <div class="tp-state-actions"><button class="tp-btn tp-btn--main" type="button" data-i18n="empty.make">Make the page</button></div>
+    </div>
+<div id="state-error" data-component="StateError" role="alert" hidden>
+      <h1 class="tp-page-title tf-tex" data-i18n="error.title">Couldn't load this template.</h1>
+      <p class="tp-state-body" data-i18n="st.safe">Your data is safe.</p>
+      <div class="tp-state-actions"><button class="tp-btn tp-btn--main" type="button" data-retry data-i18n="st.retry">Retry</button></div>
+    </div>
+    </main>
+  </div>
+  
+  <nav class="tp-tabbar" id="tabbar" data-component="TabBar" aria-label="Main">
+    <a class="tp-tab" href="mobile-today.html">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4z"/><path d="M4 10h16"/></svg>
+      <span data-i18n="nav.today">Today</span>
+    </a>
+    <a class="tp-tab" href="mobile-tasks.html">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg>
+      <span data-i18n="tab.tasks">Tasks</span>
+    </a>
+    <a class="tp-tab" href="mobile-coach.html">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a7 7 0 0 1-7 7H8l-4 3v-5.6A7 7 0 0 1 11 5h2a7 7 0 0 1 7 7Z"/></svg>
+      <span data-i18n="nav.coach">Coach</span>
+    </a>
+    <a class="tp-tab" href="mobile-notes.html">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h9l4 4v12H6z"/><path d="M15 4v4h4"/></svg>
+      <span data-i18n="tab.pages">Notes</span>
+    </a>
+    <a class="tp-tab" href="mobile-settings.html">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+      <span data-i18n="tab.more">More</span>
+    </a>
+  </nav>
+  
+  
+  <div class="tp-scrim" id="scrim" hidden></div>
+  <div class="tp-toast" id="toast" data-component="UndoToast" role="status" aria-live="polite" hidden>
+    <span class="tp-toast-text">
+      <span class="tp-toast-title" data-i18n="toast.title">Done</span>
+      <span class="tp-toast-sub"><span data-i18n="toast.sub">You can undo for</span> <span class="tp-num">5:00</span></span>
+    </span>
+    <button class="tp-toast-btn" type="button" data-i18n="toast.undo">Undo</button>
+    <button class="tp-toast-btn" type="button" data-i18n="toast.dismiss">Dismiss</button>
+  </div>
+</div>
+<template id="mascot-steady"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: In flow — arm swings steadily" data-state="steady">
+<title>Tempo metronome — In flow — arm swings steadily</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<circle cx="88" cy="178" r="4.5" fill="#1C1B19"></circle><circle cx="112" cy="178" r="4.5" fill="#1C1B19"></circle>
+<path d="M92 188 Q100 195 108 188" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<g transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+</svg></template>
+<script>window.TF_I18N = {"en":{"skip":"Skip to the question","rail.search":"Search or jump to","nav.today":"Today","nav.coach":"Coach","rail.library":"Library","nav.tasks":"Tasks","nav.goals":"Goals","nav.projects":"Projects","nav.calendar":"Calendar","nav.plan":"Plan","nav.notes":"Notes","nav.journal":"Journal","nav.habits":"Habits","nav.routines":"Routines","top.menu":"Open pages","top.avatar":"Maya Ronen","st.offline":"You're offline. Your answers stay here, and the page is made when you're back.","top.title":"Weekly page","step.word":"Step","step.of":"of","q2":"What three things matter this week?","a1.label":"Page name","a1.help":"We filled in this week's name. Change it if you like.","a2.label":"Write one per line. Small is fine.","a2.help":"These become the first three tasks on the page.","a3.label":"How much energy do you expect to have?","en.quiet":"Quiet","en.steady":"Steady","en.push":"Push","a3.help":"The plan for the week gets lighter or fuller to match. You can change it any day.","a4.label":"Which fixed things should go on the page?","ev1":"Dentist","d.wed":"Wed","ev2":"Thursday talk","d.thu":"Thu","ev3":"Dinner with Dana","d.fri":"Fri","btn.back":"Back","btn.skip":"Skip this one","btn.make":"Make the page","steps.h":"Steps","side.label":"Your progress","s1":"Name the page","s2":"Three things that matter","s3":"Energy this week","s4":"Fixed things","gets.h":"The page will get","gets.1":"A week strip, Monday to Sunday","gets.2":"Your three things, as tasks","gets.3":"An energy check-in","gets.4":"The fixed things you pick","gets.note":"Your draft saves as you go. Leaving is safe.","empty.title":"No questions in this one.","empty.body":"This template doesn't ask anything, so the page can be made straight away.","empty.make":"Make the page","error.title":"Couldn't load this template.","st.safe":"Your data is safe.","st.retry":"Retry","tab.tasks":"Tasks","tab.pages":"Pages","tab.more":"More","toast.title":"Done","toast.sub":"You can undo for","toast.undo":"Undo","toast.dismiss":"Dismiss","nav.inbox":"Inbox","hist.title":"Chat history","nav.templates":"Templates","md.title":"Modules","rail.set":"Settings","nav.profile":"Profile","nav.prefs":"Preferences","nav.privacy":"Privacy","nav.billing":"Plan and billing","nav.founder":"Ask the founder","mascot.steady":"Steady","rail.pages":"Pages","switch.on":"On","switch.off":"Off"},"he":{"skip":"דלגו לשאלה","rail.search":"חיפוש או מעבר אל","nav.today":"היום","nav.coach":"מאמן","rail.library":"ספרייה","nav.tasks":"משימות","nav.goals":"מטרות","nav.projects":"פרויקטים","nav.calendar":"לוח שנה","nav.plan":"תכנון","nav.notes":"פתקים","nav.journal":"יומן","nav.habits":"הרגלים","nav.routines":"שגרות","top.menu":"פתיחת הדפים","top.avatar":"מאיה רונן","st.offline":"אין חיבור כרגע. התשובות נשמרות כאן, והדף ייווצר כשתחזרי לרשת.","top.title":"דף שבועי","step.word":"שלב","step.of":"מתוך","q2":"אילו שלושה דברים חשובים השבוע?","a1.label":"שם הדף","a1.help":"מילאנו את שם השבוע. אפשר לשנות.","a2.label":"כתבי אחד בכל שורה. קטן זה בסדר.","a2.help":"אלה יהיו שלוש המשימות הראשונות בדף.","a3.label":"כמה אנרגיה את מצפה שתהיה לך?","en.quiet":"שקט","en.steady":"יציב","en.push":"דחיפה","a3.help":"התוכנית לשבוע תהיה קלה או מלאה יותר בהתאם. אפשר לשנות בכל יום.","a4.label":"אילו דברים קבועים להכניס לדף?","ev1":"רופאת שיניים","d.wed":"רביעי","ev2":"ההרצאה של יום חמישי","d.thu":"חמישי","ev3":"ארוחת ערב עם דנה","d.fri":"שישי","btn.back":"חזרה","btn.skip":"לדלג על זה","btn.make":"ליצור את הדף","steps.h":"שלבים","side.label":"ההתקדמות שלך","s1":"שם לדף","s2":"שלושה דברים חשובים","s3":"אנרגיה השבוע","s4":"דברים קבועים","gets.h":"מה ייכנס לדף","gets.1":"פס שבוע, שני עד ראשון","gets.2":"שלושת הדברים שלך, כמשימות","gets.3":"בדיקת אנרגיה","gets.4":"הדברים הקבועים שתבחרי","gets.note":"הטיוטה נשמרת תוך כדי. אפשר לצאת בלי לאבד כלום.","empty.title":"אין שאלות בתבנית הזו.","empty.body":"התבנית הזו לא שואלת כלום, אז אפשר ליצור את הדף מיד.","empty.make":"ליצור את הדף","error.title":"לא הצלחנו לטעון את התבנית הזו.","st.safe":"המידע שלך שמור.","st.retry":"לנסות שוב","tab.tasks":"משימות","tab.pages":"דפים","tab.more":"עוד","toast.title":"בוצע","toast.sub":"אפשר לבטל עוד","toast.undo":"ביטול","toast.dismiss":"סגירה","nav.inbox":"תיבת קליטה","hist.title":"היסטוריית שיחות","nav.templates":"תבניות","md.title":"מודולים","rail.set":"הגדרות","nav.profile":"פרופיל","nav.prefs":"העדפות","nav.privacy":"פרטיות","nav.billing":"מסלול ותשלום","nav.founder":"לשאול את המייסד","mascot.steady":"יציב","rail.pages":"דפים","switch.on":"פועל","switch.off":"כבוי"}};</script>
+<script src="../assets/tp-app.js" defer></script>
+<script src="../assets/tp-polish.js" defer></script>
+</body>
+</html>
