@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<!-- ART: tf-fibre paper grain, tf-blob watercolour field (tf-wc) and the kit's 3-plane ink-mountain band (tf-wash2) | layer: background | motion: the wash drifts against the paper, 8 px at most on scroll and pointer, still under prefers-reduced-motion -->
+<!-- ART: paper page sheet and the paper section cards, token hairline, token card and lift shadows, one soft light from the top left | layer: midground | motion: none, the paper stays still -->
+<!-- ART: tf-glass top bar, toast and block options menu over the wash, inset highlight, solid fallback | layer: foreground | motion: none, it floats still -->
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo Flow — Daily note</title>
+<script type="application/json" data-od-external-dependencies>["https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;500;600&family=Atkinson+Hyperlegible:wght@400;700&display=swap"]</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;family=Source+Sans+3:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Assistant:wght@400;500;600&amp;family=Atkinson+Hyperlegible:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+   Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+   Native hidden and closed-dialog states take precedence over component display rules. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+
+  /* containers */
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+  .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+
+  /* stacked information: each piece is its own line — never sibling inline spans */
+  .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+  .od-tile { display: grid; grid-template-rows: auto 1fr; }
+  :where(.od-tile) > :where(*) { display: block; }
+
+  /* media keeps its intrinsic ratio by default; never a distorted or cropped
+     cover by accident. height:auto lets the ratio win over an <img height="…">
+     attribute. Cropping to a uniform box is an explicit opt-in: set --od-ratio
+     AND add .od-media-cover together (per the core rule, only where a crop is
+     deliberate — tile thumbs, decorative fills — never on full-frame content). */
+  .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+  .od-media-cover { object-fit: cover; }
+
+  /* functional inline SVG icons opt into bounded geometry; content SVGs keep their own */
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+
+  /* data text only — authored copy is rewritten to its budget instead */
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .od-clamp-2 { -webkit-line-clamp: 2; }
+  .od-clamp-3 { -webkit-line-clamp: 3; }
+  .od-lines-2 { min-height: calc(2 * 1.4em); }   /* block-level reservation for a shared baseline */
+  .od-nowrap  { white-space: nowrap; }           /* 数字+单位 · 价格+起 · 日期+星期 */
+  .od-keep    { word-break: keep-all; overflow-wrap: anywhere; } /* CJK labels break at spaces / <wbr> first */
+
+  /* screen skeleton (optional): bars take their own space, the middle scrolls — no padding guessed for chrome */
+  .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+
+  /* horizontal rail: the next item peeks at the edge; trailing room survives overflow */
+  .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+             padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+  .od-rail::-webkit-scrollbar { display: none; }
+  :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+  :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+
+  .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+  .od-touch  { min-width: 44px; min-height: 44px; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+
+/* ============================================================
+   Tempo Flow — Ukiyo-e Calm tokens (tokens.css, 8 Nov 2026).
+   Pasted so the screen is self-contained. Variant A = default.
+   ============================================================ */
+:root,
+[data-theme="light"] {
+  --tp-ground: #F7F3EA;
+  --tp-paper: #FBF9F4;
+  --tp-input: #FFFDF8;
+  --tp-sunken: #EFE8DA;
+  --tp-hover: #EDE6DA;
+  --tp-ink: #1C1B19;
+  --tp-ink-muted: #57514A;
+  --tp-ink-subtle: #6B645C;
+  --tp-line: #D9D0C1;
+  --tp-line-strong: #B9AE9C;
+  --tp-line-control: #877C6B;
+  --tp-accent: #1F3A5F;
+  --tp-on-accent: #FFFFFF;
+  --tp-accent-wash: #E0E7EE;
+  --tp-seal: #B3362B;
+  --tp-on-seal: #FFFFFF;
+  --tp-sakura: #B4436A;
+  --tp-sakura-chip: #F7E1E8;
+  --tp-on-sakura-chip: #8E2F52;
+  --tp-sakura-wash: #F2C6CF;
+  --tp-wave-wash: #5B7FA6;
+  --tp-wave-light: #9CB8D6;
+  --tp-done: #3B6948;
+  --tp-done-wash: #E3EBDF;
+  --tp-danger: var(--tp-seal);
+  --tp-wood: #E9D3AE;
+  --tp-wood-dark: #D2B183;
+  --tp-glass: rgba(251, 249, 244, 0.82);
+  --tp-glass-solid: #FBF9F4;
+  --tp-scrim: rgba(28, 27, 25, 0.28);
+}
+
+[data-theme="dark"] {
+  --tp-ground: #12161D;
+  --tp-paper: #1A202A;
+  --tp-input: #1E2531;
+  --tp-sunken: #0E1218;
+  --tp-hover: #232B37;
+  --tp-ink: #F2ECE2;
+  --tp-ink-muted: #B5AC9F;
+  --tp-ink-subtle: #9E9588;
+  --tp-line: #38332D;
+  --tp-line-strong: #5C554C;
+  --tp-line-control: #7F7669;
+  --tp-accent: #9DB7D8;
+  --tp-on-accent: #12161D;
+  --tp-accent-wash: #22314A;
+  --tp-seal: #E8806F;
+  --tp-on-seal: #12161D;
+  --tp-sakura: #E7A3B8;
+  --tp-sakura-chip: #3A2730;
+  --tp-on-sakura-chip: #F2C6CF;
+  --tp-sakura-wash: #3A2730;
+  --tp-wave-wash: #2A3A50;
+  --tp-done: #8FC09C;
+  --tp-done-wash: #1F2D23;
+  --tp-danger: var(--tp-seal);
+  --tp-wood: #C9B08A;
+  --tp-wood-dark: #A88C62;
+  --tp-glass: rgba(26, 32, 42, 0.86);
+  --tp-glass-solid: #1A202A;
+  --tp-scrim: rgba(0, 0, 0, 0.48);
+}
+
+:root {
+  --tp-font-serif: "Newsreader", "Frank Ruhl Libre", Georgia, serif;
+  --tp-font-sans: "Source Sans 3", "Assistant", system-ui, sans-serif;
+  --tp-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --tp-font-dyslexia: "Atkinson Hyperlegible", "Assistant", system-ui, sans-serif;
+
+  --tp-text-xs: 13px;
+  --tp-text-sm: 15px;
+  --tp-text-md: 17px;
+  --tp-text-lg: 20px;
+  --tp-text-xl: 26px;
+  --tp-text-2xl: 32px;
+  --tp-text-3xl: 42px;
+  --tp-text-4xl: 56px;
+  --tp-text-display: clamp(40px, 6vw, 68px);
+  --tp-leading-body: 1.6;
+  --tp-leading-heading: 1.15;
+  --tp-tracking-display: -0.02em;
+  --tp-tracking-eyebrow: 0.08em;
+  --tp-measure: 68ch;
+
+  --tp-space-1: 4px;
+  --tp-space-2: 8px;
+  --tp-space-3: 12px;
+  --tp-space-4: 16px;
+  --tp-space-5: 20px;
+  --tp-space-6: 24px;
+  --tp-space-8: 32px;
+  --tp-space-10: 40px;
+  --tp-space-12: 48px;
+  --tp-space-16: 64px;
+  --tp-space-20: 80px;
+
+  --tp-radius-sm: 6px;
+  --tp-radius-md: 10px;
+  --tp-radius-lg: 14px;
+  --tp-radius-xl: 20px;
+  --tp-radius-pill: 999px;
+
+  --tp-shadow-card: 0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
+  --tp-shadow-lift: 0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+  --tp-shadow-float: 0 8px 24px -12px rgba(27, 25, 22, 0.28);
+
+  --tp-touch: 44px;
+  --tp-button-h: 48px;
+  --tp-focus-w: 2px;
+  --tp-focus-gap: 2px;
+
+  --tp-dur-fast: 120ms;
+  --tp-dur-base: 180ms;
+  --tp-dur-slow: 240ms;
+  --tp-dur-reveal: 600ms;
+  --tp-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --tp-ease-reveal: cubic-bezier(0.16, 1, 0.3, 1);
+  --tp-state-fade: 240ms;
+  --tp-route-fade: 180ms;
+
+  --tp-glass-edge: rgba(255,255,255,.75);
+  --tp-glass-edge-hi: rgba(255,255,255,.85);
+  --tp-glass-edge-lo: rgba(255,255,255,.7);
+  --tp-logo-radius: 7px;
+  --tp-logo-header: 30px;
+  --tp-logo-small: 22px;
+
+  --tp-paper-max: 760px;
+  --tp-topbar-h: 56px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tp-dur-fast: 0ms;
+    --tp-dur-base: 0ms;
+    --tp-dur-slow: 0ms;
+    --tp-dur-reveal: 0ms;
+  }
+}
+
+[data-dyslexia="on"] {
+  --tp-font-sans: var(--tp-font-dyslexia);
+  --tp-leading-body: 1.8;
+  --tp-measure: 60ch;
+  letter-spacing: 0.035em;
+  word-spacing: 0.12em;
+}
+
+/* ============================================================
+   Tempo Flow — Daily note (T-21, TFV2-0125).
+   Bare layout: no rail, no coach, no tab bar. A glass top bar
+   and the paper page centred on the ground. The editor is plain
+   paper, max 760 px, Newsreader titles, Source Sans body.
+   ============================================================ */
+*,*::before,*::after{box-sizing:border-box}
+
+html{background:var(--tp-ground);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--tp-ground);color:var(--tp-ink);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);line-height:var(--tp-leading-body)}
+a:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+button:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+input:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+
+/* --- no link may fall back to the browser's default blue or visited purple --- */
+:where(a){color:var(--tp-accent)}
+:where(a):visited{color:var(--tp-accent)}
+.tp-skip,.tp-skip:visited{color:var(--tp-accent)}
+.od-strip a,.od-strip a:visited{color:var(--tp-ink-muted)}
+.tp-backlink,.tp-backlink:visited{color:var(--tp-accent);text-decoration:none}
+.tp-bl-page,.tp-bl-page:visited{color:var(--tp-accent);text-decoration:none}
+.tp-btn--line,.tp-btn--line:visited{color:var(--tp-ink);text-decoration:none}
+.tp-btn--ghost,.tp-btn--ghost:visited{color:var(--tp-accent)}
+
+/* --- every control: a visible focus ring and a calm hover (never colour alone) --- */
+.tp-toast-btn:hover{background:var(--tp-hover)}
+.tp-backlink:hover{background:var(--tp-hover);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.tp-bl-page:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.tp-bl-row:focus-within{border-color:var(--tp-line-strong)}
+.tp-energy-opt:hover .tp-energy-box{border-color:var(--tp-line-strong)}
+
+.tf-tex{filter:url(#tf-text-a)}
+.tf-char{filter:url(#tf-char)}
+.tf-fibre{position:absolute;inset:0;pointer-events:none;z-index:0;width:100%;height:100%}
+
+.tp-skip{position:absolute;inset-block-start:0;inset-inline-start:0;z-index:60;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0;background:var(--tp-paper);color:var(--tp-accent);font-weight:600;text-decoration:none;opacity:0;transition:opacity var(--tp-dur-fast) var(--tp-ease-out)}
+.tp-skip:focus-visible{position:fixed;inset-block-start:var(--tp-space-2);inset-inline-start:var(--tp-space-2);width:auto;height:auto;margin:0;padding:var(--tp-space-3) var(--tp-space-4);overflow:visible;clip:auto;clip-path:none;opacity:1;border-radius:var(--tp-radius-md);box-shadow:var(--tp-shadow-card)}
+.tp-visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* --- review strip (R17: above the page, never over the content) --- */
+.od-strip{box-sizing:border-box;height:44px;display:flex;align-items:center;gap:var(--tp-space-2);padding:0 var(--tp-space-3);background:var(--tp-sunken);box-shadow:inset 0 -1px 0 var(--tp-line);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch;font-size:var(--tp-text-xs)}
+.od-strip::-webkit-scrollbar{display:none}
+.od-strip-label{color:var(--tp-ink-subtle);font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);letter-spacing:var(--tp-tracking-eyebrow);text-transform:uppercase;flex:none}
+.od-strip a{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--tp-space-3);border-radius:var(--tp-radius-pill);border:1px solid var(--tp-line);background:var(--tp-paper);color:var(--tp-ink-muted);text-decoration:none;font-size:var(--tp-text-xs);font-weight:600;flex:none;cursor:pointer}
+.od-strip a:hover{color:var(--tp-ink);border-color:var(--tp-line-strong)}
+.od-strip a[aria-current="true"]{background:var(--tp-accent);border-color:var(--tp-accent);color:var(--tp-on-accent)}
+.od-strip-sep{flex:none;width:1px;height:20px;background:var(--tp-line)}
+
+/* --- bare shell --- */
+.tp-bare{position:relative;isolation:isolate;min-height:calc(100vh - 44px);background:var(--tp-ground);color:var(--tp-ink);overflow-x:clip}
+body[data-w="390"] .tp-bare,body[data-w="1280"] .tp-bare{margin-inline:auto}
+body[data-w="390"] .tp-bare{max-width:390px}
+body[data-w="1280"] .tp-bare{max-width:1280px}
+
+/* --- top bar (glass, floating chrome) --- */
+.tp-topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:var(--tp-space-3);min-height:var(--tp-topbar-h);padding:var(--tp-space-2) var(--tp-space-5);background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border-block-end:1px solid var(--tp-line);box-shadow:inset 0 1px 0 var(--tp-glass-edge-lo)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tp-topbar,.tp-toast{background:var(--tp-glass-solid)}}
+@media (prefers-reduced-transparency: reduce){.tp-topbar,.tp-toast{background:var(--tp-glass-solid);backdrop-filter:none;-webkit-backdrop-filter:none}}
+.tp-backlink{display:inline-flex;align-items:center;gap:var(--tp-space-2);min-height:var(--tp-touch);padding:0 var(--tp-space-2);border-radius:var(--tp-radius-sm);color:var(--tp-accent);font-size:var(--tp-text-sm);font-weight:600;text-decoration:none}
+.tp-backlink:hover{background:var(--tp-hover)}
+.tp-backlink .od-icon{--od-icon-size:20px}
+html[dir="rtl"] .tp-backlink .od-icon{transform:scaleX(-1)}
+.tp-topbar-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-md);font-weight:500;color:var(--tp-ink)}
+html[lang="he"] .tp-topbar-title{letter-spacing:0}
+.tp-topbar-spacer{flex:1 1 auto}
+.tp-saved{display:inline-flex;align-items:center;gap:var(--tp-space-2);font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-done)}
+.tp-saved .od-icon{--od-icon-size:18px}
+.tp-iconbtn{display:inline-flex;align-items:center;justify-content:center;min-width:var(--tp-touch);min-height:var(--tp-touch);border-radius:var(--tp-radius-sm);border:0;background:none;color:var(--tp-ink-muted);cursor:pointer;text-decoration:none}
+.tp-iconbtn:hover{background:var(--tp-hover);color:var(--tp-ink)}
+.tp-iconbtn .od-icon{--od-icon-size:22px}
+
+/* --- mascot as status (28 px + a word) --- */
+.tp-status{display:flex;align-items:center;gap:var(--tp-space-2);padding:0 var(--tp-space-2);min-height:var(--tp-touch)}
+.tp-mascot-slot{position:relative;display:inline-block;width:var(--mascot-size,28px);height:calc(var(--mascot-size,28px) * 1.2);flex:none}
+.tp-mascot-slot svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity var(--tp-state-fade) var(--tp-ease-out)}
+.tp-mascot-slot svg.is-on{opacity:1}
+@media (prefers-reduced-motion: reduce){.tp-mascot-slot svg{transition:none}}
+.tp-status-word{font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-ink);white-space:nowrap}
+
+/* --- paper page --- */
+.tp-page{width:100%;max-width:var(--tp-paper-max);margin-inline:auto;padding:var(--tp-space-6) var(--tp-space-5) var(--tp-space-16)}
+body[data-phone="true"] .tp-page{padding:var(--tp-space-5) var(--tp-space-4) var(--tp-space-10)}
+.tp-page-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-3xl);font-weight:500;line-height:var(--tp-leading-heading);letter-spacing:var(--tp-tracking-display);color:var(--tp-ink);margin:0}
+html[lang="he"] .tp-page-title{letter-spacing:0}
+.tp-page-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--tp-space-2) var(--tp-space-3);margin-block-start:var(--tp-space-3)}
+.tp-tag{display:inline-flex;align-items:center;min-height:26px;padding:0 var(--tp-space-3);border-radius:var(--tp-radius-pill);background:var(--tp-sakura-chip);color:var(--tp-on-sakura-chip);font-size:var(--tp-text-xs);font-weight:600}
+.tp-meta-item{font-size:var(--tp-text-xs);color:var(--tp-ink-muted)}
+.tp-num{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);direction:ltr;unicode-bidi:isolate;color:var(--tp-ink-muted)}
+
+/* --- cards --- */
+.tp-card{background:var(--tp-paper);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);box-shadow:var(--tp-shadow-card);padding:var(--tp-space-5)}
+.tp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tp-button-h);padding:0 var(--tp-space-5);border-radius:var(--tp-radius-md);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);font-weight:600;cursor:pointer;text-decoration:none;transition:transform var(--tp-dur-fast) var(--tp-ease-out),box-shadow var(--tp-dur-fast) var(--tp-ease-out)}
+.tp-btn--main{background:var(--tp-accent);color:var(--tp-on-accent);border:1.5px solid var(--tp-accent)}
+.tp-btn--main:hover{transform:translateY(-1px);box-shadow:var(--tp-shadow-lift)}
+.tp-btn--main:active{transform:translateY(1px) scale(.98)}
+.tp-btn--line{background:transparent;color:var(--tp-ink);border:1.5px solid var(--tp-line-control)}
+.tp-btn--line:hover{transform:translateY(-1px)}
+.tp-btn--ghost{background:transparent;color:var(--tp-accent);border:1.5px solid transparent;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.tp-btn .od-icon{--od-icon-size:20px}
+
+/* --- notices --- */
+.tp-offline{display:flex;gap:var(--tp-space-3);align-items:flex-start;background:var(--tp-sunken);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);padding:var(--tp-space-4);margin-block-end:var(--tp-space-4)}
+.tp-offline .od-icon{--od-icon-size:24px;margin-block-start:2px;color:var(--tp-ink-muted)}
+.tp-offline strong{display:block;font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-ink)}
+.tp-state{padding:var(--tp-space-8) var(--tp-space-6);text-align:center}
+.tp-state-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-xl);font-weight:500;color:var(--tp-ink);margin:0}
+.tp-state-body{font-size:var(--tp-text-md);line-height:var(--tp-leading-body);color:var(--tp-ink-muted);margin:var(--tp-space-2) 0 0}
+.tp-state-actions{display:flex;flex-wrap:wrap;gap:var(--tp-space-2);justify-content:center;margin-block-start:var(--tp-space-5)}
+.tp-skeleton{display:grid;gap:var(--tp-space-3)}
+.tp-skeleton i{display:block;height:18px;border-radius:var(--tp-radius-sm);background:var(--tp-sunken)}
+.tp-skeleton i.w1{width:60%}
+.tp-skeleton i.w2{width:85%}
+.tp-skeleton i.w3{width:70%}
+.tp-skeleton i.tall{height:140px}
+
+/* --- toast (glass) --- */
+.tp-toast{position:fixed;inset-block-end:var(--tp-space-5);inset-inline-start:50%;translate:-50% 0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;gap:var(--tp-space-3);max-width:min(440px,calc(100vw - var(--tp-space-8)));padding:var(--tp-space-3) var(--tp-space-4);border-radius:var(--tp-radius-lg);border:1px solid var(--tp-glass-edge);background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);box-shadow:inset 0 1px 0 var(--tp-glass-edge-hi),var(--tp-shadow-float);animation:tp-toast-in var(--tp-dur-slow) var(--tp-ease-out) both}
+@keyframes tp-toast-in{from{opacity:0;translate:-50% 12px}to{opacity:1;translate:-50% 0}}
+@media (prefers-reduced-motion: reduce){.tp-toast{animation:none;translate:-50% 0}}
+.tp-toast-text{font-size:var(--tp-text-sm);color:var(--tp-ink)}
+.tp-toast-title{font-weight:600}
+.tp-toast-sub{color:var(--tp-ink-muted)}
+.tp-toast-btn{min-height:var(--tp-touch);padding:0 var(--tp-space-3);border-radius:var(--tp-radius-sm);border:1px solid var(--tp-line);background:var(--tp-paper);color:var(--tp-accent);font-family:var(--tp-font-sans);font-size:var(--tp-text-sm);font-weight:600;cursor:pointer}
+.tp-toast-btn:hover{border-color:var(--tp-line-strong)}
+
+/* ============================================================
+   Tempo Flow — Daily note (T-21, TFV2-0125).
+   Depth planes: the washi ground and the watercolour wash
+   (background), the paper sheet and the blocks (mid-ground),
+   the glass top bar and toast (foreground).
+   ============================================================ */
+.tp-wash{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.tp-wash .tf-blob{filter:url(#tf-wc);transition:transform var(--tp-dur-slow) var(--tp-ease-out)}
+.tp-wash-a{width:min(460px,44vw);height:min(460px,44vw);background:var(--tp-wave-light);opacity:.5;inset-block-start:-12%;inset-inline-start:-6%}
+.tp-wash-b{width:min(360px,34vw);height:min(360px,34vw);background:var(--tp-sakura-wash);opacity:.4;inset-block-end:-14%;inset-inline-end:-8%}
+.tp-wash-c{width:min(300px,28vw);height:min(300px,28vw);background:var(--tp-wave-light);opacity:.3;inset-block-start:26%;inset-inline-end:-16%}
+.tp-hills{position:absolute;inset-block-end:0;inset-inline:0;height:220px;z-index:0;pointer-events:none;transition:transform var(--tp-dur-slow) var(--tp-ease-out)}
+.tp-hills svg{display:block;width:100%;height:100%}
+@media (prefers-reduced-motion: reduce){.tp-wash .tf-blob,.tp-hills{transition:none}}
+.tp-page{position:relative;z-index:1;background-color:var(--tp-paper);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);box-shadow:var(--tp-shadow-lift)}
+[data-theme="light"] .tp-page{background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.62),rgba(255,255,255,0) 62%)}
+[data-theme="light"] .tp-card{background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.55),rgba(255,255,255,0) 58%)}
+[data-theme="light"] .tp-bl-row{background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.55),rgba(255,255,255,0) 58%)}
+/* the dark theme gets its own light and cast shadow, measured on the dark ground */
+[data-theme="dark"] .tp-page{background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.07),rgba(255,255,255,0) 60%);box-shadow:0 2px 4px rgba(0,0,0,.34),0 12px 28px -14px rgba(0,0,0,.52)}
+[data-theme="dark"] .tp-card{background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.06),rgba(255,255,255,0) 58%)}
+[data-theme="dark"] .tp-bl-row{background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.06),rgba(255,255,255,0) 58%)}
+body[data-phone="true"] .tp-page{border:0;border-radius:0;box-shadow:none;background-image:none}
+body[data-phone="true"] .tp-card,body[data-phone="true"] .tp-bl-row{background-image:none}
+
+/* --- the offer (empty state) --- */
+.tp-offer{margin-block-start:var(--tp-space-5)}
+.tp-offer-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-xl);font-weight:500;line-height:var(--tp-leading-heading);color:var(--tp-ink);margin:0}
+.tp-offer-desc{font-size:var(--tp-text-md);line-height:var(--tp-leading-body);color:var(--tp-ink-muted);margin:var(--tp-space-2) 0 0}
+.tp-offer-list{list-style:none;margin:var(--tp-space-4) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--tp-space-2)}
+.tp-offer-list li{display:flex;align-items:center;gap:var(--tp-space-2);font-size:var(--tp-text-sm);color:var(--tp-ink)}
+.tp-offer-list .od-icon{--od-icon-size:18px;color:var(--tp-accent)}
+.tp-offer-actions{display:flex;flex-wrap:wrap;gap:var(--tp-space-3);margin-block-start:var(--tp-space-5)}
+.tp-offer-actions .tp-btn{flex:1 1 auto}
+
+/* --- the day's sections --- */
+.tp-sections{display:flex;flex-direction:column;gap:var(--tp-space-5);margin-block-start:var(--tp-space-6)}
+/* the sections arrive once, when the template is accepted (240 ms, 40 ms apart) */
+.tp-sections--in > .tp-section{animation:tp-sec-in var(--tp-dur-slow) var(--tp-ease-out) both}
+.tp-sections--in > .tp-section:nth-child(2){animation-delay:40ms}
+.tp-sections--in > .tp-section:nth-child(3){animation-delay:80ms}
+.tp-sections--in > .tp-section:nth-child(4){animation-delay:120ms}
+.tp-sections--in > .tp-section:nth-child(5){animation-delay:160ms}
+.tp-sections--in > .tp-section:nth-child(6){animation-delay:200ms}
+@keyframes tp-sec-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.tp-sections--in > .tp-section{animation:none}}
+.tp-section{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--tp-space-3);align-items:start}
+.tp-handle{display:flex;flex-direction:column;gap:2px;padding-block-start:2px}
+.tp-handle-btn{display:inline-flex;align-items:center;justify-content:center;min-width:var(--tp-touch);min-height:var(--tp-touch);border-radius:var(--tp-radius-sm);border:0;background:none;color:var(--tp-ink-subtle);cursor:pointer}
+.tp-handle-btn:hover{background:var(--tp-hover);color:var(--tp-ink)}
+.tp-handle-btn .od-icon{--od-icon-size:20px}
+.tp-handle-wrap{position:relative}
+.tp-menu{position:absolute;inset-block-start:calc(100% + var(--tp-space-1));inset-inline-start:0;z-index:20;min-width:190px;padding:var(--tp-space-2);border:1px solid var(--tp-glass-edge);border-radius:var(--tp-radius-lg);background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);box-shadow:inset 0 1px 0 var(--tp-glass-edge-hi),var(--tp-shadow-float);display:grid;gap:2px}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tp-menu{background:var(--tp-glass-solid)}}
+@media (prefers-reduced-transparency: reduce){.tp-menu{background:var(--tp-glass-solid);backdrop-filter:none;-webkit-backdrop-filter:none}}
+.tp-menu-item{display:flex;align-items:center;gap:var(--tp-space-2);min-height:var(--tp-touch);padding:0 var(--tp-space-3);border:0;border-radius:var(--tp-radius-sm);background:none;color:var(--tp-ink);font-family:var(--tp-font-sans);font-size:var(--tp-text-sm);text-align:start;cursor:pointer}
+.tp-menu-item:hover{background:var(--tp-hover)}
+.tp-menu-item--danger{color:var(--tp-danger)}
+.tp-sec{min-width:0}
+.tp-h{font-family:var(--tp-font-serif);font-size:var(--tp-text-lg);font-weight:500;line-height:var(--tp-leading-heading);color:var(--tp-ink);margin:0}
+.tp-para{font-size:var(--tp-text-md);line-height:var(--tp-leading-body);color:var(--tp-ink);margin:var(--tp-space-2) 0 0;max-width:var(--tp-measure)}
+
+/* energy dial */
+.tp-energy-q{font-size:var(--tp-text-sm);color:var(--tp-ink-muted);margin:var(--tp-space-2) 0 var(--tp-space-3)}
+.tp-energy{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--tp-space-2);margin:0;padding:0;border:0}
+.tp-energy-opt{display:flex;align-items:flex-start;gap:var(--tp-space-2);cursor:pointer;min-height:var(--tp-touch)}
+.tp-energy-opt input{margin:0;flex:none;width:20px;height:20px;margin-block-start:2px;accent-color:var(--tp-accent)}
+.tp-energy-box{flex:1 1 0;min-width:0;display:block;padding:var(--tp-space-3);border:1.5px solid var(--tp-line-control);border-radius:var(--tp-radius-md);background:var(--tp-input);transition:border-color var(--tp-dur-fast) var(--tp-ease-out),background var(--tp-dur-fast) var(--tp-ease-out)}
+.tp-energy-opt input:focus-visible + .tp-energy-box{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+.tp-energy-opt input:checked + .tp-energy-box{border-color:var(--tp-accent);background:var(--tp-accent-wash)}
+.tp-energy-name{display:block;font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-ink)}
+.tp-energy-hint{display:block;font-size:var(--tp-text-xs);color:var(--tp-ink-muted);margin-block-start:var(--tp-space-1)}
+
+/* task rows */
+.tp-tasks{list-style:none;margin:0;padding:0}
+.tp-taskrow{display:flex;align-items:flex-start;gap:var(--tp-space-3);min-height:var(--tp-touch);padding:var(--tp-space-2) 0;border-block-end:1px solid var(--tp-line)}
+.tp-taskrow:last-child{border-block-end:0}
+.tp-tick{flex:none;position:relative;width:var(--tp-touch);height:var(--tp-touch);border:0;background:none;padding:0;color:var(--tp-ink-subtle);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.tp-tick::before{content:"";position:absolute;width:24px;height:24px;border-radius:var(--tp-radius-sm);border:1.5px solid var(--tp-line-control);background:var(--tp-input)}
+.tp-tick[aria-checked="true"]::before{background:var(--tp-done);border-color:var(--tp-done)}
+.tp-tick .od-icon{--od-icon-size:18px;position:relative;z-index:1;color:transparent}
+.tp-tick[aria-checked="true"] .od-icon{color:var(--tp-on-accent)}
+.tp-tick:hover::before{border-color:var(--tp-line-strong)}
+.tp-taskrow-main{flex:1 1 0;min-width:0;padding-block-start:var(--tp-space-2)}
+.tp-taskrow-title{display:block;font-size:var(--tp-text-md);color:var(--tp-ink)}
+.tp-taskrow[data-done="true"] .tp-taskrow-title{text-decoration:line-through;color:var(--tp-ink-muted)}
+.tp-taskrow-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--tp-space-2);margin-block-start:var(--tp-space-1)}
+.tp-done-note{display:inline-flex;align-items:center;gap:var(--tp-space-1);font-size:var(--tp-text-xs);font-weight:600;color:var(--tp-done)}
+.tp-done-note .od-icon{--od-icon-size:16px}
+
+/* time blocks */
+.tp-time{list-style:none;margin:0;padding:0}
+.tp-time li{display:flex;align-items:center;gap:var(--tp-space-3);min-height:var(--tp-touch);padding:var(--tp-space-2) 0;border-block-end:1px solid var(--tp-line)}
+.tp-time li:last-child{border-block-end:0}
+.tp-time-edge{flex:none;width:4px;align-self:stretch;border-radius:2px;background:var(--tp-accent)}
+.tp-time-edge--flex{background:none;border-inline-start:3px dashed var(--tp-ink-subtle);border-radius:0;width:0;padding-inline-start:1px}
+.tp-time-title{flex:1 1 0;min-width:0;font-size:var(--tp-text-md);color:var(--tp-ink)}
+.tp-time-kind{font-size:var(--tp-text-xs);font-weight:600;color:var(--tp-ink-muted);flex:none}
+
+/* end of day */
+.tp-end-label{display:block;font-size:var(--tp-text-md);color:var(--tp-ink);margin-block-start:var(--tp-space-2)}
+.tp-input{width:100%;min-height:var(--tp-touch);border:1.5px solid var(--tp-line-control);border-radius:var(--tp-radius-md);background:var(--tp-input);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);color:var(--tp-ink);padding:var(--tp-space-3)}
+
+/* backlinks */
+.tp-backlinks{margin-block-start:var(--tp-space-8)}
+.tp-backlinks-head{display:flex;align-items:baseline;gap:var(--tp-space-3);margin-block-end:var(--tp-space-3)}
+.tp-backlinks-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-xl);font-weight:500;line-height:var(--tp-leading-heading);color:var(--tp-ink);margin:0}
+.tp-backlinks-count{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);color:var(--tp-ink-muted)}
+.tp-bl-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--tp-space-3)}
+.tp-bl-row{background:var(--tp-paper);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);box-shadow:var(--tp-shadow-card);padding:var(--tp-space-4)}
+.tp-bl-page{display:block;font-size:var(--tp-text-md);font-weight:600;color:var(--tp-accent);text-decoration:none}
+.tp-bl-page:hover{text-decoration:underline;text-underline-offset:3px}
+.tp-bl-snip{display:block;font-size:var(--tp-text-sm);line-height:1.5;color:var(--tp-ink-muted);margin-block-start:var(--tp-space-1)}
+
+/* the offer list check marks use the same icon family */
+.tp-offer-list .od-icon{--od-icon-size:18px}
+
+/* phone */
+body[data-phone="true"] .tp-handle{display:none}
+body[data-phone="true"] .tp-section{grid-template-columns:minmax(0,1fr)}
+body[data-phone="true"] .tp-page-title{font-size:var(--tp-text-2xl)}
+body[data-phone="true"] .tp-topbar-title{display:none}
+body[data-phone="true"] .tp-energy{grid-template-columns:minmax(0,1fr)}
+body[data-phone="true"] .tp-offer-actions{flex-direction:column;align-items:stretch}
+body[data-phone="true"] .tp-offer-actions .tp-btn{width:100%}
+</style>
+<link rel="stylesheet" href="../assets/tp-polish.css">
+<link rel="stylesheet" href="../assets/mobile.css">
+</head>
+<body data-surface="mobile">
+
+<!-- Review controls: state, width and language — above the page, never over it (R17) -->
+<div class="od-strip" role="navigation" aria-label="Review controls">
+  <span class="od-strip-label">State</span>
+  <a data-state-link="default" href="?state=default">Default</a>
+  <a data-state-link="loading" href="?state=loading">Loading</a>
+  <a data-state-link="empty" href="?state=empty">Offer</a>
+  <a data-state-link="plain" href="?state=plain">Plain</a>
+  <a data-state-link="error" href="?state=error">Error</a>
+  <a data-state-link="offline" href="?state=offline">Offline</a>
+  <a data-state-link="success" href="?state=success">Saved</a>
+  <a data-state-link="undo" href="?state=undo">Undo</a>
+  <span class="od-strip-sep" aria-hidden="true"></span>
+  <span class="od-strip-label">Width</span>
+  <a data-width-link="390" href="?w=390">390</a>
+  <a data-width-link="1280" href="?w=1280">1280</a>
+  <span class="od-strip-sep" aria-hidden="true"></span>
+  <span class="od-strip-label">Lang</span>
+  <a data-lang-link="en" href="?lang=en">EN</a>
+  <a data-lang-link="he" href="?lang=he" lang="he">עברית</a>
+</div>
+
+<div class="tp-bare" id="shell">
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<filter id="tf-char" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="6" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.22  0 0 0 0 0.18  0 0 0 0 0.14  0 0 0 0.32 0" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="grain"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="14" result="w"></feTurbulence><feColorMatrix in="w" type="matrix" values="0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0 0.25  0 0 0 0.5 -0.12" result="w2"></feColorMatrix><feComposite in="w2" in2="SourceAlpha" operator="in" result="wash"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="3" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="wash"></feMergeNode><feMergeNode in="grain"></feMergeNode></feMerge></filter>
+<filter id="tf-text-a" x="-2%" y="-10%" width="104%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="3" seed="7" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.97  0 0 0 0 0.95  0 0 0 0 0.91  0 0 0 0.55 -0.3" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="speck"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="5" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="1.1" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="speck"></feMergeNode></feMerge></filter>
+<filter id="tf-wc" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="9"></feGaussianBlur></filter>
+<filter id="tf-fibre"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="31" stitchTiles="stitch"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 0.36  0 0 0 0 0.32  0 0 0 0 0.27  0 0 0 0.075 0"></feColorMatrix></filter>
+<filter id="tf-wash2" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="3" seed="7" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="18"></feDisplacementMap><feGaussianBlur stdDeviation="1.4"></feGaussianBlur></filter>
+</defs></svg><svg class="tf-fibre" aria-hidden="true"><rect width="100%" height="100%" filter="url(#tf-fibre)"></rect></svg>
+
+  <!-- BACKGROUND plane: the watercolour wash and the kit's ink-mountain band, behind the paper sheet -->
+  <div class="tp-wash" aria-hidden="true">
+    <div class="tf-blob tp-wash-a"></div>
+    <div class="tf-blob tp-wash-b"></div>
+    <div class="tf-blob tp-wash-c"></div>
+    <div class="tp-hills">
+      <svg viewBox="0 0 1440 260" preserveAspectRatio="none">
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 150 C120 110 200 70 300 95 C390 118 450 60 560 70 C680 80 720 140 840 120 C960 100 1020 40 1140 60 C1260 80 1340 130 1440 110 L1440 260 Z" style="fill:var(--tp-wave-wash)" opacity=".18"></path></g>
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 190 C140 160 230 120 340 150 C460 182 520 120 640 130 C760 140 820 190 960 175 C1080 162 1160 120 1280 140 C1360 152 1400 170 1440 165 L1440 260 Z" style="fill:var(--tp-accent)" opacity=".22"></path></g>
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 230 C160 215 260 190 400 205 C560 222 640 200 780 210 C920 220 1040 198 1180 212 C1300 224 1380 215 1440 220 L1440 260 Z" style="fill:var(--tp-accent)" opacity=".34"></path></g>
+      </svg>
+    </div>
+  </div>
+
+  <a class="tp-skip" href="#main" data-i18n="skip">Skip to content</a>
+
+  <!-- bare top bar -->
+  <header class="tp-topbar" data-component="TopBar">
+    <a class="tp-backlink" href="today-today.html" data-i18n="nav.today">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      <span data-i18n="nav.today">Today</span>
+    </a>
+    <span class="tp-topbar-title" data-i18n="dn.top">Daily note</span>
+    <span class="tp-topbar-spacer"></span>
+    <span class="tp-saved" id="saved" data-component="SavedStatus" role="status">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+      <span data-i18n="dn.saved">Saved</span>
+    </span>
+    <button class="tp-iconbtn" id="theme" type="button" aria-pressed="false" aria-label="Dark theme" data-i18n-aria="top.theme">
+      <svg class="od-icon" id="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13.5A7.5 7.5 0 0 1 10.5 4a7.5 7.5 0 1 0 9.5 9.5Z"/></svg>
+    </button>
+    <span class="tp-status" data-component="MascotStatus">
+      <span class="tp-mascot-slot" id="mascot-28" data-mascot="steady" role="img" aria-label="Tempo metronome: Steady"></span>
+      <span class="tp-status-word" id="mascot-word" data-i18n="mascot.steady">Steady</span>
+    </span>
+  </header>
+
+  <main class="tp-page" id="main" data-component="Page">
+
+    <div class="tp-offline" id="offline" data-component="OfflineBanner" role="status" hidden>
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.6 18.4h9a3.8 3.8 0 0 0 .6-7.6 5.5 5.5 0 0 0-10.4-.7 4.1 4.1 0 0 0 .8 8.3Z"/><path d="M4 4 20 20"/></svg>
+      <div>
+        <strong data-i18n="st.offline">You're offline. Changes save when you're back.</strong>
+      </div>
+    </div>
+
+    <div id="content" data-component="DailyPage">
+      <div class="tp-page-head" data-component="PageHead">
+        <h1 class="tp-page-title tf-tex" data-i18n="dn.title">Monday, 12 October</h1>
+        <div class="tp-page-meta">
+          <span class="tp-tag" data-i18n="tag.daily">daily</span>
+          <span class="tp-meta-item" id="from-note" data-i18n="dn.from">Made from the Daily template</span>
+        </div>
+      </div>
+
+      <!-- the offer: shown while the page has no blocks yet -->
+      <section class="tp-card tp-offer" id="offer" data-component="TemplateBlock" aria-labelledby="offer-title" hidden>
+        <h2 class="tp-offer-title" id="offer-title" data-i18n="dn.tpl.title">Use the Daily template?</h2>
+        <p class="tp-offer-desc" data-i18n="dn.tpl.desc">It adds a few quiet sections. You can delete any of them.</p>
+        <ul class="tp-offer-list">
+          <li><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg><span data-i18n="dn.tpl.a1">Intention</span></li>
+          <li><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg><span data-i18n="dn.tpl.a2">Energy check-in</span></li>
+          <li><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg><span data-i18n="dn.tpl.a3">Top three tasks</span></li>
+          <li><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg><span data-i18n="dn.tpl.a4">End of day</span></li>
+        </ul>
+        <div class="tp-offer-actions">
+          <button class="tp-btn tp-btn--line" id="use-template" type="button" data-i18n="dn.tpl.use">Use template</button>
+          <button class="tp-btn tp-btn--main" id="not-now" type="button" data-i18n="dn.tpl.no">Not now</button>
+        </div>
+      </section>
+
+      <!-- plain page: the offer was dismissed -->
+      <div id="plain" data-component="StateEmpty" hidden>
+        <p class="tp-state-body" data-i18n="dn.empty.hint">Or just start typing. A page can be one line.</p>
+      </div>
+
+      <!-- the day's sections -->
+      <div class="tp-sections" id="sections" data-component="Sections">
+
+        <section class="tp-section" data-component="Section" data-kind="intention">
+          <div class="tp-handle" data-component="BlockHandle">
+            <button class="tp-handle-btn" type="button" data-act="add" aria-label="Add a block below" data-i18n-aria="block.add">
+              <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <span class="tp-handle-wrap">
+              <button class="tp-handle-btn" type="button" data-act="options" aria-label="Block options: move, copy, delete" data-i18n-aria="block.options" aria-haspopup="true" aria-expanded="false" aria-controls="menu-1">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>
+              </button>
+              <div class="tp-menu" id="menu-1" role="menu" hidden>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="up" data-i18n="block.up">Move up</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="down" data-i18n="block.down">Move down</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="copy" data-i18n="block.copy">Duplicate</button>
+                <button class="tp-menu-item tp-menu-item--danger" type="button" role="menuitem" data-act="remove" data-i18n="block.remove">Delete</button>
+              </div>
+            </span>
+          </div>
+          <div class="tp-sec">
+            <h2 class="tp-h" data-i18n="dn.h.int">Intention</h2>
+            <p class="tp-para" dir="auto" data-i18n="dn.p.int">One calm thing at a time. Slides first, then the Moving checklist after lunch.</p>
+          </div>
+        </section>
+
+        <section class="tp-section" data-component="Section" data-kind="energy">
+          <div class="tp-handle" data-component="BlockHandle">
+            <button class="tp-handle-btn" type="button" data-act="add" aria-label="Add a block below" data-i18n-aria="block.add">
+              <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <span class="tp-handle-wrap">
+              <button class="tp-handle-btn" type="button" data-act="options" aria-label="Block options: move, copy, delete" data-i18n-aria="block.options" aria-haspopup="true" aria-expanded="false" aria-controls="menu-2">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>
+              </button>
+              <div class="tp-menu" id="menu-2" role="menu" hidden>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="up" data-i18n="block.up">Move up</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="down" data-i18n="block.down">Move down</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="copy" data-i18n="block.copy">Duplicate</button>
+                <button class="tp-menu-item tp-menu-item--danger" type="button" role="menuitem" data-act="remove" data-i18n="block.remove">Delete</button>
+              </div>
+            </span>
+          </div>
+          <div class="tp-sec">
+            <h2 class="tp-h" data-i18n="dn.h.energy">Energy</h2>
+            <p class="tp-energy-q" data-i18n="dn.energy.q">How is your energy right now?</p>
+            <fieldset class="tp-energy" data-component="EnergyDial">
+              <legend class="tp-visually-hidden" data-i18n="dn.energy.q">How is your energy right now?</legend>
+              <label class="tp-energy-opt">
+                <input type="radio" name="energy" value="quiet">
+                <span class="tp-energy-box">
+                  <span class="tp-energy-name" data-i18n="en.quiet">Quiet</span>
+                  <span class="tp-energy-hint" data-i18n="en.quiet.h">low battery</span>
+                </span>
+              </label>
+              <label class="tp-energy-opt">
+                <input type="radio" name="energy" value="steady" checked>
+                <span class="tp-energy-box">
+                  <span class="tp-energy-name" data-i18n="en.steady">Steady</span>
+                  <span class="tp-energy-hint" data-i18n="en.steady.h">usual pace</span>
+                </span>
+              </label>
+              <label class="tp-energy-opt">
+                <input type="radio" name="energy" value="push">
+                <span class="tp-energy-box">
+                  <span class="tp-energy-name" data-i18n="en.push">Push</span>
+                  <span class="tp-energy-hint" data-i18n="en.push.h">full tank</span>
+                </span>
+              </label>
+            </fieldset>
+          </div>
+        </section>
+
+        <section class="tp-section" data-component="Section" data-kind="tasks">
+          <div class="tp-handle" data-component="BlockHandle">
+            <button class="tp-handle-btn" type="button" data-act="add" aria-label="Add a block below" data-i18n-aria="block.add">
+              <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <span class="tp-handle-wrap">
+              <button class="tp-handle-btn" type="button" data-act="options" aria-label="Block options: move, copy, delete" data-i18n-aria="block.options" aria-haspopup="true" aria-expanded="false" aria-controls="menu-3">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>
+              </button>
+              <div class="tp-menu" id="menu-3" role="menu" hidden>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="up" data-i18n="block.up">Move up</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="down" data-i18n="block.down">Move down</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="copy" data-i18n="block.copy">Duplicate</button>
+                <button class="tp-menu-item tp-menu-item--danger" type="button" role="menuitem" data-act="remove" data-i18n="block.remove">Delete</button>
+              </div>
+            </span>
+          </div>
+          <div class="tp-sec">
+            <h2 class="tp-h" data-i18n="dn.h.top">Top three</h2>
+            <div class="tp-card" style="margin-block-start:var(--tp-space-3)">
+              <ul class="tp-tasks" data-component="TaskRow">
+                <li class="tp-taskrow" data-done="false">
+                  <button class="tp-tick" type="button" role="checkbox" aria-checked="false" aria-label="Draft 3 slides for Thursday" data-i18n-aria="task.slides">
+                    <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+                  </button>
+                  <span class="tp-taskrow-main">
+                    <span class="tp-taskrow-title" dir="auto" data-i18n="task.slides">Draft 3 slides for Thursday</span>
+                    <span class="tp-taskrow-meta">
+                      <span class="tp-num">25</span> <span class="tp-meta-item" data-i18n="unit.min">min</span>
+                      <span class="tp-meta-item" data-i18n="task.before">before</span> <span class="tp-num">12:00</span>
+                    </span>
+                  </span>
+                </li>
+                <li class="tp-taskrow" data-done="false">
+                  <button class="tp-tick" type="button" role="checkbox" aria-checked="false" aria-label="Email Dana about the lease" data-i18n-aria="task.dana">
+                    <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+                  </button>
+                  <span class="tp-taskrow-main">
+                    <span class="tp-taskrow-title" dir="auto" data-i18n="task.dana">Email Dana about the lease</span>
+                    <span class="tp-taskrow-meta">
+                      <span class="tp-num">20</span> <span class="tp-meta-item" data-i18n="unit.min">min</span>
+                      <span class="tp-meta-item" data-i18n="task.before">before</span> <span class="tp-num">11:00</span>
+                    </span>
+                  </span>
+                </li>
+                <li class="tp-taskrow" data-done="true">
+                  <button class="tp-tick" type="button" role="checkbox" aria-checked="true" aria-label="Pick up prescription" data-i18n-aria="task.rx">
+                    <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+                  </button>
+                  <span class="tp-taskrow-main">
+                    <span class="tp-taskrow-title" dir="auto" data-i18n="task.rx">Pick up prescription</span>
+                    <span class="tp-taskrow-meta">
+                      <span class="tp-num">10</span> <span class="tp-meta-item" data-i18n="unit.min">min</span>
+                      <span class="tp-done-note"><svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg><span data-i18n="task.done">Done</span></span>
+                    </span>
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="tp-section" data-component="Section" data-kind="time">
+          <div class="tp-handle" data-component="BlockHandle">
+            <button class="tp-handle-btn" type="button" data-act="add" aria-label="Add a block below" data-i18n-aria="block.add">
+              <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <span class="tp-handle-wrap">
+              <button class="tp-handle-btn" type="button" data-act="options" aria-label="Block options: move, copy, delete" data-i18n-aria="block.options" aria-haspopup="true" aria-expanded="false" aria-controls="menu-4">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>
+              </button>
+              <div class="tp-menu" id="menu-4" role="menu" hidden>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="up" data-i18n="block.up">Move up</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="down" data-i18n="block.down">Move down</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="copy" data-i18n="block.copy">Duplicate</button>
+                <button class="tp-menu-item tp-menu-item--danger" type="button" role="menuitem" data-act="remove" data-i18n="block.remove">Delete</button>
+              </div>
+            </span>
+          </div>
+          <div class="tp-sec">
+            <h2 class="tp-h" data-i18n="dn.h.time">Time blocks</h2>
+            <div class="tp-card" style="margin-block-start:var(--tp-space-3)">
+              <ul class="tp-time" data-component="TimeBlock">
+                <li>
+                  <span class="tp-time-edge" aria-hidden="true"></span>
+                  <span class="tp-time-title" dir="auto" data-i18n="dn.tb1">Focus: slides</span>
+                  <span class="tp-time-kind" data-i18n="kind.fixed">Fixed</span>
+                </li>
+                <li>
+                  <span class="tp-time-edge tp-time-edge--flex" aria-hidden="true"></span>
+                  <span class="tp-time-title" dir="auto" data-i18n="dn.tb2">Walk outside</span>
+                  <span class="tp-time-kind" data-i18n="kind.flex">Flexible</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="tp-section" data-component="Section" data-kind="notes">
+          <div class="tp-handle" data-component="BlockHandle">
+            <button class="tp-handle-btn" type="button" data-act="add" aria-label="Add a block below" data-i18n-aria="block.add">
+              <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <span class="tp-handle-wrap">
+              <button class="tp-handle-btn" type="button" data-act="options" aria-label="Block options: move, copy, delete" data-i18n-aria="block.options" aria-haspopup="true" aria-expanded="false" aria-controls="menu-5">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>
+              </button>
+              <div class="tp-menu" id="menu-5" role="menu" hidden>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="up" data-i18n="block.up">Move up</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="down" data-i18n="block.down">Move down</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="copy" data-i18n="block.copy">Duplicate</button>
+                <button class="tp-menu-item tp-menu-item--danger" type="button" role="menuitem" data-act="remove" data-i18n="block.remove">Delete</button>
+              </div>
+            </span>
+          </div>
+          <div class="tp-sec">
+            <h2 class="tp-h" data-i18n="dn.h.notes">Notes</h2>
+            <p class="tp-para" dir="auto" data-i18n="dn.p.notes">Dana sent photos of the kitchen. Measure the fridge gap before Saturday.</p>
+          </div>
+        </section>
+
+        <section class="tp-section" data-component="Section" data-kind="end">
+          <div class="tp-handle" data-component="BlockHandle">
+            <button class="tp-handle-btn" type="button" data-act="add" aria-label="Add a block below" data-i18n-aria="block.add">
+              <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <span class="tp-handle-wrap">
+              <button class="tp-handle-btn" type="button" data-act="options" aria-label="Block options: move, copy, delete" data-i18n-aria="block.options" aria-haspopup="true" aria-expanded="false" aria-controls="menu-6">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>
+              </button>
+              <div class="tp-menu" id="menu-6" role="menu" hidden>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="up" data-i18n="block.up">Move up</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="down" data-i18n="block.down">Move down</button>
+                <button class="tp-menu-item" type="button" role="menuitem" data-act="copy" data-i18n="block.copy">Duplicate</button>
+                <button class="tp-menu-item tp-menu-item--danger" type="button" role="menuitem" data-act="remove" data-i18n="block.remove">Delete</button>
+              </div>
+            </span>
+          </div>
+          <div class="tp-sec">
+            <h2 class="tp-h" data-i18n="dn.h.end">End of day</h2>
+            <label class="tp-end-label" for="end-answer" data-i18n="dn.p.end">One thing that went okay today:</label>
+            <input class="tp-input" id="end-answer" type="text">
+          </div>
+        </section>
+
+      </div>
+
+      <!-- backlinks -->
+      <section class="tp-backlinks" id="backlinks" data-component="Backlinks" aria-labelledby="bl-head">
+        <div class="tp-backlinks-head">
+          <h2 class="tp-backlinks-title" id="bl-head" data-i18n="bl.head">Linked here</h2>
+          <span class="tp-backlinks-count"><span class="tp-num">1</span></span>
+        </div>
+        <ul class="tp-bl-list" id="bl-list">
+          <li class="tp-bl-row">
+            <a class="tp-bl-page" href="today-today.html" data-i18n="nav.today">Today</a>
+            <span class="tp-bl-snip" dir="auto" data-i18n="dn.bl1">Monday: slides for Thursday, then the lease email.</span>
+          </li>
+        </ul>
+      </section>
+
+    </div>
+
+    <!-- loading -->
+    <div id="loading" data-component="StateLoading" role="status" hidden>
+      <h1 class="tp-page-title tf-tex" data-i18n="dn.loading">Loading your daily page</h1>
+      <div class="tp-skeleton" aria-hidden="true" style="margin-block-start:var(--tp-space-6)"><i class="w1"></i><i class="w2"></i><i class="w3"></i><i class="tall"></i></div>
+    </div>
+
+    <!-- error -->
+    <div id="error" data-component="StateError" role="alert" hidden>
+      <h1 class="tp-page-title tf-tex" data-i18n="dn.error">Couldn't load today's page.</h1>
+      <p class="tp-state-body" data-i18n="st.safe">Your data is safe.</p>
+      <div class="tp-state-actions">
+        <button class="tp-btn tp-btn--main" id="retry" type="button" data-i18n="st.retry">Retry</button>
+      </div>
+      <p class="tp-state-body" id="retried" hidden data-i18n="state.retried">Loaded.</p>
+    </div>
+  </main>
+
+  <!-- undo toast -->
+  <div class="tp-toast" id="toast" data-component="UndoToast" role="status" aria-live="polite" hidden>
+    <span class="tp-toast-text">
+      <span class="tp-toast-title" id="toast-title" data-i18n="toast.title">Done</span>
+      <span class="tp-toast-sub"><span data-i18n="toast.sub">You can undo for</span> <span class="tp-num" id="toast-count">5:00</span></span>
+    </span>
+    <button class="tp-toast-btn" id="toast-undo" type="button" data-i18n="toast.undo">Undo</button>
+    <button class="tp-toast-btn" id="toast-dismiss" type="button" data-i18n="toast.dismiss">Dismiss</button>
+  </div>
+</div>
+<!-- mascot artwork, copied from the depth kit (never redrawn) -->
+<template id="mascot-steady"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: Steady" data-state="steady">
+<title>Tempo metronome — Steady</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<circle cx="88" cy="178" r="4.5" fill="#1C1B19"></circle><circle cx="112" cy="178" r="4.5" fill="#1C1B19"></circle>
+<path d="M92 188 Q100 195 108 188" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<g transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+</svg></template>
+
+<template id="mascot-wobbly"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: A lot today" data-state="wobbly">
+<title>Tempo metronome — A lot today</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<circle cx="88" cy="177" r="6" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5"></circle><circle cx="88" cy="178" r="2.6" fill="#1C1B19"></circle>
+<circle cx="112" cy="177" r="6" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5"></circle><circle cx="112" cy="178" r="2.6" fill="#1C1B19"></circle>
+<ellipse cx="100" cy="191" rx="4" ry="4.5" fill="none" stroke="#1C1B19" stroke-width="2.5"></ellipse>
+<g transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+</svg></template>
+
+<template id="mascot-leaning"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: Running low" data-state="leaning">
+<title>Tempo metronome — Running low</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<path d="M83 179 h10" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path><path d="M107 179 h10" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<path d="M85 175 h8" stroke="#1C1B19" stroke-width="1.5" stroke-linecap="round" opacity=".5"></path><path d="M107 175 h8" stroke="#1C1B19" stroke-width="1.5" stroke-linecap="round" opacity=".5"></path>
+<path d="M94 191 h12" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<g transform="rotate(24 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+</svg></template>
+
+<template id="mascot-resting"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: On a break" data-state="resting">
+<title>Tempo metronome — On a break</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<path d="M83 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path><path d="M107 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<path d="M93 189 Q100 194 107 189" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<g transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+<g transform="translate(150 196)"><path d="M0 0 h26 l-3 16 q-10 4 -20 0z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5" stroke-linejoin="round"></path><path d="M26 4 q8 1 5 8 q-2 3 -7 2" fill="none" stroke="#1C1B19" stroke-width="2.5"></path><path d="M8 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" stroke-width="1.8" stroke-linecap="round" opacity=".55"></path><path d="M16 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" stroke-width="1.8" stroke-linecap="round" opacity=".55"></path></g>
+</svg></template>
+
+<script>
+(function () {
+  var I18N = {
+    en: {
+      skip: 'Skip to content',
+      brand: 'Tempo Flow',
+      'nav.today': 'Today',
+      'top.theme': 'Dark theme',
+      'top.theme.light': 'Light theme',
+      'dn.top': 'Daily note',
+      'dn.saved': 'Saved',
+      'st.offline': "You're offline. Changes save when you're back.",
+      'st.safe': 'Your data is safe.',
+      'st.retry': 'Retry',
+      'state.retried': 'Loaded.',
+      'dn.title': 'Monday, 12 October',
+      'tag.daily': 'daily',
+      'dn.from': 'Made from the Daily template',
+      'dn.tpl.title': 'Use the Daily template?',
+      'dn.tpl.desc': 'It adds a few quiet sections. You can delete any of them.',
+      'dn.tpl.a1': 'Intention',
+      'dn.tpl.a2': 'Energy check-in',
+      'dn.tpl.a3': 'Top three tasks',
+      'dn.tpl.a4': 'End of day',
+      'dn.tpl.use': 'Use template',
+      'dn.tpl.no': 'Not now',
+      'dn.empty.hint': 'Or just start typing. A page can be one line.',
+      'dn.h.int': 'Intention',
+      'dn.p.int': 'One calm thing at a time. Slides first, then the Moving checklist after lunch.',
+      'dn.h.energy': 'Energy',
+      'dn.energy.q': 'How is your energy right now?',
+      'en.quiet': 'Quiet',
+      'en.quiet.h': 'low battery',
+      'en.steady': 'Steady',
+      'en.steady.h': 'usual pace',
+      'en.push': 'Push',
+      'en.push.h': 'full tank',
+      'dn.h.top': 'Top three',
+      'task.slides': 'Draft 3 slides for Thursday',
+      'task.dana': 'Email Dana about the lease',
+      'task.rx': 'Pick up prescription',
+      'task.done': 'Done',
+      'task.before': 'before',
+      'unit.min': 'min',
+      'dn.h.time': 'Time blocks',
+      'dn.tb1': 'Focus: slides',
+      'dn.tb2': 'Walk outside',
+      'kind.fixed': 'Fixed',
+      'kind.flex': 'Flexible',
+      'dn.h.notes': 'Notes',
+      'dn.p.notes': 'Dana sent photos of the kitchen. Measure the fridge gap before Saturday.',
+      'dn.h.end': 'End of day',
+      'dn.p.end': 'One thing that went okay today:',
+      'bl.head': 'Linked here',
+      'dn.bl1': 'Monday: slides for Thursday, then the lease email.',
+      'dn.loading': 'Loading your daily page',
+      'dn.error': "Couldn't load today's page.",
+      'block.add': 'Add a block below',
+      'block.options': 'Block options: move, copy, delete',
+      'block.up': 'Move up',
+      'block.down': 'Move down',
+      'block.copy': 'Duplicate',
+      'block.remove': 'Delete',
+      'template.used': 'Template added to this page.',
+      'template.dismissed': 'Okay. This page stays as it is.',
+      'toast.title': 'Done',
+      'toast.sub': 'You can undo for',
+      'toast.undo': 'Undo',
+      'toast.dismiss': 'Dismiss',
+      'mascot.steady': 'Steady',
+      'mascot.wobbly': 'A lot today',
+      'mascot.leaning': 'Running low',
+      'mascot.resting': 'On a break'
+    },
+    he: {
+      skip: 'דלגו לתוכן',
+      brand: 'Tempo Flow',
+      'nav.today': 'היום',
+      'top.theme': 'ערכת צבעים כהה',
+      'top.theme.light': 'ערכת צבעים בהירה',
+      'dn.top': 'דף יומי',
+      'dn.saved': 'נשמר',
+      'st.offline': 'אין חיבור כרגע. השינויים יישמרו כשהחיבור יחזור.',
+      'st.safe': 'המידע שלך שמור.',
+      'st.retry': 'לנסות שוב',
+      'state.retried': 'נטען.',
+      'dn.title': 'יום שני, 12 באוקטובר',
+      'tag.daily': 'יומי',
+      'dn.from': 'נוצר מתבנית היום',
+      'dn.tpl.title': 'להשתמש בתבנית היום?',
+      'dn.tpl.desc': 'היא מוסיפה כמה חלקים שקטים. אפשר למחוק כל אחד מהם.',
+      'dn.tpl.a1': 'כוונה',
+      'dn.tpl.a2': 'בדיקת אנרגיה',
+      'dn.tpl.a3': 'שלוש המשימות החשובות',
+      'dn.tpl.a4': 'סוף היום',
+      'dn.tpl.use': 'להשתמש בתבנית',
+      'dn.tpl.no': 'לא עכשיו',
+      'dn.empty.hint': 'או פשוט להתחיל להקליד. דף יכול להיות שורה אחת.',
+      'dn.h.int': 'כוונה',
+      'dn.p.int': 'דבר רגוע אחד בכל פעם. קודם השקפים, ואחרי הצהריים רשימת המעבר.',
+      'dn.h.energy': 'אנרגיה',
+      'dn.energy.q': 'איך האנרגיה שלך עכשיו?',
+      'en.quiet': 'שקט',
+      'en.quiet.h': 'סוללה נמוכה',
+      'en.steady': 'יציב',
+      'en.steady.h': 'קצב רגיל',
+      'en.push': 'דחיפה',
+      'en.push.h': 'מלא כוח',
+      'dn.h.top': 'שלוש החשובות',
+      'task.slides': 'לנסח 3 שקפים ליום חמישי',
+      'task.dana': 'לכתוב לדנה על החוזה',
+      'task.rx': 'לאסוף מרשם מבית המרקחת',
+      'task.done': 'בוצע',
+      'task.before': 'עד',
+      'unit.min': 'דק׳',
+      'dn.h.time': 'בלוקי זמן',
+      'dn.tb1': 'ריכוז: שקפים',
+      'dn.tb2': 'הליכה בחוץ',
+      'kind.fixed': 'קבוע',
+      'kind.flex': 'גמיש',
+      'dn.h.notes': 'הערות',
+      'dn.p.notes': 'דנה שלחה תמונות של המטבח. למדוד את הרווח למקרר לפני שבת.',
+      'dn.h.end': 'סוף היום',
+      'dn.p.end': 'דבר אחד שהלך בסדר היום:',
+      'bl.head': 'מקושר לכאן',
+      'dn.bl1': 'יום שני: שקפים ליום חמישי, ואז המייל על החוזה.',
+      'dn.loading': 'טוענים את הדף היומי שלך',
+      'dn.error': 'לא הצלחנו לטעון את הדף של היום.',
+      'block.add': 'הוספת בלוק מתחת',
+      'block.options': 'אפשרויות בלוק: הזזה, העתקה, מחיקה',
+      'block.up': 'הזזה למעלה',
+      'block.down': 'הזזה למטה',
+      'block.copy': 'העתקה',
+      'block.remove': 'מחיקה',
+      'template.used': 'התבנית נוספה לדף.',
+      'template.dismissed': 'בסדר. הדף נשאר כמו שהוא.',
+      'toast.title': 'בוצע',
+      'toast.sub': 'אפשר לבטל עוד',
+      'toast.undo': 'ביטול',
+      'toast.dismiss': 'סגירה',
+      'mascot.steady': 'יציב',
+      'mascot.wobbly': 'יותר מדי היום',
+      'mascot.leaning': 'אנרגיה נמוכה',
+      'mascot.resting': 'בהפסקה'
+    }
+  };
+
+  var params = new URLSearchParams(window.location.search);
+  var lang = params.get('lang') === 'he' ? 'he' : 'en';
+  var state = params.get('state') || 'default';
+  var width = params.get('w') || '';
+  var dyslexia = params.get('font') === 'dyslexia';
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var shell = document.getElementById('shell');
+  var content = document.getElementById('content');
+  var loading = document.getElementById('loading');
+  var errorBox = document.getElementById('error');
+  var retried = document.getElementById('retried');
+  var offline = document.getElementById('offline');
+  var saved = document.getElementById('saved');
+  var offer = document.getElementById('offer');
+  var plain = document.getElementById('plain');
+  var sections = document.getElementById('sections');
+  var backlinks = document.getElementById('backlinks');
+  var fromNote = document.getElementById('from-note');
+  var toast = document.getElementById('toast');
+  var toastTitle = document.getElementById('toast-title');
+  var toastCount = document.getElementById('toast-count');
+  var themeBtn = document.getElementById('theme');
+  var themeIcon = document.getElementById('theme-icon');
+  var mascotSlots = Array.prototype.slice.call(document.querySelectorAll('.tp-mascot-slot'));
+  var mascotWord = document.getElementById('mascot-word');
+
+  var toastHandle = null;
+  var toastSeconds = 300;
+  var mascotStateName = 'steady';
+  var undoAction = null;
+
+  function t(key) { return I18N[lang][key] || ''; }
+
+  function applyLanguage() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'he' ? 'rtl' : 'ltr';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function (el) {
+      var key = el.getAttribute('data-i18n');
+      if (I18N[lang][key] !== undefined) el.textContent = I18N[lang][key];
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-aria]'), function (el) {
+      var key = el.getAttribute('data-i18n-aria');
+      if (I18N[lang][key] !== undefined) el.setAttribute('aria-label', I18N[lang][key]);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-ph]'), function (el) {
+      var key = el.getAttribute('data-i18n-ph');
+      if (I18N[lang][key] !== undefined) el.setAttribute('placeholder', I18N[lang][key]);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-state-link]'), function (el) {
+      var s = el.getAttribute('data-state-link');
+      el.setAttribute('href', '?state=' + s + '&lang=' + lang);
+      if (s === state) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-width-link]'), function (el) {
+      el.setAttribute('href', '?state=' + state + '&lang=' + lang + '&w=' + el.getAttribute('data-width-link'));
+      if (el.getAttribute('data-width-link') === width) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lang-link]'), function (el) {
+      el.setAttribute('href', '?state=' + state + '&lang=' + el.getAttribute('data-lang-link'));
+      if (el.getAttribute('data-lang-link') === lang) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+    });
+    if (mascotWord) mascotWord.textContent = t('mascot.' + mascotStateName);
+    updateThemeLabel();
+  }
+
+  function setMascot(name) {
+    mascotStateName = name;
+    var template = document.getElementById('mascot-' + name);
+    if (!template) return;
+    mascotSlots.forEach(function (slot) {
+      var current = slot.querySelector('svg.is-on');
+      var next = template.content.cloneNode(true);
+      var svg = next.querySelector('svg');
+      if (current) current.classList.remove('is-on');
+      svg.classList.add('is-on');
+      slot.appendChild(next);
+      if (current) {
+        window.setTimeout(function () { if (current.parentNode) current.parentNode.removeChild(current); }, 260);
+      }
+    });
+    mascotSlots.forEach(function (slot) {
+      slot.setAttribute('aria-label', 'Tempo metronome: ' + t('mascot.' + name));
+    });
+    if (mascotWord) mascotWord.textContent = t('mascot.' + name);
+  }
+
+  /* the theme toggle uses the dark tokens from tokens.css */
+  function updateThemeLabel() {
+    var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    themeBtn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    themeBtn.setAttribute('aria-label', dark ? t('top.theme.light') : t('top.theme'));
+    themeIcon.innerHTML = dark
+      ? '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>'
+      : '<path d="M20 13.5A7.5 7.5 0 0 1 10.5 4a7.5 7.5 0 1 0 9.5 9.5Z"/>';
+  }
+
+  function formatClock(total) {
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function showToast(titleKey, undo) {
+    toastTitle.textContent = titleKey ? t(titleKey) : t('toast.title');
+    toastSeconds = 300;
+    toastCount.textContent = formatClock(toastSeconds);
+    toast.hidden = false;
+    undoAction = undo || null;
+    if (toastHandle) window.clearInterval(toastHandle);
+    toastHandle = window.setInterval(function () {
+      toastSeconds -= 1;
+      if (toastSeconds <= 0) {
+        window.clearInterval(toastHandle);
+        toastHandle = null;
+        toast.hidden = true;
+        undoAction = null;
+        return;
+      }
+      toastCount.textContent = formatClock(toastSeconds);
+    }, 1000);
+  }
+
+  function hideToast() {
+    if (toastHandle) { window.clearInterval(toastHandle); toastHandle = null; }
+    toast.hidden = true;
+    undoAction = null;
+  }
+
+  function updateLayout() {
+    var phone = width === '390' || window.innerWidth <= 767;
+    document.body.setAttribute('data-phone', phone ? 'true' : 'false');
+  }
+
+  /* the sections appear once the template is accepted, and never come back */
+  function applyTemplate() {
+    offer.hidden = true;
+    plain.hidden = true;
+    sections.hidden = false;
+    backlinks.hidden = false;
+    fromNote.hidden = false;
+    sections.classList.remove('tp-sections--in');
+    void sections.offsetWidth;
+    sections.classList.add('tp-sections--in');
+    saved.hidden = false;
+    showToast('template.used', function () {
+      offer.hidden = false;
+      sections.hidden = true;
+      plain.hidden = true;
+      backlinks.hidden = true;
+      fromNote.hidden = true;
+    });
+  }
+
+  function dismissTemplate() {
+    offer.hidden = true;
+    sections.hidden = true;
+    plain.hidden = false;
+    fromNote.hidden = true;
+    showToast('template.dismissed', null);
+  }
+
+  function applyState(s) {
+    content.hidden = false;
+    loading.hidden = true;
+    errorBox.hidden = true;
+    retried.hidden = true;
+    offline.hidden = true;
+    saved.hidden = false;
+    offer.hidden = true;
+    plain.hidden = true;
+    sections.hidden = false;
+    backlinks.hidden = false;
+    fromNote.hidden = false;
+    hideToast();
+    setMascot('steady');
+
+    if (s === 'loading') {
+      content.hidden = true;
+      loading.hidden = false;
+      saved.hidden = true;
+      return;
+    }
+    if (s === 'error') {
+      content.hidden = true;
+      errorBox.hidden = false;
+      saved.hidden = true;
+      return;
+    }
+    if (s === 'empty') {
+      offer.hidden = false;
+      sections.hidden = true;
+      backlinks.hidden = true;
+      fromNote.hidden = true;
+      return;
+    }
+    if (s === 'plain') {
+      plain.hidden = false;
+      sections.hidden = true;
+      backlinks.hidden = true;
+      fromNote.hidden = true;
+      return;
+    }
+    if (s === 'offline') {
+      offline.hidden = false;
+      saved.hidden = true;
+      return;
+    }
+    if (s === 'undo') {
+      var row = document.querySelector('.tp-taskrow[data-done="false"]');
+      if (row) setTaskDone(row, true);
+      showToast('toast.title', null);
+      return;
+    }
+  }
+
+  /* --- the offer --- */
+  document.getElementById('use-template').addEventListener('click', applyTemplate);
+  document.getElementById('not-now').addEventListener('click', dismissTemplate);
+
+  /* --- tasks --- */
+  function setTaskDone(row, done) {
+    row.setAttribute('data-done', done ? 'true' : 'false');
+    var tick = row.querySelector('.tp-tick');
+    if (tick) tick.setAttribute('aria-checked', done ? 'true' : 'false');
+    var note = row.querySelector('.tp-done-note');
+    if (done && !note) {
+      note = document.createElement('span');
+      note.className = 'tp-done-note';
+      note.innerHTML = '<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg><span data-i18n="task.done">Done</span>';
+      row.querySelector('.tp-taskrow-meta').appendChild(note);
+      applyLanguage();
+    }
+    if (!done && note) note.remove();
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.tp-tick'), function (tick) {
+    tick.addEventListener('click', function () {
+      var row = tick.closest('.tp-taskrow');
+      setTaskDone(row, row.getAttribute('data-done') !== 'true');
+      saved.hidden = false;
+      showToast('toast.title', null);
+    });
+  });
+
+  /* --- block handles --- */
+  function closeMenus() {
+    Array.prototype.forEach.call(document.querySelectorAll('.tp-menu'), function (menu) { menu.hidden = true; });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-act="options"]'), function (btn) { btn.setAttribute('aria-expanded', 'false'); });
+  }
+
+  document.addEventListener('click', function (e) {
+    var trigger = e.target.closest ? e.target.closest('[data-act="options"]') : null;
+    if (trigger) {
+      var menu = document.getElementById(trigger.getAttribute('aria-controls'));
+      if (menu) {
+        var wasOpen = menu.hidden === false;
+        closeMenus();
+        if (!wasOpen) {
+          menu.hidden = false;
+          trigger.setAttribute('aria-expanded', 'true');
+          var first = menu.querySelector('.tp-menu-item');
+          if (first) first.focus();
+        }
+        return;
+      }
+    }
+    var item = e.target.closest ? e.target.closest('.tp-menu-item') : null;
+    if (item) {
+      var act = item.getAttribute('data-act');
+      var section = item.closest('.tp-section');
+      if (act === 'up' && section && section.previousElementSibling) {
+        sections.insertBefore(section, section.previousElementSibling);
+        showToast('toast.title', null);
+      }
+      if (act === 'down' && section && section.nextElementSibling) {
+        sections.insertBefore(section.nextElementSibling, section);
+        showToast('toast.title', null);
+      }
+      if (act === 'copy' && section) {
+        var copy = section.cloneNode(true);
+        Array.prototype.forEach.call(copy.querySelectorAll('.tp-menu'), function (m) { m.hidden = true; });
+        Array.prototype.forEach.call(copy.querySelectorAll('[data-act="options"]'), function (b) { b.setAttribute('aria-expanded', 'false'); });
+        sections.insertBefore(copy, section.nextElementSibling);
+        showToast('toast.title', null);
+      }
+      if (act === 'remove' && section) {
+        section.remove();
+        showToast('toast.title', null);
+      }
+      closeMenus();
+      return;
+    }
+    if (!(e.target.closest && e.target.closest('.tp-handle-wrap'))) closeMenus();
+  });
+
+  document.getElementById('toast-undo').addEventListener('click', function () {
+    var action = undoAction;
+    hideToast();
+    if (action) action();
+  });
+  document.getElementById('toast-dismiss').addEventListener('click', hideToast);
+
+  document.getElementById('retry').addEventListener('click', function () {
+    errorBox.hidden = true;
+    content.hidden = false;
+    retried.hidden = false;
+  });
+
+  /* --- theme --- */
+  themeBtn.addEventListener('click', function () {
+    var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+    updateThemeLabel();
+  });
+
+  /* --- depth: the wash drifts against the paper, never more than 8 px --- */
+  var washA = document.querySelector('.tp-wash-a');
+  var washB = document.querySelector('.tp-wash-b');
+  var washC = document.querySelector('.tp-wash-c');
+  var hills = document.querySelector('.tp-hills');
+  var pointer = { x: 0, y: 0 };
+  function paintWash() {
+    if (reduced || !washA) return;
+    var y = Math.max(-8, Math.min(8, window.pageYOffset * 0.02));
+    var ax = pointer.x, ay = pointer.y + y;
+    washA.style.transform = 'translate3d(' + ax.toFixed(1) + 'px,' + ay.toFixed(1) + 'px,0)';
+    washB.style.transform = 'translate3d(' + (-ax).toFixed(1) + 'px,' + (-ay).toFixed(1) + 'px,0)';
+    washC.style.transform = 'translate3d(' + (ax * 0.5).toFixed(1) + 'px,' + (ay * 0.5).toFixed(1) + 'px,0)';
+    if (hills) hills.style.transform = 'translate3d(0,' + (ay * 0.35).toFixed(1) + 'px,0)';
+  }
+  window.addEventListener('scroll', paintWash, { passive: true });
+  shell.addEventListener('pointermove', function (e) {
+    if (reduced || e.pointerType === 'touch') return;
+    var rect = shell.getBoundingClientRect();
+    pointer.x = Math.max(-8, Math.min(8, ((e.clientX - rect.left) / rect.width - 0.5) * 16));
+    pointer.y = Math.max(-8, Math.min(8, ((e.clientY - rect.top) / rect.height - 0.5) * 16));
+    paintWash();
+  });
+  shell.addEventListener('pointerleave', function () {
+    pointer.x = 0; pointer.y = 0; paintWash();
+  });
+
+  if (width) document.body.setAttribute('data-w', width);
+  if (dyslexia) document.documentElement.setAttribute('data-dyslexia', 'on');
+  updateLayout();
+  window.addEventListener('resize', updateLayout);
+  applyLanguage();
+  applyState(state);
+})();
+</script>
+
+<script src="../assets/tp-polish.js" defer></script>
+</body>
+</html>

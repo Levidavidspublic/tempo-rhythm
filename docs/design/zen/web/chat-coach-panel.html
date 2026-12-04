@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<!-- ART: tf-fibre paper grain, tf-blob watercolour field (tf-wc) and the kit's 3-plane ink-mountain band (tf-wash2) | layer: background | motion: the wash drifts against the paper, 8 px at most on scroll and pointer, still under prefers-reduced-motion -->
+<!-- ART: paper page sheet, paper cards and the docked coach sheet, token hairline, token card and lift shadows, one soft light from the top left | layer: midground | motion: none, the paper stays still -->
+<!-- ART: tf-glass top bar, coach button, chips, tab bar and toast over the wash, inset highlight, solid fallback | layer: foreground | motion: none, it floats still -->
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo Flow — Coach</title>
+<script type="application/json" data-od-external-dependencies>["https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;500;600&family=Atkinson+Hyperlegible:wght@400;700&display=swap"]</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;family=Source+Sans+3:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Assistant:wght@400;500;600&amp;family=Atkinson+Hyperlegible:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+   Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+   Native hidden and closed-dialog states take precedence over component display rules. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+
+  /* containers */
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+  .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+
+  /* stacked information: each piece is its own line — never sibling inline spans */
+  .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+  .od-tile { display: grid; grid-template-rows: auto 1fr; }
+  :where(.od-tile) > :where(*) { display: block; }
+
+  /* media keeps its intrinsic ratio by default; never a distorted or cropped
+     cover by accident. height:auto lets the ratio win over an <img height="…">
+     attribute. Cropping to a uniform box is an explicit opt-in: set --od-ratio
+     AND add .od-media-cover together (per the core rule, only where a crop is
+     deliberate — tile thumbs, decorative fills — never on full-frame content). */
+  .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+  .od-media-cover { object-fit: cover; }
+
+  /* functional inline SVG icons opt into bounded geometry; content SVGs keep their own */
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+
+  /* data text only — authored copy is rewritten to its budget instead */
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .od-clamp-2 { -webkit-line-clamp: 2; }
+  .od-clamp-3 { -webkit-line-clamp: 3; }
+  .od-lines-2 { min-height: calc(2 * 1.4em); }   /* block-level reservation for a shared baseline */
+  .od-nowrap  { white-space: nowrap; }           /* 数字+单位 · 价格+起 · 日期+星期 */
+  .od-keep    { word-break: keep-all; overflow-wrap: anywhere; } /* CJK labels break at spaces / <wbr> first */
+
+  /* screen skeleton (optional): bars take their own space, the middle scrolls — no padding guessed for chrome */
+  .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+
+  /* horizontal rail: the next item peeks at the edge; trailing room survives overflow */
+  .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+             padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+  .od-rail::-webkit-scrollbar { display: none; }
+  :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+  :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+
+  .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+  .od-touch  { min-width: 44px; min-height: 44px; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+
+/* ============================================================
+   Tempo Flow — Ukiyo-e Calm tokens (tokens.css, 8 Nov 2026).
+   Pasted so the screen is self-contained. Variant A = default.
+   ============================================================ */
+:root,
+[data-theme="light"] {
+  --tp-ground: #F7F3EA;
+  --tp-paper: #FBF9F4;
+  --tp-input: #FFFDF8;
+  --tp-sunken: #EFE8DA;
+  --tp-hover: #EDE6DA;
+  --tp-ink: #1C1B19;
+  --tp-ink-muted: #57514A;
+  --tp-ink-subtle: #6B645C;
+  --tp-line: #D9D0C1;
+  --tp-line-strong: #B9AE9C;
+  --tp-line-control: #877C6B;
+  --tp-accent: #1F3A5F;
+  --tp-on-accent: #FFFFFF;
+  --tp-accent-wash: #E0E7EE;
+  --tp-seal: #B3362B;
+  --tp-on-seal: #FFFFFF;
+  --tp-sakura: #B4436A;
+  --tp-sakura-chip: #F7E1E8;
+  --tp-on-sakura-chip: #8E2F52;
+  --tp-sakura-wash: #F2C6CF;
+  --tp-wave-wash: #5B7FA6;
+  --tp-wave-light: #9CB8D6;
+  --tp-done: #3B6948;
+  --tp-done-wash: #E3EBDF;
+  --tp-danger: var(--tp-seal);
+  --tp-wood: #E9D3AE;
+  --tp-wood-dark: #D2B183;
+  --tp-glass: rgba(251, 249, 244, 0.82);
+  --tp-glass-solid: #FBF9F4;
+  --tp-scrim: rgba(28, 27, 25, 0.28);
+}
+
+:root {
+  --tp-font-serif: "Newsreader", "Frank Ruhl Libre", Georgia, serif;
+  --tp-font-sans: "Source Sans 3", "Assistant", system-ui, sans-serif;
+  --tp-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --tp-font-dyslexia: "Atkinson Hyperlegible", "Assistant", system-ui, sans-serif;
+
+  --tp-text-xs: 13px;
+  --tp-text-sm: 15px;
+  --tp-text-md: 17px;
+  --tp-text-lg: 20px;
+  --tp-text-xl: 26px;
+  --tp-text-2xl: 32px;
+  --tp-text-3xl: 42px;
+  --tp-text-4xl: 56px;
+  --tp-text-display: clamp(40px, 6vw, 68px);
+  --tp-leading-body: 1.6;
+  --tp-leading-heading: 1.15;
+  --tp-tracking-display: -0.02em;
+  --tp-tracking-eyebrow: 0.08em;
+  --tp-measure: 68ch;
+
+  --tp-space-1: 4px;
+  --tp-space-2: 8px;
+  --tp-space-3: 12px;
+  --tp-space-4: 16px;
+  --tp-space-5: 20px;
+  --tp-space-6: 24px;
+  --tp-space-8: 32px;
+  --tp-space-10: 40px;
+  --tp-space-12: 48px;
+  --tp-space-16: 64px;
+  --tp-space-20: 80px;
+
+  --tp-radius-sm: 6px;
+  --tp-radius-md: 10px;
+  --tp-radius-lg: 14px;
+  --tp-radius-xl: 20px;
+  --tp-radius-pill: 999px;
+
+  --tp-shadow-card: 0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
+  --tp-shadow-lift: 0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+  --tp-shadow-float: 0 8px 24px -12px rgba(27, 25, 22, 0.28);
+
+  --tp-touch: 44px;
+  --tp-button-h: 48px;
+  --tp-focus-w: 2px;
+  --tp-focus-gap: 2px;
+
+  --tp-dur-fast: 120ms;
+  --tp-dur-base: 180ms;
+  --tp-dur-slow: 240ms;
+  --tp-dur-reveal: 600ms;
+  --tp-ease-out: cubic-bezier(0.2, 0.8, 0.2,  1);
+  --tp-ease-reveal: cubic-bezier(0.16, 1, 0.3, 1);
+  --tp-state-fade: 240ms;
+  --tp-route-fade: 180ms;
+
+  --tp-glass-edge: rgba(255,255,255,.75);
+  --tp-glass-edge-hi: rgba(255,255,255,.85);
+  --tp-glass-edge-lo: rgba(255,255,255,.7);
+  --tp-logo-radius: 7px;
+  --tp-logo-header: 30px;
+  --tp-logo-small: 22px;
+
+  /* TempoShell metrics (DESIGN › App screens) */
+  --tp-rail-w: 264px;
+  --tp-paper-max: 760px;
+  --tp-coach-w: 400px;
+  --tp-topbar-h: 56px;
+  --tp-tabbar-h: 64px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tp-dur-fast: 0ms;
+    --tp-dur-base: 0ms;
+    --tp-dur-slow: 0ms;
+    --tp-dur-reveal: 0ms;
+  }
+}
+
+[data-dyslexia="on"] {
+  --tp-font-sans: var(--tp-font-dyslexia);
+  --tp-leading-body: 1.8;
+  --tp-measure: 60ch;
+  letter-spacing: 0.035em;
+  word-spacing: 0.12em;
+}
+
+/* ============================================================
+   Tempo Flow — Today (T-09, TFV2-0124).
+   APP look: TempoShell. Plain rail, paper page, glass only on
+   floating chrome, quiet 2.5D depth. The mascot is a status,
+   never a decoration, and never swings.
+   ============================================================ */
+*,*::before,*::after{box-sizing:border-box}
+
+html{background:var(--tp-ground);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--tp-ground);color:var(--tp-ink);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);line-height:var(--tp-leading-body)}
+a:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+button:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+input:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+
+/* --- no link may fall back to the browser's default blue or visited purple --- */
+:where(a){color:var(--tp-accent)}
+:where(a):visited{color:var(--tp-accent)}
+.tp-rail-brand,.tp-rail-brand:visited{color:var(--tp-ink);text-decoration:none}
+.tp-topbar-logo,.tp-topbar-logo:visited{color:inherit;text-decoration:none}
+.tp-skip,.tp-skip:visited{color:var(--tp-accent)}
+.od-strip a:visited{color:var(--tp-ink-muted)}
+
+/* --- every control: a visible focus ring and a calm hover (never colour alone) --- */
+.tp-rail-brand:hover,.tp-topbar-logo:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.tp-avatar:hover{box-shadow:0 0 0 2px var(--tp-accent-wash)}
+.tp-tab:hover{color:var(--tp-ink);background:var(--tp-hover)}
+.tp-toast-btn:hover{background:var(--tp-hover)}
+.tp-send:hover{box-shadow:var(--tp-shadow-lift);transform:translateY(-1px)}
+.tp-read:hover{text-decoration-thickness:2.5px}
+.tp-row-add:hover{text-decoration-thickness:2.5px}
+.tp-energy-opt:hover .tp-energy-box{border-color:var(--tp-line-strong)}
+
+.tf-tex{filter:url(#tf-text-a)}
+.tf-char{filter:url(#tf-char)}
+.tf-fibre{position:absolute;inset:0;pointer-events:none;z-index:0;width:100%;height:100%}
+
+.tp-skip{position:absolute;inset-block-start:0;inset-inline-start:0;z-index:60;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0;background:var(--tp-paper);color:var(--tp-accent);font-weight:600;text-decoration:none;opacity:0;transition:opacity var(--tp-dur-fast) var(--tp-ease-out)}
+.tp-skip:focus-visible{position:fixed;inset-block-start:var(--tp-space-2);inset-inline-start:var(--tp-space-2);width:auto;height:auto;margin:0;padding:var(--tp-space-3) var(--tp-space-4);overflow:visible;clip:auto;clip-path:none;opacity:1;border-radius:var(--tp-radius-md);box-shadow:var(--tp-shadow-card)}
+.tp-visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* --- review strip (R17: above the page, never over the content) --- */
+.od-strip{box-sizing:border-box;height:44px;display:flex;align-items:center;gap:var(--tp-space-2);padding:0 var(--tp-space-3);background:var(--tp-sunken);box-shadow:inset 0 -1px 0 var(--tp-line);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch;font-size:var(--tp-text-xs)}
+.od-strip::-webkit-scrollbar{display:none}
+.od-strip-label{color:var(--tp-ink-subtle);font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);letter-spacing:var(--tp-tracking-eyebrow);text-transform:uppercase;flex:none}
+.od-strip a{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--tp-space-3);border-radius:var(--tp-radius-pill);border:1px solid var(--tp-line);background:var(--tp-paper);color:var(--tp-ink-muted);text-decoration:none;font-size:var(--tp-text-xs);font-weight:600;flex:none;cursor:pointer}
+.od-strip a:hover{color:var(--tp-ink);border-color:var(--tp-line-strong)}
+.od-strip a[aria-current="true"]{background:var(--tp-accent);border-color:var(--tp-accent);color:var(--tp-on-accent)}
+.od-strip-sep{flex:none;width:1px;height:20px;background:var(--tp-line)}
+
+/* --- shell ---
+   Narrow and phone states are driven by data attributes so the ?w=390 review
+   link shows the same layout a phone gets. */
+.tp-shell{position:relative;display:grid;grid-template-columns:var(--tp-rail-w) minmax(0,1fr);min-height:calc(100vh - 44px);background:var(--tp-ground);color:var(--tp-ink);overflow-x:clip}
+.tp-shell[data-coach="open"]{grid-template-columns:var(--tp-rail-w) minmax(0,1fr) var(--tp-coach-w)}
+.tp-shell[data-narrow="true"],.tp-shell[data-narrow="true"][data-coach="open"]{grid-template-columns:minmax(0,1fr)}
+body[data-w="390"] .tp-shell,body[data-w="1280"] .tp-shell{margin-inline:auto}
+body[data-w="390"] .tp-shell{max-width:390px}
+body[data-w="1280"] .tp-shell{max-width:1280px}
+
+/* --- rail (plain, 264) --- */
+.tp-rail{border-inline-end:1px solid var(--tp-line);padding:var(--tp-space-4);display:flex;flex-direction:column;gap:var(--tp-space-4);position:sticky;top:0;height:calc(100vh - 44px);overflow-y:auto}
+.tp-shell[data-narrow="true"] .tp-rail{position:fixed;inset-block:44px 0;inset-inline-start:0;width:var(--tp-rail-w);height:auto;background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);box-shadow:var(--tp-shadow-float);z-index:45;transform:translateX(-102%);transition:transform var(--tp-dur-slow) var(--tp-ease-out)}
+html[dir="rtl"] .tp-shell[data-narrow="true"] .tp-rail{transform:translateX(102%)}
+.tp-shell[data-narrow="true"][data-drawer="open"] .tp-rail{transform:none}
+.tp-rail-brand{display:flex;align-items:center;gap:var(--tp-space-2)}
+.tp-rail-brand svg{width:var(--tp-logo-header);height:var(--tp-logo-header);flex:none;display:block}
+.tp-rail-brand span{font-family:var(--tp-font-serif);font-size:var(--tp-text-lg);font-weight:500}
+.tp-search{display:flex;align-items:center;gap:var(--tp-space-2);min-height:var(--tp-touch);padding:0 var(--tp-space-3);border:1px solid var(--tp-line);border-radius:var(--tp-radius-md);background:var(--tp-paper);color:var(--tp-ink-subtle);font-size:var(--tp-text-sm);text-decoration:none}
+.tp-search:hover{border-color:var(--tp-line-strong);color:var(--tp-ink-muted)}
+.tp-rail-group{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);letter-spacing:var(--tp-tracking-eyebrow);text-transform:uppercase;color:var(--tp-ink-subtle);margin:0 0 var(--tp-space-1)}
+.tp-nav{display:flex;flex-direction:column;gap:2px}
+.tp-nav a{display:flex;align-items:center;gap:var(--tp-space-2);min-height:var(--tp-touch);padding:0 var(--tp-space-3);border-radius:var(--tp-radius-sm);color:var(--tp-ink-muted);text-decoration:none;font-size:var(--tp-text-sm)}
+.tp-nav a:hover{background:var(--tp-hover);color:var(--tp-ink)}
+.tp-nav a[aria-current="page"]{background:var(--tp-accent-wash);color:var(--tp-accent);font-weight:600}
+
+/* --- top bar (glass, floating chrome) --- */
+.tp-topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:var(--tp-space-3);min-height:var(--tp-topbar-h);padding:var(--tp-space-2) var(--tp-space-5);background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border-block-end:1px solid var(--tp-line);box-shadow:inset 0 1px 0 var(--tp-glass-edge-lo)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tp-topbar,.tp-tabbar,.tp-toast,.tp-coach,.tp-coachbtn,.tp-chip{background:var(--tp-glass-solid)}}
+@media (prefers-reduced-transparency: reduce){.tp-topbar,.tp-tabbar,.tp-toast,.tp-coach,.tp-coachbtn,.tp-chip{background:var(--tp-glass-solid);backdrop-filter:none;-webkit-backdrop-filter:none}}
+.tp-topbar-logo{display:flex;align-items:center;gap:var(--tp-space-2);text-decoration:none;color:inherit}
+.tp-topbar-logo svg{width:var(--tp-logo-header);height:var(--tp-logo-header);flex:none;display:block}
+.tp-topbar-logo span{font-family:var(--tp-font-serif);font-size:var(--tp-text-md);font-weight:500}
+.tp-topbar-spacer{flex:1 1 auto}
+.tp-iconbtn{display:inline-flex;align-items:center;justify-content:center;min-width:var(--tp-touch);min-height:var(--tp-touch);border-radius:var(--tp-radius-sm);border:0;background:none;color:var(--tp-ink-muted);cursor:pointer;text-decoration:none}
+.tp-iconbtn:hover{background:var(--tp-hover);color:var(--tp-ink)}
+.tp-iconbtn .od-icon{--od-icon-size:22px}
+.tp-menu-btn{display:none}
+.tp-shell[data-narrow="true"] .tp-menu-btn{display:inline-flex}
+
+/* --- mascot as status (28 px + a word) --- */
+.tp-status{display:flex;align-items:center;gap:var(--tp-space-2);padding:0 var(--tp-space-2);min-height:var(--tp-touch)}
+.tp-mascot-slot{position:relative;display:inline-block;width:var(--mascot-size,28px);height:calc(var(--mascot-size,28px) * 1.2);flex:none}
+.tp-mascot-slot svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity var(--tp-state-fade) var(--tp-ease-out)}
+.tp-mascot-slot svg.is-on{opacity:1}
+@media (prefers-reduced-motion: reduce){.tp-mascot-slot svg{transition:none}}
+.tp-status-word{font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-ink);white-space:nowrap}
+.tp-avatar{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--tp-accent-wash);color:var(--tp-accent);font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);font-weight:500;text-decoration:none}
+
+/* --- paper page --- */
+.tp-page{width:100%;max-width:var(--tp-paper-max);margin-inline:auto;padding:var(--tp-space-6) var(--tp-space-5) var(--tp-space-16)}
+.tp-shell[data-phone="true"] .tp-page{padding:var(--tp-space-5) var(--tp-space-4) calc(var(--tp-tabbar-h) + var(--tp-space-10))}
+.tp-page-head{margin-block-end:var(--tp-space-6)}
+.tp-eyebrow{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);letter-spacing:var(--tp-tracking-eyebrow);text-transform:uppercase;color:var(--tp-ink-subtle);margin:0}
+.tp-page-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-3xl);font-weight:500;line-height:var(--tp-leading-heading);letter-spacing:var(--tp-tracking-display);color:var(--tp-ink);margin:var(--tp-space-2) 0 0}
+html[lang="he"] .tp-page-title{letter-spacing:0}
+.tp-page-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--tp-space-2) var(--tp-space-3);margin-block-start:var(--tp-space-2)}
+.tp-tag{display:inline-flex;align-items:center;min-height:26px;padding:0 var(--tp-space-3);border-radius:var(--tp-radius-pill);background:var(--tp-sakura-chip);color:var(--tp-on-sakura-chip);font-size:var(--tp-text-xs);font-weight:600}
+.tp-page-note{font-size:var(--tp-text-sm);color:var(--tp-ink-muted);margin:0}
+
+/* --- cards --- */
+.tp-card{background:var(--tp-paper);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);box-shadow:var(--tp-shadow-card);padding:var(--tp-space-5)}
+.tp-card + .tp-card{margin-block-start:var(--tp-space-4)}
+.tp-card--next{border-color:var(--tp-line-strong);position:relative;overflow:hidden;padding-block-end:var(--tp-space-6)}
+.tp-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--tp-space-3);margin-block-end:var(--tp-space-3)}
+.tp-section-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-xl);font-weight:500;line-height:var(--tp-leading-heading);color:var(--tp-ink);margin:0}
+.tp-section-meta{font-size:var(--tp-text-sm);color:var(--tp-ink-muted);margin:0}
+.tp-next-head{display:flex;align-items:flex-start;gap:var(--tp-space-4)}
+.tp-next-body{flex:1 1 0;min-width:0}
+.tp-next-task{font-family:var(--tp-font-serif);font-size:var(--tp-text-xl);font-weight:500;line-height:1.25;color:var(--tp-ink);margin:var(--tp-space-2) 0 0}
+.tp-next-why{font-size:var(--tp-text-md);line-height:var(--tp-leading-body);color:var(--tp-ink-muted);margin:var(--tp-space-2) 0 0}
+.tp-mascot-64{--mascot-size:64px;flex:none}
+.tp-next-side{flex:none;display:flex;flex-direction:column;align-items:center;gap:var(--tp-space-1);min-width:0}
+.tp-mascot-state{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);letter-spacing:var(--tp-tracking-eyebrow);text-transform:uppercase;color:var(--tp-ink-muted);margin:var(--tp-space-2) 0 0;text-align:center}
+.tp-chips{display:flex;flex-wrap:wrap;gap:var(--tp-space-2);margin-block-start:var(--tp-space-3)}
+.tp-chip{display:inline-flex;align-items:center;gap:var(--tp-space-1);min-height:28px;padding:0 var(--tp-space-3);border-radius:var(--tp-radius-pill);border:1px solid var(--tp-line);background:var(--tp-sunken);color:var(--tp-ink-muted);font-size:var(--tp-text-xs)}
+.tp-actions{display:flex;flex-wrap:wrap;gap:var(--tp-space-2);margin-block-start:var(--tp-space-5)}
+.tp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tp-button-h);padding:0 var(--tp-space-5);border-radius:var(--tp-radius-md);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);font-weight:600;cursor:pointer;text-decoration:none;transition:transform var(--tp-dur-fast) var(--tp-ease-out),box-shadow var(--tp-dur-fast) var(--tp-ease-out)}
+.tp-btn--main{background:var(--tp-accent);color:var(--tp-on-accent);border:1.5px solid var(--tp-accent)}
+.tp-btn--main .tp-num{color:var(--tp-on-accent);font-size:var(--tp-text-md)}
+.tp-btn--main:hover{transform:translateY(-1px);box-shadow:var(--tp-shadow-lift)}
+.tp-btn--main:active{transform:translateY(1px) scale(.98)}
+.tp-btn--ghost{background:transparent;color:var(--tp-accent);border:1.5px solid transparent;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.tp-btn--ghost:hover{text-decoration-thickness:2.5px}
+.tp-btn--line{background:transparent;color:var(--tp-ink);border:1.5px solid var(--tp-line-control)}
+.tp-btn--line:hover{transform:translateY(-1px)}
+.tp-btn[disabled]{background:var(--tp-sunken);border-color:var(--tp-line-strong);color:var(--tp-ink-muted);cursor:not-allowed;transform:none;box-shadow:none}
+.tp-btn--ghost[disabled]{background:transparent;border-color:transparent;color:var(--tp-ink-subtle)}
+
+/* --- overwhelm wave band (still, inside the Next up card) --- */
+.tp-card--next > *:not(.tp-waveband){position:relative;z-index:1}
+.tp-waveband{position:absolute;inset-inline:0;bottom:0;height:150px;line-height:0;z-index:0;overflow:hidden}
+.tp-waveband svg{display:block;width:100%;height:100%}
+.tp-shell[data-overwhelm="true"] .tp-card--next{padding-block-end:calc(150px + var(--tp-space-4))}
+
+/* --- energy --- */
+.tp-energy{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--tp-space-2)}
+.tp-shell[data-phone="true"] .tp-energy{grid-template-columns:minmax(0,1fr)}
+.tp-energy-opt{display:flex;align-items:flex-start;gap:var(--tp-space-2);cursor:pointer;min-height:var(--tp-touch)}
+.tp-energy-opt input{margin:0;flex:none;width:20px;height:20px;margin-block-start:2px;accent-color:var(--tp-accent)}
+.tp-energy-box{flex:1 1 0;min-width:0;display:block;padding:var(--tp-space-3);border:1.5px solid var(--tp-line-control);border-radius:var(--tp-radius-md);background:var(--tp-input);transition:border-color var(--tp-dur-fast) var(--tp-ease-out),background var(--tp-dur-fast) var(--tp-ease-out)}
+.tp-energy-opt input:focus-visible + .tp-energy-box{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+.tp-energy-opt input:checked + .tp-energy-box{border-color:var(--tp-accent);background:var(--tp-accent-wash)}
+.tp-energy-name{display:block;font-size:var(--tp-text-md);font-weight:600;color:var(--tp-ink)}
+.tp-energy-hint{display:block;font-size:var(--tp-text-sm);color:var(--tp-ink-muted);margin-block-start:var(--tp-space-1)}
+.tp-energy-picked{display:none;font-size:var(--tp-text-xs);font-weight:600;color:var(--tp-accent);margin-block-start:var(--tp-space-1)}
+.tp-energy-opt input:checked + .tp-energy-box .tp-energy-picked{display:block}
+
+/* --- tasks --- */
+.tp-rows{list-style:none;margin:0;padding:0}
+.tp-row{display:flex;align-items:center;gap:var(--tp-space-3);min-height:var(--tp-touch);padding:var(--tp-space-2) 0;border-block-end:1px solid var(--tp-line)}
+.tp-row:last-child{border-block-end:0}
+.tp-tick{flex:none;position:relative;width:var(--tp-touch);height:var(--tp-touch);border:0;background:none;padding:0;color:var(--tp-ink-subtle);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.tp-tick::before{content:"";position:absolute;width:26px;height:26px;border-radius:var(--tp-radius-sm);border:1.5px solid var(--tp-line-control);background:var(--tp-input)}
+.tp-tick[aria-checked="true"]::before{background:var(--tp-done);border-color:var(--tp-done)}
+.tp-tick .od-icon{--od-icon-size:18px;position:relative;z-index:1;color:transparent}
+.tp-tick[aria-checked="true"] .od-icon{color:var(--tp-on-accent)}
+.tp-tick:hover::before{border-color:var(--tp-line-strong)}
+.tp-row-main{flex:1 1 0;min-width:0}
+.tp-row-title{display:block;font-size:var(--tp-text-md);color:var(--tp-ink)}
+.tp-row[data-done="true"] .tp-row-title{text-decoration:line-through;color:var(--tp-ink-muted)}
+.tp-row-meta{display:flex;flex-wrap:wrap;gap:var(--tp-space-2);align-items:center;margin-block-start:var(--tp-space-1)}
+.tp-meta-item{font-size:var(--tp-text-xs);color:var(--tp-ink-muted)}
+.tp-num{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);direction:ltr;unicode-bidi:isolate;color:var(--tp-ink-muted)}
+.tp-done-note{font-size:var(--tp-text-xs);color:var(--tp-done);font-weight:600}
+.tp-row-add{display:inline-flex;align-items:center;gap:var(--tp-space-2);min-height:var(--tp-touch);margin-block-start:var(--tp-space-3);border:0;background:none;padding:0;color:var(--tp-accent);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+/* --- time blocks --- */
+.tp-time{list-style:none;margin:0;padding:0}
+.tp-time li{display:flex;align-items:center;gap:var(--tp-space-3);min-height:var(--tp-touch);padding:var(--tp-space-3) 0 var(--tp-space-3) var(--tp-space-4);border-block-end:1px solid var(--tp-line)}
+.tp-time li:last-child{border-block-end:0}
+.tp-time-edge{flex:none;width:4px;align-self:stretch;border-radius:2px;background:var(--tp-accent)}
+.tp-time-edge--flex{background:none;border-inline-start:3px dashed var(--tp-ink-subtle);border-radius:0;width:0;padding-inline-start:1px}
+.tp-time-when{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);direction:ltr;unicode-bidi:isolate;color:var(--tp-ink-muted);flex:none}
+.tp-time-title{flex:1 1 0;min-width:0;font-size:var(--tp-text-md);color:var(--tp-ink)}
+.tp-time-kind{font-size:var(--tp-text-xs);font-weight:600;color:var(--tp-ink-muted);flex:none}
+
+/* --- backlinks --- */
+.tp-bl-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--tp-space-2)}
+.tp-bl-list li{font-size:var(--tp-text-sm);line-height:1.5;color:var(--tp-ink-muted);padding-inline-start:var(--tp-space-4);position:relative}
+.tp-bl-list li::before{content:"";position:absolute;inset-inline-start:0;inset-block-start:9px;width:6px;height:6px;border-radius:50%;background:var(--tp-line-strong)}
+
+/* --- notices --- */
+.tp-offline{display:flex;gap:var(--tp-space-3);align-items:flex-start;background:var(--tp-sunken);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);padding:var(--tp-space-4);margin-block-end:var(--tp-space-4)}
+.tp-offline .od-icon{--od-icon-size:24px;margin-block-start:2px;color:var(--tp-ink-muted)}
+.tp-offline strong{display:block;font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-ink)}
+.tp-offline p{font-size:var(--tp-text-sm);line-height:1.5;color:var(--tp-ink-muted);margin:var(--tp-space-1) 0 0}
+.tp-state{padding:var(--tp-space-8) var(--tp-space-6);text-align:center}
+.tp-state-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-xl);font-weight:500;color:var(--tp-ink);margin:0}
+.tp-state-body{font-size:var(--tp-text-md);line-height:var(--tp-leading-body);color:var(--tp-ink-muted);margin:var(--tp-space-2) 0 0}
+.tp-state-actions{display:flex;flex-wrap:wrap;gap:var(--tp-space-2);justify-content:center;margin-block-start:var(--tp-space-5)}
+.tp-skeleton{display:grid;gap:var(--tp-space-3)}
+.tp-skeleton i{display:block;height:18px;border-radius:var(--tp-radius-sm);background:var(--tp-sunken)}
+.tp-skeleton i.w1{width:60%}
+.tp-skeleton i.w2{width:85%}
+.tp-skeleton i.w3{width:70%}
+.tp-open-note{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);letter-spacing:var(--tp-tracking-eyebrow);text-transform:uppercase;color:var(--tp-ink-subtle);border:1px dashed var(--tp-line-strong);border-radius:var(--tp-radius-md);padding:var(--tp-space-3);margin-block-start:var(--tp-space-4)}
+
+/* --- floating chrome: coach button, toast, tab bar --- */
+.tp-coachbtn{position:fixed;inset-block-end:var(--tp-space-5);inset-inline-end:var(--tp-space-5);z-index:35;display:inline-flex;align-items:center;gap:var(--tp-space-2);min-height:var(--tp-button-h);padding:0 var(--tp-space-5);border-radius:var(--tp-radius-pill);border:1px solid var(--tp-glass-edge);background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);box-shadow:inset 0 1px 0 var(--tp-glass-edge-hi),var(--tp-shadow-float);color:var(--tp-ink);font-family:var(--tp-font-sans);font-size:var(--tp-text-sm);font-weight:600;cursor:pointer;text-decoration:none}
+.tp-shell[data-phone="true"] .tp-coachbtn{inset-block-end:calc(var(--tp-tabbar-h) + var(--tp-space-3))}
+.tp-coachbtn:hover{transform:translateY(-1px)}
+.tp-toast{position:fixed;inset-block-end:var(--tp-space-5);inset-inline-start:50%;translate:-50% 0;z-index:40;display:flex;align-items:center;gap:var(--tp-space-3);padding:var(--tp-space-3) var(--tp-space-4);border-radius:var(--tp-radius-lg);border:1px solid var(--tp-glass-edge);background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);box-shadow:inset 0 1px 0 var(--tp-glass-edge-hi),var(--tp-shadow-float);animation:tp-toast-in var(--tp-dur-slow) var(--tp-ease-out) both}
+.tp-shell[data-phone="true"] .tp-toast{inset-block-end:calc(var(--tp-tabbar-h) + var(--tp-space-10))}
+@keyframes tp-toast-in{from{opacity:0;translate:-50% 12px}to{opacity:1;translate:-50% 0}}
+@media (prefers-reduced-motion: reduce){.tp-toast{animation:none;translate:-50% 0}}
+.tp-toast-text{font-size:var(--tp-text-sm);color:var(--tp-ink)}
+.tp-toast-title{font-weight:600}
+.tp-toast-sub{color:var(--tp-ink-muted)}
+.tp-toast-btn{min-height:var(--tp-touch);padding:0 var(--tp-space-3);border-radius:var(--tp-radius-sm);border:1px solid var(--tp-line);background:var(--tp-paper);color:var(--tp-accent);font-family:var(--tp-font-sans);font-size:var(--tp-text-sm);font-weight:600;cursor:pointer}
+.tp-toast-btn:hover{border-color:var(--tp-line-strong)}
+.tp-tabbar{display:none}
+.tp-shell[data-phone="true"] .tp-tabbar{position:fixed;inset-block-end:0;inset-inline:0;z-index:36;display:grid;grid-template-columns:repeat(5,1fr);align-items:center;min-height:var(--tp-tabbar-h);padding:0 var(--tp-space-2);border-block-start:1px solid var(--tp-line);background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
+.tp-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:var(--tp-touch);padding:var(--tp-space-1) 0;color:var(--tp-ink-muted);font-size:var(--tp-text-xs);text-decoration:none}
+.tp-tab[aria-current="page"]{color:var(--tp-accent);font-weight:600}
+.tp-tab .od-icon{--od-icon-size:22px}
+/* the ?w=390 review column keeps its floating chrome over the same column */
+body[data-w="390"] .tp-tabbar{left:50%;right:auto;width:390px;translate:-50% 0}
+body[data-w="390"] .tp-coachbtn{right:calc(50% - 374px)}
+html[dir="rtl"] body[data-w="390"] .tp-coachbtn{right:auto;left:calc(50% - 374px)}
+
+/* --- coach panel (400) --- */
+.tp-coach{position:sticky;top:0;height:calc(100vh - 44px);border-inline-start:1px solid var(--tp-line);background:var(--tp-paper);display:flex;flex-direction:column;gap:var(--tp-space-4);padding:var(--tp-space-5)}
+.tp-coach-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--tp-space-3)}
+.tp-coach-name{font-family:var(--tp-font-serif);font-size:var(--tp-text-xl);font-weight:500;margin:0}
+.tp-coach-sub{font-size:var(--tp-text-sm);line-height:1.5;color:var(--tp-ink-muted);margin:var(--tp-space-1) 0 0}
+.tp-coach-thread{flex:1 1 auto;overflow-y:auto;display:flex;flex-direction:column;gap:var(--tp-space-3)}
+.tp-msg{padding:var(--tp-space-3) var(--tp-space-4);border-radius:var(--tp-radius-lg);font-size:var(--tp-text-md);line-height:var(--tp-leading-body)}
+.tp-msg--coach{background:var(--tp-paper);border:1px solid var(--tp-line);color:var(--tp-ink);align-self:flex-start;max-width:92%}
+.tp-msg--user{background:var(--tp-accent-wash);color:var(--tp-ink);align-self:flex-end;max-width:92%}
+.tp-composer{border:1px solid var(--tp-line-control);border-radius:var(--tp-radius-md);background:var(--tp-input);padding:var(--tp-space-3)}
+.tp-composer label{display:block;font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-ink);margin-block-end:var(--tp-space-1)}
+.tp-composer textarea{width:100%;border:0;background:none;font-family:var(--tp-font-sans);font-size:var(--tp-text-md);color:var(--tp-ink);resize:vertical;min-height:64px}
+.tp-composer textarea:focus-visible{outline:none}
+.tp-composer:focus-within{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+.tp-composer-actions{display:flex;align-items:center;gap:var(--tp-space-2);margin-block-start:var(--tp-space-2)}
+.tp-composer-actions .od-spacer{flex:1 1 auto}
+.tp-send{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tp-touch);min-width:var(--tp-touch);border-radius:var(--tp-radius-sm);border:0;background:var(--tp-accent);color:var(--tp-on-accent);cursor:pointer}
+.tp-scrim{position:fixed;inset:44px 0 0;background:var(--tp-scrim);z-index:40}
+.tp-shell[data-narrow="true"] .tp-coach{position:fixed;inset-block:44px 0;inset-inline-end:0;width:min(var(--tp-coach-w),100vw);height:auto;z-index:46;box-shadow:var(--tp-shadow-float)}
+.tp-shell[data-phone="true"] .tp-coach{inset-block:auto 0;inset-inline:0;width:auto;height:76vh;border-inline-start:0;border-block-start:1px solid var(--tp-line);border-radius:var(--tp-radius-xl) var(--tp-radius-xl) 0 0;box-shadow:0 -14px 34px -22px rgba(27,25,22,.42)}
+/* ============================================================
+   Tempo Flow — Coach panel (T-15, TFV2-0221 / TFV2-0200).
+   APP look. The panel is a paper sheet docked beside Today.
+   ============================================================ */
+
+/* --- depth planes (Amit, 8 Nov 20:29) — never a flat screen ---
+   1 BACKGROUND: the washi ground plus a soft watercolour wash from
+     the depth kit and the kit's 3-plane ink-mountain band, kept behind
+     the reading column. It never sits behind the coach thread, the task
+     rows or any body text.
+   2 MID-GROUND: the paper page sheet and the cards — 1 px hairline
+     and the token soft shadow, lit softly from the top left.
+   3 FOREGROUND: liquid glass on the floating chrome only, always
+     over the wash and always with a solid fallback. */
+.tp-shell{position:relative;isolation:isolate}
+/* the depth planes live in one absolute layer, so no plane can ever take a
+   grid column: the rail stays column 1 (264 px) and the page column 2. */
+.tp-planes{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.tp-rail{z-index:1;grid-column:1;grid-row:1}
+.tp-main{position:relative;z-index:1;grid-column:2;grid-row:1}
+.tp-coach{z-index:1;grid-column:3;grid-row:1}
+.tp-shell[data-narrow="true"] .tp-rail{grid-column:auto;grid-row:auto}
+.tp-shell[data-narrow="true"] .tp-main{grid-column:1;grid-row:1}
+.tp-shell[data-narrow="true"] .tp-coach{grid-column:auto;grid-row:auto}
+.tp-wash{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.tp-wash .tf-blob{filter:url(#tf-wc);transition:transform var(--tp-dur-slow) var(--tp-ease-out)}
+.tp-wash-a{width:min(460px,44vw);height:min(460px,44vw);background:var(--tp-wave-light);opacity:.5;inset-block-start:-10%;inset-inline-start:-8%}
+.tp-wash-b{width:min(380px,36vw);height:min(380px,36vw);background:var(--tp-sakura-wash);opacity:.42;inset-block-end:-12%;inset-inline-end:-6%}
+.tp-wash-c{width:min(320px,30vw);height:min(320px,30vw);background:var(--tp-wave-light);opacity:.3;inset-block-start:34%;inset-inline-end:-14%}
+.tp-hills{position:absolute;inset:0;z-index:0;pointer-events:none;transition:transform var(--tp-dur-slow) var(--tp-ease-out)}
+.tp-hills svg{position:absolute;inset-block-end:0;inset-inline:0;display:block;width:100%;height:220px}
+@media (prefers-reduced-motion: reduce){.tp-wash .tf-blob,.tp-hills{transition:none}}
+.tp-page{background-color:var(--tp-paper);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);box-shadow:var(--tp-shadow-lift);background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.62),rgba(255,255,255,0) 62%)}
+.tp-card{background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.55),rgba(255,255,255,0) 58%)}
+.tp-coach{background-color:var(--tp-paper);background-image:radial-gradient(130% 60% at 0% 0%,rgba(255,255,255,.55),rgba(255,255,255,0) 58%);box-shadow:-8px 0 28px -24px rgba(27,25,22,.34)}
+html[dir="rtl"] .tp-coach{box-shadow:8px 0 28px -24px rgba(27,25,22,.34)}
+.tp-shell[data-phone="true"] .tp-page{border:0;border-radius:0;box-shadow:none;background-image:none}
+.tp-shell[data-phone="true"] .tp-card{background-image:none}
+/* the foreground glass: the chips and the tab bar */
+.tp-chip{background:var(--tp-glass);-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%);box-shadow:inset 0 1px 0 var(--tp-glass-edge-hi)}
+.tp-shell[data-phone="true"] .tp-tabbar{box-shadow:inset 0 1px 0 var(--tp-glass-edge-lo)}
+
+/* --- the panel opens on the trailing edge, then still --- */
+.tp-coach{animation:tp-panel-in var(--tp-dur-slow) var(--tp-ease-out) both}
+@keyframes tp-panel-in{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+html[dir="rtl"] .tp-coach{animation-name:tp-panel-in-rtl}
+@keyframes tp-panel-in-rtl{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.tp-coach{animation:none}}
+.tp-shell[data-coach="open"] .tp-coachbtn{display:none}
+
+/* --- panel head --- */
+.tp-coach-headmain{min-width:0}
+.tp-coach-headbtns{display:flex;align-items:center;gap:var(--tp-space-1);flex:none}
+
+/* --- thread --- */
+.tp-turn{display:flex;flex-direction:column;gap:var(--tp-space-1)}
+.tp-turn--you{align-items:flex-end}
+.tp-who{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);letter-spacing:var(--tp-tracking-eyebrow);text-transform:uppercase;color:var(--tp-ink-muted);margin:0}
+.tp-msg--coach{background:var(--tp-paper);border:1px solid var(--tp-line);color:var(--tp-ink);align-self:flex-start}
+.tp-msg--user{background:var(--tp-accent-wash);border:1px solid var(--tp-line);color:var(--tp-ink);align-self:flex-end}
+.tp-read{align-self:flex-start;min-height:var(--tp-touch);border:0;background:none;padding:0;color:var(--tp-accent);font-family:var(--tp-font-sans);font-size:var(--tp-text-xs);font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.tp-panel-state{padding-block:var(--tp-space-2)}
+
+/* --- proposal card --- */
+.tp-prop{background:var(--tp-paper);border:1px solid var(--tp-line-strong);border-radius:var(--tp-radius-lg);box-shadow:var(--tp-shadow-card);padding:var(--tp-space-4);margin-block-start:var(--tp-space-2);background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.55),rgba(255,255,255,0) 58%)}
+.tp-prop-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--tp-space-2)}
+.tp-prop-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-lg);font-weight:500;color:var(--tp-ink);margin:0}
+.tp-prop-target{font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);color:var(--tp-ink-muted);margin:0;direction:ltr;unicode-bidi:isolate}
+.tp-changes{list-style:none;margin:var(--tp-space-3) 0 0;padding:0}
+.tp-change{display:flex;flex-wrap:wrap;align-items:center;gap:var(--tp-space-2);padding:var(--tp-space-3) 0;border-block-start:1px solid var(--tp-line)}
+.tp-op{display:inline-flex;align-items:center;gap:var(--tp-space-1);min-height:26px;padding:0 var(--tp-space-3);border-radius:var(--tp-radius-pill);font-size:var(--tp-text-xs);font-weight:600}
+.tp-op--add{background:var(--tp-done-wash);color:var(--tp-done)}
+.tp-op--move{background:var(--tp-accent-wash);color:var(--tp-accent)}
+.tp-op .od-icon{--od-icon-size:14px}
+.tp-change-title{display:block;flex:1 1 100%;font-size:var(--tp-text-md);color:var(--tp-ink)}
+.tp-change-detail{display:block;flex:1 1 100%;font-size:var(--tp-text-xs);color:var(--tp-ink-muted)}
+.tp-change-input{flex:1 1 100%;min-height:var(--tp-touch);border:1.5px solid var(--tp-line-control);border-radius:var(--tp-radius-md);background:var(--tp-input);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);color:var(--tp-ink);padding:0 var(--tp-space-3)}
+.tp-prop-actions{display:flex;flex-wrap:wrap;gap:var(--tp-space-2);margin-block-start:var(--tp-space-4)}
+.tp-prop-actions .tp-btn{min-height:var(--tp-touch);padding:0 var(--tp-space-4);font-size:var(--tp-text-sm)}
+.tp-prop-note{display:block;margin-block-start:var(--tp-space-3);font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-done)}
+.tp-prop-note--no{color:var(--tp-ink-muted)}
+
+/* --- typing indicator: uneven, and it stops --- */
+.tp-typing{display:flex;align-items:center;gap:var(--tp-space-2);padding:var(--tp-space-2) var(--tp-space-4);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);background:var(--tp-paper);align-self:flex-start;margin-block-start:var(--tp-space-2)}
+.tp-dots{display:inline-flex;gap:5px}
+.tp-dots i{display:block;width:7px;height:7px;border-radius:50%;background:var(--tp-ink-subtle);animation:tp-dot 1.4s ease-in-out 14 both}
+.tp-dots i:nth-child(2){animation-duration:1.05s;animation-delay:.12s;animation-iteration-count:19}
+.tp-dots i:nth-child(3){animation-duration:1.75s;animation-delay:.24s;animation-iteration-count:11}
+@keyframes tp-dot{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+@media (prefers-reduced-motion: reduce){.tp-dots{display:none}.tp-typing-word{display:block}}
+.tp-typing-word{display:none;font-size:var(--tp-text-sm);color:var(--tp-ink-muted)}
+
+/* --- composer --- */
+.tp-send{background:var(--tp-ink);color:var(--tp-paper)}
+.tp-send[disabled]{background:var(--tp-sunken);color:var(--tp-ink-subtle);cursor:not-allowed}
+.tp-composer-hint{font-size:var(--tp-text-xs);line-height:1.5;color:var(--tp-ink-muted);margin:var(--tp-space-2) 0 0}
+.tp-composer-err{font-size:var(--tp-text-xs);font-weight:600;color:var(--tp-seal);margin:var(--tp-space-2) 0 0}
+.tp-composer[aria-disabled="true"]{opacity:.6}
+.tp-moved-note{display:block;margin-block-start:var(--tp-space-3);font-size:var(--tp-text-sm);color:var(--tp-ink-muted)}
+</style>
+<link rel="stylesheet" href="assets/tp-polish.css">
+</head>
+<body>
+
+<!-- Review controls: state, width and language — above the page, never over it (R17) -->
+<div class="od-strip" role="navigation" aria-label="Review controls">
+  <span class="od-strip-label">State</span>
+  <a data-state-link="default" href="?state=default">Default</a>
+  <a data-state-link="loading" href="?state=loading">Loading</a>
+  <a data-state-link="empty" href="?state=empty">Empty</a>
+  <a data-state-link="error" href="?state=error">Error</a>
+  <a data-state-link="offline" href="?state=offline">Offline</a>
+  <a data-state-link="thinking" href="?state=thinking">Thinking</a>
+  <a data-state-link="accept" href="?state=accept">Accept</a>
+  <a data-state-link="rejected" href="?state=rejected">Rejected</a>
+  <a data-state-link="editing" href="?state=editing">Editing</a>
+  <a data-state-link="disabled" href="?state=disabled">Disabled</a>
+  <a data-state-link="undo" href="?state=undo">Undo</a>
+  <a data-state-link="msgerr" href="?state=msgerr">Message error</a>
+  <span class="od-strip-sep" aria-hidden="true"></span>
+  <span class="od-strip-label">Width</span>
+  <a data-width-link="390" href="?w=390">390</a>
+  <a data-width-link="1280" href="?w=1280">1280</a>
+  <span class="od-strip-sep" aria-hidden="true"></span>
+  <span class="od-strip-label">Lang</span>
+  <a data-lang-link="en" href="?lang=en">EN</a>
+  <a data-lang-link="he" href="?lang=he" lang="he">עברית</a>
+</div>
+
+<div class="tp-shell" id="shell" data-coach="open" data-drawer="closed">
+  <div class="tp-planes" aria-hidden="true">
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<filter id="tf-char" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="6" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.22  0 0 0 0 0.18  0 0 0 0 0.14  0 0 0 0.32 0" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="grain"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="14" result="w"></feTurbulence><feColorMatrix in="w" type="matrix" values="0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0 0.25  0 0 0 0.5 -0.12" result="w2"></feColorMatrix><feComposite in="w2" in2="SourceAlpha" operator="in" result="wash"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="3" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="wash"></feMergeNode><feMergeNode in="grain"></feMergeNode></feMerge></filter>
+<filter id="tf-text-a" x="-2%" y="-10%" width="104%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="3" seed="7" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.97  0 0 0 0 0.95  0 0 0 0 0.91  0 0 0 0.55 -0.3" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="speck"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="5" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="1.1" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="speck"></feMergeNode></feMerge></filter>
+<filter id="tf-wc" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="9"></feGaussianBlur></filter>
+<filter id="tf-fibre"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="31" stitchTiles="stitch"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 0.36  0 0 0 0 0.32  0 0 0 0 0.27  0 0 0 0.075 0"></feColorMatrix></filter>
+<filter id="tf-wash2" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="3" seed="7" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="18"></feDisplacementMap><feGaussianBlur stdDeviation="1.4"></feGaussianBlur></filter>
+</defs></svg><svg class="tf-fibre" aria-hidden="true"><rect width="100%" height="100%" filter="url(#tf-fibre)"></rect></svg>
+
+  <!-- BACKGROUND plane: the watercolour wash and the kit's ink-mountain band, behind the reading column -->
+  <div class="tp-wash" aria-hidden="true">
+    <div class="tf-blob tp-wash-a"></div>
+    <div class="tf-blob tp-wash-b"></div>
+    <div class="tf-blob tp-wash-c"></div>
+    <div class="tp-hills">
+      <svg viewBox="0 0 1440 260" preserveAspectRatio="none">
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 150 C120 110 200 70 300 95 C390 118 450 60 560 70 C680 80 720 140 840 120 C960 100 1020 40 1140 60 C1260 80 1340 130 1440 110 L1440 260 Z" style="fill:var(--tp-wave-wash)" opacity=".18"></path></g>
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 190 C140 160 230 120 340 150 C460 182 520 120 640 130 C760 140 820 190 960 175 C1080 162 1160 120 1280 140 C1360 152 1400 170 1440 165 L1440 260 Z" style="fill:var(--tp-accent)" opacity=".22"></path></g>
+        <g filter="url(#tf-wash2)"><path d="M0 260 L0 230 C160 215 260 190 400 205 C560 222 640 200 780 210 C920 220 1040 198 1180 212 C1300 224 1380 215 1440 220 L1440 260 Z" style="fill:var(--tp-accent)" opacity=".34"></path></g>
+      </svg>
+    </div>
+  </div>
+  </div>
+
+  <a class="tp-skip" href="#main" data-i18n="skip">Skip to conversation</a>
+
+  <!-- rail -->
+  <aside class="tp-rail" id="rail-panel" data-component="Rail" aria-label="Pages">
+    <a class="tp-rail-brand" href="#" data-i18n="brand">
+      <svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></rect><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg>
+      <span>Tempo Flow</span>
+    </a>
+    <a class="tp-search" href="#" aria-label="Search" data-i18n-aria="rail.search">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.25"/><path d="M15.5 15.5 20 20"/></svg>
+      <span data-i18n="rail.search">Search or jump to</span>
+    </a>
+    <nav class="tp-nav" data-component="RailNav" aria-label="Main">
+      <a href="today-today.html" data-i18n="nav.today">Today</a>
+      <a href="#" data-i18n="nav.inbox">Inbox</a>
+      <a href="chat-coach-thread.html" aria-current="page" data-i18n="nav.coach">Coach</a>
+      <a href="#" data-i18n="nav.history">Chat history</a>
+    </nav>
+    <div>
+      <p class="tp-rail-group" data-i18n="rail.pages">Pages</p>
+      <nav class="tp-nav" aria-label="Pages">
+        <a href="#" data-i18n="nav.week">Week 42</a>
+        <a href="#" data-i18n="nav.moving">Moving flat</a>
+        <a href="#" data-i18n="nav.talk">Thursday talk</a>
+        <a href="#" data-i18n="nav.templates">Templates</a>
+      </nav>
+    </div>
+    <nav class="tp-nav" aria-label="Settings">
+      <a href="?font=dyslexia" data-i18n="nav.dyslexia">Reading font</a>
+      <a href="#" data-i18n="nav.settings">Settings</a>
+    </nav>
+  </aside>
+
+  <!-- main column: Today, behind the coach -->
+  <div class="tp-main">
+    <header class="tp-topbar" data-component="TopBar">
+      <button class="tp-iconbtn tp-menu-btn" id="menu-btn" type="button" aria-label="Open pages" data-i18n-aria="top.menu" aria-expanded="false" aria-controls="rail-panel">
+        <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a class="tp-topbar-logo" href="#" data-component="Logo">
+        <svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></rect><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg>
+        <span>Tempo Flow</span>
+      </a>
+      <span class="tp-topbar-spacer"></span>
+      <span class="tp-status" data-component="MascotStatus">
+        <span class="tp-mascot-slot" id="mascot-28" data-mascot="steady" role="img" aria-label="Tempo metronome: Steady"></span>
+        <span class="tp-status-word" id="mascot-word" data-i18n="mascot.steady">Steady</span>
+      </span>
+      <a class="tp-avatar" href="#" aria-label="Maya Ronen" data-i18n-aria="top.avatar">MR</a>
+    </header>
+
+    <main class="tp-page" id="main" data-component="Page">
+
+      <div class="tp-offline" id="offline" data-component="OfflineBanner" role="status" hidden>
+        <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.6 18.4h9a3.8 3.8 0 0 0 .6-7.6 5.5 5.5 0 0 0-10.4-.7 4.1 4.1 0 0 0 .8 8.3Z"/><path d="M4 4 20 20"/></svg>
+        <div>
+          <strong data-i18n="st.offline">You're offline. Changes save when you're back.</strong>
+          <p data-i18n="st.offline.body">Your choices are kept on this device.</p>
+        </div>
+      </div>
+
+      <div id="content" data-component="TodayContent">
+        <div class="tp-page-head" data-component="PageHead">
+          <p class="tp-eyebrow" data-i18n="top.crumb">Pages</p>
+          <h1 class="tp-page-title tf-tex" data-i18n="page.title">Monday, 12 October</h1>
+          <div class="tp-page-meta">
+            <span class="tp-tag" data-i18n="tag.daily">daily</span>
+            <p class="tp-page-note" data-i18n="page.from">Made from the Daily template</p>
+          </div>
+        </div>
+
+        <section class="tp-card" data-component="TaskBlock" aria-labelledby="h-tasks">
+          <div class="tp-section-head">
+            <h2 class="tp-section-title" id="h-tasks" data-i18n="h.tasks">Tasks</h2>
+            <p class="tp-section-meta"><span id="open-count" class="tp-num">3</span> <span data-i18n="tasks.open">open</span></p>
+          </div>
+          <ul class="tp-rows" id="task-list">
+            <li class="tp-row" data-done="false" data-task="bank" id="row-bank" hidden>
+              <button class="tp-tick" type="button" role="checkbox" aria-checked="false" aria-label="Call the bank" data-i18n-aria="chg.bank">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+              </button>
+              <span class="tp-row-main">
+                <span class="tp-row-title" data-i18n="chg.bank">Call the bank</span>
+                <span class="tp-row-meta">
+                  <span class="tp-num">10</span> <span class="tp-meta-item" data-i18n="unit.min">min</span>
+                  <span class="tp-meta-item" data-i18n="task.before">before</span>
+                  <span class="tp-num">12:00</span>
+                </span>
+              </span>
+            </li>
+            <li class="tp-row" data-done="false" data-task="dana">
+              <button class="tp-tick" type="button" role="checkbox" aria-checked="false" aria-label="Email Dana about the lease" data-i18n-aria="task.dana">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+              </button>
+              <span class="tp-row-main">
+                <span class="tp-row-title" data-i18n="task.dana">Email Dana about the lease</span>
+                <span class="tp-row-meta">
+                  <span class="tp-num">20</span> <span class="tp-meta-item" data-i18n="unit.min">min</span>
+                  <span class="tp-tag" data-i18n="tag.work">work</span>
+                  <span class="tp-meta-item" data-i18n="task.before">before</span>
+                  <span class="tp-num">11:00</span>
+                </span>
+              </span>
+            </li>
+            <li class="tp-row" data-done="false" data-task="rx">
+              <button class="tp-tick" type="button" role="checkbox" aria-checked="false" aria-label="Pick up prescription" data-i18n-aria="task.rx">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+              </button>
+              <span class="tp-row-main">
+                <span class="tp-row-title" data-i18n="task.rx">Pick up prescription</span>
+                <span class="tp-row-meta">
+                  <span class="tp-num">10</span> <span class="tp-meta-item" data-i18n="unit.min">min</span>
+                  <span class="tp-meta-item" data-i18n="task.before">before</span>
+                  <span class="tp-num">14:30</span>
+                </span>
+              </span>
+            </li>
+            <li class="tp-row" data-done="false" data-task="plants">
+              <button class="tp-tick" type="button" role="checkbox" aria-checked="false" aria-label="Water the plants" data-i18n-aria="task.plants">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+              </button>
+              <span class="tp-row-main">
+                <span class="tp-row-title" data-i18n="task.plants">Water the plants</span>
+                <span class="tp-row-meta">
+                  <span class="tp-num">5</span> <span class="tp-meta-item" data-i18n="unit.min">min</span>
+                </span>
+              </span>
+            </li>
+            <li class="tp-row" data-done="true" data-task="mum">
+              <button class="tp-tick" type="button" role="checkbox" aria-checked="true" aria-label="Buy milk" data-i18n-aria="task.milk">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7.5"/></svg>
+              </button>
+              <span class="tp-row-main">
+                <span class="tp-row-title" data-i18n="task.milk">Buy milk</span>
+                <span class="tp-row-meta">
+                  <span class="tp-done-note"><span data-i18n="task.donenote">Done at</span> <span class="tp-num">08:05</span></span>
+                </span>
+              </span>
+            </li>
+          </ul>
+          <p class="tp-moved-note" id="moved" hidden data-i18n="moved.note">Moved to tomorrow: Draft 3 slides for Thursday.</p>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- coach panel -->
+  <aside class="tp-coach" id="coach" data-component="CoachPanel" aria-labelledby="coach-name">
+    <div class="tp-coach-head">
+      <div class="tp-coach-headmain">
+        <h2 class="tp-coach-name" id="coach-name" data-i18n="coach.name">Coach</h2>
+        <p class="tp-coach-sub" data-i18n="coach.sub">Reads Today and your pages. Asks before changing anything.</p>
+      </div>
+      <div class="tp-coach-headbtns">
+        <button class="tp-iconbtn" id="coach-voice" type="button" aria-label="Talk with voice" data-i18n-aria="composer.voice">
+          <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0"/><path d="M12 18.5V21"/></svg>
+        </button>
+        <button class="tp-iconbtn" id="coach-close" type="button" aria-label="Close coach" data-i18n-aria="coach.close">
+          <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="tp-coach-thread" id="coach-thread" data-component="CoachThread" tabindex="-1">
+
+      <div class="tp-panel-state" id="panel-loading" data-component="StateLoading" role="status" hidden>
+        <p class="tp-typing" aria-hidden="true"><span class="tp-dots"><i></i><i></i><i></i></span></p>
+        <p class="tp-state-body" data-i18n="loading">Opening your conversation</p>
+      </div>
+
+      <div class="tp-panel-state" id="panel-empty" data-component="StateEmpty" hidden>
+        <p class="tp-msg tp-msg--coach" dir="auto" data-i18n="empty.opener">Hi Maya. I can see Today. Ask me to plan, shrink or sort anything. Nothing changes until you say yes.</p>
+      </div>
+
+      <div class="tp-panel-state" id="panel-error" data-component="StateError" role="alert" hidden>
+        <h3 class="tp-state-title" data-i18n="error.title">Couldn't reach the coach.</h3>
+        <p class="tp-state-body" data-i18n="error.body">Your list is safe, and Today works without the coach.</p>
+        <div class="tp-state-actions">
+          <button class="tp-btn tp-btn--main" id="retry" type="button" data-i18n="st.retry">Retry</button>
+        </div>
+      </div>
+
+      <div class="tp-panel-state" id="panel-offline" data-component="StateOffline" role="status" hidden>
+        <h3 class="tp-state-title" data-i18n="st.offline.coach">The coach is offline. Your list still works.</h3>
+      </div>
+
+      <div id="thread">
+        <div class="tp-turn tp-turn--you">
+          <p class="tp-who" data-i18n="msg.you">You</p>
+          <p class="tp-msg tp-msg--user" dir="auto" data-i18n="msg.user">Can you add "call the bank" to today, and move the slides to tomorrow? I'm wiped.</p>
+        </div>
+
+        <div class="tp-turn">
+          <p class="tp-who" data-i18n="coach.name">Coach</p>
+          <p class="tp-msg tp-msg--coach" dir="auto" data-i18n="msg.coach">A lighter day makes sense. Here is exactly what would change on Today. Nothing moves until you say yes.</p>
+          <button class="tp-read" type="button" data-i18n="read.aloud">Read aloud</button>
+        </div>
+
+        <section class="tp-prop" id="prop-card" data-component="ProposalCard" aria-labelledby="prop-title">
+          <div class="tp-prop-head">
+            <h3 class="tp-prop-title" id="prop-title" data-i18n="prop.title">2 changes to Today</h3>
+            <p class="tp-prop-target" data-i18n="prop.target">Mon 12 Oct</p>
+          </div>
+          <ul class="tp-changes">
+            <li class="tp-change">
+              <span class="tp-op tp-op--add">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
+                <span data-i18n="op.add">Add</span>
+              </span>
+              <span class="tp-change-title" id="chg-title-1" data-i18n="chg.bank">Call the bank</span>
+              <input class="tp-change-input" id="chg-input-1" type="text" value="Call the bank" data-i18n-value="chg.bank" hidden>
+              <span class="tp-change-detail" data-i18n="chg.bank.d">Task · 10 min · before 12:00</span>
+            </li>
+            <li class="tp-change">
+              <span class="tp-op tp-op--move">
+                <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+                <span data-i18n="op.move">Move</span>
+              </span>
+              <span class="tp-change-title" id="chg-title-2" data-i18n="chg.slides">Draft 3 slides for Thursday</span>
+              <input class="tp-change-input" id="chg-input-2" type="text" value="Draft 3 slides for Thursday" data-i18n-value="chg.slides" hidden>
+              <span class="tp-change-detail" data-i18n="chg.slides.d">Today → Tomorrow, Tue 13 Oct</span>
+            </li>
+          </ul>
+          <div class="tp-prop-actions" id="prop-actions">
+            <button class="tp-btn tp-btn--main" id="accept" type="button" data-component="ButtonPrimary" data-i18n="proposal.accept">Accept</button>
+            <button class="tp-btn tp-btn--line" id="edit" type="button" data-i18n="proposal.edit">Edit</button>
+            <button class="tp-btn tp-btn--line" id="reject" type="button" data-i18n="proposal.reject">Reject</button>
+          </div>
+          <p class="tp-prop-note" id="prop-note" hidden></p>
+        </section>
+
+        <p class="tp-typing" id="typing" hidden>
+          <span class="tp-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="tp-typing-word" data-i18n="typing">Thinking…</span>
+          <span class="tp-visually-hidden" data-i18n="typing">Thinking…</span>
+        </p>
+      </div>
+    </div>
+
+    <div class="tp-composer" id="composer" data-component="Composer">
+      <label for="composer-text" data-i18n="composer.label">Message the coach</label>
+      <textarea id="composer-text" placeholder="Ask, plan, or think out loud" data-i18n-ph="composer.ph"></textarea>
+      <div class="tp-composer-actions">
+        <button class="tp-iconbtn" id="attach" type="button" aria-label="Attach a page" data-i18n-aria="composer.attach">
+          <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.6 10.6l-6.7 6.7a3.3 3.3 0 0 1-4.7-4.7l7.1-7.1a2.2 2.2 0 0 1 3.1 3.1l-7.1 7.1a1.1 1.1 0 0 1-1.5-1.5l6.3-6.3"/></svg>
+        </button>
+        <span class="od-spacer"></span>
+        <button class="tp-send" id="send" type="button" aria-label="Send" data-i18n-aria="composer.send" disabled>
+          <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 20 4l-4 16-4.5-6.5L4 12Z"/></svg>
+        </button>
+      </div>
+      <p class="tp-composer-hint" data-i18n="composer.hint">The coach can be wrong. Every change waits for your yes.</p>
+      <p class="tp-composer-err" id="composer-err" role="alert" hidden></p>
+    </div>
+  </aside>
+
+  <!-- floating chrome -->
+  <button class="tp-coachbtn" id="coach-open" type="button" data-component="CoachButton" aria-label="Open coach (Ctrl J)" data-i18n-aria="coach.open">
+    <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a7 7 0 0 1-7 7H8l-4 3v-5.6A7 7 0 0 1 11 5h2a7 7 0 0 1 7 7Z"/></svg>
+    <span data-i18n="coach.name">Coach</span>
+  </button>
+
+  <nav class="tp-tabbar" id="tabbar" data-component="TabBar" aria-label="Main">
+    <a class="tp-tab" href="today-today.html">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v14H4z"/><path d="M4 10h16"/></svg>
+      <span data-i18n="nav.today">Today</span>
+    </a>
+    <a class="tp-tab" href="tasks-tasks-list.html">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg>
+      <span data-i18n="tab.tasks">Tasks</span>
+    </a>
+    <a class="tp-tab" href="#">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h9l4 4v12H6z"/><path d="M15 4v4h4"/></svg>
+      <span data-i18n="tab.pages">Pages</span>
+    </a>
+    <a class="tp-tab" href="#">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 5v3M15 5v3"/></svg>
+      <span data-i18n="tab.cal">Calendar</span>
+    </a>
+    <a class="tp-tab" href="#">
+      <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+      <span data-i18n="tab.more">More</span>
+    </a>
+  </nav>
+
+  <div class="tp-scrim" id="scrim" hidden></div>
+
+  <!-- undo toast -->
+  <div class="tp-toast" id="toast" data-component="UndoToast" role="status" aria-live="polite" hidden>
+    <span class="tp-toast-text">
+      <span class="tp-toast-title" data-i18n="toast.title">2 changes made to Today</span>
+      <span class="tp-toast-sub"><span data-i18n="toast.sub">You can undo for</span> <span class="tp-num" id="toast-count">5:00</span></span>
+    </span>
+    <button class="tp-toast-btn" id="toast-undo" type="button" data-i18n="toast.undo">Undo</button>
+    <button class="tp-toast-btn" id="toast-dismiss" type="button" data-i18n="toast.dismiss">Dismiss</button>
+  </div>
+</div>
+<!-- mascot artwork, copied from the depth kit (never redrawn) -->
+<template id="mascot-steady"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: In flow — arm swings steadily" data-state="steady">
+<title>Tempo metronome — In flow — arm swings steadily</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<circle cx="88" cy="178" r="4.5" fill="#1C1B19"></circle><circle cx="112" cy="178" r="4.5" fill="#1C1B19"></circle>
+<path d="M92 188 Q100 195 108 188" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<g transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+</svg></template>
+
+<template id="mascot-wobbly"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: Too much — arm swings fast and wobbly" data-state="wobbly">
+<title>Tempo metronome — Too much — arm swings fast and wobbly</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<circle cx="88" cy="177" r="6" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5"></circle><circle cx="88" cy="178" r="2.6" fill="#1C1B19"></circle>
+<circle cx="112" cy="177" r="6" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5"></circle><circle cx="112" cy="178" r="2.6" fill="#1C1B19"></circle>
+<ellipse cx="100" cy="191" rx="4" ry="4.5" fill="none" stroke="#1C1B19" stroke-width="2.5"></ellipse>
+<g transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+</svg></template>
+
+<template id="mascot-leaning"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: Running low — arm leans and stops" data-state="leaning">
+<title>Tempo metronome — Running low — arm leans and stops</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<path d="M83 179 h10" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path><path d="M107 179 h10" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<path d="M85 175 h8" stroke="#1C1B19" stroke-width="1.5" stroke-linecap="round" opacity=".5"></path><path d="M107 175 h8" stroke="#1C1B19" stroke-width="1.5" stroke-linecap="round" opacity=".5"></path>
+<path d="M94 191 h12" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<g transform="rotate(24 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+</svg></template>
+
+<template id="mascot-resting"><svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: On a break — arm at rest, tea in hand" data-state="resting">
+<title>Tempo metronome — On a break — arm at rest, tea in hand</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<path d="M83 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path><path d="M107 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<path d="M93 189 Q100 194 107 189" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<g transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+<g transform="translate(150 196)"><path d="M0 0 h26 l-3 16 q-10 4 -20 0z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5" stroke-linejoin="round"></path><path d="M26 4 q8 1 5 8 q-2 3 -7 2" fill="none" stroke="#1C1B19" stroke-width="2.5"></path><path d="M8 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" stroke-width="1.8" stroke-linecap="round" opacity=".55"></path><path d="M16 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" stroke-width="1.8" stroke-linecap="round" opacity=".55"></path></g>
+</svg></template>
+
+<script>
+(function () {
+  var I18N = {
+    en: {
+      skip: 'Skip to conversation',
+      brand: 'Tempo Flow',
+      'rail.search': 'Search or jump to',
+      'nav.today': 'Today',
+      'nav.inbox': 'Inbox',
+      'nav.coach': 'Coach',
+      'nav.history': 'Chat history',
+      'rail.pages': 'Pages',
+      'nav.week': 'Week 42',
+      'nav.moving': 'Moving flat',
+      'nav.talk': 'Thursday talk',
+      'nav.templates': 'Templates',
+      'nav.dyslexia': 'Reading font',
+      'nav.settings': 'Settings',
+      'top.crumb': 'Pages',
+      'top.menu': 'Open pages',
+      'top.avatar': 'Maya Ronen',
+      'st.offline': "You're offline. Changes save when you're back.",
+      'st.offline.body': 'Your choices are kept on this device.',
+      'st.offline.coach': 'The coach is offline. Your list still works.',
+      'page.title': 'Monday, 12 October',
+      'tag.daily': 'daily',
+      'page.from': 'Made from the Daily template',
+      'h.tasks': 'Tasks',
+      'tasks.open': 'open',
+      'task.dana': 'Email Dana about the lease',
+      'task.rx': 'Pick up prescription',
+      'task.plants': 'Water the plants',
+      'task.milk': 'Buy milk',
+      'task.donenote': 'Done at',
+      'task.before': 'before',
+      'tag.work': 'work',
+      'unit.min': 'min',
+      'moved.note': 'Moved to tomorrow: Draft 3 slides for Thursday.',
+      'coach.name': 'Coach',
+      'coach.sub': 'Reads Today and your pages. Asks before changing anything.',
+      'coach.close': 'Close coach',
+      'coach.open': 'Open coach (Ctrl J)',
+      'empty.opener': 'Hi Maya. I can see Today. Ask me to plan, shrink or sort anything. Nothing changes until you say yes.',
+      loading: 'Opening your conversation',
+      'error.title': "Couldn't reach the coach.",
+      'error.body': 'Your list is safe, and Today works without the coach.',
+      'st.retry': 'Retry',
+      'state.retried': 'Loaded.',
+      'msg.you': 'You',
+      'msg.user': 'Can you add "call the bank" to today, and move the slides to tomorrow? I\'m wiped.',
+      'msg.coach': 'A lighter day makes sense. Here is exactly what would change on Today. Nothing moves until you say yes.',
+      'read.aloud': 'Read aloud',
+      'read.stop': 'Stop reading',
+      'prop.title': '2 changes to Today',
+      'prop.target': 'Mon 12 Oct',
+      'op.add': 'Add',
+      'op.move': 'Move',
+      'chg.bank': 'Call the bank',
+      'chg.bank.d': 'Task · 10 min · before 12:00',
+      'chg.slides': 'Draft 3 slides for Thursday',
+      'chg.slides.d': 'Today → Tomorrow, Tue 13 Oct',
+      'proposal.accept': 'Accept',
+      'proposal.edit': 'Edit',
+      'proposal.reject': 'Reject',
+      'proposal.accepted': 'Done. Today has the new task, and the slides are on tomorrow.',
+      'proposal.rejected': 'Left as it was. Nothing changed.',
+      'proposal.doneEditing': 'Done editing',
+      'composer.label': 'Message the coach',
+      'composer.ph': 'Ask, plan, or think out loud',
+      'composer.hint': 'The coach can be wrong. Every change waits for your yes.',
+      'composer.voice': 'Talk with voice',
+      'composer.attach': 'Attach a page',
+      'composer.send': 'Send',
+      'toast.title': '2 changes made to Today',
+      'toast.sub': 'You can undo for',
+      'toast.undo': 'Undo',
+      'toast.dismiss': 'Dismiss',
+      typing: 'Thinking…',
+      'msg.empty': 'Message is empty.',
+      'msg.long': 'That message is too long. Try a shorter one.',
+      'mascot.steady': 'Steady',
+      'mascot.wobbly': 'A lot today',
+      'mascot.leaning': 'Running low',
+      'mascot.resting': 'On a break',
+      'tab.tasks': 'Tasks',
+      'tab.pages': 'Pages',
+      'tab.cal': 'Calendar',
+      'tab.more': 'More'
+    },
+    he: {
+      skip: 'דלגו לשיחה',
+      brand: 'Tempo Flow',
+      'rail.search': 'חיפוש או מעבר אל',
+      'nav.today': 'היום',
+      'nav.inbox': 'תיבת קליטה',
+      'nav.coach': 'מאמן',
+      'nav.history': 'היסטוריית שיחות',
+      'rail.pages': 'דפים',
+      'nav.week': 'שבוע 42',
+      'nav.moving': 'מעבר דירה',
+      'nav.talk': 'הרצאה ביום חמישי',
+      'nav.templates': 'תבניות',
+      'nav.dyslexia': 'גופן קריאה',
+      'nav.settings': 'הגדרות',
+      'top.crumb': 'דפים',
+      'top.menu': 'פתיחת הדפים',
+      'top.avatar': 'מאיה רונן',
+      'st.offline': 'אין חיבור כרגע. השינויים יישמרו כשהחיבור יחזור.',
+      'st.offline.body': 'הבחירות שלכם נשמרות במכשיר הזה.',
+      'st.offline.coach': 'המאמן לא זמין כרגע. הרשימה שלכם ממשיכה לעבוד.',
+      'page.title': 'יום שני, 12 באוקטובר',
+      'tag.daily': 'יומי',
+      'page.from': 'נוצר מתבנית היום',
+      'h.tasks': 'משימות',
+      'tasks.open': 'פתוחות',
+      'task.dana': 'לכתוב לדנה על החוזה',
+      'task.rx': 'לאסוף מרשם מבית המרקחת',
+      'task.plants': 'להשקות את העציצים',
+      'task.milk': 'לקנות חלב',
+      'task.donenote': 'בוצע ב־',
+      'task.before': 'עד',
+      'tag.work': 'עבודה',
+      'unit.min': 'דק׳',
+      'moved.note': 'עבר למחר: לנסח 3 שקפים ליום חמישי.',
+      'coach.name': 'מאמן',
+      'coach.sub': 'קורא את היום ואת הדפים שלכם. שואל לפני כל שינוי.',
+      'coach.close': 'סגירת המאמן',
+      'coach.open': 'פתיחת המאמן (Ctrl J)',
+      'empty.opener': 'היי מאיה. אני רואה את היום. אפשר לבקש ממני לתכנן, להקטין או לסדר כל דבר. שום דבר לא משתנה עד שתאשרו.',
+      loading: 'פותח את השיחה שלכם',
+      'error.title': 'לא הצלחנו להגיע למאמן.',
+      'error.body': 'הרשימה שלכם שמורה, והיום עובד גם בלי המאמן.',
+      'st.retry': 'לנסות שוב',
+      'state.retried': 'נטען.',
+      'msg.you': 'את',
+      'msg.user': 'אפשר להוסיף ״להתקשר לבנק״ להיום, ולהעביר את השקפים למחר? אני גמורה.',
+      'msg.coach': 'יום קל יותר נשמע נכון. זה בדיוק מה שישתנה בהיום. שום דבר לא זז עד שתאשרו.',
+      'read.aloud': 'הקראה',
+      'read.stop': 'עצירת ההקראה',
+      'prop.title': '2 שינויים בהיום',
+      'prop.target': 'יום ב׳ 12.10',
+      'op.add': 'הוספה',
+      'op.move': 'העברה',
+      'chg.bank': 'להתקשר לבנק',
+      'chg.bank.d': 'משימה · 10 דק׳ · עד 12:00',
+      'chg.slides': 'לנסח 3 שקפים ליום חמישי',
+      'chg.slides.d': 'היום ← מחר, יום ג׳ 13.10',
+      'proposal.accept': 'אישור',
+      'proposal.edit': 'עריכה',
+      'proposal.reject': 'דחייה',
+      'proposal.accepted': 'בוצע. המשימה החדשה בהיום, והשקפים עברו למחר.',
+      'proposal.rejected': 'נשאר כמו שהיה. שום דבר לא השתנה.',
+      'proposal.doneEditing': 'סיום עריכה',
+      'composer.label': 'הודעה למאמן',
+      'composer.ph': 'לשאול, לתכנן, או לחשוב בקול',
+      'composer.hint': 'המאמן יכול לטעות. כל שינוי מחכה לאישור שלכם.',
+      'composer.voice': 'לדבר בקול',
+      'composer.attach': 'צירוף דף',
+      'composer.send': 'שליחה',
+      'toast.title': 'בוצעו 2 שינויים בהיום',
+      'toast.sub': 'אפשר לבטל עוד',
+      'toast.undo': 'ביטול',
+      'toast.dismiss': 'סגירה',
+      typing: 'המאמן חושב…',
+      'msg.empty': 'ההודעה ריקה.',
+      'msg.long': 'ההודעה ארוכה מדי. כדאי לנסות קצרה יותר.',
+      'mascot.steady': 'יציב',
+      'mascot.wobbly': 'יותר מדי היום',
+      'mascot.leaning': 'אנרגיה נמוכה',
+      'mascot.resting': 'בהפסקה',
+      'tab.tasks': 'משימות',
+      'tab.pages': 'דפים',
+      'tab.cal': 'לוח שנה',
+      'tab.more': 'עוד'
+    }
+  };
+
+  var params = new URLSearchParams(window.location.search);
+  var lang = params.get('lang') === 'he' ? 'he' : 'en';
+  var state = params.get('state') || 'default';
+  var width = params.get('w') || '';
+  var dyslexia = params.get('font') === 'dyslexia';
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var shell = document.getElementById('shell');
+  var coach = document.getElementById('coach');
+  var scrim = document.getElementById('scrim');
+  var toast = document.getElementById('toast');
+  var toastCount = document.getElementById('toast-count');
+  var composer = document.getElementById('composer');
+  var composerText = document.getElementById('composer-text');
+  var composerErr = document.getElementById('composer-err');
+  var sendBtn = document.getElementById('send');
+  var panelLoading = document.getElementById('panel-loading');
+  var panelEmpty = document.getElementById('panel-empty');
+  var panelError = document.getElementById('panel-error');
+  var panelOffline = document.getElementById('panel-offline');
+  var thread = document.getElementById('thread');
+  var typing = document.getElementById('typing');
+  var propCard = document.getElementById('prop-card');
+  var propActions = document.getElementById('prop-actions');
+  var propNote = document.getElementById('prop-note');
+  var acceptBtn = document.getElementById('accept');
+  var editBtn = document.getElementById('edit');
+  var rejectBtn = document.getElementById('reject');
+  var movedNote = document.getElementById('moved');
+  var rowBank = document.getElementById('row-bank');
+  var openCount = document.getElementById('open-count');
+  var mascotSlots = Array.prototype.slice.call(document.querySelectorAll('.tp-mascot-slot'));
+  var mascotWord = document.getElementById('mascot-word');
+  var readBtn = document.querySelector('.tp-read');
+
+  var toastHandle = null;
+  var toastSeconds = 300;
+  var typingHandle = null;
+  var mascotStateName = 'steady';
+
+  function t(key) { return I18N[lang][key] || ''; }
+
+  function applyLanguage() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'he' ? 'rtl' : 'ltr';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function (el) {
+      var key = el.getAttribute('data-i18n');
+      if (I18N[lang][key] !== undefined) el.textContent = I18N[lang][key];
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-aria]'), function (el) {
+      var key = el.getAttribute('data-i18n-aria');
+      if (I18N[lang][key] !== undefined) el.setAttribute('aria-label', I18N[lang][key]);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-ph]'), function (el) {
+      var key = el.getAttribute('data-i18n-ph');
+      if (I18N[lang][key] !== undefined) el.setAttribute('placeholder', I18N[lang][key]);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-value]'), function (el) {
+      var key = el.getAttribute('data-i18n-value');
+      if (I18N[lang][key] !== undefined) el.setAttribute('value', I18N[lang][key]);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-state-link]'), function (el) {
+      var s = el.getAttribute('data-state-link');
+      el.setAttribute('href', '?state=' + s + '&lang=' + lang);
+      if (s === state) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-width-link]'), function (el) {
+      el.setAttribute('href', '?state=' + state + '&lang=' + lang + '&w=' + el.getAttribute('data-width-link'));
+      if (el.getAttribute('data-width-link') === width) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lang-link]'), function (el) {
+      el.setAttribute('href', '?state=' + state + '&lang=' + el.getAttribute('data-lang-link'));
+      if (el.getAttribute('data-lang-link') === lang) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+    });
+    if (mascotWord) mascotWord.textContent = t('mascot.' + mascotStateName);
+  }
+
+  function setMascot(name) {
+    mascotStateName = name;
+    var template = document.getElementById('mascot-' + name);
+    if (!template) return;
+    mascotSlots.forEach(function (slot) {
+      var current = slot.querySelector('svg.is-on');
+      var next = template.content.cloneNode(true);
+      var svg = next.querySelector('svg');
+      if (current) current.classList.remove('is-on');
+      svg.classList.add('is-on');
+      slot.appendChild(next);
+      if (current) {
+        window.setTimeout(function () { if (current.parentNode) current.parentNode.removeChild(current); }, 260);
+      }
+    });
+    mascotSlots.forEach(function (slot) {
+      slot.setAttribute('aria-label', 'Tempo metronome: ' + t('mascot.' + name));
+    });
+    if (mascotWord) mascotWord.textContent = t('mascot.' + name);
+  }
+
+  function formatClock(total) {
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function showToast() {
+    toastSeconds = 300;
+    toastCount.textContent = formatClock(toastSeconds);
+    toast.hidden = false;
+    if (toastHandle) window.clearInterval(toastHandle);
+    toastHandle = window.setInterval(function () {
+      toastSeconds -= 1;
+      if (toastSeconds <= 0) {
+        window.clearInterval(toastHandle);
+        toastHandle = null;
+        toast.hidden = true;
+        return;
+      }
+      toastCount.textContent = formatClock(toastSeconds);
+    }, 1000);
+  }
+
+  function hideToast() {
+    if (toastHandle) { window.clearInterval(toastHandle); toastHandle = null; }
+    toast.hidden = true;
+  }
+
+  /* the dots stop after 20 s and the word takes over */
+  function startTyping() {
+    typing.hidden = false;
+    if (typingHandle) window.clearTimeout(typingHandle);
+    typingHandle = window.setTimeout(function () {
+      var dots = typing.querySelector('.tp-dots');
+      var word = typing.querySelector('.tp-typing-word');
+      if (dots) dots.style.display = 'none';
+      if (word) word.style.display = 'block';
+    }, 20000);
+  }
+
+  function stopTyping() {
+    typing.hidden = true;
+    if (typingHandle) { window.clearTimeout(typingHandle); typingHandle = null; }
+    var dots = typing.querySelector('.tp-dots');
+    var word = typing.querySelector('.tp-typing-word');
+    if (dots) dots.style.display = '';
+    if (word) word.style.display = '';
+  }
+
+  function openCoach() {
+    var wasClosed = coach.hidden;
+    coach.hidden = false;
+    shell.setAttribute('data-coach', 'open');
+    if (shell.getAttribute('data-narrow') === 'true') scrim.hidden = false;
+    if (wasClosed) {
+      var threadTop = document.getElementById('coach-thread');
+      if (threadTop) threadTop.focus();
+    }
+  }
+
+  function closeCoach() {
+    coach.hidden = true;
+    shell.setAttribute('data-coach', 'closed');
+    if (shell.getAttribute('data-drawer') !== 'open') scrim.hidden = true;
+  }
+
+  function updateLayout() {
+    var narrow = width === '390' || window.innerWidth <= 1023;
+    var phone = width === '390' || window.innerWidth <= 767;
+    shell.setAttribute('data-narrow', narrow ? 'true' : 'false');
+    shell.setAttribute('data-phone', phone ? 'true' : 'false');
+  }
+
+  function setEditing(on) {
+    Array.prototype.forEach.call(document.querySelectorAll('.tp-change-title'), function (el) {
+      el.hidden = on;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.tp-change-input'), function (el) {
+      el.hidden = !on;
+    });
+    acceptBtn.hidden = on;
+    rejectBtn.hidden = on;
+    editBtn.textContent = on ? t('proposal.doneEditing') : t('proposal.edit');
+    editBtn.className = on ? 'tp-btn tp-btn--main' : 'tp-btn tp-btn--line';
+  }
+
+  function applyChanges() {
+    rowBank.hidden = false;
+    openCount.textContent = '4';
+    movedNote.hidden = false;
+  }
+
+  function undoChanges() {
+    rowBank.hidden = true;
+    openCount.textContent = '3';
+    movedNote.hidden = true;
+  }
+
+  function applyState(s) {
+    panelLoading.hidden = true;
+    panelEmpty.hidden = true;
+    panelError.hidden = true;
+    panelOffline.hidden = true;
+    thread.hidden = false;
+    propCard.hidden = false;
+    propActions.hidden = false;
+    propNote.hidden = true;
+    propNote.textContent = '';
+    propNote.className = 'tp-prop-note';
+    composer.hidden = false;
+    composerErr.hidden = true;
+    composer.removeAttribute('aria-disabled');
+    composerText.disabled = false;
+    composerText.readOnly = false;
+    setEditing(false);
+    stopTyping();
+    hideToast();
+    undoChanges();
+    setMascot('steady');
+    openCoach();
+
+    if (s === 'loading') {
+      thread.hidden = true;
+      panelLoading.hidden = false;
+      return;
+    }
+    if (s === 'empty') {
+      thread.hidden = true;
+      panelEmpty.hidden = false;
+      return;
+    }
+    if (s === 'error') {
+      thread.hidden = true;
+      panelError.hidden = false;
+      return;
+    }
+    if (s === 'offline') {
+      panelOffline.hidden = false;
+      composer.hidden = true;
+      return;
+    }
+    if (s === 'thinking') {
+      startTyping();
+      sendBtn.disabled = true;
+      return;
+    }
+    if (s === 'accept' || s === 'undo') {
+      applyChanges();
+      propNote.textContent = t('proposal.accepted');
+      propNote.hidden = false;
+      propActions.hidden = true;
+      showToast();
+      return;
+    }
+    if (s === 'rejected') {
+      propNote.textContent = t('proposal.rejected');
+      propNote.hidden = false;
+      propNote.className = 'tp-prop-note tp-prop-note--no';
+      propActions.hidden = true;
+      return;
+    }
+    if (s === 'editing') {
+      setEditing(true);
+      return;
+    }
+    if (s === 'disabled') {
+      composer.setAttribute('aria-disabled', 'true');
+      composerText.disabled = true;
+      sendBtn.disabled = true;
+      return;
+    }
+    if (s === 'msgerr') {
+      composerErr.textContent = t('msg.empty');
+      composerErr.hidden = false;
+      return;
+    }
+  }
+
+  /* --- composer --- */
+  composerText.addEventListener('input', function () {
+    var value = composerText.value;
+    if (!value.length) {
+      sendBtn.disabled = true;
+    } else if (value.length > 600) {
+      sendBtn.disabled = true;
+      composerErr.textContent = t('msg.long');
+      composerErr.hidden = false;
+    } else {
+      sendBtn.disabled = false;
+      composerErr.hidden = true;
+    }
+  });
+
+  sendBtn.addEventListener('click', function () {
+    var value = composerText.value;
+    if (!value.length) {
+      composerErr.textContent = t('msg.empty');
+      composerErr.hidden = false;
+      return;
+    }
+    composerErr.hidden = true;
+    composerText.value = '';
+    sendBtn.disabled = true;
+    startTyping();
+  });
+
+  /* --- proposal --- */
+  acceptBtn.addEventListener('click', function () {
+    applyState('accept');
+  });
+  rejectBtn.addEventListener('click', function () {
+    applyState('rejected');
+  });
+  editBtn.addEventListener('click', function () {
+    var editing = editBtn.className.indexOf('tp-btn--main') > -1;
+    setEditing(!editing);
+    if (editing) {
+      propNote.hidden = true;
+      propActions.hidden = false;
+    }
+  });
+
+  document.getElementById('retry').addEventListener('click', function () {
+    applyState('default');
+  });
+
+  document.getElementById('coach-close').addEventListener('click', closeCoach);
+  document.getElementById('coach-open').addEventListener('click', openCoach);
+  document.getElementById('menu-btn').addEventListener('click', function () {
+    var open = shell.getAttribute('data-drawer') === 'open';
+    shell.setAttribute('data-drawer', open ? 'closed' : 'open');
+    this.setAttribute('aria-expanded', open ? 'false' : 'true');
+    if (!open) scrim.hidden = false;
+    else if (coach.hidden) scrim.hidden = true;
+  });
+  scrim.addEventListener('click', function () {
+    if (!coach.hidden) { closeCoach(); return; }
+    shell.setAttribute('data-drawer', 'closed');
+    document.getElementById('menu-btn').setAttribute('aria-expanded', 'false');
+    scrim.hidden = true;
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'j' || e.key === 'J')) {
+      e.preventDefault();
+      if (coach.hidden) openCoach(); else closeCoach();
+    }
+    if (e.key === 'Escape' && !coach.hidden) {
+      closeCoach();
+      document.getElementById('coach-open').focus();
+    }
+  });
+
+  document.getElementById('toast-undo').addEventListener('click', function () {
+    hideToast();
+    undoChanges();
+    propNote.hidden = true;
+    propActions.hidden = false;
+  });
+  document.getElementById('toast-dismiss').addEventListener('click', hideToast);
+
+  /* read aloud, using the browser's own voice */
+  if (readBtn) {
+    if (!('speechSynthesis' in window)) {
+      readBtn.hidden = true;
+    } else {
+      readBtn.addEventListener('click', function () {
+        var text = document.querySelector('.tp-msg--coach').textContent;
+        if (window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+          readBtn.textContent = t('read.aloud');
+          readBtn.setAttribute('data-i18n', 'read.aloud');
+          return;
+        }
+        var utter = new SpeechSynthesisUtterance(text);
+        utter.lang = lang === 'he' ? 'he-IL' : 'en-US';
+        utter.onend = function () {
+          readBtn.textContent = t('read.aloud');
+          readBtn.setAttribute('data-i18n', 'read.aloud');
+        };
+        readBtn.textContent = t('read.stop');
+        readBtn.setAttribute('data-i18n', 'read.stop');
+        window.speechSynthesis.speak(utter);
+      });
+    }
+  }
+
+  /* --- depth: the wash drifts against the paper, never more than 8 px --- */
+  var washA = document.querySelector('.tp-wash-a');
+  var washB = document.querySelector('.tp-wash-b');
+  var washC = document.querySelector('.tp-wash-c');
+  var hills = document.querySelector('.tp-hills');
+  var pointer = { x: 0, y: 0 };
+  function paintWash() {
+    if (reduced || !washA) return;
+    var y = Math.max(-8, Math.min(8, window.pageYOffset * 0.02));
+    var ax = pointer.x, ay = pointer.y + y;
+    washA.style.transform = 'translate3d(' + ax.toFixed(1) + 'px,' + ay.toFixed(1) + 'px,0)';
+    washB.style.transform = 'translate3d(' + (-ax).toFixed(1) + 'px,' + (-ay).toFixed(1) + 'px,0)';
+    washC.style.transform = 'translate3d(' + (ax * 0.5).toFixed(1) + 'px,' + (ay * 0.5).toFixed(1) + 'px,0)';
+    if (hills) hills.style.transform = 'translate3d(0,' + (ay * 0.35).toFixed(1) + 'px,0)';
+  }
+  window.addEventListener('scroll', paintWash, { passive: true });
+  shell.addEventListener('pointermove', function (e) {
+    if (reduced || e.pointerType === 'touch') return;
+    var rect = shell.getBoundingClientRect();
+    pointer.x = Math.max(-8, Math.min(8, ((e.clientX - rect.left) / rect.width - 0.5) * 16));
+    pointer.y = Math.max(-8, Math.min(8, ((e.clientY - rect.top) / rect.height - 0.5) * 16));
+    paintWash();
+  });
+  shell.addEventListener('pointerleave', function () {
+    pointer.x = 0; pointer.y = 0; paintWash();
+  });
+
+  if (width) document.body.setAttribute('data-w', width);
+  if (dyslexia) document.documentElement.setAttribute('data-dyslexia', 'on');
+  updateLayout();
+  window.addEventListener('resize', updateLayout);
+  applyLanguage();
+  applyState(state);
+  sendBtn.disabled = !composerText.value.length;
+})();
+</script>
+
+<script src="assets/tp-polish.js" defer></script>
+</body>
+</html>
