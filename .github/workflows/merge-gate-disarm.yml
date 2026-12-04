@@ -29,19 +29,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Turn auto-merge off when the head moved or the PR may not merge
+      - name: Turn auto-merge off (and leave the merge queue) when the head moved or the PR may not merge
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
+          EVENT_AT: ${{ github.event.pull_request.updated_at }}
         run: |
-          info=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest,isDraft,title,labels)
-          if [ "$(jq -r '.autoMergeRequest != null' <<<"$info")" != true ]; then echo "Auto-merge is off. Nothing to do."; exit 0; fi
+          set -o pipefail
+          info=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json id,autoMergeRequest,isDraft,title,labels)
+          id=$(jq -r .id <<<"$info")
+          queued=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{mergeQueueEntry{id}}}}' -f id="$id" --jq '.data.node.mergeQueueEntry.id // ""')
+          armed=$(jq -r '.autoMergeRequest != null' <<<"$info")
+          if [ "$armed" != true ] && [ -z "$queued" ]; then echo "Auto-merge is off and the PR is not queued. Nothing to do."; exit 0; fi
           why=""
-          [ "$ACTION" != synchronize ] || why="new commit pushed"
+          if [ "$ACTION" = synchronize ] && [ "$armed" = true ]; then
+            # Only a request made before this push. A newer one was armed by gate 6 for the new head.
+            enabled_at=$(jq -r .autoMergeRequest.enabledAt <<<"$info")
+            [[ "$enabled_at" > "$EVENT_AT" ]] || why="new commit pushed"
+          fi
           [ "$(jq -r .isDraft <<<"$info")" = false ] || why="draft"
           jq -e '.title | test("REVIEW ONLY|DO NOT MERGE"; "i") | not' <<<"$info" >/dev/null || why="title says do not merge"
           jq -e '[.labels[].name | ascii_downcase | select(startswith("blocked") or . == "do-not-merge" or . == "review-only")] | length == 0' <<<"$info" >/dev/null || why="blocking label"
-          if [ -z "$why" ]; then echo "Auto-merge stays on."; exit 0; fi
-          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto
+          if [ -z "$why" ]; then echo "Auto-merge stays as it is."; exit 0; fi
+          if [ "$armed" = true ]; then gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto; fi
+          if [ -n "$queued" ] && [ "$ACTION" != synchronize ]; then
+            gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id="$id" >/dev/null
+          fi
           echo "Auto-merge turned off on #$PR: $why." | tee -a "$GITHUB_STEP_SUMMARY"
