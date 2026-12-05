@@ -4,13 +4,11 @@ import { useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { useInsforgeSession } from "@/lib/insforge/session";
 import { useLiveRows } from "@/lib/insforge/use-live-rows";
+import { type EditableBlock, InsforgeBlockControls } from "./InsforgeBlockControls";
 
-type Block = {
-  id: string;
-  title: string;
+type Block = EditableBlock & {
   starts_at_ms: number;
   ends_at_ms: number;
-  status: "planned" | "done" | "skipped";
   deleted_at: number | null;
 };
 
@@ -29,7 +27,7 @@ function ScheduledBlocks({ uid, localDate }: { uid: string; localDate: string })
   const rows: Block[] | undefined = useLiveRows<Block>({
     table: "time_blocks",
     uid,
-    select: "id,title,starts_at_ms,ends_at_ms,status,deleted_at",
+    select: "id,title,starts_at_ms,ends_at_ms,start_minute,duration_minutes,kind,status,updated_at,deleted_at",
     filters: [["local_date", localDate]],
     order: { column: "start_minute" },
     onError: () => setFailure({ snapshot: rows }),
@@ -40,7 +38,8 @@ function ScheduledBlocks({ uid, localDate }: { uid: string; localDate: string })
   return (
     <section aria-labelledby="plan-schedule-title">
       <h2 id="plan-schedule-title">{t("timeline.title")}</h2>
-      <p>{t("timeline.insforge.readOnly")}</p>
+      <p>{t("timeline.insforge.calendarPending")}</p>
+      <InsforgeBlockControls localDate={localDate} />
       {failed && <output>{t("timeline.insforge.error")}</output>}
       {!blocks && !failed && <output>{t("timeline.insforge.loading")}</output>}
       {blocks?.length === 0 && !failed && (
@@ -54,6 +53,7 @@ function ScheduledBlocks({ uid, localDate }: { uid: string; localDate: string })
               <bdi>{block.title}</bdi>{" "}
               {block.status === "done" && t("timeline.status.done")}
               {block.status === "skipped" && t("timeline.status.letGo")}
+              <InsforgeBlockControls localDate={localDate} block={block} />
             </li>
           ))}
         </ol>

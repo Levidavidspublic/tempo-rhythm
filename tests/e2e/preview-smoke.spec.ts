@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { openPreviewPage } from "./preview-navigation";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL;
+
+// Older release environments still use link-based sign-in until they migrate.
+const submitName = process.env.PREVIEW_AUTH_BACKEND === "insforge"
+  ? "Request sign-in code"
+  : "Send magic link";
 
 function url(path: string): string {
   return new URL(path, baseURL ?? "http://localhost:3000").toString();
@@ -11,30 +17,32 @@ test.describe("preview smoke", () => {
     test.skip(!baseURL, "preview-only: needs PLAYWRIGHT_BASE_URL");
   });
 
-  test("sign-in shows magic link only", async ({ page }) => {
-    await page.goto(url("/sign-in"));
+  test("sign-in shows the configured passwordless flow", async ({ page }) => {
+    await openPreviewPage(page, url("/sign-in"));
     await expect(page.locator("#sign-in-email")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Send magic link" })).toBeVisible();
+    await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
-  test("sign-up shows magic link only", async ({ page }) => {
-    await page.goto(url("/sign-up"));
+  test("sign-up shows the configured passwordless flow", async ({ page }) => {
+    await openPreviewPage(page, url("/sign-up"));
     await expect(page.locator("#sign-up-email")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Send magic link" })).toBeVisible();
+    await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
   test("signed-out /today redirects", async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.goto(url("/today"));
+    await openPreviewPage(page, url("/today"));
     await expect(page).toHaveURL(/\/sign-in\?/);
     await context.close();
   });
 
   test("sign-in LCP", async ({ page }) => {
-    await page.goto(url("/sign-in"), { waitUntil: "load" });
+    const response = await openPreviewPage(page, url("/sign-in"));
+    expect(response?.status(), "Sign-in document HTTP status").toBe(200);
+    await expect(page.locator("#sign-in-email")).toBeVisible();
 
     const { lcp, cls } = await page.evaluate(
       () =>
@@ -62,6 +70,7 @@ test.describe("preview smoke", () => {
         }),
     );
 
+    expect(lcp).toBeGreaterThan(0);
     expect(lcp).toBeLessThan(2500);
     expect(cls).toBeLessThan(0.1);
   });
