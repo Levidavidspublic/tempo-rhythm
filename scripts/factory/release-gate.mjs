@@ -29,6 +29,7 @@ import { fetchBugbot, fetchCoderabbit, isCoderabbitCompletedStatus } from "./rev
 import { reviewNeeded, latestChecks } from "./batch-loop.mjs";
 import { releaseTitle, prNumbersFromMessage, israelDate } from "./release-pr.mjs";
 import { assertLiveKeyTarget } from "./deploy-live-plan.mjs";
+import { origins, verifyRevision } from "./hostinger-release.mjs";
 
 export const AMIT = "Division6066";
 export const RELEASE_LABEL = "release";
@@ -122,10 +123,10 @@ export function renderBody({ date, xSha, masterSha, ahead, behind, rows, runUrl,
     `Gate SHA (integration): \`${xSha}\`. master: \`${masterSha}\`. integration is ${ahead} ahead / ${behind} behind master.`,
     "",
     "Second gate on this exact SHA: full CI (lint, typecheck, unit, scans, notices, local E2E, build), secret scans,",
-    "Playwright against the integration Vercel preview, and ONE Cursor Bugbot review of this PR.",
+    "Playwright against the verified Hostinger integration revision, followed by the configured release reviewer.",
     "Any finding or red check stops the release and labels this PR `blocked:amit`. No auto-fix on release.",
-    "If everything is green the workflow merges this PR, which deploys tempo-web to production (www.tempoflow.dev).",
-    "Rollback: docs/DEPLOY.md.",
+    "After production backend and recovery checks pass, the workflow merges this PR and verifies the resulting production revision.",
+    "Recovery procedure: docs/operations/hostinger-insforge-release.md.",
     "",
     "### Pull requests in this release",
   ];
@@ -148,7 +149,10 @@ function git(args) {
 }
 const comment = (o, r, n, body) => gh(`/repos/${o}/${r}/issues/${n}/comments`, { method: "POST", body: { body } });
 const addLabels = (o, r, n, labels) => gh(`/repos/${o}/${r}/issues/${n}/labels`, { method: "POST", body: { labels } });
-const removeLabel = (o, r, n, l) => gh(`/repos/${o}/${r}/issues/${n}/labels/${encodeURIComponent(l)}`, { method: "DELETE", allow404: true });
+export function releaseHeld(pr) {
+  return /review only|do not merge/i.test(pr.title) ||
+    pr.labels.some(({ name }) => /^(blocked:amit|review only|do not merge)$/i.test(name));
+}
 const tipOf = async (o, r, branch) => (await gh(`/repos/${o}/${r}/git/ref/heads/${branch}`)).object.sha;
 const treeOf = async (o, r, sha) => (await gh(`/repos/${o}/${r}/git/commits/${sha}`)).tree.sha;
 
@@ -222,6 +226,7 @@ async function openPr(o, r) {
   const body = renderBody({ date, xSha: x, masterSha, ahead, behind, rows, runUrl: process.env.RUN_URL, dryRun: truthy(process.env.DRY_RUN) });
   const q = new URLSearchParams({ state: "open", base: "master", head: `${o}:integration` });
   let pr = (await gh(`/repos/${o}/${r}/pulls?${q}`))[0] || null;
+  if (pr && releaseHeld(pr)) throw new Error("An owner hold or REVIEW ONLY marker is present on the existing release PR.");
   if (pr && pr.user.login !== me) {
     await comment(o, r, pr.number, `Superseded by the Release to production workflow (${process.env.RUN_URL}). Closing: Bugbot can only review a release PR opened by ${me} (E1). The new release PR carries the same commits.`);
     await gh(`/repos/${o}/${r}/pulls/${pr.number}`, { method: "PATCH", body: { state: "closed" } });
@@ -235,7 +240,6 @@ async function openPr(o, r) {
     pr = await gh(`/repos/${o}/${r}/pulls`, { method: "POST", body: { title: releaseTitle(), head: "integration", base: "master", body, draft: false } });
   }
   await addLabels(o, r, pr.number, [RELEASE_LABEL]);
-  await removeLabel(o, r, pr.number, BLOCKED_LABEL);
   out("pr_number", pr.number); out("pr_url", pr.html_url);
   await say(`Release PR: ${pr.html_url} (head \`${short(pr.head.sha)}\`, author ${pr.user.login}).`);
   if (pr.head.sha !== x) await block(o, r, pr.number, [`Release PR head ${short(pr.head.sha)} is not the gate SHA ${short(x)} (integration moved). Click again.`]).then(() => process.exit(1));
@@ -328,7 +332,7 @@ async function verdict(o, r) {
   }
   const pre = Number(process.env.PREFLIGHT_BLOCKERS || 0);
   const text = dry
-    ? [`### Dry run: release gate GREEN on \`${short(process.env.RELEASE_SHA)}\``, ...lines, "", `Not merged (dry run). Convex prod deploy would run: ${process.env.CONVEX_CHANGED === "true" ? "yes" : "no"}. Merge method: ${process.env.MERGE_METHOD}.`, pre ? `A real run would stop at preflight: ${pre} blocker(s) (see the preflight summary).` : "A real run would merge now.", `Run: ${process.env.RUN_URL}`]
+    ? [`### Dry run: release gate GREEN on \`${short(process.env.RELEASE_SHA)}\``, ...lines, "", `Not merged (dry run). A real run verifies the production backend and recovery target. Merge method: ${process.env.MERGE_METHOD}.`, pre ? `A real run would stop at preflight: ${pre} blocker(s) (see the preflight summary).` : "A real run would merge now.", `Run: ${process.env.RUN_URL}`]
     : [`### Release gate GREEN on \`${short(process.env.RELEASE_SHA)}\``, ...lines, "", "Merging next."];
   await say(text);
   if (n && truthy(process.env.USER_TOKEN_SET) && dry) await comment(o, r, n, text.join("\n"));
@@ -399,16 +403,40 @@ async function ship(o, r) {
   const method = process.env.MERGE_METHOD || "merge";
   const envName = process.env.PROD_ENVIRONMENT || DEFAULT_PROD_ENVIRONMENT;
   const { title, message } = releaseCommit({ date: israelDate(), number: n, xSha: x, runUrl: process.env.RUN_URL });
-  try {
-    await gh(`/repos/${o}/${r}/pulls/${n}/merge`, { method: "PUT", body: { merge_method: method, sha: x, commit_title: title, commit_message: message } });
-  } catch (e) {
-    return block(o, r, n, [`Merge into master failed (nothing deployed by this run): ${e.message.slice(0, 300)}`]).then(() => process.exit(1));
+  const pr = await gh(`/repos/${o}/${r}/pulls/${n}`);
+  const provider = process.env.RELEASE_PROVIDER;
+  if (!["hostinger-insforge", "legacy-vercel-convex"].includes(provider)) throw new Error("Select the production release provider.");
+  if (pr.state !== "open" || pr.draft || pr.base.ref !== "master" || pr.head.ref !== "integration" ||
+      pr.head.sha !== x || pr.base.sha !== process.env.MASTER_SHA ||
+      pr.head.repo?.full_name !== `${o}/${r}` ||
+      releaseHeld(pr)) {
+    throw new Error("Release PR no longer matches the approved base, head, or release state.");
   }
-  const s = await tipOf(o, r, "master");
+  let s;
+  try {
+    const result = await gh(`/repos/${o}/${r}/pulls/${n}/merge`, { method: "PUT", body: { merge_method: method, sha: x, commit_title: title, commit_message: message } });
+    if (!result.merged || !/^[0-9a-f]{40}$/.test(result.sha)) throw new Error("GitHub did not confirm the release merge SHA.");
+    s = result.sha;
+  } catch (e) {
+    return block(o, r, n, [`Merge into master was not confirmed: ${e.message.slice(0, 300)}`]).then(() => process.exit(1));
+  }
+  if ((await tipOf(o, r, "master")) !== s) throw new Error("Master moved after the release merge.");
   out("master_after", s);
   const [ts, tx] = [await treeOf(o, r, s), await treeOf(o, r, x)];
   const lines = [`## Released`, `- Merged #${n} into master as \`${s}\` (${method}).`, `- master tree ${ts === tx ? "==" : "!="} gate tree (integration \`${short(x)}\`).`];
   if (ts !== tx) return block(o, r, n, [...lines, "master's tree differs from the tested integration tree. Production is deploying it anyway (already merged). Check it; rollback steps in docs/DEPLOY.md."]).then(() => process.exit(1));
+  if (provider === "hostinger-insforge") {
+    try {
+      await verifyRevision("production", origins.production, s, { attempts: 90 });
+      await verifyRevision("production", origins.production, s);
+    } catch {
+      return block(o, r, n, [...lines, "Hostinger did not confirm the promoted revision. Follow the verified recovery target in docs/operations/hostinger-insforge-release.md."]).then(() => process.exit(1));
+    }
+    lines.push(`- Hostinger production verified the merged revision ${s}.`);
+    await say(lines);
+    await comment(o, r, n, lines.join("\n"));
+    return;
+  }
   const dep = await waitProduction(o, r, s, envName);
   if (!dep.ok) return block(o, r, n, [...lines, `- Vercel production: ${dep.detail}`, "Production may still serve the previous release. Rollback steps: docs/DEPLOY.md."]).then(() => process.exit(1));
   lines.push(`- Vercel production deployment READY: ${dep.url}`);
