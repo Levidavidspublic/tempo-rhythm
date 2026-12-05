@@ -29,9 +29,15 @@ export default function NewPage() {
   const [selected, select] = useState(0);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [editing, edit] = useState(false);
+  const [showOffer, setShowOffer] = useState(true);
   const editor = useRef<HTMLTextAreaElement>(null);
   const [title, ...sections] = templates[selected][lang];
   const contents = drafts[selected] ?? sections.map((section) => `## ${section}\n`).join("\n");
+  function startDraft(index: number) {
+    select(index);
+    edit(true);
+    requestAnimationFrame(() => editor.current?.focus());
+  }
   return (
     <main className="tp-page tp-page--wide" dir={he ? "rtl" : "ltr"} lang={lang}>
       <header className="tp-pagehead">
@@ -45,41 +51,63 @@ export default function NewPage() {
           </p>
         </div>
       </header>
-      <section className="tp-card" aria-labelledby="template-preview">
-        <h2 id="template-preview">{title}</h2>
-        <ul>
-          {sections.map((section) => (
-            <li key={section}>{section}</li>
+      {showOffer && (
+        <section className="tp-card" aria-labelledby="template-preview">
+          <h2 id="template-preview">{he ? "להשתמש בתבנית היומית?" : "Use the Daily template?"}</h2>
+          <p>
+            {he
+              ? "אפשר להתחיל עם מתווה ליום ולשנות כל חלק ממנו."
+              : "Start with a day plan. You can delete any part of it."}
+          </p>
+          <ul>
+            {templates[0][lang].slice(1).map((section) => (
+              <li key={section}>{section}</li>
+            ))}
+          </ul>
+          <button type="button" className="tp-btn tp-btn--primary" onClick={() => startDraft(0)}>
+            {he ? "שימוש בתבנית היומית" : "Use Daily template"}
+          </button>
+          <button
+            type="button"
+            className="tp-btn tp-btn--ghost"
+            onClick={() => setShowOffer(false)}
+          >
+            {he ? "לא עכשיו" : "Not now"}
+          </button>
+        </section>
+      )}
+      <section aria-labelledby="choose-template">
+        <h2 id="choose-template">{he ? "או לבחור תבנית אחרת" : "Or pick another"}</h2>
+        <p>{he ? "5 תבניות" : "5 templates"}</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {templates.map((template, index) => (
+            <article key={template.en[0]} className="tp-card">
+              <h3>{template[lang][0]}</h3>
+              <p>
+                {template[lang].slice(1).join(" · ") ||
+                  (he ? "דף ריק. אפשר פשוט לכתוב." : "A blank page. Just write.")}
+              </p>
+              <button
+                type="button"
+                className="tp-btn"
+                aria-pressed={selected === index}
+                onClick={() => startDraft(index)}
+              >
+                {selected === index
+                  ? he
+                    ? "נבחרה"
+                    : "Chosen"
+                  : he
+                    ? "בחירת התבנית"
+                    : "Use this one"}
+              </button>
+            </article>
           ))}
-        </ul>
-        <button
-          type="button"
-          className="tp-btn tp-btn--primary"
-          onClick={() => {
-            edit(true);
-            requestAnimationFrame(() => editor.current?.focus());
-          }}
-        >
-          {he ? "כתיבה בתבנית הזאת" : "Write with this template"}
+        </div>
+        <button type="button" className="tp-btn tp-btn--ghost" onClick={() => startDraft(4)}>
+          {he ? "התחלה מדף ריק" : "Start a plain note"}
         </button>
       </section>
-      <fieldset className="tp-card">
-        <legend>{he ? "בחירת תבנית" : "Choose a template"}</legend>
-        {templates.map((template, index) => (
-          <label key={template.en[0]} className="tp-list-row">
-            <input
-              type="radio"
-              name="template"
-              checked={selected === index}
-              onChange={() => {
-                select(index);
-                edit(false);
-              }}
-            />
-            <span>{template[lang][0]}</span>
-          </label>
-        ))}
-      </fieldset>
       {editing && (
         <div className="tp-field">
           <label className="tp-label" htmlFor="new-page-draft">
