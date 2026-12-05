@@ -1,6 +1,6 @@
 // Test entry point (`bun run test`, `bun run test:unit`, `bun run test:browser`).
 //
-// Ten suites in tests/unit boot their own Chromium and fixture server (tests/unit/kb-*.test.tsx).
+// Registered browser suites boot their own Chromium and fixture server.
 // Bun runs test files one after another in a single process, so on a 4-core CI runner those suites
 // inherit everything the earlier ~200 files left behind, and one starved suite takes the rest of the
 // run down with it: the 2026-10-28 merge-queue Test job failed 23 KB-64 tests at 30s each plus a
@@ -18,23 +18,23 @@ const root = `${import.meta.dir}/..`;
 const TEST_FILE = /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i;
 // Anything that looks like a test file; used to fail loudly if TEST_FILE ever misses one.
 const TEST_LIKE = /(?:\.test|\.spec|_test|_spec)\.[^/.]+$/i;
-const BROWSER_SUITE = /^tests\/unit\/kb-[^/]*\.test\.tsx$/;
+const BROWSER_SUITE = /^tests\/unit\/(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx$/;
 
 const mode = process.argv[2] ?? "all";
 // Optional: name browser suites to run (debugging one suite serially).
-const only = process.argv.slice(3);
+const only = process.argv.slice(3).map((path) => path.replaceAll("\\", "/"));
 if (!["all", "unit", "browser"].includes(mode)) {
   console.error(
-    `usage: bun scripts/test-suites.ts [all|unit|browser] [tests/unit/kb-*.test.tsx...] (got "${mode}")`
+    `usage: bun scripts/test-suites.ts [all|unit|browser] [browser suite paths...] (got "${mode}")`
   );
   process.exit(2);
 }
 
 // Bun's own discovery suffixes for tests/unit, so the split cannot drop a file bun would run.
-const unitTestFiles = [...new Bun.Glob("tests/unit/**/*").scanSync({ cwd: root, onlyFiles: true })]
-  .filter((path) => TEST_FILE.test(path))
-  .sort();
-const missed = [...new Bun.Glob("tests/unit/**/*").scanSync({ cwd: root, onlyFiles: true })].filter(
+const discovered = [...new Bun.Glob("tests/unit/**/*").scanSync({ cwd: root, onlyFiles: true })]
+  .map((path) => path.replaceAll("\\", "/"));
+const unitTestFiles = discovered.filter((path) => TEST_FILE.test(path)).sort();
+const missed = discovered.filter(
   (path) => TEST_LIKE.test(path) && !TEST_FILE.test(path)
 );
 if (missed.length > 0) {
@@ -45,7 +45,7 @@ const browserSuites = unitTestFiles.filter((path) => BROWSER_SUITE.test(path));
 const unitFiles = unitTestFiles.filter((path) => !BROWSER_SUITE.test(path));
 
 if (browserSuites.length === 0) {
-  console.error("no browser suite matched tests/unit/kb-*.test.tsx");
+  console.error("no registered browser suite found in tests/unit");
   process.exit(2);
 }
 
