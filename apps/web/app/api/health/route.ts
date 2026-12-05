@@ -14,7 +14,11 @@ function buildRevision(): string | null {
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 2000,
     }).trim();
-    return /^[0-9a-f]{40}$/.test(revision) ? revision : null;
+    if (!/^[0-9a-f]{40}$/.test(revision)) return null;
+    if (configured && (!/^[0-9a-f]{7,39}$/.test(configured) || !revision.startsWith(configured))) {
+      return null;
+    }
+    return revision;
   } catch {
     return null;
   }
@@ -22,11 +26,14 @@ function buildRevision(): string | null {
 
 export function GET(): Response {
   const revision = buildRevision();
+  const localProviderCommit = process.env.NODE_ENV !== "production"
+    ? process.env.VERCEL_GIT_COMMIT_SHA?.match(/^[0-9a-f]{7,40}$/)?.[0]
+    : undefined;
   return Response.json({
     ok: true,
     service: "tempo-web",
     proof: "P-CLAUDE",
-    commit: (revision ?? process.env.VERCEL_GIT_COMMIT_SHA)?.slice(0, 7) || "local",
+    commit: (revision ?? localProviderCommit)?.slice(0, 7) || "local",
     revision,
   });
 }
