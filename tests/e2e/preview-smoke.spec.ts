@@ -3,6 +3,11 @@ import { openPreviewPage } from "./preview-navigation";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL;
 
+// Older release environments still use link-based sign-in until they migrate.
+const submitName = process.env.PREVIEW_AUTH_BACKEND === "insforge"
+  ? "Request sign-in code"
+  : "Send magic link";
+
 function url(path: string): string {
   return new URL(path, baseURL ?? "http://localhost:3000").toString();
 }
@@ -12,17 +17,17 @@ test.describe("preview smoke", () => {
     test.skip(!baseURL, "preview-only: needs PLAYWRIGHT_BASE_URL");
   });
 
-  test("sign-in shows magic link only", async ({ page }) => {
+  test("sign-in shows the configured passwordless flow", async ({ page }) => {
     await openPreviewPage(page, url("/sign-in"));
     await expect(page.locator("#sign-in-email")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Send magic link" })).toBeVisible();
+    await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
-  test("sign-up shows magic link only", async ({ page }) => {
+  test("sign-up shows the configured passwordless flow", async ({ page }) => {
     await openPreviewPage(page, url("/sign-up"));
     await expect(page.locator("#sign-up-email")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Send magic link" })).toBeVisible();
+    await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
