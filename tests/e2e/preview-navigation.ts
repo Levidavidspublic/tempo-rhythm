@@ -2,12 +2,20 @@ import { test, type Page } from "@playwright/test";
 
 const fallbackDelayMs = 60_000;
 const maximumDelayMs = 90_000;
+const weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export function previewRetryDelayMs(retryAfter: string | null, now = Date.now()): number {
   if (!retryAfter) return fallbackDelayMs;
   if (/^\d+$/.test(retryAfter)) return Number(retryAfter) * 1000;
-  const retryAt = Date.parse(retryAfter);
-  return Number.isFinite(retryAt) ? Math.max(0, retryAt - now) : fallbackDelayMs;
+  // HTTP dates are GMT, including the older asctime form without a timezone.
+  const date = new Date(retryAfter.endsWith(" GMT") ? retryAfter : `${retryAfter} GMT`);
+  if (!Number.isFinite(date.getTime())) return fallbackDelayMs;
+  const standard = date.toUTCString();
+  const [weekday, day, month, year, time] = standard.split(" ");
+  const rfc850 = `${weekdayNames[date.getUTCDay()]}, ${day}-${month}-${year.slice(-2)} ${time} GMT`;
+  const asctime = `${weekday.slice(0, 3)} ${month} ${String(date.getUTCDate()).padStart(2)} ${time} ${year}`;
+  if (![standard, rfc850, asctime].includes(retryAfter)) return fallbackDelayMs;
+  return Math.max(0, date.getTime() - now);
 }
 
 export async function openPreviewPage(page: Page, url: string) {
