@@ -9,6 +9,7 @@ import {
   getPendingInsforgeOtp,
   getPostAuthDestination,
   requestInsforgeCode,
+  SignInErrorMessage,
 } from "@/components/auth/SignInForm";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 
@@ -90,7 +91,7 @@ function VerifyCode() {
       </div>
       {error && (
         <p className="tp-notice" data-tone="danger" id="otp-error" role="alert">
-          {error}
+          <SignInErrorMessage message={error} />
         </p>
       )}
       {requestedAgain && (

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openPreviewPage } from "./preview-navigation";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL;
 
@@ -17,14 +18,14 @@ test.describe("preview smoke", () => {
   });
 
   test("sign-in shows the configured passwordless flow", async ({ page }) => {
-    await page.goto(url("/sign-in"));
+    await openPreviewPage(page, url("/sign-in"));
     await expect(page.locator("#sign-in-email")).toBeVisible();
     await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
   test("sign-up shows the configured passwordless flow", async ({ page }) => {
-    await page.goto(url("/sign-up"));
+    await openPreviewPage(page, url("/sign-up"));
     await expect(page.locator("#sign-up-email")).toBeVisible();
     await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
@@ -33,13 +34,15 @@ test.describe("preview smoke", () => {
   test("signed-out /today redirects", async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.goto(url("/today"));
+    await openPreviewPage(page, url("/today"));
     await expect(page).toHaveURL(/\/sign-in\?/);
     await context.close();
   });
 
   test("sign-in LCP", async ({ page }) => {
-    await page.goto(url("/sign-in"), { waitUntil: "load" });
+    const response = await openPreviewPage(page, url("/sign-in"));
+    expect(response?.status(), "Sign-in document HTTP status").toBe(200);
+    await expect(page.locator("#sign-in-email")).toBeVisible();
 
     const { lcp, cls } = await page.evaluate(
       () =>
@@ -67,6 +70,7 @@ test.describe("preview smoke", () => {
         }),
     );
 
+    expect(lcp).toBeGreaterThan(0);
     expect(lcp).toBeLessThan(2500);
     expect(cls).toBeLessThan(0.1);
   });

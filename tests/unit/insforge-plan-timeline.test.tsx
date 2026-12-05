@@ -47,17 +47,22 @@ if (process.env.PLAN_TIMELINE_FIXTURE !== "1") {
     const html = render();
     expect(html).toContain("First block");
     expect(html.indexOf("Second block")).toBeGreaterThan(html.indexOf("First block"));
-    for (const hidden of ["Other owner", "Other date", "Deleted title", "Sign in", "<button"]) {
+    for (const hidden of ["Other owner", "Other date", "Deleted title", "Sign in"]) {
       expect(html).not.toContain(hidden);
     }
-    expect(html).toContain("read-only");
+    for (const label of ["New time block", "Edit time block", "Done", "Let it go", "Delete block"]) {
+      expect(html).toContain(label);
+    }
+    expect(html).toContain("Calendar events are not available");
   });
   test("empty and signed-out states differ and a signed-out user performs no reads", () => {
     store.reset();
     expect(render()).toContain("No time blocks scheduled");
     session = { status: "signedOut" };
     const previousReads = reads;
-    expect(render()).toContain("Sign in");
+    const html = render();
+    expect(html).toContain("Sign in");
+    expect(html).not.toContain("<button");
     expect(reads).toBe(previousReads);
   });
 }
