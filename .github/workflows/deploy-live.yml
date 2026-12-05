@@ -38,13 +38,17 @@ on:
         description: Person-only override while FACTORY_PAUSED_ALL is true (ignored when dry_run is true)
         type: boolean
         default: false
+      reviewed_sha:
+        description: Full reviewed master revision for a real Hostinger verification
+        type: string
+        required: false
 
 permissions:
   contents: read
   issues: write
 
 concurrency:
-  group: deploy-live
+  group: tempo-production
   cancel-in-progress: false
 
 jobs:
@@ -71,6 +75,8 @@ jobs:
       - name: Print the plan (no deploy)
         id: plan
         env:
+          RELEASE_PROVIDER: ${{ vars.TEMPO_RELEASE_PROVIDER }}
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'true' }}
@@ -89,7 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
-          ref: master
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -98,8 +104,10 @@ jobs:
         with:
           bun-version: "1.3.9"
       - name: Install dependencies
+        if: vars.TEMPO_RELEASE_PROVIDER == 'legacy-vercel-convex'
         run: bun install --frozen-lockfile
       - name: Deploy tempo-web and Convex live, then smoke
+        if: vars.TEMPO_RELEASE_PROVIDER == 'legacy-vercel-convex'
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -117,3 +125,14 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           AMIT: Division6066
         run: node scripts/factory/deploy-live-plan.mjs deploy
+      - name: Verify the approved Hostinger release and production InsForge ledger
+        if: vars.TEMPO_RELEASE_PROVIDER == 'hostinger-insforge'
+        env:
+          RELEASE_SITE_ORIGIN: https://tempoflow.dev
+          RELEASE_SHA: ${{ github.sha }}
+          INSFORGE_PRODUCTION_ORIGIN: ${{ vars.INSFORGE_PRODUCTION_ORIGIN }}
+          INSFORGE_PRODUCTION_API_KEY: ${{ secrets.INSFORGE_PRODUCTION_API_KEY }}
+        run: |
+          node scripts/factory/hostinger-release.mjs backend
+          node scripts/factory/hostinger-release.mjs production before
+          node scripts/factory/hostinger-release.mjs production after
