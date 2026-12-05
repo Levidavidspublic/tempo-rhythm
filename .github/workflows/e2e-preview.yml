@@ -11,6 +11,7 @@ on:
     branches: [integration, master, main]
 
 permissions:
+  actions: read
   contents: read
   issues: read
   pull-requests: read
@@ -32,6 +33,7 @@ jobs:
         if: vars.FACTORY_HAS_PREVIEW == 'true'
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: vars.FACTORY_HAS_PREVIEW == 'true'
         with:
@@ -67,9 +69,22 @@ jobs:
             echo "::error::could not read head SHA for PR #${n}. Failing closed."
             exit 1
           fi
-          status=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${sha}...${QUEUE_SHA}" --jq .status)
-          if [[ "$status" != ahead && "$status" != identical ]]; then
-            echo "::error::The current PR head is not in this queue commit."
+          # Squash queue commits have one parent. Reconstruct the exact tree from
+          # that parent and the PR head and reject a head first tested after enqueue.
+          git fetch --no-tags origin "refs/pull/$n/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$sha"
+          parent=$(git rev-parse "${QUEUE_SHA}^1")
+          actual=$(git rev-parse "${QUEUE_SHA}^{tree}")
+          expected=$(git merge-tree --write-tree "$parent" "$sha")
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::The queue tree differs from the reviewed PR applied to its queue parent."
+            exit 1
+          fi
+          built=$(git show -s --format=%ct "$QUEUE_SHA")
+          passed=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/e2e-preview.yml/runs?event=pull_request&status=success&head_sha=${sha}&per_page=100" |
+            jq -s --arg sha "$sha" --argjson built "$built" 'any(.[].workflow_runs[]; .head_sha == $sha and (.updated_at | fromdateiso8601) <= $built)')
+          if [[ "$passed" != true ]]; then
+            echo "::error::No passing preview for this PR head before the queue commit was created."
             exit 1
           fi
           echo "pr=$n" >> "$GITHUB_OUTPUT"

@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPreview, previewRow } from './hostinger-pr-preview.mjs';
+import { findPreview, previewRow, temporaryGitHubError } from './hostinger-pr-preview.mjs';
+
+test('only transient GitHub transport and HTTP failures can be retried', () => {
+  for (const status of [408, 429, 500, 503]) {
+    assert.equal(temporaryGitHubError(new Error('GitHub API GET /repos/o/r -> ' + status + ' unavailable')), true);
+  }
+  for (const message of ['Invalid Hostinger preview table', 'PR closed or head changed', 'GitHub API GET /repos/o/r -> 404 Not Found']) {
+    assert.equal(temporaryGitHubError(new Error(message)), false);
+  }
+  assert.equal(temporaryGitHubError(new TypeError('fetch failed')), true);
+});
 
 const host = 'broad-peachpuff-crane-08.hostingersite.com';
 const url = 'https://' + host;

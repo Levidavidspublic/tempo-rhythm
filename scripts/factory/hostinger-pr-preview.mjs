@@ -31,13 +31,25 @@ export async function findPreview({ repo, number, head, expectedUrl }, api = gh,
   return row.url;
 }
 
+export function temporaryGitHubError(error) {
+  if (error instanceof TypeError && error.message === 'fetch failed') return true;
+  return /^GitHub API GET [^ ]+ -> (?:408|429|5\d\d)\b/.test(error.message);
+}
+
 async function main() {
   const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, HEAD_SHA: head, EXPECTED_URL: expectedUrl } = process.env;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '') || !/^[1-9]\d*$/.test(number ?? '') ||
       !/^[a-f0-9]{40}$/.test(head ?? '')) throw new Error('Missing repository, PR number or full head SHA');
   const deadline = Date.now() + 20 * 60_000;
   do {
-    const url = await findPreview({ repo, number, head, expectedUrl });
+    let url;
+    try {
+      url = await findPreview({ repo, number, head, expectedUrl });
+    } catch (error) {
+      if (!temporaryGitHubError(error) || Date.now() >= deadline) throw error;
+      await sleep(20_000);
+      continue;
+    }
     if (url) {
       if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'url=' + url + '\n');
       await summary(['Hostinger confirms ' + head + ' at ' + url + ' for PR #' + number]);
