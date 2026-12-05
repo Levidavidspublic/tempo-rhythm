@@ -17,6 +17,7 @@ declare global {
       pushes: string[];
       hold: boolean;
       reject: boolean;
+      readEditorDocument: () => string | null;
       settle: (success: boolean) => void;
     };
   }
@@ -24,9 +25,14 @@ declare global {
 
 // These substitutes exist only in the browser bundle. No process-global mock.module calls.
 const backend = `
+import {EditorView} from "@codemirror/view";
 import {getFunctionName} from "convex/server";
 let held;
 window.__habitGoal={calls:[],pushes:[],hold:false,reject:false,
+ readEditorDocument(){
+   const host=document.querySelector(".cm-editor");
+   return host ? EditorView.findFromDOM(host)?.state.doc.toString() ?? null : null;
+ },
  settle(success){if(!held)throw Error("No pending save");const current=held;held=null;
  success?current.resolve("fictional-template"):current.reject(Error("Fictional save rejection"));}};
 export function useRouter(){return {push(path){window.__habitGoal.pushes.push(path)}}}
@@ -70,7 +76,7 @@ const backend = await readFile(join(scratch, "backend.tsx"), "utf8");
         contents: path === "next/link" ? 'import React from "react";export default function Link({children,...props}){return React.createElement("a",props,children)}' : backend,
         loader: "tsx", resolveDir: web,
       }));
-      build.onResolve({ filter: /^(react|react-dom\/client|react\/jsx-runtime|react\/jsx-dev-runtime|convex\/server)$/ }, ({ path }) => ({ path: Bun.resolveSync(path, web) }));
+      build.onResolve({ filter: /^(react|react-dom\/client|react\/jsx-runtime|react\/jsx-dev-runtime|convex\/server|@codemirror\/view)$/ }, ({ path }) => ({ path: Bun.resolveSync(path, web) }));
       build.onResolve({ filter: /^@\/convex\// }, ({ path }) => ({ path: Bun.resolveSync(join(root, "convex", path.slice("@/convex/".length)), web) }));
       build.onResolve({ filter: /^@tempo\/utils$/ }, () => ({ path: join(root, "packages/utils/src/index.ts") }));
       build.onResolve({ filter: /^@\// }, ({ path }) => ({ path: Bun.resolveSync(join(web, path.slice(2)), web) }));
@@ -247,7 +253,7 @@ describe.serial("Habit/Goal personal template drafts", () => {
     await browserExpect(preview(p)).toBeFocused();
     await browserExpect(gallery(p).locator('[data-component="ReadView"]')).toHaveCount(0);
     await browserExpect(p.locator("#template-name")).toHaveValue("");
-    await browserExpect(editor(p)).toHaveText("");
+    await browserExpect.poll(() => p.evaluate(() => window.__habitGoal.readEditorDocument())).toBe("");
     await expectNoWrites(p);
   });
   for (const outline of HABIT_GOAL_OUTLINES) {
