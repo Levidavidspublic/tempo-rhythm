@@ -35,3 +35,12 @@ test("RPC failures and responses for a different block never confirm success", a
     await expect(writeTimeBlock(async () => response, intent)).rejects.toThrow("not confirmed");
   }
 });
+
+test("canonicalizes uppercase UUIDs and rejects malformed IDs before a write", async () => {
+  const rpc = mock(async () => ({ data: id, error: null }));
+  const intent = { action:"remove" as const, id:id.toUpperCase(), version:1 };
+  expect(await writeTimeBlock(rpc, intent)).toBe(id);
+  expect(rpc).toHaveBeenCalledWith("write_time_block", { p_action:"remove", p_id:id, p_expected_updated_at:1 });
+  await expect(writeTimeBlock(rpc, { ...intent, id:"bad-id" })).rejects.toThrow("Invalid time block ID");
+  expect(rpc).toHaveBeenCalledTimes(1);
+});
