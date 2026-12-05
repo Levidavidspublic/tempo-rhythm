@@ -10,8 +10,12 @@ export const BLOCK_CODEC_LIMITS = {
   maxArrayItems: 100,
 } as const;
 
-const shortString = z.string().max(BLOCK_CODEC_LIMITS.maxShortStringChars);
-const text = z.string().min(1).max(BLOCK_CODEC_LIMITS.maxTextChars);
+// Keep the schema's maxLength and the codec's stricter UTF-16 limit for astral characters.
+function boundedString(max: number) {
+  return z.string().max(max).refine((value) => value.length <= max, `Expected at most ${max} UTF-16 code units`);
+}
+const shortString = boundedString(BLOCK_CODEC_LIMITS.maxShortStringChars);
+const text = boundedString(BLOCK_CODEC_LIMITS.maxTextChars).min(1);
 const pageType = z.enum(["daily", "weekly", "project", "plain", "template"]);
 const isoDate = z.string().refine((value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
