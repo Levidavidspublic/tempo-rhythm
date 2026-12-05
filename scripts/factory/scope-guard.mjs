@@ -40,7 +40,7 @@ export const MERGE_FIX = /^Factory-Merge-Fix:\s*true\s*$/im;
 
 // Minimal front-matter reader: `key: value` and `key:` + `  - item` lists. Enough for the ticket schema.
 export function frontMatter(body) {
-  const m = (body || "").replace(/^\uFEFF/, "").match(/^\s*(?:<!--[\s\S]*?-->\s*)*---\s*\n([\s\S]*?)\n---\s*(\n|$)/);
+  const m = (body || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").match(/^\s*(?:<!--[\s\S]*?-->\s*)*---\s*\n([\s\S]*?)\n---\s*(\n|$)/);
   if (!m) return null;
   const out = {}; let listKey = null;
   for (const raw of m[1].split("\n")) {
