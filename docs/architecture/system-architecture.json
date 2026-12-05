@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Tempo Flow runtime",
+    "title": "Tempo Flow runtime (Convex live, InsForge migrating)",
     "output": "docs/architecture/system-architecture.html",
     "quality_profile": "showcase",
     "locale": "en",
@@ -10,7 +10,7 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "5f9cf22443ed7a15881f1214b3b31ac203c82a21"
+      "revision": "0809841a78497bc9fba8ef065e93ec0538818cca"
     }
   },
   "components": [
@@ -162,7 +162,7 @@
       "id": "convex",
       "type": "backend",
       "label": "Convex functions",
-      "sublabel": "queries, mutations, http, /mcp",
+      "sublabel": "default backend: queries, http, /mcp",
       "pos": [
         560,
         240
@@ -305,8 +305,29 @@
         }
       ]
     }
+    ,
+    {
+      "id": "insforge",
+      "type": "backend",
+      "label": "InsForge",
+      "sublabel": "Postgres + RLS, OTP, realtime",
+      "pos": [250, 470],
+      "size": [190, 72],
+      "tag": "migration target",
+      "sources": [
+        { "path": "apps/web/lib/insforge/client.ts", "line": 1, "end_line": 1, "label": "@insforge/sdk client" },
+        { "path": "apps/web/lib/insforge/otp.ts", "line": 52, "end_line": 52, "label": "signInWithOtp" },
+        { "path": "apps/web/lib/backend-flag.ts", "line": 1, "end_line": 6, "label": "convex | firebase | insforge switch" }
+      ]
+    }
   ],
   "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "InsForge project",
+      "wraps": ["insforge"],
+      "pad": 16
+    },
     {
       "kind": "region",
       "label": "Client devices",
@@ -337,6 +358,13 @@
     }
   ],
   "connections": [
+    {
+      "id": "web-insforge",
+      "from": "web",
+      "to": "insforge",
+      "label": "SDK + OTP (switch)",
+      "variant": "emphasis"
+    },
     {
       "id": "person-web",
       "from": "person",
@@ -417,7 +445,17 @@
       "items": [
         "Web is apps/web (Next.js 16). Mobile is apps/mobile (Expo 54). Package manager is Bun.",
         "Vercel preview of integration is https://preview.tempoflow.dev (docs/ENVIRONMENTS.md). Production is https://www.tempoflow.dev (release.yml health check).",
-        "Polar checkout route sets server to sandbox."
+        "Polar checkout route sets server to sandbox.",
+        "apps/web builds Next.js output standalone; docs/DEPLOY.md describes a Hostinger Node bundle (not a deploy, DNS unchanged). Hosting move from Vercel to InsForge after migration: planned in the migration plan, current status UNKNOWN."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "InsForge migration",
+      "items": [
+        "Amit decided on 2026-11-25 to move the backend from Convex to InsForge (docs/backlog/INSFORGE-MIGRATION-PLAN.md). convex/ stays read-only until Stage 5.",
+        "NEXT_PUBLIC_DATA_BACKEND picks convex (default), firebase or insforge. The InsForge client reads NEXT_PUBLIC_INSFORGE_URL and NEXT_PUBLIC_INSFORGE_ANON_KEY; sign-in is email OTP.",
+        "insforge/migrations holds the Postgres schema files (identity, tasks, realtime, approval gate, notes and more). Server op modules under apps/web/lib/server/ops are not on integration yet: UNKNOWN."
       ]
     },
     {
@@ -442,8 +480,8 @@
       "dot": "rose",
       "title": "Trust boundary",
       "items": [
-        "People, Vercel, Polar, DeepInfra, MCP clients, and RevenueCat sit outside the Convex security group.",
-        "Convex Auth, functions, and data sit inside it. The RevenueCat webhook and token-authenticated /mcp are the crossings into Convex.",
+        "People, Vercel, Polar, DeepInfra, MCP clients, and RevenueCat sit outside the Convex and InsForge groups.",
+        "Convex Auth, functions, and data sit inside the Convex group. The RevenueCat webhook and token-authenticated /mcp are the crossings into Convex. InsForge row access is guarded by RLS in insforge/migrations; how far each screen is wired to it: UNKNOWN.",
         "Web checkout calls Polar from the Next.js route. The access token stays in server env."
       ]
     }
