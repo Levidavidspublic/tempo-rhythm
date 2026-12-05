@@ -2,6 +2,7 @@ import { appendFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { gh, ghAll, summary } from './gh-api.mjs';
+import { origins, verifyRevision } from './hostinger-release.mjs';
 
 export function previewRow(comments) {
   const notices = comments.filter(c =>
@@ -17,10 +18,22 @@ export function previewRow(comments) {
   return { url: 'https://' + match[1], commit: match[2] };
 }
 
-export async function findPreview({ repo, number, head, expectedUrl }, api = gh, pages = ghAll) {
+export async function findPreview({ repo, number, head, expectedUrl }, api = gh, pages = ghAll, checkRevision = verifyRevision) {
   const base = '/repos/' + repo;
   const pr = await api(base + '/pulls/' + number);
   if (pr.state !== 'open' || pr.head.sha !== head) throw new Error('PR closed or head changed');
+  // Hostinger builds integration on the stable site and posts no per-PR notice for promotion.
+  if (pr.head.ref === 'integration' && pr.base?.ref === 'master' &&
+      pr.head.repo?.full_name === repo && pr.base.repo?.full_name === repo) {
+    if (expectedUrl && expectedUrl !== origins.preview) throw new Error('Preview URL changed during tests');
+    try {
+      await checkRevision('preview', origins.preview, head);
+    } catch (error) {
+      if (expectedUrl) throw error;
+      return null; // The stable build may still be deploying. Keep the existing bounded poll.
+    }
+    return origins.preview;
+  }
   const comments = await pages(base + '/issues/' + number + '/comments');
   if (comments.length >= 3000) throw new Error('Cannot verify a complete comment listing');
   const row = previewRow(comments);
