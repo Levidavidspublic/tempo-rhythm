@@ -147,6 +147,21 @@ jobs:
           else
             echo "arm=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check unresolved CodeRabbit conversations
+        if: steps.guard.outputs.arm == 'true'
+        run: |
+          node --input-type=module <<'JS'
+          import {fetchReviewThreads} from "./scripts/factory/review-gate.mjs";
+          import {repoParts} from "./scripts/factory/gh-api.mjs";
+          const {owner, repo} = repoParts();
+          const threads = await fetchReviewThreads(owner, repo, process.env.PR_NUMBER);
+          const unresolved = threads.filter(({isResolved, author}) =>
+            isResolved !== true && (!author?.login || ["coderabbitai", "coderabbitai[bot]"].includes(author.login))
+          );
+          if (unresolved.length) {
+            throw new Error(`Resolve or identify the author of ${unresolved.length} review conversation(s) before merging.`);
+          }
+          JS
       - name: Arm auto-merge (merge queue, squash)
         if: steps.guard.outputs.arm == 'true'
         env:
