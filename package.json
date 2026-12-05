@@ -30,9 +30,9 @@
   },
   "dependencies": {
     "@ai-sdk/provider-utils": "3.0.14",
-    "@auth/core": "0.37.4",
+    "@auth/core": "0.41.3",
     "@convex-dev/agent": "0.3.2",
-    "@convex-dev/auth": "^0.0.91",
+    "@convex-dev/auth": "0.0.95",
     "@tempo/utils": "workspace:*",
     "ai": "5.0.82",
     "convex": "^1.32.0",
