@@ -34,6 +34,16 @@ export function InsforgeBlockControls({ localDate, block }: { localDate: string;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<"timeBlock.error.save" | "timeBlock.error.delete">();
   const [validation, setValidation] = useState<FieldErrorKeys & { localDate?: "timeline.badDate" }>({});
+  function clearFieldError(field: keyof FieldErrorKeys) {
+    setValidation((previous) => {
+      const next = { ...previous };
+      delete next[field];
+      if (field === "start" && next.durationMinutes === "timeBlock.error.pastMidnight") {
+        delete next.durationMinutes;
+      }
+      return next;
+    });
+  }
   const inFlight = useRef(false);
 
   function openForm() {
@@ -90,14 +100,26 @@ export function InsforgeBlockControls({ localDate, block }: { localDate: string;
           <fieldset disabled={pending} className="grid gap-2">
             <legend>{t(block ? "timeBlock.editTitle" : "timeBlock.newTitle")}</legend>
             <label>{t("timeBlock.field.title")} <input required value={draft.title}
-              onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+              onChange={(event) => {
+                setDraft({ ...draft, title: event.target.value });
+                clearFieldError("title");
+              }} /></label>
             <label>{t("timeBlock.field.start")} <input required type="time" value={draft.start}
-              onChange={(event) => setDraft({ ...draft, start: event.target.value })} /></label>
+              onChange={(event) => {
+                setDraft({ ...draft, start: event.target.value });
+                clearFieldError("start");
+              }} /></label>
             <label>{t("timeBlock.field.length")} <input required type="number" min={5} max={720} step={1}
               value={Number.isNaN(draft.duration) ? "" : draft.duration}
-              onChange={(event) => setDraft({ ...draft, duration: event.target.valueAsNumber })} /></label>
+              onChange={(event) => {
+                setDraft({ ...draft, duration: event.target.valueAsNumber });
+                clearFieldError("durationMinutes");
+              }} /></label>
             <label>{t("timeBlock.field.kind")} <select value={draft.kind}
-              onChange={(event) => setDraft({ ...draft, kind: event.target.value as BlockKind })}>
+              onChange={(event) => {
+                setDraft({ ...draft, kind: event.target.value as BlockKind });
+                clearFieldError("kind");
+              }}>
               {BLOCK_KINDS.map((kind) => <option key={kind} value={kind}>{t(`timeBlock.kind.${kind}`)}</option>)}
             </select></label>
             {Object.values(validation).map((key) => <p key={key} role="alert">{fillTimes(t(key), lang)}</p>)}
