@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import {
+  isConfiguredWhopPlan,
   mapWhopEvent,
   membershipEventsCollection,
   signWhopPayload,
@@ -75,13 +76,13 @@ describe("whop event mapping", () => {
       mapWhopEvent(
         event(
           "membership.activated",
-          {
-            id: "mem_1",
-            status: "trialing",
-            variant_id: "plan_a",
-            product_id: "prod_a",
-            user_id: "user_a",
-          },
+          JSON.parse(`{
+            "id": "mem_1",
+            "status": "trialing",
+            "variant_id": "plan_a",
+            "product_id": "prod_a",
+            "user_id": "user_a"
+          }`),
           "2026-08-10T17:03:24.291Z"
         ),
         sent
@@ -132,17 +133,27 @@ describe("whop event mapping", () => {
 
   test("reads plan_id on older payloads and the cancel flag", () => {
     const record = mapWhopEvent(
-      event("membership.updated", {
-        id: "mem_1",
-        status: "canceled",
-        plan_id: "plan_old",
-        cancel_at_period_end: true,
-      }),
+      event(
+        "membership.updated",
+        JSON.parse(`{
+          "id": "mem_1",
+          "status": "canceled",
+          "plan_id": "plan_old",
+          "cancel_at_period_end": true
+        }`)
+      ),
       sent
     );
     expect(record?.planId).toBe("plan_old");
     expect(record?.status).toBe("canceled");
     expect(record?.cancelAtPeriodEnd).toBe(true);
+  });
+
+  test("accepts only the configured Tempo plan", () => {
+    expect(isConfiguredWhopPlan({ planId: "plan_tempo" }, "plan_tempo")).toBe(true);
+    expect(isConfiguredWhopPlan({ planId: "plan_other" }, "plan_tempo")).toBe(false);
+    expect(isConfiguredWhopPlan({ planId: null }, "plan_tempo")).toBe(false);
+    expect(isConfiguredWhopPlan({ planId: "plan_tempo" }, "  ")).toBe(false);
   });
 
   test("ignores other events, unknown statuses, unsafe ids and events with no id or time", () => {
