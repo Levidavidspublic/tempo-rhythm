@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BLOCK_KINDS, type BlockKind, minuteToTimeString, parseBlockForm } from "@/components/time-block-dialog/blockForm";
+import { fieldErrorKeys, fillTimes, type FieldErrorKeys } from "@/components/time-block-dialog/TimeBlockDialog";
 import { type TimeBlockAction } from "@/lib/data/time-blocks/insforge-time-blocks";
 import { useInsforgeTimeBlockActions } from "@/lib/data/time-blocks/use-insforge-time-block-actions";
 
@@ -26,16 +27,18 @@ type Draft = {
 };
 
 export function InsforgeBlockControls({ localDate, block }: { localDate: string; block?: EditableBlock }) {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const write = useInsforgeTimeBlockActions();
   const [draft, setDraft] = useState<Draft>();
   const [removeVersion, setRemoveVersion] = useState<number>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<"timeBlock.error.save" | "timeBlock.error.delete">();
+  const [validation, setValidation] = useState<FieldErrorKeys & { localDate?: "timeline.badDate" }>({});
   const inFlight = useRef(false);
 
   function openForm() {
     setError(undefined);
+    setValidation({});
     setRemoveVersion(undefined);
     setDraft({
       id: block?.id ?? crypto.randomUUID(),
@@ -66,7 +69,15 @@ export function InsforgeBlockControls({ localDate, block }: { localDate: string;
     if (!draft) return;
     const parsed = parseBlockForm({ localDate, title: draft.title, start: draft.start,
       durationMinutes: draft.duration, kind: draft.kind });
-    if (!parsed.ok) { setError("timeBlock.error.save"); return; }
+    if (!parsed.ok) {
+      setError(undefined);
+      setValidation({
+        ...fieldErrorKeys(parsed.errors, draft.duration),
+        ...(parsed.errors.localDate ? { localDate: "timeline.badDate" as const } : {}),
+      });
+      return;
+    }
+    setValidation({});
     const action: TimeBlockAction = draft.version === undefined
       ? { ...parsed.value, action: "create", id: draft.id }
       : { ...parsed.value, action: "edit", id: draft.id, version: draft.version };
@@ -89,6 +100,7 @@ export function InsforgeBlockControls({ localDate, block }: { localDate: string;
               onChange={(event) => setDraft({ ...draft, kind: event.target.value as BlockKind })}>
               {BLOCK_KINDS.map((kind) => <option key={kind} value={kind}>{t(`timeBlock.kind.${kind}`)}</option>)}
             </select></label>
+            {Object.values(validation).map((key) => <p key={key} role="alert">{fillTimes(t(key), lang)}</p>)}
             <button type="submit" className="tp-btn tp-btn--primary">{t(block ? "timeBlock.save" : "timeBlock.add")}</button>
             <button type="button" className="tp-btn" onClick={() => { setDraft(undefined); setError(undefined); }}>{t("timeBlock.cancel")}</button>
           </fieldset>
