@@ -15,6 +15,7 @@ describe("default entry", () => {
       "/sign-in",
       "/sign-up",
       "/terms",
+      "/pricing",
       "/privacy",
       "/contact",
       "/success",

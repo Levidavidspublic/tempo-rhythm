@@ -18,6 +18,7 @@ export const PUBLIC_ROUTE_PATTERNS = [
   "/sign-in",
   "/sign-up",
   "/terms",
+  "/pricing",
   "/privacy",
   "/contact",
   "/success",
