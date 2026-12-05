@@ -38,6 +38,10 @@ on:
         description: Person-only override while FACTORY_PAUSED_ALL is true (ignored when dry_run is true)
         type: boolean
         default: false
+      reviewed_sha:
+        description: Full reviewed master revision for a real Hostinger verification
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -72,6 +76,7 @@ jobs:
         id: plan
         env:
           RELEASE_PROVIDER: ${{ vars.TEMPO_RELEASE_PROVIDER }}
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'true' }}
