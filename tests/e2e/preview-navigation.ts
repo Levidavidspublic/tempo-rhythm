@@ -14,7 +14,8 @@ export function previewRetryDelayMs(retryAfter: string | null, now = Date.now())
   const [weekday, day, month, year, time] = standard.split(" ");
   const rfc850 = `${weekdayNames[date.getUTCDay()]}, ${day}-${month}-${year.slice(-2)} ${time} GMT`;
   const asctime = `${weekday.slice(0, 3)} ${month} ${String(date.getUTCDate()).padStart(2)} ${time} ${year}`;
-  if (![standard, rfc850, asctime].includes(retryAfter)) return fallbackDelayMs;
+  const zeroPaddedAsctime = `${weekday.slice(0, 3)} ${month} ${day} ${time} ${year}`;
+  if (![standard, rfc850, asctime, zeroPaddedAsctime].includes(retryAfter)) return fallbackDelayMs;
   return Math.max(0, date.getTime() - now);
 }
 

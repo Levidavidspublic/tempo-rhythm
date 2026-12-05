@@ -10,6 +10,7 @@ test("delays a full minute without a usable header and supports HTTP dates", () 
   expect(previewRetryDelayMs(new Date(now + 5000).toUTCString(), now)).toBe(5000);
   expect(previewRetryDelayMs("Thursday, 01-Jan-26 00:00:05 GMT", now)).toBe(5000);
   expect(previewRetryDelayMs("Thu Jan  1 00:00:05 2026", now)).toBe(5000);
+  expect(previewRetryDelayMs("Thu Jan 01 00:01:25 2026", now)).toBe(85_000);
   expect(previewRetryDelayMs(new Date(now - 5000).toUTCString(), now)).toBe(0);
 });
 
