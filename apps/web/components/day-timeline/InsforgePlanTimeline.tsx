@@ -25,26 +25,28 @@ export function InsforgePlanTimeline({ localDate }: { localDate: string }) {
 
 function ScheduledBlocks({ uid, localDate }: { uid: string; localDate: string }) {
   const { t, lang } = useLocale();
-  const [failed, setFailed] = useState(false);
-  const rows = useLiveRows<Block>({
+  const [failure, setFailure] = useState<{ snapshot: Block[] | undefined }>();
+  const rows: Block[] | undefined = useLiveRows<Block>({
     table: "time_blocks",
     uid,
     select: "id,title,starts_at_ms,ends_at_ms,status,deleted_at",
     filters: [["local_date", localDate]],
     order: { column: "start_minute" },
-    onError: () => setFailed(true),
+    onError: () => setFailure({ snapshot: rows }),
   });
   const blocks = rows?.filter((row) => row.deleted_at === null);
+  const failed = failure !== undefined && failure.snapshot === rows;
   const clock = new Intl.DateTimeFormat(lang, { hour: "numeric", minute: "2-digit" });
   return (
     <section aria-labelledby="plan-schedule-title">
       <h2 id="plan-schedule-title">{t("timeline.title")}</h2>
       <p>{t("timeline.insforge.readOnly")}</p>
-      {!blocks ? (
-        <output>{t(failed ? "timeline.insforge.error" : "timeline.insforge.loading")}</output>
-      ) : blocks.length === 0 ? (
+      {failed && <output>{t("timeline.insforge.error")}</output>}
+      {!blocks && !failed && <output>{t("timeline.insforge.loading")}</output>}
+      {blocks?.length === 0 && !failed && (
         <p>{t("timeline.insforge.empty")}</p>
-      ) : (
+      )}
+      {blocks && blocks.length > 0 && (
         <ol>
           {blocks.map((block) => (
             <li key={block.id}>
