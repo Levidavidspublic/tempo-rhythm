@@ -2,6 +2,7 @@
 // stays in the step environment and Authorization headers.
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { matchesAppliedSql } from "./insforge-migration-content.mjs";
 
 class PreviewDeployError extends Error {}
 
@@ -34,25 +35,6 @@ async function request(origin, path, method = "GET", data, allow = []) {
     throw new PreviewDeployError(`InsForge ${method} request failed with HTTP ${response.status}.`);
   }
   return response;
-}
-
-function skipInterstatementText(sql) {
-  return sql.replace(/^(?:\s+|--[^\r\n]*(?:\r?\n|$)|\/\*[^]*?\*\/)*/u, "");
-}
-
-function matchesAppliedSql(sql, statements) {
-  for (const [index, statement] of statements.entries()) {
-    const expected = skipInterstatementText(statement).trimEnd().replace(/;$/u, "");
-    sql = skipInterstatementText(sql);
-    if (!expected || !sql.startsWith(expected)) return false;
-    sql = skipInterstatementText(sql.slice(expected.length));
-    if (sql.startsWith(";")) {
-      sql = sql.slice(1);
-    } else if (index < statements.length - 1) {
-      return false;
-    }
-  }
-  return skipInterstatementText(sql) === "";
 }
 
 async function migrationPlan(origin) {
