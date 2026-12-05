@@ -1,5 +1,6 @@
 import type { useAuthActions as useConvexAuthActions } from "@convex-dev/auth/react";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
 import { Children, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DataBackend } from "../backend-flag";
@@ -55,6 +56,7 @@ const {
   requestInsforgeCode,
   sendConvexMagicLink,
   SignInForm,
+  SignInErrorMessage,
   startInsforgeSignIn,
 } = await import("@/components/auth/SignInForm");
 
@@ -218,6 +220,28 @@ test("invalid emails and unavailable sends do not leave the sign-in form", async
   expect(await startInsforgeSignIn("learner@example.test", undefined, push)).toContain("Try again");
   expect(getPendingInsforgeOtp()).toBeNull();
   expect(push).not.toHaveBeenCalled();
+});
+
+test("a stale server action offers a manual reload without repeating the request", async () => {
+  requestCode.mockRejectedValueOnce(new UnrecognizedActionError());
+  const email = "learner@example.test";
+  const failure = await startInsforgeSignIn(email, "/plan", push);
+  if (!failure) throw new Error("Expected a stale sign-in error");
+  const recovery = renderToStaticMarkup(createElement(SignInErrorMessage, { message: failure }));
+  expect(recovery).toContain("Reload page");
+  expect(recovery).toContain('type="button"');
+  expect(requestCode).toHaveBeenCalledTimes(1);
+  expect(push).not.toHaveBeenCalled();
+
+  await startInsforgeSignIn(email, "/plan", push);
+  const challenge = getPendingInsforgeOtp();
+  if (!challenge) throw new Error("Expected a pending OTP request");
+  verifyCode.mockRejectedValueOnce(new UnrecognizedActionError());
+  expect(await finishInsforgeSignIn(challenge, "241816", replace)).toBe(failure);
+  expect(verifyCode).toHaveBeenCalledTimes(1);
+  expect(requestCode).toHaveBeenCalledTimes(2);
+  expect(replace).not.toHaveBeenCalled();
+  expect(getPendingInsforgeOtp()).toBe(challenge);
 });
 
 test("verification and resend failures allow a retry without exposing transport details", async () => {
