@@ -81,10 +81,20 @@ jobs:
             exit 1
           fi
           built=$(git show -s --format=%ct "$QUEUE_SHA")
-          passed=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/e2e-preview.yml/runs?event=pull_request&status=success&head_sha=${sha}&per_page=100" |
-            jq -s --arg sha "$sha" --argjson built "$built" 'any(.[].workflow_runs[]; .head_sha == $sha and (.updated_at | fromdateiso8601) <= $built)')
-          if [[ "$passed" != true ]]; then
-            echo "::error::No passing preview for this PR head before the queue commit was created."
+          candidates=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/e2e-preview.yml/runs?event=pull_request&status=success&head_sha=${sha}&per_page=100" |
+            jq -sr --arg sha "$sha" --argjson built "$built" '.[].workflow_runs[] | select(.head_sha == $sha and (.updated_at | fromdateiso8601) <= $built) | "\(.id)/attempts/\(.run_attempt)"')
+          verified=false
+          for attempt in $candidates; do
+            if gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${attempt}/jobs?per_page=100" |
+              jq -se 'any(.[].jobs[]; .name == "e2e-preview" and .conclusion == "success" and
+                ([.steps[] | select(.conclusion == "success") | .name] |
+                  index("Playwright against the preview") != null and index("Verify Hostinger still serves the tested commit") != null))' >/dev/null; then
+              verified=true
+              break
+            fi
+          done
+          if [[ "$verified" != true ]]; then
+            echo "::error::No completed Hostinger browser test and commit verification for this head before enqueue."
             exit 1
           fi
           echo "pr=$n" >> "$GITHUB_OUTPUT"
