@@ -2,7 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import type React from "react";
 import { useState } from "react";
 import { requestInsforgeOtp, verifyInsforgeOtp } from "@/app/sign-in/insforge-actions";
@@ -62,11 +62,26 @@ export function clearPendingInsforgeOtp(): boolean {
   return true;
 }
 
+const STALE_SIGN_IN = "Tempo was updated while this page was open. Reload to start sign-in again.";
+
+export function SignInErrorMessage({ message }: { message: string }) {
+  if (message !== STALE_SIGN_IN) return <>{message}</>;
+  return (
+    <>
+      {message}{" "}
+      <button className="tp-btn" type="button" onClick={() => window.location.reload()}>
+        Reload page
+      </button>
+    </>
+  );
+}
+
 export async function requestInsforgeCode(email: string): Promise<string | null> {
   let status: Awaited<ReturnType<typeof requestInsforgeOtp>>["status"];
   try {
     ({ status } = await requestInsforgeOtp(email));
-  } catch {
+  } catch (error) {
+    if (unstable_isUnrecognizedActionError(error)) return STALE_SIGN_IN;
     status = "unavailable";
   }
   if (status === "requested") return null;
@@ -106,7 +121,8 @@ export async function finishInsforgeSignIn(
   let status: Awaited<ReturnType<typeof verifyInsforgeOtp>>["status"];
   try {
     ({ status } = await verifyInsforgeOtp(challenge.email, code));
-  } catch {
+  } catch (error) {
+    if (unstable_isUnrecognizedActionError(error)) return STALE_SIGN_IN;
     status = "unavailable";
   } finally {
     isVerifyingInsforgeOtp = false;
@@ -298,7 +314,7 @@ function EmailSignInForm({
             className="bg-red-500/10 border border-red-500/50 text-red-400 px-4 py-3 rounded-lg text-sm"
             role="alert"
           >
-            {error}
+            <SignInErrorMessage message={error} />
           </div>
         )}
 
@@ -413,7 +429,7 @@ function PageCard({
               <span className="tp-notice__icon">
                 <TpIcon name="alert" size="sm" />
               </span>
-              <span className="tp-notice__text">{error}</span>
+              <span className="tp-notice__text"><SignInErrorMessage message={error} /></span>
             </div>
           ) : null}
           <form className="tp-form" onSubmit={onSubmit}>
