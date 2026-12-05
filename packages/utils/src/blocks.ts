@@ -22,7 +22,10 @@ const isoDate = z.string().refine((value) => {
   const timestamp = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value;
 }, "Invalid calendar date");
-const isoDateTime = z.string().datetime({ offset: true });
+const isoDateTime = z.union([
+  z.string().datetime({ offset: true }),
+  z.string().datetime({ offset: true, precision: -1 }),
+]);
 const blockId = z.string().regex(/^blk_[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 
 export const pageMetaDataSchema = z

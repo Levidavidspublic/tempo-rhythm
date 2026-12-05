@@ -162,6 +162,18 @@ const fixtureBodies: Record<string, string> = {
 // ---------------------------------------------------------------------------------------------
 
 describe("shared codec public surface", () => {
+  test("accepts existing minute-precision task timestamps and rejects invalid local times", () => {
+    for (const field of ["scheduledAt", "doneAt"] as const) {
+      for (const timestamp of ["2026-10-11T09:00+03:00", "2026-10-11T09:00:15.123Z"]) {
+        const parsed = shared.taskDataSchema.parse({ ...task.data, [field]: timestamp });
+        expect(parsed[field]).toBe(timestamp);
+      }
+      for (const timestamp of ["2026-10-11T09:00", "2026-10-11T29:00+03:00"]) {
+        expect(shared.taskDataSchema.safeParse({ ...task.data, [field]: timestamp }).success).toBe(false);
+      }
+    }
+  });
+
   test("every entry point exposes the same runtime objects", () => {
     const direct = codecOf(shared);
     for (const [label, entry] of [
