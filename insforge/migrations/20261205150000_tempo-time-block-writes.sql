@@ -96,6 +96,9 @@ begin
   else
     update public.time_blocks set deleted_at = now_ms, updated_at = now_ms where id = p_id and user_id = owner_id;
   end if;
+  if not found then
+    raise exception 'Block unavailable' using errcode = 'P0002';
+  end if;
   return p_id;
 end;
 $$;
