@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 function buildRevision(): string | null {
   const configured = process.env.VERCEL_GIT_COMMIT_SHA;
   if (configured && /^[0-9a-f]{40}$/.test(configured)) return configured;
-  if (configured || process.env.NODE_ENV !== "production") return null;
+  if (process.env.NODE_ENV !== "production") return null;
   try {
     const revision = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
       encoding: "utf8",
