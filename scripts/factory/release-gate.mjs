@@ -157,7 +157,7 @@ const tipOf = async (o, r, branch) => (await gh(`/repos/${o}/${r}/git/ref/heads/
 const treeOf = async (o, r, sha) => (await gh(`/repos/${o}/${r}/git/commits/${sha}`)).tree.sha;
 
 export async function block(o, r, n, lines) {
-  const text = [`### Release stopped (\`blocked:amit\`)`, "", ...lines, "", `Run: ${process.env.RUN_URL || "UNKNOWN"}`, "Fix on integration, then click **Release to production** again. Rollback: docs/DEPLOY.md."].join("\n");
+  const text = [`### Release stopped (\`blocked:amit\`)`, "", ...lines, "", `Run: ${process.env.RUN_URL || "UNKNOWN"}`, "Fix on integration. The owner must review the correction and clear blocked:amit before retrying Release to production. Recovery instructions are in docs/operations/hostinger-insforge-release.md."].join("\n");
   await say(lines);
   if (!n || !truthy(process.env.USER_TOKEN_SET)) return;
   try { await addLabels(o, r, n, [BLOCKED_LABEL]); await comment(o, r, n, text); } catch (e) { await say(`Could not label/comment #${n}: ${e.message.slice(0, 200)}`); }
