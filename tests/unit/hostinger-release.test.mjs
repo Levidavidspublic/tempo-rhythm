@@ -3,8 +3,8 @@ import test from "node:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { origins, verifyProductionBackend, verifyRecoveryTarget, verifyRevision } from "./hostinger-release.mjs";
-import { releaseHeld } from "./release-gate.mjs";
+import { origins, verifyProductionBackend, verifyRecoveryTarget, verifyRevision } from "../../scripts/factory/hostinger-release.mjs";
+import { releaseHeld } from "../../scripts/factory/release-gate.mjs";
 
 const sha = "a".repeat(40);
 const expected = { ok: true, service: "tempo-web", revision: sha };
