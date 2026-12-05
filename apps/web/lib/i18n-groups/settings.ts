@@ -139,6 +139,10 @@ export const en = {
 
   // Day timeline on /plan ({time} and {range} are filled in the app language's clock)
   "timeline.title": "Day timeline",
+  "timeline.insforge.readOnly": "Scheduled time blocks are read-only here. Calendar events and editing are not available yet.",
+  "timeline.insforge.empty": "No time blocks scheduled for this day.",
+  "timeline.insforge.loading": "Loading your schedule…",
+  "timeline.insforge.error": "Your schedule could not load. Retrying…",
   "timeline.signedOut": "Sign in to see this day's blocks and events.",
   "timeline.signIn": "Sign in",
   "timeline.badDate": "That date doesn't look right.",
@@ -527,6 +531,10 @@ export const he: Record<keyof typeof en, string> = {
   "coachCtl.minutes.many": "נשארו {n} דקות",
 
   "timeline.title": "ציר הזמן של היום",
+  "timeline.insforge.readOnly": "בלוקי הזמן כאן זמינים לצפייה בלבד. אירועי יומן ועריכה עדיין אינם זמינים.",
+  "timeline.insforge.empty": "אין בלוקי זמן מתוכננים ליום הזה.",
+  "timeline.insforge.loading": "לוח הזמנים בטעינה…",
+  "timeline.insforge.error": "טעינת לוח הזמנים נכשלה. מתבצע ניסיון נוסף…",
   "timeline.signedOut": "צריך להתחבר כדי לראות את בלוקי הזמן והאירועים של היום הזה.",
   "timeline.signIn": "התחברות",
   "timeline.badDate": "התאריך הזה לא נראה תקין.",
