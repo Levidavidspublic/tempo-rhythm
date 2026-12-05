@@ -34,7 +34,9 @@ test.describe("preview smoke", () => {
   });
 
   test("sign-in LCP", async ({ page }) => {
-    await page.goto(url("/sign-in"), { waitUntil: "load" });
+    const response = await page.goto(url("/sign-in"), { waitUntil: "load" });
+    expect(response?.status(), "Sign-in document HTTP status").toBe(200);
+    await expect(page.locator("#sign-in-email")).toBeVisible();
 
     const { lcp, cls } = await page.evaluate(
       () =>
@@ -62,6 +64,7 @@ test.describe("preview smoke", () => {
         }),
     );
 
+    expect(lcp).toBeGreaterThan(0);
     expect(lcp).toBeLessThan(2500);
     expect(cls).toBeLessThan(0.1);
   });

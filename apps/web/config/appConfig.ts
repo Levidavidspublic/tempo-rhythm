@@ -38,7 +38,7 @@ export const PAYWALL_ENABLED = true;
 // דגל תשלומים מדומים (רק לפיתוח)
 // אם true: לחיצה על "המשך" בתוכנית בתשלום תדמה שדרוג ל"בתשלום" בלי Polar Checkout
 // אם false: לחיצה על "המשך" תנסה לבצע Redirect ל-Polar Checkout (אם PAYMENT_SYSTEM_ENABLED דולק)
-export const MOCK_PAYMENTS = true;
+export const MOCK_PAYMENTS = IS_DEV_MODE && process.env.NODE_ENV === "development";
 
 // 🚨 קריטי: דגל זה קובע האם מערכת התשלומים האמיתית פעילה
 // אם false: לחיצה על "המשך" תציג הודעת Preview (או תדמה שדרוג אם MOCK_PAYMENTS דולק)

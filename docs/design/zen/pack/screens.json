@@ -1,0 +1,1479 @@
+{
+  "$description": "Every Tempo Flow screen with its design treatment. Source: 00-SCREEN-MAP.md (2 Nov 2026, from BACKLOG-v2 on GitHub) plus the coming-soon page added 8 Nov. 'release' follows Amit's 5 Nov ladder: alpha = web; MVP = alpha + mobile (Expo); Gen 1 / Gen 2 as listed. GitHub wins if this file disagrees with the repo.",
+  "fields": {
+    "surface": "marketing | onboarding | auth | app | system",
+    "motion": "marketing = full scenes and reveals (DESIGN Motion); app = 250 ms rules (DESIGN App screens)",
+    "mascot": "scenes | status | status+overwhelm | small-still | none (SCHEMA.md §3)",
+    "wave": "true only where the overwhelm wave may appear",
+    "watercolour": "true only where washes are allowed (RULES H5)"
+  },
+  "counts": {
+    "total": 85,
+    "by_release": {
+      "alpha": 59,
+      "Gen 1": 6,
+      "Gen 2": 7,
+      "MVP": 13
+    },
+    "by_surface": {
+      "marketing": 6,
+      "auth": 4,
+      "onboarding": 3,
+      "app": 70,
+      "system": 2
+    }
+  },
+  "screens": [
+    {
+      "id": "public-coming-soon",
+      "area": "Public site",
+      "route": "web: (marketing)/  (until launch)",
+      "platform": "web",
+      "gen_backlog": "NEW (8 Nov 2026, no ticket yet)",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "OPEN: needs a ticket"
+      ],
+      "surface": "marketing",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": true,
+      "watercolour": true,
+      "reference": "reference/A-ukiyo-e-glass.html, reference/B-sumi-e.html, reference/A-hebrew-hero.html"
+    },
+    {
+      "id": "public-contact",
+      "area": "Public site",
+      "route": "web: (marketing)/contact",
+      "platform": "web",
+      "gen_backlog": "NEW (8 Nov 2026, no ticket yet)",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "OPEN: needs a ticket"
+      ],
+      "surface": "marketing",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": false,
+      "watercolour": true,
+      "reference": "examples/contact.html"
+    },
+    {
+      "id": "public-pricing",
+      "area": "Public site",
+      "route": "web: (marketing)/pricing",
+      "platform": "web",
+      "gen_backlog": "NEW (8 Nov 2026, no ticket yet)",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "OPEN: needs a ticket"
+      ],
+      "surface": "marketing",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": false,
+      "watercolour": true,
+      "reference": "examples/pricing.html"
+    },
+    {
+      "id": "sign-in-sign-in",
+      "area": "Sign-in",
+      "route": "web: sign-in",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0057"
+      ],
+      "surface": "auth",
+      "motion": "app",
+      "mascot": "small-still",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "sign-in-sign-up",
+      "area": "Sign-in",
+      "route": "web: sign-up",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0058"
+      ],
+      "surface": "auth",
+      "motion": "app",
+      "mascot": "small-still",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "sign-in-link-sent",
+      "area": "Sign-in",
+      "route": "web: link-sent",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0059"
+      ],
+      "surface": "auth",
+      "motion": "app",
+      "mascot": "small-still",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "sign-in-approval-pending",
+      "area": "Sign-in",
+      "route": "web: approval-pending",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0060"
+      ],
+      "surface": "auth",
+      "motion": "app",
+      "mascot": "small-still",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "sign-in-onboarding",
+      "area": "Sign-in",
+      "route": "web: (bare)/onboarding",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0061"
+      ],
+      "surface": "onboarding",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": true,
+      "watercolour": true
+    },
+    {
+      "id": "today-today",
+      "area": "Today and reflection",
+      "route": "web: (tempo)/today",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0124"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status+overwhelm",
+      "wave": true,
+      "watercolour": false
+    },
+    {
+      "id": "today-brain-dump",
+      "area": "Today and reflection",
+      "route": "web: (tempo)/brain-dump",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0126"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "today-journal",
+      "area": "Today and reflection",
+      "route": "web: (tempo)/journal",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0130"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "today-insights",
+      "area": "Today and reflection",
+      "route": "web: (tempo)/insights",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0142"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "today-activity",
+      "area": "Today and reflection",
+      "route": "web: (tempo)/activity",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0143"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "today-notifications",
+      "area": "Today and reflection",
+      "route": "web: (tempo)/notifications",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0146"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "chat-coach-panel",
+      "area": "Chat (coach)",
+      "route": "web: (tempo)/today",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0221",
+        "TFV2-0200"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "chat-coach-thread",
+      "area": "Chat (coach)",
+      "route": "web: (tempo)/coach/[threadId]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0222"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "chat-coach-history",
+      "area": "Chat (coach)",
+      "route": "web: (tempo)/history",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0223"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "chat-voice-call",
+      "area": "Chat (coach)",
+      "route": "apps/web/components/coach/voice/VoiceCall.tsx",
+      "platform": "web",
+      "gen_backlog": "Gen 1",
+      "release": "Gen 1",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0376",
+        "TFV2-0388"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "notes-notes-list",
+      "area": "Notes",
+      "route": "web: (tempo)/notes",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0063"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "notes-page-editor",
+      "area": "Notes",
+      "route": "web: (tempo)/notes/[id]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0062"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "notes-new-page",
+      "area": "Notes",
+      "route": "web: (tempo)/notes/new",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0064"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "notes-daily-note",
+      "area": "Notes",
+      "route": "web: (bare)/daily-note",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0125"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "notes-weekly-page",
+      "area": "Notes",
+      "route": "web: (tempo)/week/[week]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0148"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-tasks-list",
+      "area": "Tasks, goals, projects and nags",
+      "route": "web: (tempo)/tasks",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0128"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-task-sheet",
+      "area": "Tasks, goals, projects and nags",
+      "route": "apps/web/components/tasks/TaskSheet.tsx",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0129"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-goals",
+      "area": "Tasks, goals, projects and nags",
+      "route": "web: (tempo)/goals",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0136"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-goal-detail",
+      "area": "Tasks, goals, projects and nags",
+      "route": "web: (tempo)/goals/[id]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0137"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-goals-progress",
+      "area": "Tasks, goals, projects and nags",
+      "route": "web: (tempo)/goals/progress",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0138"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-projects",
+      "area": "Tasks, goals, projects and nags",
+      "route": "web: (tempo)/projects",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0139"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-project-detail",
+      "area": "Tasks, goals, projects and nags",
+      "route": "web: (tempo)/projects/[id]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0140"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-project-kanban",
+      "area": "Tasks, goals, projects and nags",
+      "route": "web: (tempo)/projects/[id]/kanban",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0141"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "tasks-nags",
+      "area": "Tasks, goals, projects and nags",
+      "route": "web: (tempo)/nags",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0147"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "calendar-calendar",
+      "area": "Calendar and planning",
+      "route": "web: (tempo)/calendar",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0131"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "calendar-plan",
+      "area": "Calendar and planning",
+      "route": "web: (tempo)/plan",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0127"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "habits-habits",
+      "area": "Habits and routines",
+      "route": "web: (tempo)/habits",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0132"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "habits-habit-detail",
+      "area": "Habits and routines",
+      "route": "web: (tempo)/habits/[id]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0133"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "habits-routines",
+      "area": "Habits and routines",
+      "route": "web: (tempo)/routines",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0134"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "habits-routine-detail",
+      "area": "Habits and routines",
+      "route": "web: (tempo)/routines/[id]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0135"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "search-search",
+      "area": "Search and navigation",
+      "route": "web: (tempo)/search",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0144"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "search-command-palette",
+      "area": "Search and navigation",
+      "route": "web: (tempo)/command",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0145"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "modules-modules",
+      "area": "Modules and templates",
+      "route": "web: (tempo)/modules",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0275"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "modules-module-preview",
+      "area": "Modules and templates",
+      "route": "web: (tempo)/modules/preview/[draftId]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0276"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "modules-templates",
+      "area": "Modules and templates",
+      "route": "web: (tempo)/templates",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0286"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "modules-template-builder",
+      "area": "Modules and templates",
+      "route": "web: (bare)/templates/builder",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0287"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "modules-template-run",
+      "area": "Modules and templates",
+      "route": "web: (bare)/templates/run/[id]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0288"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "modules-template-editor",
+      "area": "Modules and templates",
+      "route": "web: (tempo)/templates/editor/[id]",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0289"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "modules-template-sketch",
+      "area": "Modules and templates",
+      "route": "web: (tempo)/templates/sketch",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0290"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "settings-profile",
+      "area": "Settings and memory",
+      "route": "web: (tempo)/settings/profile",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0308"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "settings-preferences",
+      "area": "Settings and memory",
+      "route": "web: (tempo)/settings/preferences",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0309"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "settings-privacy",
+      "area": "Settings and memory",
+      "route": "web: (tempo)/settings/privacy",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0310"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "settings-memory",
+      "area": "Settings and memory",
+      "route": "web: (tempo)/settings/memory",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0224"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "settings-memory-import",
+      "area": "Settings and memory",
+      "route": "web: (tempo)/settings/memory/import",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0225"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "settings-ask-founder",
+      "area": "Settings and memory",
+      "route": "web: (tempo)/ask-founder",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0291"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "settings-byok",
+      "area": "Settings and memory",
+      "route": "web: (tempo)/settings/byok",
+      "platform": "web",
+      "gen_backlog": "Gen 1",
+      "release": "Gen 1",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0364"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "billing-billing",
+      "area": "Plans and billing",
+      "route": "web: (tempo)/settings/billing",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0284"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "billing-trial-end",
+      "area": "Plans and billing",
+      "route": "web: (bare)/billing/trial-end",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0285"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "billing-family-plan",
+      "area": "Plans and billing",
+      "route": "web: (tempo)/settings/family",
+      "platform": "web",
+      "gen_backlog": "Gen 2",
+      "release": "Gen 2",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0453"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "public-landing",
+      "area": "Public site",
+      "route": "web: (marketing)",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0303"
+      ],
+      "surface": "marketing",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": true,
+      "watercolour": true
+    },
+    {
+      "id": "public-about",
+      "area": "Public site",
+      "route": "web: (marketing)/about",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0304"
+      ],
+      "surface": "marketing",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": false,
+      "watercolour": true
+    },
+    {
+      "id": "public-changelog",
+      "area": "Public site",
+      "route": "web: (marketing)/changelog",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0305"
+      ],
+      "surface": "marketing",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": false,
+      "watercolour": true
+    },
+    {
+      "id": "system-offline",
+      "area": "System",
+      "route": "web: sw.ts",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0313"
+      ],
+      "surface": "system",
+      "motion": "app",
+      "mascot": "none",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "system-empty-states",
+      "area": "System",
+      "route": "web: (tempo)/empty-states",
+      "platform": "web",
+      "gen_backlog": "MVP",
+      "release": "alpha",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0315"
+      ],
+      "surface": "system",
+      "motion": "app",
+      "mascot": "none",
+      "wave": false,
+      "watercolour": true
+    },
+    {
+      "id": "mobile-today",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/(tabs)/today.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0322"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status+overwhelm",
+      "wave": true,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-capture",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/capture.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0323"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-coach",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/(tabs)/coach.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0324"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-voice-call",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/voice-call.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0325",
+        "TFV2-0389"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-tasks",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/(tabs)/tasks.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0326"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-notes",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/(tabs)/notes.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0327"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-journal",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/journal.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0328"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-habits",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/habits.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0329"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-calendar",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/calendar.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0330"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-routines",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/routines.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0331"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-templates",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/templates.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0332"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-settings",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/settings.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0333"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-onboarding",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (auth)/onboarding.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "MVP",
+      "code_on_integration": "exists",
+      "tickets": [
+        "TFV2-0334"
+      ],
+      "surface": "onboarding",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": true,
+      "watercolour": true
+    },
+    {
+      "id": "mobile-study-decks",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/study/index.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "Gen 1",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0343"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-study-review",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/study/review.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "Gen 1",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0344"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-study-test",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/study/test.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "Gen 1",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0345"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-study-stats",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/study/stats.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 1",
+      "release": "Gen 1",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0346"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-enable-push",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/enable-push.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 2",
+      "release": "Gen 2",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0428"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "mobile-notification-prefs",
+      "area": "Mobile app (Expo)",
+      "route": "mobile: (tempo)/notifications.tsx",
+      "platform": "mobile",
+      "gen_backlog": "Gen 2",
+      "release": "Gen 2",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0429"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "desktop-settings",
+      "area": "Desktop app (Tauri)",
+      "route": "apps/desktop/src/ui/Settings.tsx",
+      "platform": "desktop",
+      "gen_backlog": "Gen 2",
+      "release": "Gen 2",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0423"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "desktop-onboarding",
+      "area": "Desktop app (Tauri)",
+      "route": "apps/desktop/src/ui/Onboarding.tsx",
+      "platform": "desktop",
+      "gen_backlog": "Gen 2",
+      "release": "Gen 2",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0424"
+      ],
+      "surface": "onboarding",
+      "motion": "marketing",
+      "mascot": "scenes",
+      "wave": false,
+      "watercolour": true
+    },
+    {
+      "id": "marketplace-marketplace",
+      "area": "Marketplace",
+      "route": "web: (tempo)/marketplace",
+      "platform": "web",
+      "gen_backlog": "Gen 2",
+      "release": "Gen 2",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0409"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    },
+    {
+      "id": "marketplace-plugin-detail",
+      "area": "Marketplace",
+      "route": "web: (tempo)/marketplace/[slug]",
+      "platform": "web",
+      "gen_backlog": "Gen 2",
+      "release": "Gen 2",
+      "code_on_integration": "not yet",
+      "tickets": [
+        "TFV2-0410"
+      ],
+      "surface": "app",
+      "motion": "app",
+      "mascot": "status",
+      "wave": false,
+      "watercolour": false
+    }
+  ]
+}

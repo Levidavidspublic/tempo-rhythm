@@ -1,0 +1,182 @@
+/* Tempo Flow — Ukiyo-e Calm tokens, draft 2 (8 Nov 2026).
+   Same --tp-* names as apps/web/app/globals.css so the app can switch values without renaming. */
+:root,
+[data-theme="light"] {
+  --tp-ground: #F7F3EA;
+  --tp-paper: #FBF9F4;
+  --tp-input: #FFFDF8;
+  --tp-sunken: #EFE8DA;
+  --tp-hover: #EDE6DA;
+  --tp-ink: #1C1B19;
+  --tp-ink-muted: #57514A;
+  --tp-ink-subtle: #6B645C;
+  --tp-line: #D9D0C1;
+  --tp-line-strong: #B9AE9C;
+  --tp-line-control: #877C6B;
+  --tp-accent: #1F3A5F;          /* wave indigo: one main action per screen, links, focus */
+  --tp-on-accent: #FFFFFF;
+  --tp-accent-wash: #E0E7EE;
+  --tp-seal: #B3362B;            /* logo seal, delete (with a word) */
+  --tp-on-seal: #FFFFFF;
+  --tp-sakura: #B4436A;          /* small accents */
+  --tp-sakura-chip: #F7E1E8;
+  --tp-on-sakura-chip: #8E2F52;
+  --tp-sakura-wash: #F2C6CF;     /* decoration only */
+  --tp-wave-wash: #5B7FA6;       /* decoration only */
+  --tp-done: #3B6948;
+  --tp-done-wash: #E3EBDF;
+  --tp-danger: var(--tp-seal);
+  --tp-wood: #E9D3AE;            /* mascot */
+  --tp-wood-dark: #D2B183;
+  --tp-glass: rgba(251, 249, 244, 0.82);
+  --tp-glass-solid: #FBF9F4;
+  --tp-scrim: rgba(28, 27, 25, 0.28);
+}
+
+[data-theme="dark"] {
+  --tp-ground: #12161D;
+  --tp-paper: #1A202A;
+  --tp-input: #1E2531;
+  --tp-sunken: #0E1218;
+  --tp-hover: #232B37;
+  --tp-ink: #F2ECE2;
+  --tp-ink-muted: #B5AC9F;
+  --tp-ink-subtle: #9E9588;
+  --tp-line: #38332D;
+  --tp-line-strong: #5C554C;
+  --tp-line-control: #7F7669;
+  --tp-accent: #9DB7D8;
+  --tp-on-accent: #12161D;
+  --tp-accent-wash: #22314A;
+  --tp-seal: #E8806F;
+  --tp-on-seal: #12161D;
+  --tp-sakura: #E7A3B8;
+  --tp-sakura-chip: #3A2730;
+  --tp-on-sakura-chip: #F2C6CF;
+  --tp-sakura-wash: #3A2730;
+  --tp-wave-wash: #2A3A50;
+  --tp-done: #8FC09C;
+  --tp-done-wash: #1F2D23;
+  --tp-danger: var(--tp-seal);
+  --tp-wood: #C9B08A;
+  --tp-wood-dark: #A88C62;
+  --tp-glass: rgba(26, 32, 42, 0.86);
+  --tp-glass-solid: #1A202A;
+  --tp-scrim: rgba(0, 0, 0, 0.48);
+}
+
+:root {
+  --tp-font-serif: "Newsreader", "Frank Ruhl Libre", Georgia, serif;
+  --tp-font-sans: "Source Sans 3", "Assistant", system-ui, sans-serif;
+  --tp-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --tp-font-dyslexia: "Atkinson Hyperlegible", "Assistant", system-ui, sans-serif;
+
+  --tp-text-xs: 13px;
+  --tp-text-sm: 15px;
+  --tp-text-md: 17px;
+  --tp-text-lg: 20px;
+  --tp-text-xl: 26px;
+  --tp-text-2xl: 32px;
+  --tp-text-3xl: 42px;
+  --tp-text-4xl: 56px;
+  --tp-text-display: clamp(40px, 6vw, 68px);
+  --tp-leading-body: 1.6;
+  --tp-leading-heading: 1.15;
+  --tp-tracking-display: -0.02em;
+  --tp-tracking-eyebrow: 0.08em;
+  --tp-measure: 68ch;
+
+  --tp-space-1: 4px;
+  --tp-space-2: 8px;
+  --tp-space-3: 12px;
+  --tp-space-4: 16px;
+  --tp-space-5: 20px;
+  --tp-space-6: 24px;
+  --tp-space-8: 32px;
+  --tp-space-10: 40px;
+  --tp-space-12: 48px;
+  --tp-space-16: 64px;
+  --tp-space-20: 80px;
+
+  --tp-radius-sm: 6px;
+  --tp-radius-md: 10px;
+  --tp-radius-lg: 14px;
+  --tp-radius-xl: 20px;
+  --tp-radius-pill: 999px;
+
+  --tp-shadow-card: 0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
+  --tp-shadow-lift: 0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+
+  --tp-touch: 44px;
+  --tp-button-h: 48px;
+  --tp-focus-w: 2px;
+  --tp-focus-gap: 2px;
+
+  --tp-dur-fast: 120ms;
+  --tp-dur-base: 180ms;
+  --tp-dur-slow: 240ms;
+  --tp-dur-reveal: 600ms;        /* marketing pages only */
+  --tp-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --tp-ease-reveal: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Metronome scenes play ONCE (no looping rhythm, Amit 8 Nov) */
+  --tp-scene-settle: 3.2s;       /* steady: swing and settle */
+  --tp-scene-tip: 2.2s;          /* wobbly: tips over, stays tilted */
+  --tp-scene-sag: 2.8s;          /* leaning: arm sags into its lean */
+  --tp-scene-rest: 3.4s;         /* resting: arm eases down */
+  --tp-wave-rise: 1.7s;          /* overwhelm wave body */
+  --tp-wave-crest: 0.9s;         /* foam line draws, starts at 1.0s */
+  --tp-wave-spray-step: 75ms;    /* 8 spray dots */
+  --tp-drift-slow: 17s;          /* the only looping motion: uneven, slow */
+  --tp-scene-trigger: 0.35;      /* fraction of the card on screen before it plays */
+  --tp-state-fade: 240ms;        /* mascot state change inside the app */
+  --tp-route-fade: 180ms;        /* page-to-page (EXTRAPOLATED) */
+
+  --tp-logo-radius: 7px;         /* at 32px; scale with size */
+  --tp-logo-header: 30px;
+  --tp-logo-small: 22px;
+}
+
+[data-dyslexia="on"] {
+  --tp-font-sans: var(--tp-font-dyslexia);
+  --tp-leading-body: 1.8;
+  --tp-measure: 60ch;
+  letter-spacing: 0.035em;
+  word-spacing: 0.12em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tp-dur-fast: 0ms;
+    --tp-dur-base: 0ms;
+    --tp-dur-slow: 0ms;
+    --tp-dur-reveal: 0ms;
+  }
+}
+
+/* Variant B, "Sumi-e" skin (red, black, white). Same names, other values. */
+[data-skin="sumi"] {
+  --tp-ground: #F4EFE6;
+  --tp-paper: #FAF7F0;
+  --tp-input: #FFFDF8;
+  --tp-sunken: #ECE6DB;
+  --tp-hover: #E8E1D5;
+  --tp-ink: #161412;             /* 16.0:1 */
+  --tp-ink-muted: #57524C;       /* 6.8:1 */
+  --tp-ink-subtle: #6A645D;      /* 5.1:1 */
+  --tp-line: #D8D1C5;
+  --tp-line-strong: #B5AC9F;
+  --tp-line-control: #7E766C;
+  --tp-accent: #B3261E;          /* vermilion: the one main action */
+  --tp-on-accent: #FFFFFF;       /* 6.5:1 */
+  --tp-accent-wash: #F1DED9;
+  --tp-seal: #B3261E;
+  --tp-on-seal: #FFFFFF;
+  --tp-sakura: #3A3632;          /* no pink in B: small accents are ink grey */
+  --tp-sakura-chip: #ECE6DB;
+  --tp-on-sakura-chip: #161412;
+  --tp-sakura-wash: #EBC3BA;     /* faint vermilion bloom, decoration only */
+  --tp-wave-wash: #D8D1C5;       /* ink wash, decoration only */
+  --tp-wood: #EEE7DB;            /* ink-drawn mascot body */
+  --tp-wood-dark: #D9D0C2;
+  --tp-font-serif: "Shippori Mincho B1", "Frank Ruhl Libre", Georgia, serif;
+}

@@ -1,14 +1,16 @@
 name: factory-nightly
 
-# Phase 04 Step 9. Every night: the FULL Playwright E2E suite against the Vercel preview of
+# Phase 04 Step 9. Every night: the FULL Playwright E2E suite against the stable Hostinger preview of
 # integration's latest commit; screenshots/traces uploaded as evidence. A failure opens (or
 # updates) ONE issue "Nightly E2E failing" assigned to Amit (github.token; an issue, not a PR).
-# Cron is UTC: 00:30 UTC = 03:30 Israel summer time (UTC+3) / 02:30 winter (UTC+2).
+# Cron is UTC: 16:30 UTC = 19:30 Israel summer time (UTC+3) / 18:30 winter (UTC+2). Moved from 00:30 UTC on
+# 6 Oct 2026: it is monitoring, and monitoring is off 20:00-09:00 Asia/Jerusalem (factory/LOOP.md "Quiet hours").
+# factory-release-pr runs after it (workflow_run) and is itself quiet-hours gated.
 # Also dispatched by the merge agent at the end of the stress run (rung 3).
 
 on:
   schedule:
-    - cron: "30 0 * * *"
+    - cron: "30 16 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -18,8 +20,6 @@ on:
 
 permissions:
   contents: read
-  deployments: read
-  statuses: read
   issues: write
 
 concurrency:
@@ -44,39 +44,69 @@ jobs:
         with:
           ref: integration
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
       - name: Integration head
         id: head
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Wait for the Vercel preview of integration's head
-        id: preview
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ steps.head.outputs.sha }}
-          PREVIEW_ENVIRONMENT: ${{ vars.FACTORY_PREVIEW_ENVIRONMENT }}
-          PREVIEW_STATUS_CONTEXT: ${{ vars.FACTORY_PREVIEW_STATUS_CONTEXT }}
-        run: node scripts/factory/wait-preview.mjs
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-        if: steps.preview.outputs.url != ''
         with:
           bun-version: '1.3.9'
       - name: Install dependencies and Chromium
-        if: steps.preview.outputs.url != ''
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps chromium
-      - name: Full Playwright E2E against the preview
+      - name: Full Playwright E2E against the stable Hostinger preview
         id: e2e
-        if: steps.preview.outputs.url != ''
         env:
-          PLAYWRIGHT_BASE_URL: ${{ steps.preview.outputs.url }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          EXPECTED_SHA: ${{ steps.head.outputs.sha }}
+          PLAYWRIGHT_BASE_URL: ${{ vars.FACTORY_HOSTINGER_PREVIEW_URL }}
+          PREVIEW_AUTH_BACKEND: insforge
           CI: 'true'
-        run: bunx playwright test --reporter=list,html
+        run: |
+          set -euo pipefail
+          if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Checkout did not provide a full integration SHA.'
+            exit 1
+          fi
+          if [[ "$PLAYWRIGHT_BASE_URL" != 'https://protective-lightgoldenrodyellow-pelican-30.hostingersite.com' ]]; then
+            echo '::error::FACTORY_HOSTINGER_PREVIEW_URL must name the dedicated Tempo preview origin.'
+            exit 1
+          fi
+
+          proof="$RUNNER_TEMP/tempo-nightly-health.json"
+          verify_revision() {
+            local phase="$1" attempt="$2" status
+            status=$(curl --silent --show-error --proto '=https' --max-time 10 \
+              --header 'Cache-Control: no-cache, no-store' --output "$proof" --write-out '%{http_code}' \
+              "$PLAYWRIGHT_BASE_URL/api/health?nightly=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${phase}-${attempt}") &&
+              [[ "$status" == '200' ]] &&
+              jq -e --arg sha "$EXPECTED_SHA" \
+                '.ok == true and .service == "tempo-web" and .revision == $sha' "$proof" >/dev/null 2>&1
+          }
+
+          ready=false
+          for ((attempt = 1; attempt <= 30; attempt++)); do
+            if verify_revision before "$attempt"; then
+              ready=true
+              break
+            fi
+            if ((attempt < 30)); then sleep 15; fi
+          done
+          if [[ "$ready" != true ]]; then
+            echo "::error::Hostinger did not report integration revision $EXPECTED_SHA before the test deadline."
+            exit 1
+          fi
+
+          printf 'Verified stable Hostinger revision before Playwright: `%s`.\n' "$EXPECTED_SHA" >> "$GITHUB_STEP_SUMMARY"
+          test_status=0
+          bunx playwright test --reporter=list,html || test_status=$?
+          if ! verify_revision after 1; then
+            echo "::error::Hostinger no longer proves integration revision $EXPECTED_SHA after Playwright."
+            exit 1
+          fi
+          printf 'Verified stable Hostinger revision after Playwright: `%s`.\n' "$EXPECTED_SHA" >> "$GITHUB_STEP_SUMMARY"
+          exit "$test_status"
       - name: Upload screenshots, traces and report
-        if: always() && steps.preview.outputs.url != ''
+        if: always() && steps.e2e.outcome != 'skipped' && steps.e2e.outcome != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nightly-e2e-evidence

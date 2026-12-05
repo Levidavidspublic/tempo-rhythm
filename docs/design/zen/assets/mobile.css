@@ -1,0 +1,51 @@
+/* Tempo Flow - mobile edition layer.
+   Loaded after tp-app.css and tp-polish.css. Everything is scoped to the
+   phone shell so the web edition is untouched. */
+body[data-surface="mobile"]{background:var(--tp-ground);-webkit-text-size-adjust:100%}
+body[data-surface="mobile"] .tp-shell{max-width:480px}
+body[data-surface="mobile"] .tp-page{padding:var(--tp-space-4) var(--tp-space-4) calc(var(--tp-tabbar-h) + var(--tp-space-8))}
+body[data-surface="mobile"] .tp-shell[data-phone="true"] .tp-tabbar,
+body[data-surface="mobile"] .tp-tabbar{display:grid}
+body[data-surface="mobile"] .tp-tab{min-height:56px}
+body[data-surface="mobile"] .tp-btn,
+body[data-surface="mobile"] .tp-iconbtn{min-height:44px}
+body[data-surface="mobile"] .tp-page-title{font-size:clamp(26px,7vw,32px);line-height:1.12}
+body[data-surface="mobile"] .tp-page-sub{font-size:15px}
+/* stacked layouts: wait for no breakpoints */
+body[data-surface="mobile"] .tp-board{grid-template-columns:minmax(0,1fr);overflow:visible;padding-block-end:0}
+body[data-surface="mobile"] .tp-column{min-height:0}
+body[data-surface="mobile"] .tp-blocksurface{grid-template-columns:minmax(0,1fr)}
+body[data-surface="mobile"] .tp-choice{grid-template-columns:minmax(0,1fr)}
+body[data-surface="mobile"] .tp-grid--2,
+body[data-surface="mobile"] .tp-grid--3,
+body[data-surface="mobile"] .tp-grid--tiles{grid-template-columns:minmax(0,1fr)}
+body[data-surface="mobile"] .tp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* wide toolbars become full-width stacks */
+body[data-surface="mobile"] .tp-toolbar{width:100%;flex-wrap:wrap}
+body[data-surface="mobile"] .tp-search{flex:1 1 100%;min-width:0}
+body[data-surface="mobile"] .tp-page-note{max-width:none}
+/* month and week grids keep their shape but breathe less */
+body[data-surface="mobile"] .tp-month,
+body[data-surface="mobile"] .tp-day-strip{gap:3px}
+body[data-surface="mobile"] .tp-month .tp-month-cell,
+body[data-surface="mobile"] .tp-day{font-size:11px}
+/* tap targets and overflow guards */
+body[data-surface="mobile"] img,
+body[data-surface="mobile"] svg{max-width:100%}
+body[data-surface="mobile"] .tp-pill-note{max-width:100%;overflow-wrap:anywhere}
+body[data-surface="mobile"] .tp-crumb{margin-block-end:2px}
+body[data-surface="mobile"] .tp-row-title,
+body[data-surface="mobile"] .tp-card-title{overflow-wrap:anywhere}
+body[data-surface="mobile"] .od-strip{position:static;box-shadow:none}
+/* RTL keeps logical spacing; nothing to flip manually */
+body[data-surface="mobile"] .tp-shell .tp-menu-btn,
+body[data-surface="mobile"] .tp-shell[data-narrow="true"] .tp-menu-btn{display:none !important}
+body[data-surface="mobile"] .tp-shell{grid-template-columns:minmax(0,1fr)}
+body[data-surface="mobile"] .tp-shell{margin-inline:auto}
+@media (min-width:560px){
+  body[data-surface="mobile"]{background:#EAE4D6}
+  body[data-surface="mobile"] .tp-shell{border-inline:1px solid var(--tp-line);box-shadow:0 0 0 1px rgba(28,27,25,.03),0 18px 48px rgba(28,27,25,.08)}
+}
+
+body[data-surface="mobile"] .tp-tabbar{position:fixed;inset-block-end:0;inset-inline:0;z-index:36;display:grid;grid-template-columns:repeat(5,1fr);align-items:center;min-height:var(--tp-tabbar-h);padding:0 var(--tp-space-2);border-block-start:1px solid var(--tp-line);background:var(--tp-glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);margin-inline:auto;max-width:480px}
+body[data-surface="mobile"] main.tp-page{padding-block-end:calc(var(--tp-tabbar-h) + var(--tp-space-8))}
