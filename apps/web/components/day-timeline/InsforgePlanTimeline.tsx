@@ -18,7 +18,7 @@ export function InsforgePlanTimeline({ localDate }: { localDate: string }) {
   const session = useInsforgeSession();
   const { t } = useLocale();
   if (session.status !== "signedIn") {
-    return <p role="status">{t(session.status === "loading" ? "timeline.insforge.loading" : "timeline.signedOut")}</p>;
+    return <output>{t(session.status === "loading" ? "timeline.insforge.loading" : "timeline.signedOut")}</output>;
   }
   return <ScheduledBlocks key={session.uid} uid={session.uid} localDate={localDate} />;
 }
@@ -41,7 +41,7 @@ function ScheduledBlocks({ uid, localDate }: { uid: string; localDate: string })
       <h2 id="plan-schedule-title">{t("timeline.title")}</h2>
       <p>{t("timeline.insforge.readOnly")}</p>
       {!blocks ? (
-        <p role="status">{t(failed ? "timeline.insforge.error" : "timeline.insforge.loading")}</p>
+        <output>{t(failed ? "timeline.insforge.error" : "timeline.insforge.loading")}</output>
       ) : blocks.length === 0 ? (
         <p>{t("timeline.insforge.empty")}</p>
       ) : (
