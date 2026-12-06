@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { GET } from "../../apps/web/app/api/health/route";
+import { dynamic, GET } from "../../apps/web/app/api/health/route";
+import { buildRevision } from "../../apps/web/next.config";
 
 const ENV_KEY = "VERCEL_GIT_COMMIT_SHA";
 const original = process.env[ENV_KEY];
+const originalPin = process.env.TEMPO_BUILD_REVISION;
 
 afterEach(() => {
+  if (originalPin === undefined) delete process.env.TEMPO_BUILD_REVISION;
+  else process.env.TEMPO_BUILD_REVISION = originalPin;
   if (original === undefined) {
     delete process.env[ENV_KEY];
   } else {
@@ -13,6 +17,15 @@ afterEach(() => {
 });
 
 describe("GET /api/health", () => {
+  test("serves the build pin without shared caching or runtime provider substitution", async () => {
+    const pin = "1".repeat(40);
+    process.env.TEMPO_BUILD_REVISION = buildRevision(pin);
+    process.env[ENV_KEY] = "2".repeat(40);
+    const response = GET();
+    expect(dynamic).toBe("force-dynamic");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect((await response.json()).revision).toBe(pin);
+  });
   test("returns 200 with the proof shape and a local commit when unset", async () => {
     delete process.env[ENV_KEY];
     const res = GET();
