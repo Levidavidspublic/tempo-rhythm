@@ -12,7 +12,16 @@ import {
 } from "@/lib/data/notes/insforge-notes";
 import { useInsforgeSession } from "@/lib/insforge/session";
 
-type CreateAttempt = { id: string; title: string; body: string };
+type Submission = {
+  id: string;
+  title: string;
+  body: string;
+  baseline?: PersonalNote;
+  pending?: Map<number, string>;
+};
+type CreateAttempt =
+  | (Submission & { status: "saving" | "error" })
+  | { id: string; status: "saved" };
 // Tab memory survives a transient approval gate remount. A reload clears it.
 const creating = new Map<string, CreateAttempt>();
 const editing = new Map<string, { original: PersonalNote; title: string; body: string }>();
@@ -25,70 +34,58 @@ function subscribeToSaves(listener: () => void) {
   };
 }
 
-export function SaveNewNote({
-  title,
-  body,
-  template,
-  onSaving,
-}: {
-  title: string;
-  body: string;
-  template: number;
-  onSaving: (saving: boolean) => void;
-}) {
-  const { lang } = useLocale();
-  const he = lang === "he";
-  const session = useInsforgeSession();
+export function useNewNoteSave(
+  uid: string | undefined,
+  draftKey: string | undefined,
+  template: number,
+  title: string,
+  body: string
+) {
+  const key = JSON.stringify([draftKey, template]);
   const router = useRouter();
-  const busy = useRef(false);
-  const [status, setStatus] = useState<"idle" | "saving" | "error">("idle");
-  async function save() {
-    if (session.status !== "signedIn" || busy.current) return;
-    busy.current = true;
-    setStatus("saving");
-    onSaving(true);
-    try {
-      const url = new URL(window.location.href);
-      let draftId = url.searchParams.get("draft");
-      if (!draftId) {
-        draftId = crypto.randomUUID();
-        url.searchParams.set("draft", draftId);
-        window.history.replaceState(window.history.state, "", url);
-      }
-      const key = JSON.stringify([session.uid, draftId, template]);
-      const attempt = creating.get(key) ?? { id: crypto.randomUUID(), title, body };
-      creating.set(key, attempt);
-      const record = await createPersonalNote(session.uid, attempt.id, attempt.title, attempt.body);
-      if (record.body !== body || record.title !== title) {
-        if (record.body !== attempt.body || record.title !== attempt.title)
-          throw new Error("Created note has changed");
-        await updatePersonalNote(session.uid, record, title, body);
-      }
-      creating.delete(key);
+  const attempt = useSyncExternalStore(subscribeToSaves, () => creating.get(key), () => undefined);
+  useEffect(() => {
+    if (attempt?.status === "saved") {
       router.push(`/notes/${attempt.id}`);
+    }
+  }, [router, attempt]);
+  function publish(next: CreateAttempt) {
+    creating.set(key, next);
+    for (const listener of savedListeners) listener();
+  }
+  async function save() {
+    const previous = creating.get(key);
+    if (!uid || !draftKey || previous?.status === "saving" || previous?.status === "saved") return;
+    const submitted: Submission = previous ?? { id: crypto.randomUUID(), title, body };
+    publish({ ...submitted, status: "saving" });
+    let baseline = submitted.baseline;
+    let pending = submitted.pending;
+    try {
+      const record = await createPersonalNote(uid, submitted.id, submitted.title, submitted.body);
+      // The template title is not editable here; preserve it when the locale changes.
+      if (pending?.get(record.updated_at) === record.body && record.title === submitted.title) {
+        baseline = record;
+        pending = undefined;
+      }
+      if (record.body !== body || pending?.size) {
+        if (record.body !== (baseline?.body ?? submitted.body) || record.title !== submitted.title ||
+            (baseline && record.updated_at !== baseline.updated_at))
+          throw new Error("Created note has changed");
+        // An update may still commit after its response fails. Even an unchanged-body
+        // retry must advance the version to fence that pending write.
+        baseline = record;
+        pending = new Map(pending);
+        let version = Math.max(Date.now(), record.updated_at + 1);
+        while (pending.has(version)) version++;
+        pending.set(version, body);
+        await updatePersonalNote(uid, record, submitted.title, body, version);
+      }
+      publish({ id: submitted.id, status: "saved" });
     } catch {
-      busy.current = false;
-      onSaving(false);
-      setStatus("error");
+      publish({ ...submitted, baseline, pending, status: "error" });
     }
   }
-  return (
-    <>
-      <button
-        type="button"
-        className="tp-btn tp-btn--primary"
-        disabled={session.status !== "signedIn" || status === "saving"}
-        onClick={save}
-      >
-        {he ? "שמירת הדף" : "Save page"}
-      </button>
-      {status === "error" && (
-        <p role="alert">
-          {he ? "השמירה נכשלה. הטיוטה עדיין כאן." : "Could not save. Your draft is still here."}
-        </p>
-      )}
-    </>
-  );
+  return { save, status: attempt?.status ?? "idle" };
 }
 
 export function InsforgeNotes({ id }: { id?: string }) {

@@ -8,6 +8,19 @@ test.describe("InsForge personal notes", () => {
     "Requires an invited InsForge test account with authenticated storage state");
   test.use({ storageState: state });
 
+  test("a tab keeps the open template draft when the editor remounts", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("tempo-lang", "en"));
+    await page.goto(new URL("/notes", base).href);
+    await page.getByRole("link", { name: "New page", exact: true }).click();
+    await page.getByRole("button", { name: "Start a plain note" }).click();
+    const marker = `Unsaved ${crypto.randomUUID()}`;
+    await page.getByLabel("Plain note").fill(marker);
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "My pages" })).toBeVisible();
+    await page.goForward();
+    await expect(page.getByLabel("Plain note")).toHaveValue(marker);
+  });
+
   test("save a template, reopen it, update the content, and reload", async ({ page }) => {
     const marker = `Acceptance ${crypto.randomUUID()}`;
     await page.addInitScript(()=>localStorage.setItem("tempo-lang","en"));

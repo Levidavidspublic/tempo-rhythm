@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { SaveNewNote } from "@/components/notes/InsforgeNotes";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useNewNoteSave } from "@/components/notes/InsforgeNotes";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { DATA_BACKEND } from "@/lib/backend-flag";
+import { useInsforgeSession } from "@/lib/insforge/session";
 
 const templates = [
   {
@@ -25,20 +27,57 @@ const templates = [
   { en: ["Plain note"], he: ["דף ריק"] },
 ];
 
+type Draft = { selected: number; bodies: Record<number, string> };
+// Tab-local only. A new URL or a different owner cannot restore this draft.
+const draftsByOwnerAndId = new Map<string, Draft>();
+
 export default function NewPage() {
+  if (DATA_BACKEND !== "insforge") return <NewPageForm />;
+  return (
+    <Suspense fallback={null}>
+      <OwnerNewPage />
+    </Suspense>
+  );
+}
+
+function OwnerNewPage() {
+  const session = useInsforgeSession();
+  const draftId = useSearchParams().get("draft");
+  useEffect(() => {
+    if (session.status !== "signedIn" || draftId) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("draft")) return;
+    url.searchParams.set("draft", crypto.randomUUID());
+    window.history.replaceState(null, "", url);
+  }, [session.status, draftId]);
+  if (session.status !== "signedIn" || !draftId) return null;
+  const draftKey = JSON.stringify([session.uid, draftId]);
+  return <NewPageForm key={draftKey} uid={session.uid} draftKey={draftKey} />;
+}
+
+function NewPageForm({ uid, draftKey }: { uid?: string; draftKey?: string }) {
   const { lang } = useLocale();
   const he = lang === "he";
-  const [selected, select] = useState(0);
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const [editing, edit] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState<Draft | undefined>(() =>
+    draftKey ? draftsByOwnerAndId.get(draftKey) : undefined
+  );
+  const selected = draft?.selected ?? 0;
+  function remember(next: Draft) {
+    if (draftKey) draftsByOwnerAndId.set(draftKey, next);
+    setDraft(next);
+  }
   const [showOffer, setShowOffer] = useState(true);
   const editor = useRef<HTMLTextAreaElement>(null);
   const [title, ...sections] = templates[selected][lang];
-  const contents = drafts[selected] ?? sections.map((section) => `## ${section}\n`).join("\n");
+  const contents = draft?.bodies[selected] ?? sections.map((section) => `## ${section}\n`).join("\n");
+  const { save, status } = useNewNoteSave(uid, draftKey, selected, title, contents);
+  useEffect(() => {
+    if (draftKey && status === "saved") draftsByOwnerAndId.delete(draftKey);
+  }, [draftKey, status]);
   function startDraft(index: number) {
-    select(index);
-    edit(true);
+    const bodies = { ...draft?.bodies };
+    bodies[index] ??= templates[index][lang].slice(1).map((section) => `## ${section}\n`).join("\n");
+    remember({ selected: index, bodies });
     requestAnimationFrame(() => editor.current?.focus());
   }
   return (
@@ -58,7 +97,7 @@ export default function NewPage() {
           </p>
         </div>
       </header>
-      <fieldset disabled={saving} className="min-w-0">
+      <fieldset disabled={status === "saving" || status === "saved"} className="min-w-0">
         {showOffer && (
           <section className="tp-card" aria-labelledby="template-preview">
             <h2 id="template-preview">
@@ -118,7 +157,7 @@ export default function NewPage() {
             {he ? "התחלה מדף ריק" : "Start a plain note"}
           </button>
         </section>
-        {editing && (
+        {draft && (
           <div className="tp-field">
             <label className="tp-label" htmlFor="new-page-draft">
               {title}
@@ -130,16 +169,19 @@ export default function NewPage() {
               dir="auto"
               rows={12}
               value={contents}
-              onChange={(event) => setDrafts({ ...drafts, [selected]: event.target.value })}
+              onChange={(event) => remember({ selected, bodies: { ...draft.bodies, [selected]: event.target.value } })}
             />
             {DATA_BACKEND === "insforge" && (
-              <SaveNewNote
-                key={selected}
-                template={selected}
-                title={title}
-                body={contents}
-                onSaving={setSaving}
-              />
+              <>
+                <button type="button" className="tp-btn tp-btn--primary" onClick={save}>
+                  {he ? "שמירת הדף" : "Save page"}
+                </button>
+                {status === "error" && (
+                  <p role="alert">
+                    {he ? "השמירה נכשלה. הטיוטה עדיין כאן." : "Could not save. Your draft is still here."}
+                  </p>
+                )}
+              </>
             )}
           </div>
         )}
