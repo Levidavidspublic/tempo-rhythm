@@ -90,6 +90,7 @@ function OwnerDay({
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const [intention, setIntention] = useState("");
@@ -129,6 +130,7 @@ function OwnerDay({
     busy.current = true;
     setPending(true);
     setError(false);
+    setReviewed(false);
     try {
       await action();
     } catch {
@@ -319,11 +321,53 @@ function OwnerDay({
         </form>
       </section>
       {error && (
-        <p role="alert">
+        <div role="alert">
           {he
             ? "השמירה נכשלה. הטיוטה עדיין כאן."
             : "Could not save this version. Your draft is still here."}
-        </p>
+          <button
+            className="tp-btn"
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              void run(async () => {
+                const latest = await day(uid, date, start, end);
+                setSnapshot(latest);
+                setReviewed(true);
+              })
+            }
+          >
+            {he ? "טעינת הגרסה שנשמרה והשוואה" : "Load saved version to compare"}
+          </button>
+        </div>
+      )}
+      {reviewed && (
+        <section className="tp-card" aria-live="polite">
+          <h2>{he ? "הגרסה השמורה" : "Saved version"}</h2>
+          <p>{current.plan?.intention ?? (he ? "ללא כוונה" : "No intention set")}</p>
+          <p>
+            {current.plan?.energy
+              ? {
+                  low: he ? "שקטה" : "Quiet",
+                  medium: he ? "יציבה" : "Steady",
+                  high: he ? "גבוהה" : "Push",
+                }[current.plan.energy]
+              : he
+                ? "ללא בחירת אנרגיה"
+                : "No energy selected"}
+          </p>
+          <button
+            className="tp-btn"
+            type="button"
+            onClick={() => {
+              setIntention(current.plan?.intention ?? "");
+              setEnergy(current.plan?.energy ?? null);
+              setReviewed(false);
+            }}
+          >
+            {he ? "שימוש בגרסה השמורה" : "Use saved version"}
+          </button>
+        </section>
       )}
       <section className="tp-card">
         <InsforgePlanTimeline localDate={date} />
