@@ -12,7 +12,7 @@ const hebrew: Record<string, string> = {
   Main: "ניווט ראשי",
   Footer: "ניווט בתחתית העמוד",
   Pricing: "מחירים",
-  About: "אודות",
+  Features: "תכונות",
   Contact: "יצירת קשר",
   "Beta tester? Sign in": "בודקי בטא? כניסה",
   "Clear prices.": "מחירים ברורים.",
@@ -32,8 +32,8 @@ const hebrew: Record<string, string> = {
   "Only invited testers with approved accounts have access.":
     "הגישה פתוחה רק למוזמנים עם חשבון שאושר.",
   "Is there a password?": "יש סיסמה?",
-  "Enter your approved email and then the code sent to that address.":
-    "מזינים את כתובת הדוא״ל שאושרה ואת הקוד שנשלח אליה.",
+  "Enter your approved email and follow the sign-in instructions in your inbox.":
+    "מזינים את כתובת הדוא״ל שאושרה ופועלים לפי הוראות הכניסה שבתיבת הדואר.",
   "Does it work in Hebrew?": "זה עובד בעברית?",
   "You can choose English or Hebrew. Some screens are still in English.":
     "אפשר לבחור באנגלית או בעברית. חלק מהמסכים עדיין באנגלית.",
@@ -256,8 +256,8 @@ function PricingNavigation({ he, word, setLang }: Words) {
           <a className="pricingRule8" aria-current="page" href="/pricing">
             {word("Pricing")}
           </a>
-          <a className="pricingRule9" href="/about">
-            {word("About")}
+          <a className="pricingRule9" href="/#features">
+            {word("Features")}
           </a>
           <a className="pricingRule9" href="/contact">
             {word("Contact")}
@@ -1084,7 +1084,7 @@ function PricingQuestions({ word }: Words) {
             </span>
           </summary>
           <div className="tp-a">
-            {word("Enter your approved email and then the code sent to that address.")}
+            {word("Enter your approved email and follow the sign-in instructions in your inbox.")}
           </div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule61" data-component="FaqItem">
@@ -1465,7 +1465,7 @@ function PricingFooter({ he, word, setLang }: Words) {
       </p>
       <nav className="pricingRule107" aria-label={word("Footer")}>
         <a href="/pricing">{word("Pricing")}</a>
-        <a href="/about">{word("About")}</a>
+        <a href="/#features">{word("Features")}</a>
         <a href="/contact">{word("Contact")}</a>
         <a href="/privacy">{word("Privacy")}</a>
         <a href="/terms">{word("Terms")}</a>

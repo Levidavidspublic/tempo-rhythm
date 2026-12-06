@@ -17,7 +17,7 @@
 @scope (.zenPricingPreview) {
 
 body{margin:0;background:var(--tp-ground)}
-a:not(.tp-btn){color:var(--tp-accent)}a:not(.tp-btn):hover{color:var(--tp-ink)}
+:where(a:not(.tp-btn)){color:var(--tp-accent)}:where(a:not(.tp-btn):hover){color:var(--tp-ink)}
 .tf-arm{transform-box:view-box;transform-origin:100px 158px}
 .tf-body{transform-box:view-box;transform-origin:100px 222px}
 .tf-arm--steady{animation:tf-settle 3.2s cubic-bezier(.2,.8,.2,1) 1 both}
