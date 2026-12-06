@@ -24,7 +24,8 @@ jobs:
   e2e-preview:
     name: e2e-preview
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # PR deployments may take longer. The queue already requires a completed PR preview.
+    timeout-minutes: ${{ github.event_name == 'merge_group' && 45 || 80 }}
     steps:
       - name: No preview configured
         if: vars.FACTORY_HAS_PREVIEW != 'true'
@@ -106,6 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ steps.sha.outputs.sha }}
           PR_NUMBER: ${{ steps.sha.outputs.pr }}
+          PREVIEW_EVENT: ${{ github.event_name }}
         run: node scripts/factory/hostinger-pr-preview.mjs
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         if: steps.preview.outputs.url != ''

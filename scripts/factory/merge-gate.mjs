@@ -119,10 +119,11 @@ async function scope() {
 }
 
 async function checks() {
+  const waitMinutes = 85;
   const p = await pr();
-  const res = await waitFor(p.head.sha, isCountedCheck, 60, REQUIRED_CHECK_NAMES);
+  const res = await waitFor(p.head.sha, isCountedCheck, waitMinutes, REQUIRED_CHECK_NAMES);
   if (res.timeout) {
-    await summary(["## 2 checks", `- FAIL: still pending after 60 min: ${waitNames(res)}`]);
+    await summary(["## 2 checks", `- FAIL: still pending after ${waitMinutes} min: ${waitNames(res)}`]);
     throw new GateExit(1);
   }
   const bad = res.filter((c) => !okConc(c));
