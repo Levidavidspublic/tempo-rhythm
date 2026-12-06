@@ -16,11 +16,17 @@ export function buildRevision(configured = process.env.VERCEL_GIT_COMMIT_SHA): s
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 2000,
     }).trim();
-    if (!/^[0-9a-f]{40}$/.test(revision)) return "";
-    if (configured && (!/^[0-9a-f]{7,39}$/.test(configured) || !revision.startsWith(configured)))
+    if (!/^[0-9a-f]{40}$/.test(revision)) {
+      console.warn("Release health: Git returned an invalid build revision.");
       return "";
+    }
+    if (configured && (!/^[0-9a-f]{7,39}$/.test(configured) || !revision.startsWith(configured))) {
+      console.warn("Release health: provider revision hint does not verify against the checkout.");
+      return "";
+    }
     return revision;
   } catch {
+    console.warn("Release health: a production Git revision was unavailable during the build.");
     return "";
   }
 }
