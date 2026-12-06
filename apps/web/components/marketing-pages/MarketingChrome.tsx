@@ -7,7 +7,7 @@ import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
 import type { Lang } from "@/lib/i18n";
 import { useOnline } from "@/lib/useOnline";
 
-type Current = "about" | "changelog";
+type Current = "about" | "changelog" | "pricing";
 
 /**
  * LanguageSwitch (tempo.css): links with hreflang + lang; the current one has
@@ -28,10 +28,22 @@ export function LanguageSwitch({ long, className }: { long: boolean; className?:
       role="group"
       aria-label={t("mk.lang")}
     >
-      <a href="?lang=en" hrefLang="en" lang="en" aria-current={lang === "en" ? "true" : undefined} onClick={pick("en")}>
+      <a
+        href="?lang=en"
+        hrefLang="en"
+        lang="en"
+        aria-current={lang === "en" ? "true" : undefined}
+        onClick={pick("en")}
+      >
         {long ? "English" : "EN"}
       </a>
-      <a href="?lang=he" hrefLang="he" lang="he" aria-current={lang === "he" ? "true" : undefined} onClick={pick("he")}>
+      <a
+        href="?lang=he"
+        hrefLang="he"
+        lang="he"
+        aria-current={lang === "he" ? "true" : undefined}
+        onClick={pick("he")}
+      >
         {long ? "עברית" : "עב"}
       </a>
     </div>
@@ -72,7 +84,11 @@ export function MarketingChrome({
             <Link className="tp-site-link tp-site-link--wide" href="/#features">
               {t("mk.what")}
             </Link>
-            <Link className="tp-site-link tp-site-link--wide" href="/#pricing">
+            <Link
+              className="tp-site-link tp-site-link--wide"
+              href="/pricing"
+              aria-current={current === "pricing" ? "page" : undefined}
+            >
               {t("mk.pricing")}
             </Link>
             <Link
@@ -92,7 +108,11 @@ export function MarketingChrome({
 
       <main id="main" className={`tp-container ${mainClassName}`} tabIndex={-1}>
         {online ? null : (
-          <output className={`tp-notice tp-offline ${offline.className}`} data-tone="caution" data-component="StateOffline">
+          <output
+            className={`tp-notice tp-offline ${offline.className}`}
+            data-tone="caution"
+            data-component="StateOffline"
+          >
             <span className="tp-notice__icon">
               <TpIcon name="wifi-off" />
             </span>
