@@ -16,7 +16,12 @@ function database() {
 }
 
 function readCoach(uid: string) {
-  return database().from("coach_settings").select("id,dial").eq("user_id", uid).is("deleted_at", null).maybeSingle();
+  return database()
+    .from("coach_settings")
+    .select("id,dial")
+    .eq("user_id", uid)
+    .is("deleted_at", null)
+    .maybeSingle();
 }
 
 async function loadSetup(uid: string) {
@@ -27,9 +32,7 @@ async function loadSetup(uid: string) {
     .eq("user_id", uid)
     .single();
   if (profile.error || !profile.data) throw new Error("Could not load profile");
-  const coach = profile.data.onboarded_at
-    ? { data: null, error: null }
-    : await readCoach(uid);
+  const coach = profile.data.onboarded_at ? { data: null, error: null } : await readCoach(uid);
   if (coach.error) throw new Error("Could not load coach settings");
   const preferences = profile.data.onboarded_at
     ? { data: null, error: null }
@@ -107,10 +110,7 @@ async function syncSetupNote(uid: string, attempt: NoteAttempt, body: string) {
     .single();
   if (observed.error || !observed.data) throw new Error("Setup note unavailable");
   const row = observed.data;
-  if (
-    attempt.pending?.has(row.updated_at) &&
-    attempt.pending.get(row.updated_at) === row.body
-  ) {
+  if (attempt.pending?.has(row.updated_at) && attempt.pending.get(row.updated_at) === row.body) {
     attempt.updatedAt = row.updated_at;
     attempt.body = row.body;
     attempt.pending = undefined;
@@ -118,7 +118,8 @@ async function syncSetupNote(uid: string, attempt: NoteAttempt, body: string) {
   if (attempt.updatedAt !== row.updated_at || attempt.body !== row.body)
     throw new Error("Setup note changed");
   if (row.body === body) return;
-  const pending = (attempt.pending ??= new Map());
+  attempt.pending ??= new Map();
+  const pending = attempt.pending;
   let version = Math.max(Date.now(), attempt.updatedAt + 1);
   while (pending.has(version)) version++;
   pending.set(version, body);
