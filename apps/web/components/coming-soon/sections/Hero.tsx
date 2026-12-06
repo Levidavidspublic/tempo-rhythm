@@ -1,6 +1,7 @@
 // Ported from the design export (public-coming-soon.html). Markup is the export's, converted to JSX;
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
 import type { CSSProperties, ReactNode } from "react";
+import { getLandingCopy } from "@/lib/landing-copy";
 
 export function Hero({ waitlist }: { waitlist: ReactNode }) {
   return (
@@ -703,8 +704,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               } as CSSProperties
             }
           >
-            Brain-dump everything. Tempo turns it into one next step, plans the day around your
-            energy, and nudges you in your own words. Kind by default. Built for ADHD brains.
+            {getLandingCopy("en").hero.lede}
           </p>
           <div className="tf-in" style={{ "--i": "3" } as CSSProperties}>
             {waitlist}

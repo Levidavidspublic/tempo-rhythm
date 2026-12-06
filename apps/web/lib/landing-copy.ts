@@ -105,11 +105,15 @@ export type LandingCopy = {
   };
 };
 
+const plannerBetaDescription = {
+  en: "Tempo Flow is a planner in private beta. See today's tasks and time blocks together, and note your energy and what matters today.",
+  he: "Tempo Flow הוא כלי לתכנון היום בבטא פרטית. אפשר לראות את המשימות ואת משבצות הזמן להיום במקום אחד, ולרשום כמה אנרגיה יש ומה חשוב היום.",
+};
+
 const en: LandingCopy = {
   meta: {
     title: "Tempo Flow — a planner that won't shame you",
-    description:
-      "A planner and coach for adults with ADHD, autism or learning disabilities. Dump what's on your mind, get an order for your day, and accept or undo every change. Free during the beta.",
+    description: plannerBetaDescription.en,
   },
   nav: {
     home: "Tempo Flow home",
@@ -126,7 +130,7 @@ const en: LandingCopy = {
     titleStart: "A planner that won't ",
     titleEmphasis: "shame",
     titleEnd: " you.",
-    lede: "Tempo Flow is a planner and coach for adults with ADHD, autism or learning disabilities. Dump what's on your mind. Tempo sorts it into now, soon and later, and nothing goes on your list until you say yes.",
+    lede: plannerBetaDescription.en,
     facts: [
       { value: "Free", label: "during the beta" },
       { value: "No card", label: "and no password" },
@@ -287,8 +291,7 @@ const en: LandingCopy = {
 const he: LandingCopy = {
   meta: {
     title: "Tempo Flow — אפליקציית תכנון שלא מביישת אותך",
-    description:
-      "כלי תכנון ומאמן למבוגרים עם ADHD, אוטיזם או לקויות למידה. שופכים את מה שבראש, מקבלים סדר ליום, ומאשרים או מבטלים כל שינוי. חינם בזמן הבטא.",
+    description: plannerBetaDescription.he,
   },
   nav: {
     home: "דף הבית של Tempo Flow",
@@ -305,7 +308,7 @@ const he: LandingCopy = {
     titleStart: "אפליקציית תכנון שלא ",
     titleEmphasis: "מביישת",
     titleEnd: " אותך.",
-    lede: "Tempo Flow הוא כלי תכנון ומאמן למבוגרים עם ADHD, אוטיזם או לקויות למידה. שופכים את מה שבראש, ו-Tempo מסדר את זה ל״עכשיו״, ״בקרוב״ ו״אחר כך״, ושום דבר לא נכנס לרשימה עד שמאשרים.",
+    lede: plannerBetaDescription.he,
     facts: [
       { value: "חינם", label: "בזמן הבטא" },
       { value: "בלי כרטיס", label: "וגם בלי סיסמה" },
