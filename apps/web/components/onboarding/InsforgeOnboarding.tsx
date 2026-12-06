@@ -117,7 +117,7 @@ async function syncSetupNote(uid: string, attempt: NoteAttempt, body: string) {
   }
   if (attempt.updatedAt !== row.updated_at || attempt.body !== row.body)
     throw new Error("Setup note changed");
-  if (row.body === body) return;
+  if (row.body === body && !attempt.pending?.size) return;
   attempt.pending ??= new Map();
   const pending = attempt.pending;
   let version = Math.max(Date.now(), attempt.updatedAt + 1);
