@@ -183,7 +183,11 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
     try {
       const saved = await updatePersonalNote(uid, entry?.original ?? original, title.trim(), body);
       const latest = editing.get(key);
-      if (latest === entry) editing.delete(key);
+      if (
+        latest === entry ||
+        (latest && latest.title === saved.title && latest.body === saved.body)
+      )
+        editing.delete(key);
       else if (latest && latest.original.updated_at === (entry?.original ?? original).updated_at)
         latest.original = saved;
       setOriginal(saved);
