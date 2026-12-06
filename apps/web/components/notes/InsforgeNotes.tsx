@@ -63,12 +63,13 @@ export function useNewNoteSave(
     try {
       const record = await createPersonalNote(uid, submitted.id, submitted.title, submitted.body);
       // The template title is not editable here; preserve it when the locale changes.
-      if (pending?.get(record.updated_at) === record.body && record.title === submitted.title) {
+      if (record.title !== submitted.title) throw new Error("Created note has changed");
+      if (pending?.get(record.updated_at) === record.body) {
         baseline = record;
         pending = undefined;
       }
       if (record.body !== body || pending?.size) {
-        if (record.body !== (baseline?.body ?? submitted.body) || record.title !== submitted.title ||
+        if (record.body !== (baseline?.body ?? submitted.body) ||
             (baseline && record.updated_at !== baseline.updated_at))
           throw new Error("Created note has changed");
         // An update may still commit after its response fails. Even an unchanged-body
