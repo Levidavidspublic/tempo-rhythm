@@ -6,6 +6,7 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { StateError, StateLoading } from "@/components/settings/states";
 import getInsforgeClient from "@/lib/insforge/client";
 import { useInsforgeSession } from "@/lib/insforge/session";
+import { DIAL_DEFAULT } from "@/lib/settings/dial";
 import { OnboardingSteps } from "./OnboardingFlow";
 
 function database() {
@@ -31,7 +32,17 @@ async function loadSetup(uid: string) {
         .is("deleted_at", null)
         .maybeSingle();
   if (coach.error) throw new Error("Could not load coach settings");
+  const preferences = profile.data.onboarded_at
+    ? { data: null, error: null }
+    : await db
+        .from("user_preferences")
+        .select("locale")
+        .eq("user_id", uid)
+        .is("deleted_at", null)
+        .maybeSingle();
+  if (preferences.error) throw new Error("Could not load saved language");
   return {
+    locale: preferences.data?.locale,
     profile: {
       greetingName: profile.data.full_name || profile.data.name || "",
       onboardedAt: profile.data.onboarded_at,
@@ -80,11 +91,57 @@ export function InsforgeOnboarding() {
   );
 }
 
+type NoteAttempt = {
+  id: string;
+  updatedAt: number;
+  body: string;
+  pending?: { body: string; version: number };
+};
+
+async function syncSetupNote(uid: string, attempt: NoteAttempt, body: string) {
+  const table = database().from("notes");
+  const observed = await table
+    .select("body,updated_at")
+    .eq("user_id", uid)
+    .eq("id", attempt.id)
+    .is("deleted_at", null)
+    .single();
+  if (observed.error || !observed.data) throw new Error("Setup note unavailable");
+  const row = observed.data;
+  if (
+    attempt.pending &&
+    attempt.pending.version === row.updated_at &&
+    attempt.pending.body === row.body
+  ) {
+    attempt.updatedAt = row.updated_at;
+    attempt.body = row.body;
+    attempt.pending = undefined;
+  }
+  if (attempt.updatedAt !== row.updated_at || attempt.body !== row.body)
+    throw new Error("Setup note changed");
+  if (row.body === body) return;
+  const version = Math.max(Date.now(), attempt.updatedAt + 1);
+  attempt.pending = { body, version };
+  const result = await table
+    .update({ body, updated_at: version })
+    .eq("user_id", uid)
+    .eq("id", attempt.id)
+    .eq("updated_at", attempt.updatedAt)
+    .is("deleted_at", null)
+    .select("id")
+    .single();
+  if (result.error || !result.data) throw new Error("Could not update setup note");
+  attempt.updatedAt = version;
+  attempt.body = body;
+  attempt.pending = undefined;
+}
+
 function OwnerSetup({ uid, retry }: { uid: string; retry: () => void }) {
-  const { lang } = useLocale();
+  const { lang, setLang } = useLocale();
   const [data, setData] = useState<Awaited<ReturnType<typeof loadSetup>>>();
   const [failed, setFailed] = useState(false);
-  const note = useRef<{ id: string; updatedAt: number } | null>(null);
+  const note = useRef<NoteAttempt | null>(null);
+  const savedDial = useRef(false);
   const [destination, setDestination] = useState("/today");
   useEffect(() => {
     let active = true;
@@ -93,7 +150,10 @@ function OwnerSetup({ uid, retry }: { uid: string; retry: () => void }) {
     setDestination(/^\/onboarding(?:\/|$)/i.test(pathname) ? "/today" : next);
     loadSetup(uid)
       .then((value) => {
-        if (active) setData(value);
+        if (active) {
+          if (value.locale === "en" || value.locale === "he") setLang(value.locale);
+          setData(value);
+        }
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -101,7 +161,7 @@ function OwnerSetup({ uid, retry }: { uid: string; retry: () => void }) {
     return () => {
       active = false;
     };
-  }, [uid]);
+  }, [uid, setLang]);
   if (failed)
     return (
       <StateError
@@ -117,8 +177,20 @@ function OwnerSetup({ uid, retry }: { uid: string; retry: () => void }) {
       profile={data.profile}
       coach={data.coach}
       destination={destination}
-      setCoachDial={({ dial }) => writeOwnerSetting(uid, "coach_settings", { dial })}
+      setCoachDial={async ({ dial }) => {
+        await writeOwnerSetting(uid, "coach_settings", { dial });
+        savedDial.current = true;
+      }}
       completeOnboarding={async ({ fullName }) => {
+        if (!data.coach && !savedDial.current) {
+          const now = Date.now();
+          const created = await database()
+            .from("coach_settings")
+            .insert({ user_id: uid, dial: DIAL_DEFAULT, created_at: now, updated_at: now });
+          if (created.error && !(await loadSetup(uid)).coach)
+            throw new Error("Could not save coach dial");
+          savedDial.current = true;
+        }
         await writeOwnerSetting(uid, "user_preferences", { locale: lang });
         const now = Date.now();
         const result = await database()
@@ -138,41 +210,28 @@ function OwnerSetup({ uid, retry }: { uid: string; retry: () => void }) {
       }}
       createNote={async ({ title, body }) => {
         const db = database();
-        const existing = note.current ?? { id: crypto.randomUUID(), updatedAt: Date.now() };
+        const existing = note.current ?? { id: crypto.randomUUID(), updatedAt: Date.now(), body };
         note.current = existing;
         const now = existing.updatedAt;
-        const result = await db
-          .from("notes")
-          .insert({ user_id: uid, id: existing.id, title, body, created_at: now, updated_at: now });
+        const result = await db.from("notes").insert({
+          user_id: uid,
+          id: existing.id,
+          title,
+          body: existing.body,
+          created_at: now,
+          updated_at: now,
+        });
         if (result.error) {
-          const check = await db
-            .from("notes")
-            .select("body,updated_at")
-            .eq("id", existing.id)
-            .eq("user_id", uid)
-            .is("deleted_at", null)
-            .maybeSingle();
-          if (check.error || check.data?.body !== body)
-            throw new Error("Could not save setup note");
-          existing.updatedAt = check.data.updated_at;
+          await syncSetupNote(uid, existing, body);
+        } else if (existing.body !== body) {
+          await syncSetupNote(uid, existing, body);
         }
         return existing.id;
       }}
       updateNote={async ({ noteId, body }) => {
         const current = note.current;
         if (!current || current.id !== noteId) throw new Error("Setup note unavailable");
-        const updatedAt = Math.max(Date.now(), current.updatedAt + 1);
-        const result = await database()
-          .from("notes")
-          .update({ body, updated_at: updatedAt })
-          .eq("id", noteId)
-          .eq("user_id", uid)
-          .eq("updated_at", current.updatedAt)
-          .is("deleted_at", null)
-          .select("id")
-          .single();
-        if (result.error || !result.data) throw new Error("Could not update setup note");
-        current.updatedAt = updatedAt;
+        await syncSetupNote(uid, current, body);
       }}
     />
   );
