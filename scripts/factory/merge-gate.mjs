@@ -189,10 +189,14 @@ async function fallbackEvidence() {
     throw new Error("Fallback requires a closing ticket or approved guarded configuration.");
   }
   const evidence = await evaluateConfigGuard(owner, repo, p);
-  if (!evidence.guarded.length || evidence.problems.length) {
-    throw new Error("Guarded configuration approval or scope could not be verified on this head.");
+  if (evidence.problems.length || (!evidence.guarded.length && !evidence.ticketFilesOnly)) {
+    throw new Error("Configuration or ticket-file scope could not be verified on this head.");
   }
   await pr();
+  if (evidence.ticketFilesOnly) {
+    console.log("This config-labeled ticket-writer PR has no closing ticket. The trusted config guard verified that every changed path is under docs/tickets/ or docs/contracts/. Review the exact diff against the ticket-writing scope and reject any drift.");
+    return;
+  }
   console.log("This guarded configuration PR has no closing ticket. The trusted config guard checked the full changed-file list, permitted author and current-head approval. Review the exact diff against the declared configuration purpose, reject scope drift, and reject any weakening of checks or authority.");
 }
 

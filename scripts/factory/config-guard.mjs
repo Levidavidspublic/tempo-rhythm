@@ -30,6 +30,8 @@ import { gh, ghAll, repoParts, summary, linkedTickets, isPromotion } from "./gh-
 export const GUARDED_AUTHORS = ["Division6066"];
 export const CONFIG_LABEL = "config";
 export const GUARDED = [
+  // These files control which CodeRabbit reviews can approve a PR.
+  /^\.coderabbit(?:\.ya?ml$|\.config\.ts$|\/)/,
   /^\.github\//, /^scripts\/factory\//, /^\.cursor\//, /^AGENTS\.md$/,
   // files that decide what a check checks (kept from the E11 guard so no PR can weaken a check)
   /(^|\/)playwright\.config\.[^/]+$/, /(^|\/)(vitest|jest)\.(config|workspace)\.[^/]+$/,
@@ -58,13 +60,14 @@ export function judge({ pr, files, extraGuarded = [] }) {
     if (!isConfig) problems.push(`Guarded files need the "${CONFIG_LABEL}" label.`);
     if (!GUARDED_AUTHORS.includes(author)) problems.push(`Guarded files may only be changed by PRs opened by ${GUARDED_AUTHORS.join(" or ")} (this PR: ${author}).`);
   }
+  const ticketFilesOnly = ticketFiles.length > 0 && ticketFiles.length === paths.length;
   if (ticketFiles.length) {
     if (isTicketPR) problems.push(`A ticket PR may not change ticket files: ${ticketFiles.join(", ")}.`);
     if (!isConfig) problems.push(`Ticket files need the "${CONFIG_LABEL}" label.`);
     const other = paths.filter((p) => !TICKET_FILES.some((r) => r.test(p)));
     if (other.length) problems.push(`A PR that changes ticket files must change nothing else (also changes: ${other.join(", ")}).`);
   }
-  return { problems, notes, guarded };
+  return { problems, notes, guarded, ticketFilesOnly };
 }
 
 // package.json files whose CI-relevant keys changed (fail closed when a read fails).
@@ -115,11 +118,11 @@ export async function evaluateConfigGuard(owner, repo, pr) {
   const files = await ghAll(`/repos/${owner}/${repo}/pulls/${pr.number}/files`);
   const promo = isPromotion(pr);
   const extraGuarded = promo ? [] : await pkgGuarded(owner, repo, pr, files);
-  const { problems, notes, guarded = [] } = judge({ pr, files, extraGuarded });
+  const { problems, notes, guarded = [], ticketFilesOnly = false } = judge({ pr, files, extraGuarded });
   if (!promo && guarded.length && pr.labels.some((l) => l.name === CONFIG_LABEL) && GUARDED_AUTHORS.includes(pr.user.login))
     problems.push(...(await labelApproval(owner, repo, pr)));
   if (files.length !== pr.changed_files) problems.push(`Read ${files.length} of ${pr.changed_files} changed files. Failing closed.`);
-  return { problems, notes, guarded };
+  return { problems, notes, guarded, ticketFilesOnly };
 }
 
 async function main() {
