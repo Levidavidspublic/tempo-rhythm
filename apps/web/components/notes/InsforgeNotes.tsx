@@ -178,15 +178,20 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
   const { lang } = useLocale();
   const he = lang === "he";
   const key = JSON.stringify([uid, initial.id]);
-  const baseline = editing.get(key)?.original ?? initial;
+  const draft = useSyncExternalStore(
+    subscribeToSaves,
+    () => editing.get(key),
+    () => undefined
+  );
+  const baseline = draft?.original ?? initial;
   const confirmed = useSyncExternalStore(
     subscribeToSaves,
     () => savedVersions.get(key),
     () => undefined
   );
   const original = confirmed && confirmed.updated_at > baseline.updated_at ? confirmed : baseline;
-  const [title, setTitle] = useState(() => editing.get(key)?.title ?? initial.title);
-  const [body, setBody] = useState(() => editing.get(key)?.body ?? initial.body);
+  const title = draft?.title ?? original.title;
+  const body = draft?.body ?? original.body;
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const busy = useRef(false);
   async function save() {
@@ -206,7 +211,6 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
         latest.original = saved;
       savedVersions.set(key, saved);
       for (const listener of savedListeners) listener();
-      setTitle(saved.title);
       setStatus("saved");
     } catch {
       setStatus("error");
@@ -237,7 +241,7 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
                 title: event.target.value,
                 body,
               });
-              setTitle(event.target.value);
+              for (const listener of savedListeners) listener();
               setStatus("idle");
             }}
           />
@@ -254,7 +258,7 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
                 title,
                 body: event.target.value,
               });
-              setBody(event.target.value);
+              for (const listener of savedListeners) listener();
               setStatus("idle");
             }}
           />
