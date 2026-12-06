@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 const directory = new URL("../../insforge/migrations/", import.meta.url);
 const migrations = new Bun.Glob("[0-9]*_tempo-*.sql");
@@ -6,7 +7,7 @@ const migrations = new Bun.Glob("[0-9]*_tempo-*.sql");
 describe("realtime core SQL", () => {
   test("all canonical migrations share one owner-channel policy", async () => {
     const policyFiles: string[] = [];
-    for await (const file of migrations.scan({ cwd: directory.pathname })) {
+    for await (const file of migrations.scan({ cwd: fileURLToPath(directory) })) {
       const sql = await Bun.file(new URL(file, directory)).text();
       const policies = sql.matchAll(/\bcreate\s+policy\b[^;]*?\bon\s+realtime\.channels\b/gi);
       policyFiles.push(...Array.from(policies, () => file));
