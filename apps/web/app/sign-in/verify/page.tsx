@@ -63,7 +63,7 @@ function VerifyCode() {
     setError(null);
     setRequestedAgain(false);
     const failure = await finishInsforgeSignIn(challenge, code, (href) => {
-      window.location.replace(href);
+      window.location.replace(`/onboarding?${new URLSearchParams({ next: href })}`);
     });
     if (failure) {
       setError(failure);
