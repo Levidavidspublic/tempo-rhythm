@@ -16,6 +16,7 @@ import type { DataBackend } from "./backend-flag";
 export const PUBLIC_ROUTE_PATTERNS = [
   "/",
   "/sign-in",
+  "/sign-in/verify",
   "/sign-up",
   "/terms",
   "/privacy",
