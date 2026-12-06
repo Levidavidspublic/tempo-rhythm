@@ -1,5 +1,17 @@
 begin;
 
+do $$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'public.notes'::regclass
+      and conname = 'notes_page_type_check' and convalidated
+  ) then
+    raise exception 'Expected the notes page-type check to have finished validation';
+  end if;
+end;
+$$;
+
 update public.account_gate set approval_status = 'approved'
 where user_id in (:'owner_id', :'other_id');
 
