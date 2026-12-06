@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tempo Flow — Contact</title>
+
+<link rel="stylesheet" href="../assets/tp-polish.css">
+<link rel="stylesheet" href="../assets/mobile.css">
+</head>
+<body data-surface="mobile">
+
+
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"><link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;family=Source+Sans+3:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Assistant:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F3EA}
+a{color:#1F3A5F}a:hover{color:#1C1B19}
+.tf-arm{transform-box:view-box;transform-origin:100px 158px}
+.tf-body{transform-box:view-box;transform-origin:100px 222px}
+.tf-arm--steady{animation:tf-settle 3.2s cubic-bezier(.2,.8,.2,1) 1 both}
+.tf-arm--wobbly{animation:tf-tip 2.2s cubic-bezier(.2,.8,.2,1) 1 both}
+.tf-body--wobbly{animation:tf-shake .35s ease-in-out 4 alternate both}
+.tf-root:hover .tf-arm--steady{animation-name:tf-settle2}
+@keyframes tf-settle{0%{transform:rotate(-18deg)}22%{transform:rotate(13deg)}44%{transform:rotate(-8deg)}64%{transform:rotate(4deg)}82%{transform:rotate(-1.5deg)}100%{transform:rotate(0)}}
+@keyframes tf-settle2{0%{transform:rotate(-18deg)}22%{transform:rotate(13deg)}44%{transform:rotate(-8deg)}64%{transform:rotate(4deg)}82%{transform:rotate(-1.5deg)}100%{transform:rotate(0)}}
+@keyframes tf-tip{0%{transform:rotate(30deg)}20%{transform:rotate(-30deg)}40%{transform:rotate(28deg)}60%{transform:rotate(-26deg)}80%{transform:rotate(-20deg)}100%{transform:rotate(-22deg)}}
+@keyframes tf-swing{from{transform:rotate(-16deg)}to{transform:rotate(16deg)}}
+@keyframes tf-swing-fast{from{transform:rotate(-30deg)}to{transform:rotate(30deg)}}
+.tf-sweat{transform-box:fill-box;transform-origin:50% 0;animation:tf-drip 1.6s ease-in 3 both}
+.tf-sweat.s2{animation-delay:.35s}
+.tf-sweat.s3{animation-delay:.7s}
+@keyframes tf-drip{0%{transform:translateY(-4px) scale(.6);opacity:0}20%{opacity:1}70%{transform:translateY(20px) scale(1);opacity:0}100%{transform:none;opacity:1}}
+.tf-stress{animation:tf-flick .5s steps(2) 6 both}
+@keyframes tf-flick{0%{opacity:1}100%{opacity:.15}}
+@keyframes tf-shake{from{transform:rotate(-1.5deg)}to{transform:rotate(1.5deg)}}
+.tf-petal{animation:tf-drift 14s linear infinite;opacity:0}
+.tf-petal.p2{animation-delay:-4s;animation-duration:17s}
+.tf-petal.p3{animation-delay:-9s;animation-duration:19s}
+.tf-petal.p4{animation-delay:-12s;animation-duration:15s}
+@keyframes tf-drift{0%{transform:translate(0,-20px) rotate(0);opacity:0}10%{opacity:.9}90%{opacity:.8}100%{transform:translate(-160px,520px) rotate(220deg);opacity:0}}
+.tf-still .tf-arm,.tf-still .tf-body,.tf-still .tf-petal,.tf-still .tf-sweat,.tf-still .tf-stress{animation:none}
+.tf-still .tf-sweat{opacity:1}
+.tf-still .tf-petal{opacity:.8}
+@media (prefers-reduced-motion: reduce){.tf-arm,.tf-body,.tf-petal,.tf-sweat,.tf-stress{animation:none !important}.tf-petal{opacity:.8}.tf-sweat{opacity:1}}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #1F3A5F;outline-offset:2px}
+
+@media (max-width:640px){.tf-chip{left:2%!important}}
+.tf-blob{position:absolute;border-radius:50%;filter:blur(48px);pointer-events:none}
+.tf-float{animation:tf-bob 11s ease-in-out infinite alternate}
+.tf-float.f2{animation-duration:14s;animation-delay:-5s}
+.tf-float.f3{animation-duration:17s;animation-delay:-9s}
+@keyframes tf-bob{from{transform:translate3d(0,-4px,0)}to{transform:translate3d(0,5px,0)}}
+.tf-par{animation:tf-par linear both;animation-timeline:scroll(root);animation-range:0 900px}
+.tf-par.d1{--d:-40px}.tf-par.d2{--d:-90px}.tf-par.d3{--d:-150px}.tf-par.d0{--d:30px}
+@keyframes tf-par{from{transform:translateY(0)}to{transform:translateY(var(--d,0))}}
+.tf-reveal{animation:tf-in linear both;animation-timeline:view();animation-range:entry 0% entry 60%}
+@keyframes tf-in{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.tf-tilt{transition:transform 240ms cubic-bezier(.16,1,.3,1),box-shadow 240ms ease}
+.tf-tilt:hover{transform:perspective(900px) rotateX(4deg) rotateY(-5deg) translateY(-4px);box-shadow:0 30px 50px -26px rgba(31,58,95,.45)}
+.tf-step-in{animation:tf-step .6s cubic-bezier(.16,1,.3,1) both}
+.tf-step-in.s2{animation-delay:.18s}.tf-step-in.s3{animation-delay:.36s}.tf-step-in.s4{animation-delay:.54s}
+@keyframes tf-step{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.tf-bar{display:inline-block;width:4px;height:12px;border-radius:2px;background:#1F3A5F;animation:tf-eq 1.1s ease-in-out 4 alternate both}
+.tf-bar.b2{animation-delay:-.3s}.tf-bar.b3{animation-delay:-.6s}.tf-bar.b4{animation-delay:-.15s}.tf-bar.b5{animation-delay:-.45s}
+@keyframes tf-eq{from{height:6px}to{height:22px}}
+.tf-tab{min-height:44px;padding:0 18px;border-radius:999px;border:1.5px solid rgba(28,27,25,.25);background:rgba(255,255,255,.5);font-family:'Source Sans 3',sans-serif;font-size:15px;font-weight:600;color:#1C1B19;cursor:pointer}
+.tf-tab[aria-selected="true"]{background:#1F3A5F;color:#fff;border-color:#1F3A5F}
+.tf-still .tf-float,.tf-still .tf-par,.tf-still .tf-reveal,.tf-still .tf-step-in,.tf-still .tf-bar{animation:none}
+@media (prefers-reduced-motion: reduce){.tf-float,.tf-par,.tf-reveal,.tf-step-in,.tf-bar{animation:none !important}.tf-tilt:hover{transform:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tf-glass{background:#FBF9F4 !important}}
+@media (prefers-reduced-transparency: reduce){.tf-glass{background:#FBF9F4 !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}}
+
+.tf-depth{translate:calc(var(--mx,0) * var(--dx,12px)) calc(var(--my,0) * var(--dx,12px));transition:translate .9s cubic-bezier(.16,1,.3,1)}
+.tf-wc-layer{position:absolute;pointer-events:none;z-index:0}
+.tf-fibre{position:absolute;inset:0;pointer-events:none;z-index:0;width:100%;height:100%}
+.tf-reveal{animation:tf-in3d linear both;animation-timeline:view();animation-range:entry 0% entry 70%}
+@keyframes tf-in3d{from{opacity:0;transform:perspective(1100px) rotateX(9deg) translateY(36px) scale(.98)}to{opacity:1;transform:none}}
+.tf-fade-close{animation:tf-fadeclose linear both;animation-timeline:view();animation-range:entry 0% cover 45%}
+.tf-fade-close-t{animation:tf-fadeclose 1.4s cubic-bezier(.16,1,.3,1) .2s both}
+@keyframes tf-fadeclose{from{opacity:0;scale:.82;filter:blur(8px)}to{opacity:1;scale:1;filter:blur(0)}}
+.tf-bloom{animation:tf-bloom linear both;animation-timeline:view();animation-range:entry 0% cover 60%}
+@keyframes tf-bloom{from{opacity:0;scale:.7}to{opacity:1;scale:1}}
+.tf-still .tf-depth{translate:none}
+.tf-still .tf-fade-close,.tf-still .tf-fade-close-t,.tf-still .tf-bloom{animation:none}
+@media (prefers-reduced-motion: reduce){.tf-depth{translate:none !important;transition:none}.tf-fade-close,.tf-fade-close-t,.tf-bloom,.tf-reveal{animation:none !important}}
+
+/* round 6: per-card motion that starts when the card is in view */
+.tf-play .tf-arm,.tf-play .tf-body,.tf-play .tf-sweat,.tf-play .tf-stress,.tf-play .tf-wv,.tf-play .tf-steam,.tf-play .tf-ripple path{animation-play-state:paused}
+.tf-play.tf-on .tf-arm,.tf-play.tf-on .tf-body,.tf-play.tf-on .tf-sweat,.tf-play.tf-on .tf-stress,.tf-play.tf-on .tf-wv,.tf-play.tf-on .tf-steam,.tf-play.tf-on .tf-ripple path{animation-play-state:running}
+.tf-arm--leaning{animation:tf-sag 2.8s cubic-bezier(.3,.7,.2,1) .25s 1 both}
+@keyframes tf-sag{0%{rotate:-24deg}40%{rotate:-17deg}78%{rotate:3deg}100%{rotate:0deg}}
+.tf-body--leaning{animation:tf-slump 2.8s ease-out .25s 1 both}
+@keyframes tf-slump{0%{translate:0 -5px}70%{translate:0 1px}100%{translate:0 0}}
+.tf-arm--resting{animation:tf-rest 3.4s cubic-bezier(.2,.8,.2,1) .2s 1 both}
+@keyframes tf-rest{0%{rotate:14deg}100%{rotate:0deg}}
+.tf-steam{transform-box:fill-box;transform-origin:50% 100%;animation:tf-steam 4.2s ease-out 1.2s 2 both}
+.tf-steam.st2{animation-delay:2s}
+@keyframes tf-steam{0%{opacity:0;translate:0 7px;scale:1 .6}45%{opacity:.6}100%{opacity:.55;translate:0 0;scale:1 1}}
+.tf-wv-body{transform-box:fill-box;transform-origin:50% 100%;animation:tf-wvrise 1.7s cubic-bezier(.2,.9,.25,1) var(--d,.15s) 1 both}
+@keyframes tf-wvrise{0%{translate:-8% 64%;scale:1 .5;opacity:.3}62%{translate:1% -5%;scale:1 1.07;opacity:1}100%{translate:0 0;scale:1 1;opacity:1}}
+.tf-wv-crest{animation:tf-wvdraw .9s ease-out var(--d,1s) 1 both}
+.tf-wv-swell.sw1{animation:tf-wvdrift 19s ease-in-out infinite}
+.tf-wv-swell.sw2{animation:tf-wvdrift 23s ease-in-out -6s infinite reverse}
+.tf-ripple path{animation:tf-wvdraw 1.4s ease-out 1 both}
+.tf-ripple path:nth-child(2){animation-delay:.3s}.tf-ripple path:nth-child(3){animation-delay:.6s}
+@keyframes tf-wvdraw{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
+.tf-wv-foam{transform-box:fill-box;transform-origin:50% 50%;animation:tf-wvpop .55s cubic-bezier(.3,1.7,.5,1) calc(1.25s + var(--i)*75ms) 1 both}
+@keyframes tf-wvpop{0%{scale:0;opacity:0;translate:0 10px}100%{scale:1;opacity:1;translate:0 0}}
+.tf-wv-line{animation:tf-wvdraw .8s ease-out calc(1.3s + var(--i)*160ms) 1 both}
+.tf-wv-drift{animation:tf-wvdrift 17s ease-in-out 2s infinite}
+@keyframes tf-wvdrift{0%,100%{translate:0 0}37%{translate:-12px 2px}71%{translate:7px -1px}}
+.tf-iw{animation:tf-iwpaint .75s cubic-bezier(.4,.1,.3,1) calc(.2s + var(--i)*330ms) 1 both}
+@keyframes tf-iwpaint{from{clip-path:inset(-20% 100% -20% 0)}to{clip-path:inset(-20% -2% -20% 0)}}
+@media (prefers-reduced-motion: reduce){.tf-arm--leaning,.tf-body--leaning,.tf-arm--resting,.tf-steam,.tf-wv,.tf-iw,.tf-wv-swell,.tf-ripple path{animation:none!important}}
+.tf-still .tf-arm--leaning,.tf-still .tf-body--leaning,.tf-still .tf-arm--resting,.tf-still .tf-steam,.tf-still .tf-wv,.tf-still .tf-iw,.tf-still .tf-wv-swell,.tf-still .tf-ripple path{animation:none!important}
+
+.tf-char{filter:url(#tf-char)}
+.tf-char.tf-char-ink{filter:url(#tf-char-ink)}
+.tf-tex{filter:url(#tf-text-a)}
+/* Prestige-style blur-in on load, staggered with --i */
+.tf-in{animation:tf-blurin 1s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * 90ms + 120ms)}
+@keyframes tf-blurin{from{opacity:0;filter:blur(10px);translate:0 18px}to{opacity:1;filter:blur(0);translate:0 0}}
+.tf-navin{animation:tf-navin .9s cubic-bezier(.16,1,.3,1) both}
+@keyframes tf-navin{from{opacity:0;translate:0 -16px}to{opacity:1;translate:0 0}}
+/* fade in AND fade out as things pass through the viewport (individual properties, so hover tilts still work) */
+.tf-persp{perspective:1200px}
+.tf-reveal{animation:tf-life linear both;animation-timeline:view();animation-range:cover 0% cover 100%}
+@keyframes tf-life{0%{opacity:0;filter:blur(10px);translate:0 44px;rotate:x 10deg}16%{opacity:1;filter:blur(0);translate:0 0;rotate:x 0deg}84%{opacity:1;filter:blur(0);translate:0 0;rotate:x 0deg}100%{opacity:.18;filter:blur(5px);translate:0 -26px;rotate:x -4deg}}
+.tf-stag{animation:tf-life linear both;animation-timeline:view();animation-range:cover calc(var(--i,0) * 3%) cover calc(100% - var(--i,0) * 2%)}
+/* hero drifts back and fades as you scroll away from it */
+.tf-hero-exit{animation:tf-heroexit linear both;animation-timeline:scroll(root);animation-range:0 640px}
+@keyframes tf-heroexit{from{opacity:1;filter:blur(0);translate:0 0}to{opacity:.2;filter:blur(5px);translate:0 -50px}}
+/* AIMRAN-style keynote paragraph: words ink in as you scroll */
+.tf-kp{view-timeline-name:--kp}
+.tf-word{animation:tf-word linear both;animation-timeline:--kp}
+@keyframes tf-word{from{opacity:.16}to{opacity:1}}
+/* button sheen sweep (Prestige UI) */
+.tf-shine{position:relative;overflow:hidden;transition:translate .2s ease,box-shadow .2s ease}
+.tf-shine::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.38) 50%,transparent 70%);translate:-130% 0;transition:translate .9s cubic-bezier(.16,1,.3,1);pointer-events:none}
+.tf-shine:hover{translate:0 -2px;box-shadow:0 14px 26px -14px rgba(0,0,0,.45)}
+.tf-shine:hover::after{translate:130% 0}
+.tf-still .tf-in,.tf-still .tf-navin,.tf-still .tf-reveal,.tf-still .tf-stag,.tf-still .tf-hero-exit,.tf-still .tf-word{animation:none}
+@media (prefers-reduced-motion: reduce){.tf-in,.tf-navin,.tf-reveal,.tf-stag,.tf-hero-exit,.tf-word{animation:none !important}.tf-word{opacity:1}.tf-shine::after{display:none}.tf-shine:hover{translate:none}}
+
+.tp-tier{display:flex;flex-direction:column;gap:10px;border-radius:20px;padding:26px 22px;position:relative;height:100%;box-sizing:border-box}
+.tp-tier .tp-price{font-family:'IBM Plex Mono',monospace;font-size:44px;line-height:1;color:#1C1B19;letter-spacing:-.02em}
+.tp-tier .tp-per{font-size:15px;color:#57514A}
+.tp-tier ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:16px;color:#1C1B19}
+.tp-tier li{display:flex;gap:10px;align-items:flex-start}
+.tp-tier li svg{flex:none;margin-top:4px}
+.tp-feat{outline:2px solid #1F3A5F;outline-offset:-2px}
+.tp-badge{position:absolute;top:-13px;inset-inline-start:22px;background:#1F3A5F;color:#fff;font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:999px}
+.tp-meter{display:flex;gap:4px;align-items:flex-end;height:22px}
+.tp-meter i{display:block;width:8px;border-radius:3px;background:#D9D0C1}
+.tp-meter i.on{background:#1F3A5F}
+.tp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:999px;font-weight:600;text-decoration:none;font-size:16px;cursor:pointer}
+.tp-btn--main{background:#1F3A5F;color:#fff;border:none}
+.tp-btn--line{border:1.5px solid #1C1B19;color:#1C1B19;background:transparent}
+.tp-btn:focus-visible,.tp-faq summary:focus-visible,.tp-field:focus-visible{outline:2px solid #1F3A5F;outline-offset:2px}
+.tp-open{display:inline-flex;gap:8px;align-items:center;border:1.5px dashed #877C6B;border-radius:10px;padding:8px 12px;font-size:14px;color:#57514A;background:rgba(251,249,244,.7)}
+.tp-open b{font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.06em;color:#B3362B}
+.tp-faq{border-radius:16px;margin:0 0 10px;overflow:hidden}
+.tp-faq summary{list-style:none;cursor:pointer;padding:18px 22px;min-height:44px;display:flex;justify-content:space-between;gap:16px;align-items:center;font-family:Newsreader,serif;font-size:21px;color:#1C1B19}
+.tp-faq summary::-webkit-details-marker{display:none}
+.tp-faq summary .tp-plus{flex:none;width:28px;height:28px;border-radius:999px;border:1.5px solid #877C6B;display:grid;place-items:center;transition:rotate .24s cubic-bezier(.2,.8,.2,1)}
+.tp-faq[open] summary .tp-plus{rotate:45deg}
+.tp-faq .tp-a{padding:0 22px 20px;font-size:17px;line-height:1.6;color:#57514A;max-width:68ch}
+.tp-faq[open] .tp-a{animation:tp-ain .24s cubic-bezier(.2,.8,.2,1) both}
+@keyframes tp-ain{from{opacity:0;translate:0 -4px}to{opacity:1;translate:0 0}}
+.tp-num{font-family:'IBM Plex Mono',monospace;direction:ltr;unicode-bidi:isolate}
+.tp-field{width:100%;box-sizing:border-box;border:1.5px solid #877C6B;border-radius:10px;background:#FFFDF8;font-family:'Source Sans 3',sans-serif;font-size:17px;color:#1C1B19;padding:12px 16px}
+.tp-label{display:block;font-size:15px;font-weight:600;color:#1C1B19;margin:0 0 6px}
+.tp-help{font-size:14px;color:#57514A;margin:6px 0 0}
+.tp-promise-n{width:44px;height:44px;flex:none;display:grid;place-items:center;font-family:Newsreader,serif;font-size:22px;color:#1F3A5F;position:relative}
+@media (prefers-reduced-motion: reduce){.tp-faq[open] .tp-a{animation:none}.tp-faq summary .tp-plus{transition:none}}
+.tf-still .tp-faq[open] .tp-a{animation:none}
+
+html[dir="rtl"] body{font-family:'Assistant','Source Sans 3',sans-serif}
+html[dir="rtl"] h1,html[dir="rtl"] h2,html[dir="rtl"] .tf-tex,html[dir="rtl"] summary{font-family:'Frank Ruhl Libre',Newsreader,serif!important;letter-spacing:0!important}
+html[dir="rtl"] .tf-in,html[dir="rtl"] .tf-navin,html[dir="rtl"] .tp-faq summary{letter-spacing:0}
+html[dir="rtl"] .tp-num,html[dir="rtl"] input[dir="ltr"]{direction:ltr;unicode-bidi:isolate}
+.tp-he .tp-open{text-align:right}
+.tp-err{color:#8A2B22;font-size:14px;line-height:1.5;margin:6px 0 0}
+.tp-state-strip{display:flex;align-items:center;gap:10px;max-width:100%;height:40px;box-sizing:border-box;padding:0 16px;overflow-x:auto;overflow-y:hidden;background:#FBF9F4;border-bottom:1px solid #D9D0C1;font-family:'IBM Plex Mono',monospace;font-size:13px;color:#57514A;position:relative;z-index:60;white-space:nowrap}
+.tp-state-strip b{color:#1F3A5F;font-weight:500}
+.tp-state-strip a{color:#57514A;text-decoration:none;padding:6px 8px;border-radius:999px}
+.tp-state-strip a[aria-current="true"]{background:#1F3A5F;color:#fff}
+.tp-state-strip a:focus-visible{outline:2px solid #1F3A5F;outline-offset:2px}
+.tp-offline{background:#F5E9C9;border-bottom:1px solid #D9C48E;color:#4A3D1E;font-size:15px;padding:10px 16px;text-align:center}
+
+/* --- a11y + resilience --- */
+.tf-navin nav a,nav[aria-label="Footer"] a{min-height:44px;display:inline-flex;align-items:center}
+.tf-navin nav a[aria-current="page"]{border-bottom:0!important;box-shadow:inset 0 -2px 0 #B4436A}
+
+html,body{overflow-x:clip}
+.tp-skip{position:absolute;left:16px;top:-72px;z-index:100;background:#1C1B19;color:#F7F3EA;padding:12px 18px;border-radius:999px;font-family:'Source Sans 3',sans-serif;font-size:15px;font-weight:600;text-decoration:none}
+.tp-skip:focus,.tp-skip:focus-visible{top:12px}
+main:focus{outline:none}
+:is(a,button,input,select,textarea,summary):focus-visible{outline:2.5px solid #1F3A5F;outline-offset:3px}
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto!important}
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;animation-delay:0ms!important;transition-duration:.001ms!important;transition-delay:0ms!important}
+}
+</style>
+
+<a class="tp-skip" href="#main">Skip to content</a>
+<div class="tf-root" style="position:relative;background:#F7F3EA;color:#1C1B19;font-family:'Source Sans 3',sans-serif;min-height:100%;overflow-x:hidden">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<filter id="tf-wc" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="9"></feGaussianBlur></filter>
+<filter id="tf-wce" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="1.6"></feGaussianBlur></filter>
+<filter id="tf-wb" x="-10%" y="-40%" width="120%" height="180%"><feTurbulence type="fractalNoise" baseFrequency="0.02 0.08" numOctaves="3" seed="23" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="26" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="6"></feGaussianBlur></filter>
+<filter id="tf-tear" x="-2%" y="-50%" width="104%" height="200%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="29" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="16"></feDisplacementMap></filter>
+<filter id="tf-fibre"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="31" stitchTiles="stitch"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 0.36  0 0 0 0 0.32  0 0 0 0 0.27  0 0 0 0.075 0"></feColorMatrix></filter>
+<filter id="tf-char" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="6" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.22  0 0 0 0 0.18  0 0 0 0 0.14  0 0 0 0.32 0" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="grain"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="14" result="w"></feTurbulence><feColorMatrix in="w" type="matrix" values="0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0 0.25  0 0 0 0.5 -0.12" result="w2"></feColorMatrix><feComposite in="w2" in2="SourceAlpha" operator="in" result="wash"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="3" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="wash"></feMergeNode><feMergeNode in="grain"></feMergeNode></feMerge></filter>
+<filter id="tf-char-ink" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="6" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.09  0 0 0 0 0.08  0 0 0 0.38 0" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="grain"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="14" result="w"></feTurbulence><feColorMatrix in="w" type="matrix" values="0 0 0 0 0.3  0 0 0 0 0.28  0 0 0 0 0.26  0 0 0 0.55 -0.12" result="w2"></feColorMatrix><feComposite in="w2" in2="SourceAlpha" operator="in" result="wash"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="4" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="wash"></feMergeNode><feMergeNode in="grain"></feMergeNode></feMerge></filter>
+<filter id="tf-text-a" x="-2%" y="-10%" width="104%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="3" seed="7" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.97  0 0 0 0 0.95  0 0 0 0 0.91  0 0 0 0.55 -0.3" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="speck"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="5" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="1.1" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="speck"></feMergeNode></feMerge></filter>
+</defs></svg><svg class="tf-fibre" aria-hidden="true"><rect width="100%" height="100%" filter="url(#tf-fibre)"></rect></svg>
+<header data-component="SiteHeader" class="tf-navin" style="position:sticky;top:12px;z-index:20;max-width:1200px;margin:12px auto 0;padding:0 24px">
+<div class="tf-glass" style="background:rgba(251,249,244,.58);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08);border-radius:999px;padding:8px 10px 8px 18px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<a href="index.html" style="display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:#1C1B19"><svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32" style="width:30px;height:30px;flex:none;display:inline-block;vertical-align:middle"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg><span style="font-family:Newsreader,serif;font-size:21px;font-weight:500">Tempo Flow</span></a>
+<nav aria-label="Main" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;font-size:15px"><a href="public-pricing.html" style="color:#1C1B19;text-decoration:none;padding:6px 2px;">Pricing</a><a href="public-about.html" style="color:#1C1B19;text-decoration:none;padding:6px 2px;">About</a><a href="public-contact.html" style="color:#1C1B19;text-decoration:none;padding:6px 2px;font-weight:600;border-bottom:2px solid #B4436A" aria-current="page">Contact</a>
+<a href="public-contact.html?lang=he" lang="he" style="color:#1C1B19;text-decoration:none;padding:6px 2px">&#1506;&#1489;&#1512;&#1497;&#1514;</a>
+<a href="sign-in-sign-in.html" class="tf-shine" style="display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;background:#1C1B19;color:#F7F3EA;text-decoration:none;font-weight:600">Beta tester? Sign in</a>
+</nav></div></header>
+<main id="main" tabindex="-1">
+<section style="position:relative;overflow:hidden;padding-top:24px">
+<div class="tf-wc-layer tf-depth " aria-hidden="true" style="--dx:14px;inset:-12% -6% -4% -6%"><svg viewBox="0 0 1000 600" preserveAspectRatio="none" style="width:100%;height:100%;overflow:visible"><path d="M388.6 430.0 L356.6 445.1 L337.1 457.5 L339.8 472.6 L362.5 495.4 L391.4 526.5 L409.1 559.8 L403.2 585.7 L373.3 596.4 L329.7 591.2 L286.4 577.6 L253.7 566.8 L232.9 567.3 L218.3 579.9 L202.6 597.1 L182.5 608.5 L160.0 607.6 L139.0 596.0 L121.2 582.2 L103.2 576.1 L79.3 582.0 L46.1 596.2 L6.7 609.0 L-30.1 610.6 L-54.3 597.2 L-61.6 571.9 L-56.3 542.7 L-48.9 517.1 L-49.8 497.8 L-62.9 482.7 L-83.1 467.7 L-99.9 450.0 L-104.3 430.0 L-94.4 410.5 L-75.6 393.5 L-56.7 378.7 L-44.0 364.1 L-37.5 347.6 L-32.1 329.9 L-21.3 313.9 L-2.9 302.9 L20.8 297.7 L44.3 295.0 L63.7 289.4 L78.8 277.1 L93.2 258.3 L111.1 238.1 L133.9 223.5 L160.0 219.3 L185.8 225.6 L209.0 238.0 L229.6 251.0 L249.7 261.2 L270.4 268.9 L291.2 276.9 L310.0 287.5 L325.7 300.7 L340.2 314.6 L357.3 327.2 L379.4 338.5 L404.5 351.0 L425.0 367.3 L431.1 387.9 L417.7 410.2 Z" fill="#9CB8D6" opacity="0.42" filter="url(#tf-wc)"></path><path d="M388.6 430.0 L356.6 445.1 L337.1 457.5 L339.8 472.6 L362.5 495.4 L391.4 526.5 L409.1 559.8 L403.2 585.7 L373.3 596.4 L329.7 591.2 L286.4 577.6 L253.7 566.8 L232.9 567.3 L218.3 579.9 L202.6 597.1 L182.5 608.5 L160.0 607.6 L139.0 596.0 L121.2 582.2 L103.2 576.1 L79.3 582.0 L46.1 596.2 L6.7 609.0 L-30.1 610.6 L-54.3 597.2 L-61.6 571.9 L-56.3 542.7 L-48.9 517.1 L-49.8 497.8 L-62.9 482.7 L-83.1 467.7 L-99.9 450.0 L-104.3 430.0 L-94.4 410.5 L-75.6 393.5 L-56.7 378.7 L-44.0 364.1 L-37.5 347.6 L-32.1 329.9 L-21.3 313.9 L-2.9 302.9 L20.8 297.7 L44.3 295.0 L63.7 289.4 L78.8 277.1 L93.2 258.3 L111.1 238.1 L133.9 223.5 L160.0 219.3 L185.8 225.6 L209.0 238.0 L229.6 251.0 L249.7 261.2 L270.4 268.9 L291.2 276.9 L310.0 287.5 L325.7 300.7 L340.2 314.6 L357.3 327.2 L379.4 338.5 L404.5 351.0 L425.0 367.3 L431.1 387.9 L417.7 410.2 Z" fill="none" stroke="#9CB8D6" stroke-width="2" opacity="0.34" filter="url(#tf-wce)"></path><path d="M301.3 406.0 L289.5 412.6 L292.3 419.8 L303.4 429.7 L312.8 441.4 L313.1 451.8 L303.3 458.2 L288.4 460.5 L275.6 462.5 L269.4 468.9 L268.9 482.7 L269.0 502.0 L264.2 520.9 L252.3 532.2 L235.3 532.1 L217.8 521.7 L203.2 507.1 L191.8 496.0 L181.1 492.8 L167.7 497.3 L150.6 505.1 L131.7 510.3 L114.8 509.2 L102.9 501.3 L96.4 489.3 L93.3 476.4 L90.8 464.6 L87.8 454.1 L84.9 444.2 L83.8 434.3 L85.3 424.3 L88.4 414.8 L90.4 406.0 L89.3 397.2 L85.1 387.7 L80.4 376.9 L78.6 365.8 L82.2 355.6 L90.7 347.4 L101.8 341.1 L112.5 335.2 L121.6 328.4 L129.8 320.3 L139.0 312.3 L150.5 306.8 L164.0 305.3 L178.0 307.1 L191.1 309.9 L203.2 310.9 L215.4 309.1 L228.7 306.2 L242.4 305.3 L254.6 309.1 L263.9 317.5 L270.6 327.4 L278.3 334.6 L291.8 336.9 L313.7 335.3 L341.3 334.0 L366.9 337.8 L380.6 348.7 L376.3 365.0 L355.2 382.4 L326.2 396.6 Z" fill="#9CB8D6" opacity="0.29" filter="url(#tf-wc)"></path><path d="M1144.8 110.0 L1142.2 131.7 L1124.9 151.1 L1096.6 166.0 L1066.0 176.6 L1042.7 186.2 L1031.4 199.3 L1030.0 218.8 L1030.6 243.0 L1024.7 266.5 L1008.0 282.8 L982.3 288.4 L953.0 285.2 L925.6 278.6 L902.0 274.5 L880.8 275.0 L860.0 277.3 L839.0 276.3 L819.6 268.2 L804.0 254.1 L791.5 238.9 L778.6 228.8 L760.0 226.7 L733.4 230.3 L701.5 233.6 L671.0 231.0 L648.8 220.1 L637.0 203.0 L631.4 183.8 L624.6 165.7 L611.6 148.5 L594.3 130.4 L581.8 110.0 L584.2 88.8 L606.1 70.6 L641.9 58.4 L678.1 51.2 L700.7 43.6 L703.2 28.3 L690.9 1.8 L677.4 -32.4 L676.8 -64.1 L695.6 -81.9 L729.9 -79.8 L769.0 -61.3 L802.3 -38.4 L825.7 -24.5 L842.6 -27.7 L860.0 -45.7 L882.5 -68.2 L909.1 -82.3 L934.0 -80.2 L951.6 -62.4 L960.4 -36.5 L964.6 -12.1 L971.0 4.5 L984.6 12.8 L1005.9 16.6 L1031.2 20.8 L1056.2 28.2 L1078.7 39.4 L1099.0 53.5 L1118.2 69.9 L1135.0 88.9 Z" fill="#F2C6CF" opacity="0.48" filter="url(#tf-wc)"></path><path d="M1144.8 110.0 L1142.2 131.7 L1124.9 151.1 L1096.6 166.0 L1066.0 176.6 L1042.7 186.2 L1031.4 199.3 L1030.0 218.8 L1030.6 243.0 L1024.7 266.5 L1008.0 282.8 L982.3 288.4 L953.0 285.2 L925.6 278.6 L902.0 274.5 L880.8 275.0 L860.0 277.3 L839.0 276.3 L819.6 268.2 L804.0 254.1 L791.5 238.9 L778.6 228.8 L760.0 226.7 L733.4 230.3 L701.5 233.6 L671.0 231.0 L648.8 220.1 L637.0 203.0 L631.4 183.8 L624.6 165.7 L611.6 148.5 L594.3 130.4 L581.8 110.0 L584.2 88.8 L606.1 70.6 L641.9 58.4 L678.1 51.2 L700.7 43.6 L703.2 28.3 L690.9 1.8 L677.4 -32.4 L676.8 -64.1 L695.6 -81.9 L729.9 -79.8 L769.0 -61.3 L802.3 -38.4 L825.7 -24.5 L842.6 -27.7 L860.0 -45.7 L882.5 -68.2 L909.1 -82.3 L934.0 -80.2 L951.6 -62.4 L960.4 -36.5 L964.6 -12.1 L971.0 4.5 L984.6 12.8 L1005.9 16.6 L1031.2 20.8 L1056.2 28.2 L1078.7 39.4 L1099.0 53.5 L1118.2 69.9 L1135.0 88.9 Z" fill="none" stroke="#F2C6CF" stroke-width="2" opacity="0.38" filter="url(#tf-wce)"></path><path d="M1007.0 87.0 L1015.7 95.8 L1020.3 105.4 L1018.2 114.6 L1011.5 122.6 L1004.3 129.9 L1000.3 138.5 L999.4 149.7 L998.3 162.6 L992.8 173.8 L980.8 179.7 L963.9 178.2 L946.1 171.2 L931.3 163.9 L920.5 162.0 L911.6 168.1 L901.4 180.2 L888.0 192.8 L872.6 199.8 L858.1 198.3 L846.7 190.0 L837.9 179.7 L828.5 172.1 L815.2 168.9 L797.8 167.8 L780.1 164.6 L768.7 156.2 L768.6 142.4 L779.8 126.3 L796.4 111.9 L809.4 101.3 L811.6 93.9 L801.9 87.0 L785.7 78.1 L772.0 66.9 L768.3 55.5 L777.0 46.8 L794.4 42.4 L813.8 41.3 L828.9 40.6 L837.0 36.7 L839.5 28.2 L840.2 15.6 L842.7 1.3 L848.8 -12.0 L858.7 -22.7 L871.5 -30.1 L886.2 -33.7 L901.4 -33.2 L915.9 -28.2 L928.4 -19.0 L938.2 -7.7 L946.3 2.4 L955.2 8.6 L967.5 9.8 L984.5 8.1 L1003.7 7.2 L1020.4 10.8 L1029.1 20.4 L1027.5 34.4 L1017.7 49.4 L1005.9 62.3 L998.7 71.9 L999.6 79.5 Z" fill="#F2C6CF" opacity="0.34" filter="url(#tf-wc)"></path><path d="M740.9 560.0 L757.3 575.2 L763.6 591.6 L760.5 607.4 L750.6 621.6 L736.6 633.6 L720.3 643.5 L702.6 651.3 L685.0 657.5 L669.5 664.0 L657.4 673.7 L648.3 688.8 L639.0 708.8 L625.9 729.4 L606.8 743.4 L583.3 744.5 L560.0 730.8 L541.5 706.8 L528.8 682.3 L518.4 667.0 L503.7 666.0 L480.2 676.5 L448.8 689.8 L416.9 696.0 L394.4 689.2 L387.5 670.4 L394.9 646.0 L407.7 623.5 L414.3 607.1 L407.7 596.0 L389.0 586.5 L367.1 574.8 L353.0 560.0 L353.4 544.1 L367.2 530.1 L386.6 519.0 L403.1 509.3 L411.9 498.3 L414.9 484.4 L418.0 469.1 L426.7 456.0 L442.7 448.5 L462.9 446.6 L482.4 446.8 L498.2 443.5 L510.7 433.2 L523.4 416.4 L539.5 397.9 L560.0 384.0 L582.9 379.0 L605.2 382.7 L625.6 391.4 L644.6 400.7 L663.8 408.6 L683.1 416.3 L699.9 427.0 L709.5 443.4 L708.8 464.7 L698.9 487.6 L685.5 507.7 L677.1 522.2 L679.8 531.7 L694.9 539.1 L717.8 547.9 Z" fill="#5B7FA6" opacity="0.15" filter="url(#tf-wc)"></path><path d="M740.9 560.0 L757.3 575.2 L763.6 591.6 L760.5 607.4 L750.6 621.6 L736.6 633.6 L720.3 643.5 L702.6 651.3 L685.0 657.5 L669.5 664.0 L657.4 673.7 L648.3 688.8 L639.0 708.8 L625.9 729.4 L606.8 743.4 L583.3 744.5 L560.0 730.8 L541.5 706.8 L528.8 682.3 L518.4 667.0 L503.7 666.0 L480.2 676.5 L448.8 689.8 L416.9 696.0 L394.4 689.2 L387.5 670.4 L394.9 646.0 L407.7 623.5 L414.3 607.1 L407.7 596.0 L389.0 586.5 L367.1 574.8 L353.0 560.0 L353.4 544.1 L367.2 530.1 L386.6 519.0 L403.1 509.3 L411.9 498.3 L414.9 484.4 L418.0 469.1 L426.7 456.0 L442.7 448.5 L462.9 446.6 L482.4 446.8 L498.2 443.5 L510.7 433.2 L523.4 416.4 L539.5 397.9 L560.0 384.0 L582.9 379.0 L605.2 382.7 L625.6 391.4 L644.6 400.7 L663.8 408.6 L683.1 416.3 L699.9 427.0 L709.5 443.4 L708.8 464.7 L698.9 487.6 L685.5 507.7 L677.1 522.2 L679.8 531.7 L694.9 539.1 L717.8 547.9 Z" fill="none" stroke="#5B7FA6" stroke-width="2" opacity="0.12" filter="url(#tf-wce)"></path><path d="M677.0 541.0 L673.7 547.1 L676.2 553.7 L684.2 562.3 L694.3 573.3 L701.9 585.9 L703.4 597.9 L697.7 607.2 L686.2 612.8 L671.5 614.5 L656.2 613.4 L642.2 611.1 L630.3 609.0 L620.5 608.5 L612.0 610.8 L603.7 616.4 L594.2 624.6 L582.5 633.4 L569.1 639.6 L555.7 640.0 L545.3 633.1 L539.9 620.3 L539.3 605.1 L540.7 591.8 L539.6 583.6 L532.5 580.5 L519.1 580.1 L503.1 579.0 L490.0 574.7 L484.7 566.9 L488.2 557.4 L497.2 548.4 L506.2 541.0 L510.4 534.6 L508.5 527.7 L503.0 519.4 L498.6 510.1 L498.9 501.3 L504.4 494.2 L512.8 488.9 L521.1 484.0 L527.4 477.5 L532.2 468.6 L537.8 458.7 L546.2 450.7 L557.8 447.5 L571.0 449.9 L583.5 455.9 L594.2 461.8 L603.9 464.2 L614.3 462.2 L626.5 458.0 L639.6 455.5 L651.3 457.7 L658.9 465.5 L661.7 476.9 L661.7 488.4 L662.3 497.4 L666.3 503.4 L673.9 507.8 L682.5 512.5 L688.1 518.8 L688.3 526.4 L683.4 534.1 Z" fill="#5B7FA6" opacity="0.10" filter="url(#tf-wc)"></path></svg></div>
+<div class="tf-wc-layer tf-depth " aria-hidden="true" style="--dx:34px;inset:0"><svg viewBox="0 0 1000 600" preserveAspectRatio="none" style="width:100%;height:100%;overflow:visible"><path d="M1004.0 330.0 L1013.3 336.4 L1020.8 344.1 L1023.0 352.0 L1019.3 358.9 L1011.6 364.0 L1002.6 367.9 L994.4 371.2 L987.3 374.7 L980.5 378.0 L973.2 380.4 L965.3 381.6 L957.8 382.4 L951.3 384.6 L945.3 390.0 L938.7 398.6 L930.0 408.7 L919.0 417.0 L907.0 420.3 L896.1 417.1 L888.3 408.6 L883.4 398.0 L879.9 388.5 L875.1 382.2 L867.5 378.8 L857.6 376.3 L847.9 372.8 L841.5 366.9 L840.3 359.0 L843.6 350.4 L849.3 342.5 L854.3 335.8 L856.4 330.0 L855.4 324.3 L852.6 318.0 L849.6 311.0 L848.2 303.6 L848.9 296.2 L851.9 289.3 L857.2 283.4 L864.5 278.9 L873.3 276.1 L882.8 275.0 L892.0 274.6 L900.1 273.6 L907.0 270.8 L913.6 265.7 L921.1 259.5 L930.0 254.4 L939.8 252.6 L949.1 254.9 L957.1 260.4 L963.8 266.4 L970.9 270.4 L980.4 271.2 L993.1 270.0 L1007.4 269.6 L1019.6 272.6 L1025.7 280.1 L1023.8 290.9 L1015.3 302.4 L1004.9 312.3 L997.9 319.5 L997.6 324.8 Z" fill="#F2C6CF" opacity="0.4" filter="url(#tf-wc)"></path><path d="M1004.0 330.0 L1013.3 336.4 L1020.8 344.1 L1023.0 352.0 L1019.3 358.9 L1011.6 364.0 L1002.6 367.9 L994.4 371.2 L987.3 374.7 L980.5 378.0 L973.2 380.4 L965.3 381.6 L957.8 382.4 L951.3 384.6 L945.3 390.0 L938.7 398.6 L930.0 408.7 L919.0 417.0 L907.0 420.3 L896.1 417.1 L888.3 408.6 L883.4 398.0 L879.9 388.5 L875.1 382.2 L867.5 378.8 L857.6 376.3 L847.9 372.8 L841.5 366.9 L840.3 359.0 L843.6 350.4 L849.3 342.5 L854.3 335.8 L856.4 330.0 L855.4 324.3 L852.6 318.0 L849.6 311.0 L848.2 303.6 L848.9 296.2 L851.9 289.3 L857.2 283.4 L864.5 278.9 L873.3 276.1 L882.8 275.0 L892.0 274.6 L900.1 273.6 L907.0 270.8 L913.6 265.7 L921.1 259.5 L930.0 254.4 L939.8 252.6 L949.1 254.9 L957.1 260.4 L963.8 266.4 L970.9 270.4 L980.4 271.2 L993.1 270.0 L1007.4 269.6 L1019.6 272.6 L1025.7 280.1 L1023.8 290.9 L1015.3 302.4 L1004.9 312.3 L997.9 319.5 L997.6 324.8 Z" fill="none" stroke="#F2C6CF" stroke-width="2" opacity="0.32" filter="url(#tf-wce)"></path><path d="M991.7 321.0 L987.8 324.2 L985.4 327.1 L984.9 330.2 L985.8 333.8 L986.6 337.8 L986.2 341.9 L984.2 345.3 L980.9 348.0 L977.2 350.4 L973.8 353.2 L970.6 356.6 L967.0 360.3 L962.6 363.1 L957.2 364.0 L951.5 362.7 L946.2 359.8 L941.7 357.0 L937.3 355.8 L932.3 356.8 L925.9 359.3 L918.6 361.3 L911.9 361.1 L907.6 357.7 L906.7 351.8 L908.9 344.9 L912.2 338.7 L914.3 334.3 L913.6 331.5 L910.1 329.5 L905.2 327.4 L900.5 324.5 L897.6 321.0 L896.6 317.2 L897.0 313.4 L897.8 309.5 L898.7 305.7 L900.0 301.7 L902.2 298.1 L905.5 294.9 L909.6 292.4 L913.9 290.3 L917.8 287.8 L921.4 284.8 L925.2 281.5 L929.8 278.7 L935.2 277.7 L940.9 279.1 L946.2 282.6 L950.5 287.0 L954.0 290.6 L957.4 292.3 L961.5 292.1 L966.9 290.8 L973.1 289.6 L979.3 289.5 L984.7 290.9 L989.1 293.5 L992.6 296.8 L995.6 300.4 L997.9 304.3 L999.0 308.5 L998.2 312.9 L995.6 317.2 Z" fill="#F2C6CF" opacity="0.28" filter="url(#tf-wc)"></path><path d="M134.1 120.0 L124.3 124.2 L117.8 127.4 L117.7 131.3 L123.9 137.4 L133.0 146.3 L140.2 156.6 L141.3 165.7 L135.3 170.9 L123.8 171.1 L110.6 167.4 L99.2 162.6 L91.1 159.7 L85.8 160.7 L81.6 165.4 L76.5 171.8 L70.0 177.3 L62.4 180.1 L54.9 179.4 L48.2 176.0 L42.9 171.1 L38.5 166.0 L34.5 161.4 L30.6 157.4 L26.4 154.0 L21.6 151.0 L16.2 148.0 L10.1 145.0 L3.8 141.4 L-2.1 137.1 L-6.6 131.9 L-9.1 126.1 L-9.7 120.0 L-8.8 113.9 L-7.2 108.0 L-4.9 102.3 L-1.8 96.8 L3.0 92.1 L9.6 88.5 L17.8 86.6 L26.2 85.8 L33.6 85.4 L39.3 84.2 L43.5 81.3 L47.2 77.1 L51.5 72.4 L56.9 68.8 L63.3 66.9 L70.0 66.7 L76.7 67.1 L83.5 67.1 L90.9 66.2 L99.2 65.1 L107.5 65.2 L114.8 67.7 L119.9 72.6 L122.7 78.9 L124.5 85.1 L127.3 90.1 L132.3 94.0 L138.9 97.8 L144.6 102.3 L146.5 108.1 L142.7 114.4 Z" fill="#9CB8D6" opacity="0.35" filter="url(#tf-wc)"></path><path d="M134.1 120.0 L124.3 124.2 L117.8 127.4 L117.7 131.3 L123.9 137.4 L133.0 146.3 L140.2 156.6 L141.3 165.7 L135.3 170.9 L123.8 171.1 L110.6 167.4 L99.2 162.6 L91.1 159.7 L85.8 160.7 L81.6 165.4 L76.5 171.8 L70.0 177.3 L62.4 180.1 L54.9 179.4 L48.2 176.0 L42.9 171.1 L38.5 166.0 L34.5 161.4 L30.6 157.4 L26.4 154.0 L21.6 151.0 L16.2 148.0 L10.1 145.0 L3.8 141.4 L-2.1 137.1 L-6.6 131.9 L-9.1 126.1 L-9.7 120.0 L-8.8 113.9 L-7.2 108.0 L-4.9 102.3 L-1.8 96.8 L3.0 92.1 L9.6 88.5 L17.8 86.6 L26.2 85.8 L33.6 85.4 L39.3 84.2 L43.5 81.3 L47.2 77.1 L51.5 72.4 L56.9 68.8 L63.3 66.9 L70.0 66.7 L76.7 67.1 L83.5 67.1 L90.9 66.2 L99.2 65.1 L107.5 65.2 L114.8 67.7 L119.9 72.6 L122.7 78.9 L124.5 85.1 L127.3 90.1 L132.3 94.0 L138.9 97.8 L144.6 102.3 L146.5 108.1 L142.7 114.4 Z" fill="none" stroke="#9CB8D6" stroke-width="2" opacity="0.28" filter="url(#tf-wce)"></path><path d="M124.9 113.0 L128.8 116.6 L128.6 120.1 L123.9 122.8 L116.3 123.9 L108.7 123.9 L103.4 123.8 L101.5 125.1 L102.5 128.5 L104.4 133.7 L105.4 139.6 L104.4 144.9 L101.5 148.5 L97.2 150.5 L92.3 151.1 L87.4 150.8 L82.6 149.8 L78.2 147.9 L74.4 145.1 L71.6 141.4 L69.5 137.6 L67.9 134.5 L65.7 132.7 L62.5 132.1 L58.2 132.0 L53.8 131.5 L50.2 129.9 L48.5 127.2 L48.4 124.0 L49.2 120.9 L49.5 118.1 L48.7 115.6 L46.6 113.0 L44.2 110.0 L42.5 106.8 L42.4 103.5 L43.9 100.5 L46.4 97.9 L49.4 95.7 L52.5 93.7 L55.5 91.9 L58.7 90.3 L62.1 89.0 L65.4 87.9 L68.6 86.7 L71.7 84.9 L74.9 82.6 L78.5 80.2 L82.6 78.6 L87.0 78.5 L91.0 80.1 L94.3 82.9 L97.0 85.8 L99.7 88.0 L103.1 89.1 L107.2 89.6 L111.3 90.6 L114.2 92.8 L115.0 96.1 L113.8 100.0 L112.0 103.5 L111.7 106.1 L114.1 108.1 L119.1 110.2 Z" fill="#9CB8D6" opacity="0.24" filter="url(#tf-wc)"></path></svg></div>
+<div class="tf-par d3"><svg viewBox="0 0 420 260" aria-hidden="true" style="position:absolute;top:0;right:0;width:min(420px,48vw);height:auto;pointer-events:none"><path d="M430 -10 C360 40 300 60 230 70 C170 78 120 110 80 150" fill="none" stroke="#1C1B19" stroke-width="6" stroke-linecap="round"></path><path d="M300 58 C290 90 270 115 240 130" fill="none" stroke="#1C1B19" stroke-width="3.5" stroke-linecap="round"></path><path d="M180 85 C170 60 150 45 120 40" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path><ellipse cx="232" cy="57.9" rx="9.24" ry="13.2" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(0 232 70)"></ellipse><ellipse cx="232" cy="57.9" rx="9.24" ry="13.2" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(72 232 70)"></ellipse><ellipse cx="232" cy="57.9" rx="9.24" ry="13.2" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(144 232 70)"></ellipse><ellipse cx="232" cy="57.9" rx="9.24" ry="13.2" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(216 232 70)"></ellipse><ellipse cx="232" cy="57.9" rx="9.24" ry="13.2" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(288 232 70)"></ellipse><circle cx="232" cy="70" r="3.96" fill="#B4436A"></circle><ellipse cx="150" cy="90.1" rx="7.56" ry="10.799999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(0 150 100)"></ellipse><ellipse cx="150" cy="90.1" rx="7.56" ry="10.799999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(72 150 100)"></ellipse><ellipse cx="150" cy="90.1" rx="7.56" ry="10.799999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(144 150 100)"></ellipse><ellipse cx="150" cy="90.1" rx="7.56" ry="10.799999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(216 150 100)"></ellipse><ellipse cx="150" cy="90.1" rx="7.56" ry="10.799999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(288 150 100)"></ellipse><circle cx="150" cy="100" r="3.2399999999999998" fill="#B4436A"></circle><ellipse cx="240" cy="123.2" rx="6.72" ry="9.6" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(0 240 132)"></ellipse><ellipse cx="240" cy="123.2" rx="6.72" ry="9.6" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(72 240 132)"></ellipse><ellipse cx="240" cy="123.2" rx="6.72" ry="9.6" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(144 240 132)"></ellipse><ellipse cx="240" cy="123.2" rx="6.72" ry="9.6" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(216 240 132)"></ellipse><ellipse cx="240" cy="123.2" rx="6.72" ry="9.6" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(288 240 132)"></ellipse><circle cx="240" cy="132" r="2.88" fill="#B4436A"></circle><ellipse cx="120" cy="31.75" rx="6.3" ry="9.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(0 120 40)"></ellipse><ellipse cx="120" cy="31.75" rx="6.3" ry="9.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(72 120 40)"></ellipse><ellipse cx="120" cy="31.75" rx="6.3" ry="9.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(144 120 40)"></ellipse><ellipse cx="120" cy="31.75" rx="6.3" ry="9.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(216 120 40)"></ellipse><ellipse cx="120" cy="31.75" rx="6.3" ry="9.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(288 120 40)"></ellipse><circle cx="120" cy="40" r="2.6999999999999997" fill="#B4436A"></circle><ellipse cx="330" cy="29.0" rx="8.4" ry="12.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(0 330 40)"></ellipse><ellipse cx="330" cy="29.0" rx="8.4" ry="12.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(72 330 40)"></ellipse><ellipse cx="330" cy="29.0" rx="8.4" ry="12.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(144 330 40)"></ellipse><ellipse cx="330" cy="29.0" rx="8.4" ry="12.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(216 330 40)"></ellipse><ellipse cx="330" cy="29.0" rx="8.4" ry="12.0" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(288 330 40)"></ellipse><circle cx="330" cy="40" r="3.5999999999999996" fill="#B4436A"></circle><ellipse cx="90" cy="140.3" rx="5.88" ry="8.4" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(0 90 148)"></ellipse><ellipse cx="90" cy="140.3" rx="5.88" ry="8.4" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(72 90 148)"></ellipse><ellipse cx="90" cy="140.3" rx="5.88" ry="8.4" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(144 90 148)"></ellipse><ellipse cx="90" cy="140.3" rx="5.88" ry="8.4" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(216 90 148)"></ellipse><ellipse cx="90" cy="140.3" rx="5.88" ry="8.4" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(288 90 148)"></ellipse><circle cx="90" cy="148" r="2.52" fill="#B4436A"></circle><ellipse cx="195" cy="73.4" rx="5.04" ry="7.199999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(0 195 80)"></ellipse><ellipse cx="195" cy="73.4" rx="5.04" ry="7.199999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(72 195 80)"></ellipse><ellipse cx="195" cy="73.4" rx="5.04" ry="7.199999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(144 195 80)"></ellipse><ellipse cx="195" cy="73.4" rx="5.04" ry="7.199999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(216 195 80)"></ellipse><ellipse cx="195" cy="73.4" rx="5.04" ry="7.199999999999999" fill="#F2C6CF" stroke="#B4436A" stroke-width="0.8" transform="rotate(288 195 80)"></ellipse><circle cx="195" cy="80" r="2.16" fill="#B4436A"></circle></svg></div>
+<svg class="tf-petal p1" viewBox="0 0 20 20" aria-hidden="true" style="position:absolute;left:70%;top:10%;width:16px;height:16px;pointer-events:none"><path d="M10 1 C15 5 16 12 10 19 C4 12 5 5 10 1 Z" fill="#F2C6CF" stroke="#B4436A" stroke-width=".8"></path></svg><svg class="tf-petal p2" viewBox="0 0 20 20" aria-hidden="true" style="position:absolute;left:55%;top:4%;width:16px;height:16px;pointer-events:none"><path d="M10 1 C15 5 16 12 10 19 C4 12 5 5 10 1 Z" fill="#F2C6CF" stroke="#B4436A" stroke-width=".8"></path></svg><svg class="tf-petal p3" viewBox="0 0 20 20" aria-hidden="true" style="position:absolute;left:82%;top:0%;width:16px;height:16px;pointer-events:none"><path d="M10 1 C15 5 16 12 10 19 C4 12 5 5 10 1 Z" fill="#F2C6CF" stroke="#B4436A" stroke-width=".8"></path></svg><svg class="tf-petal p4" viewBox="0 0 20 20" aria-hidden="true" style="position:absolute;left:64%;top:16%;width:16px;height:16px;pointer-events:none"><path d="M10 1 C15 5 16 12 10 19 C4 12 5 5 10 1 Z" fill="#F2C6CF" stroke="#B4436A" stroke-width=".8"></path></svg>
+<div style="max-width:1200px;margin:0 auto;padding:56px 24px 40px;display:flex;flex-wrap:wrap;gap:48px;align-items:center;position:relative">
+<div class="tf-hero-exit" style="flex:999 1 520px;min-width:0">
+<p class="tf-glass tf-in" style="--i:0;background:rgba(251,249,244,.66);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);border:1px solid rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32);display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:6px 14px;margin:0;font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#1F3A5F"><span aria-hidden="true" style="width:8px;height:8px;border-radius:99px;background:#B3362B"></span>Contact</p>
+<h1 class="tf-in tf-tex" style="--i:1;font-family:Newsreader,serif;font-weight:500;font-size:clamp(42px,6vw,70px);line-height:1.05;letter-spacing:-.02em;margin:18px 0 0;color:#1C1B19">Talk to a person.<br><span style="color:#6B645C">A real human reads every message.</span></h1>
+<p class="tf-in" style="--i:2;font-size:19px;line-height:1.6;color:#57514A;max-width:56ch;margin:20px 0 0">Questions about the beta, billing, or something that broke. Write it messy. We'll sort it out together.</p>
+
+</div>
+<div class="tf-depth" style="--dx:-16px;flex:1 1 320px;display:flex;justify-content:center"><div class="tf-fade-close-t"><div style="position:relative;width:min(400px,84vw);aspect-ratio:1/1;display:flex;align-items:center;justify-content:center">
+<div class="tf-blob" style="width:320px;height:320px;background:#F2C6CF;opacity:.5;top:8%;left:6%"></div>
+<div class="tf-blob" style="width:280px;height:280px;background:#9CB8D6;opacity:.5;bottom:4%;right:4%"></div>
+<div class="tf-glass" style="background:rgba(251,249,244,.58);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08);position:absolute;inset:9%;border-radius:50%;z-index:2"></div>
+<div style="position:relative;z-index:2;width:74%"><div style="position:relative;width:310px;max-width:80vw;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center">
+<svg viewBox="0 0 200 200" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%"><path d="M168 64 C186 104 170 158 120 176 C68 194 22 160 18 108 C14 58 56 22 104 22 C132 22 150 32 160 44" fill="none" stroke="#1C1B19" stroke-width="7" stroke-linecap="round" opacity=".85"></path></svg>
+<div style="width:58%"><svg class="tf-char" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: In flow — arm swings steadily" data-state="steady">
+<title>Tempo metronome — In flow — arm swings steadily</title>
+<g class="tf-body tf-body--steady" transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<circle cx="88" cy="178" r="4.5" fill="#1C1B19"></circle><circle cx="112" cy="178" r="4.5" fill="#1C1B19"></circle>
+<path d="M92 188 Q100 195 108 188" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+
+<g class="tf-arm tf-arm--steady" transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+
+</svg></div></div></div><div class="tf-glass tf-float" style="background:rgba(251,249,244,.58);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08);position:absolute;top:6%;left:-8%;max-width:230px;border-radius:16px;padding:12px 16px;z-index:3">
+<div style="font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.06em;color:#1F3A5F;text-transform:uppercase">Reply</div>
+<div style="font-size:16px;color:#1C1B19;margin-top:4px;line-height:1.4">By email, in plain words.</div></div><div class="tf-glass tf-float f2" style="background:rgba(251,249,244,.58);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08);position:absolute;bottom:2%;right:-6%;max-width:230px;border-radius:16px;padding:12px 16px;z-index:3">
+<div style="font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.06em;color:#1F3A5F;text-transform:uppercase">Messy is fine</div>
+<div style="font-size:16px;color:#1C1B19;margin-top:4px;line-height:1.4">Bullet points, voice-to-text, typos.</div></div></div></div></div>
+</div>
+<div aria-hidden="true" style="position:relative;height:260px;margin-top:-40px"><svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><filter id="tf-wash2" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="3" seed="7" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="18"></feDisplacementMap><feGaussianBlur stdDeviation="1.4"></feGaussianBlur></filter></defs></svg><svg class="tf-par d1" viewBox="0 0 1440 260" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;left:0;right:0;bottom:0px;width:100%;height:260px"><g filter="url(#tf-wash2)"><path d="M0 260 L0 150 C120 110 200 70 300 95 C390 118 450 60 560 70 C680 80 720 140 840 120 C960 100 1020 40 1140 60 C1260 80 1340 130 1440 110 L1440 260 Z" fill="#5B7FA6" opacity=".18"></path></g></svg><svg class="tf-par d0" viewBox="0 0 1440 260" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;left:0;right:0;bottom:0px;width:100%;height:260px"><g filter="url(#tf-wash2)"><path d="M0 260 L0 190 C140 160 230 120 340 150 C460 182 520 120 640 130 C760 140 820 190 960 175 C1080 162 1160 120 1280 140 C1360 152 1400 170 1440 165 L1440 260 Z" fill="#1F3A5F" opacity=".22"></path></g></svg><svg class="tf-par d0" viewBox="0 0 1440 260" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;left:0;right:0;bottom:0px;width:100%;height:260px"><g filter="url(#tf-wash2)"><path d="M0 260 L0 230 C160 215 260 190 400 205 C560 222 640 200 780 210 C920 220 1040 198 1180 212 C1300 224 1380 215 1440 220 L1440 260 Z" fill="#1F3A5F" opacity=".34"></path></g></svg><svg class="tf-par d2" viewBox="0 0 200 60" aria-hidden="true" style="position:absolute;right:22%;bottom:200px;width:120px"><g stroke="#1C1B19" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".6"><path d="M10 40 q10 -9 20 0 q10 -9 20 0"></path><path d="M70 20 q8 -7 16 0 q8 -7 16 0"></path></g></svg></div>
+</section>
+<section style="position:relative;max-width:1200px;margin:0 auto;padding:50px 24px 90px;isolation:isolate">
+<div class="tf-wc-layer tf-depth " aria-hidden="true" style="--dx:8px;inset:-8% -4%"><svg viewBox="0 0 1000 600" preserveAspectRatio="none" style="width:100%;height:100%;overflow:visible"><path d="M622.6 260.0 L635.7 285.8 L636.9 312.3 L622.2 336.2 L593.1 354.7 L556.3 366.9 L521.0 375.2 L493.9 384.1 L475.9 397.2 L462.7 414.7 L447.6 432.4 L426.4 444.4 L399.3 447.0 L370.6 441.6 L344.6 434.8 L322.1 435.0 L300.0 446.7 L273.8 467.6 L241.6 489.1 L206.5 500.5 L175.0 495.5 L152.8 474.8 L140.7 445.9 L133.4 418.3 L123.2 397.9 L105.2 384.7 L81.2 374.0 L58.8 360.6 L45.9 342.1 L44.7 320.4 L48.9 299.0 L46.8 279.5 L29.3 260.0 L-3.4 236.7 L-39.8 207.3 L-62.3 174.3 L-56.7 144.8 L-20.0 126.6 L37.3 123.1 L97.0 130.0 L142.3 137.0 L166.1 132.7 L173.2 112.0 L175.8 78.7 L185.5 44.3 L207.5 22.1 L238.8 20.0 L271.9 37.3 L300.0 64.9 L321.3 91.1 L339.1 106.6 L358.9 108.7 L384.5 100.8 L416.5 90.0 L451.6 83.0 L485.3 83.9 L513.8 93.2 L535.2 109.4 L549.7 129.9 L559.1 152.0 L566.3 174.0 L574.9 195.0 L587.5 215.4 L604.4 236.6 Z" fill="#F2C6CF" opacity="0.22" filter="url(#tf-wc)"></path><path d="M622.6 260.0 L635.7 285.8 L636.9 312.3 L622.2 336.2 L593.1 354.7 L556.3 366.9 L521.0 375.2 L493.9 384.1 L475.9 397.2 L462.7 414.7 L447.6 432.4 L426.4 444.4 L399.3 447.0 L370.6 441.6 L344.6 434.8 L322.1 435.0 L300.0 446.7 L273.8 467.6 L241.6 489.1 L206.5 500.5 L175.0 495.5 L152.8 474.8 L140.7 445.9 L133.4 418.3 L123.2 397.9 L105.2 384.7 L81.2 374.0 L58.8 360.6 L45.9 342.1 L44.7 320.4 L48.9 299.0 L46.8 279.5 L29.3 260.0 L-3.4 236.7 L-39.8 207.3 L-62.3 174.3 L-56.7 144.8 L-20.0 126.6 L37.3 123.1 L97.0 130.0 L142.3 137.0 L166.1 132.7 L173.2 112.0 L175.8 78.7 L185.5 44.3 L207.5 22.1 L238.8 20.0 L271.9 37.3 L300.0 64.9 L321.3 91.1 L339.1 106.6 L358.9 108.7 L384.5 100.8 L416.5 90.0 L451.6 83.0 L485.3 83.9 L513.8 93.2 L535.2 109.4 L549.7 129.9 L559.1 152.0 L566.3 174.0 L574.9 195.0 L587.5 215.4 L604.4 236.6 Z" fill="none" stroke="#F2C6CF" stroke-width="2" opacity="0.18" filter="url(#tf-wce)"></path><path d="M521.8 232.0 L513.5 244.5 L501.9 255.5 L491.9 265.5 L485.6 275.7 L481.2 286.5 L475.5 297.2 L466.4 306.2 L454.3 313.0 L441.8 318.9 L431.2 326.3 L422.6 337.3 L413.7 351.2 L402.0 364.6 L386.3 372.8 L368.2 372.8 L350.4 364.8 L335.1 352.8 L322.4 341.7 L310.5 334.7 L297.6 331.5 L284.1 328.8 L272.2 323.3 L264.4 313.7 L260.9 301.8 L258.2 291.0 L251.0 283.8 L235.6 279.8 L212.8 276.5 L188.4 270.3 L170.4 259.9 L164.4 246.3 L170.4 232.0 L182.9 219.1 L194.2 207.8 L199.6 196.3 L199.5 183.2 L199.0 168.9 L203.9 155.6 L216.7 146.4 L235.2 142.2 L254.6 140.9 L270.3 138.5 L281.7 131.8 L291.4 120.9 L303.1 110.3 L318.2 105.8 L335.2 111.2 L350.4 125.1 L361.9 141.2 L370.9 151.6 L381.7 151.5 L398.4 141.7 L421.3 128.5 L446.5 119.8 L467.3 120.9 L478.7 132.0 L480.5 148.7 L478.0 165.5 L478.1 178.8 L485.3 188.4 L498.9 196.9 L513.4 206.7 L522.2 218.8 Z" fill="#F2C6CF" opacity="0.15" filter="url(#tf-wc)"></path><path d="M1114.4 420.0 L1086.9 434.4 L1072.2 446.7 L1079.8 462.5 L1106.5 486.7 L1137.9 519.2 L1155.8 553.3 L1148.2 578.9 L1115.4 588.0 L1068.6 580.3 L1023.3 563.9 L990.1 551.5 L970.4 552.6 L957.9 568.8 L944.1 592.9 L924.5 613.9 L900.0 623.6 L874.6 620.8 L851.4 610.6 L829.8 600.4 L807.4 594.3 L783.0 590.8 L758.9 584.7 L740.2 571.9 L730.3 552.3 L727.6 530.4 L724.3 511.6 L711.6 498.5 L685.4 489.3 L650.6 479.0 L619.8 463.5 L606.2 442.6 L616.6 420.0 L646.3 400.5 L682.2 386.2 L709.9 375.0 L721.6 362.3 L719.6 344.8 L713.9 323.0 L715.1 301.6 L728.3 286.0 L751.3 278.7 L777.4 276.9 L800.4 274.7 L818.6 266.7 L834.5 251.6 L852.4 233.2 L874.4 217.5 L900.0 209.2 L926.6 209.0 L952.5 214.2 L977.3 221.1 L1001.7 228.4 L1025.1 237.5 L1044.9 250.8 L1058.6 269.3 L1065.7 290.7 L1070.2 311.0 L1078.4 327.0 L1094.7 338.8 L1117.7 349.7 L1139.3 363.4 L1148.6 381.4 L1139.1 401.6 Z" fill="#9CB8D6" opacity="0.25" filter="url(#tf-wc)"></path><path d="M1114.4 420.0 L1086.9 434.4 L1072.2 446.7 L1079.8 462.5 L1106.5 486.7 L1137.9 519.2 L1155.8 553.3 L1148.2 578.9 L1115.4 588.0 L1068.6 580.3 L1023.3 563.9 L990.1 551.5 L970.4 552.6 L957.9 568.8 L944.1 592.9 L924.5 613.9 L900.0 623.6 L874.6 620.8 L851.4 610.6 L829.8 600.4 L807.4 594.3 L783.0 590.8 L758.9 584.7 L740.2 571.9 L730.3 552.3 L727.6 530.4 L724.3 511.6 L711.6 498.5 L685.4 489.3 L650.6 479.0 L619.8 463.5 L606.2 442.6 L616.6 420.0 L646.3 400.5 L682.2 386.2 L709.9 375.0 L721.6 362.3 L719.6 344.8 L713.9 323.0 L715.1 301.6 L728.3 286.0 L751.3 278.7 L777.4 276.9 L800.4 274.7 L818.6 266.7 L834.5 251.6 L852.4 233.2 L874.4 217.5 L900.0 209.2 L926.6 209.0 L952.5 214.2 L977.3 221.1 L1001.7 228.4 L1025.1 237.5 L1044.9 250.8 L1058.6 269.3 L1065.7 290.7 L1070.2 311.0 L1078.4 327.0 L1094.7 338.8 L1117.7 349.7 L1139.3 363.4 L1148.6 381.4 L1139.1 401.6 Z" fill="none" stroke="#9CB8D6" stroke-width="2" opacity="0.20" filter="url(#tf-wce)"></path><path d="M1090.4 396.0 L1084.0 406.8 L1077.2 416.8 L1073.7 426.9 L1074.1 438.3 L1075.6 451.2 L1073.6 464.0 L1064.7 473.8 L1048.4 478.1 L1027.8 476.4 L1007.7 471.3 L991.7 466.8 L980.8 466.8 L973.1 472.9 L965.5 483.3 L955.6 494.0 L943.2 500.9 L929.9 501.7 L917.4 497.1 L906.7 490.0 L896.8 483.4 L886.1 479.3 L873.3 477.5 L858.9 476.1 L844.5 473.0 L832.7 466.7 L825.1 457.6 L821.6 446.7 L820.7 435.6 L819.8 425.2 L817.0 415.6 L811.6 406.1 L804.5 396.0 L797.9 384.8 L794.5 372.9 L796.5 361.3 L804.7 351.3 L818.4 344.0 L835.1 339.7 L851.4 337.2 L864.5 334.6 L873.1 329.4 L878.2 320.1 L882.6 307.5 L889.1 294.2 L899.7 284.1 L913.8 280.6 L929.1 284.4 L943.2 293.6 L954.8 304.1 L964.7 311.9 L974.8 314.7 L987.1 313.4 L1001.4 311.0 L1015.9 311.1 L1027.9 315.5 L1035.8 323.7 L1040.6 333.6 L1045.1 342.9 L1052.3 350.5 L1063.4 357.2 L1076.3 364.5 L1087.1 373.7 L1092.2 384.6 Z" fill="#9CB8D6" opacity="0.17" filter="url(#tf-wc)"></path></svg></div>
+<div style="position:relative;display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start">
+<div class="tf-glass tf-reveal" style="background:rgba(251,249,244,.58);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08);flex:999 1 520px;min-width:0;border-radius:20px;padding:30px 30px 26px" data-component="ContactForm">
+<h2 class="tf-tex" style="font-family:Newsreader,serif;font-weight:500;font-size:clamp(30px,4vw,44px);line-height:1.15;letter-spacing:-.01em;color:#1C1B19;margin:12px 0 0;margin:0">Write to us</h2>
+<form data-send style="margin-top:22px;display:flex;flex-direction:column;gap:18px" >
+<div><label class="tp-label" for="c-email">Your email</label><input class="tp-field" id="c-email" type="email" autocomplete="email" dir="ltr" placeholder="you@example.com" required><p class="tp-help">We only use it to answer you.</p></div>
+<div><label class="tp-label" for="c-topic">What is it about?</label><select class="tp-field" id="c-topic" style="height:50px"><option>Beta access</option><option>Billing and the $1 trial</option><option>Something broke</option><option>An idea for Tempo</option><option>Something else</option></select></div>
+<div><label class="tp-label" for="c-msg">Your message</label><textarea class="tp-field" id="c-msg" rows="6" dir="auto" placeholder="Say it however it comes out." required style="resize:vertical"></textarea></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><button type="submit" class="tp-btn tp-btn--main tf-shine">Send message</button><span style="font-size:14px;color:#57514A">No account needed.</span></div>
+</form>
+<div data-sent hidden><p role="status" style="margin:16px 0 0;font-size:16px;color:#3B6948;display:flex;gap:8px;align-items:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="#3B6948" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg> Thanks. Your message is in. We'll answer by email.</p></div>
+</div>
+<div style="flex:1 1 300px;display:flex;flex-direction:column;gap:14px">
+<div class="tf-glass tf-stag tf-tilt" style="--i:0;background:rgba(251,249,244,.66);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);border:1px solid rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32);border-radius:18px;padding:20px 22px"><p style="font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#1F3A5F;margin:0">Beta testers</p><p style="font-family:'Source Sans 3',sans-serif;font-size:17px;line-height:1.6;color:#57514A;margin:8px 0 0;margin-top:8px">Already approved? Sign in with a magic link. No password.</p><a href="sign-in-sign-in.html" class="tp-btn tp-btn--line" style="margin-top:12px">Beta tester? Sign in</a></div>
+<div class="tf-glass tf-stag tf-tilt" style="--i:1;background:rgba(251,249,244,.66);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);border:1px solid rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32);border-radius:18px;padding:20px 22px"><p style="font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#1F3A5F;margin:0">Prices and the trial</p><p style="font-family:'Source Sans 3',sans-serif;font-size:17px;line-height:1.6;color:#57514A;margin:8px 0 0;margin-top:8px">Most billing answers are on the pricing page, with every price visible.</p><a href="public-pricing.html" style="display:inline-block;margin-top:10px;color:#1F3A5F;font-weight:600">See pricing and questions</a></div>
+<div class="tf-reveal" style="background:#FBF9F4;border:1px solid #D9D0C1;border-radius:14px;padding:24px;box-shadow:0 1px 2px rgba(27,25,22,.05),0 4px 10px -8px rgba(27,25,22,.16);display:flex;gap:16px;align-items:flex-start"><div style="width:52px;flex:none"><svg class="tf-char" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: On a break — arm at rest, tea in hand" data-state="resting">
+<title>Tempo metronome — On a break — arm at rest, tea in hand</title>
+<g class="tf-body tf-body--resting" transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<path d="M83 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path><path d="M107 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<path d="M93 189 Q100 194 107 189" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+
+<g class="tf-arm tf-arm--resting" transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+<g transform="translate(150 196)"><path d="M0 0 h26 l-3 16 q-10 4 -20 0z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5" stroke-linejoin="round"></path>
+<path d="M26 4 q8 1 5 8 q-2 3 -7 2" fill="none" stroke="#1C1B19" stroke-width="2.5"></path>
+<path d="M8 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" class="tf-steam" stroke-width="1.8" stroke-linecap="round" opacity=".55"></path>
+<path d="M16 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" class="tf-steam st2" stroke-width="1.8" stroke-linecap="round" opacity=".55"></path></g>
+</svg></div><div><p style="margin:0;font-weight:600;color:#1C1B19">Tempo is a coach, not a therapist.</p><p style="font-family:'Source Sans 3',sans-serif;font-size:17px;line-height:1.6;color:#57514A;margin:8px 0 0;margin-top:6px">If things feel like a crisis, please contact your local emergency line. In Israel you can call ERAN on <span class="tp-num">1201</span>.</p></div></div>
+</div></div>
+<p style="text-align:center;margin:28px 0 0"><span class="tp-open"><b>OPEN</b> This page has no ticket yet. Copy, topics and the reply promise are new (EXTRAPOLATED).</span></p>
+</section>
+<section id="signin" style="position:relative;overflow:hidden;background:#1F3A5F;color:#F7F3EA">
+<svg aria-hidden="true" viewBox="0 0 1000 100" preserveAspectRatio="none" style="position:absolute;left:0;right:0;width:100%;height:48px;top:-2px;pointer-events:none;z-index:1"><path d="M0 0.0 L0 65.7 L25 70.4 L50 57.5 L75 49.8 L100 39.9 L125 73.5 L150 65.4 L175 79.4 L200 60.1 L225 77.5 L250 51.3 L275 73.8 L300 67.1 L325 48.6 L350 51.5 L375 55.6 L400 30.0 L425 46.0 L450 57.6 L475 32.2 L500 59.4 L525 55.9 L550 66.2 L575 45.0 L600 36.7 L625 73.8 L650 76.9 L675 62.0 L700 46.7 L725 52.4 L750 73.2 L775 55.7 L800 85.4 L825 65.4 L850 43.8 L875 62.3 L900 44.8 L925 69.3 L950 65.7 L975 44.9 L1000 50.1 L1000 0.0 Z" fill="#F7F3EA" filter="url(#tf-tear)"></path></svg>
+<div class="tf-wc-layer tf-depth " aria-hidden="true" style="--dx:12px;inset:0"><svg viewBox="0 0 1000 600" preserveAspectRatio="none" style="width:100%;height:100%;overflow:visible"><path d="M422.9 140.0 L417.2 159.8 L402.0 177.5 L380.2 192.1 L357.5 203.8 L339.1 214.7 L326.8 227.0 L318.1 241.2 L308.3 255.7 L294.3 267.7 L276.6 276.1 L258.1 283.2 L241.6 293.7 L226.8 311.8 L210.3 337.4 L188.3 364.2 L160.0 382.7 L129.1 384.5 L101.9 367.7 L82.9 338.2 L71.4 306.8 L61.8 283.4 L47.1 271.8 L24.6 268.6 L-2.0 266.3 L-24.9 258.3 L-37.5 242.9 L-40.1 223.4 L-40.1 204.6 L-47.7 189.1 L-68.4 175.4 L-98.2 159.8 L-124.4 140.0 L-132.7 117.5 L-116.1 97.2 L-79.9 83.2 L-38.7 75.8 L-8.9 69.6 L1.2 57.2 L-5.0 34.4 L-14.8 3.6 L-14.5 -25.9 L2.9 -43.4 L34.4 -43.2 L70.6 -28.3 L101.9 -9.4 L124.6 1.3 L141.9 -3.5 L160.0 -22.1 L183.4 -45.3 L211.6 -62.1 L239.9 -65.5 L263.7 -55.3 L281.4 -37.2 L295.5 -18.2 L310.2 -2.8 L328.2 8.8 L348.5 19.3 L368.1 31.5 L384.1 46.6 L395.8 63.8 L405.0 82.0 L413.4 100.7 L420.4 120.0 Z" fill="#5B7FA6" opacity="0.55" filter="url(#tf-wc)"></path><path d="M422.9 140.0 L417.2 159.8 L402.0 177.5 L380.2 192.1 L357.5 203.8 L339.1 214.7 L326.8 227.0 L318.1 241.2 L308.3 255.7 L294.3 267.7 L276.6 276.1 L258.1 283.2 L241.6 293.7 L226.8 311.8 L210.3 337.4 L188.3 364.2 L160.0 382.7 L129.1 384.5 L101.9 367.7 L82.9 338.2 L71.4 306.8 L61.8 283.4 L47.1 271.8 L24.6 268.6 L-2.0 266.3 L-24.9 258.3 L-37.5 242.9 L-40.1 223.4 L-40.1 204.6 L-47.7 189.1 L-68.4 175.4 L-98.2 159.8 L-124.4 140.0 L-132.7 117.5 L-116.1 97.2 L-79.9 83.2 L-38.7 75.8 L-8.9 69.6 L1.2 57.2 L-5.0 34.4 L-14.8 3.6 L-14.5 -25.9 L2.9 -43.4 L34.4 -43.2 L70.6 -28.3 L101.9 -9.4 L124.6 1.3 L141.9 -3.5 L160.0 -22.1 L183.4 -45.3 L211.6 -62.1 L239.9 -65.5 L263.7 -55.3 L281.4 -37.2 L295.5 -18.2 L310.2 -2.8 L328.2 8.8 L348.5 19.3 L368.1 31.5 L384.1 46.6 L395.8 63.8 L405.0 82.0 L413.4 100.7 L420.4 120.0 Z" fill="none" stroke="#5B7FA6" stroke-width="2" opacity="0.44" filter="url(#tf-wce)"></path><path d="M306.9 116.0 L308.3 124.1 L319.8 134.1 L335.0 147.2 L345.0 161.8 L343.4 174.5 L329.8 182.0 L309.5 184.1 L290.3 184.0 L277.6 186.7 L271.4 195.6 L267.6 210.0 L260.8 224.5 L248.5 232.6 L232.3 230.0 L216.1 218.0 L203.2 202.7 L193.6 191.7 L184.4 189.9 L171.9 196.6 L155.2 206.3 L137.2 212.3 L122.4 210.4 L114.1 200.7 L111.7 187.4 L110.8 175.2 L105.8 166.7 L93.9 161.6 L76.4 157.0 L58.7 150.2 L46.3 140.3 L42.2 128.4 L45.6 116.0 L53.1 104.5 L61.6 94.0 L70.0 84.5 L79.8 76.1 L92.4 69.8 L107.6 66.1 L122.8 64.5 L134.5 62.4 L140.7 56.6 L142.4 45.1 L143.4 28.7 L147.8 11.6 L157.6 -1.2 L172.2 -5.8 L188.3 -1.9 L203.2 7.4 L215.6 17.5 L226.5 24.8 L237.2 28.5 L248.9 29.9 L261.2 31.4 L273.2 34.3 L284.9 38.3 L297.2 42.7 L311.1 46.9 L325.9 52.0 L338.5 59.6 L344.6 70.3 L341.3 83.3 L329.8 96.4 L315.8 107.4 Z" fill="#5B7FA6" opacity="0.39" filter="url(#tf-wc)"></path><path d="M1051.8 420.0 L1069.1 442.2 L1078.8 466.4 L1074.0 489.6 L1053.7 508.4 L1023.5 521.5 L991.8 530.4 L965.0 538.5 L944.6 548.4 L927.7 560.4 L910.1 571.9 L889.7 580.1 L867.4 584.6 L845.3 587.9 L824.3 593.8 L803.3 604.6 L780.0 618.3 L753.6 629.2 L726.2 631.1 L701.8 621.1 L683.3 602.0 L670.0 580.6 L656.7 563.9 L637.5 555.4 L609.2 553.2 L574.2 551.8 L539.1 545.5 L511.1 532.1 L493.4 512.6 L483.9 490.1 L478.0 466.9 L472.7 443.6 L469.9 420.0 L475.5 396.6 L495.0 375.8 L528.0 360.4 L567.1 351.2 L600.5 345.2 L618.8 336.0 L620.6 318.0 L613.6 290.2 L610.0 258.4 L619.6 232.8 L644.6 222.4 L679.0 229.7 L713.2 248.2 L740.7 265.9 L761.3 271.6 L780.0 261.0 L802.9 239.1 L831.9 216.5 L864.1 203.7 L893.8 205.7 L917.0 220.1 L934.2 240.0 L949.6 258.8 L967.3 273.9 L987.6 287.1 L1007.1 301.7 L1020.6 319.7 L1026.0 340.5 L1026.1 361.8 L1027.6 381.6 L1036.0 400.3 Z" fill="#9CB8D6" opacity="0.28" filter="url(#tf-wc)"></path><path d="M1051.8 420.0 L1069.1 442.2 L1078.8 466.4 L1074.0 489.6 L1053.7 508.4 L1023.5 521.5 L991.8 530.4 L965.0 538.5 L944.6 548.4 L927.7 560.4 L910.1 571.9 L889.7 580.1 L867.4 584.6 L845.3 587.9 L824.3 593.8 L803.3 604.6 L780.0 618.3 L753.6 629.2 L726.2 631.1 L701.8 621.1 L683.3 602.0 L670.0 580.6 L656.7 563.9 L637.5 555.4 L609.2 553.2 L574.2 551.8 L539.1 545.5 L511.1 532.1 L493.4 512.6 L483.9 490.1 L478.0 466.9 L472.7 443.6 L469.9 420.0 L475.5 396.6 L495.0 375.8 L528.0 360.4 L567.1 351.2 L600.5 345.2 L618.8 336.0 L620.6 318.0 L613.6 290.2 L610.0 258.4 L619.6 232.8 L644.6 222.4 L679.0 229.7 L713.2 248.2 L740.7 265.9 L761.3 271.6 L780.0 261.0 L802.9 239.1 L831.9 216.5 L864.1 203.7 L893.8 205.7 L917.0 220.1 L934.2 240.0 L949.6 258.8 L967.3 273.9 L987.6 287.1 L1007.1 301.7 L1020.6 319.7 L1026.0 340.5 L1026.1 361.8 L1027.6 381.6 L1036.0 400.3 Z" fill="none" stroke="#9CB8D6" stroke-width="2" opacity="0.22" filter="url(#tf-wce)"></path><path d="M954.1 394.0 L953.0 403.7 L952.9 413.6 L953.2 423.9 L952.2 434.5 L948.3 444.7 L941.8 454.0 L934.4 462.9 L927.8 472.7 L922.5 484.9 L917.1 499.4 L908.9 513.9 L896.2 524.6 L879.0 528.3 L860.0 524.0 L842.0 514.2 L826.8 503.5 L813.9 496.5 L801.1 494.7 L787.1 496.1 L772.5 496.2 L760.2 491.2 L752.6 480.6 L749.7 467.2 L747.8 455.6 L740.8 449.1 L724.4 447.4 L699.5 447.1 L672.6 443.8 L653.9 434.9 L651.2 421.3 L665.8 406.4 L691.4 394.0 L716.7 385.5 L731.1 379.2 L730.1 371.1 L716.8 358.5 L700.0 341.1 L689.0 322.2 L689.7 306.2 L702.0 296.6 L721.5 294.0 L742.7 295.9 L761.5 298.7 L776.7 299.6 L789.3 297.7 L801.2 293.7 L813.5 289.0 L826.8 284.6 L841.1 280.7 L856.5 277.5 L872.9 275.5 L889.4 276.1 L904.6 280.5 L916.6 289.2 L924.4 301.2 L928.9 314.4 L931.7 326.8 L935.3 337.5 L940.6 346.6 L946.9 355.2 L952.4 364.3 L955.3 374.1 L955.5 384.1 Z" fill="#9CB8D6" opacity="0.20" filter="url(#tf-wc)"></path><path d="M1120.6 90.0 L1120.4 103.9 L1108.9 116.2 L1089.0 125.2 L1067.2 131.1 L1050.6 136.1 L1042.6 143.5 L1041.6 155.0 L1042.2 169.7 L1038.7 183.8 L1028.2 193.0 L1011.9 194.9 L993.6 190.8 L976.8 184.7 L963.2 181.0 L951.6 182.2 L940.0 187.2 L927.0 192.7 L913.3 194.8 L900.4 191.9 L889.7 184.8 L880.9 176.3 L872.2 169.1 L861.6 164.5 L848.0 161.8 L832.2 159.0 L816.4 154.4 L802.8 147.2 L792.8 137.5 L787.1 126.2 L785.9 113.9 L789.2 101.6 L797.1 90.0 L808.3 79.9 L820.1 71.4 L828.9 63.7 L831.6 55.0 L827.9 43.3 L820.8 27.9 L815.6 10.4 L817.2 -5.8 L827.8 -16.7 L845.5 -20.4 L865.9 -18.1 L884.8 -14.0 L900.2 -12.3 L913.2 -15.2 L925.9 -21.3 L940.0 -26.2 L954.5 -25.1 L967.1 -16.3 L975.6 -1.6 L980.4 14.0 L984.3 25.4 L991.2 30.3 L1003.4 29.8 L1020.1 27.5 L1038.0 27.2 L1053.5 30.8 L1065.2 37.8 L1074.8 46.5 L1085.1 55.7 L1097.9 65.5 L1111.4 76.8 Z" fill="#F2C6CF" opacity="0.22" filter="url(#tf-wc)"></path><path d="M1120.6 90.0 L1120.4 103.9 L1108.9 116.2 L1089.0 125.2 L1067.2 131.1 L1050.6 136.1 L1042.6 143.5 L1041.6 155.0 L1042.2 169.7 L1038.7 183.8 L1028.2 193.0 L1011.9 194.9 L993.6 190.8 L976.8 184.7 L963.2 181.0 L951.6 182.2 L940.0 187.2 L927.0 192.7 L913.3 194.8 L900.4 191.9 L889.7 184.8 L880.9 176.3 L872.2 169.1 L861.6 164.5 L848.0 161.8 L832.2 159.0 L816.4 154.4 L802.8 147.2 L792.8 137.5 L787.1 126.2 L785.9 113.9 L789.2 101.6 L797.1 90.0 L808.3 79.9 L820.1 71.4 L828.9 63.7 L831.6 55.0 L827.9 43.3 L820.8 27.9 L815.6 10.4 L817.2 -5.8 L827.8 -16.7 L845.5 -20.4 L865.9 -18.1 L884.8 -14.0 L900.2 -12.3 L913.2 -15.2 L925.9 -21.3 L940.0 -26.2 L954.5 -25.1 L967.1 -16.3 L975.6 -1.6 L980.4 14.0 L984.3 25.4 L991.2 30.3 L1003.4 29.8 L1020.1 27.5 L1038.0 27.2 L1053.5 30.8 L1065.2 37.8 L1074.8 46.5 L1085.1 55.7 L1097.9 65.5 L1111.4 76.8 Z" fill="none" stroke="#F2C6CF" stroke-width="2" opacity="0.18" filter="url(#tf-wce)"></path><path d="M1057.3 76.0 L1056.8 83.0 L1050.5 89.2 L1040.1 93.7 L1029.1 96.7 L1021.3 99.4 L1018.4 103.8 L1019.5 110.8 L1021.3 119.8 L1020.4 128.4 L1014.9 134.0 L1005.6 134.9 L994.8 131.7 L985.1 127.1 L977.5 124.3 L971.4 125.3 L965.2 129.9 L957.7 135.6 L949.0 139.4 L940.6 139.3 L933.7 135.3 L928.8 129.1 L924.9 123.1 L920.5 118.5 L914.6 115.4 L907.7 112.8 L900.9 109.5 L895.5 105.1 L891.8 99.7 L889.0 94.0 L886.0 88.3 L882.2 82.4 L878.6 76.0 L877.2 69.2 L879.4 62.7 L885.5 57.1 L894.0 53.0 L902.3 49.8 L908.4 46.4 L912.1 42.0 L914.4 36.4 L917.6 30.7 L922.8 26.5 L930.1 24.8 L938.2 25.2 L945.8 26.1 L952.3 25.6 L958.4 22.4 L965.2 17.0 L973.4 11.4 L982.6 7.9 L991.6 8.1 L999.2 11.9 L1004.8 18.1 L1008.8 25.1 L1011.9 31.6 L1015.0 37.2 L1018.3 42.0 L1021.8 46.5 L1025.8 50.7 L1030.7 54.8 L1037.2 59.0 L1044.9 63.6 L1052.5 69.3 Z" fill="#F2C6CF" opacity="0.15" filter="url(#tf-wc)"></path></svg></div>
+<div aria-hidden="true" style="position:absolute;left:0;right:0;bottom:0;opacity:.5"><svg viewBox="0 0 600 90" preserveAspectRatio="none" aria-hidden="true" style="display:block;width:100%;height:80px"><path class="tf-wv-swell sw1" d="M0 90 L0 46 C60 34 110 28 170 38 C220 46 250 30 300 26 C360 22 400 40 460 36 C520 32 560 24 600 30 L600 90 Z" fill="#9CB8D6" opacity="0.55"></path><path class="tf-wv-swell sw2" d="M0 90 L0 60 C50 52 90 44 150 52 C210 60 250 46 310 44 C370 42 420 58 480 54 C530 50 570 44 600 48 L600 90 Z" fill="#5B7FA6" opacity="0.45"></path><path class="tf-wv-swell sw3" d="M0 90 L0 74 C70 66 120 62 190 70 C260 78 310 64 380 64 C450 64 510 76 600 70 L600 90 Z" fill="#1F3A5F" opacity="0.55"></path><path d="M0 46 C60 34 110 28 170 38 C220 46 250 30 300 26 C360 22 400 40 460 36 C520 32 560 24 600 30" fill="none" stroke="#F7F3EA" stroke-width="1.6" opacity=".7"></path></svg></div>
+<div style="max-width:1200px;margin:0 auto;padding:100px 24px 80px;display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;position:relative">
+<div style="flex:999 1 480px;min-width:0">
+<h2 class="tf-tex tf-reveal" style="font-family:Newsreader,serif;font-weight:500;font-size:clamp(32px,4.4vw,52px);line-height:1.1;margin:0;color:#F7F3EA">Your brain deserves better than another to-do list.</h2>
+<p style="font-size:18px;line-height:1.6;color:#E0E7EE;margin:14px 0 0;max-width:52ch">We're letting people in slowly, so the coach gets to know each of you. Pour the tea and save your spot.</p>
+<div style="margin-top:26px;display:flex;flex-wrap:wrap;gap:12px">
+<a href="index.html#top" class="tf-shine" style="display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:999px;background:#F7F3EA;color:#1F3A5F;font-weight:600;text-decoration:none">Join the waitlist</a>
+<a href="sign-in-sign-in.html" style="display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:999px;border:1.5px solid #F7F3EA;color:#F7F3EA;font-weight:600;text-decoration:none">Beta tester? Sign in</a>
+</div></div>
+<div class="tf-depth" style="--dx:-12px;flex:0 1 380px;display:flex;justify-content:center"><div class="tf-fade-close tf-play" style="position:relative;width:min(300px,72vw);aspect-ratio:200/240"><div aria-hidden="true" style="position:absolute;inset:-28% -32%;border-radius:50%;background:radial-gradient(closest-side,rgba(247,243,234,.97) 0%,rgba(247,243,234,.97) 40%,rgba(247,243,234,0) 100%);opacity:.96"></div><div style="position:relative"><svg class="tf-char" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: On a break — arm at rest, tea in hand" data-state="resting">
+<title>Tempo metronome — On a break — arm at rest, tea in hand</title>
+<g class="tf-body tf-body--resting" transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"></path>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"></rect>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"></path>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"></path><path d="M93 90h4"></path><path d="M94 105h4"></path><path d="M95 120h4"></path><path d="M96 135h4"></path><path d="M104 75h4"></path><path d="M103 90h4"></path><path d="M102 105h4"></path><path d="M101 120h4"></path><path d="M100 135h4"></path></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"></ellipse>
+<path d="M83 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path><path d="M107 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+<path d="M93 189 Q100 194 107 189" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"></path>
+
+<g class="tf-arm tf-arm--resting" transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"></line>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"></rect>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"></circle>
+</g>
+<g transform="translate(150 196)"><path d="M0 0 h26 l-3 16 q-10 4 -20 0z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5" stroke-linejoin="round"></path>
+<path d="M26 4 q8 1 5 8 q-2 3 -7 2" fill="none" stroke="#1C1B19" stroke-width="2.5"></path>
+<path d="M8 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" class="tf-steam" stroke-width="1.8" stroke-linecap="round" opacity=".55"></path>
+<path d="M16 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" class="tf-steam st2" stroke-width="1.8" stroke-linecap="round" opacity=".55"></path></g>
+</svg></div></div></div>
+</div></section>
+</main>
+<footer data-component="SiteFooter" class="tf-reveal" style="max-width:1200px;margin:0 auto;padding:32px 24px 48px;display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between;font-size:15px;color:#57514A">
+<div style="display:flex;align-items:center;gap:10px"><svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32" style="width:30px;height:30px;flex:none;display:inline-block;vertical-align:middle"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg><span>Tempo Flow · Find your rhythm.</span></div>
+<p style="margin:0;max-width:52ch">Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line.</p>
+<nav aria-label="Footer" style="display:flex;gap:18px;flex-wrap:wrap"><a href="public-pricing.html">Pricing</a><a href="public-about.html">About</a><a href="public-contact.html">Contact</a><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="public-contact.html?lang=he" lang="he">עברית</a></nav>
+</footer>
+</div>
+
+
+</body>
+</html><script>
+(function(){
+var reduce=false;try{reduce=matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
+var els=document.querySelectorAll('.tf-play');
+if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('tf-on');io.unobserve(e.target)}})},{threshold:.35});els.forEach(function(el){io.observe(el)})}else{els.forEach(function(el){el.classList.add('tf-on')})}
+var root=document.querySelector('.tf-root');
+if(root&&!reduce&&matchMedia('(pointer: fine)').matches){var raf=0,x=0,y=0;root.addEventListener('pointermove',function(e){x=e.clientX/innerWidth*2-1;y=e.clientY/innerHeight*2-1;if(!raf)raf=requestAnimationFrame(function(){raf=0;root.style.setProperty('--mx',x.toFixed(3));root.style.setProperty('--my',y.toFixed(3))})})}
+document.querySelectorAll('form[data-send]').forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();var p=document.querySelector('[data-sent]');if(p)p.hidden=false})});
+document.querySelectorAll('form[data-join]').forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();var p=f.parentNode.querySelector('[data-joined]')||document.querySelector('[data-joined]');if(p)p.hidden=false})});
+})();
+</script>
+<script src="../assets/tp-polish.js" defer></script>
+</body></html>
+
+<script>
+(function(){
+var q=new URLSearchParams(location.search);
+var lang=q.get('lang')==='he'?'he':'en';
+var HE={
+"Skip to content":"\u05d3\u05d9\u05dc\u05d5\u05d2 \u05dc\u05ea\u05d5\u05db\u05df",
+"Pricing":"מחירים","About":"אודות","Contact":"יצירת קשר","עברית":"English","Beta tester? Sign in":"בודקי בטא? כניסה",
+"Talk to a person.":"מדברים עם בן אדם.","A real human reads every message.":"בן אדם אמיתי קורא כל הודעה.",
+"Questions about the beta, billing, or something that broke. Write it messy. We'll sort it out together.":"שאלות על הבטא, על החיוב, או משהו שהתקלקל. כותבים איך שבא. נסדר את זה יחד.",
+"Reply":"תשובה","By email, in plain words.":"במייל, במילים פשוטות.","Messy is fine":"מבולגן זה בסדר","Bullet points, voice-to-text, typos.":"נקודות, הקלדה קולית, שגיאות.",
+"Write to us":"כותבים לנו","Your email":"האימייל שלכם","We only use it to answer you.":"אנחנו משתמשים בו רק כדי לענות לכם.",
+"What is it about?":"על מה זה?","Your message":"ההודעה שלכם","Say it however it comes out.":"כתבו איך שזה יוצא.",
+"Beta access":"גישה לבטא","Billing and the $1 trial":"חיוב וניסיון ב-1$","Something broke":"משהו התקלקל","An idea for Tempo":"רעיון ל-Tempo","Something else":"משהו אחר",
+"Send message":"שליחת הודעה","No account needed.":"לא צריך חשבון.",
+"Thanks. Your message is in. We'll answer by email.":"תודה. ההודעה שלכם התקבלה. נענה במייל.",
+"Beta testers":"בודקי בטא","Already approved? Sign in with a magic link. No password.":"כבר אושרתם? נכנסים עם קישור במייל. בלי סיסמה.",
+"Prices and the trial":"מחירים וניסיון","Most billing answers are on the pricing page, with every price visible.":"רוב התשובות על חיוב נמצאות בעמוד המחירים, עם כל מחיר גלוי.","See pricing and questions":"למחירים ולשאלות",
+"Tempo is a coach, not a therapist.":"Tempo הוא מאמן, לא מטפל.",
+"If things feel like a crisis, please contact your local emergency line. In Israel you can call ERAN on":"אם זה מרגיש כמו משבר, פנו לקו החירום המקומי. בישראל אפשר להתקשר לערן",
+"This page has no ticket yet. Copy, topics and the reply promise are new (EXTRAPOLATED).":"העמוד הזה עדיין בלי טיקט. הטקסט, הנושאים והבטחת התשובה חדשים (EXTRAPOLATED).",
+"Your brain deserves better than another to-do list.":"המוח שלכם מגיע ליותר מעוד רשימת מטלות.",
+"We're letting people in slowly, so the coach gets to know each of you. Pour the tea and save your spot.":"אנחנו מכניסים אנשים לאט, כדי שהמאמן יכיר כל אחד מכם. מוזגים תה ושומרים מקום.",
+"Join the waitlist":"להצטרף לרשימת ההמתנה",
+"Tempo Flow · Find your rhythm.":"Tempo Flow · מוצאים את הקצב.",
+"Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line.":"Tempo הוא מאמן, לא מטפל. אם אתם במשבר, פנו לקו החימום המקומי.",
+"Privacy":"פרטיות","Terms":"תנאים",
+"Tempo metronome mascot: In flow — arm swings steadily":"המטרונום של Tempo: בזרימה — היד נעה בקצב יציב",
+"Tempo metronome mascot: On a break — arm at rest, tea in hand":"המטרונום של Tempo: בהפסקה — היד נחה, תה ביד",
+"Tempo metronome — In flow — arm swings steadily":"מטרונום Tempo — בזרימה — היד נעה בקצב יציב",
+"Tempo metronome — On a break — arm at rest, tea in hand":"מטרונום Tempo — בהפסקה — היד נחה, תה ביד"
+};
+
+function applyHE(){
+  document.documentElement.lang='he';document.documentElement.dir='rtl';
+  document.body.classList.add('tp-he');document.title='Tempo Flow — יצירת קשר';
+  var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentNode;if(!p)return 2;var t=p.nodeName;if(t==='SCRIPT'||t==='STYLE')return 2;return n.nodeValue.trim()?1:2;}});
+  var n,items=[];
+  while(n=w.nextNode())items.push(n);
+  items.forEach(function(node){var raw=node.nodeValue;var key=raw.trim();if(HE[key]){var lead=raw.match(/^\s*/)[0],trail=raw.match(/\s*$/)[0];node.nodeValue=lead+HE[key]+trail;}});
+  ['placeholder','aria-label','title'].forEach(function(attr){
+    document.querySelectorAll('['+attr+']').forEach(function(el){var v=el.getAttribute(attr);if(v&&HE[v.trim()])el.setAttribute(attr,HE[v.trim()]);});
+  });
+  document.querySelectorAll('a[href*="?lang=he"]').forEach(function(a){a.href=a.href.replace('?lang=he','?lang=en');a.setAttribute('lang','en');a.textContent='English';});
+}
+
+function strip(){
+  var wrap=document.createElement('div');wrap.className='tp-state-strip';wrap.setAttribute('aria-label','Prototype state strip');
+  var lbl=document.createElement('b');lbl.textContent='State';wrap.appendChild(lbl);
+  ['default','success','invalid','error','offline'].forEach(function(s){
+    var a=document.createElement('a');a.href='?state='+s+(lang==='he'?'&lang=he':'');a.textContent=s;
+    if((q.get('state')||'default')===s)a.setAttribute('aria-current','true');
+    wrap.appendChild(a);
+  });
+  var he=document.createElement('a');he.href=lang==='he'?'?state='+(q.get('state')||'default'):'?state='+(q.get('state')||'default')+'&lang=he';
+  he.textContent=lang==='he'?'English':'עברית';he.setAttribute('lang',lang==='he'?'en':'he');wrap.appendChild(he);
+  var root=document.querySelector('.tf-root')||document.body;
+  root.insertBefore(wrap,root.firstChild);
+}
+
+function mk(txt){var p=document.createElement('p');p.className='tp-err';p.setAttribute('role','alert');p.textContent=txt;return p;}
+
+function states(){
+  var state=q.get('state')||'default';
+  var form=document.querySelector('form[data-send]');
+  var sent=document.querySelector('[data-sent]');
+  var email=document.getElementById('c-email');
+  if(state==='success'){if(form)form.hidden=true;if(sent)sent.hidden=false;return;}
+  if(state==='invalid'&&email){email.setAttribute('aria-invalid','true');email.insertAdjacentElement('afterend',mk(lang==='he'?'האימייל לא נראה תקין. בדקו ונסו שוב.':'That email doesn\'t look right. Check it and try again.'));return;}
+  if(state==='error'&&form){
+    form.appendChild(mk(lang==='he'?'לא הצלחנו לשלוח. שום דבר לא אבד. נסו שוב.':'We couldn\'t send it. Nothing was lost. Try again.'));
+    var a=document.createElement('a');a.className='tp-btn tp-btn--line';a.style.alignSelf='flex-start';a.href='?state=default'+(lang==='he'?'&lang=he':'');a.textContent=lang==='he'?'ניסיון נוסף':'Try again';form.appendChild(a);return;
+  }
+  if(state==='offline'){
+    var b=document.createElement('div');b.className='tp-offline';b.setAttribute('role','status');
+    b.textContent=lang==='he'?'אין חיבור לאינטרנט. הדף עדיין עובד. כדי לשלוח צריך חיבור.':'You\'re offline. This page still works. Sending needs a connection.';
+    var root=document.querySelector('.tf-root')||document.body;var header=root.querySelector('header');
+    if(header&&header.nextSibling)root.insertBefore(b,header.nextSibling);else root.appendChild(b);
+  }
+}
+
+if(lang==='he')applyHE();
+strip();
+states();
+})();
+</script>

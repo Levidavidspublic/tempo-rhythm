@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo Flow - All screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ground:#F7F3EA;--paper:#FBF9F4;--ink:#1C1B19;--muted:#57514A;--line:#E2DACB;--accent:#1F3A5F;--on-accent:#F7F3EA;--seal:#B3362B;--radius:16px;--serif:"Newsreader",Georgia,serif;--sans:"Source Sans 3",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1360px;margin:0 auto;padding:0 28px}
+header.top{position:sticky;top:0;z-index:20;background:rgba(247,243,234,.86);backdrop-filter:blur(14px) saturate(140%);border-block-end:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:18px;min-height:64px;flex-wrap:wrap;padding-block:10px}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-size:22px;text-decoration:none}
+.brand svg{display:block}
+.search{flex:1 1 260px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:0 14px;min-height:42px}
+.search input{border:0;background:none;font:inherit;color:inherit;width:100%;outline:none;min-height:40px}
+.search svg{flex:none;color:var(--muted)}
+.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--paper);border-radius:999px;min-height:34px;padding:0 12px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.count{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.hero{padding:54px 0 10px}
+h1{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5vw,58px);line-height:1.04;margin:0 0 12px}
+.lede{max-width:62ch;color:var(--muted);font-size:18px;line-height:1.6;margin:0}
+.dots{display:flex;gap:10px;flex-wrap:wrap;margin-block-start:20px}
+.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--muted)}
+.pill b{font-family:var(--mono);font-weight:500;color:var(--ink)}
+section.phase{padding:34px 0 6px;scroll-margin-top:90px}
+.phase-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-block-end:6px}
+h2{font-family:var(--serif);font-weight:500;font-size:30px;margin:0}
+.phase-note{color:var(--muted);font-size:14px;margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:22px;margin-block-start:18px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:0 1px 2px rgba(28,27,25,.05),0 14px 30px -18px rgba(28,27,25,.28);display:flex;flex-direction:column}
+.shot{position:relative;aspect-ratio:16/10;background:#EFE9DC;overflow:hidden}
+.shot iframe{position:absolute;top:0;left:0;width:1280px;height:800px;border:0;transform:scale(.28);transform-origin:0 0;background:var(--ground)}
+.shot .sk{position:absolute;inset:0;background:linear-gradient(100deg,#EFE9DC 30%,#F6F1E5 50%,#EFE9DC 70%);background-size:200% 100%;animation:sh 1.4s linear infinite}
+@keyframes sh{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.shot .sk{animation:none}}
+.shot:hover iframe{transform:scale(.28)}
+.card-body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
+.card-title{font-family:var(--mono);font-size:13px;letter-spacing:-.01em;margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card-title a{text-decoration:none;border-block-end:1px solid transparent}
+.card-title a:hover{border-color:var(--accent);color:var(--accent)}
+.badge{font-family:var(--sans);font-size:11px;border-radius:999px;padding:2px 8px;background:#EDE7D9;color:var(--muted);letter-spacing:.02em}
+.area{font-size:13px;color:var(--muted);margin:0}
+.route{font-family:var(--mono);font-size:11px;color:#8A8278;margin:0;word-break:break-word;direction:ltr;text-align:start}
+.empty{padding:80px 0;text-align:center;color:var(--muted);display:none}
+footer{padding:52px 0 70px;color:var(--muted);font-size:13px;border-block-start:1px solid var(--line);margin-block-start:40px}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:12px;top:12px;background:var(--accent);color:var(--on-accent);padding:8px 12px;border-radius:8px;z-index:50}
+@media (max-width:640px){.wrap{padding:0 16px}.grid{grid-template-columns:1fr}.shot iframe{transform:scale(.24)}}
+</style></head>
+<body>
+<a class="skip" href="#main">Skip to screens</a>
+<header class="top"><div class="wrap bar">
+<a class="brand" href="index.html"><svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg><span>Tempo Flow</span></a>
+<label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.25"/><path d="M15.5 15.5 20 20"/></svg><input id="q" type="search" placeholder="Search screens, areas, routes" aria-label="Search screens"></label>
+<div class="tools" role="group" aria-label="Filters">
+<button class="chip" data-phase="all" aria-pressed="true">All</button>
+<button class="chip" data-phase="alpha" aria-pressed="false">alpha</button>
+<button class="chip" data-phase="MVP" aria-pressed="false">MVP</button>
+<button class="chip" data-phase="Gen 1" aria-pressed="false">Gen 1</button>
+<button class="chip" data-phase="Gen 2" aria-pressed="false">Gen 2</button>
+<button class="chip" id="edition" aria-pressed="false" aria-label="Switch to the mobile edition">Mobile</button>
+<a class="chip" href="mobile/index.html" style="text-decoration:none">Mobile edition</a>
+<button class="chip" id="lang" aria-pressed="false" aria-label="Toggle Hebrew">&#1506;&#1489;&#1512;&#1497;&#1514;</button>
+<a class="chip" href="screens.html" style="text-decoration:none">Index</a><span class="count" id="shown"></span>
+</div></div></header>
+<main id="main" class="wrap">
+<div class="hero"><h1>Every screen, side by side</h1>
+<p class="lede">All 85 PRD screens for Tempo Flow, grouped by release. Previews load as you scroll. Use Mobile to see the same screen at phone width; open a card to try its state and language controls.</p>
+<div class="dots" id="dots"></div></div>
+<div id="phases"></div>
+<p class="empty" id="empty">No screens match that search.</p>
+<footer>Tempo Flow - alpha, MVP, Gen 1 and Gen 2. Previews are the same files in this folder; nothing here leaves your machine.</footer>
+</main>
+<script>
+const SCREENS=[{"id":"public-coming-soon","area":"Public site","route":"web: (marketing)/  (until launch)","release":"alpha"},{"id":"public-contact","area":"Public site","route":"web: (marketing)/contact","release":"alpha"},{"id":"public-pricing","area":"Public site","route":"web: (marketing)/pricing","release":"alpha"},{"id":"sign-in-sign-in","area":"Sign-in","route":"web: sign-in","release":"alpha"},{"id":"sign-in-sign-up","area":"Sign-in","route":"web: sign-up","release":"alpha"},{"id":"sign-in-link-sent","area":"Sign-in","route":"web: link-sent","release":"alpha"},{"id":"sign-in-approval-pending","area":"Sign-in","route":"web: approval-pending","release":"alpha"},{"id":"sign-in-onboarding","area":"Sign-in","route":"web: (bare)/onboarding","release":"alpha"},{"id":"today-today","area":"Today and reflection","route":"web: (tempo)/today","release":"alpha"},{"id":"today-brain-dump","area":"Today and reflection","route":"web: (tempo)/brain-dump","release":"alpha"},{"id":"today-journal","area":"Today and reflection","route":"web: (tempo)/journal","release":"alpha"},{"id":"today-insights","area":"Today and reflection","route":"web: (tempo)/insights","release":"alpha"},{"id":"today-activity","area":"Today and reflection","route":"web: (tempo)/activity","release":"alpha"},{"id":"today-notifications","area":"Today and reflection","route":"web: (tempo)/notifications","release":"alpha"},{"id":"chat-coach-panel","area":"Chat (coach)","route":"web: (tempo)/today","release":"alpha"},{"id":"chat-coach-thread","area":"Chat (coach)","route":"web: (tempo)/coach/[threadId]","release":"alpha"},{"id":"chat-coach-history","area":"Chat (coach)","route":"web: (tempo)/history","release":"alpha"},{"id":"chat-voice-call","area":"Chat (coach)","route":"apps/web/components/coach/voice/VoiceCall.tsx","release":"Gen 1"},{"id":"notes-notes-list","area":"Notes","route":"web: (tempo)/notes","release":"alpha"},{"id":"notes-page-editor","area":"Notes","route":"web: (tempo)/notes/[id]","release":"alpha"},{"id":"notes-new-page","area":"Notes","route":"web: (tempo)/notes/new","release":"alpha"},{"id":"notes-daily-note","area":"Notes","route":"web: (bare)/daily-note","release":"alpha"},{"id":"notes-weekly-page","area":"Notes","route":"web: (tempo)/week/[week]","release":"alpha"},{"id":"tasks-tasks-list","area":"Tasks, goals, projects and nags","route":"web: (tempo)/tasks","release":"alpha"},{"id":"tasks-task-sheet","area":"Tasks, goals, projects and nags","route":"apps/web/components/tasks/TaskSheet.tsx","release":"alpha"},{"id":"tasks-goals","area":"Tasks, goals, projects and nags","route":"web: (tempo)/goals","release":"alpha"},{"id":"tasks-goal-detail","area":"Tasks, goals, projects and nags","route":"web: (tempo)/goals/[id]","release":"alpha"},{"id":"tasks-goals-progress","area":"Tasks, goals, projects and nags","route":"web: (tempo)/goals/progress","release":"alpha"},{"id":"tasks-projects","area":"Tasks, goals, projects and nags","route":"web: (tempo)/projects","release":"alpha"},{"id":"tasks-project-detail","area":"Tasks, goals, projects and nags","route":"web: (tempo)/projects/[id]","release":"alpha"},{"id":"tasks-project-kanban","area":"Tasks, goals, projects and nags","route":"web: (tempo)/projects/[id]/kanban","release":"alpha"},{"id":"tasks-nags","area":"Tasks, goals, projects and nags","route":"web: (tempo)/nags","release":"alpha"},{"id":"calendar-calendar","area":"Calendar and planning","route":"web: (tempo)/calendar","release":"alpha"},{"id":"calendar-plan","area":"Calendar and planning","route":"web: (tempo)/plan","release":"alpha"},{"id":"habits-habits","area":"Habits and routines","route":"web: (tempo)/habits","release":"alpha"},{"id":"habits-habit-detail","area":"Habits and routines","route":"web: (tempo)/habits/[id]","release":"alpha"},{"id":"habits-routines","area":"Habits and routines","route":"web: (tempo)/routines","release":"alpha"},{"id":"habits-routine-detail","area":"Habits and routines","route":"web: (tempo)/routines/[id]","release":"alpha"},{"id":"search-search","area":"Search and navigation","route":"web: (tempo)/search","release":"alpha"},{"id":"search-command-palette","area":"Search and navigation","route":"web: (tempo)/command","release":"alpha"},{"id":"modules-modules","area":"Modules and templates","route":"web: (tempo)/modules","release":"alpha"},{"id":"modules-module-preview","area":"Modules and templates","route":"web: (tempo)/modules/preview/[draftId]","release":"alpha"},{"id":"modules-templates","area":"Modules and templates","route":"web: (tempo)/templates","release":"alpha"},{"id":"modules-template-builder","area":"Modules and templates","route":"web: (bare)/templates/builder","release":"alpha"},{"id":"modules-template-run","area":"Modules and templates","route":"web: (bare)/templates/run/[id]","release":"alpha"},{"id":"modules-template-editor","area":"Modules and templates","route":"web: (tempo)/templates/editor/[id]","release":"alpha"},{"id":"modules-template-sketch","area":"Modules and templates","route":"web: (tempo)/templates/sketch","release":"alpha"},{"id":"settings-profile","area":"Settings and memory","route":"web: (tempo)/settings/profile","release":"alpha"},{"id":"settings-preferences","area":"Settings and memory","route":"web: (tempo)/settings/preferences","release":"alpha"},{"id":"settings-privacy","area":"Settings and memory","route":"web: (tempo)/settings/privacy","release":"alpha"},{"id":"settings-memory","area":"Settings and memory","route":"web: (tempo)/settings/memory","release":"alpha"},{"id":"settings-memory-import","area":"Settings and memory","route":"web: (tempo)/settings/memory/import","release":"alpha"},{"id":"settings-ask-founder","area":"Settings and memory","route":"web: (tempo)/ask-founder","release":"alpha"},{"id":"settings-byok","area":"Settings and memory","route":"web: (tempo)/settings/byok","release":"Gen 1"},{"id":"billing-billing","area":"Plans and billing","route":"web: (tempo)/settings/billing","release":"alpha"},{"id":"billing-trial-end","area":"Plans and billing","route":"web: (bare)/billing/trial-end","release":"alpha"},{"id":"billing-family-plan","area":"Plans and billing","route":"web: (tempo)/settings/family","release":"Gen 2"},{"id":"public-landing","area":"Public site","route":"web: (marketing)","release":"alpha"},{"id":"public-about","area":"Public site","route":"web: (marketing)/about","release":"alpha"},{"id":"public-changelog","area":"Public site","route":"web: (marketing)/changelog","release":"alpha"},{"id":"system-offline","area":"System","route":"web: sw.ts","release":"alpha"},{"id":"system-empty-states","area":"System","route":"web: (tempo)/empty-states","release":"alpha"},{"id":"mobile-today","area":"Mobile app (Expo)","route":"mobile: (tempo)/(tabs)/today.tsx","release":"MVP"},{"id":"mobile-capture","area":"Mobile app (Expo)","route":"mobile: (tempo)/capture.tsx","release":"MVP"},{"id":"mobile-coach","area":"Mobile app (Expo)","route":"mobile: (tempo)/(tabs)/coach.tsx","release":"MVP"},{"id":"mobile-voice-call","area":"Mobile app (Expo)","route":"mobile: (tempo)/voice-call.tsx","release":"MVP"},{"id":"mobile-tasks","area":"Mobile app (Expo)","route":"mobile: (tempo)/(tabs)/tasks.tsx","release":"MVP"},{"id":"mobile-notes","area":"Mobile app (Expo)","route":"mobile: (tempo)/(tabs)/notes.tsx","release":"MVP"},{"id":"mobile-journal","area":"Mobile app (Expo)","route":"mobile: (tempo)/journal.tsx","release":"MVP"},{"id":"mobile-habits","area":"Mobile app (Expo)","route":"mobile: (tempo)/habits.tsx","release":"MVP"},{"id":"mobile-calendar","area":"Mobile app (Expo)","route":"mobile: (tempo)/calendar.tsx","release":"MVP"},{"id":"mobile-routines","area":"Mobile app (Expo)","route":"mobile: (tempo)/routines.tsx","release":"MVP"},{"id":"mobile-templates","area":"Mobile app (Expo)","route":"mobile: (tempo)/templates.tsx","release":"MVP"},{"id":"mobile-settings","area":"Mobile app (Expo)","route":"mobile: (tempo)/settings.tsx","release":"MVP"},{"id":"mobile-onboarding","area":"Mobile app (Expo)","route":"mobile: (auth)/onboarding.tsx","release":"MVP"},{"id":"mobile-study-decks","area":"Mobile app (Expo)","route":"mobile: (tempo)/study/index.tsx","release":"Gen 1"},{"id":"mobile-study-review","area":"Mobile app (Expo)","route":"mobile: (tempo)/study/review.tsx","release":"Gen 1"},{"id":"mobile-study-test","area":"Mobile app (Expo)","route":"mobile: (tempo)/study/test.tsx","release":"Gen 1"},{"id":"mobile-study-stats","area":"Mobile app (Expo)","route":"mobile: (tempo)/study/stats.tsx","release":"Gen 1"},{"id":"mobile-enable-push","area":"Mobile app (Expo)","route":"mobile: (tempo)/enable-push.tsx","release":"Gen 2"},{"id":"mobile-notification-prefs","area":"Mobile app (Expo)","route":"mobile: (tempo)/notifications.tsx","release":"Gen 2"},{"id":"desktop-settings","area":"Desktop app (Tauri)","route":"apps/desktop/src/ui/Settings.tsx","release":"Gen 2"},{"id":"desktop-onboarding","area":"Desktop app (Tauri)","route":"apps/desktop/src/ui/Onboarding.tsx","release":"Gen 2"},{"id":"marketplace-marketplace","area":"Marketplace","route":"web: (tempo)/marketplace","release":"Gen 2"},{"id":"marketplace-plugin-detail","area":"Marketplace","route":"web: (tempo)/marketplace/[slug]","release":"Gen 2"}];
+const PHASES=['alpha','MVP','Gen 1','Gen 2'];
+const PHASE_NOTE={'alpha':'Public site, sign-in and the core daily loop','MVP':'The phone app: today, capture, coach and the daily loop','Gen 1':'Coach voice, bring-your-own-key and study','Gen 2':'Family, desktop, marketplace and reminders'};
+const phasesRoot=document.getElementById('phases');
+const dots=document.getElementById('dots');
+const q=document.getElementById('q');
+const emptyEl=document.getElementById('empty');
+const shownEl=document.getElementById('shown');
+const langBtn=document.getElementById('lang');
+let lang='en', phase='all', query='', edition='web';
+const editionBtn=document.getElementById('edition');
+const obs=new IntersectionObserver((es)=>{for(const e of es){if(!e.isIntersecting)continue;const f=e.target.querySelector('iframe');if(f&&!f.src){f.src=f.dataset.src;const sk=e.target.querySelector('.sk');if(sk)sk.remove();}obs.unobserve(e.target);}},{rootMargin:'700px 0px'});
+function build(){
+  phasesRoot.innerHTML='';
+  let total=0;
+  for(const p of PHASES){
+    const rows=SCREENS.filter(s=>s.release===p);
+    if(!rows.length)continue;
+    const sec=document.createElement('section');sec.className='phase';sec.id='phase-'+p.replace(/s/g,'-');
+    const built=rows.length;
+    sec.innerHTML='<div class="phase-head"><h2>'+p+'</h2><p class="phase-note">'+PHASE_NOTE[p]+'</p><span class="count">'+built+' screens</span></div><div class="grid"></div>';
+    const grid=sec.querySelector('.grid');
+    for(const s of rows){
+      total++;
+      const card=document.createElement('article');card.className='card';card.dataset.id=s.id;card.dataset.area=s.area;card.dataset.route=s.route;
+      const src=srcFor(s);
+      card.innerHTML='<div class="shot"><div class="sk"></div><iframe title="'+s.id+' preview" loading="lazy" data-src="'+src+'" sandbox="allow-scripts allow-same-origin"></iframe></div>'+
+      '<div class="card-body"><p class="card-title"><a href="'+sourceLink(s)+'">'+s.id+'</a><span class="badge">'+s.release+'</span></p><p class="area">'+(s.area||'')+'</p><p class="route">'+(s.route||'')+'</p></div>';
+      grid.appendChild(card);
+    }
+    phasesRoot.appendChild(sec);
+  }
+  dots.innerHTML=PHASES.map(p=>'<span class="pill"><b>'+SCREENS.filter(s=>s.release===p).length+'</b> '+p+'</span>').join('')+'<span class="pill"><b>'+SCREENS.length+'</b> built of 85</span>';
+  shownEl.textContent=total+' shown';
+  // observe shots
+  document.querySelectorAll('.shot').forEach(el=>obs.observe(el));
+  apply();
+}
+function srcFor(s){return (edition==='mobile'?'mobile/':'')+s.id+'.html'+(lang==='he'?'?lang=he':'');}
+function sourceLink(s){return srcFor(s);}
+editionBtn.addEventListener('click',()=>{edition=edition==='web'?'mobile':'web';const on=edition==='mobile';editionBtn.setAttribute('aria-pressed',String(on));editionBtn.textContent=on?'Web':'Mobile';editionBtn.setAttribute('aria-label',on?'Switch to the web edition':'Switch to the mobile edition');for(const card of document.querySelectorAll('.card')){const id=card.dataset.id;const u=srcFor({id});const fr=card.querySelector('iframe');if(fr){fr.dataset.src=u;fr.src=u;}const lk=card.querySelector('.card-title a');if(lk)lk.href=u;}});
+function apply(){
+  let shown=0;
+  for(const sec of document.querySelectorAll('.phase')){
+    let inPhase=0;
+    for(const card of sec.querySelectorAll('.card')){
+      const okPhase = phase==='all'||card.closest('.phase').id==='phase-'+phase.replace(/s/g,'-');
+      const hay=(card.dataset.id+' '+card.dataset.area+' '+card.dataset.route).toLowerCase();
+      const okQ=!query||hay.includes(query);
+      const vis=okPhase&&okQ;card.style.display=vis?'':'none';if(vis){inPhase++;shown++;}
+    }
+    sec.style.display=inPhase?'':'none';
+  }
+  emptyEl.style.display=shown?'none':'block';
+  shownEl.textContent=shown+' shown';
+}
+q.addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();apply();});
+document.querySelectorAll('.chip[data-phase]').forEach(b=>b.addEventListener('click',()=>{
+  phase=b.dataset.phase;
+  document.querySelectorAll('.chip[data-phase]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  apply();
+}));
+langBtn.addEventListener('click',()=>{
+  lang=lang==='en'?'he':'en';
+  langBtn.setAttribute('aria-pressed',String(lang==='he'));
+  document.documentElement.lang=lang;document.documentElement.dir=lang==='he'?'rtl':'ltr';
+  document.querySelectorAll('.shot iframe').forEach(f=>{if(f.getAttribute('src'))f.src=f.dataset.src;});
+  document.querySelectorAll('.card-title a,.card .route').forEach(()=>{});
+  document.querySelectorAll('.card-title a').forEach(a=>{const id=a.textContent.trim();a.href=id+'.html'+(lang==='he'?'?lang=he':'');});
+});
+build();
+</script>
+</body></html>

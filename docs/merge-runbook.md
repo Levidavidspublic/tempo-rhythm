@@ -20,15 +20,16 @@ feature branches  ──PR──▶  integration  ──(Amit, batched)──▶
 
 ## The merge gates (rule 1.4, Amit, 2 Oct 2026)
 
-Auto-merge is OFF until the merge-gate proof (D4) passes. Until then a PR
+Auto-merge is ON since 2026-12-04 (Amit): with repo variable `MERGE_GATE_ENABLED=true`,
+`merge-gate.yml` arms auto-merge after gates 1-5 pass, and the merge queue merges once the
+required checks are green. Without that variable, a PR
 merges into `integration` only when **all** of these hold:
 
 1. **All required checks are green** — and green means something: the `Test`,
    `Scans`, `Notices`, and `Security` jobs are enforcing (no
    `continue-on-error`, no no-op steps).
-2. **Greptile passes.**
-3. **No conflicts** with `integration` at merge time.
-4. **Every changed file is inside the ticket's MUTATES list** (declared file
+2. **No conflicts** with `integration` at merge time.
+3. **Every changed file is inside the ticket's MUTATES list** (declared file
    scope).
 
 The orchestrator or the tester worker clicks merge, then checks the preview.

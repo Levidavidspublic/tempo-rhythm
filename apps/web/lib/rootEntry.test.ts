@@ -13,13 +13,47 @@ describe("default entry", () => {
     expect(PUBLIC_ROUTE_PATTERNS).toEqual([
       "/",
       "/sign-in",
+      "/sign-in/verify",
       "/sign-up",
       "/terms",
+      "/pricing",
       "/privacy",
       "/contact",
       "/success",
+      "/coming-soon",
+      "/api/waitlist",
+      "/api/whop/webhook",
       "/api/health",
+      "/api/mcp",
     ]);
+  });
+
+  test("does not redirect /api/mcp to /sign-in when signed out", () => {
+    expect(
+      decideEntryRedirect({
+        ...signedOut,
+        pathname: "/api/mcp",
+        search: "",
+        isPublicRoute: true,
+      })
+    ).toBeNull();
+  });
+
+  test("lets a signed-out user enter a code while keeping the destination private", () => {
+    function redirectFor(path: string) {
+      const { pathname, search } = new URL(path, "https://example.test");
+      return decideEntryRedirect({
+        ...signedOut,
+        pathname,
+        search,
+        isPublicRoute: PUBLIC_ROUTE_PATTERNS.some((pattern) => pattern === pathname),
+      });
+    }
+    expect(redirectFor("/sign-in/verify?next=%2Fplan")).toBeNull();
+    expect(redirectFor("/plan")).toBe("/sign-in?next=%2Fplan");
+    expect(redirectFor("/sign-in/verify/private")).toBe(
+      "/sign-in?next=%2Fsign-in%2Fverify%2Fprivate"
+    );
   });
 
   test("shows the marketing page to a signed-out visitor on /", () => {

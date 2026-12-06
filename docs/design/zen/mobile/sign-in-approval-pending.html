@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<!-- ART: tf-fibre paper grain, tf-blob watercolour field (tf-wc), tf-wash2 ink-mountain band (3 planes) | layer: background | motion: the wash drifts against the paper, 8 px at most on scroll and pointer, still under prefers-reduced-motion -->
+<!-- ART: paper card and sunken paper sheet, token hairline, token card and lift shadows, one soft light from the top left | layer: midground | motion: the card rises 8 px in 240 ms on load, once -->
+<!-- ART: tf-glass sheet over the wash, inset highlight, solid fallback | layer: foreground | motion: none, it floats still -->
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo Flow — You're on the list</title>
+<script type="application/json" data-od-external-dependencies>["https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Frank+Ruhl+Libre:wght@400;500;700&family=Assistant:wght@400;500;600&display=swap"]</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;family=Source+Sans+3:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Assistant:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+   Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+   Native hidden and closed-dialog states take precedence over component display rules. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+
+  /* containers */
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+  .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+
+  /* stacked information: each piece is its own line — never sibling inline spans */
+  .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+  .od-tile { display: grid; grid-template-rows: auto 1fr; }
+  :where(.od-tile) > :where(*) { display: block; }
+
+  /* media keeps its intrinsic ratio by default; never a distorted or cropped
+     cover by accident. height:auto lets the ratio win over an <img height="…">
+     attribute. Cropping to a uniform box is an explicit opt-in: set --od-ratio
+     AND add .od-media-cover together (per the core rule, only where a crop is
+     deliberate — tile thumbs, decorative fills — never on full-frame content). */
+  .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+  .od-media-cover { object-fit: cover; }
+
+  /* functional inline SVG icons opt into bounded geometry; content SVGs keep their own */
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+
+  /* data text only — authored copy is rewritten to its budget instead */
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .od-clamp-2 { -webkit-line-clamp: 2; }
+  .od-clamp-3 { -webkit-line-clamp: 3; }
+  .od-lines-2 { min-height: calc(2 * 1.4em); }   /* block-level reservation for a shared baseline */
+  .od-nowrap  { white-space: nowrap; }           /* 数字+单位 · 价格+起 · 日期+星期 */
+  .od-keep    { word-break: keep-all; overflow-wrap: anywhere; } /* CJK labels break at spaces / <wbr> first */
+
+  /* screen skeleton (optional): bars take their own space, the middle scrolls — no padding guessed for chrome */
+  .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+
+  /* horizontal rail: the next item peeks at the edge; trailing room survives overflow */
+  .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+             padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+  .od-rail::-webkit-scrollbar { display: none; }
+  :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+  :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+
+  .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+  .od-touch  { min-width: 44px; min-height: 44px; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+
+/* ============================================================
+   Tempo Flow — Ukiyo-e Calm tokens (tokens.css, 8 Nov 2026).
+   Pasted so the screen is self-contained. Variant A = default.
+   ============================================================ */
+:root,
+[data-theme="light"] {
+  --tp-ground: #F7F3EA;
+  --tp-paper: #FBF9F4;
+  --tp-input: #FFFDF8;
+  --tp-sunken: #EFE8DA;
+  --tp-hover: #EDE6DA;
+  --tp-ink: #1C1B19;
+  --tp-ink-muted: #57514A;
+  --tp-ink-subtle: #6B645C;
+  --tp-line: #D9D0C1;
+  --tp-line-strong: #B9AE9C;
+  --tp-line-control: #877C6B;
+  --tp-accent: #1F3A5F;
+  --tp-on-accent: #FFFFFF;
+  --tp-accent-wash: #E0E7EE;
+  --tp-seal: #B3362B;
+  --tp-on-seal: #FFFFFF;
+  --tp-sakura: #B4436A;
+  --tp-sakura-chip: #F7E1E8;
+  --tp-on-sakura-chip: #8E2F52;
+  --tp-sakura-wash: #F2C6CF;
+  --tp-wave-wash: #5B7FA6;
+  --tp-wave-light: #9CB8D6;
+  --tp-done: #3B6948;
+  --tp-done-wash: #E3EBDF;
+  --tp-danger: var(--tp-seal);
+  --tp-wood: #E9D3AE;
+  --tp-wood-dark: #D2B183;
+  --tp-glass: rgba(251, 249, 244, 0.82);
+  --tp-glass-solid: #FBF9F4;
+  --tp-scrim: rgba(28, 27, 25, 0.28);
+}
+
+:root {
+  --tp-font-serif: "Newsreader", "Frank Ruhl Libre", Georgia, serif;
+  --tp-font-sans: "Source Sans 3", "Assistant", system-ui, sans-serif;
+  --tp-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --tp-font-dyslexia: "Atkinson Hyperlegible", "Assistant", system-ui, sans-serif;
+
+  --tp-text-xs: 13px;
+  --tp-text-sm: 15px;
+  --tp-text-md: 17px;
+  --tp-text-lg: 20px;
+  --tp-text-xl: 26px;
+  --tp-text-2xl: 32px;
+  --tp-text-3xl: 42px;
+  --tp-text-4xl: 56px;
+  --tp-text-display: clamp(40px, 6vw, 68px);
+  --tp-leading-body: 1.6;
+  --tp-leading-heading: 1.15;
+  --tp-tracking-display: -0.02em;
+  --tp-tracking-eyebrow: 0.08em;
+  --tp-measure: 68ch;
+
+  --tp-space-1: 4px;
+  --tp-space-2: 8px;
+  --tp-space-3: 12px;
+  --tp-space-4: 16px;
+  --tp-space-5: 20px;
+  --tp-space-6: 24px;
+  --tp-space-8: 32px;
+  --tp-space-10: 40px;
+  --tp-space-12: 48px;
+  --tp-space-16: 64px;
+  --tp-space-20: 80px;
+
+  --tp-radius-sm: 6px;
+  --tp-radius-md: 10px;
+  --tp-radius-lg: 14px;
+  --tp-radius-xl: 20px;
+  --tp-radius-pill: 999px;
+
+  --tp-shadow-card: 0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
+  --tp-shadow-lift: 0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+
+  --tp-touch: 44px;
+  --tp-button-h: 48px;
+  --tp-focus-w: 2px;
+  --tp-focus-gap: 2px;
+
+  --tp-dur-fast: 120ms;
+  --tp-dur-base: 180ms;
+  --tp-dur-slow: 240ms;
+  --tp-dur-reveal: 600ms;
+  --tp-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --tp-ease-reveal: cubic-bezier(0.16, 1, 0.3, 1);
+  --tp-state-fade: 240ms;
+  --tp-route-fade: 180ms;
+
+  --tp-logo-radius: 7px;
+  --tp-logo-header: 30px;
+  --tp-logo-small: 22px;
+
+  /* glass edges (kit .tf-glass) */
+  --tp-glass-edge: rgba(255,255,255,.75);
+  --tp-glass-edge-hi: rgba(255,255,255,.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tp-dur-fast: 0ms;
+    --tp-dur-base: 0ms;
+    --tp-dur-slow: 0ms;
+    --tp-dur-reveal: 0ms;
+  }
+}
+
+/* ============================================================
+   Tempo Flow — approval pending (T-07, TFV2-0060).
+   AUTH look: paper card on the washi ground, still logo, the
+   resting metronome with its tea, one indigo action, no
+   watercolour behind content.
+   ============================================================ */
+*,*::before,*::after{box-sizing:border-box}
+
+html{background:var(--tp-ground);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--tp-ground);color:var(--tp-ink);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);line-height:var(--tp-leading-body)}
+a:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+
+/* Depth kit — paper texture on the mascot and the page title (tempo-kit.css) */
+.tf-tex{filter:url(#tf-text-a)}
+.tf-char{filter:url(#tf-char)}
+.tf-fibre{position:absolute;inset:0;pointer-events:none;z-index:0;width:100%;height:100%}
+.tf-blob{position:absolute;border-radius:50%;filter:blur(48px);pointer-events:none}
+
+/* --- every control: a visible focus ring and a calm hover (never colour alone) --- */
+button:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+.od-strip a:focus-visible,.tp-link:focus-visible,.tp-lang a:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+/* no link may fall back to the browser's default blue or visited purple */
+a:visited,.tp-skip:visited,.tp-link:visited{color:var(--tp-accent)}
+.od-strip a:visited,.tp-lang a:visited{color:var(--tp-ink-muted)}
+.tp-brand,.tp-brand a,.tp-brand a:visited{color:var(--tp-ink);text-decoration:none}
+.tp-link:hover{text-decoration-thickness:2.5px}
+
+/* --- review strip (R17: above the page, never over the content) --- */
+.od-strip{box-sizing:border-box;height:44px;display:flex;align-items:center;gap:var(--tp-space-2);padding:0 var(--tp-space-3);background:var(--tp-sunken);box-shadow:inset 0 -1px 0 var(--tp-line);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch;font-size:var(--tp-text-xs)}
+.od-strip::-webkit-scrollbar{display:none}
+.od-strip-label{color:var(--tp-ink-subtle);font-family:var(--tp-font-mono);font-size:var(--tp-text-xs);letter-spacing:var(--tp-tracking-eyebrow);text-transform:uppercase;flex:none}
+.od-strip a{display:inline-flex;align-items:center;min-height:40px;padding:0 var(--tp-space-3);border-radius:var(--tp-radius-pill);border:1px solid var(--tp-line);background:var(--tp-paper);color:var(--tp-ink-muted);text-decoration:none;font-size:var(--tp-text-xs);font-weight:600;flex:none;cursor:pointer}
+.od-strip a:hover{color:var(--tp-ink);border-color:var(--tp-line-strong)}
+.od-strip a[aria-current="true"]{background:var(--tp-accent);border-color:var(--tp-accent);color:var(--tp-on-accent)}
+.od-strip-sep{flex:none;width:1px;height:20px;background:var(--tp-line)}
+
+/* --- page --- */
+.tf-root{position:relative;background:var(--tp-ground);color:var(--tp-ink);min-height:calc(100vh - 44px);min-height:calc(100dvh - 44px);overflow-x:clip}
+body[data-w="390"] .od-strip,body[data-w="390"] .tf-root{max-width:390px;margin-inline:auto}
+body[data-w="1280"] .od-strip,body[data-w="1280"] .tf-root{max-width:1280px;margin-inline:auto}
+
+.tp-skip{position:absolute;inset-block-start:0;inset-inline-start:0;z-index:60;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0;background:var(--tp-paper);color:var(--tp-accent);font-weight:600;text-decoration:none;opacity:0;transition:opacity var(--tp-dur-fast) var(--tp-ease-out)}
+.tp-skip:focus-visible{position:fixed;inset-block-start:var(--tp-space-2);inset-inline-start:var(--tp-space-2);width:auto;height:auto;margin:0;padding:var(--tp-space-3) var(--tp-space-4);overflow:visible;clip:auto;clip-path:none;opacity:1;border-radius:var(--tp-radius-md);box-shadow:var(--tp-shadow-card)}
+
+.tp-auth{display:flex;align-items:center;justify-content:center;padding:var(--tp-space-6) var(--tp-space-4) var(--tp-space-10);position:relative;z-index:1}
+@media (min-width:480px){.tp-auth{padding:var(--tp-space-16) var(--tp-space-6)}}
+
+/* --- depth planes (Amit, 8 Nov 20:29) — the screen is never flat ---
+   1 BACKGROUND: the washi ground, a soft watercolour field and the kit's
+     ink-mountain band — one full-bleed plane behind the page, never a box,
+     never behind the reading column.
+   2 MID-GROUND: the paper sheet and the paper card — 1 px hairline, the
+     token card shadow, one soft light from the top left.
+   3 FOREGROUND: the liquid-glass sheet the paper card floats in, always
+     over the wash, always with a solid fallback. */
+.tp-wash{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.tp-wash .tf-blob{filter:url(#tf-wc);transition:transform var(--tp-dur-slow) var(--tp-ease-out)}
+.tp-wash-a{width:min(460px,46vw);height:min(460px,46vw);background:var(--tp-wave-light);opacity:.42;inset-block-start:-12%;inset-inline-start:-10%}
+.tp-wash-b{width:min(380px,40vw);height:min(380px,40vw);background:var(--tp-sakura-wash);opacity:.34;inset-block-end:6%;inset-inline-end:-10%}
+.tp-wash-c{width:min(320px,34vw);height:min(320px,34vw);background:var(--tp-wave-light);opacity:.24;inset-block-start:34%;inset-inline-end:-16%}
+.tp-wash-d{width:min(760px,74vw);height:min(560px,54vw);background:var(--tp-sakura-wash);opacity:.2;inset-block-start:16%;inset-inline-start:50%;translate:-50% 0}
+.tp-hills{position:absolute;inset-block-end:0;inset-inline:0;height:220px;z-index:0;pointer-events:none;transition:transform var(--tp-dur-slow) var(--tp-ease-out)}
+.tp-hills svg{display:block;width:100%;height:100%}
+@media (prefers-reduced-motion: reduce){.tp-wash .tf-blob,.tp-hills{transition:none}}
+
+/* the stack of paper: a second sheet under the card, then the card */
+.tp-card-wrap{position:relative;width:100%;max-width:440px}
+.tp-card-wrap::before{content:"";position:absolute;inset-inline:8px -6px;inset-block:12px -12px;background:var(--tp-sunken);border:1px solid var(--tp-line);border-radius:var(--tp-radius-xl);z-index:1}
+/* the glass sheet the paper card floats in (kit .tf-glass, over the wash) */
+.tp-glass{position:absolute;inset:-20px;z-index:0;border-radius:var(--tp-radius-xl);background:rgba(251,249,244,.66);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--tp-glass-edge);box-shadow:inset 0 1px 0 var(--tp-glass-edge-hi),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tp-glass{background:var(--tp-glass-solid)}}
+@media (prefers-reduced-transparency: reduce){.tp-glass{background:var(--tp-glass-solid);backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media (max-width:479px){.tp-glass{inset:-10px}}
+/* the paper card: solid paper, hairline, one soft light from the top left */
+.tp-card{position:relative;z-index:2;background:var(--tp-paper);background-image:radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.62),rgba(255,255,255,0) 62%);border:1px solid var(--tp-line);border-radius:var(--tp-radius-xl);box-shadow:var(--tp-shadow-card),6px 10px 26px -18px rgba(27,25,22,.30);padding:var(--tp-space-6);animation:tp-card-in var(--tp-dur-slow) var(--tp-ease-reveal) both}
+@media (min-width:480px){.tp-card{padding:var(--tp-space-8)}}
+@keyframes tp-card-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.tp-card{animation:none}}
+
+/* --- brand --- */
+.tp-brand{display:flex;align-items:center;gap:var(--tp-space-3)}
+.tp-brand svg{width:var(--tp-logo-header);height:var(--tp-logo-header);flex:none;display:block}
+.tp-brand span{font-family:var(--tp-font-serif);font-size:var(--tp-text-lg);font-weight:500;color:var(--tp-ink)}
+
+/* --- mascot: 64 px, still, over a feathered paper glow --- */
+.tp-mascot{position:relative;width:64px;margin-block-start:var(--tp-space-6);margin-block-end:var(--tp-space-1)}
+.tp-mascot::before{content:"";position:absolute;inset-block-start:50%;left:50%;width:170%;aspect-ratio:1;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(247,243,234,.97) 0%,rgba(247,243,234,.97) 40%,rgba(247,243,234,0) 100%);opacity:.96;z-index:0}
+.tp-mascot svg{position:relative;z-index:1;display:block;width:64px;height:auto}
+
+/* --- status panel --- */
+.tp-panel{border:1px solid var(--tp-line);border-inline-start:4px solid var(--tp-accent);border-radius:var(--tp-radius-lg);background:var(--tp-accent-wash);padding:var(--tp-space-5);margin-block-start:var(--tp-space-5)}
+.tp-panel--done{border-inline-start-color:var(--tp-done);background:var(--tp-done-wash)}
+.tp-panel-head{display:flex;gap:var(--tp-space-3);align-items:flex-start}
+.tp-panel-icon{--od-icon-size:28px;color:var(--tp-accent);margin-block-start:4px}
+.tp-panel--done .tp-panel-icon{color:var(--tp-done)}
+.tp-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-xl);font-weight:500;line-height:var(--tp-leading-heading);letter-spacing:var(--tp-tracking-display);color:var(--tp-ink);margin:0}
+html[lang="he"] .tp-title{letter-spacing:0}
+.tp-panel-body{font-size:var(--tp-text-md);line-height:var(--tp-leading-body);color:var(--tp-ink-muted);margin:var(--tp-space-3) 0 0;max-width:var(--tp-measure)}
+.tp-panel-meta{font-size:var(--tp-text-sm);line-height:1.5;color:var(--tp-ink-subtle);margin:var(--tp-space-2) 0 0}
+.tp-mail{font-family:var(--tp-font-mono);font-size:var(--tp-text-sm);color:var(--tp-ink);direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}
+
+/* --- the quiet way past the wait --- */
+.tp-alt{margin-block-start:var(--tp-space-6);padding-block-start:var(--tp-space-5);border-top:1px solid var(--tp-line)}
+.tp-alt-title{font-family:var(--tp-font-serif);font-size:var(--tp-text-lg);font-weight:500;color:var(--tp-ink);margin:0 0 var(--tp-space-3)}
+
+/* --- buttons and links --- */
+.tp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tp-button-h);padding:0 var(--tp-space-5);border-radius:var(--tp-radius-md);font-family:var(--tp-font-sans);font-size:var(--tp-text-md);font-weight:600;cursor:pointer;text-decoration:none;transition:transform var(--tp-dur-fast) var(--tp-ease-out),box-shadow var(--tp-dur-fast) var(--tp-ease-out)}
+.tp-btn--main{width:100%;background:var(--tp-accent);color:var(--tp-on-accent);border:1.5px solid var(--tp-accent)}
+.tp-btn--main:hover{transform:translateY(-1px);box-shadow:var(--tp-shadow-lift)}
+.tp-btn--main:active{transform:translateY(1px) scale(.98)}
+.tp-btn:focus-visible{outline:var(--tp-focus-w) solid var(--tp-accent);outline-offset:var(--tp-focus-gap)}
+.tp-help{font-size:var(--tp-text-sm);line-height:1.5;color:var(--tp-ink-muted);margin:var(--tp-space-2) 0 0}
+.tp-num{font-family:var(--tp-font-mono);direction:ltr;unicode-bidi:isolate}
+.tp-link{color:var(--tp-accent);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.tp-link:hover{color:var(--tp-accent);text-decoration-thickness:2.5px}
+.tp-link--tap{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tp-touch);margin-block-start:var(--tp-space-2);padding-inline:var(--tp-space-3)}
+
+/* --- notices --- */
+.tp-offline{display:flex;gap:var(--tp-space-3);align-items:flex-start;background:var(--tp-sunken);border:1px solid var(--tp-line);border-radius:var(--tp-radius-lg);padding:var(--tp-space-4);margin-block-start:var(--tp-space-5)}
+.tp-offline .od-icon{--od-icon-size:24px;margin-block-start:2px;color:var(--tp-ink-muted)}
+.tp-offline strong{display:block;font-size:var(--tp-text-sm);font-weight:600;color:var(--tp-ink)}
+.tp-offline p{font-size:var(--tp-text-sm);line-height:1.5;color:var(--tp-ink-muted);margin:var(--tp-space-1) 0 0}
+
+/* --- card foot --- */
+.tp-card-foot{display:flex;flex-wrap:wrap;gap:var(--tp-space-2) var(--tp-space-4);align-items:center;justify-content:space-between;margin-block-start:var(--tp-space-6);padding-block-start:var(--tp-space-4);border-top:1px solid var(--tp-line)}
+.tp-lang{display:flex;align-items:center;gap:var(--tp-space-1)}
+.tp-lang a{display:inline-flex;align-items:center;min-height:var(--tp-touch);padding:0 var(--tp-space-2);font-size:var(--tp-text-sm);color:var(--tp-ink-muted);text-decoration:none;border-radius:var(--tp-radius-sm)}
+.tp-lang a:hover{color:var(--tp-ink);text-decoration:underline;text-underline-offset:3px}
+.tp-lang a[aria-current="true"]{color:var(--tp-ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+</style>
+<link rel="stylesheet" href="../assets/tp-polish.css">
+<link rel="stylesheet" href="../assets/mobile.css">
+</head>
+<body data-surface="mobile">
+
+<!-- Review controls: state + width, above the page, never over it (R17) -->
+<div class="od-strip" role="navigation" aria-label="Review controls">
+  <span class="od-strip-label">State</span>
+  <a data-state-link="default" href="?state=default" aria-current="true">Default</a>
+  <a data-state-link="empty" href="?state=empty">Empty</a>
+  <a data-state-link="offline" href="?state=offline">Offline</a>
+  <span class="od-strip-sep" aria-hidden="true"></span>
+  <span class="od-strip-label">Width</span>
+  <a data-width-link="390" href="?state=default&amp;w=390">390</a>
+  <a data-width-link="1280" href="?state=default&amp;w=1280">1280</a>
+</div>
+
+<div class="tf-root">
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<filter id="tf-wc" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="9"></feGaussianBlur></filter>
+<filter id="tf-wce" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="17" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="46" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="1.6"></feGaussianBlur></filter>
+<filter id="tf-wb" x="-10%" y="-40%" width="120%" height="180%"><feTurbulence type="fractalNoise" baseFrequency="0.02 0.08" numOctaves="3" seed="23" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="26" result="d"></feDisplacementMap><feGaussianBlur in="d" stdDeviation="6"></feGaussianBlur></filter>
+<filter id="tf-tear" x="-2%" y="-50%" width="104%" height="200%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="29" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="16"></feDisplacementMap></filter>
+<filter id="tf-fibre"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="31" stitchTiles="stitch"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 0.36  0 0 0 0 0.32  0 0 0 0 0.27  0 0 0 0.075 0"></feColorMatrix></filter>
+<filter id="tf-char" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="6" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.22  0 0 0 0 0.18  0 0 0 0 0.14  0 0 0 0.32 0" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="grain"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="14" result="w"></feTurbulence><feColorMatrix in="w" type="matrix" values="0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0 0.25  0 0 0 0.5 -0.12" result="w2"></feColorMatrix><feComposite in="w2" in2="SourceAlpha" operator="in" result="wash"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="3" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="wash"></feMergeNode><feMergeNode in="grain"></feMergeNode></feMerge></filter>
+<filter id="tf-char-ink" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="6" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.09  0 0 0 0 0.08  0 0 0 0.38 0" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="grain"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="14" result="w"></feTurbulence><feColorMatrix in="w" type="matrix" values="0 0 0 0 0.3  0 0 0 0 0.28  0 0 0 0 0.26  0 0 0 0.55 -0.12" result="w2"></feColorMatrix><feComposite in="w2" in2="SourceAlpha" operator="in" result="wash"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="4" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="wash"></feMergeNode><feMergeNode in="grain"></feMergeNode></feMerge></filter>
+<filter id="tf-text-a" x="-2%" y="-10%" width="104%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="3" seed="7" result="g"></feTurbulence><feColorMatrix in="g" type="matrix" values="0 0 0 0 0.97  0 0 0 0 0.95  0 0 0 0 0.91  0 0 0 0.55 -0.3" result="g2"></feColorMatrix><feComposite in="g2" in2="SourceAlpha" operator="in" result="speck"></feComposite><feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="5" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="1.1" result="edge"></feDisplacementMap><feMerge><feMergeNode in="edge"></feMergeNode><feMergeNode in="speck"></feMergeNode></feMerge></filter>
+<filter id="tf-wash2" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="3" seed="7" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="18"></feDisplacementMap><feGaussianBlur stdDeviation="1.4"></feGaussianBlur></filter>
+</defs></svg><svg class="tf-fibre" aria-hidden="true"><rect width="100%" height="100%" filter="url(#tf-fibre)"></rect></svg>
+
+<!-- BACKGROUND plane: the watercolour field and the kit's ink-mountain band, full bleed behind the page -->
+<div class="tp-wash" aria-hidden="true">
+  <div class="tf-blob tp-wash-a"></div>
+  <div class="tf-blob tp-wash-b"></div>
+  <div class="tf-blob tp-wash-c"></div>
+  <div class="tf-blob tp-wash-d"></div>
+  <div class="tp-hills">
+    <svg viewBox="0 0 1440 260" preserveAspectRatio="none">
+      <g filter="url(#tf-wash2)"><path d="M0 260 L0 150 C120 110 200 70 300 95 C390 118 450 60 560 70 C680 80 720 140 840 120 C960 100 1020 40 1140 60 C1260 80 1340 130 1440 110 L1440 260 Z" style="fill:var(--tp-wave-wash)" opacity=".18"></path></g>
+      <g filter="url(#tf-wash2)"><path d="M0 260 L0 190 C140 160 230 120 340 150 C460 182 520 120 640 130 C760 140 820 190 960 175 C1080 162 1160 120 1280 140 C1360 152 1400 170 1440 165 L1440 260 Z" style="fill:var(--tp-accent)" opacity=".22"></path></g>
+      <g filter="url(#tf-wash2)"><path d="M0 260 L0 230 C160 215 260 190 400 205 C560 222 640 200 780 210 C920 220 1040 198 1180 212 C1300 224 1380 215 1440 220 L1440 260 Z" style="fill:var(--tp-accent)" opacity=".34"></path></g>
+    </svg>
+  </div>
+</div>
+
+<a class="tp-skip" href="#main" data-i18n="skip">Skip to content</a>
+
+<main class="tp-auth" id="main">
+  <div class="tp-card-wrap">
+    <!-- FOREGROUND plane: the glass sheet the paper card floats in -->
+    <div class="tp-glass" aria-hidden="true"></div>
+    <section class="tp-card" data-component="AuthCard" aria-labelledby="card-title">
+
+      <div class="tp-brand" data-component="Brand">
+        <svg role="img" aria-label="Tempo Flow" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#B3362B"></rect><path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="#F7F3EA"></path><rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="#F7F3EA"></rect><path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="#B3362B"></path><circle cx="16" cy="22.4" r="1.9" fill="#B3362B"></circle></svg>
+        <span data-i18n="brand">Tempo Flow</span>
+      </div>
+
+      <div class="tp-mascot" data-component="Mascot">
+        <svg class="tf-char" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" role="img" aria-label="Tempo metronome mascot: On a break — arm at rest, tea in hand" data-state="resting">
+<title>Tempo metronome — On a break — arm at rest, tea in hand</title>
+<g transform="rotate(0 100 222)">
+<rect x="52" y="200" width="96" height="22" rx="6" fill="#D2B183" stroke="#1C1B19" stroke-width="3"/>
+<path d="M62 200 L138 200 L114 38 L86 38 Z" fill="#E9D3AE" stroke="#1C1B19" stroke-width="3" stroke-linejoin="round"/>
+<rect x="88" y="30" width="24" height="10" rx="3" fill="#D2B183" stroke="#1C1B19" stroke-width="3"/>
+<path d="M90 60 L110 60 L118 150 L82 150 Z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2" stroke-linejoin="round" opacity=".9"/>
+<g stroke="#1C1B19" stroke-width="1.5" opacity=".45"><path d="M92 75h4"/><path d="M93 90h4"/><path d="M94 105h4"/><path d="M95 120h4"/><path d="M96 135h4"/><path d="M104 75h4"/><path d="M103 90h4"/><path d="M102 105h4"/><path d="M101 120h4"/><path d="M100 135h4"/></g>
+<ellipse cx="78" cy="186" rx="6" ry="3.5" fill="#F2C6CF"/><ellipse cx="122" cy="186" rx="6" ry="3.5" fill="#F2C6CF"/>
+<path d="M83 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"/><path d="M107 179 q5 -5 10 0" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"/>
+<path d="M93 189 Q100 194 107 189" fill="none" stroke="#1C1B19" stroke-width="3" stroke-linecap="round"/>
+<g transform="rotate(0 100 158)">
+<line x1="100" y1="158" x2="100" y2="52" stroke="#1C1B19" stroke-width="4" stroke-linecap="round"/>
+<rect x="91" y="84" width="18" height="14" rx="3" fill="#1F3A5F" stroke="#1C1B19" stroke-width="2.5"/>
+</g>
+<circle cx="100" cy="158" r="5" fill="#B3362B" stroke="#1C1B19" stroke-width="2"/>
+</g>
+<g transform="translate(150 196)"><path d="M0 0 h26 l-3 16 q-10 4 -20 0z" fill="#F7F3EA" stroke="#1C1B19" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M26 4 q8 1 5 8 q-2 3 -7 2" fill="none" stroke="#1C1B19" stroke-width="2.5"/>
+<path d="M8 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" stroke-width="1.8" stroke-linecap="round" opacity=".55"/>
+<path d="M16 -6 q-4 -6 1 -11" fill="none" stroke="#1C1B19" stroke-width="1.8" stroke-linecap="round" opacity=".55"/></g>
+</svg>
+      </div>
+
+      <section class="tp-panel tp-panel--done" data-component="StatusPanel" aria-labelledby="card-title">
+        <div class="tp-panel-head">
+          <svg class="od-icon tp-panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="m8 12.2 2.7 2.7L16.2 9.4"/></svg>
+          <h1 class="tp-title tf-tex" id="card-title" data-i18n="title">You're on the list</h1>
+        </div>
+        <p class="tp-panel-body" id="panel-body" data-i18n-body>We let people in a few at a time. We'll email <span class="tp-mail" dir="ltr">name@example.com</span> when you're in.</p>
+        <p class="tp-panel-meta" data-i18n="meta">No email has been sent yet.</p>
+      </section>
+
+      <div class="tp-offline" data-component="OfflineBanner" id="offline" hidden>
+        <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.6 18.4h9a3.8 3.8 0 0 0 .6-7.6 5.5 5.5 0 0 0-10.4-.7 4.1 4.1 0 0 0 .8 8.3Z"/><path d="M4 4 20 20"/></svg>
+        <div>
+          <strong data-i18n="offline.title">You're offline.</strong>
+          <p data-i18n="offline.body">Your request is already saved.</p>
+        </div>
+      </div>
+
+      <div class="tp-alt" data-component="TrialBlock">
+        <h2 class="tp-alt-title" data-i18n="trial.title">Skip the wait</h2>
+        <button class="tp-btn tp-btn--main" type="button" data-component="TrialButton" id="trial" aria-describedby="trial-help" data-i18n-html="trial.button">Start the $1 trial</button>
+        <p class="tp-help" id="trial-help" data-i18n="trial.help">Your free beta spot stays saved.</p>
+      </div>
+
+      <a class="tp-link tp-link--tap" href="sign-in-sign-in.html" data-i18n="back">Back to sign in</a>
+
+      <div class="tp-card-foot" data-component="AuthCardFoot">
+        <nav class="tp-lang" data-component="LanguageSwitch" aria-label="Language">
+          <a href="?lang=en" data-lang="en" aria-current="true">English</a>
+          <a href="?lang=he" data-lang="he" lang="he">עברית</a>
+        </nav>
+      </div>
+
+    </section>
+  </div>
+</main>
+</div>
+
+<script>
+(function () {
+  var I18N = {
+    en: {
+      skip: 'Skip to content',
+      brand: 'Tempo Flow',
+      title: "You're on the list",
+      body: "We let people in a few at a time. We'll email {email} when you're in.",
+      meta: 'No email has been sent yet.',
+      'trial.title': 'Skip the wait',
+      'trial.button': 'Start the {amount} trial',
+      'trial.help': 'Your free beta spot stays saved.',
+      back: 'Back to sign in',
+      'offline.title': "You're offline.",
+      'offline.body': 'Your request is already saved.'
+    },
+    he: {
+      skip: 'דילוג לתוכן',
+      brand: 'Tempo Flow',
+      title: 'את/ה ברשימה',
+      body: 'אנחנו מכניסים אנשים בהדרגה. נשלח מייל אל {email} כשתיכנסו.',
+      meta: 'עדיין לא נשלח מייל.',
+      'trial.title': 'רוצים לדלג על ההמתנה?',
+      'trial.button': 'התחילו ניסיון ב-{amount}',
+      'trial.help': 'המקום שלכם בבטא החינמית נשמר.',
+      back: 'חזרה לכניסה',
+      'offline.title': 'אין חיבור לאינטרנט.',
+      'offline.body': 'הבקשה שלכם כבר נשמרה.'
+    }
+  };
+
+  var params = new URLSearchParams(window.location.search);
+  var lang = params.get('lang') === 'he' ? 'he' : 'en';
+  var state = params.get('state') || 'default';
+  var width = params.get('w') || '';
+  var email = params.get('email') || '';
+
+  var panelBody = document.getElementById('panel-body');
+  var offline = document.getElementById('offline');
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function applyLanguage() {
+    var dict = I18N[lang];
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'he' ? 'rtl' : 'ltr';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function (el) {
+      var key = el.getAttribute('data-i18n');
+      if (dict[key] !== undefined) el.textContent = dict[key];
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-html]'), function (el) {
+      var key = el.getAttribute('data-i18n-html');
+      if (dict[key] === undefined) return;
+      el.innerHTML = dict[key].replace('{amount}', '<span class="tp-num" dir="ltr">$1</span>');
+    });
+    var mail = email ? escapeHtml(email) : 'OPEN';
+    panelBody.innerHTML = dict.body.replace('{email}', '<span class="tp-mail" dir="ltr">' + mail + '</span>');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-state-link]'), function (el) {
+      var s = el.getAttribute('data-state-link');
+      var href = '?state=' + s + '&lang=' + lang;
+      if (email) href += '&email=' + encodeURIComponent(email);
+      el.setAttribute('href', href);
+      if (s === state) el.setAttribute('aria-current', 'true');
+      else el.removeAttribute('aria-current');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-width-link]'), function (el) {
+      el.setAttribute('href', '?state=' + state + '&lang=' + lang + '&w=' + el.getAttribute('data-width-link'));
+      if (el.getAttribute('data-width-link') === width) el.setAttribute('aria-current', 'true');
+      else el.removeAttribute('aria-current');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lang]'), function (el) {
+      var isActive = el.getAttribute('data-lang') === lang;
+      if (isActive) el.setAttribute('aria-current', 'true');
+      else el.removeAttribute('aria-current');
+      var href = '?state=' + state + '&lang=' + el.getAttribute('data-lang');
+      if (email) href += '&email=' + encodeURIComponent(email);
+      el.setAttribute('href', href);
+    });
+  }
+
+  function applyState(s) {
+    offline.hidden = true;
+    if (s === 'empty') {
+      panelBody.innerHTML = I18N[lang].body.replace('{email}', '<span class="tp-mail" dir="ltr">OPEN</span>');
+    } else if (s === 'offline') {
+      offline.hidden = false;
+    }
+  }
+
+  /* --- depth: the wash drifts against the paper, never more than 8 px --- */
+  var fieldA = document.querySelector('.tp-wash-a');
+  var fieldB = document.querySelector('.tp-wash-b');
+  var fieldC = document.querySelector('.tp-wash-c');
+  var fieldD = document.querySelector('.tp-wash-d');
+  var hills = document.querySelector('.tp-hills');
+  var root = document.querySelector('.tf-root');
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var pointer = { x: 0, y: 0 };
+  function paintField() {
+    if (reduced || !fieldA) return;
+    var sy = Math.max(-4, Math.min(4, window.pageYOffset * 0.02));
+    var ax = Math.max(-4, Math.min(4, pointer.x));
+    var ay = Math.max(-8, Math.min(8, pointer.y + sy));
+    fieldA.style.transform = 'translate3d(' + ax.toFixed(1) + 'px,' + ay.toFixed(1) + 'px,0)';
+    fieldB.style.transform = 'translate3d(' + (-ax).toFixed(1) + 'px,' + (-ay).toFixed(1) + 'px,0)';
+    fieldC.style.transform = 'translate3d(' + (ax * 0.5).toFixed(1) + 'px,' + (ay * 0.5).toFixed(1) + 'px,0)';
+    if (fieldD) fieldD.style.transform = 'translate3d(' + (-ax * 0.3).toFixed(1) + 'px,' + (-ay * 0.3).toFixed(1) + 'px,0)';
+    if (hills) hills.style.transform = 'translate3d(' + (-ax * 0.6).toFixed(1) + 'px,' + (-ay * 0.6).toFixed(1) + 'px,0)';
+  }
+  window.addEventListener('scroll', paintField, { passive: true });
+  if (root) {
+    root.addEventListener('pointermove', function (e) {
+      if (reduced || e.pointerType === 'touch') return;
+      var rect = root.getBoundingClientRect();
+      pointer.x = Math.max(-4, Math.min(4, ((e.clientX - rect.left) / rect.width - 0.5) * 8));
+      pointer.y = Math.max(-4, Math.min(4, ((e.clientY - rect.top) / rect.height - 0.5) * 8));
+      paintField();
+    });
+    root.addEventListener('pointerleave', function () {
+      pointer.x = 0; pointer.y = 0; paintField();
+    });
+  }
+
+  if (width) document.body.setAttribute('data-w', width);
+  applyLanguage();
+  applyState(state);
+})();
+</script>
+<script src="../assets/tp-polish.js" defer></script>
+</body>
+</html>

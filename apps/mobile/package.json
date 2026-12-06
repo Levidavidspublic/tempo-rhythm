@@ -23,7 +23,7 @@
     "setup-shell-logging": "bash scripts/setup-shell-logging.sh"
   },
   "dependencies": {
-    "@convex-dev/auth": "^0.0.91",
+    "@convex-dev/auth": "0.0.95",
     "@expo/cli": "^54.0.22",
     "@expo/metro-runtime": "^6.1.2",
     "@expo/vector-icons": "^15.0.3",

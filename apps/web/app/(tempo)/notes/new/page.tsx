@@ -1,0 +1,129 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+
+const templates = [
+  {
+    en: ["Daily page", "Intention", "Energy check-in", "Top three tasks", "End of day"],
+    he: ["דף יומי", "כוונה", "בדיקת אנרגיה", "שלוש משימות עיקריות", "סוף היום"],
+  },
+  {
+    en: ["Weekly page", "This week's intentions", "Tasks by day"],
+    he: ["דף שבועי", "כוונות השבוע", "משימות לפי יום"],
+  },
+  {
+    en: ["Project page", "Status", "Goals", "Linked pages", "Tasks"],
+    he: ["דף פרויקט", "מצב", "יעדים", "דפים מקושרים", "משימות"],
+  },
+  {
+    en: ["Weekend reset", "Kitchen", "Packing", "Short note"],
+    he: ["לקראת סוף השבוע", "מטבח", "אריזה", "פתק קצר"],
+  },
+  { en: ["Plain note"], he: ["דף ריק"] },
+];
+
+export default function NewPage() {
+  const { lang } = useLocale();
+  const he = lang === "he";
+  const [selected, select] = useState(0);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [editing, edit] = useState(false);
+  const [showOffer, setShowOffer] = useState(true);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const [title, ...sections] = templates[selected][lang];
+  const contents = drafts[selected] ?? sections.map((section) => `## ${section}\n`).join("\n");
+  function startDraft(index: number) {
+    select(index);
+    edit(true);
+    requestAnimationFrame(() => editor.current?.focus());
+  }
+  return (
+    <main className="tp-page tp-page--wide" dir={he ? "rtl" : "ltr"} lang={lang}>
+      <header className="tp-pagehead">
+        <div className="tp-pagehead__text">
+          <p>{he ? "דפים" : "Pages"}</p>
+          <h1 className="tp-pagehead__title">{he ? "דף חדש" : "New page"}</h1>
+          <p>
+            {he
+              ? "טיוטה זמנית בעמוד הזה. אפשר להעתיק אותה לפתק כשתהיה מוכנה."
+              : "Draft here, then copy your text into a note. This draft lasts while this page is open."}
+          </p>
+        </div>
+      </header>
+      {showOffer && (
+        <section className="tp-card" aria-labelledby="template-preview">
+          <h2 id="template-preview">{he ? "להשתמש בתבנית היומית?" : "Use the Daily template?"}</h2>
+          <p>
+            {he
+              ? "אפשר להתחיל עם מתווה ליום ולשנות כל חלק ממנו."
+              : "Start with a day plan. You can delete any part of it."}
+          </p>
+          <ul>
+            {templates[0][lang].slice(1).map((section) => (
+              <li key={section}>{section}</li>
+            ))}
+          </ul>
+          <button type="button" className="tp-btn tp-btn--primary" onClick={() => startDraft(0)}>
+            {he ? "שימוש בתבנית היומית" : "Use Daily template"}
+          </button>
+          <button
+            type="button"
+            className="tp-btn tp-btn--ghost"
+            onClick={() => setShowOffer(false)}
+          >
+            {he ? "לא עכשיו" : "Not now"}
+          </button>
+        </section>
+      )}
+      <section aria-labelledby="choose-template">
+        <h2 id="choose-template">{he ? "או לבחור תבנית אחרת" : "Or pick another"}</h2>
+        <p>{he ? "5 תבניות" : "5 templates"}</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {templates.map((template, index) => (
+            <article key={template.en[0]} className="tp-card">
+              <h3>{template[lang][0]}</h3>
+              <p>
+                {template[lang].slice(1).join(" · ") ||
+                  (he ? "דף ריק. אפשר פשוט לכתוב." : "A blank page. Just write.")}
+              </p>
+              <button
+                type="button"
+                className="tp-btn"
+                aria-pressed={selected === index}
+                onClick={() => startDraft(index)}
+              >
+                {selected === index
+                  ? he
+                    ? "נבחרה"
+                    : "Chosen"
+                  : he
+                    ? "בחירת התבנית"
+                    : "Use this one"}
+              </button>
+            </article>
+          ))}
+        </div>
+        <button type="button" className="tp-btn tp-btn--ghost" onClick={() => startDraft(4)}>
+          {he ? "התחלה מדף ריק" : "Start a plain note"}
+        </button>
+      </section>
+      {editing && (
+        <div className="tp-field">
+          <label className="tp-label" htmlFor="new-page-draft">
+            {title}
+          </label>
+          <textarea
+            id="new-page-draft"
+            ref={editor}
+            className="tp-input"
+            dir="auto"
+            rows={12}
+            value={contents}
+            onChange={(event) => setDrafts({ ...drafts, [selected]: event.target.value })}
+          />
+        </div>
+      )}
+    </main>
+  );
+}

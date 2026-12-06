@@ -1,0 +1,13 @@
+.main { padding-block: clamp(2rem, 7vw, 6rem); }
+.hero { max-inline-size: 44rem; }
+.hero h1, .price { font-family: var(--font-newsreader), Georgia, serif; }
+.hero h1 { font-size: clamp(2.5rem, 7vw, 5rem); line-height: 1.05; margin-block: .4em; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: clamp(1.5rem, 5vw, 4rem); margin-block-start: 2.5rem; }
+.card, .questions { padding: clamp(1.25rem, 3vw, 2.25rem); }
+.card { border: 1px solid currentColor; border-radius: 1rem; background: var(--tp-paper); }
+.card ul { list-style: disc; padding-inline-start: 1.3rem; margin-block: 1rem 1.75rem; }
+.card li { padding-block: .25rem; }
+.price { font-size: 3rem; line-height: 1.1; margin-block: .4em; }
+.questions details { border-block-end: 1px solid currentColor; }
+.questions summary { cursor: pointer; padding-block: 1rem; }
+.questions details p { margin-block-end: 1rem; }

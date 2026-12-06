@@ -1,29 +1,23 @@
 name: e2e-preview
 
-# Required check (Phase 03). Playwright against THIS PR's Vercel preview.
-# - Repo variable FACTORY_HAS_PREVIEW decides it: when it isn't 'true' the job passes with
-#   "no preview configured", so it never blocks a repo without previews.
-# - Waits for the Vercel deployment of the PR head SHA (GitHub Deployments API, written by the
-#   Vercel app): scripts/factory/wait-preview.mjs. When Vercel skips the build (Ignored Build
-#   Step: nothing app-related changed) there is no new preview, and the job passes with a note.
-# - Sends x-vercel-protection-bypass = secrets.VERCEL_AUTOMATION_BYPASS_SECRET (playwright.config.ts).
-# - Uploads screenshots, traces and the HTML report as the artifact "e2e-preview-evidence"
-#   (this is the EVIDENCE for tickets).
-# Optional repo variables: FACTORY_PREVIEW_ENVIRONMENT (exact deployment environment; default any
-# "Preview*"), FACTORY_PREVIEW_STATUS_CONTEXT (Vercel commit status; default "Vercel").
+# Playwright tests the Hostinger URL advertised for this PR head.
 
 on:
   pull_request:
-    branches: [integration, master, main]
+    branches: [integration, master, main, 'batch/**']
     types: [opened, synchronize, reopened, ready_for_review]
+  # Queue commits have no PR preview. The job still runs, and tests the queued PR's preview SHA.
+  merge_group:
+    branches: [integration, master, main]
 
 permissions:
+  actions: read
   contents: read
-  deployments: read
-  statuses: read
+  issues: read
+  pull-requests: read
 
 concurrency:
-  group: e2e-preview-${{ github.event.pull_request.number }}
+  group: e2e-preview-${{ github.event.pull_request.number || github.event.merge_group.head_sha }}
   cancel-in-progress: true
 
 jobs:
@@ -39,19 +33,80 @@ jobs:
         if: vars.FACTORY_HAS_PREVIEW == 'true'
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: vars.FACTORY_HAS_PREVIEW == 'true'
         with:
           node-version: 22
-      - name: Wait for the Vercel preview of this PR's head commit
+      - name: Identify the queued PR and its reviewed commit
+        id: sha
+        if: vars.FACTORY_HAS_PREVIEW == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          QUEUE_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "merge_group" ]; then
+            echo "pr=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+            echo "sha=$PR_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Queue refs include pr-<number> (gh-readonly-queue/<base>/pr-<number>-<sha>, or <base>/pr-<number>).
+          n=$(printf '%s\n' "$QUEUE_REF" | grep -oE 'pr-[0-9]+' | head -1 | cut -d- -f2 || true)
+          if [ -z "${n:-}" ]; then
+            n=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${QUEUE_SHA}/pulls" --jq '.[0].number // empty' || true)
+          fi
+          if [ -z "${n:-}" ] || [ "$n" = "null" ]; then
+            echo "::error::merge_group did not identify a pull request (ref: ${QUEUE_REF}). Failing closed."
+            exit 1
+          fi
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${n}" --jq .head.sha)
+          if [ -z "$sha" ] || [ "$sha" = "null" ]; then
+            echo "::error::could not read head SHA for PR #${n}. Failing closed."
+            exit 1
+          fi
+          # Squash queue commits have one parent. Reconstruct the exact tree from
+          # that parent and the PR head and reject a head first tested after enqueue.
+          git fetch --no-tags origin "refs/pull/$n/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$sha"
+          parent=$(git rev-parse "${QUEUE_SHA}^1")
+          actual=$(git rev-parse "${QUEUE_SHA}^{tree}")
+          expected=$(git merge-tree --write-tree "$parent" "$sha")
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::The queue tree differs from the reviewed PR applied to its queue parent."
+            exit 1
+          fi
+          built=$(git show -s --format=%ct "$QUEUE_SHA")
+          candidates=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/e2e-preview.yml/runs?event=pull_request&status=success&head_sha=${sha}&per_page=100" |
+            jq -sr --arg sha "$sha" --argjson built "$built" '.[].workflow_runs[] | select(.head_sha == $sha and (.updated_at | fromdateiso8601) <= $built) | "\(.id)/attempts/\(.run_attempt)"')
+          verified=false
+          for attempt in $candidates; do
+            if gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${attempt}/jobs?per_page=100" |
+              jq -se 'any(.[].jobs[]; .name == "e2e-preview" and .conclusion == "success" and
+                ([.steps[] | select(.conclusion == "success") | .name] |
+                  index("Playwright against the preview") != null and index("Verify Hostinger still serves the tested commit") != null))' >/dev/null; then
+              verified=true
+              break
+            fi
+          done
+          if [[ "$verified" != true ]]; then
+            echo "::error::No completed Hostinger browser test and commit verification for this head before enqueue."
+            exit 1
+          fi
+          echo "pr=$n" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Wait for Hostinger to serve this PR head
         id: preview
         if: vars.FACTORY_HAS_PREVIEW == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PREVIEW_ENVIRONMENT: ${{ vars.FACTORY_PREVIEW_ENVIRONMENT }}
-          PREVIEW_STATUS_CONTEXT: ${{ vars.FACTORY_PREVIEW_STATUS_CONTEXT }}
-        run: node scripts/factory/wait-preview.mjs
+          HEAD_SHA: ${{ steps.sha.outputs.sha }}
+          PR_NUMBER: ${{ steps.sha.outputs.pr }}
+        run: node scripts/factory/hostinger-pr-preview.mjs
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         if: steps.preview.outputs.url != ''
         with:
@@ -61,22 +116,21 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps chromium
-      - name: Check the bypass secret is set
-        if: steps.preview.outputs.url != ''
-        env:
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: |
-          if [ -z "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
-            echo "::error::Secret VERCEL_AUTOMATION_BYPASS_SECRET is missing: the protected preview can't be tested."
-            exit 1
-          fi
       - name: Playwright against the preview
         if: steps.preview.outputs.url != ''
         env:
+          PREVIEW_AUTH_BACKEND: insforge
           PLAYWRIGHT_BASE_URL: ${{ steps.preview.outputs.url }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           CI: 'true'
         run: bunx playwright test tests/e2e/preview-smoke.spec.ts --reporter=list,html
+      - name: Verify Hostinger still serves the tested commit
+        if: steps.preview.outputs.url != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.sha.outputs.sha }}
+          PR_NUMBER: ${{ steps.sha.outputs.pr }}
+          EXPECTED_URL: ${{ steps.preview.outputs.url }}
+        run: node scripts/factory/hostinger-pr-preview.mjs
       - name: Upload screenshots, traces and report
         if: always() && steps.preview.outputs.url != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
