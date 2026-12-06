@@ -15,6 +15,7 @@ export type SignInFormProps = {
   /** Page layout uses Soft Editorial; modal keeps compact dark styling */
   variant?: "page" | "modal";
   nextPath?: string;
+  disabled?: boolean;
   /** "sign-up" only changes the copy; both flows use the same auth method. */
   flow?: "sign-in" | "sign-up";
   onSuccess?: () => void;
@@ -200,6 +201,7 @@ type EmailSignInFormProps = SignInFormProps & {
 function EmailSignInForm({
   variant = "modal",
   nextPath,
+  disabled = false,
   flow = "sign-in",
   onSuccess,
   onSwitch,
@@ -218,6 +220,7 @@ function EmailSignInForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (disabled) return;
     setIsLoading(true);
     setError("");
     try {
@@ -252,7 +255,7 @@ function EmailSignInForm({
         fieldId={fieldId}
         email={email}
         setEmail={setEmail}
-        isLoading={isLoading}
+        isLoading={isLoading || disabled}
         error={error}
         sent={magicLinkSent}
         otp={otp}
@@ -302,7 +305,7 @@ function EmailSignInForm({
             className="w-full px-4 py-3 bg-gray-900/50 border border-gray-600 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition"
             placeholder="you@example.com"
             required={true}
-            disabled={isLoading}
+            disabled={isLoading || disabled}
             autoComplete="email"
             aria-describedby={error ? `${fieldId}-error` : undefined}
           />
@@ -320,7 +323,7 @@ function EmailSignInForm({
 
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || disabled}
           className="w-full bg-linear-to-r from-orange-500 to-red-600 text-white py-3 px-4 rounded-lg font-semibold hover:from-orange-600 hover:to-red-700 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 focus:ring-offset-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
         >
           {isLoading ? (
