@@ -55,10 +55,6 @@ function rememberStep(step: number) {
  * Saving shows "Saving…" on the primary button; a failed save keeps everything entered.
  */
 export function OnboardingFlow() {
-  const router = useRouter();
-  const { t, lang, setLang } = useLocale();
-  const { dyslexia, setDyslexia } = useTheme();
-  const online = useOnline();
   const profile = useQuery(api.users.getProfile, {});
   const coach = useQuery(api.coach.getSettings, profile ? {} : "skip");
   const completeOnboarding = useMutation(api.users.completeOnboarding);
@@ -66,16 +62,57 @@ export function OnboardingFlow() {
   const createNote = useMutation(api.notes.create);
   const updateNote = useMutation(api.notes.update);
   const updatePreferences = useMutation(api.preferences.update);
+  return (
+    <OnboardingSteps
+      profile={profile}
+      coach={coach}
+      completeOnboarding={completeOnboarding}
+      setCoachDial={setCoachDial}
+      createNote={createNote}
+      updateNote={({ noteId, body }) => updateNote({ noteId: noteId as Id<"notes">, body })}
+      updatePreferences={updatePreferences}
+      queueOffline
+    />
+  );
+}
+
+export type OnboardingData = {
+  profile: { greetingName?: string; onboardedAt?: number | null } | null | undefined;
+  coach: { dial?: number } | null | undefined;
+  completeOnboarding: (args: { fullName?: string }) => Promise<unknown>;
+  setCoachDial: (args: { dial: number }) => Promise<unknown>;
+  createNote: (args: { title: string; body: string }) => Promise<string>;
+  updateNote: (args: { noteId: string; body: string }) => Promise<unknown>;
+  updatePreferences?: (args: { locale: Lang }) => Promise<unknown>;
+  queueOffline?: boolean;
+  destination?: string;
+};
+
+export function OnboardingSteps({
+  profile,
+  coach,
+  completeOnboarding,
+  setCoachDial,
+  createNote,
+  updateNote,
+  updatePreferences,
+  queueOffline = false,
+  destination = "/today",
+}: OnboardingData) {
+  const router = useRouter();
+  const { t, lang, setLang } = useLocale();
+  const { dyslexia, setDyslexia } = useTheme();
+  const online = useOnline();
   const [step, setStep] = useState<OnboardingStep>(1);
   const [typed, setTyped] = useState<string | null>(null);
   const [nameSkipped, setNameSkipped] = useState(false);
   const [dialDraft, setDialDraft] = useState<number | null>(null);
   const [savedDial, setSavedDial] = useState<number | null>(null);
   const [dump, setDump] = useState("");
-  const [dumpPage, setDumpPage] = useState<{ id: Id<"notes">; text: string } | null>(null);
+  const [dumpPage, setDumpPage] = useState<{ id: string; text: string } | null>(null);
   // The brain-dump page's create, once started. Offline it stays queued, and a second pass
   // through step 4 must update that page, never create another (Codex P2 on #929).
-  const dumpCreate = useRef<{ text: string; id: Promise<Id<"notes">> } | null>(null);
+  const dumpCreate = useRef<{ text: string; id: Promise<string> } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const busy = useRef(false);
@@ -86,8 +123,8 @@ export function OnboardingFlow() {
   const alreadyOnboarded = Boolean(profile?.onboardedAt);
 
   useEffect(() => {
-    if (alreadyOnboarded && !finishing.current) router.replace("/today");
-  }, [alreadyOnboarded, router]);
+    if (alreadyOnboarded && !finishing.current) router.replace(destination);
+  }, [alreadyOnboarded, router, destination]);
 
   // `?step=1..5` opens a step.
   useEffect(() => {
@@ -126,7 +163,7 @@ export function OnboardingFlow() {
   /** One save at a time. Offline, a step's save is queued by Convex and the flow moves on. */
   const run = async (work: () => Promise<void>, after: () => void, waitWhenOffline = false) => {
     if (busy.current) return;
-    if (!online && !waitWhenOffline) {
+    if (!online && queueOffline && !waitWhenOffline) {
       void work().catch(() => {});
       after();
       return;
@@ -156,8 +193,8 @@ export function OnboardingFlow() {
           throw err;
         }
       },
-      () => router.push("/today"),
-      true,
+      () => router.push(destination),
+      true
     );
 
   const onContinue = () => {
@@ -175,7 +212,7 @@ export function OnboardingFlow() {
             setSavedDial(dial);
             setDialDraft(null);
           },
-          () => go(4),
+          () => go(4)
         );
     } else if (step === 4) {
       const text = dump.trim();
@@ -202,7 +239,7 @@ export function OnboardingFlow() {
             await updateNote({ noteId: id, body: text });
             setDumpPage({ id, text });
           },
-          () => go(5),
+          () => go(5)
         );
     } else void finish();
   };
@@ -216,7 +253,7 @@ export function OnboardingFlow() {
   const onLanguage = (next: Lang) => {
     setLang(next);
     // The device switch already applied; the stored preference is a mirror.
-    void updatePreferences({ locale: next }).catch(() => {});
+    void updatePreferences?.({ locale: next }).catch(() => {});
   };
 
   const stepTitle = (id: string, text: string, lede: string) => (
@@ -233,8 +270,8 @@ export function OnboardingFlow() {
       <div className="ob-top">
         <span className="tp-auth-card__brand">Tempo</span>
         <p className="tp-eyebrow" aria-live="polite">
-          <span>{t("set.onb.step")}</span> <span className="tp-num">{step}</span> <span>{t("set.onb.of")}</span>{" "}
-          <span className="tp-num">{ONBOARDING_STEPS}</span>
+          <span>{t("set.onb.step")}</span> <span className="tp-num">{step}</span>{" "}
+          <span>{t("set.onb.of")}</span> <span className="tp-num">{ONBOARDING_STEPS}</span>
         </p>
       </div>
 
@@ -246,7 +283,8 @@ export function OnboardingFlow() {
             <TpIcon name="alert" />
           </span>
           <span className="tp-notice__text">
-            <span className="tp-notice__title">{t("set.onb.errTitle")}</span> <span>{t("set.onb.errBody")}</span>
+            <span className="tp-notice__title">{t("set.onb.errTitle")}</span>{" "}
+            <span>{t("set.onb.errBody")}</span>
           </span>
         </div>
       ) : null}
@@ -360,7 +398,8 @@ export function OnboardingFlow() {
             {stepTitle("s4-title", t("set.onb.s4Title"), t("set.onb.s4Lede"))}
             <div className="tp-field" data-component="Field">
               <label className="tp-label" htmlFor="ob-dump">
-                <span>{t("set.onb.dumpLabel")}</span> <span className="tp-label__opt">{t("set.onb.optional")}</span>
+                <span>{t("set.onb.dumpLabel")}</span>{" "}
+                <span className="tp-label__opt">{t("set.onb.optional")}</span>
               </label>
               <textarea
                 className="tp-textarea"
@@ -397,7 +436,12 @@ export function OnboardingFlow() {
                 </span>
               </div>
               <div className="tp-setting-row__control">
-                <SettingsSwitch checked={false} locked labelledBy="ob-an-label" describedBy="ob-an-help" />
+                <SettingsSwitch
+                  checked={false}
+                  locked
+                  labelledBy="ob-an-label"
+                  describedBy="ob-an-help"
+                />
               </div>
             </div>
             <p className="tp-small tp-muted">{t("set.onb.s5Note")}</p>
@@ -406,14 +450,24 @@ export function OnboardingFlow() {
 
         <div className="ob-nav">
           {step > 1 ? (
-            <button className="tp-btn tp-btn--ghost" type="button" disabled={pending} onClick={() => go(step - 1)}>
+            <button
+              className="tp-btn tp-btn--ghost"
+              type="button"
+              disabled={pending}
+              onClick={() => go(step - 1)}
+            >
               <TpIcon name="chevron" size="sm" className="tp-icon--back" />
               <span>{t("set.onb.back")}</span>
             </button>
           ) : null}
           <div className="ob-nav__end">
             {isOptionalStep(step) ? (
-              <button className="tp-btn tp-btn--ghost" type="button" disabled={pending} onClick={onSkip}>
+              <button
+                className="tp-btn tp-btn--ghost"
+                type="button"
+                disabled={pending}
+                onClick={onSkip}
+              >
                 {t("set.onb.skip")}
               </button>
             ) : null}
@@ -428,7 +482,11 @@ export function OnboardingFlow() {
               }}
             >
               <span>
-                {pending ? t("set.saving") : step === ONBOARDING_STEPS ? t("set.onb.finish") : t("set.onb.next")}
+                {pending
+                  ? t("set.saving")
+                  : step === ONBOARDING_STEPS
+                    ? t("set.onb.finish")
+                    : t("set.onb.next")}
               </span>
             </button>
           </div>
