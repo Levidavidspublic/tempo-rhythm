@@ -20,7 +20,9 @@ const savedVersions = new Map<string, PersonalNote>();
 const savedListeners = new Set<() => void>();
 function subscribeToSaves(listener: () => void) {
   savedListeners.add(listener);
-  return () => { savedListeners.delete(listener); };
+  return () => {
+    savedListeners.delete(listener);
+  };
 }
 
 export function SaveNewNote({
@@ -177,7 +179,11 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
   const he = lang === "he";
   const key = JSON.stringify([uid, initial.id]);
   const baseline = editing.get(key)?.original ?? initial;
-  const confirmed = useSyncExternalStore(subscribeToSaves, () => savedVersions.get(key), () => undefined);
+  const confirmed = useSyncExternalStore(
+    subscribeToSaves,
+    () => savedVersions.get(key),
+    () => undefined
+  );
   const original = confirmed && confirmed.updated_at > baseline.updated_at ? confirmed : baseline;
   const [title, setTitle] = useState(() => editing.get(key)?.title ?? initial.title);
   const [body, setBody] = useState(() => editing.get(key)?.body ?? initial.body);
