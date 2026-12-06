@@ -8,14 +8,13 @@ name: Release to production
 #               stops here if there is a blocker; a dry run reports it and keeps going.
 # 2. release-pr Opens/updates ONE Release PR integration -> master as Division6066 (FACTORY_BATCH_TOKEN), label release.
 # 3. Second gate on that exact SHA: full CI (ci.yml), secret scans (security.yml), Playwright against the integration
-#    Vercel preview, then ONE code review of the whole release PR (Bugbot, or CodeRabbit when repo variable
+#    Hostinger preview, then ONE code review of the whole release PR (Bugbot, or CodeRabbit when repo variable
 #    RELEASE_REVIEWER=coderabbit). Any failure or review finding -> the PR gets blocked:amit + a summary
 #    comment and the run stops. No auto-fix on release. A skipped CodeRabbit status does not pass.
-# 4. dry_run=true stops after the gate (nothing merged, no Convex deploy, nothing live).
-# 5. Real run: waits until GitHub says the PR is mergeable, deploys Convex prod (precious-wildcat-890) only when
-#    convex/ changed, merges the PR pinned to the gate SHA (Vercel then deploys tempo-web to production), waits for
-#    the production deployment to succeed and checks https://www.tempoflow.dev/api/health reports the new commit.
-#    Rollback is manual (docs/DEPLOY.md). Nothing here rolls back automatically.
+# 4. dry_run=true stops after the PR and preview review gates.
+# 5. A real run verifies the Production InsForge migration ledger, active approval count and recovery build,
+#    then merges the protected PR at its reviewed head and verifies Hostinger serves the resulting revision.
+#    Recovery instructions are in docs/operations/hostinger-insforge-release.md.
 #
 # One click on purpose: no GitHub environment approval on the merge. Optional second click: docs/DEPLOY.md.
 # R15: every write (PR, comment, label, merge) uses FACTORY_BATCH_TOKEN, never GITHUB_TOKEN.
@@ -40,7 +39,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: release-production
+  group: tempo-production
   cancel-in-progress: false
 
 env:
@@ -140,33 +139,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Wait for the Vercel preview of the gate SHA
-        id: preview
+      - name: Verify the stable Hostinger preview before Playwright
         env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.sha }}
-          PREVIEW_ENVIRONMENT: ${{ vars.FACTORY_PREVIEW_ENVIRONMENT }}
-          PREVIEW_STATUS_CONTEXT: ${{ vars.FACTORY_PREVIEW_STATUS_CONTEXT }}
-        run: node scripts/factory/wait-preview.mjs
-      - name: Preview URL to test
-        id: url
-        env:
-          URL: ${{ steps.preview.outputs.url }}
-          FALLBACK: ${{ vars.RELEASE_PREVIEW_URL || 'https://preview.tempoflow.dev' }}
-        run: |
-          if [ -n "$URL" ]; then echo "url=$URL" >> "$GITHUB_OUTPUT"; exit 0; fi
-          # Vercel skipped this SHA (no app change since the last integration preview): the integration alias
-          # serves the same app code.
-          echo "url=$FALLBACK" >> "$GITHUB_OUTPUT"
-          echo "Vercel skipped the build for ${GITHUB_SHA::7}; testing the integration alias $FALLBACK (same app code)." | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Check the bypass secret is set
-        env:
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: |
-          if [ -z "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
-            echo "::error::Secret VERCEL_AUTOMATION_BYPASS_SECRET is missing: the protected preview can't be tested."
-            exit 1
-          fi
+          RELEASE_SITE_ORIGIN: ${{ vars.FACTORY_HOSTINGER_PREVIEW_URL }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: node scripts/factory/hostinger-release.mjs preview before
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         with:
           bun-version: '1.3.9'
@@ -176,13 +153,18 @@ jobs:
           bunx playwright install --with-deps chromium
       - name: Playwright against the preview
         env:
-          PLAYWRIGHT_BASE_URL: ${{ steps.url.outputs.url }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PLAYWRIGHT_BASE_URL: ${{ vars.FACTORY_HOSTINGER_PREVIEW_URL }}
+          PREVIEW_AUTH_BACKEND: insforge
           CI: 'true'
         run: |
           # SPECS is a space-separated list of paths (word splitting intended).
           # shellcheck disable=SC2086
           bunx playwright test $SPECS --reporter=list,html
+      - name: Verify the preview still serves the gated revision
+        env:
+          RELEASE_SITE_ORIGIN: ${{ vars.FACTORY_HOSTINGER_PREVIEW_URL }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: node scripts/factory/hostinger-release.mjs preview after
       - name: Upload screenshots, traces and report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -272,41 +254,43 @@ jobs:
           CHECKS_WAIT_MINUTES: "60"
         run: node scripts/factory/release-gate.mjs pr-ready
 
-  convex-prod:
-    name: Convex prod deploy (precious-wildcat-890)
+  production-readiness:
+    name: InsForge production ledger and approved recovery target
     needs: [preflight, pr-ready]
-    if: inputs.dry_run != true && needs.preflight.outputs.convex_changed == 'true'
+    if: inputs.dry_run != true
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # The live Convex key lives on this environment (same convention as deploy-live.yml).
+    timeout-minutes: 10
     environment: Production
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Refuse anything but the prod deploy key (value never printed)
+      - name: Verify the production backend and the recorded recovery revision
         env:
-          CONVEX_DEPLOY_KEY_LIVE: ${{ secrets.CONVEX_DEPLOY_KEY_LIVE }}
-        run: node scripts/factory/release-gate.mjs convex-key
-      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-        with:
-          bun-version: '1.3.9'
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Deploy Convex functions to precious-wildcat-890
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY_LIVE }}
-        run: npx convex deploy
+          RELEASE_PROVIDER: ${{ vars.TEMPO_RELEASE_PROVIDER }}
+          INSFORGE_PRODUCTION_ORIGIN: ${{ vars.INSFORGE_PRODUCTION_ORIGIN }}
+          INSFORGE_PRODUCTION_API_KEY: ${{ secrets.INSFORGE_PRODUCTION_API_KEY }}
+          RECOVERY_PROVIDER: ${{ vars.TEMPO_RECOVERY_PROVIDER }}
+          RECOVERY_BUILD_ID: ${{ vars.TEMPO_RECOVERY_BUILD_ID }}
+          RECOVERY_SHA: ${{ vars.TEMPO_RECOVERY_SHA }}
+          HOSTINGER_PRODUCTION_USERNAME: ${{ vars.HOSTINGER_PRODUCTION_USERNAME }}
+          HOSTINGER_PRODUCTION_READ_TOKEN: ${{ secrets.HOSTINGER_PRODUCTION_READ_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$RELEASE_PROVIDER" = hostinger-insforge
+          node scripts/factory/hostinger-release.mjs backend
+          node scripts/factory/hostinger-release.mjs recovery
 
   ship:
     name: merge + verify production
-    needs: [preflight, release-pr, pr-ready, convex-prod]
+    needs: [preflight, release-pr, pr-ready, production-readiness]
     if: >-
       always() && inputs.dry_run != true && needs.pr-ready.result == 'success' &&
-      (needs.convex-prod.result == 'success' || needs.convex-prod.result == 'skipped')
+      needs.production-readiness.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -317,12 +301,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Merge the release PR, wait for Vercel production, check /api/health
+      - name: Merge the reviewed release PR and verify Hostinger production
         env:
           GH_TOKEN: ${{ secrets.FACTORY_BATCH_TOKEN }}
           PR_NUMBER: ${{ needs.release-pr.outputs.number }}
-          PROD_ENVIRONMENT: ${{ vars.RELEASE_PRODUCTION_ENVIRONMENT || 'Production' }}
-          HEALTH_URL: ${{ vars.RELEASE_HEALTH_URL || 'https://www.tempoflow.dev/api/health' }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          RELEASE_PROVIDER: ${{ vars.TEMPO_RELEASE_PROVIDER }}
+          MASTER_SHA: ${{ needs.preflight.outputs.master_sha }}
           DEPLOY_WAIT_MINUTES: "30"
         run: node scripts/factory/release-gate.mjs ship

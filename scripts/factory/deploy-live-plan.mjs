@@ -261,7 +261,19 @@ async function runDeploy() {
 async function main() {
   const decision = shouldDeploy(readEnv());
   if (process.argv[2] !== "deploy") {
-    note(planText());
+    const provider = process.env.RELEASE_PROVIDER;
+    if (provider === "hostinger-insforge") {
+      if (decision.action === "deploy" && process.env.EVENT_NAME === "workflow_dispatch" &&
+          (!/^[0-9a-f]{40}$/.test(process.env.REVIEWED_SHA || "") || process.env.REVIEWED_SHA !== process.env.GITHUB_SHA)) {
+        throw new Error("The dispatched master revision does not match the reviewed recovery SHA.");
+      }
+      note("Hostinger serves the approved master revision. Verify the production InsForge ledger, approval count and exact site revision. Recovery uses the previous verified Hostinger build under owner control.");
+    } else if (provider === "legacy-vercel-convex") {
+      note(planText());
+    } else {
+      note("Production provider selection is missing or unrecognized.");
+      if (decision.action === "deploy") process.exit(1);
+    }
     note(`decision: ${decision.action} (${decision.reason})`);
     setOutput("deploy", decision.action === "deploy" ? "true" : "false");
     process.exit(decision.exitCode);
