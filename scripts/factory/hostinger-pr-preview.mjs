@@ -49,6 +49,23 @@ export function temporaryGitHubError(error) {
   return /^GitHub API GET [^ ]+ -> (?:408|429|5\d\d)\b/.test(error.message);
 }
 
+// The provider may update its PR notice before the new bundle is actually serving.
+// Only fetch the HTTPS origin already validated by findPreview. Never forward GitHub credentials.
+export async function servedRevisionMatches(origin, sha, fetchHealth = fetch) {
+  try {
+    const healthUrl = new URL('/api/health', origin);
+    healthUrl.searchParams.set('revision-check', String(Date.now()));
+    const response = await fetchHealth(healthUrl, {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status !== 200) return false;
+    const health = await response.json();
+    return health?.ok === true && health.service === 'tempo-web' && health.revision === sha;
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, HEAD_SHA: head, EXPECTED_URL: expectedUrl } = process.env;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '') || !/^[1-9]\d*$/.test(number ?? '') ||
@@ -63,12 +80,16 @@ async function main() {
       await sleep(20_000);
       continue;
     }
-    if (url) {
+    if (url && await servedRevisionMatches(url, head)) {
       if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'url=' + url + '\n');
       await summary(['Hostinger confirms ' + head + ' at ' + url + ' for PR #' + number]);
       return;
     }
-    if (expectedUrl || Date.now() >= deadline) throw new Error('Hostinger has not confirmed the expected head');
+    if (expectedUrl || Date.now() >= deadline) {
+      throw new Error(url
+        ? 'Hostinger advertised this commit but its health endpoint did not serve the expected revision'
+        : 'Hostinger has not confirmed the expected head');
+    }
     await sleep(20_000);
   } while (true);
 }
