@@ -1,0 +1,65 @@
+import getInsforgeClient from "@/lib/insforge/client";
+
+export type PersonalNote = {
+  id: string;
+  title: string;
+  body: string;
+  updated_at: number;
+};
+
+function notes() {
+  const client = getInsforgeClient();
+  if (!client) throw new Error("Notes connection unavailable");
+  return client.database.from("notes");
+}
+
+export async function readPersonalNotes(uid: string, id?: string): Promise<PersonalNote[]> {
+  const query = notes()
+    .select("id,title,body,updated_at")
+    .eq("user_id", uid)
+    .is("deleted_at", null);
+  const { data, error } = await (id
+    ? query.eq("id", id)
+    : query.order("updated_at", { ascending: false }));
+  if (error || !Array.isArray(data)) throw new Error("Could not read notes");
+  return data as PersonalNote[];
+}
+
+export async function createPersonalNote(uid: string, id: string, title: string, body: string) {
+  const now = Date.now();
+  const { error } = await notes()
+    .insert({
+      id,
+      user_id: uid,
+      title,
+      body,
+      created_at: now,
+      updated_at: now,
+    })
+    .select("id")
+    .single();
+  if (!error) return;
+  // A lost response can follow a committed insert. Never replace that note on retry.
+  const [existing] = await readPersonalNotes(uid, id);
+  if (!existing || existing.title !== title || existing.body !== body)
+    throw new Error("Could not create note");
+}
+
+export async function updatePersonalNote(
+  uid: string,
+  original: PersonalNote,
+  title: string,
+  body: string
+) {
+  const updatedAt = Math.max(Date.now(), original.updated_at + 1);
+  const { data, error } = await notes()
+    .update({ title, body, updated_at: updatedAt })
+    .eq("user_id", uid)
+    .eq("id", original.id)
+    .eq("updated_at", original.updated_at)
+    .is("deleted_at", null)
+    .select("id,title,body,updated_at")
+    .single();
+  if (error || !data) throw new Error("Could not update this version of the note");
+  return data as PersonalNote;
+}
