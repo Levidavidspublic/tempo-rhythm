@@ -56,7 +56,13 @@ export default function Marketplace() {
                 </Link>
               </h2>
               <p>{item.description[i]}</p>
-              <small>{categories[item.category][i]}</small>
+              <div className="flex flex-wrap gap-2 text-sm text-muted-foreground">
+                <span>{categories[item.category][i]}</span>
+                <span>
+                  <bdi>{item.installs.toLocaleString(i ? "he-IL" : "en-US")}</bdi>{" "}
+                  {i ? "התקנות לדוגמה" : "sample installs"}
+                </span>
+              </div>
             </div>
           </li>
         ))}

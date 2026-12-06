@@ -16,11 +16,20 @@ export function PluginDetail({ listing }: { listing: (typeof catalog)[number] })
         <div className="tp-pagehead__text">
           <h1 className="tp-pagehead__title">{listing.name[i]}</h1>
           <p>{i ? "תוסף לדוגמה" : "Sample plugin"}</p>
+          {listing.slug === "weekly-reset" && (
+            <p>{i ? "מאת North Studio · גרסה 1.2" : "By North Studio · Version 1.2"}</p>
+          )}
         </div>
       </header>
       <section className="tp-card">
         <h2>{i ? "מה עושה התוסף" : "What this plugin does"}</h2>
-        <p>{listing.description[i]}</p>
+        <p>
+          {listing.slug === "weekly-reset"
+            ? i
+              ? "פותח דף קצר לתחילת השבוע עם המבט קדימה, ומוסיף שלוש שורות לדף היום."
+              : "Opens a short Sunday page with the week ahead and adds three lines to Today."
+            : listing.description[i]}
+        </p>
       </section>
       <section className="tp-card">
         <h2>{i ? "הרשאות" : "Permissions"}</h2>
