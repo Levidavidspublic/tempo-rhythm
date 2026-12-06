@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   createPersonalNote,
@@ -16,6 +16,12 @@ type CreateAttempt = { id: string; title: string; body: string };
 // Tab memory survives a transient approval gate remount. A reload clears it.
 const creating = new Map<string, CreateAttempt>();
 const editing = new Map<string, { original: PersonalNote; title: string; body: string }>();
+const savedVersions = new Map<string, PersonalNote>();
+const savedListeners = new Set<() => void>();
+function subscribeToSaves(listener: () => void) {
+  savedListeners.add(listener);
+  return () => { savedListeners.delete(listener); };
+}
 
 export function SaveNewNote({
   title,
@@ -170,7 +176,9 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
   const { lang } = useLocale();
   const he = lang === "he";
   const key = JSON.stringify([uid, initial.id]);
-  const [original, setOriginal] = useState(() => editing.get(key)?.original ?? initial);
+  const baseline = editing.get(key)?.original ?? initial;
+  const confirmed = useSyncExternalStore(subscribeToSaves, () => savedVersions.get(key), () => undefined);
+  const original = confirmed && confirmed.updated_at > baseline.updated_at ? confirmed : baseline;
   const [title, setTitle] = useState(() => editing.get(key)?.title ?? initial.title);
   const [body, setBody] = useState(() => editing.get(key)?.body ?? initial.body);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -190,7 +198,8 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
         editing.delete(key);
       else if (latest && latest.original.updated_at === (entry?.original ?? original).updated_at)
         latest.original = saved;
-      setOriginal(saved);
+      savedVersions.set(key, saved);
+      for (const listener of savedListeners) listener();
       setTitle(saved.title);
       setStatus("saved");
     } catch {
