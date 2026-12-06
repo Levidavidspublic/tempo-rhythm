@@ -10,6 +10,7 @@ test.describe("InsForge personal notes", () => {
 
   test("save a template, reopen it, update the content, and reload", async ({ page }) => {
     const marker = `Acceptance ${crypto.randomUUID()}`;
+    await page.addInitScript(()=>localStorage.setItem("tempo-lang","en"));
     await page.goto(new URL("/notes/new?lang=en", base).href);
     await page.getByRole("button", { name: "Start a plain note" }).click();
     await page.getByLabel("Plain note").fill(marker);

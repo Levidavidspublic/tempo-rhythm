@@ -12,20 +12,26 @@ import {
 } from "@/lib/data/notes/insforge-notes";
 import { useInsforgeSession } from "@/lib/insforge/session";
 
+type CreateAttempt = { id: string; title: string; body: string };
+// Tab memory survives a transient approval gate remount. A reload clears it.
+const creating = new Map<string, CreateAttempt>();
+const editing = new Map<string, { original: PersonalNote; title: string; body: string }>();
+
 export function SaveNewNote({
   title,
   body,
+  template,
   onSaving,
 }: {
   title: string;
   body: string;
+  template: number;
   onSaving: (saving: boolean) => void;
 }) {
   const { lang } = useLocale();
   const he = lang === "he";
   const session = useInsforgeSession();
   const router = useRouter();
-  const attempt = useRef<{ uid: string; id: string } | null>(null);
   const busy = useRef(false);
   const [status, setStatus] = useState<"idle" | "saving" | "error">("idle");
   async function save() {
@@ -34,10 +40,17 @@ export function SaveNewNote({
     setStatus("saving");
     onSaving(true);
     try {
-      if (attempt.current?.uid !== session.uid)
-        attempt.current = { uid: session.uid, id: crypto.randomUUID() };
-      await createPersonalNote(session.uid, attempt.current.id, title, body);
-      router.push(`/notes/${attempt.current.id}`);
+      const key = JSON.stringify([session.uid, template]);
+      const attempt = creating.get(key) ?? { id: crypto.randomUUID(), title, body };
+      creating.set(key, attempt);
+      const record = await createPersonalNote(session.uid, attempt.id, attempt.title, attempt.body);
+      if (record.body !== body || record.title !== title) {
+        if (record.body !== attempt.body || record.title !== attempt.title)
+          throw new Error("Created note has changed");
+        await updatePersonalNote(session.uid, record, title, body);
+      }
+      creating.delete(key);
+      router.push(`/notes/${attempt.id}`);
     } catch {
       busy.current = false;
       onSaving(false);
@@ -149,9 +162,10 @@ function PersonalNotesView({
 function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
   const { lang } = useLocale();
   const he = lang === "he";
-  const [original, setOriginal] = useState(initial);
-  const [title, setTitle] = useState(initial.title);
-  const [body, setBody] = useState(initial.body);
+  const key = JSON.stringify([uid, initial.id]);
+  const [original, setOriginal] = useState(() => editing.get(key)?.original ?? initial);
+  const [title, setTitle] = useState(() => editing.get(key)?.title ?? initial.title);
+  const [body, setBody] = useState(() => editing.get(key)?.body ?? initial.body);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const busy = useRef(false);
   async function save() {
@@ -160,6 +174,7 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
     setStatus("saving");
     try {
       const saved = await updatePersonalNote(uid, original, title.trim(), body);
+      editing.delete(key);
       setOriginal(saved);
       setTitle(saved.title);
       setStatus("saved");
@@ -187,6 +202,7 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
             id="note-title"
             value={title}
             onChange={(event) => {
+              editing.set(key, { original, title: event.target.value, body });
               setTitle(event.target.value);
               setStatus("idle");
             }}
@@ -199,6 +215,7 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
             rows={12}
             value={body}
             onChange={(event) => {
+              editing.set(key, { original, title, body: event.target.value });
               setBody(event.target.value);
               setStatus("idle");
             }}

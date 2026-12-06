@@ -27,7 +27,7 @@ export async function readPersonalNotes(uid: string, id?: string): Promise<Perso
 
 export async function createPersonalNote(uid: string, id: string, title: string, body: string) {
   const now = Date.now();
-  const { error } = await notes()
+  const { data, error } = await notes()
     .insert({
       id,
       user_id: uid,
@@ -36,13 +36,13 @@ export async function createPersonalNote(uid: string, id: string, title: string,
       created_at: now,
       updated_at: now,
     })
-    .select("id")
+    .select("id,title,body,updated_at")
     .single();
-  if (!error) return;
+  if (!error && data) return data as PersonalNote;
   // A lost response can follow a committed insert. Never replace that note on retry.
   const [existing] = await readPersonalNotes(uid, id);
-  if (!existing || existing.title !== title || existing.body !== body)
-    throw new Error("Could not create note");
+  if (!existing) throw new Error("Could not create note");
+  return existing;
 }
 
 export async function updatePersonalNote(

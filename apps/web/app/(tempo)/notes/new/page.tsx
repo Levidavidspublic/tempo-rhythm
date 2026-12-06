@@ -50,8 +50,8 @@ export default function NewPage() {
           <p>
             {DATA_BACKEND === "insforge"
               ? he
-                ? "בחרו תבנית, כתבו ושמרו בדפים שלכם."
-                : "Choose a template, write, then save to your pages."
+                ? "בחרו תבנית, כתבו ושמרו בדפים שלכם. טעינה מחדש מוחקת טיוטה שלא נשמרה."
+                : "Choose a template, write, then save to your pages. Reloading clears an unsaved draft."
               : he
                 ? "טיוטה זמנית בעמוד הזה. אפשר להעתיק אותה לפתק כשתהיה מוכנה."
                 : "Draft here, then copy your text into a note. This draft lasts while this page is open."}
@@ -133,7 +133,13 @@ export default function NewPage() {
               onChange={(event) => setDrafts({ ...drafts, [selected]: event.target.value })}
             />
             {DATA_BACKEND === "insforge" && (
-              <SaveNewNote key={selected} title={title} body={contents} onSaving={setSaving} />
+              <SaveNewNote
+                key={selected}
+                template={selected}
+                title={title}
+                body={contents}
+                onSaving={setSaving}
+              />
             )}
           </div>
         )}
