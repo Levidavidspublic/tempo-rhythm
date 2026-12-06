@@ -153,7 +153,7 @@ jobs:
     permissions: { contents: write, pull-requests: write, checks: read, issues: read, actions: read }
     concurrency:
       group: merge-authorization-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
+      queue: max
     steps:
       - name: Hard guard - base must be integration
         if: github.event.pull_request.base.ref != 'integration'
@@ -208,10 +208,7 @@ jobs:
           REVIEW_SCOPE: ${{ needs.coderabbit.outputs.review_scope }}
         run: |
           set -euo pipefail
-          if ! bun scripts/factory/merge-gate.mjs merge; then
-            node scripts/factory/merge-gate-disarm.mjs cleanup
-            exit 1
-          fi
+          bun scripts/factory/merge-gate.mjs merge
           actual=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
           [ "$actual" = "$HEAD_SHA" ] || { echo "::error::PR head changed before arming auto-merge."; exit 1; }
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"

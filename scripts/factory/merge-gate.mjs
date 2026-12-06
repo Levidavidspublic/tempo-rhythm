@@ -9,6 +9,7 @@
 //               (Gate 3 google-style was removed on 2026-12-02: Amit, stale Google formatting.)
 //  5 coderabbit Explicit current-head CodeRabbit approval; exit 2 = "can't keep up" -> fallback reviewer.
 //  6 merge      enable squash auto-merge, ONLY when base is integration. Never main/master.
+import { createHash } from "node:crypto";
 import { gh, ghAll, repoParts, summary, linkedTickets } from "./gh-api.mjs";
 import {
   isCountedCheck,
@@ -176,13 +177,21 @@ async function coderabbit() {
   }
 }
 
-function fallbackScope(p, evidence) {
+async function fallbackScope(p, evidence) {
   if (p.state !== "open" || p.draft || p.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
     throw new Error("Fallback requires an open, ready same-repo pull request.");
   }
   const tickets = linkedTickets(p.body);
   if (tickets.length > 0) {
-    return `Review the current-head diff against closing ticket(s) ${tickets.map((ticket) => `#${ticket}`).join(", ")}. Read each with gh issue view. Reject if the diff exceeds ticket scope or if the evidence is incomplete.`;
+    const versions = await Promise.all(tickets.map(async (number) => {
+      const ticket = await gh(`${R}/issues/${number}`);
+      if (ticket.pull_request || typeof ticket.title !== "string" || typeof ticket.body !== "string") {
+        throw new Error(`Could not verify the content of closing ticket #${number}.`);
+      }
+      const digest = createHash("sha256").update(JSON.stringify([ticket.title, ticket.body])).digest("hex");
+      return `#${number} (SHA-256: ${digest})`;
+    }));
+    return `Review the current-head diff against closing ticket(s) ${versions.join(", ")}. Read each with gh issue view. Reject if the diff exceeds ticket scope or if the evidence is incomplete.`;
   }
   if (!p.labels.some(({ name }) => name === CONFIG_LABEL)) {
     throw new Error("Fallback requires a closing ticket or approved guarded configuration.");
@@ -199,7 +208,7 @@ function fallbackScope(p, evidence) {
 async function fallbackEvidence() {
   const p = await pr();
   const config = linkedTickets(p.body).length ? null : await evaluateConfigGuard(owner, repo, p);
-  const evidence = fallbackScope(p, config);
+  const evidence = await fallbackScope(p, config);
   const live = await pr();
   if (live.updated_at !== p.updated_at) throw new Error("PR metadata changed while checking review scope.");
   console.log(evidence);
@@ -220,7 +229,7 @@ async function merge() {
   if (config.problems.length || scope.problems.length) {
     throw new Error("Current config approval or ticket scope could not be verified.");
   }
-  if (process.env.USED_FALLBACK === "true" && fallbackScope(p, config) !== process.env.REVIEW_SCOPE) {
+  if (process.env.USED_FALLBACK === "true" && (await fallbackScope(p, config)) !== process.env.REVIEW_SCOPE) {
     throw new Error("This fallback verdict no longer covers the current pull request scope.");
   }
   const live = await pr();

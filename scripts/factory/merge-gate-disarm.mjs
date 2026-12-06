@@ -13,18 +13,24 @@ export function needsDisarm({ mode, event, pull, request, verdict }) {
       pull.labels.some(({ name }) => /^(?:blocked|do-not-merge$|review-only$)/i.test(name))) {
     return true;
   }
-  if (event.action === "edited" && event.changes?.body) return true;
   if (event.action === "unlabeled" && ["config", "convex-arch"].includes(event.label?.name)) return true;
-  if (event.action === "synchronize") {
+  const editedBody = event.action === "edited" && event.changes?.body;
+  if (event.action === "synchronize" || editedBody) {
     const eventTime = Date.parse(event.pull_request.updated_at);
-    return (request.autoMergeRequest && !(Date.parse(request.autoMergeRequest.enabledAt) > eventTime)) ||
-      (request.mergeQueueEntry && !(Date.parse(request.mergeQueueEntry.enqueuedAt) > eventTime)) || false;
+    const requestPredatesEvent = request.autoMergeRequest &&
+      !(Date.parse(request.autoMergeRequest.enabledAt) > eventTime);
+    if (event.action === "synchronize") {
+      // Queue admission time does not attest to the PR head previously authorized.
+      return Boolean(requestPredatesEvent || request.mergeQueueEntry);
+    }
+    const entryPredatesEdit = request.mergeQueueEntry &&
+      !(Date.parse(request.mergeQueueEntry.enqueuedAt) > eventTime);
+    return Boolean(requestPredatesEvent || entryPredatesEdit);
   }
   return false;
 }
 
-const query = "query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt} mergeQueueEntry{id enqueuedAt}}}}";
-const dequeue = "mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}";
+const query = "query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt} mergeQueueEntry{id enqueuedAt headCommit{oid}}}}}";
 
 function ghCommand(args) {
   return execFileSync("gh", args, { encoding: "utf8", timeout: 30_000 });
@@ -59,6 +65,7 @@ async function main() {
   if (!request.autoMergeRequest && !request.mergeQueueEntry) return;
 
   let revoke;
+  let verdict;
   if (mode === "reconcile") {
     try {
       execFileSync(process.execPath, [fileURLToPath(new URL("./merge-gate.mjs", import.meta.url)), "merge"], {
@@ -72,7 +79,7 @@ async function main() {
     }
   } else {
     const reviews = mode === "review" ? await ghAll(url + "/reviews") : [];
-    const verdict = codeRabbitVerdict(reviews, pull.head.sha);
+    verdict = codeRabbitVerdict(reviews, pull.head.sha);
     revoke = needsDisarm({ mode, event, pull, request, verdict });
   }
   if (!revoke) return;
@@ -82,17 +89,23 @@ async function main() {
   // Jobs using this path serialize against arming. Re-read after disabling because
   // GitHub may already have moved the request into the queue.
   const current = requestState(pull.node_id);
-  if (current.autoMergeRequest) {
+  const requestOnly = { autoMergeRequest: current.autoMergeRequest };
+  if (requestOnly.autoMergeRequest &&
+      (mode === "reconcile" || needsDisarm({ mode, event, pull: live, request: requestOnly, verdict }))) {
     try {
       ghCommand(["pr", "merge", String(number), "--repo", repo, "--disable-auto"]);
     } catch (error) {
       if (requestState(pull.node_id).autoMergeRequest) throw error;
     }
   }
-  if (requestState(pull.node_id).mergeQueueEntry) {
-    ghCommand(["api", "graphql", "-f", "query=" + dequeue, "-f", "id=" + pull.node_id]);
+  const queued = requestState(pull.node_id).mergeQueueEntry;
+  if (queued && (mode === "reconcile" ||
+      needsDisarm({ mode, event, pull: live, request: { mergeQueueEntry: queued }, verdict }))) {
+    const queuedHead = queued.headCommit?.oid || "unknown";
+    throw new Error("Queue entry for PR #" + number + " needs owner reconciliation (queued head: " +
+      queuedHead + ", current head: " + live.head.sha + "). The queue writer could not be verified.");
   }
-  console.log("Auto-merge request or queue entry cleared for PR #" + number + ".");
+  console.log("Stale auto-merge request cleared for PR #" + number + ".");
 }
 
 if (isMergeGateEntry(import.meta.url, process.argv[1])) await main();

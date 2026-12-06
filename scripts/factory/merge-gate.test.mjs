@@ -24,6 +24,7 @@ let approved = head;
 let approver = "Division6066";
 let files = [{ filename: ".github/workflows/merge-gate.yml" }];
 let reviews = [];
+let ticket = { title: "Initial title", body: "---\ntype: data\nscope: src\n---\nInitial ticket body." };
 const server = createServer((req, res) => {
   assert.equal(req.method, "GET");
   const path = new URL(req.url, "http://localhost").pathname;
@@ -32,6 +33,7 @@ const server = createServer((req, res) => {
     "/repos/owner/repo/pulls/1/files": files,
     "/repos/owner/repo/pulls/1/commits": [],
     "/repos/owner/repo/pulls/1/reviews": reviews,
+    "/repos/owner/repo/issues/123": ticket,
     "/repos/owner/repo/issues/1/timeline": [
       { event: "labeled", label: { name: "config" }, actor: { login: approver }, created_at: "2026-12-06T10:00:00Z" },
     ],
@@ -138,18 +140,32 @@ try {
   assert.equal((await call("merge")).status, 0);
   reviews[0].commit_id = different;
   assert.equal((await call("merge")).status, 1);
+  reviews = [];
+  pull = { ...pr, body: "Closes #123", labels: [] };
+  files = [{ filename: "src/ordinary-file.ts" }];
+  const ticketScope = (await call()).stdout.trim();
+  assert.match(ticketScope, /#123 \(SHA-256: [a-f0-9]{64}\)/);
+  const ticketFallback = { USED_FALLBACK: "true", REVIEW_SCOPE: ticketScope };
+  assert.equal((await call("merge", ticketFallback)).status, 0);
+  ticket = { ...ticket, body: ticket.body.replace("Initial ticket body.", "Updated ticket body.") };
+  assert.equal((await call("merge", ticketFallback)).status, 1);
+  pull = pr;
 
   const request = { autoMergeRequest: { enabledAt: "2026-12-06T08:00:00Z" } };
-  const queued = { mergeQueueEntry: { enqueuedAt: "2026-12-06T08:02:00Z" } };
+  const queued = { mergeQueueEntry: { headCommit: { oid: different }, enqueuedAt: "2026-12-06T08:02:00Z" } };
   const sync = { action: "synchronize", pull_request: { updated_at: "2026-12-06T08:03:00Z" } };
   assert.equal(needsDisarm({ mode: "metadata", event: sync, pull, request }), true);
   assert.equal(needsDisarm({ mode: "metadata", event: sync, pull, request: queued }), true);
   sync.pull_request.updated_at = "2026-12-06T08:01:00Z";
-  assert.equal(needsDisarm({ mode: "metadata", event: sync, pull, request: queued }), false);
+  assert.equal(needsDisarm({ mode: "metadata", event: sync, pull, request: queued }), true);
+  queued.mergeQueueEntry.headCommit.oid = head;
+  assert.equal(needsDisarm({ mode: "metadata", event: sync, pull, request: queued }), true);
   const unlabeled = { action: "unlabeled", label: { name: "config" } };
   assert.equal(needsDisarm({ mode: "metadata", event: unlabeled, pull, request: queued }), true);
-  const edited = { action: "edited", changes: { body: { from: "old scope" } } };
+  const edited = { action: "edited", changes: { body: { from: "old scope" } }, pull_request: { updated_at: "2026-12-06T08:01:00Z" } };
   assert.equal(needsDisarm({ mode: "metadata", event: edited, pull, request }), true);
+  const rearmed = { autoMergeRequest: { enabledAt: "2026-12-06T08:02:00Z" } };
+  assert.equal(needsDisarm({ mode: "metadata", event: edited, pull, request: rearmed }), false);
   for (const verdict of ["REJECT", "REVOKED"]) {
     assert.equal(needsDisarm({ mode: "review", pull, request: queued, verdict }), true);
   }
