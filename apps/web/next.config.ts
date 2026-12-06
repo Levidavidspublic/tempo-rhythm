@@ -1,10 +1,38 @@
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import type { NextConfig } from "next";
 
 // Workspace root so Turbopack can resolve the shared convex/ backend
 const workspaceRoot = path.join(__dirname, "../..");
 
+// Capture the identity while the source checkout is available. The standalone server has no .git.
+export function buildRevision(configured = process.env.VERCEL_GIT_COMMIT_SHA): string {
+  if (configured && /^[0-9a-f]{40}$/.test(configured)) return configured;
+  if (process.env.NODE_ENV !== "production") return "";
+  try {
+    const revision = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: workspaceRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2000,
+    }).trim();
+    if (!/^[0-9a-f]{40}$/.test(revision)) {
+      console.warn("Release health: Git returned an invalid build revision.");
+      return "";
+    }
+    if (configured && (!/^[0-9a-f]{7,39}$/.test(configured) || !revision.startsWith(configured))) {
+      console.warn("Release health: provider revision hint does not verify against the checkout.");
+      return "";
+    }
+    return revision;
+  } catch {
+    console.warn("Release health: a production Git revision was unavailable during the build.");
+    return "";
+  }
+}
+
 const nextConfig: NextConfig = {
+  env: { TEMPO_BUILD_REVISION: buildRevision() },
   output: "standalone",
   outputFileTracingRoot: workspaceRoot,
   transpilePackages: ["@tempo/ui", "@tempo/mock-data", "@tempo/types", "@tempo/utils"],
