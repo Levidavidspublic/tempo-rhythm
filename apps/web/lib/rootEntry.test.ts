@@ -13,6 +13,7 @@ describe("default entry", () => {
     expect(PUBLIC_ROUTE_PATTERNS).toEqual([
       "/",
       "/sign-in",
+      "/sign-in/verify",
       "/sign-up",
       "/terms",
       "/privacy",
@@ -35,6 +36,23 @@ describe("default entry", () => {
         isPublicRoute: true,
       })
     ).toBeNull();
+  });
+
+  test("lets a signed-out user enter a code while keeping the destination private", () => {
+    function redirectFor(path: string) {
+      const { pathname, search } = new URL(path, "https://example.test");
+      return decideEntryRedirect({
+        ...signedOut,
+        pathname,
+        search,
+        isPublicRoute: PUBLIC_ROUTE_PATTERNS.some((pattern) => pattern === pathname),
+      });
+    }
+    expect(redirectFor("/sign-in/verify?next=%2Fplan")).toBeNull();
+    expect(redirectFor("/plan")).toBe("/sign-in?next=%2Fplan");
+    expect(redirectFor("/sign-in/verify/private")).toBe(
+      "/sign-in?next=%2Fsign-in%2Fverify%2Fprivate"
+    );
   });
 
   test("shows the marketing page to a signed-out visitor on /", () => {
