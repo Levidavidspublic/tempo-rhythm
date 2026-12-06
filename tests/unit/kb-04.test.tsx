@@ -135,7 +135,9 @@ async function capture(page: Page, name: string) {
 
 beforeAll(async () => {
   await makeFixture();
-  browser = await chromium.launch({ executablePath: browserExecutable(), headless: true, args: ["--no-sandbox"] });
+  // On Windows, let Playwright launch its bundled headless browser and manage its shutdown.
+  const executablePath = process.platform === "win32" ? undefined : browserExecutable();
+  browser = await chromium.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
 }, 120_000);
 afterAll(async () => { await browser?.close(); server?.stop(); if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true }); });
 
