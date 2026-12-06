@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { judge } from "./config-guard.mjs";
+import { needsDisarm } from "./merge-gate-disarm.mjs";
 
 const head = "a".repeat(40);
 const different = "b".repeat(40);
@@ -22,12 +23,15 @@ let pull = pr;
 let approved = head;
 let approver = "Division6066";
 let files = [{ filename: ".github/workflows/merge-gate.yml" }];
+let reviews = [];
 const server = createServer((req, res) => {
   assert.equal(req.method, "GET");
   const path = new URL(req.url, "http://localhost").pathname;
   const data = {
     "/repos/owner/repo/pulls/1": pull,
     "/repos/owner/repo/pulls/1/files": files,
+    "/repos/owner/repo/pulls/1/commits": [],
+    "/repos/owner/repo/pulls/1/reviews": reviews,
     "/repos/owner/repo/issues/1/timeline": [
       { event: "labeled", label: { name: "config" }, actor: { login: approver }, created_at: "2026-12-06T10:00:00Z" },
     ],
@@ -39,9 +43,9 @@ const server = createServer((req, res) => {
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
-async function call() {
+async function call(command = "fallbackEvidence", env = {}) {
   const script = fileURLToPath(new URL("./merge-gate.mjs", import.meta.url));
-  const proc = spawn(process.execPath, [script, "fallbackEvidence"], {
+  const proc = spawn(process.execPath, [script, command], {
     env: {
       ...process.env,
       GH_TOKEN: "",
@@ -50,6 +54,7 @@ async function call() {
       GITHUB_REPOSITORY: "owner/repo",
       EXPECTED_HEAD: head,
       PR_NUMBER: "1",
+      ...env,
     },
   });
   let stdout = "";
@@ -111,7 +116,46 @@ try {
     assert.ok(judge({ pr: ticket, files }).problems.length > 0, filename);
     assert.deepEqual(judge({ pr, files }).guarded, [filename]);
   }
-  console.log("PASS fallback evidence CLI (14 cases) and four guarded CodeRabbit paths.");
+  pull = pr;
+  files = [{ filename: ".github/workflows/merge-gate.yml" }];
+  const reviewScope = (await call()).stdout.trim();
+  assert.match(reviewScope, /guarded configuration/);
+  const fallback = { USED_FALLBACK: "true", REVIEW_SCOPE: reviewScope };
+  assert.equal((await call("merge", fallback)).status, 0);
+  assert.equal((await call("merge", { ...fallback, REVIEW_SCOPE: "stale scope" })).status, 1);
+  pull = { ...pr, labels: [] };
+  assert.equal((await call("merge", fallback)).status, 1);
+  pull = pr;
+  approved = different;
+  assert.equal((await call("merge", fallback)).status, 1);
+  approved = head;
+  assert.equal((await call("merge")).status, 1);
+  for (const state of ["CHANGES_REQUESTED", "DISMISSED"]) {
+    reviews = [{ commit_id: head, state, user: { login: "coderabbitai[bot]" } }];
+    assert.equal((await call("merge", fallback)).status, 1);
+  }
+  reviews = [{ commit_id: head, state: "APPROVED", user: { login: "coderabbitai[bot]" } }];
+  assert.equal((await call("merge")).status, 0);
+  reviews[0].commit_id = different;
+  assert.equal((await call("merge")).status, 1);
+
+  const request = { autoMergeRequest: { enabledAt: "2026-12-06T08:00:00Z" } };
+  const queued = { mergeQueueEntry: { enqueuedAt: "2026-12-06T08:02:00Z" } };
+  const sync = { action: "synchronize", pull_request: { updated_at: "2026-12-06T08:03:00Z" } };
+  assert.equal(needsDisarm({ mode: "metadata", event: sync, pull, request }), true);
+  assert.equal(needsDisarm({ mode: "metadata", event: sync, pull, request: queued }), true);
+  sync.pull_request.updated_at = "2026-12-06T08:01:00Z";
+  assert.equal(needsDisarm({ mode: "metadata", event: sync, pull, request: queued }), false);
+  const unlabeled = { action: "unlabeled", label: { name: "config" } };
+  assert.equal(needsDisarm({ mode: "metadata", event: unlabeled, pull, request: queued }), true);
+  const edited = { action: "edited", changes: { body: { from: "old scope" } } };
+  assert.equal(needsDisarm({ mode: "metadata", event: edited, pull, request }), true);
+  for (const verdict of ["REJECT", "REVOKED"]) {
+    assert.equal(needsDisarm({ mode: "review", pull, request: queued, verdict }), true);
+  }
+  assert.equal(needsDisarm({ mode: "review", pull, request, verdict: "APPROVE" }), false);
+  assert.equal(needsDisarm({ mode: "review", pull, request: {}, verdict: "REVOKED" }), false);
+  console.log("PASS fallback, live merge authorization, revocation, and guarded policy regression cases.");
 } finally {
   server.close();
 }

@@ -19,6 +19,7 @@ import {
 } from "./merge-gate-checks.mjs";
 import { codeRabbitVerdict } from "./review-verdict.mjs";
 import { CONFIG_LABEL, evaluateConfigGuard } from "./config-guard.mjs";
+import { evaluateScopeGuard } from "./scope-guard.mjs";
 
 class GateExit extends Error {
   constructor(code) {
@@ -146,8 +147,8 @@ async function coderabbit() {
     const p = await pr();
     const reviews = await ghAll(`${R}/pulls/${N}/reviews`);
     const verdict = codeRabbitVerdict(reviews, p.head.sha);
-    if (verdict === "REJECT") {
-      await summary(["## 5 coderabbit", "- FAIL: CodeRabbit requested changes."]);
+    if (verdict === "REJECT" || verdict === "REVOKED") {
+      await summary(["## 5 coderabbit", "- FAIL: CodeRabbit requested changes or its review was dismissed."]);
       throw new GateExit(1);
     }
     if (verdict === "APPROVE") {
@@ -175,45 +176,67 @@ async function coderabbit() {
   }
 }
 
-async function fallbackEvidence() {
-  const p = await pr();
+function fallbackScope(p, evidence) {
   if (p.state !== "open" || p.draft || p.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
     throw new Error("Fallback requires an open, ready same-repo pull request.");
   }
   const tickets = linkedTickets(p.body);
   if (tickets.length > 0) {
-    console.log(`Review the current-head diff against closing ticket(s) ${tickets.map((ticket) => `#${ticket}`).join(", ")}. Read each with gh issue view. Reject if the diff exceeds ticket scope or if the evidence is incomplete.`);
-    return;
+    return `Review the current-head diff against closing ticket(s) ${tickets.map((ticket) => `#${ticket}`).join(", ")}. Read each with gh issue view. Reject if the diff exceeds ticket scope or if the evidence is incomplete.`;
   }
   if (!p.labels.some(({ name }) => name === CONFIG_LABEL)) {
     throw new Error("Fallback requires a closing ticket or approved guarded configuration.");
   }
-  const evidence = await evaluateConfigGuard(owner, repo, p);
   if (evidence.problems.length || (!evidence.guarded.length && !evidence.ticketFilesOnly)) {
     throw new Error("Configuration or ticket-file scope could not be verified on this head.");
   }
-  await pr();
   if (evidence.ticketFilesOnly) {
-    console.log("This config-labeled ticket-writer PR has no closing ticket. The trusted config guard verified that every changed path is under docs/tickets/ or docs/contracts/. Review the exact diff against the ticket-writing scope and reject any drift.");
-    return;
+    return "This config-labeled ticket-writer PR has no closing ticket. The trusted config guard verified that every changed path is under docs/tickets/ or docs/contracts/. Review the exact diff against the ticket-writing scope and reject any drift.";
   }
-  console.log("This guarded configuration PR has no closing ticket. The trusted config guard checked the full changed-file list, permitted author and current-head approval. Review the exact diff against the declared configuration purpose, reject scope drift, and reject any weakening of checks or authority.");
+  return "This guarded configuration PR has no closing ticket. The trusted config guard checked the full changed-file list, permitted author and current-head approval. Review the exact diff against the declared configuration purpose, reject scope drift, and reject any weakening of checks or authority.";
+}
+
+async function fallbackEvidence() {
+  const p = await pr();
+  const config = linkedTickets(p.body).length ? null : await evaluateConfigGuard(owner, repo, p);
+  const evidence = fallbackScope(p, config);
+  const live = await pr();
+  if (live.updated_at !== p.updated_at) throw new Error("PR metadata changed while checking review scope.");
+  console.log(evidence);
 }
 
 async function merge() {
   const p = await pr();
-  if (p.base.ref !== "integration") {
-    await summary(["## 6 merge", `- REFUSED: base is ${p.base.ref}. Only integration.`]);
-    throw new GateExit(1);
+  const ready = ({ base, head, state, draft, labels, title }) =>
+    base.ref === "integration" &&
+    head.repo?.full_name === process.env.GITHUB_REPOSITORY &&
+    state === "open" &&
+    draft === false &&
+    !/REVIEW ONLY|DO NOT MERGE/i.test(title) &&
+    !labels.some(({ name }) => /^(?:blocked|do-not-merge$|review-only$)/i.test(name));
+  if (!ready(p)) throw new Error("PR is no longer eligible for auto-merge.");
+  const config = await evaluateConfigGuard(owner, repo, p);
+  const scope = await evaluateScopeGuard(owner, repo, p);
+  if (config.problems.length || scope.problems.length) {
+    throw new Error("Current config approval or ticket scope could not be verified.");
   }
-  if (["main", "master"].includes(p.base.ref)) throw new GateExit(1);
+  if (process.env.USED_FALLBACK === "true" && fallbackScope(p, config) !== process.env.REVIEW_SCOPE) {
+    throw new Error("This fallback verdict no longer covers the current pull request scope.");
+  }
+  const live = await pr();
+  if (!ready(live) || live.updated_at !== p.updated_at) {
+    throw new Error("PR metadata changed during authorization checks.");
+  }
   const reviews = await ghAll(`${R}/pulls/${N}/reviews`);
-  const verdict = codeRabbitVerdict(reviews, p.head.sha);
-  if (verdict === "REJECT" || (process.env.USED_FALLBACK !== "true" && verdict !== "APPROVE")) {
-    await summary(["## 6 merge", "- FAIL: CodeRabbit no longer clears this head."]);
-    throw new GateExit(1);
+  const verdict = codeRabbitVerdict(reviews, live.head.sha);
+  if (
+    verdict === "REJECT" ||
+    verdict === "REVOKED" ||
+    (process.env.USED_FALLBACK !== "true" && verdict !== "APPROVE")
+  ) {
+    throw new Error("CodeRabbit no longer clears this head.");
   }
-  await summary(["## 6 merge", "- Gates 1-5 passed. Squash-merging into integration."]);
+  await summary(["## 6 merge", "- Current head, scope, configuration, and review verified."]);
 }
 
 if (isMergeGateEntry(import.meta.url, process.argv[1])) {

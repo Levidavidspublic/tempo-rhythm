@@ -1,61 +1,78 @@
 name: merge-gate-disarm
 
-# Companion to merge-gate.yml (auto-merge, Amit 2026-12-04). Turns auto-merge OFF on a PR into
-# integration when:
-#   - a new commit is pushed (merge-gate gates 1-5, incl. the review, must pass again on the new head;
-#     merge-gate gate 6 then re-arms it), or
-#   - the PR becomes a draft, gets "REVIEW ONLY" / "DO NOT MERGE" in its title, or gets a
-#     blocked:* / do-not-merge / review-only label.
-# Plain pull_request event (not pull_request_target): it only reads the PR and disables auto-merge.
-# Forks are never armed, so their read-only token does not matter. Only disables; never arms or merges.
-
+# Mutation runs only from trusted integration/default-branch code. The review
+# workflow supplies a wake-up signal; this workflow verifies the live review.
 on:
-  pull_request:
+  pull_request_target:
     branches: [integration]
-    types: [synchronize, edited, labeled, converted_to_draft]
+    types: [synchronize, edited, labeled, unlabeled, converted_to_draft]
+  workflow_run:
+    workflows: [merge-gate-review-signal]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open integration PR number to revalidate before retaining a merge request
+        required: true
+        type: number
 
 permissions:
   contents: write
   pull-requests: write
-
-concurrency:
-  group: merge-gate-disarm-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
+  issues: read
+  actions: read
 
 jobs:
-  disarm:
-    name: disarm auto-merge
-    if: github.event.pull_request.head.repo.full_name == github.repository
+  resolve-review-pr:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request_review' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
+    permissions: { contents: read, pull-requests: read }
+    outputs:
+      pr: ${{ steps.resolve.outputs.pr }}
+      head: ${{ steps.resolve.outputs.head }}
     steps:
-      - name: Turn auto-merge off (and leave the merge queue) when the head moved or the PR may not merge
+      - id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          ACTION: ${{ github.event.action }}
-          EVENT_AT: ${{ github.event.pull_request.updated_at }}
+          EVENT_HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha }}
         run: |
-          set -o pipefail
-          info=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json id,autoMergeRequest,isDraft,title,labels)
-          id=$(jq -r .id <<<"$info")
-          queued=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{mergeQueueEntry{id}}}}' -f id="$id" --jq '.data.node.mergeQueueEntry.id // ""')
-          armed=$(jq -r '.autoMergeRequest != null' <<<"$info")
-          if [ "$armed" != true ] && [ -z "$queued" ]; then echo "Auto-merge is off and the PR is not queued. Nothing to do."; exit 0; fi
-          why=""
-          if [ "$ACTION" = synchronize ] && [ "$armed" = true ]; then
-            # Only a request made before this push. A newer one was armed by gate 6 for the new head.
-            enabled_at=$(jq -r .autoMergeRequest.enabledAt <<<"$info")
-            [[ "$enabled_at" > "$EVENT_AT" ]] || why="new commit pushed"
-          fi
-          [ "$(jq -r .isDraft <<<"$info")" = false ] || why="draft"
-          jq -e '.title | test("REVIEW ONLY|DO NOT MERGE"; "i") | not' <<<"$info" >/dev/null || why="title says do not merge"
-          jq -e '[.labels[].name | ascii_downcase | select(startswith("blocked") or . == "do-not-merge" or . == "review-only")] | length == 0' <<<"$info" >/dev/null || why="blocking label"
-          if [ -z "$why" ]; then echo "Auto-merge stays as it is."; exit 0; fi
-          if [ "$armed" = true ]; then gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto; fi
-          if [ "$ACTION" != synchronize ]; then
-            # Read queue membership again: checks may have queued it after the first read.
-            queued=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{mergeQueueEntry{id}}}}' -f id="$id" --jq '.data.node.mergeQueueEntry.id // ""')
-            if [ -n "$queued" ]; then gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id="$id" >/dev/null; fi
-          fi
-          echo "Auto-merge turned off on #$PR: $why." | tee -a "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          [[ "$EVENT_HEAD" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          matches=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$EVENT_HEAD/pulls?per_page=100" |
+            jq -ce --arg repo "$GITHUB_REPOSITORY" --arg head "$EVENT_HEAD" '
+              [.[][] | select(.state == "open" and .base.ref == "integration" and
+                .base.repo.full_name == $repo and .head.repo.full_name == $repo and .head.sha == $head) | .number] | unique')
+          [[ "$(jq 'length' <<<"$matches")" -le 1 ]] || { echo "::error::Review event matched multiple integration PRs."; exit 1; }
+          number=$(jq -r '.[0] // empty' <<<"$matches")
+          printf 'pr=%s\nhead=%s\n' "$number" "$EVENT_HEAD" >> "$GITHUB_OUTPUT"
+
+  disarm:
+    name: disarm auto-merge
+    needs: resolve-review-pr
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository) ||
+        (github.event_name == 'workflow_run' && needs.resolve-review-pr.result == 'success' && needs.resolve-review-pr.outputs.pr != '') ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: merge-authorization-${{ github.event.pull_request.number || needs.resolve-review-pr.outputs.pr || inputs.pr }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          sparse-checkout: scripts/factory
+          persist-credentials: false
+      - name: Revoke stale auto-merge requests and queue entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || needs.resolve-review-pr.outputs.pr || inputs.pr }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || needs.resolve-review-pr.outputs.head }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && 'reconcile' || github.event_name == 'workflow_run' && 'review' || 'metadata' }}
+        run: node scripts/factory/merge-gate-disarm.mjs "$MODE"

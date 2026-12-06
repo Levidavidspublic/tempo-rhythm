@@ -1,0 +1,22 @@
+name: merge-gate-review-signal
+
+# This event can run against PR code. It produces only a wake-up, with no
+# checkout, credentials, or artifacts consumed by the protected disarm job.
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  signal:
+    name: signal review revocation
+    if: >-
+      github.event.pull_request.base.ref == 'integration' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.review.user.login == 'coderabbitai[bot]' &&
+      (github.event.action == 'dismissed' || github.event.review.state == 'changes_requested')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Recheck live review authorization in the protected workflow."

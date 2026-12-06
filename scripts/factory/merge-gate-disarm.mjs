@@ -1,0 +1,98 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { codeRabbitVerdict } from "./review-verdict.mjs";
+import { gh, ghAll } from "./gh-api.mjs";
+import { isMergeGateEntry } from "./merge-gate-checks.mjs";
+
+export function needsDisarm({ mode, event, pull, request, verdict }) {
+  if (!request.autoMergeRequest && !request.mergeQueueEntry) return false;
+  if (mode === "cleanup") return true;
+  if (mode === "review") return verdict === "REJECT" || verdict === "REVOKED";
+  if (pull.draft || /REVIEW ONLY|DO NOT MERGE/i.test(pull.title) ||
+      pull.labels.some(({ name }) => /^(?:blocked|do-not-merge$|review-only$)/i.test(name))) {
+    return true;
+  }
+  if (event.action === "edited" && event.changes?.body) return true;
+  if (event.action === "unlabeled" && ["config", "convex-arch"].includes(event.label?.name)) return true;
+  if (event.action === "synchronize") {
+    const eventTime = Date.parse(event.pull_request.updated_at);
+    return (request.autoMergeRequest && !(Date.parse(request.autoMergeRequest.enabledAt) > eventTime)) ||
+      (request.mergeQueueEntry && !(Date.parse(request.mergeQueueEntry.enqueuedAt) > eventTime)) || false;
+  }
+  return false;
+}
+
+const query = "query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt} mergeQueueEntry{id enqueuedAt}}}}";
+const dequeue = "mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}";
+
+function ghCommand(args) {
+  return execFileSync("gh", args, { encoding: "utf8", timeout: 30_000 });
+}
+
+function requestState(id) {
+  const response = JSON.parse(ghCommand(["api", "graphql", "-f", "query=" + query, "-f", "id=" + id]));
+  const pr = response.data?.node;
+  if (!pr || !Object.hasOwn(pr, "autoMergeRequest") || !Object.hasOwn(pr, "mergeQueueEntry")) {
+    throw new Error("Could not verify current merge request and queue state.");
+  }
+  return pr;
+}
+
+async function main() {
+  const mode = process.argv[2];
+  const repo = process.env.GITHUB_REPOSITORY;
+  const number = Number(process.env.PR_NUMBER);
+  if (!Number.isSafeInteger(number) || number <= 0) throw new Error("Invalid PR number.");
+  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+  const url = "/repos/" + repo + "/pulls/" + number;
+  const readCurrent = async () => {
+    const pull = await gh(url);
+    if (pull.state !== "open" || pull.base.ref !== "integration" ||
+        pull.head.repo?.full_name !== repo ||
+        (process.env.EXPECTED_HEAD && pull.head.sha !== process.env.EXPECTED_HEAD)) return null;
+    return pull;
+  };
+  const pull = await readCurrent();
+  if (!pull) return;
+  const request = requestState(pull.node_id);
+  if (!request.autoMergeRequest && !request.mergeQueueEntry) return;
+
+  let revoke;
+  if (mode === "reconcile") {
+    try {
+      execFileSync(process.execPath, [fileURLToPath(new URL("./merge-gate.mjs", import.meta.url)), "merge"], {
+        env: { ...process.env, EXPECTED_HEAD: pull.head.sha, USED_FALLBACK: "false" },
+        stdio: "inherit",
+        timeout: 90_000,
+      });
+      revoke = false;
+    } catch {
+      revoke = true;
+    }
+  } else {
+    const reviews = mode === "review" ? await ghAll(url + "/reviews") : [];
+    const verdict = codeRabbitVerdict(reviews, pull.head.sha);
+    revoke = needsDisarm({ mode, event, pull, request, verdict });
+  }
+  if (!revoke) return;
+  const live = await readCurrent();
+  if (live?.head.sha !== pull.head.sha) return;
+
+  // Jobs using this path serialize against arming. Re-read after disabling because
+  // GitHub may already have moved the request into the queue.
+  const current = requestState(pull.node_id);
+  if (current.autoMergeRequest) {
+    try {
+      ghCommand(["pr", "merge", String(number), "--repo", repo, "--disable-auto"]);
+    } catch (error) {
+      if (requestState(pull.node_id).autoMergeRequest) throw error;
+    }
+  }
+  if (requestState(pull.node_id).mergeQueueEntry) {
+    ghCommand(["api", "graphql", "-f", "query=" + dequeue, "-f", "id=" + pull.node_id]);
+  }
+  console.log("Auto-merge request or queue entry cleared for PR #" + number + ".");
+}
+
+if (isMergeGateEntry(import.meta.url, process.argv[1])) await main();

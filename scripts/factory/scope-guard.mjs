@@ -179,15 +179,12 @@ async function mainBatch({ owner, repo, number, pr, labels, tickets, config, arc
   const { files, commitFiles } = await readPrFiles(owner, repo, number, pr, extra);
   const { problems, notes } = judgeBatch({ pr, labels, tickets: list, files, commitFiles, config, archApproved });
   problems.unshift(...extra);
-  await summary(["## scope-guard (batch PR)", ...notes.map((n) => `- ${n}`), ...problems.map((p) => `- FAIL: ${p}`), problems.length ? "" : "- PASS"]);
-  if (problems.length) process.exit(1);
+  return { problems, notes };
 }
 
-async function main() {
-  const { owner, repo } = repoParts();
-  const number = Number(process.env.PR_NUMBER);
+export async function evaluateScopeGuard(owner, repo, pr) {
+  const number = pr.number;
   const config = JSON.parse(await readFile(new URL("./scope-guard.config.json", import.meta.url), "utf8").catch(() => "{}"));
-  const pr = await gh(`/repos/${owner}/${repo}/pulls/${number}`);
   const labels = pr.labels.map((l) => l.name);
   const tickets = linkedTickets(pr.body);
   const archApproved = labels.includes(CONVEX_ARCH_LABEL) ? await archLabelApproved(owner, repo, number) : false;
@@ -205,7 +202,16 @@ async function main() {
   const { files, commitFiles } = await readPrFiles(owner, repo, number, pr, extra);
   const { problems, notes } = judge({ pr, labels, ticket, fm, files, commitFiles, config, archApproved });
   problems.unshift(...extra);
-  await summary(["## scope-guard", ...notes.map((n) => `- ${n}`), ...problems.map((p) => `- FAIL: ${p}`), problems.length ? "" : "- PASS"]);
+  return { problems, notes };
+}
+
+async function main() {
+  const { owner, repo } = repoParts();
+  const number = Number(process.env.PR_NUMBER);
+  const pr = await gh(`/repos/${owner}/${repo}/pulls/${number}`);
+  const { problems, notes } = await evaluateScopeGuard(owner, repo, pr);
+  const stage = isBatchPR(pr) ? "## scope-guard (batch PR)" : "## scope-guard";
+  await summary([stage, ...notes.map((n) => `- ${n}`), ...problems.map((p) => `- FAIL: ${p}`), problems.length ? "" : "- PASS"]);
   if (problems.length) process.exit(1);
 }
 

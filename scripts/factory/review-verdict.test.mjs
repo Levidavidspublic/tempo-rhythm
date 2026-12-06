@@ -13,11 +13,11 @@ const review = (state, commit_id = head, login = "coderabbitai[bot]") => ({
 test("only a CodeRabbit approval for the head passes", () => {
   assert.equal(codeRabbitVerdict([], head), "WAIT");
   assert.equal(codeRabbitVerdict([review("COMMENTED")], head), "WAIT");
-  assert.equal(codeRabbitVerdict([review("DISMISSED")], head), "WAIT");
+  assert.equal(codeRabbitVerdict([review("DISMISSED")], head), "REVOKED");
   assert.equal(codeRabbitVerdict([review("APPROVED", previous)], head), "WAIT");
   assert.equal(codeRabbitVerdict([review("APPROVED", head, "another-bot")], head), "WAIT");
   assert.equal(codeRabbitVerdict([review("APPROVED"), review("COMMENTED")], head), "APPROVE");
-  assert.equal(codeRabbitVerdict([review("APPROVED"), review("DISMISSED")], head), "WAIT");
+  assert.equal(codeRabbitVerdict([review("APPROVED"), review("DISMISSED")], head), "REVOKED");
 });
 
 test("later commentary does not clear a change request", () => {

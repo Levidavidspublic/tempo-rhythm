@@ -8,6 +8,7 @@ export function codeRabbitVerdict(reviews, head) {
   );
   if (review?.state === "APPROVED") return "APPROVE";
   if (review?.state === "CHANGES_REQUESTED") return "REJECT";
+  if (review?.state === "DISMISSED") return "REVOKED";
   return "WAIT";
 }
 

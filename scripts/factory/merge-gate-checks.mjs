@@ -10,6 +10,8 @@ export const SELF_CHECKS = new Set([
   "5 coderabbit",
   "5b fallback review",
   "6 merge",
+  "disarm auto-merge",
+  "signal review revocation",
 ]);
 
 export function latestRunPerName(runs) {

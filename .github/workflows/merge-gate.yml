@@ -150,7 +150,10 @@ jobs:
     if: ${{ !cancelled() && needs.coderabbit.result == 'success' && ((needs.coderabbit.outputs.fallback == 'true' && needs.fallback.result == 'success') || (needs.coderabbit.outputs.fallback == 'false' && needs.fallback.result == 'skipped')) && vars.MERGE_GATE_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions: { contents: write, pull-requests: write, checks: read }
+    permissions: { contents: write, pull-requests: write, checks: read, issues: read, actions: read }
+    concurrency:
+      group: merge-authorization-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     steps:
       - name: Hard guard - base must be integration
         if: github.event.pull_request.base.ref != 'integration'
@@ -159,9 +162,6 @@ jobs:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with: { sparse-checkout: scripts/factory, persist-credentials: false }
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-      - run: bun scripts/factory/merge-gate.mjs merge
-        env:
-          USED_FALLBACK: ${{ needs.coderabbit.outputs.fallback }}
       - name: Hard guard - same repo, ready, not review-only, not blocked (read live)
         id: guard
         env:
@@ -204,17 +204,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.FACTORY_BATCH_TOKEN || github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          USED_FALLBACK: ${{ needs.coderabbit.outputs.fallback }}
+          REVIEW_SCOPE: ${{ needs.coderabbit.outputs.review_scope }}
         run: |
-          set -o pipefail
+          set -euo pipefail
+          if ! bun scripts/factory/merge-gate.mjs merge; then
+            node scripts/factory/merge-gate-disarm.mjs cleanup
+            exit 1
+          fi
           actual=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
           [ "$actual" = "$HEAD_SHA" ] || { echo "::error::PR head changed before arming auto-merge."; exit 1; }
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"
-          # A blocking label or title may have arrived while arming: check again and turn it off.
-          info=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json isDraft,title,labels)
-          if jq -e '.isDraft or (.title | test("REVIEW ONLY|DO NOT MERGE"; "i")) or ([.labels[].name | ascii_downcase | select(startswith("blocked") or . == "do-not-merge" or . == "review-only")] | length > 0)' <<<"$info" >/dev/null; then
-            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto
-            id=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json id --jq .id)
-            queued=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{mergeQueueEntry{id}}}}' -f id="$id" --jq '.data.node.mergeQueueEntry.id // ""')
-            if [ -n "$queued" ]; then gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' -f id="$id" >/dev/null; fi
-            echo "- Armed, then turned off: the PR became draft / do-not-merge while arming (and left the queue if it was queued)." >> "$GITHUB_STEP_SUMMARY"
+          # Review or approval can change while GitHub accepts the request.
+          if ! bun scripts/factory/merge-gate.mjs merge; then
+            node scripts/factory/merge-gate-disarm.mjs cleanup
+            exit 1
           fi
