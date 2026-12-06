@@ -10,7 +10,7 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "5f9cf22443ed7a15881f1214b3b31ac203c82a21"
+      "revision": "efd7dd8d8e78b4853dfb26026227ad5069bee815"
     }
   },
   "lanes": [
@@ -148,14 +148,20 @@
       "lane": "flow",
       "col": 4,
       "type": "security",
-      "label": "Bugbot",
-      "sublabel": "one per batch PR",
+      "label": "Merge gate",
+      "sublabel": "CodeRabbit, auto-merge",
       "sources": [
         {
-          "path": ".github/workflows/factory-batch.yml",
+          "path": ".github/workflows/merge-gate.yml",
           "line": 1,
-          "end_line": 6,
-          "label": "factory-batch"
+          "end_line": 13,
+          "label": "ordered gates 1 scope to 6 merge"
+        },
+        {
+          "path": ".github/workflows/merge-gate-disarm.yml",
+          "line": 1,
+          "end_line": 1,
+          "label": "disarm auto-merge on new push"
         },
         {
           "path": ".github/workflows/factory-review-fix.yml",
@@ -174,22 +180,22 @@
       "sublabel": "queue, preview, release",
       "sources": [
         {
-          "path": ".github/workflows/convex-deploy-test.yml",
+          "path": ".github/workflows/insforge-deploy.yml",
           "line": 1,
-          "end_line": 6,
-          "label": "test deploy on push"
+          "end_line": 11,
+          "label": "InsForge preview deploy on push"
+        },
+        {
+          "path": ".github/workflows/release-go.yml",
+          "line": 1,
+          "end_line": 3,
+          "label": "release by go comment"
         },
         {
           "path": ".github/workflows/release.yml",
           "line": 1,
-          "end_line": 14,
+          "end_line": 18,
           "label": "Release to production, Amit only"
-        },
-        {
-          "path": ".github/workflows/e2e-preview.yml",
-          "line": 1,
-          "end_line": 1,
-          "label": "e2e-preview present"
         }
       ]
     },
@@ -325,9 +331,9 @@
       "dot": "amber",
       "title": "Review and ship",
       "items": [
-        "Batch loop (factory-batch, factory/LOOP.md): component PRs merge into batch/<loop-id>; ONE Cursor Bugbot review runs on the batch PR. factory-review-fix sends findings back to the lane, max 3 rounds, then blocked:amit.",
-        "Ship: batch PR enters the GitHub merge queue (enqueue via GraphQL) into integration, then Vercel preview plus convex-deploy-test to ceaseless-dog-617. Queue enabled on the repo: UNKNOWN.",
-        "Live: Amit runs Release to production (release.yml). It opens one integration to master release PR, re-runs CI, secret scans, Playwright and Bugbot, deploys Convex prod only if convex/ changed, merges, then checks www.tempoflow.dev/api/health. Rollback is manual. deploy-live.yml also exists."
+        "merge-gate.yml runs ordered gates on PRs into integration: 1 scope, 2 checks (with google-style), 5 CodeRabbit (5b fallback review), 6 merge. With MERGE_GATE_ENABLED=true, gate 6 arms auto-merge on ready same-repo PRs; merge-gate-disarm turns it off on a new push, a blocking label or a draft. The Jev gate is gone. factory-review-fix and factory-batch still exist; whether the Bugbot batch review is still used: UNKNOWN.",
+        "Ship: GitHub queues the armed PR into integration (queue enabled on the repo: UNKNOWN). e2e-preview tests the Hostinger preview of that head. insforge-deploy applies InsForge migrations to the preview project when INSFORGE_DEPLOY_ENABLED is true; convex-deploy-test still deploys convex/ to ceaseless-dog-617.",
+        "Live: release-go runs a candidate check on the integration head (CI, secret scans, preview-acceptance) and comments on the Release PR. Amit comments exactly go; release.yml then opens the integration to master release PR, re-runs the gate with one review (Bugbot, or CodeRabbit when RELEASE_REVIEWER=coderabbit), verifies the Production InsForge migration ledger and recovery build, merges, and verifies Hostinger serves the revision. Convex prod rollback is manual (deploy-live.yml)."
       ]
     },
     {

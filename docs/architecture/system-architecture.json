@@ -10,7 +10,7 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "5f9cf22443ed7a15881f1214b3b31ac203c82a21"
+      "revision": "efd7dd8d8e78b4853dfb26026227ad5069bee815"
     }
   },
   "components": [
@@ -19,64 +19,31 @@
       "type": "external",
       "label": "Person",
       "sublabel": "browser and phone",
-      "pos": [
-        36,
-        250
-      ],
-      "size": [
-        140,
-        64
-      ]
+      "pos": [36, 250],
+      "size": [140, 64]
     },
     {
       "id": "mobile",
       "type": "frontend",
       "label": "Mobile app",
       "sublabel": "Expo SDK 54",
-      "pos": [
-        36,
-        470
-      ],
-      "size": [
-        150,
-        64
-      ],
+      "pos": [36, 470],
+      "size": [150, 64],
       "sources": [
-        {
-          "path": "apps/mobile/package.json",
-          "line": 2,
-          "end_line": 39,
-          "label": "Expo Router app"
-        }
+        { "path": "apps/mobile/package.json", "line": 2, "end_line": 39, "label": "Expo Router app" }
       ]
     },
     {
       "id": "vercel",
       "type": "cloud",
-      "label": "Vercel",
-      "sublabel": "preview + production",
-      "pos": [
-        250,
-        48
-      ],
-      "size": [
-        160,
-        60
-      ],
-      "tag": "prod www.tempoflow.dev",
+      "label": "Hostinger",
+      "sublabel": "Node.js hosting, preview + prod",
+      "pos": [250, 48],
+      "size": [160, 60],
+      "tag": "prod tempoflow.dev",
       "sources": [
-        {
-          "path": "apps/web/vercel.json",
-          "line": 1,
-          "end_line": 12,
-          "label": "Next.js on Vercel"
-        },
-        {
-          "path": ".github/workflows/release.yml",
-          "line": 12,
-          "end_line": 14,
-          "label": "prod health check URL"
-        }
+        { "path": "scripts/factory/hostinger-release.mjs", "line": 8, "end_line": 11, "label": "preview and production origins" },
+        { "path": ".github/workflows/release.yml", "line": 14, "end_line": 18, "label": "release verifies Hostinger revision" }
       ]
     },
     {
@@ -84,27 +51,12 @@
       "type": "frontend",
       "label": "Web app",
       "sublabel": "Next.js 16 PWA",
-      "pos": [
-        250,
-        250
-      ],
-      "size": [
-        170,
-        64
-      ],
+      "pos": [250, 250],
+      "size": [170, 64],
       "sources": [
-        {
-          "path": "apps/web/package.json",
-          "line": 2,
-          "end_line": 33,
-          "label": "tempo-rhythm-web"
-        },
-        {
-          "path": "package.json",
-          "line": 4,
-          "end_line": 8,
-          "label": "Bun workspaces"
-        }
+        { "path": "apps/web/package.json", "line": 2, "end_line": 33, "label": "tempo-rhythm-web" },
+        { "path": "package.json", "line": 4, "end_line": 8, "label": "Bun workspaces" },
+        { "path": "apps/web/lib/backend-flag.ts", "line": 1, "end_line": 8, "label": "convex, firebase or insforge flag" }
       ]
     },
     {
@@ -112,84 +64,50 @@
       "type": "external",
       "label": "Polar",
       "sublabel": "web checkout",
-      "pos": [
-        430,
-        48
-      ],
-      "size": [
-        140,
-        60
-      ],
+      "pos": [430, 48],
+      "size": [140, 60],
       "tag": "sandbox in route",
       "sources": [
-        {
-          "path": "apps/web/app/checkout/route.ts",
-          "line": 15,
-          "end_line": 26,
-          "label": "Polar checkout route"
-        }
+        { "path": "apps/web/app/checkout/route.ts", "line": 15, "end_line": 26, "label": "Polar checkout route" }
       ]
     },
     {
       "id": "auth",
       "type": "security",
       "label": "Convex Auth",
-      "sublabel": "Resend magic link",
-      "pos": [
-        600,
-        48
-      ],
-      "size": [
-        170,
-        60
-      ],
+      "sublabel": "legacy, Resend link",
+      "pos": [600, 48],
+      "size": [170, 60],
       "sources": [
-        {
-          "path": "convex/auth.ts",
-          "line": 1,
-          "end_line": 2,
-          "label": "convexAuth + Resend"
-        },
-        {
-          "path": "convex/schema.ts",
-          "line": 1,
-          "end_line": 1,
-          "label": "auth tables"
-        }
+        { "path": "convex/auth.ts", "line": 1, "end_line": 2, "label": "convexAuth + Resend" },
+        { "path": "convex/schema.ts", "line": 1, "end_line": 1, "label": "auth tables" }
       ]
     },
     {
       "id": "convex",
       "type": "backend",
       "label": "Convex functions",
-      "sublabel": "queries, mutations, http, /mcp",
-      "pos": [
-        560,
-        240
-      ],
-      "size": [
-        210,
-        80
-      ],
+      "sublabel": "legacy, read-only",
+      "pos": [560, 240],
+      "size": [210, 80],
       "sources": [
-        {
-          "path": "convex.json",
-          "line": 1,
-          "end_line": 3,
-          "label": "functions live in convex/"
-        },
-        {
-          "path": "convex/http.ts",
-          "line": 7,
-          "end_line": 17,
-          "label": "auth routes + webhook"
-        },
-        {
-          "path": "convex/http.ts",
-          "line": 20,
-          "end_line": 24,
-          "label": "MCP route"
-        }
+        { "path": "convex.json", "line": 1, "end_line": 3, "label": "functions live in convex/" },
+        { "path": "convex/http.ts", "line": 7, "end_line": 17, "label": "auth routes + webhook" },
+        { "path": "convex/http.ts", "line": 20, "end_line": 24, "label": "MCP route" }
+      ]
+    },
+    {
+      "id": "insforge",
+      "type": "backend",
+      "label": "InsForge",
+      "sublabel": "Postgres + RLS, OTP auth",
+      "pos": [560, 360],
+      "size": [210, 70],
+      "tag": "migration target",
+      "sources": [
+        { "path": "apps/web/lib/insforge/client.ts", "line": 1, "end_line": 1, "label": "@insforge/sdk client" },
+        { "path": "apps/web/lib/insforge/otp.ts", "line": 1, "end_line": 3, "label": "OTP sign-in actions" },
+        { "path": "insforge/migrations/20261127010000_tempo-identity-tasks.sql", "line": 30, "end_line": 30, "label": "row level security" }
       ]
     },
     {
@@ -197,27 +115,11 @@
       "type": "external",
       "label": "MCP clients",
       "sublabel": "personal token",
-      "pos": [
-        860,
-        48
-      ],
-      "size": [
-        160,
-        60
-      ],
+      "pos": [860, 48],
+      "size": [160, 60],
       "sources": [
-        {
-          "path": "apps/web/app/api/mcp/route.ts",
-          "line": 1,
-          "end_line": 30,
-          "label": "web proxy to /mcp"
-        },
-        {
-          "path": "convex/mcpHttp.ts",
-          "line": 1,
-          "end_line": 1,
-          "label": "Streamable HTTP handler"
-        }
+        { "path": "apps/web/app/api/mcp/route.ts", "line": 1, "end_line": 30, "label": "web proxy to /mcp" },
+        { "path": "convex/mcpHttp.ts", "line": 1, "end_line": 1, "label": "Streamable HTTP handler" }
       ]
     },
     {
@@ -225,56 +127,24 @@
       "type": "external",
       "label": "DeepInfra",
       "sublabel": "DeepSeek V4.1 Flash",
-      "pos": [
-        560,
-        470
-      ],
-      "size": [
-        180,
-        64
-      ],
+      "pos": [560, 520],
+      "size": [180, 64],
       "sources": [
-        {
-          "path": "convex/lib/ai_router.ts",
-          "line": 27,
-          "end_line": 37,
-          "label": "callLLM to DeepInfra"
-        }
+        { "path": "convex/lib/ai_router.ts", "line": 27, "end_line": 37, "label": "callLLM to DeepInfra" }
       ]
     },
     {
       "id": "data",
       "type": "database",
       "label": "Convex data",
-      "sublabel": "dev, test, prod",
-      "pos": [
-        860,
-        246
-      ],
-      "size": [
-        170,
-        72
-      ],
+      "sublabel": "legacy dev, test, prod",
+      "pos": [860, 246],
+      "size": [170, 72],
       "tag": "prod Amit only",
       "sources": [
-        {
-          "path": "packages/types/src/index.ts",
-          "line": 30,
-          "end_line": 48,
-          "label": "three named deployments"
-        },
-        {
-          "path": "docs/ENVIRONMENTS.md",
-          "line": 22,
-          "end_line": 25,
-          "label": "dev staging prod names"
-        },
-        {
-          "path": ".github/workflows/convex-deploy-test.yml",
-          "line": 1,
-          "end_line": 4,
-          "label": "test deploy, live is Amit"
-        }
+        { "path": "packages/types/src/index.ts", "line": 30, "end_line": 48, "label": "three named deployments" },
+        { "path": "docs/ENVIRONMENTS.md", "line": 22, "end_line": 25, "label": "dev staging prod names" },
+        { "path": ".github/workflows/convex-deploy-test.yml", "line": 1, "end_line": 4, "label": "test deploy, live is Amit" }
       ]
     },
     {
@@ -282,133 +152,33 @@
       "type": "external",
       "label": "RevenueCat",
       "sublabel": "mobile entitlements",
-      "pos": [
-        860,
-        470
-      ],
-      "size": [
-        170,
-        64
-      ],
+      "pos": [860, 520],
+      "size": [170, 64],
       "sources": [
-        {
-          "path": "convex/http.ts",
-          "line": 10,
-          "end_line": 16,
-          "label": "webhook into Convex"
-        },
-        {
-          "path": "apps/mobile/utils/revenueCatConfig.ts",
-          "line": 25,
-          "end_line": 26,
-          "label": "mobile API key helper"
-        }
+        { "path": "convex/http.ts", "line": 10, "end_line": 16, "label": "webhook into Convex" },
+        { "path": "apps/mobile/utils/revenueCatConfig.ts", "line": 25, "end_line": 26, "label": "mobile API key helper" }
       ]
     }
   ],
   "boundaries": [
-    {
-      "kind": "region",
-      "label": "Client devices",
-      "wraps": [
-        "person",
-        "mobile"
-      ],
-      "pad": 16
-    },
-    {
-      "kind": "region",
-      "label": "Vercel hosting",
-      "wraps": [
-        "vercel",
-        "web"
-      ],
-      "pad": 16
-    },
-    {
-      "kind": "security-group",
-      "label": "Convex cloud",
-      "wraps": [
-        "auth",
-        "convex",
-        "data"
-      ],
-      "pad": 18
-    }
+    { "kind": "region", "label": "Client devices", "wraps": ["person", "mobile"], "pad": 16 },
+    { "kind": "region", "label": "Hostinger hosting", "wraps": ["vercel", "web"], "pad": 16 },
+    { "kind": "security-group", "label": "Convex cloud", "wraps": ["auth", "convex", "data"], "pad": 18 },
+    { "kind": "security-group", "label": "InsForge project", "wraps": ["insforge"], "pad": 18 }
   ],
   "connections": [
-    {
-      "id": "person-web",
-      "from": "person",
-      "to": "web",
-      "label": "HTTPS",
-      "variant": "emphasis"
-    },
-    {
-      "id": "web-convex",
-      "from": "web",
-      "to": "convex",
-      "label": "Convex client",
-      "variant": "emphasis"
-    },
-    {
-      "id": "convex-data",
-      "from": "convex",
-      "to": "data",
-      "label": "indexed I/O",
-      "variant": "emphasis"
-    },
-    {
-      "id": "person-mobile",
-      "from": "person",
-      "to": "mobile",
-      "label": "Expo app"
-    },
-    {
-      "id": "mobile-convex",
-      "from": "mobile",
-      "to": "convex",
-      "label": "Convex client"
-    },
-    {
-      "id": "vercel-web",
-      "from": "vercel",
-      "to": "web",
-      "label": "hosts"
-    },
-    {
-      "id": "web-polar",
-      "from": "web",
-      "to": "polar",
-      "label": "checkout"
-    },
-    {
-      "id": "auth-convex",
-      "from": "auth",
-      "to": "convex",
-      "label": "session",
-      "variant": "security"
-    },
-    {
-      "id": "mcp-convex",
-      "from": "mcpclient",
-      "to": "convex",
-      "label": "POST /mcp",
-      "variant": "security"
-    },
-    {
-      "id": "convex-deepinfra",
-      "from": "convex",
-      "to": "deepinfra",
-      "label": "chat completions"
-    },
-    {
-      "id": "revenuecat-convex",
-      "from": "revenuecat",
-      "to": "convex",
-      "label": "webhook POST",
-      "variant": "security"
-    }
+    { "id": "person-web", "from": "person", "to": "web", "label": "HTTPS", "variant": "emphasis" },
+    { "id": "web-convex", "from": "web", "to": "convex", "label": "Convex client", "variant": "emphasis" },
+    { "id": "web-insforge", "from": "web", "to": "insforge", "label": "SDK, RLS", "variant": "emphasis" },
+    { "id": "convex-data", "from": "convex", "to": "data", "label": "indexed I/O", "variant": "emphasis" },
+    { "id": "person-mobile", "from": "person", "to": "mobile", "label": "Expo app" },
+    { "id": "mobile-convex", "from": "mobile", "to": "convex", "label": "Convex client" },
+    { "id": "vercel-web", "from": "vercel", "to": "web", "label": "hosts" },
+    { "id": "web-polar", "from": "web", "to": "polar", "label": "checkout" },
+    { "id": "auth-convex", "from": "auth", "to": "convex", "label": "session", "variant": "security" },
+    { "id": "mcp-convex", "from": "mcpclient", "to": "convex", "label": "POST /mcp", "variant": "security" },
+    { "id": "convex-deepinfra", "from": "convex", "to": "deepinfra", "label": "chat completions" },
+    { "id": "revenuecat-convex", "from": "revenuecat", "to": "convex", "label": "webhook POST", "variant": "security" }
   ],
   "cards": [
     {
@@ -416,7 +186,7 @@
       "title": "Apps and host",
       "items": [
         "Web is apps/web (Next.js 16). Mobile is apps/mobile (Expo 54). Package manager is Bun.",
-        "Vercel preview of integration is https://preview.tempoflow.dev (docs/ENVIRONMENTS.md). Production is https://www.tempoflow.dev (release.yml health check).",
+        "Hosting is Hostinger Node.js. The preview origin and production origin https://tempoflow.dev are pinned in scripts/factory/hostinger-release.mjs. A legacy Vercel cutover path remains in that script; whether Vercel still serves anything: UNKNOWN.",
         "Polar checkout route sets server to sandbox."
       ]
     },
@@ -424,9 +194,18 @@
       "dot": "emerald",
       "title": "Convex deployments",
       "items": [
-        "Registry: dev tremendous-bass-443, staging ceaseless-dog-617, prod precious-wildcat-890.",
-        "Workflows call ceaseless-dog-617 the test deployment. ENVIRONMENTS.md also allows a personal dev slug.",
-        "convex-deploy-test pushes integration convex/ to the test deployment. Prod (precious-wildcat-890) deploys only from the Amit-only Release to production workflow."
+        "Convex is legacy: convex/ is read-only until Stage 5 of docs/backlog/INSFORGE-MIGRATION-PLAN.md. Registry: dev tremendous-bass-443, test ceaseless-dog-617, prod precious-wildcat-890.",
+        "convex-deploy-test still pushes integration convex/ to the test deployment. Prod Convex is Amit-only (deploy-live.yml; manual rollback).",
+        "Which backend a build uses is chosen by NEXT_PUBLIC_DATA_BACKEND (default convex)."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "InsForge",
+      "items": [
+        "Postgres with row level security. Schema lives in insforge/migrations/ (identity, tasks, notes, habits, goals, calendar, coach chat, voice leases, MCP tokens and more).",
+        "insforge-deploy.yml applies migrations and functions to the preview project on push to integration when INSFORGE_DEPLOY_ENABLED is true. Production is a separate project, verified by the release.",
+        "Web talks to it with @insforge/sdk (OTP sign-in, live rows). Mobile use of InsForge: UNKNOWN."
       ]
     },
     {
@@ -442,8 +221,8 @@
       "dot": "rose",
       "title": "Trust boundary",
       "items": [
-        "People, Vercel, Polar, DeepInfra, MCP clients, and RevenueCat sit outside the Convex security group.",
-        "Convex Auth, functions, and data sit inside it. The RevenueCat webhook and token-authenticated /mcp are the crossings into Convex.",
+        "People, Hostinger, Polar, DeepInfra, MCP clients, and RevenueCat sit outside the Convex and InsForge security groups.",
+        "Convex Auth, functions, and data sit inside the Convex group. The RevenueCat webhook and token-authenticated /mcp are the crossings into Convex.",
         "Web checkout calls Polar from the Next.js route. The access token stays in server env."
       ]
     }
