@@ -9,6 +9,8 @@ type Words = {
   setLang: (lang: "en" | "he") => void;
 };
 const hebrew: Record<string, string> = {
+  Main: "ניווט ראשי",
+  Footer: "ניווט בתחתית העמוד",
   Pricing: "מחירים",
   About: "אודות",
   Contact: "יצירת קשר",
@@ -250,7 +252,7 @@ function PricingNavigation({ he, word, setLang }: Words) {
           </svg>
           <span className="pricingRule6">{"Tempo Flow"}</span>
         </a>
-        <nav className="pricingRule7" aria-label="Main">
+        <nav className="pricingRule7" aria-label={word("Main")}>
           <a className="pricingRule8" aria-current="page" href="/pricing">
             {word("Pricing")}
           </a>
@@ -841,7 +843,7 @@ function PricingHero({ word }: Words) {
                       className="tf-char"
                       viewBox="0 0 200 240"
                       role="img"
-                      aria-label="Tempo metronome mascot: In flow — arm swings steadily"
+                      aria-label={word("Tempo metronome — In flow — arm swings steadily")}
                       data-state="steady"
                     >
                       <title>{word("Tempo metronome — In flow — arm swings steadily")}</title>
@@ -1297,7 +1299,7 @@ function ClosingInvitation({ he, word }: Words) {
                 className="tf-char"
                 viewBox="0 0 200 240"
                 role="img"
-                aria-label="Tempo metronome mascot: On a break — arm at rest, tea in hand"
+                aria-label={word("Tempo metronome — On a break — arm at rest, tea in hand")}
                 data-state="resting"
               >
                 <title>{word("Tempo metronome — On a break — arm at rest, tea in hand")}</title>
@@ -1461,7 +1463,7 @@ function PricingFooter({ he, word, setLang }: Words) {
           "Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line."
         )}
       </p>
-      <nav className="pricingRule107" aria-label="Footer">
+      <nav className="pricingRule107" aria-label={word("Footer")}>
         <a href="/pricing">{word("Pricing")}</a>
         <a href="/about">{word("About")}</a>
         <a href="/contact">{word("Contact")}</a>

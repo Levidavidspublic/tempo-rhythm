@@ -17,7 +17,7 @@
 @scope (.zenPricingPreview) {
 
 body{margin:0;background:var(--tp-ground)}
-a{color:var(--tp-accent)}a:hover{color:var(--tp-ink)}
+a:not(.tp-btn){color:var(--tp-accent)}a:not(.tp-btn):hover{color:var(--tp-ink)}
 .tf-arm{transform-box:view-box;transform-origin:100px 158px}
 .tf-body{transform-box:view-box;transform-origin:100px 222px}
 .tf-arm--steady{animation:tf-settle 3.2s cubic-bezier(.2,.8,.2,1) 1 both}
@@ -71,7 +71,7 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(-
 .tf-still .tf-float,.tf-still .tf-par,.tf-still .tf-reveal,.tf-still .tf-step-in,.tf-still .tf-bar{animation:none}
 @media (prefers-reduced-motion: reduce){.tf-float,.tf-par,.tf-reveal,.tf-step-in,.tf-bar{animation:none !important}.tf-tilt:hover{transform:none}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tf-glass{background:var(--tp-paper) !important}}
-.reduceTransparency .tf-glass{background:var(--tp-paper) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
+:scope.reduceTransparency .tf-glass{background:var(--tp-paper) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
 
 .tf-depth{translate:calc(var(--mx,0) * var(--dx,12px)) calc(var(--my,0) * var(--dx,12px));transition:translate .9s cubic-bezier(.16,1,.3,1)}
 .tf-wc-layer{position:absolute;pointer-events:none;z-index:0}
@@ -199,6 +199,7 @@ html,body{overflow-x:clip}
 .tp-skip:focus,.tp-skip:focus-visible{top:12px}
 main:focus{outline:none}
 :is(a,button,input,select,textarea,summary):focus-visible{outline:2.5px solid var(--tp-accent);outline-offset:3px}
+#signin a:focus-visible{outline-color:var(--tp-ground)}
 @media (prefers-reduced-motion: reduce){
   html{scroll-behavior:auto!important}
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;animation-delay:0ms!important;transition-duration:.001ms!important;transition-delay:0ms!important}
