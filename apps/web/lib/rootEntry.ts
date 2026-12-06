@@ -44,11 +44,12 @@ export function isInsforgeRefreshRequest(
 }
 
 export async function hasAuthenticatedEntrySession(
+  backend: DataBackend,
   verifyConvex: () => Promise<boolean>,
-  verifyInsforge?: () => Promise<boolean>
+  verifyInsforge: () => Promise<boolean>
 ): Promise<boolean> {
   try {
-    return (await verifyConvex()) && (!verifyInsforge || (await verifyInsforge()));
+    return await (backend === "insforge" ? verifyInsforge() : verifyConvex());
   } catch {
     return false;
   }
