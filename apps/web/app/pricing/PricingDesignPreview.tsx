@@ -12,7 +12,6 @@ const hebrew: Record<string, string> = {
   Main: "ניווט ראשי",
   Footer: "ניווט בתחתית העמוד",
   Pricing: "מחירים",
-  Features: "תכונות",
   Contact: "יצירת קשר",
   "Beta tester? Sign in": "בודקי בטא? כניסה",
   "Clear prices.": "מחירים ברורים.",
@@ -256,8 +255,8 @@ function PricingNavigation({ he, word, setLang }: Words) {
           <a className="pricingRule8" aria-current="page" href="/pricing">
             {word("Pricing")}
           </a>
-          <a className="pricingRule9" href="/#features">
-            {word("Features")}
+          <a className="pricingRule9" href="#pricing-questions">
+            {word("FAQ")}
           </a>
           <a className="pricingRule9" href="/contact">
             {word("Contact")}
@@ -1032,7 +1031,7 @@ function PricingHero({ word }: Words) {
 }
 function PricingQuestions({ word }: Words) {
   return (
-    <section className="pricingRule84">
+    <section className="pricingRule84" id="pricing-questions">
       <div className="tf-reveal pricingRule71">
         <svg
           className="pricingRule72"
@@ -1465,7 +1464,7 @@ function PricingFooter({ he, word, setLang }: Words) {
       </p>
       <nav className="pricingRule107" aria-label={word("Footer")}>
         <a href="/pricing">{word("Pricing")}</a>
-        <a href="/#features">{word("Features")}</a>
+        <a href="#pricing-questions">{word("FAQ")}</a>
         <a href="/contact">{word("Contact")}</a>
         <a href="/privacy">{word("Privacy")}</a>
         <a href="/terms">{word("Terms")}</a>
