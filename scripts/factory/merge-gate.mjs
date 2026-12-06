@@ -7,7 +7,7 @@
 //               highest id per name, so an older cancelled or failed run does not fail the
 //               gate after a newer success. A newer failure still fails.
 //               (Gate 3 google-style was removed on 2026-12-02: Amit, stale Google formatting.)
-//  5 coderabbit CodeRabbit approval or no open CHANGES_REQUESTED; exit 2 = "can't keep up" -> fallback reviewer.
+//  5 coderabbit Explicit current-head CodeRabbit approval; exit 2 = "can't keep up" -> fallback reviewer.
 //  6 merge      enable squash auto-merge, ONLY when base is integration. Never main/master.
 import { gh, ghAll, repoParts, summary, linkedTickets } from "./gh-api.mjs";
 import {
@@ -17,6 +17,8 @@ import {
   REQUIRED_CHECK_NAMES,
   isMergeGateEntry,
 } from "./merge-gate-checks.mjs";
+import { codeRabbitVerdict } from "./review-verdict.mjs";
+import { CONFIG_LABEL, evaluateConfigGuard } from "./config-guard.mjs";
 
 class GateExit extends Error {
   constructor(code) {
@@ -31,7 +33,12 @@ const N = Number(process.env.PR_NUMBER);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function pr() {
-  return gh(`${R}/pulls/${N}`);
+  const pull = await gh(`${R}/pulls/${N}`);
+  if (pull.head.sha !== process.env.EXPECTED_HEAD) {
+    await summary(["- FAIL: The PR head has changed. Use the run for the new head."]);
+    throw new GateExit(1);
+  }
+  return pull;
 }
 async function checkRuns(sha) {
   return ghAll(`${R}/commits/${sha}/check-runs?filter=latest`, (j) => j.check_runs);
@@ -137,10 +144,16 @@ async function coderabbit() {
   const end = Date.now() + Number(process.env.CODERABBIT_WAIT_MIN || 30) * 60000;
   for (;;) {
     const p = await pr();
-    const reviews = (await ghAll(`${R}/pulls/${N}/reviews`)).filter(
-      (r) => r.user?.login === "coderabbitai[bot]"
-    );
-    const latest = reviews.at(-1);
+    const reviews = await ghAll(`${R}/pulls/${N}/reviews`);
+    const verdict = codeRabbitVerdict(reviews, p.head.sha);
+    if (verdict === "REJECT") {
+      await summary(["## 5 coderabbit", "- FAIL: CodeRabbit requested changes."]);
+      throw new GateExit(1);
+    }
+    if (verdict === "APPROVE") {
+      await summary(["## 5 coderabbit", "- PASS: CodeRabbit approved the head."]);
+      return;
+    }
     const comments = await ghAll(`${R}/issues/${N}/comments`);
     const commit = await gh(`${R}/commits/${p.head.sha}`);
     const headAt =
@@ -151,14 +164,6 @@ async function coderabbit() {
       if (at < headAt) return false;
       return /rate[\s-]*limit|review limit|usage limit/i.test(c.body || "");
     });
-    if (latest && latest.commit_id === p.head.sha) {
-      if (latest.state === "CHANGES_REQUESTED") {
-        await summary(["## 5 coderabbit", "- FAIL: CodeRabbit requested changes."]);
-        throw new GateExit(1);
-      }
-      await summary(["## 5 coderabbit", `- PASS: CodeRabbit ${latest.state} on head.`]);
-      return;
-    }
     if (limited || Date.now() > end) {
       await summary([
         "## 5 coderabbit",
@@ -170,6 +175,27 @@ async function coderabbit() {
   }
 }
 
+async function fallbackEvidence() {
+  const p = await pr();
+  if (p.state !== "open" || p.draft || p.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
+    throw new Error("Fallback requires an open, ready same-repo pull request.");
+  }
+  const tickets = linkedTickets(p.body);
+  if (tickets.length > 0) {
+    console.log(`Review the current-head diff against closing ticket(s) ${tickets.map((ticket) => `#${ticket}`).join(", ")}. Read each with gh issue view. Reject if the diff exceeds ticket scope or if the evidence is incomplete.`);
+    return;
+  }
+  if (!p.labels.some(({ name }) => name === CONFIG_LABEL)) {
+    throw new Error("Fallback requires a closing ticket or approved guarded configuration.");
+  }
+  const evidence = await evaluateConfigGuard(owner, repo, p);
+  if (!evidence.guarded.length || evidence.problems.length) {
+    throw new Error("Guarded configuration approval or scope could not be verified on this head.");
+  }
+  await pr();
+  console.log("This guarded configuration PR has no closing ticket. The trusted config guard checked the full changed-file list, permitted author and current-head approval. Review the exact diff against the declared configuration purpose, reject scope drift, and reject any weakening of checks or authority.");
+}
+
 async function merge() {
   const p = await pr();
   if (p.base.ref !== "integration") {
@@ -177,12 +203,18 @@ async function merge() {
     throw new GateExit(1);
   }
   if (["main", "master"].includes(p.base.ref)) throw new GateExit(1);
+  const reviews = await ghAll(`${R}/pulls/${N}/reviews`);
+  const verdict = codeRabbitVerdict(reviews, p.head.sha);
+  if (verdict === "REJECT" || (process.env.USED_FALLBACK !== "true" && verdict !== "APPROVE")) {
+    await summary(["## 6 merge", "- FAIL: CodeRabbit no longer clears this head."]);
+    throw new GateExit(1);
+  }
   await summary(["## 6 merge", "- Gates 1-5 passed. Squash-merging into integration."]);
 }
 
 if (isMergeGateEntry(import.meta.url, process.argv[1])) {
   const cmd = process.argv[2];
-  const fns = { scope, checks, coderabbit, merge };
+  const fns = { scope, checks, coderabbit, fallbackEvidence, merge };
   try {
     if (!fns[cmd]) throw new Error(`unknown gate ${cmd}`);
     await fns[cmd]();

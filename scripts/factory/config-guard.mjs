@@ -111,17 +111,22 @@ async function labelApproval(owner, repo, pr) {
   return problems;
 }
 
-async function main() {
-  const { owner, repo } = repoParts();
-  const number = Number(process.env.PR_NUMBER);
-  const pr = await gh(`/repos/${owner}/${repo}/pulls/${number}`);
-  const files = await ghAll(`/repos/${owner}/${repo}/pulls/${number}/files`);
+export async function evaluateConfigGuard(owner, repo, pr) {
+  const files = await ghAll(`/repos/${owner}/${repo}/pulls/${pr.number}/files`);
   const promo = isPromotion(pr);
   const extraGuarded = promo ? [] : await pkgGuarded(owner, repo, pr, files);
   const { problems, notes, guarded = [] } = judge({ pr, files, extraGuarded });
   if (!promo && guarded.length && pr.labels.some((l) => l.name === CONFIG_LABEL) && GUARDED_AUTHORS.includes(pr.user.login))
     problems.push(...(await labelApproval(owner, repo, pr)));
-  if (files.length < pr.changed_files) problems.push(`Could only read ${files.length} of ${pr.changed_files} changed files. Failing closed.`);
+  if (files.length !== pr.changed_files) problems.push(`Read ${files.length} of ${pr.changed_files} changed files. Failing closed.`);
+  return { problems, notes, guarded };
+}
+
+async function main() {
+  const { owner, repo } = repoParts();
+  const number = Number(process.env.PR_NUMBER);
+  const pr = await gh(`/repos/${owner}/${repo}/pulls/${number}`);
+  const { problems, notes } = await evaluateConfigGuard(owner, repo, pr);
   await summary(["## config-guard", ...notes.map((n) => `- ${n}`), ...problems.map((p) => `- FAIL: ${p}`), problems.length ? "" : "- PASS"]);
   if (problems.length) process.exit(1);
 }

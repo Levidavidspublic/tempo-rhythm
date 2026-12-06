@@ -5,6 +5,10 @@
 # unless master is listed here. Patterns are not anchored; ^ and $ match
 # the whole branch name. Other settings stay at CodeRabbit defaults.
 reviews:
+  auto_approvals:
+    enabled: true
+    allow_author_approval: false
+    approve_on_skipped_review: false
   auto_review:
     base_branches:
       - "^master$"

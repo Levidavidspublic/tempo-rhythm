@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { codeRabbitVerdict, parseIndependentReview } from "./review-verdict.mjs";
+
+const head = "a".repeat(40);
+const previous = "b".repeat(40);
+const review = (state, commit_id = head, login = "coderabbitai[bot]") => ({
+  state,
+  commit_id,
+  user: { login },
+});
+
+test("only a CodeRabbit approval for the head passes", () => {
+  assert.equal(codeRabbitVerdict([], head), "WAIT");
+  assert.equal(codeRabbitVerdict([review("COMMENTED")], head), "WAIT");
+  assert.equal(codeRabbitVerdict([review("DISMISSED")], head), "WAIT");
+  assert.equal(codeRabbitVerdict([review("APPROVED", previous)], head), "WAIT");
+  assert.equal(codeRabbitVerdict([review("APPROVED", head, "another-bot")], head), "WAIT");
+  assert.equal(codeRabbitVerdict([review("APPROVED"), review("COMMENTED")], head), "APPROVE");
+  assert.equal(codeRabbitVerdict([review("APPROVED"), review("DISMISSED")], head), "WAIT");
+});
+
+test("later commentary does not clear a change request", () => {
+  const reviews = [review("APPROVED"), review("CHANGES_REQUESTED"), review("COMMENTED")];
+  assert.equal(codeRabbitVerdict(reviews, head), "REJECT");
+  assert.equal(codeRabbitVerdict([...reviews, review("APPROVED")], head), "APPROVE");
+});
+
+test("the independent review must carry a structured verdict for the exact head", () => {
+  const evidence = { head, verdict: "APPROVE", reason: "Verified the scoped diff." };
+  assert.deepEqual(parseIndependentReview(JSON.stringify(evidence), head), evidence);
+  const rejected = { ...evidence, verdict: "REJECT" };
+  assert.deepEqual(parseIndependentReview(JSON.stringify(rejected), head), rejected);
+  for (const bad of [
+    { ...evidence, head: previous },
+    { ...evidence, verdict: "COMMENTED" },
+    { ...evidence, reason: "   " },
+    { ...evidence, reason: "x".repeat(501) },
+    { ...evidence, extra: true },
+  ]) {
+    assert.equal(parseIndependentReview(JSON.stringify(bad), head), null);
+  }
+  assert.equal(parseIndependentReview("success", head), null);
+  assert.equal(parseIndependentReview(undefined, head), null);
+  assert.equal(parseIndependentReview(JSON.stringify(evidence), "bad"), null);
+});
