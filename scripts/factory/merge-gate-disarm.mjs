@@ -19,18 +19,13 @@ export function needsDisarm({ mode, event, pull, request, verdict }) {
     const eventTime = Date.parse(event.pull_request.updated_at);
     const requestPredatesEvent = request.autoMergeRequest &&
       !(Date.parse(request.autoMergeRequest.enabledAt) > eventTime);
-    if (event.action === "synchronize") {
-      // Queue admission time does not attest to the PR head previously authorized.
-      return Boolean(requestPredatesEvent || request.mergeQueueEntry);
-    }
-    const entryPredatesEdit = request.mergeQueueEntry &&
-      !(Date.parse(request.mergeQueueEntry.enqueuedAt) > eventTime);
-    return Boolean(requestPredatesEvent || entryPredatesEdit);
+    // Queue admission time does not attest to the head or scope previously authorized.
+    return Boolean(requestPredatesEvent || request.mergeQueueEntry);
   }
   return false;
 }
 
-const query = "query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt} mergeQueueEntry{id enqueuedAt headCommit{oid}}}}}";
+const query = "query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt} mergeQueueEntry{id headCommit{oid}}}}}";
 
 function ghCommand(args) {
   return execFileSync("gh", args, { encoding: "utf8", timeout: 30_000 });

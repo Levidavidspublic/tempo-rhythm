@@ -164,6 +164,7 @@ try {
   assert.equal(needsDisarm({ mode: "metadata", event: unlabeled, pull, request: queued }), true);
   const edited = { action: "edited", changes: { body: { from: "old scope" } }, pull_request: { updated_at: "2026-12-06T08:01:00Z" } };
   assert.equal(needsDisarm({ mode: "metadata", event: edited, pull, request }), true);
+  assert.equal(needsDisarm({ mode: "metadata", event: edited, pull, request: queued }), true);
   const rearmed = { autoMergeRequest: { enabledAt: "2026-12-06T08:02:00Z" } };
   assert.equal(needsDisarm({ mode: "metadata", event: edited, pull, request: rearmed }), false);
   for (const verdict of ["REJECT", "REVOKED"]) {
