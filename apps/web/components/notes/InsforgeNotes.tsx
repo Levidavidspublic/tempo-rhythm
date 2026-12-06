@@ -40,7 +40,14 @@ export function SaveNewNote({
     setStatus("saving");
     onSaving(true);
     try {
-      const key = JSON.stringify([session.uid, template]);
+      const url = new URL(window.location.href);
+      let draftId = url.searchParams.get("draft");
+      if (!draftId) {
+        draftId = crypto.randomUUID();
+        url.searchParams.set("draft", draftId);
+        window.history.replaceState(window.history.state, "", url);
+      }
+      const key = JSON.stringify([session.uid, draftId, template]);
       const attempt = creating.get(key) ?? { id: crypto.randomUUID(), title, body };
       creating.set(key, attempt);
       const record = await createPersonalNote(session.uid, attempt.id, attempt.title, attempt.body);
@@ -172,9 +179,13 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
     if (busy.current || !title.trim()) return;
     busy.current = true;
     setStatus("saving");
+    const entry = editing.get(key);
     try {
-      const saved = await updatePersonalNote(uid, original, title.trim(), body);
-      editing.delete(key);
+      const saved = await updatePersonalNote(uid, entry?.original ?? original, title.trim(), body);
+      const latest = editing.get(key);
+      if (latest === entry) editing.delete(key);
+      else if (latest && latest.original.updated_at === (entry?.original ?? original).updated_at)
+        latest.original = saved;
       setOriginal(saved);
       setTitle(saved.title);
       setStatus("saved");
@@ -202,7 +213,11 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
             id="note-title"
             value={title}
             onChange={(event) => {
-              editing.set(key, { original, title: event.target.value, body });
+              editing.set(key, {
+                original: editing.get(key)?.original ?? original,
+                title: event.target.value,
+                body,
+              });
               setTitle(event.target.value);
               setStatus("idle");
             }}
@@ -215,7 +230,11 @@ function NoteEditor({ uid, initial }: { uid: string; initial: PersonalNote }) {
             rows={12}
             value={body}
             onChange={(event) => {
-              editing.set(key, { original, title, body: event.target.value });
+              editing.set(key, {
+                original: editing.get(key)?.original ?? original,
+                title,
+                body: event.target.value,
+              });
               setBody(event.target.value);
               setStatus("idle");
             }}
