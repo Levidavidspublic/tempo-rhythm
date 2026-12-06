@@ -3,6 +3,8 @@
  * @data: users.getProfile; saves users.updateMyProfile, preferences.update({ locale })
  * @auth: required
  */
+import { DATA_BACKEND } from "@/lib/backend-flag";
+import { InsforgeProfileSignOut } from "@/components/account/InsforgeProfileSignOut";
 import { ProfileForm } from "@/components/account/ProfileForm";
 import { SettingsScreen } from "@/components/settings/SettingsScreen";
 
@@ -10,6 +12,7 @@ export default function Page() {
   return (
     <div data-testid="settings-profile" className="tp-page tp-page--narrow" data-component="PageLayout">
       <SettingsScreen
+        gate={DATA_BACKEND !== "insforge"}
         title="set.profile.title"
         sub="set.profile.sub"
         offline="set.profile.offline"
@@ -19,7 +22,7 @@ export default function Page() {
         bodyClassName="sp-body"
         stateClassName="sp-state"
       >
-        <ProfileForm />
+        {DATA_BACKEND === "insforge" ? <InsforgeProfileSignOut /> : <ProfileForm />}
       </SettingsScreen>
     </div>
   );

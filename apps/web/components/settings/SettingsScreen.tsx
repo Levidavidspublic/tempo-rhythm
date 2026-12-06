@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { CoachWebSearchSetting } from "@/components/coach/CoachWebSearchSetting";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { TpIcon, TpIconSprite, type TpIconName } from "@/components/tempo/TpIcon";
+import { TpIcon, type TpIconName, TpIconSprite } from "@/components/tempo/TpIcon";
 import { ProfileReady } from "@/components/today/ProfileReady";
 import type { MessageKey } from "@/lib/i18n";
 import { signOutDeletedAccount, useDeletedAccountState } from "./accountDeleted";
@@ -21,7 +21,12 @@ import { SettingsStatusContext } from "./status";
  * Route pages render the PageLayout wrapper (with their data-testid) around this.
  */
 
-export type ScreenNotice = { tone: "info" | "done" | "caution"; icon: TpIconName; title: MessageKey; body: MessageKey };
+export type ScreenNotice = {
+  tone: "info" | "done" | "caution";
+  icon: TpIconName;
+  title: MessageKey;
+  body: MessageKey;
+};
 
 /**
  * The Preferences screen's title. That screen also shows the coach's web search switch
@@ -71,7 +76,7 @@ export function SettingsScreen({
     () => () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
     },
-    [],
+    []
   );
 
   // A deleted account has no profile, so the gate below would hide a failed sign-out behind
@@ -121,7 +126,12 @@ export function SettingsScreen({
       <div className={bodyClassName}>
         <SettingsErrorBoundary
           fallback={(retry) => (
-            <StateError title={errorTitle} body={errorBody} onRetry={retry} className={stateClassName} />
+            <StateError
+              title={errorTitle}
+              body={errorBody}
+              onRetry={retry}
+              className={stateClassName}
+            />
           )}
         >
           {body}
@@ -137,7 +147,11 @@ function DeletedSignOut({ className }: { className: string }) {
   const { signOut } = useAuthActions();
   const router = useRouter();
   return (
-    <div className={["tp-state tp-state--error", className].join(" ")} role="alert" data-component="StateError">
+    <div
+      className={["tp-state tp-state--error", className].join(" ")}
+      role="alert"
+      data-component="StateError"
+    >
       <span className="tp-state__icon">
         <TpIcon name="alert" size="lg" />
       </span>
@@ -161,6 +175,7 @@ function DeletedSignOut({ className }: { className: string }) {
  */
 export function BareScreen({
   testId,
+  gate = true,
   loading,
   errorTitle,
   errorBody,
@@ -168,6 +183,7 @@ export function BareScreen({
   children,
 }: {
   testId: string;
+  gate?: boolean;
   loading: MessageKey;
   errorTitle: MessageKey;
   errorBody: MessageKey;
@@ -191,19 +207,29 @@ export function BareScreen({
         <SettingsErrorBoundary
           fallback={(retry) => (
             <div className="tp-auth-card" data-component="AuthCard">
-              <StateError title={errorTitle} body={errorBody} onRetry={retry} heading="h1" extra={errorExtra} />
+              <StateError
+                title={errorTitle}
+                body={errorBody}
+                onRetry={retry}
+                heading="h1"
+                extra={errorExtra}
+              />
             </div>
           )}
         >
-          <ProfileReady
-            fallback={
-              <div className="tp-auth-card" data-component="AuthCard">
-                <StateLoading label={loading} rows={3} />
-              </div>
-            }
-          >
-            {children}
-          </ProfileReady>
+          {gate ? (
+            <ProfileReady
+              fallback={
+                <div className="tp-auth-card" data-component="AuthCard">
+                  <StateLoading label={loading} rows={3} />
+                </div>
+              }
+            >
+              {children}
+            </ProfileReady>
+          ) : (
+            children
+          )}
         </SettingsErrorBoundary>
       </main>
     </>

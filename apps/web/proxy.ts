@@ -52,8 +52,9 @@ const appProxy = convexAuthNextjsMiddleware(async (request: NextRequest, ctx) =>
     process.env.TEMPO_E2E_PUBLIC_CALENDAR === "1" &&
     request.nextUrl.pathname === "/calendar";
   const isAuthenticated = await hasAuthenticatedEntrySession(
+    DATA_BACKEND,
     convexAuth.isAuthenticated,
-    DATA_BACKEND === "insforge" ? () => hasVerifiedInsforgeSession(request) : undefined
+    () => hasVerifiedInsforgeSession(request)
   );
 
   const redirectTo = decideEntryRedirect({

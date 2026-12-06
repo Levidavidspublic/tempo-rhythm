@@ -120,23 +120,41 @@ describe("server-verified InsForge session", () => {
 });
 
 describe("app entry auth policy", () => {
-  test("keeps the Convex default and the two-session requirement until Alpha moves", async () => {
-    const authenticated = async () => true;
-    const anonymous = async () => false;
-    expect(await hasAuthenticatedEntrySession(authenticated)).toBe(true);
-    expect(await hasAuthenticatedEntrySession(anonymous)).toBe(false);
-    expect(await hasAuthenticatedEntrySession(authenticated, authenticated)).toBe(true);
-    expect(await hasAuthenticatedEntrySession(authenticated, anonymous)).toBe(false);
-    expect(await hasAuthenticatedEntrySession(anonymous, authenticated)).toBe(false);
-  });
-
-  test("denies a thrown auth lookup", async () => {
-    const fail = async () => {
-      throw new Error("Auth unavailable");
-    };
-    expect(await hasAuthenticatedEntrySession(fail)).toBe(false);
-    expect(await hasAuthenticatedEntrySession(async () => true, fail)).toBe(false);
-  });
+  for (const backend of ["convex", "firebase", "insforge"] as const) {
+    for (const convex of [false, true]) {
+      for (const insforge of [false, true]) {
+        test(`${backend} entry with Convex=${convex} and InsForge=${insforge}`, async () => {
+          const checked: string[] = [];
+          const verified = await hasAuthenticatedEntrySession(
+            backend,
+            async () => {
+              checked.push("convex");
+              return convex;
+            },
+            async () => {
+              checked.push("insforge");
+              return insforge;
+            }
+          );
+          expect(verified).toBe(backend === "insforge" ? insforge : convex);
+          expect(checked).toEqual([backend === "insforge" ? "insforge" : "convex"]);
+        });
+      }
+    }
+    test(`${backend} denies a failed provider without falling back`, async () => {
+      const fail = async () => {
+        throw new Error("Auth unavailable");
+      };
+      const authenticated = async () => true;
+      expect(
+        await hasAuthenticatedEntrySession(
+          backend,
+          backend === "insforge" ? authenticated : fail,
+          backend === "insforge" ? fail : authenticated
+        )
+      ).toBe(false);
+    });
+  }
 
   test("hands the exact refresh POST to the route without widening the public patterns", () => {
     expect(isInsforgeRefreshRequest(refreshPath, "POST", "insforge")).toBe(true);
