@@ -12,6 +12,7 @@ import {
   SignInErrorMessage,
 } from "@/components/auth/SignInForm";
 import { DATA_BACKEND } from "@/lib/backend-flag";
+import getInsforgeClient, { makeInsforgeSessionSource } from "@/lib/insforge/client";
 
 export default function VerifyPage() {
   if (DATA_BACKEND !== "insforge") redirect("/sign-in");
@@ -28,6 +29,40 @@ export default function VerifyPage() {
       </div>
     </main>
   );
+}
+
+async function continueAfterVerification(href: string) {
+  const next = getPostAuthDestination(href);
+  const path = decodeURIComponent(new URL(next, window.location.origin).pathname);
+  const destination = /^\/onboarding(?:\/|$)/i.test(path) ? "/today" : next;
+  const onboardingHref = `/onboarding?${new URLSearchParams({ next: destination })}`;
+
+  async function hasCompletedSetup() {
+    const session = await makeInsforgeSessionSource()?.getCurrentUser();
+    const uid = session?.data?.user?.id;
+    const client = getInsforgeClient();
+    if (!uid || !client) return false;
+    const { data, error } = await client.database
+      .from("profiles")
+      .select("onboarded_at")
+      .eq("user_id", uid)
+      .maybeSingle();
+    return !error && Boolean(data?.onboarded_at);
+  }
+
+  const deadline = AbortSignal.timeout(8_000);
+  let completed = false;
+  try {
+    completed = await Promise.race([
+      hasCompletedSetup(),
+      new Promise<boolean>((resolve) =>
+        deadline.addEventListener("abort", () => resolve(false), { once: true })
+      ),
+    ]);
+  } catch {
+    // A missing completion signal still needs setup. Its retry retains the original destination.
+  }
+  window.location.replace(completed ? destination : onboardingHref);
 }
 
 function VerifyCode() {
@@ -63,7 +98,7 @@ function VerifyCode() {
     setError(null);
     setRequestedAgain(false);
     const failure = await finishInsforgeSignIn(challenge, code, (href) => {
-      window.location.replace(`/onboarding?${new URLSearchParams({ next: href })}`);
+      void continueAfterVerification(href);
     });
     if (failure) {
       setError(failure);

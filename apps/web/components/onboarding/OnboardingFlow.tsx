@@ -110,6 +110,7 @@ export function OnboardingSteps({
   const [savedDial, setSavedDial] = useState<number | null>(null);
   const [dump, setDump] = useState("");
   const [dumpPage, setDumpPage] = useState<{ id: string; text: string } | null>(null);
+  const dumpUpdateUnconfirmed = useRef(false);
   // The brain-dump page's create, once started. Offline it stays queued, and a second pass
   // through step 4 must update that page, never create another (Codex P2 on #929).
   const dumpCreate = useRef<{ text: string; id: Promise<string> } | null>(null);
@@ -216,7 +217,7 @@ export function OnboardingSteps({
         );
     } else if (step === 4) {
       const text = dump.trim();
-      if (!text || text === dumpPage?.text) go(5);
+      if (!text || (text === dumpPage?.text && !dumpUpdateUnconfirmed.current)) go(5);
       else
         void run(
           async () => {
@@ -236,7 +237,10 @@ export function OnboardingSteps({
                 return;
               }
             }
+            // An InsForge write can commit before its acknowledgement is lost.
+            if (!queueOffline) dumpUpdateUnconfirmed.current = true;
             await updateNote({ noteId: id, body: text });
+            dumpUpdateUnconfirmed.current = false;
             setDumpPage({ id, text });
           },
           () => go(5)
