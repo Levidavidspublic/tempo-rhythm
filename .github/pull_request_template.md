@@ -1,17 +1,18 @@
 <!--
-Tempo Flow PR template. Format mandated by docs/HARD_RULES.md §12.
-Owner-tag discipline is enforced by §14.
+Tempo Rhythm PR template. Follow AGENTS.md, docs/HARD_RULES.md and factory/LOOP.md.
 -->
 
 ## Summary
 
 <!-- 2–3 sentences. Explain *why* this change exists, not *what* files moved. -->
 
-## Linked task(s)
+## Linked issue
 
-<!-- One or more TASKS.md IDs. Keep the exact `T-XXXX` format. -->
-
-Task: T-XXXX
+<!-- Choose the route that applies and state it here.
+- Product ticket: add `Closes #<issue number>` for the scoped GitHub issue.
+- Factory batch: add one `Closes #<issue number>` per included ticket and list the component PRs. Follow factory/LOOP.md for combined scope and evidence.
+- Guarded config: state the exact paths, purpose and current-head owner authorization. Use the separate config route without a closing issue reference.
+Write the real issue number or the applicable reason that no issue closes. -->
 
 ## Screenshots / screen recording
 
@@ -22,16 +23,15 @@ Task: T-XXXX
 
 - [ ] Local `bun run typecheck` passes
 - [ ] Local `bun run lint` passes
-- [ ] Relevant unit / integration tests added or updated
+- [ ] Relevant unit / integration tests passed
 - [ ] Manual QA steps performed (list them below)
 - [ ] Reproduces the acceptance criteria below
 
-<!-- Add extra checks specific to this change. -->
+<!-- Record commands, outcomes and current-head hosted checks. Explain any inapplicable or pending item. -->
 
 ## Acceptance criteria
 
-<!-- Copy the acceptance criteria from the TASKS.md row or the linked issue.
-     Do not paraphrase — the reviewer uses these to decide merge. -->
+<!-- Copy the linked issue acceptance criteria. For a guarded config PR, state the authorized outcome and the evidence that verifies it. -->
 
 ## HARD_RULES compliance checklist
 
@@ -45,21 +45,10 @@ Read @docs/HARD_RULES.md before ticking. Unchecked boxes must have a note.
 - [ ] No secrets committed; new env vars documented in `.env.example` with a one-line comment (§13).
 - [ ] Voice rules honored — never shame the user; empty states are kind (§1, §9).
 
-## Owner tag (§14)
+## Owner tag
 
-<!-- Pick exactly one. This tells reviewers who is allowed to act on this PR.
-     Code agents must only submit PRs under their own tag. -->
-
-- [ ] `cursor-ide`
-- [ ] `cursor-cloud-1`
-- [ ] `cursor-cloud-2`
-- [ ] `cursor-cloud-3`
-- [ ] `twin`
-- [ ] `pokee`
-- [ ] `zo`
-- [ ] `human-amit`
+<!-- Record the actual assigned owner or lane. Use the established ticket tag when present. For guarded config, identify the authoring role and current-head owner authorization separately. -->
 
 ## Reviewer
 
-<!-- Default: Amit (human-amit). For code-agent PRs, a second agent may be tagged
-     with `reviewer` after human approval. Code agents never merge their own PRs. -->
+<!-- For a component PR targeting its batch branch, point to the batch review route in factory/LOOP.md. For an integration candidate, record current-head CodeRabbit review status and outstanding findings. Record fallback evidence only when the product's authorized review gate permits it. Owner config approval is separate from independent review. -->
