@@ -222,6 +222,7 @@ export function Closing({ trial }: { trial: ReactNode }) {
               style={{
                 position: "absolute",
                 inset: "-28% -32%",
+                pointerEvents: "none",
                 borderRadius: "50%",
                 background:
                   "radial-gradient(closest-side,rgba(247,243,234,.97) 0%,rgba(247,243,234,.97) 40%,rgba(247,243,234,0) 100%)",
