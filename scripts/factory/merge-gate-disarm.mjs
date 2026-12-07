@@ -26,6 +26,16 @@ export function needsDisarm({ mode, event, pull, request, verdict }) {
 }
 
 const query = "query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt} mergeQueueEntry{id headCommit{oid}}}}}";
+const dequeue = "mutation($id:ID!){dequeuePullRequest(input:{id:$id}){mergeQueueEntry{id headCommit{oid}}}}";
+
+export function canDequeueReviewedEntry({ repo, pull, live, entry, currentEntry, verdict }) {
+  const head = pull.head.sha;
+  return (verdict === "REJECT" || verdict === "REVOKED") &&
+    /^[0-9a-f]{40}$/.test(head) && Boolean(pull.node_id) && live?.node_id === pull.node_id &&
+    live.state === "open" && live.base.ref === "integration" && live.base.repo?.full_name === repo &&
+    live.head.repo?.full_name === repo && live.head.sha === head && Boolean(entry?.id) &&
+    currentEntry?.id === entry.id && entry.headCommit?.oid === head && currentEntry.headCommit?.oid === head;
+}
 
 function ghCommand(args) {
   return execFileSync("gh", args, { encoding: "utf8", timeout: 30_000 });
@@ -96,6 +106,28 @@ async function main() {
   const queued = requestState(pull.node_id).mergeQueueEntry;
   if (queued && (mode === "reconcile" ||
       needsDisarm({ mode, event, pull: live, request: { mergeQueueEntry: queued }, verdict }))) {
+    if (mode === "review") {
+      const freshReviews = await ghAll(url + "/reviews");
+      const freshVerdict = codeRabbitVerdict(freshReviews, pull.head.sha);
+      const currentPull = await readCurrent();
+      const currentEntry = requestState(pull.node_id).mergeQueueEntry;
+      if (!currentEntry) return;
+      if (!canDequeueReviewedEntry({ repo, pull, live: currentPull, entry: queued, currentEntry, verdict: freshVerdict })) {
+        throw new Error("Queue entry or review for PR #" + number + " changed or could not be verified; no dequeue performed.");
+      }
+      // GitHub accepts only a PR ID here, so the last read and mutation are not atomic.
+      const result = JSON.parse(ghCommand(["api", "graphql", "-f", "query=" + dequeue, "-f", "id=" + pull.node_id]));
+      const removed = result.data?.dequeuePullRequest?.mergeQueueEntry;
+      const remaining = requestState(pull.node_id).mergeQueueEntry;
+      if (removed?.id !== currentEntry.id || removed.headCommit?.oid !== pull.head.sha) {
+        throw new Error("GitHub did not confirm removal of the observed queue entry for PR #" + number + "; check for concurrent replacement.");
+      }
+      if (remaining) {
+        throw new Error("PR #" + number + " still has a queue entry after dequeue; check for concurrent changes.");
+      }
+      console.log("Dequeued PR #" + number + " after a verified review rejection or revocation for " + pull.head.sha + ".");
+      return;
+    }
     const queuedHead = queued.headCommit?.oid || "unknown";
     throw new Error("Queue entry for PR #" + number + " needs owner reconciliation (queued head: " +
       queuedHead + ", current head: " + live.head.sha + "). The queue writer could not be verified.");

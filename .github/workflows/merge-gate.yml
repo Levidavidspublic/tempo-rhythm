@@ -24,7 +24,10 @@ permissions:
   checks: read
 
 concurrency:
-  group: merge-gate-${{ github.event.pull_request.number }}
+  # CodeRabbit can edit its description summary while a trusted run is active.
+  # Isolate its skipped run before GitHub applies concurrency cancellation.
+  # The separate disarm workflow still checks metadata edits for revocation.
+  group: merge-gate-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && github.event.sender.login == 'coderabbitai[bot]' && format('-metadata-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -35,6 +38,7 @@ env:
 jobs:
   scope:
     name: 1 scope
+    if: github.event.action != 'edited' || github.event.sender.login != 'coderabbitai[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions: { contents: read, pull-requests: write, issues: write, checks: read }

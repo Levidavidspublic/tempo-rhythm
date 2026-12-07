@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { judge } from "./config-guard.mjs";
-import { needsDisarm } from "./merge-gate-disarm.mjs";
+import { canDequeueReviewedEntry, needsDisarm } from "./merge-gate-disarm.mjs";
 
 const head = "a".repeat(40);
 const different = "b".repeat(40);
@@ -172,6 +172,24 @@ try {
   }
   assert.equal(needsDisarm({ mode: "review", pull, request, verdict: "APPROVE" }), false);
   assert.equal(needsDisarm({ mode: "review", pull, request: {}, verdict: "REVOKED" }), false);
+  const repo = "org/repo";
+  const reviewed = { ...pr, node_id: "PR_1", state: "open", base: { ref: "integration", repo: { full_name: repo } }, head: { sha: head, repo: { full_name: repo } } };
+  const entry = { id: "QUEUE_1", headCommit: { oid: head } };
+  const candidate = { repo, pull: reviewed, live: reviewed, entry, currentEntry: entry, verdict: "REJECT" };
+  assert.equal(canDequeueReviewedEntry(candidate), true);
+  assert.equal(canDequeueReviewedEntry({ ...candidate, verdict: "REVOKED" }), true);
+  for (const verdict of ["APPROVE", "WAIT", undefined]) {
+    assert.equal(canDequeueReviewedEntry({ ...candidate, verdict }), false);
+  }
+  for (const live of [null, { ...reviewed, node_id: "PR_2" }, { ...reviewed, state: "closed" },
+    { ...reviewed, base: { ...reviewed.base, ref: "master" } },
+    { ...reviewed, head: { ...reviewed.head, sha: different } },
+    { ...reviewed, head: { ...reviewed.head, repo: { full_name: "fork/repo" } } }]) {
+    assert.equal(canDequeueReviewedEntry({ ...candidate, live }), false);
+  }
+  for (const currentEntry of [null, { ...entry, id: "QUEUE_2" }, { ...entry, headCommit: { oid: different } }]) {
+    assert.equal(canDequeueReviewedEntry({ ...candidate, currentEntry }), false);
+  }
   console.log("PASS fallback, live merge authorization, revocation, and guarded policy regression cases.");
 } finally {
   server.close();
