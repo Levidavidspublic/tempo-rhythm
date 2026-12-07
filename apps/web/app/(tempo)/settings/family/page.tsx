@@ -93,6 +93,7 @@ export default function FamilyPage() {
   function apply(next: Family, change: Change) {
     setUndo({ previous: family, change });
     setFamily(next);
+    setDuplicate(false);
     setRestored(false);
   }
 
