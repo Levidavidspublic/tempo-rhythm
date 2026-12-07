@@ -5,24 +5,19 @@ alwaysApply: true
 
 # Tempo Flow — git + PR workflow
 
-Source of truth: @docs/HARD_RULES.md §12 (git + PR rules) and §14 (owner-tag discipline).
+Source of truth: @AGENTS.md, @docs/HARD_RULES.md and @factory/LOOP.md.
 
 ## Never push to `master`
 
-- All changes land through a pull request against `master`.
-- Branch protection is enabled; direct pushes will be rejected.
-- `master` is always deployable. If a PR would break it, fix the PR or revert.
+- Branch from `integration`. Use the base assigned by the factory loop for component PRs and `integration` for direct integration PRs. `master` is reserved for the production promotion flow in AGENTS.md.
 
 ## Branch naming
 
 Use one of:
 
-- `feat/T-XXXX-<short-kebab>` — new feature tied to a `TASKS.md` row
-- `fix/T-XXXX-<short-kebab>` — bug fix tied to a `TASKS.md` row
+- `t/<issue-number>-<short-slug>` — GitHub factory ticket
 - `chore/<scope>-<short-kebab>` — tooling, CI, deps, no user impact
 - `docs/<scope>-<short-kebab>` — docs-only changes
-
-`T-XXXX` matches the task ID format in `docs/brain/TASKS.md`.
 
 ## Commits + PR titles
 
@@ -31,17 +26,15 @@ Use one of:
 
 ## Opening a PR
 
-- Run the `/pr` slash command, or run `gh pr create --base master` manually.
+- Run the `/pr` slash command with the authorized base. Open ticket PRs as drafts.
 - The PR uses `.github/pull_request_template.md` — fill in every section.
-- Link the `TASKS.md` task ID. Copy acceptance criteria verbatim.
+- For a GitHub ticket, include `Closes #<issue>` and the required evidence. Follow the owner-approved config route for guarded configuration PRs.
 - Attach screenshots or a short screen recording for any UI change.
 
 ## Review + merge
 
-- Reviewer is Amit (`human-amit`) by default. A second code agent may be tagged
-  `reviewer` only after human approval.
-- **Code agents never merge their own PRs.** Stop after the PR is open.
-- Resolve every review conversation before merge.
+- CodeRabbit reviews the integration candidate under the repository merge gate. Component PRs follow the batch review route in factory/LOOP.md.
+- Report the draft and check evidence, then let the existing factory merge flow handle authorization and merging. Resolve required review conversations before merge.
 
 ## Owner-tag discipline (§14)
 

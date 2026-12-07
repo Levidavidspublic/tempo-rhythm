@@ -39,9 +39,9 @@ Full rules: [`docs/HARD_RULES.md`](docs/HARD_RULES.md). If anything here looks o
 ## Git + PR
 
 - Never push to `master`. All work lands via PR. Branch protection is on.
-- Branch names: `feat/T-XXXX-<kebab>`, `fix/T-XXXX-<kebab>`, `chore/<scope>-<kebab>`, `docs/<scope>-<kebab>`.
+- Use `t/<issue-number>-<short-slug>` for GitHub factory tickets. Follow the PR route in AGENTS.md.
 - Conventional Commits. One logical change per PR.
-- Code agents never merge their own PRs. Stop at "PR open".
+- Continue the ticket checks after opening the draft. The factory merge flow in AGENTS.md and factory/LOOP.md governs review and merging.
 - Owner-tag discipline (§14): only claim work whose owner matches your agent identity. If the ticket says `twin (fallback: cursor-ide + human-amit)` and Twin is unconfigured, Cursor may do it — but keep the `twin` intent visible in the commit message (`feat(scope): ... [twin-fallback]`).
 
 ## Brand + UX
