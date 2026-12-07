@@ -285,8 +285,19 @@ describe.serial("Family sample using the mounted React page", () => {
 						`
           const {chromium} = require(${JSON.stringify(playwright)});
           const assert = require("node:assert/strict");
+          const {existsSync} = require("node:fs");
           (async () => {
-            const browser = await chromium.launch();
+            // The Ubuntu unit-test job uses runner-installed Chromium or Chrome.
+            const executablePath = process.platform === "linux"
+              ? [
+                  chromium.executablePath(),
+                  "/usr/bin/chromium",
+                  "/usr/bin/chromium-browser",
+                  "/usr/bin/google-chrome",
+                  "/usr/bin/google-chrome-stable",
+                ].find(existsSync)
+              : undefined;
+            const browser = await chromium.launch({executablePath, headless:true,args:["--no-sandbox"]});
             try {
               const page = await browser.newPage({viewport:{width:${width},height:900},reducedMotion:"reduce"});
               await (${exercise.toString()})(page, assert, ${JSON.stringify(options)});
