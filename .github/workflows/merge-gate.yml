@@ -212,10 +212,9 @@ jobs:
           REVIEW_SCOPE: ${{ needs.coderabbit.outputs.review_scope }}
         run: |
           set -euo pipefail
-          if ! bun scripts/factory/merge-gate.mjs merge; then
-            node scripts/factory/merge-gate-disarm.mjs cleanup
-            exit 1
-          fi
+          # A failed check here never created this run's request. Leave any existing
+          # request for a run that already authorized this head.
+          bun scripts/factory/merge-gate.mjs merge
           actual=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
           [ "$actual" = "$HEAD_SHA" ] || { echo "::error::PR head changed before arming auto-merge."; exit 1; }
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"

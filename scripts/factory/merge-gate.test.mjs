@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { judge } from "./config-guard.mjs";
 import { canDequeueReviewedEntry, needsDisarm } from "./merge-gate-disarm.mjs";
@@ -190,6 +191,12 @@ try {
   for (const currentEntry of [null, { ...entry, id: "QUEUE_2" }, { ...entry, headCommit: { oid: different } }]) {
     assert.equal(canDequeueReviewedEntry({ ...candidate, currentEntry }), false);
   }
+  const arm = readFileSync(new URL("../../.github/workflows/merge-gate.yml", import.meta.url), "utf8");
+  const armStep = arm.slice(arm.indexOf("name: Arm auto-merge"));
+  const asked = armStep.indexOf('gh pr merge "$PR_NUMBER"');
+  const cleanup = armStep.indexOf("merge-gate-disarm.mjs cleanup");
+  assert.ok(asked > 0 && cleanup > asked);
+  assert.equal(armStep.indexOf("merge-gate-disarm.mjs cleanup", cleanup + 1), -1);
   console.log("PASS fallback, live merge authorization, revocation, and guarded policy regression cases.");
 } finally {
   server.close();
