@@ -123,16 +123,16 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: |
             --model opus
-            --allowedTools "Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(node:*)"
+            --allowedTools "Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(node scripts/factory/hash-ticket.mjs:*)"
             --json-schema '{"type":"object","additionalProperties":false,"properties":{"head":{"type":"string","pattern":"^[0-9a-f]{40}$"},"verdict":{"enum":["APPROVE","REJECT"]},"reason":{"type":"string","minLength":1,"maxLength":500},"scope":{"type":"string","minLength":1,"maxLength":4000}},"required":["head","verdict","reason","scope"]}'
           prompt: |
             You are an independent reviewer. You did NOT write PR #${{ github.event.pull_request.number }}.
             Use gh pr view to verify the PR headRefOid before and after reviewing the change.
             Trusted scope line: ${{ needs.coderabbit.outputs.review_scope }}
             Use gh pr view, gh pr diff, and gh issue view for every closing ticket.
-            For each ticket, hash JSON.stringify([title, body]) with SHA-256. That digest must already appear in the trusted scope line.
-            Return head, verdict, reason, and scope. scope is the trusted scope line only when every digest you computed is already in it.
-            If a fetched ticket digest differs, return REJECT. Do not copy the trusted line over a digest you did not compute.
+            For each closing ticket, run only `node scripts/factory/hash-ticket.mjs <number>`. The printed digest must already appear in the trusted scope line.
+            Return head, verdict, reason, and scope. scope is the trusted scope line only when every digest that command printed is already in it.
+            If a printed digest differs, return REJECT. Do not copy the trusted line over a digest that command did not print. Do not run any other node command.
             Reject if you cannot verify the diff and its approved scope for head ${{ github.event.pull_request.head.sha }}.
       - name: Require the independent verdict for this PR head
         id: verdict
@@ -227,8 +227,13 @@ jobs:
           actual=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
           [ "$actual" = "$HEAD_SHA" ] || { echo "::error::PR head changed before arming auto-merge."; exit 1; }
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"
-          # Review or approval can change while GitHub accepts the request.
-          if ! bun scripts/factory/merge-gate.mjs merge; then
+          # Exit 2 means this head is no longer authorized. Any other failure is a read
+          # or transport error: leave the pending request, including one this run did not create.
+          set +e
+          bun scripts/factory/merge-gate.mjs merge
+          rc=$?
+          set -e
+          if [ "$rc" = 2 ]; then
             node scripts/factory/merge-gate-disarm.mjs cleanup
-            exit 1
           fi
+          [ "$rc" = 0 ]

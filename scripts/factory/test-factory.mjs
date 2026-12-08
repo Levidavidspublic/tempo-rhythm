@@ -945,6 +945,13 @@ t("batch loop: CI gate, readiness (drafts allowed), order, body, one review requ
 t("batch loop: enqueue gate is CodeRabbit clean + CI green (not Bugbot)", () => {
   const green = { ok: true, bad: [] };
   assert.equal(enqueueGate({ labels: [], ci: green, review: "clean" }).ok, true);
+  assert.equal(enqueueGate({ labels: [], ci: green, review: "clean", verdict: "APPROVE" }).ok, true);
+  assert.equal(enqueueGate({ labels: [], ci: green, review: "clean", verdict: "REJECT" }).ok, false);
+  assert.equal(enqueueGate({ labels: [], ci: green, review: "clean", verdict: "REVOKED" }).ok, false);
+  assert.match(
+    enqueueGate({ labels: [], ci: green, review: "clean", verdict: "REVOKED" }).why,
+    /REVOKED/
+  );
   for (const review of ["findings", "pending", "blocked", undefined])
     assert.equal(enqueueGate({ labels: [], ci: green, review }).ok, false);
   assert.match(

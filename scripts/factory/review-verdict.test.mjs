@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { codeRabbitVerdict, parseIndependentReview } from "./review-verdict.mjs";
+import { ticketDigest } from "./hash-ticket.mjs";
 
 const head = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -49,4 +51,13 @@ test("the independent review must carry a structured verdict for the exact head"
   assert.equal(parseIndependentReview(JSON.stringify(bound), head, scope.replace("1", "2")), null);
   assert.equal(parseIndependentReview(JSON.stringify(evidence), head, scope), null);
   assert.equal(parseIndependentReview(JSON.stringify({ ...bound, extra: true }), head, scope), null);
+});
+
+test("ticket digest matches JSON.stringify of title and body", () => {
+  const title = "Ticket";
+  const body = 'Line\n"quoted"';
+  assert.equal(
+    ticketDigest(title, body),
+    createHash("sha256").update(JSON.stringify([title, body])).digest("hex"),
+  );
 });

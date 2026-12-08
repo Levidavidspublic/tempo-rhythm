@@ -264,6 +264,13 @@ if (isMergeGateEntry(import.meta.url, process.argv[1])) {
     await fns[cmd]();
   } catch (e) {
     if (!(e instanceof GateExit)) console.error(e);
-    process.exitCode = e instanceof GateExit ? e.code : 1;
+    // Exit 2 is an authorization decision. A transport or parse error stays 1 so a
+    // caller can leave a request it did not create.
+    const denied =
+      cmd === "merge" &&
+      /no longer eligible|could not be verified|no longer covers|metadata changed|no longer clears|Fallback requires|Could not verify the content/.test(
+        e?.message || "",
+      );
+    process.exitCode = e instanceof GateExit ? e.code : denied ? 2 : 1;
   }
 }

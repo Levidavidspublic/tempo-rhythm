@@ -127,23 +127,23 @@ try {
   const observed = (scope) => createHash("sha256").update(scope).digest("hex");
   const fallback = { USED_FALLBACK: "true", REVIEW_SCOPE: reviewScope, OBSERVED_SCOPE_SHA256: observed(reviewScope) };
   assert.equal((await call("merge", fallback)).status, 0);
-  assert.equal((await call("merge", { ...fallback, REVIEW_SCOPE: "stale scope" })).status, 1);
-  assert.equal((await call("merge", { ...fallback, OBSERVED_SCOPE_SHA256: observed("other ticket text") })).status, 1);
+  assert.equal((await call("merge", { ...fallback, REVIEW_SCOPE: "stale scope" })).status, 2);
+  assert.equal((await call("merge", { ...fallback, OBSERVED_SCOPE_SHA256: observed("other ticket text") })).status, 2);
   pull = { ...pr, labels: [] };
-  assert.equal((await call("merge", fallback)).status, 1);
+  assert.equal((await call("merge", fallback)).status, 2);
   pull = pr;
   approved = different;
-  assert.equal((await call("merge", fallback)).status, 1);
+  assert.equal((await call("merge", fallback)).status, 2);
   approved = head;
-  assert.equal((await call("merge")).status, 1);
+  assert.equal((await call("merge")).status, 2);
   for (const state of ["CHANGES_REQUESTED", "DISMISSED"]) {
     reviews = [{ commit_id: head, state, user: { login: "coderabbitai[bot]" } }];
-    assert.equal((await call("merge", fallback)).status, 1);
+    assert.equal((await call("merge", fallback)).status, 2);
   }
   reviews = [{ commit_id: head, state: "APPROVED", user: { login: "coderabbitai[bot]" } }];
   assert.equal((await call("merge")).status, 0);
   reviews[0].commit_id = different;
-  assert.equal((await call("merge")).status, 1);
+  assert.equal((await call("merge")).status, 2);
   reviews = [];
   pull = { ...pr, body: "Closes #123", labels: [] };
   files = [{ filename: "src/ordinary-file.ts" }];
@@ -152,7 +152,7 @@ try {
   const ticketFallback = { USED_FALLBACK: "true", REVIEW_SCOPE: ticketScope, OBSERVED_SCOPE_SHA256: observed(ticketScope) };
   assert.equal((await call("merge", ticketFallback)).status, 0);
   ticket = { ...ticket, body: ticket.body.replace("Initial ticket body.", "Updated ticket body.") };
-  assert.equal((await call("merge", ticketFallback)).status, 1);
+  assert.equal((await call("merge", ticketFallback)).status, 2);
   pull = pr;
 
   const request = { autoMergeRequest: { enabledAt: "2026-12-06T08:00:00Z" } };
@@ -205,6 +205,9 @@ try {
   const cleanup = armStep.indexOf("merge-gate-disarm.mjs cleanup");
   assert.ok(asked > 0 && cleanup > asked);
   assert.equal(armStep.indexOf("merge-gate-disarm.mjs cleanup", cleanup + 1), -1);
+  assert.ok(armStep.indexOf('[ "$rc" = 2 ]') > asked && armStep.indexOf('[ "$rc" = 2 ]') < cleanup);
+  assert.equal(arm.indexOf("Bash(node:*)"), -1);
+  assert.ok(arm.includes("Bash(node scripts/factory/hash-ticket.mjs:*)"));
   console.log("PASS fallback, live merge authorization, revocation, and guarded policy regression cases.");
 } finally {
   server.close();

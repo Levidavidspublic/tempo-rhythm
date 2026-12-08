@@ -41,6 +41,7 @@ import {
   BASE,
 } from './factory-lib.mjs';
 import {fetchCoderabbit} from './review-gate.mjs';
+import {codeRabbitVerdict} from './review-verdict.mjs';
 import {appendFile} from 'node:fs/promises';
 
 // Ticket labels a landed batch clears (status:done is added). status:ready stayed on f3-1's tickets.
@@ -97,10 +98,14 @@ export function readiness({pr, labels, checkRuns}) {
 }
 // Enqueue gate for the batch PR: open, not blocked:amit, 5 required checks green, CodeRabbit clean.
 // review = coderabbitState().state: clean | findings | blocked | pending.
-export function enqueueGate({prState = 'open', labels = [], ci, review}) {
+// verdict = codeRabbitVerdict() for the head. A dismissed or rejected review blocks enqueue
+// even when the commit status still says the review completed.
+export function enqueueGate({prState = 'open', labels = [], ci, review, verdict}) {
   if (prState !== 'open') return {ok: false, why: `PR is ${prState}`};
   if (labels.includes('blocked:amit'))
     return {ok: false, why: 'blocked:amit: not enqueued'};
+  if (verdict === 'REJECT' || verdict === 'REVOKED')
+    return {ok: false, why: `not enqueued: CodeRabbit review ${verdict}`};
   if (!ci?.ok || review !== 'clean')
     return {
       ok: false,
@@ -483,11 +488,14 @@ async function status(owner, repo, loop) {
 async function enqueue(owner, repo, loop) {
   const s = await status(owner, repo, loop);
   if (!s || s.pr.state !== 'open') return;
+  const reviews = await ghAll(`/repos/${owner}/${repo}/pulls/${s.pr.number}/reviews`);
+  const verdict = codeRabbitVerdict(reviews, s.pr.head.sha);
   const g = enqueueGate({
     prState: s.pr.state,
     labels: s.labels,
     ci: s.ci,
     review: s.review,
+    verdict,
   });
   if (!g.ok) {
     say(g.why);
