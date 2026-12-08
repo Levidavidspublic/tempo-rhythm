@@ -202,10 +202,14 @@ try {
   const arm = readFileSync(new URL("../../.github/workflows/merge-gate.yml", import.meta.url), "utf8");
   const armStep = arm.slice(arm.indexOf("name: Arm auto-merge"));
   const asked = armStep.indexOf('gh pr merge "$PR_NUMBER"');
-  const cleanup = armStep.indexOf("merge-gate-disarm.mjs cleanup");
-  assert.ok(asked > 0 && cleanup > asked);
-  assert.equal(armStep.indexOf("merge-gate-disarm.mjs cleanup", cleanup + 1), -1);
-  assert.ok(armStep.indexOf('[ "$rc" = 2 ]') > asked && armStep.indexOf('[ "$rc" = 2 ]') < cleanup);
+  const firstCleanup = armStep.indexOf("merge-gate-disarm.mjs cleanup");
+  const secondCleanup = armStep.indexOf("merge-gate-disarm.mjs cleanup", firstCleanup + 1);
+  assert.ok(firstCleanup > 0 && firstCleanup < asked);
+  assert.ok(secondCleanup > asked);
+  assert.equal(armStep.indexOf("merge-gate-disarm.mjs cleanup", secondCleanup + 1), -1);
+  assert.ok(armStep.indexOf('[ "$rc" = 2 ]') < asked);
+  assert.ok(armStep.includes('"$after" != "$before"'));
+  assert.equal(armStep.indexOf("dequeuePullRequest"), -1);
   assert.equal(arm.indexOf("Bash(node:*)"), -1);
   assert.ok(arm.includes("Bash(node scripts/factory/hash-ticket.mjs:*)"));
   console.log("PASS fallback, live merge authorization, revocation, and guarded policy regression cases.");

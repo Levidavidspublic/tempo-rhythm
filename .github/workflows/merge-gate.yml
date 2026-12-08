@@ -221,19 +221,36 @@ jobs:
           OBSERVED_SCOPE_SHA256: ${{ needs.fallback.outputs.scope_sha256 }}
         run: |
           set -euo pipefail
-          # A failed check here never created this run's request. Leave any existing
-          # request for a run that already authorized this head.
-          bun scripts/factory/merge-gate.mjs merge
-          actual=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
-          [ "$actual" = "$HEAD_SHA" ] || { echo "::error::PR head changed before arming auto-merge."; exit 1; }
-          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"
-          # Exit 2 means this head is no longer authorized. Any other failure is a read
-          # or transport error: leave the pending request, including one this run did not create.
+          node_id=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json id --jq .id)
+          before=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt}}}}' -f id="$node_id" --jq '.data.node.autoMergeRequest.enabledAt // ""')
+          # Exit 2: this head is no longer authorized, so clear a request an earlier run left.
+          # Exit 1: a read or transport error. Leave that request. This does not dequeue.
           set +e
           bun scripts/factory/merge-gate.mjs merge
           rc=$?
           set -e
           if [ "$rc" = 2 ]; then
             node scripts/factory/merge-gate-disarm.mjs cleanup
+            exit 1
           fi
           [ "$rc" = 0 ]
+          actual=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+          [ "$actual" = "$HEAD_SHA" ] || { echo "::error::PR head changed before arming auto-merge."; exit 1; }
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"
+          set +e
+          bun scripts/factory/merge-gate.mjs merge
+          rc=$?
+          set -e
+          if [ "$rc" = 0 ]; then
+            exit 0
+          fi
+          # A request this run created is not finished until this check passes.
+          # A request whose enabledAt did not change stays unless this head is now denied.
+          set +e
+          after=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt}}}}' -f id="$node_id" --jq '.data.node.autoMergeRequest.enabledAt // ""')
+          after_rc=$?
+          set -e
+          if [ "$rc" = 2 ] || { [ "$after_rc" = 0 ] && [ -n "$after" ] && [ "$after" != "$before" ]; }; then
+            node scripts/factory/merge-gate-disarm.mjs cleanup
+          fi
+          exit 1
