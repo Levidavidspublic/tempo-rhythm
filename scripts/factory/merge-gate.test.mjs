@@ -208,7 +208,10 @@ try {
   assert.ok(secondCleanup > asked);
   assert.equal(armStep.indexOf("merge-gate-disarm.mjs cleanup", secondCleanup + 1), -1);
   assert.ok(armStep.indexOf('[ "$rc" = 2 ]') < asked);
-  assert.ok(armStep.includes('"$after" != "$before"'));
+  const postArm = armStep.slice(asked);
+  const createdHere = postArm.indexOf('[ -z "$before" ]');
+  const changedAfter = postArm.indexOf('"$after" != "$before"');
+  assert.ok(createdHere > 0 && changedAfter > createdHere);
   assert.equal(armStep.indexOf("dequeuePullRequest"), -1);
   assert.equal(arm.indexOf("Bash(node:*)"), -1);
   assert.ok(arm.includes("Bash(node scripts/factory/hash-ticket.mjs:*)"));

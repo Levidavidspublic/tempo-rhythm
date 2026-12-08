@@ -244,13 +244,14 @@ jobs:
           if [ "$rc" = 0 ]; then
             exit 0
           fi
-          # A request this run created is not finished until this check passes.
-          # A request whose enabledAt did not change stays unless this head is now denied.
+          # No request existed before arming, so a failed check belongs to the request
+          # this run just created, even when the follow-up read fails. An older
+          # request whose enabledAt did not change stays unless this head is now denied.
           set +e
           after=$(gh api graphql -f query='query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt}}}}' -f id="$node_id" --jq '.data.node.autoMergeRequest.enabledAt // ""')
           after_rc=$?
           set -e
-          if [ "$rc" = 2 ] || { [ "$after_rc" = 0 ] && [ -n "$after" ] && [ "$after" != "$before" ]; }; then
+          if [ "$rc" = 2 ] || [ -z "$before" ] || { [ "$after_rc" = 0 ] && [ -n "$after" ] && [ "$after" != "$before" ]; }; then
             node scripts/factory/merge-gate-disarm.mjs cleanup
           fi
           exit 1
