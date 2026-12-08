@@ -212,6 +212,10 @@ try {
   const createdHere = postArm.indexOf('[ -z "$before" ]');
   const changedAfter = postArm.indexOf('"$after" != "$before"');
   assert.ok(createdHere > 0 && changedAfter > createdHere);
+  const disarmWorkflow = readFileSync(new URL("../../.github/workflows/merge-gate-disarm.yml", import.meta.url), "utf8");
+  assert.equal(disarmWorkflow.includes("pull_requests[0].head.sha"), false);
+  assert.ok(disarmWorkflow.includes(".workflow_run.pull_requests"));
+  assert.ok(disarmWorkflow.includes("head_branch"));
   assert.equal(armStep.indexOf("dequeuePullRequest"), -1);
   assert.equal(arm.indexOf("Bash(node:*)"), -1);
   assert.ok(arm.includes("Bash(node scripts/factory/hash-ticket.mjs:*)"));
