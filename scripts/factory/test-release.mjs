@@ -1,6 +1,7 @@
 // Unit tests for release-gate.mjs (Phase H release workflow; pure functions, no API).
 // Run: node scripts/factory/test-release.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { allowedMergeMethods, preflightBlockers, mergeStateVerdict, judgeHealth, isProductionDeployment, releaseCommit, renderBody, MARKER as RELEASE_MARKER } from "./release-gate.mjs";
 
 let n = 0; const t = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
@@ -35,6 +36,12 @@ t("release: mergeable_state, health, production deployment, commit marker", () =
   assert.ok(judgeHealth(200, JSON.stringify({ ok: true, service: "tempo-web", commit: "007d28a" }), sha).ok);
   assert.ok(judgeHealth(200, JSON.stringify({ ok: true, service: "tempo-web", revision: sha }), sha).ok);
   assert.ok(!judgeHealth(200, JSON.stringify({ ok: true, service: "tempo-web", revision: "1234567" }), sha).ok);
+  const gate = readFileSync(new URL("./release-gate.mjs", import.meta.url), "utf8");
+  const wait = gate.slice(gate.indexOf("async function waitForWww"), gate.indexOf("async function health"));
+  const fetched = wait.indexOf("await fetch(");
+  assert.ok(wait.indexOf("AbortSignal.timeout(10_000)") < fetched);
+  assert.ok(wait.includes("signal"));
+  assert.ok(wait.indexOf("await res.text()") > fetched);
   assert.ok(!judgeHealth(200, JSON.stringify({ ok: true, service: "tempo-web", commit: "1234567" }), sha).ok);
   assert.ok(!judgeHealth(403, "Forbidden", sha).ok);
   assert.ok(isProductionDeployment({ environment: "Production", creator: { login: "vercel[bot]" } }));

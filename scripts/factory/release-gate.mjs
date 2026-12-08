@@ -390,9 +390,10 @@ async function waitForWww(sha) {
   if (!url.startsWith("https://www.tempoflow.dev/")) return { ok: false, detail: "production verify must use the www host" };
   let last = { ok: false, detail: "not tried" };
   for (let i = 0; i < 90; i++) {
+    const signal = AbortSignal.timeout(10_000);
     try {
       const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}revision-check=${Date.now()}`, {
-        headers: { "cache-control": "no-cache" }, redirect: "error",
+        headers: { "cache-control": "no-cache" }, redirect: "error", signal,
       });
       last = judgeHealth(res.status, await res.text(), sha);
       if (last.ok) return last;
