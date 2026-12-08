@@ -15,9 +15,10 @@
 //   verdict    collects the gate jobs. Any failure -> label `blocked:amit` + comment. No auto-fix on release.
 //   pr-ready   waits until GitHub says the release PR is mergeable (required checks green, not behind/dirty).
 //   convex-key checks CONVEX_DEPLOY_KEY_LIVE targets prod:precious-wildcat-890 (value never printed).
-//   ship       merges the PR pinned to SHA X, checks master's tree == X's tree, waits for the Vercel
-//              production deployment (GitHub Deployments, vercel[bot]) to succeed, then checks /api/health
-//              reports the new master commit. Comments the result on the PR. Never rolls back (DEPLOY.md).
+//   ship       merges the PR pinned to SHA X, checks master's tree == X's tree, then proves the new
+//              master commit. hostinger-insforge checks https://www.tempoflow.dev/api/health revision.
+//              legacy-vercel-convex waits for the Vercel production deployment, then the same www host.
+//              Comments the result on the PR. Never rolls back (DEPLOY.md).
 // Env: GH_TOKEN (FACTORY_BATCH_TOKEN if set, else github.token), USER_TOKEN_SET=true|false, GITHUB_REPOSITORY,
 //      RELEASE_SHA, MASTER_SHA, PR_NUMBER, DRY_RUN, RUN_URL, MERGE_METHOD, PROD_ENVIRONMENT, HEALTH_URL.
 // R15: writes (PR, comments, labels, merge) only with the user token, never GITHUB_TOKEN.
@@ -29,8 +30,6 @@ import { fetchBugbot, fetchCoderabbit, isCoderabbitCompletedStatus } from "./rev
 import { reviewNeeded, latestChecks } from "./batch-loop.mjs";
 import { releaseTitle, prNumbersFromMessage, israelDate } from "./release-pr.mjs";
 import { assertLiveKeyTarget } from "./deploy-live-plan.mjs";
-import { origins, verifyRevision } from "./hostinger-release.mjs";
-
 export const AMIT = "Division6066";
 export const RELEASE_LABEL = "release";
 export const BLOCKED_LABEL = "blocked:amit";
@@ -98,6 +97,11 @@ export function judgeHealth(status, body, sha) {
   try { j = JSON.parse(body); } catch { j = null; }
   if (status < 200 || status >= 300 || !j) return { ok: false, detail: `HTTP ${status}` };
   if (j.ok !== true || j.service !== "tempo-web") return { ok: false, detail: `unexpected body (ok=${j.ok}, service=${j.service})` };
+  const revision = typeof j.revision === "string" ? j.revision : "";
+  if (revision) {
+    if (revision === sha) return { ok: true, detail: `revision ${revision} matches`, commit: revision };
+    return { ok: false, detail: `revision ${revision} != ${sha}`, commit: revision };
+  }
   if (!sha || String(j.commit || "") !== short(sha)) return { ok: false, detail: `commit ${j.commit} != ${short(sha)}`, commit: j.commit };
   return { ok: true, detail: `commit ${j.commit} matches`, commit: j.commit };
 }
@@ -381,6 +385,23 @@ async function waitProduction(o, r, sha, envName) {
   return { ok: false, detail: `no successful Vercel "${envName}" deployment for ${short(sha)} within ${process.env.DEPLOY_WAIT_MINUTES || 30} min` };
 }
 
+async function waitForWww(sha) {
+  const url = process.env.HEALTH_URL || DEFAULT_HEALTH_URL;
+  if (!url.startsWith("https://www.tempoflow.dev/")) return { ok: false, detail: "production verify must use the www host" };
+  let last = { ok: false, detail: "not tried" };
+  for (let i = 0; i < 90; i++) {
+    try {
+      const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}revision-check=${Date.now()}`, {
+        headers: { "cache-control": "no-cache" }, redirect: "error",
+      });
+      last = judgeHealth(res.status, await res.text(), sha);
+      if (last.ok) return last;
+    } catch (e) { last = { ok: false, detail: e.message }; }
+    await sleep(15_000);
+  }
+  return last;
+}
+
 async function health(sha) {
   const url = process.env.HEALTH_URL || DEFAULT_HEALTH_URL;
   const headers = { "cache-control": "no-cache" };
@@ -426,13 +447,10 @@ async function ship(o, r) {
   const lines = [`## Released`, `- Merged #${n} into master as \`${s}\` (${method}).`, `- master tree ${ts === tx ? "==" : "!="} gate tree (integration \`${short(x)}\`).`];
   if (ts !== tx) return block(o, r, n, [...lines, "master's tree differs from the tested integration tree. Production is deploying it anyway (already merged). Check it; rollback steps in docs/DEPLOY.md."]).then(() => process.exit(1));
   if (provider === "hostinger-insforge") {
-    try {
-      await verifyRevision("production", origins.production, s, { attempts: 90 });
-      await verifyRevision("production", origins.production, s);
-    } catch {
-      return block(o, r, n, [...lines, "Hostinger did not confirm the promoted revision. Follow the verified recovery target in docs/operations/hostinger-insforge-release.md."]).then(() => process.exit(1));
-    }
-    lines.push(`- Hostinger production verified the merged revision ${s}.`);
+    const www = await waitForWww(s);
+    const healthUrl = process.env.HEALTH_URL || DEFAULT_HEALTH_URL;
+    if (!www.ok) return block(o, r, n, [...lines, `- ${healthUrl}: ${www.detail}`, "Hostinger did not confirm the promoted revision on the www host. Follow the verified recovery target in docs/operations/hostinger-insforge-release.md."]).then(() => process.exit(1));
+    lines.push(`- ${healthUrl}: ${www.detail}`);
     await say(lines);
     await comment(o, r, n, lines.join("\n"));
     return;

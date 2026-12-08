@@ -138,19 +138,33 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Wait for the Vercel preview of this SHA
+      - name: Wait for the Hostinger preview of this SHA
         id: preview
         env:
-          GH_TOKEN: ${{ github.token }}
+          PREVIEW_ORIGIN: ${{ vars.FACTORY_HOSTINGER_PREVIEW_URL }}
           HEAD_SHA: ${{ github.sha }}
-          PREVIEW_ENVIRONMENT: ${{ vars.FACTORY_PREVIEW_ENVIRONMENT }}
-          PREVIEW_STATUS_CONTEXT: ${{ vars.FACTORY_PREVIEW_STATUS_CONTEXT }}
-        run: node scripts/factory/wait-preview.mjs
-      - name: Vercel did not build this commit
-        if: steps.preview.outputs.skipped == 'true'
         run: |
-          # preview-acceptance refuses unless preview serves this exact commit, so it can't run here.
-          echo "::error::Vercel skipped the preview build for ${GITHUB_SHA::7} (no app change), so preview acceptance can't run on it. Use the one-click Release to production button, or check again after the next app change."
+          set -euo pipefail
+          if [ "$PREVIEW_ORIGIN" != "https://protective-lightgoldenrodyellow-pelican-30.hostingersite.com" ]; then
+            echo "::error::FACTORY_HOSTINGER_PREVIEW_URL must name the dedicated Tempo preview origin."
+            exit 1
+          fi
+          deadline=$((SECONDS + 900))
+          revision=""
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            body="$(curl -fsS --max-time 15 "$PREVIEW_ORIGIN/api/health?revision-check=$SECONDS" || true)"
+            ok="$(printf '%s' "$body" | jq -r '.ok // empty' 2>/dev/null || true)"
+            service="$(printf '%s' "$body" | jq -r '.service // empty' 2>/dev/null || true)"
+            revision="$(printf '%s' "$body" | jq -r '.revision // empty' 2>/dev/null || true)"
+            if [ "$ok" = "true" ] && [ "$service" = "tempo-web" ] && [ "$revision" = "$HEAD_SHA" ]; then
+              echo "url=$PREVIEW_ORIGIN" >> "$GITHUB_OUTPUT"
+              echo "skipped=false" >> "$GITHUB_OUTPUT"
+              echo "Hostinger preview serves $HEAD_SHA."
+              exit 0
+            fi
+            if [ $((deadline - SECONDS)) -gt 15 ]; then sleep 15; else break; fi
+          done
+          echo "::error::Hostinger preview still serves ${revision:-an unknown revision}, not $HEAD_SHA."
           exit 1
       - name: Run preview-acceptance on this SHA (dispatched as Division6066) and wait
         id: accept

@@ -33,6 +33,8 @@ t("release: mergeable_state, health, production deployment, commit marker", () =
   assert.equal(mergeStateVerdict("dirty"), "fail");
   const sha = "007d28add63476f80e4146948d1f117aff79d9e9";
   assert.ok(judgeHealth(200, JSON.stringify({ ok: true, service: "tempo-web", commit: "007d28a" }), sha).ok);
+  assert.ok(judgeHealth(200, JSON.stringify({ ok: true, service: "tempo-web", revision: sha }), sha).ok);
+  assert.ok(!judgeHealth(200, JSON.stringify({ ok: true, service: "tempo-web", revision: "1234567" }), sha).ok);
   assert.ok(!judgeHealth(200, JSON.stringify({ ok: true, service: "tempo-web", commit: "1234567" }), sha).ok);
   assert.ok(!judgeHealth(403, "Forbidden", sha).ok);
   assert.ok(isProductionDeployment({ environment: "Production", creator: { login: "vercel[bot]" } }));

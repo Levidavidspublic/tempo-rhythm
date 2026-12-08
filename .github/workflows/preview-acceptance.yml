@@ -1,5 +1,6 @@
-# TEST ONLY. Manually dispatched: end-to-end acceptance run of preview.tempoflow.dev (the integration
-# build, which uses the TEST Convex deployment ceaseless-dog-617) with a brand-new SYNTHETIC account.
+# TEST ONLY. Manually dispatched: end-to-end acceptance run of the Hostinger integration preview
+# (protective-lightgoldenrodyellow-pelican-30.hostingersite.com, TEST Convex deployment
+# ceaseless-dog-617) with a brand-new SYNTHETIC account.
 #
 # Why: the orchestrator sandbox cannot open the Convex WebSocket (its egress proxy blocks upgrades), so
 # signed-in checks of the preview must run on a GitHub-hosted runner. e2e-preview.yml runs only the
@@ -67,7 +68,7 @@ concurrency:
 env:
   BUN_VERSION: "1.3.9"
   EXPECTED_DEPLOYMENT: ceaseless-dog-617
-  PREVIEW_URL: https://preview.tempoflow.dev
+  PREVIEW_URL: https://protective-lightgoldenrodyellow-pelican-30.hostingersite.com
 
 jobs:
   acceptance:
@@ -176,30 +177,30 @@ jobs:
             echo "Google Chrome is not on this runner; installing it through Playwright."
             bunx playwright install --with-deps chrome
           fi
-      - name: Wait until preview serves this integration commit (up to 15 minutes, fail closed)
+      - name: Wait until the Hostinger preview serves this integration commit (up to 15 minutes, fail closed)
         timeout-minutes: 16
-        env:
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
-          # Acceptance evidence must come from the build of this commit (Codex P2 on #897).
-          head_sha="$(git rev-parse --short=7 HEAD)"
-          header=()
-          if [ -n "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ]; then
-            header=(-H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET")
-          fi
+          # Acceptance evidence must come from the Hostinger build of this commit.
+          head_sha="$(git rev-parse HEAD)"
+          case "$PREVIEW_URL" in
+            https://protective-lightgoldenrodyellow-pelican-30.hostingersite.com) ;;
+            *) echo "::error::PREVIEW_URL must be the dedicated Hostinger preview origin."; exit 1 ;;
+          esac
           deployed=""
-          # A wall-clock deadline: slow health requests count against the 15 minutes too (Codex P2 on #897).
           deadline=$((SECONDS + 900))
           while [ "$SECONDS" -lt "$deadline" ]; do
-            deployed="$(curl -fsS --max-time 15 "${header[@]}" "$PREVIEW_URL/api/health" | jq -r '.commit // empty' 2>/dev/null || true)"
-            if [ "$deployed" = "$head_sha" ]; then
-              echo "Preview serves $head_sha."
+            body="$(curl -fsS --max-time 15 "$PREVIEW_URL/api/health?revision-check=$SECONDS" || true)"
+            ok="$(printf '%s' "$body" | jq -r '.ok // empty' 2>/dev/null || true)"
+            service="$(printf '%s' "$body" | jq -r '.service // empty' 2>/dev/null || true)"
+            deployed="$(printf '%s' "$body" | jq -r '.revision // empty' 2>/dev/null || true)"
+            if [ "$ok" = "true" ] && [ "$service" = "tempo-web" ] && [ "$deployed" = "$head_sha" ]; then
+              echo "Hostinger preview serves $head_sha."
               exit 0
             fi
             if [ $((deadline - SECONDS)) -gt 15 ]; then sleep 15; else break; fi
           done
-          echo "::error::Preview still serves ${deployed:-an unknown commit}, not $head_sha, after 15 minutes. Dispatch again once the deploy is live."
+          echo "::error::Hostinger preview still serves ${deployed:-an unknown revision}, not $head_sha, after 15 minutes."
           exit 1
       - name: Create a disposable mail.tm inbox (address and password masked)
         run: |
@@ -217,8 +218,6 @@ jobs:
           echo "::add-mask::$password"
           echo "Inbox file mode: $(stat -c '%a' "$inbox")."
       - name: Sign in to preview with the magic link (storage state kept in the runner temp dir)
-        env:
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
           inbox="$RUNNER_TEMP/inbox.json"
@@ -303,7 +302,6 @@ jobs:
         env:
           PLAYWRIGHT_BASE_URL: ${{ env.PREVIEW_URL }}
           TEMPO_E2E_STORAGE_STATE: ${{ runner.temp }}/state.json
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/results.json
           SPEC_PATHS: ${{ steps.specs.outputs.list }}
           CI: "true"
