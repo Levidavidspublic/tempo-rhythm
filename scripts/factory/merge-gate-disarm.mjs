@@ -95,6 +95,11 @@ async function main() {
   // GitHub may already have moved the request into the queue.
   const current = requestState(pull.node_id);
   const requestOnly = { autoMergeRequest: current.autoMergeRequest };
+  // A review can be replaced after the first read. Disabling uses the verdict
+  // fetched immediately before the mutation, as the dequeue path already does.
+  if (mode === "review" && requestOnly.autoMergeRequest) {
+    verdict = codeRabbitVerdict(await ghAll(url + "/reviews"), pull.head.sha);
+  }
   if (requestOnly.autoMergeRequest &&
       (mode === "reconcile" || needsDisarm({ mode, event, pull: live, request: requestOnly, verdict }))) {
     try {

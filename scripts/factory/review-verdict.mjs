@@ -12,7 +12,7 @@ export function codeRabbitVerdict(reviews, head) {
   return "WAIT";
 }
 
-export function parseIndependentReview(output, head) {
+export function parseIndependentReview(output, head, scope) {
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
   let review;
   try {
@@ -20,13 +20,16 @@ export function parseIndependentReview(output, head) {
   } catch {
     return null;
   }
+  const bound = typeof scope === "string";
   if (
     review?.head !== head ||
     !["APPROVE", "REJECT"].includes(review.verdict) ||
     typeof review.reason !== "string" ||
     !review.reason.trim() ||
     review.reason.length > 500 ||
-    Object.keys(review).length !== 3
+    (bound
+      ? typeof review.scope !== "string" || review.scope !== scope || Object.keys(review).length !== 4
+      : Object.keys(review).length !== 3)
   ) {
     return null;
   }

@@ -43,4 +43,10 @@ test("the independent review must carry a structured verdict for the exact head"
   assert.equal(parseIndependentReview("success", head), null);
   assert.equal(parseIndependentReview(undefined, head), null);
   assert.equal(parseIndependentReview(JSON.stringify(evidence), "bad"), null);
+  const scope = "Review the current-head diff against closing ticket(s) #1 (SHA-256: " + "c".repeat(64) + ").";
+  const bound = { ...evidence, scope };
+  assert.deepEqual(parseIndependentReview(JSON.stringify(bound), head, scope), bound);
+  assert.equal(parseIndependentReview(JSON.stringify(bound), head, scope.replace("1", "2")), null);
+  assert.equal(parseIndependentReview(JSON.stringify(evidence), head, scope), null);
+  assert.equal(parseIndependentReview(JSON.stringify({ ...bound, extra: true }), head, scope), null);
 });

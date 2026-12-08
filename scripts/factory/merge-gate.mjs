@@ -229,8 +229,16 @@ async function merge() {
   if (config.problems.length || scope.problems.length) {
     throw new Error("Current config approval or ticket scope could not be verified.");
   }
-  if (process.env.USED_FALLBACK === "true" && (await fallbackScope(p, config)) !== process.env.REVIEW_SCOPE) {
-    throw new Error("This fallback verdict no longer covers the current pull request scope.");
+  if (process.env.USED_FALLBACK === "true") {
+    const liveScope = await fallbackScope(p, config);
+    const observed = process.env.OBSERVED_SCOPE_SHA256 || "";
+    if (
+      liveScope !== process.env.REVIEW_SCOPE ||
+      !/^[0-9a-f]{64}$/.test(observed) ||
+      createHash("sha256").update(liveScope).digest("hex") !== observed
+    ) {
+      throw new Error("This fallback verdict no longer covers the current pull request scope.");
+    }
   }
   const live = await pr();
   if (!ready(live) || live.updated_at !== p.updated_at) {

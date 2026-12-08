@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { judge } from "./config-guard.mjs";
@@ -123,9 +124,11 @@ try {
   files = [{ filename: ".github/workflows/merge-gate.yml" }];
   const reviewScope = (await call()).stdout.trim();
   assert.match(reviewScope, /guarded configuration/);
-  const fallback = { USED_FALLBACK: "true", REVIEW_SCOPE: reviewScope };
+  const observed = (scope) => createHash("sha256").update(scope).digest("hex");
+  const fallback = { USED_FALLBACK: "true", REVIEW_SCOPE: reviewScope, OBSERVED_SCOPE_SHA256: observed(reviewScope) };
   assert.equal((await call("merge", fallback)).status, 0);
   assert.equal((await call("merge", { ...fallback, REVIEW_SCOPE: "stale scope" })).status, 1);
+  assert.equal((await call("merge", { ...fallback, OBSERVED_SCOPE_SHA256: observed("other ticket text") })).status, 1);
   pull = { ...pr, labels: [] };
   assert.equal((await call("merge", fallback)).status, 1);
   pull = pr;
@@ -146,7 +149,7 @@ try {
   files = [{ filename: "src/ordinary-file.ts" }];
   const ticketScope = (await call()).stdout.trim();
   assert.match(ticketScope, /#123 \(SHA-256: [a-f0-9]{64}\)/);
-  const ticketFallback = { USED_FALLBACK: "true", REVIEW_SCOPE: ticketScope };
+  const ticketFallback = { USED_FALLBACK: "true", REVIEW_SCOPE: ticketScope, OBSERVED_SCOPE_SHA256: observed(ticketScope) };
   assert.equal((await call("merge", ticketFallback)).status, 0);
   ticket = { ...ticket, body: ticket.body.replace("Initial ticket body.", "Updated ticket body.") };
   assert.equal((await call("merge", ticketFallback)).status, 1);
@@ -191,6 +194,11 @@ try {
   for (const currentEntry of [null, { ...entry, id: "QUEUE_2" }, { ...entry, headCommit: { oid: different } }]) {
     assert.equal(canDequeueReviewedEntry({ ...candidate, currentEntry }), false);
   }
+  const disarmSource = readFileSync(new URL("./merge-gate-disarm.mjs", import.meta.url), "utf8");
+  const requestOnlyAt = disarmSource.indexOf("const requestOnly");
+  const disableAt = disarmSource.indexOf('"--disable-auto"');
+  const freshVerdictAt = disarmSource.lastIndexOf("codeRabbitVerdict", disableAt);
+  assert.ok(requestOnlyAt > 0 && freshVerdictAt > requestOnlyAt && freshVerdictAt < disableAt);
   const arm = readFileSync(new URL("../../.github/workflows/merge-gate.yml", import.meta.url), "utf8");
   const armStep = arm.slice(arm.indexOf("name: Arm auto-merge"));
   const asked = armStep.indexOf('gh pr merge "$PR_NUMBER"');
