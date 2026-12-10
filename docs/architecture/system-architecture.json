@@ -10,10 +10,85 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "5f9cf22443ed7a15881f1214b3b31ac203c82a21"
+      "revision": "0361d05a4193ac1dc4dec844e06a8393bdf43f79"
     }
   },
   "components": [
+    {
+      "id": "hostinger",
+      "type": "cloud",
+      "label": "Hostinger",
+      "sublabel": "Node standalone, PR preview + release",
+      "pos": [250, 470],
+      "size": [170, 64],
+      "tag": "hosting moving off Vercel",
+      "sources": [
+        {
+          "path": "docs/DEPLOY.md",
+          "line": 132,
+          "end_line": 136,
+          "label": "Hostinger standalone bundle"
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 11,
+          "end_line": 17,
+          "label": "Playwright on Hostinger, verify revision"
+        }
+      ]
+    },
+    {
+      "id": "insforge",
+      "type": "backend",
+      "label": "InsForge backend",
+      "sublabel": "Postgres + RLS, OTP, realtime",
+      "pos": [560, 650],
+      "size": [210, 80],
+      "tag": "migrating from Convex",
+      "sources": [
+        {
+          "path": "apps/web/lib/backend-flag.ts",
+          "line": 1,
+          "end_line": 5,
+          "label": "DataBackend flag: convex default, insforge"
+        },
+        {
+          "path": "apps/web/package.json",
+          "line": 28,
+          "end_line": 28,
+          "label": "@insforge/sdk"
+        },
+        {
+          "path": ".github/workflows/insforge-deploy.yml",
+          "line": 1,
+          "end_line": 13,
+          "label": "preview migrations + edge functions on push"
+        }
+      ]
+    },
+    {
+      "id": "idata",
+      "type": "database",
+      "label": "InsForge data",
+      "sublabel": "preview project, production project",
+      "pos": [860, 650],
+      "size": [170, 72],
+      "tag": "separate prod credentials",
+      "sources": [
+        {
+          "path": "insforge/migrations/20261127010000_tempo-identity-tasks.sql",
+          "line": 1,
+          "end_line": 1,
+          "label": "canonical migrations"
+        },
+        {
+          "path": ".github/workflows/insforge-deploy.yml",
+          "line": 3,
+          "end_line": 4,
+          "label": "prod credentials are a separate project"
+        }
+      ]
+    },
     {
       "id": "person",
       "type": "external",
@@ -334,9 +409,36 @@
         "data"
       ],
       "pad": 18
+    },
+    {
+      "kind": "security-group",
+      "label": "InsForge cloud",
+      "wraps": ["insforge", "idata"],
+      "pad": 18
     }
   ],
   "connections": [
+    {
+      "id": "hostinger-web",
+      "from": "hostinger",
+      "to": "web",
+      "label": "hosts"
+    },
+    {
+      "id": "web-insforge",
+      "from": "web",
+      "to": "insforge",
+      "label": "@insforge/sdk",
+      "toSide": "left",
+      "variant": "emphasis"
+    },
+    {
+      "id": "insforge-idata",
+      "from": "insforge",
+      "to": "idata",
+      "label": "RLS I/O",
+      "variant": "emphasis"
+    },
     {
       "id": "person-web",
       "from": "person",
@@ -416,8 +518,17 @@
       "title": "Apps and host",
       "items": [
         "Web is apps/web (Next.js 16). Mobile is apps/mobile (Expo 54). Package manager is Bun.",
-        "Vercel preview of integration is https://preview.tempoflow.dev (docs/ENVIRONMENTS.md). Production is https://www.tempoflow.dev (release.yml health check).",
-        "Polar checkout route sets server to sandbox."
+        "Hosting is moving from Vercel to Hostinger (Node standalone bundle built with Bun). PR previews and the release gate run Playwright against Hostinger; release.yml verifies Hostinger serves the merged revision. Which host serves preview.tempoflow.dev and www.tempoflow.dev today: UNKNOWN.",
+        "Web checkout route uses Polar (sandbox); apps/web/app/api/whop/webhook also exists. Payment provider of record: UNKNOWN."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "InsForge migration",
+      "items": [
+        "Backend is moving from Convex to InsForge (Postgres + RLS, @insforge/sdk, OTP sign-in). parseDataBackend defaults to convex unless the flag says insforge.",
+        "insforge-deploy applies migrations and edge functions to the preview project on push to integration, only when INSFORGE_DEPLOY_ENABLED is true.",
+        "Production InsForge uses a separate project; release.yml verifies its migration ledger before merging to master."
       ]
     },
     {
@@ -426,7 +537,7 @@
       "items": [
         "Registry: dev tremendous-bass-443, staging ceaseless-dog-617, prod precious-wildcat-890.",
         "Workflows call ceaseless-dog-617 the test deployment. ENVIRONMENTS.md also allows a personal dev slug.",
-        "convex-deploy-test pushes integration convex/ to the test deployment. Prod (precious-wildcat-890) deploys only from the Amit-only Release to production workflow."
+        "convex-deploy-test pushes integration convex/ to the test deployment. Prod (precious-wildcat-890) deploys only from the Amit-only release flow. convex/ is read-only until Stage 5 of the migration plan."
       ]
     },
     {
@@ -442,7 +553,7 @@
       "dot": "rose",
       "title": "Trust boundary",
       "items": [
-        "People, Vercel, Polar, DeepInfra, MCP clients, and RevenueCat sit outside the Convex security group.",
+        "People, hosts, Polar, DeepInfra, MCP clients, and RevenueCat sit outside the Convex and InsForge security groups.",
         "Convex Auth, functions, and data sit inside it. The RevenueCat webhook and token-authenticated /mcp are the crossings into Convex.",
         "Web checkout calls Polar from the Next.js route. The access token stays in server env."
       ]
