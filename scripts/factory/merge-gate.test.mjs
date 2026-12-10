@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { judge } from "./config-guard.mjs";
-import { canDequeueReviewedEntry, needsDisarm } from "./merge-gate-disarm.mjs";
+import { canDequeueReviewedEntry, needsDisarm, reviewedDequeueReceipt } from "./merge-gate-disarm.mjs";
 
 const head = "a".repeat(40);
 const different = "b".repeat(40);
@@ -208,7 +208,20 @@ try {
   for (const currentEntry of [null, { ...entry, id: "QUEUE_2" }, { ...entry, headCommit: { oid: different } }]) {
     assert.equal(canDequeueReviewedEntry({ ...candidate, currentEntry }), false);
   }
+  const receipt = { removed: entry, remaining: null, currentEntry: entry, head, verdict: "REJECT" };
+  assert.equal(reviewedDequeueReceipt(receipt), "ok");
+  assert.equal(reviewedDequeueReceipt({ ...receipt, verdict: "REVOKED" }), "ok");
+  assert.equal(reviewedDequeueReceipt({ ...receipt, verdict: "APPROVE" }), "review-cleared");
+  assert.equal(reviewedDequeueReceipt({ ...receipt, remaining: entry }), "replaced");
+  assert.equal(reviewedDequeueReceipt({ ...receipt, removed: { ...entry, id: "QUEUE_2" } }), "unconfirmed");
   const disarmSource = readFileSync(new URL("./merge-gate-disarm.mjs", import.meta.url), "utf8");
+  const dequeueCall = disarmSource.indexOf('"query=" + dequeue');
+  const entryRead = disarmSource.lastIndexOf("mergeQueueEntry", dequeueCall);
+  const verdictBefore = disarmSource.lastIndexOf("codeRabbitVerdict", dequeueCall);
+  const verdictAfter = disarmSource.indexOf("codeRabbitVerdict", dequeueCall);
+  const successLog = disarmSource.indexOf("Dequeued PR #");
+  assert.ok(entryRead > 0 && verdictBefore > entryRead && verdictBefore < dequeueCall);
+  assert.ok(verdictAfter > dequeueCall && verdictAfter < successLog);
   const requestOnlyAt = disarmSource.indexOf("const requestOnly");
   const disableAt = disarmSource.indexOf('"--disable-auto"');
   const freshVerdictAt = disarmSource.lastIndexOf("codeRabbitVerdict", disableAt);

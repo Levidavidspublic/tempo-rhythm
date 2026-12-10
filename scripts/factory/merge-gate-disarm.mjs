@@ -37,6 +37,13 @@ export function canDequeueReviewedEntry({ repo, pull, live, entry, currentEntry,
     currentEntry?.id === entry.id && entry.headCommit?.oid === head && currentEntry.headCommit?.oid === head;
 }
 
+export function reviewedDequeueReceipt({ removed, remaining, currentEntry, head, verdict }) {
+  if (removed?.id !== currentEntry?.id || removed?.headCommit?.oid !== head) return "unconfirmed";
+  if (remaining) return "replaced";
+  if (verdict !== "REJECT" && verdict !== "REVOKED") return "review-cleared";
+  return "ok";
+}
+
 function ghCommand(args) {
   return execFileSync("gh", args, { encoding: "utf8", timeout: 30_000 });
 }
@@ -112,11 +119,10 @@ async function main() {
   if (queued && (mode === "reconcile" ||
       needsDisarm({ mode, event, pull: live, request: { mergeQueueEntry: queued }, verdict }))) {
     if (mode === "review") {
-      const freshReviews = await ghAll(url + "/reviews");
-      const freshVerdict = codeRabbitVerdict(freshReviews, pull.head.sha);
       const currentPull = await readCurrent();
       const currentEntry = requestState(pull.node_id).mergeQueueEntry;
       if (!currentEntry) return;
+      const freshVerdict = codeRabbitVerdict(await ghAll(url + "/reviews"), pull.head.sha);
       if (!canDequeueReviewedEntry({ repo, pull, live: currentPull, entry: queued, currentEntry, verdict: freshVerdict })) {
         throw new Error("Queue entry or review for PR #" + number + " changed or could not be verified; no dequeue performed.");
       }
@@ -124,11 +130,16 @@ async function main() {
       const result = JSON.parse(ghCommand(["api", "graphql", "-f", "query=" + dequeue, "-f", "id=" + pull.node_id]));
       const removed = result.data?.dequeuePullRequest?.mergeQueueEntry;
       const remaining = requestState(pull.node_id).mergeQueueEntry;
-      if (removed?.id !== currentEntry.id || removed.headCommit?.oid !== pull.head.sha) {
-        throw new Error("GitHub did not confirm removal of the observed queue entry for PR #" + number + "; check for concurrent replacement.");
-      }
-      if (remaining) {
+      const afterVerdict = codeRabbitVerdict(await ghAll(url + "/reviews"), pull.head.sha);
+      const receipt = reviewedDequeueReceipt({
+        removed, remaining, currentEntry, head: pull.head.sha, verdict: afterVerdict,
+      });
+      if (receipt === "replaced") {
         throw new Error("PR #" + number + " still has a queue entry after dequeue; check for concurrent changes.");
+      }
+      if (receipt !== "ok") {
+        throw new Error("GitHub did not confirm removal of the observed queue entry for PR #" + number +
+          " under the same adverse review; check for concurrent replacement.");
       }
       console.log("Dequeued PR #" + number + " after a verified review rejection or revocation for " + pull.head.sha + ".");
       return;
