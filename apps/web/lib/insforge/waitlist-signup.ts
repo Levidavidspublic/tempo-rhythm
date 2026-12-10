@@ -8,7 +8,10 @@ export type WaitlistEnv = {
   anonKey?: string;
 };
 
-export type WaitlistSaveResult = "saved" | "not_configured" | "unavailable";
+export type WaitlistSaveResult =
+  | { result: "saved" }
+  | { result: "not_configured" }
+  | { result: "unavailable"; upstream?: number };
 
 type WaitlistFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -38,10 +41,10 @@ export async function saveWaitlistSignup(
   env: WaitlistEnv,
   fetchImpl: WaitlistFetch = fetch
 ): Promise<WaitlistSaveResult> {
-  if (missingWaitlistEnv(env).length > 0) return "not_configured";
+  if (missingWaitlistEnv(env).length > 0) return { result: "not_configured" };
   const url = recordsUrl(env.url ?? "");
   const anonKey = env.anonKey?.trim();
-  if (!url || !anonKey) return "unavailable";
+  if (!url || !anonKey) return { result: "unavailable" };
 
   try {
     const response = await fetchImpl(url, {
@@ -51,13 +54,12 @@ export async function saveWaitlistSignup(
       headers: {
         Authorization: `Bearer ${anonKey}`,
         "Content-Type": "application/json",
-        Prefer: "resolution=ignore-duplicates",
       },
       body: JSON.stringify([{ email, source: "coming-soon", approved: false }]),
     });
-    if (response.ok || response.status === 409) return "saved";
-    return "unavailable";
+    if (response.ok || response.status === 409) return { result: "saved" };
+    return { result: "unavailable", upstream: response.status };
   } catch {
-    return "unavailable";
+    return { result: "unavailable" };
   }
 }

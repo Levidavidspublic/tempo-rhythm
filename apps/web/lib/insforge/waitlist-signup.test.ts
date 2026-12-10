@@ -26,18 +26,33 @@ describe("waitlist signup save", () => {
     };
     const env = { url: "https://example.insforge.app/", anonKey: "fixture-anon" };
 
-    expect(await saveWaitlistSignup("ada@example.com", env, fetchImpl)).toBe("saved");
-    expect(await saveWaitlistSignup("ada@example.com", env, fetchImpl)).toBe("saved");
+    expect(await saveWaitlistSignup("ada@example.com", env, fetchImpl)).toEqual({
+      result: "saved",
+    });
+    expect(await saveWaitlistSignup("ada@example.com", env, fetchImpl)).toEqual({
+      result: "saved",
+    });
 
     expect(calls[0]?.url).toBe(
       "https://example.insforge.app/api/database/records/waitlist_signups"
     );
     expect(calls[0]?.init?.method).toBe("POST");
     expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer fixture-anon");
-    expect(new Headers(calls[0]?.init?.headers).get("prefer")).toBe("resolution=ignore-duplicates");
+    expect(new Headers(calls[0]?.init?.headers).has("prefer")).toBe(false);
     expect(calls[0]?.init?.body).toBe(
       JSON.stringify([{ email: "ada@example.com", source: "coming-soon", approved: false }])
     );
+  });
+
+  test("keeps the upstream status and drops the response body", async () => {
+    const fetchImpl = async () => new Response('{"message":"secret-body"}', { status: 403 });
+    expect(
+      await saveWaitlistSignup(
+        "ada@example.com",
+        { url: "https://example.insforge.app", anonKey: "fixture" },
+        fetchImpl
+      )
+    ).toEqual({ result: "unavailable", upstream: 403 });
   });
 
   test("refuses a non-https origin and a missing setting", async () => {
@@ -50,14 +65,14 @@ describe("waitlist signup save", () => {
         { url: "http://example.insforge.app", anonKey: "fixture" },
         fetchImpl
       )
-    ).toBe("unavailable");
+    ).toEqual({ result: "unavailable" });
     expect(
       await saveWaitlistSignup(
         "ada@example.com",
         { url: "https://example.insforge.app" },
         fetchImpl
       )
-    ).toBe("not_configured");
+    ).toEqual({ result: "not_configured" });
   });
 });
 

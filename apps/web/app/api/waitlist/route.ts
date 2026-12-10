@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 const allow = createRateLimiter(5, 10 * 60_000);
 
 /** JSON answer that is never cached. */
-function json(body: { ok: boolean; reason?: string }, status: number): Response {
+function json(body: { ok: boolean; reason?: string; upstream?: number }, status: number): Response {
   return Response.json(body, { status, headers: { "cache-control": "no-store" } });
 }
 
@@ -58,7 +58,16 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const saved = await saveWaitlistSignup(input.email, env);
-  if (saved === "saved") return json({ ok: true }, 200);
-  logServerProblem("waitlist", "InsForge did not accept the join");
-  return json({ ok: false, reason: "unavailable" }, 502);
+  if (saved.result === "saved") return json({ ok: true }, 200);
+  const upstream = saved.result === "unavailable" ? saved.upstream : undefined;
+  logServerProblem(
+    "waitlist",
+    `InsForge did not accept the join${upstream ? ` (${upstream})` : ""}`
+  );
+  return json(
+    upstream
+      ? { ok: false, reason: "unavailable", upstream }
+      : { ok: false, reason: "unavailable" },
+    502
+  );
 }
