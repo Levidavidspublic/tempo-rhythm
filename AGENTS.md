@@ -89,9 +89,15 @@ A model named in a ticket is labelled either `code model` (the model that writes
 7. Anything you could not verify goes in the PR as `UNKNOWN: <what>`. Never fill a gap with a plausible guess.
 8. Build tickets never edit the six docs. If a doc is wrong, say so under `notes for ticket sync` in your report. Doc changes go through the spec line.
 9. Never edit, close or reassign another ticket.
-10. Use the code model the dispatcher assigned. Code is written only with workhorse models: the models just below the frontier, never pay-per-use: flat subscriptions or free tiers only. The rule names this tier, never a model, so it stays true when models are renamed or replaced. Amit's decision, 2026-11-24; definition replaces the model list, 2026-12-10.
+10. Use the code model the dispatcher assigned. Code is written only with workhorse models, as defined under **Model tiers** below, never pay-per-use: flat subscriptions or free tiers only. Gemini runs through Amit's Google subscription; through OpenCode or Venice it is also allowed. Amit's decision, 2026-11-24; tier definitions and the Gemini route, 2026-12-10.
 11. Running headless (CI, cloud agent): don't ask questions. Report `blocked: question — <question>` and stop.
 12. Open your PR as a draft and never ask for a review bot run (`@cursor review`, `bugbot run`). CodeRabbit reviews the whole loop once, on the batch PR (`factory/LOOP.md`).
+
+## Model tiers (Amit, 2026-12-10)
+Tiers are defined by capability and price, not by name. Each list of names is a snapshot from 2026-12-10; when models are renamed or replaced, the definitions decide.
+- **Frontier:** the strongest models available, with the highest price. Needed only for the hardest edge cases. Examples (2026-12-10): Astra, Fable / Mythos, Carbon. Kimi is priced at frontier level.
+- **Workhorse:** one level below the frontier. About 95% as good as a frontier model, usually about half the price. For 99% of work they are just as good; on the edge cases a frontier model is technically better. Examples (2026-12-10): Opus 5.5, Soul, Gemini Neon, Grok 4.7.
+- **Flash:** one level below the workhorse, at roughly half a workhorse's price. Examples (2026-12-10): Sonnet, Terra, DeepSeek, GLM.
 
 ## Merging and Firebase (Amit, 2026-11-08)
 - Agents may merge a PR when it is secure and every required check passes (CodeRabbit, CI), or when Amit explicitly says so.

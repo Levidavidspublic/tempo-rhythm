@@ -38,7 +38,7 @@ Repo: `Levidavidspublic/tempo-rhythm`. Visibility: public (confirmed 2026-10-05)
 3. When CodeRabbit is clean **and** the 5 required checks are green → enqueue via GraphQL `enqueuePullRequest` (squash); `batch-loop.mjs status/enqueue` check this (`enqueueGate`, 2026-11-24). Do **not** add CodeRabbit as a merge-queue required check.
 
 ## Code model of the week
-Workhorse models only: the models just below the frontier, never pay-per-use: flat subscriptions or free tiers only. Same definition as AGENTS.md rule 10: it names the tier, never a model, so it stays true when models are renamed or replaced. Amit's decision, 2026-11-24; definition replaces the model list, 2026-12-10. Fill in this week's pick:
+Workhorse models only, as defined under Model tiers in AGENTS.md (one level below the frontier: about 95% as good, usually about half the price), never pay-per-use: flat subscriptions or free tiers only. Gemini runs through Amit's Google subscription; through OpenCode or Venice it is also allowed. Same rule as AGENTS.md rule 10. Amit's decision, 2026-11-24; tier definitions and the Gemini route, 2026-12-10. Fill in this week's pick:
 - code model: ______
 - fallback: ______
 
