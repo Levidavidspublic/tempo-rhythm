@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { codeRabbitVerdict, parseIndependentReview } from "./review-verdict.mjs";
+import { classifyIndependentReview, codeRabbitVerdict, parseIndependentReview } from "./review-verdict.mjs";
 import { ticketDigest } from "./hash-ticket.mjs";
 
 const head = "a".repeat(40);
@@ -60,4 +60,16 @@ test("ticket digest matches JSON.stringify of title and body", () => {
     ticketDigest(title, body),
     createHash("sha256").update(JSON.stringify([title, body])).digest("hex"),
   );
+});
+
+test("a missing verdict waits (NONE); only a bound approval approves", () => {
+  const scope = "scope line";
+  const ok = { head, verdict: "APPROVE", reason: "Verified.", scope };
+  assert.equal(classifyIndependentReview(JSON.stringify(ok), head, scope).state, "APPROVE");
+  for (const output of [undefined, "", "success", "null", "[]", JSON.stringify({ ...ok, head: previous }), JSON.stringify({ head, reason: "x", scope })]) {
+    assert.equal(classifyIndependentReview(output, head, scope).state, "NONE", String(output));
+  }
+  assert.equal(classifyIndependentReview(JSON.stringify({ ...ok, verdict: "REJECT" }), head, scope).state, "REJECT");
+  assert.equal(classifyIndependentReview(JSON.stringify({ ...ok, scope: "other" }), head, scope).state, "REJECT");
+  assert.equal(classifyIndependentReview(JSON.stringify(ok), "bad", scope).state, "NONE");
 });

@@ -8,9 +8,12 @@ reviews:
   high_level_summary_in_walkthrough: true
   auto_approvals:
     enabled: true
-    allow_author_approval: false
+    # Amit, 2026-12-10: auto-approve plus author approval.
+    allow_author_approval: true
     approve_on_skipped_review: false
   auto_review:
+    # 0 never pauses. The default of 5 stops automatic reviews after 5 reviewed commits (seen on #2165, 2026-12-08).
+    auto_pause_after_reviewed_commits: 0
     base_branches:
       - "^master$"
     # Cursor loop brief PRs (branch loop/*, title "[LOOP BRIEF] ...") are relayed and closed by

@@ -98,7 +98,7 @@ jobs:
     timeout-minutes: 40
     permissions: { contents: read, pull-requests: read, issues: read }
     outputs:
-      scope_sha256: ${{ steps.verdict.outputs.scope_sha256 }}
+      scope_sha256: ${{ steps.decide.outputs.scope_sha256 }}
     steps:
       # Fallback reviewer is Opus only (Claude subscription via CLAUDE_CODE_OAUTH_TOKEN, never an API key).
       # FALLBACK_REVIEW_MODEL may only be "opus"; Sol, Astra, Fable, Terra are hard-blocked.
@@ -114,6 +114,7 @@ jobs:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with: { persist-credentials: false }
       - id: independent_review
+        continue-on-error: true  # a refused or failed run is "no verdict" (retry), never an approval
         uses: anthropics/claude-code-action@97c53473391bff1901034d4b454b5bac7ab7a029 # v1
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'
@@ -134,27 +135,75 @@ jobs:
             Return head, verdict, reason, and scope. scope is the trusted scope line only when every digest that command printed is already in it.
             If a printed digest differs, return REJECT. Do not copy the trusted line over a digest that command did not print. Do not run any other node command.
             Reject if you cannot verify the diff and its approved scope for head ${{ github.event.pull_request.head.sha }}.
-      - name: Require the independent verdict for this PR head
+      - name: Classify the independent verdict (attempt 1)
         id: verdict
         env:
           REVIEW_OUTPUT: ${{ steps.independent_review.outputs.structured_output }}
+          REVIEW_ATTEMPT: "1"
         run: |
           set -e
           current=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
           [ "$current" = "$EXPECTED_HEAD" ] || { echo "::error::PR head changed during review."; exit 1; }
-          live=$(node scripts/factory/merge-gate.mjs fallbackEvidence)
-          LIVE_SCOPE="$live" node --input-type=module <<'JS'
-          import { createHash } from 'node:crypto';
-          import { appendFileSync } from 'node:fs';
-          import { parseIndependentReview } from './scripts/factory/review-verdict.mjs';
-          const review = parseIndependentReview(process.env.REVIEW_OUTPUT, process.env.EXPECTED_HEAD, process.env.LIVE_SCOPE);
-          const verdict = review?.verdict ?? 'REJECT';
-          const reason = review?.reason ?? 'Missing, malformed, or mismatched independent review.';
-          const escaped = reason.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-          appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## 5b fallback review (opus): ${verdict}\n\n<pre>${escaped}</pre>\n`);
-          if (verdict !== 'APPROVE') process.exitCode = 1;
-          else appendFileSync(process.env.GITHUB_OUTPUT, `scope_sha256=${createHash('sha256').update(process.env.LIVE_SCOPE).digest('hex')}\n`);
-          JS
+          LIVE_SCOPE=$(node scripts/factory/merge-gate.mjs fallbackEvidence)
+          export LIVE_SCOPE
+          node scripts/factory/review-verdict.mjs classify
+      - id: independent_review_retry
+        if: steps.verdict.outputs.state == 'NONE'
+        continue-on-error: true  # a refused or failed run is "no verdict" (retry), never an approval
+        uses: anthropics/claude-code-action@97c53473391bff1901034d4b454b5bac7ab7a029 # v1
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'
+        with:
+          github_token: ${{ github.token }}
+          allowed_bots: cursor
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: |
+            --model opus
+            --allowedTools "Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(node scripts/factory/hash-ticket.mjs:*)"
+            --json-schema '{"type":"object","additionalProperties":false,"properties":{"head":{"type":"string","pattern":"^[0-9a-f]{40}$"},"verdict":{"enum":["APPROVE","REJECT"]},"reason":{"type":"string","minLength":1,"maxLength":500},"scope":{"type":"string","minLength":1,"maxLength":4000}},"required":["head","verdict","reason","scope"]}'
+          prompt: |
+            You are an independent reviewer. You did NOT write PR #${{ github.event.pull_request.number }}.
+            Use gh pr view to verify the PR headRefOid before and after reviewing the change.
+            Trusted scope line: ${{ needs.coderabbit.outputs.review_scope }}
+            Use gh pr view, gh pr diff, and gh issue view for every closing ticket.
+            For each closing ticket, run only `node scripts/factory/hash-ticket.mjs <number>`. The printed digest must already appear in the trusted scope line.
+            Return head, verdict, reason, and scope. scope is the trusted scope line only when every digest that command printed is already in it.
+            If a printed digest differs, return REJECT. Do not copy the trusted line over a digest that command did not print. Do not run any other node command.
+            Reject if you cannot verify the diff and its approved scope for head ${{ github.event.pull_request.head.sha }}.
+      - name: Classify the independent verdict (attempt 2)
+        id: verdict_retry
+        if: steps.verdict.outputs.state == 'NONE'
+        env:
+          REVIEW_OUTPUT: ${{ steps.independent_review_retry.outputs.structured_output }}
+          REVIEW_ATTEMPT: "2"
+        run: |
+          set -e
+          current=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+          [ "$current" = "$EXPECTED_HEAD" ] || { echo "::error::PR head changed during review."; exit 1; }
+          LIVE_SCOPE=$(node scripts/factory/merge-gate.mjs fallbackEvidence)
+          export LIVE_SCOPE
+          node scripts/factory/review-verdict.mjs classify
+      - name: Require an APPROVE for this head (a missing verdict waits, it never approves)
+        id: decide
+        env:
+          STATE1: ${{ steps.verdict.outputs.state }}
+          STATE2: ${{ steps.verdict_retry.outputs.state }}
+          SCOPE1: ${{ steps.verdict.outputs.scope_sha256 }}
+          SCOPE2: ${{ steps.verdict_retry.outputs.scope_sha256 }}
+        run: |
+          set -e
+          state="${STATE2:-$STATE1}"
+          scope="${SCOPE2:-$SCOPE1}"
+          if [ "$state" = APPROVE ] && [[ "$scope" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "scope_sha256=$scope" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$state" = NONE ] || [ -z "$state" ]; then
+            echo "::warning::5b fallback review produced no verdict after 2 attempts. This is not a rejection. Re-run failed jobs, or push or edit the PR. Auto-merge stays unarmed."
+          else
+            echo "::error::5b fallback review: $state."
+          fi
+          exit 1
 
   merge:
     name: 6 merge

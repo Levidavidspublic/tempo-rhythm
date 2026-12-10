@@ -8,7 +8,8 @@
 //
 // So the two groups run apart:
 //   browser  one suite at a time, each in its own bun process, --max-concurrency=1
-//   unit     everything else, in one `bun test` with the same targets as before
+//   unit     everything else, in one `bun test` with the same targets as before, then the
+//            factory merge-gate tests (scripts/factory) under `node --test`
 //   all      browser, then unit (`bun run test`; unit runs last because it is the cheap group)
 //
 // No test is skipped or moved: every file bun discovers under tests/unit still runs exactly once.
@@ -18,6 +19,12 @@ const root = `${import.meta.dir}/..`;
 const TEST_FILE = /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i;
 // Anything that looks like a test file; used to fail loudly if TEST_FILE ever misses one.
 const TEST_LIKE = /(?:\.test|\.spec|_test|_spec)\.[^/.]+$/i;
+// Factory merge-gate tests run under node (see the unit group below).
+const FACTORY_TESTS = [
+  "scripts/factory/merge-gate.test.mjs",
+  "scripts/factory/review-verdict.test.mjs",
+  "scripts/factory/test-factory.mjs",
+];
 const BROWSER_SUITE = /^tests\/unit\/(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx$/;
 
 const mode = process.argv[2] ?? "all";
@@ -49,10 +56,10 @@ if (browserSuites.length === 0) {
   process.exit(2);
 }
 
-async function run(args: string[], label: string): Promise<void> {
-  console.log(`\n=== ${label}\n$ bun ${args.join(" ")}`);
+async function run(args: string[], label: string, exe: "bun" | "node" = "bun"): Promise<void> {
+  console.log(`\n=== ${label}\n$ ${exe} ${args.join(" ")}`);
   const proc = Bun.spawn({
-    cmd: [process.execPath, ...args],
+    cmd: [exe === "bun" ? process.execPath : "node", ...args],
     cwd: root,
     stdout: "inherit",
     stderr: "inherit",
@@ -83,4 +90,7 @@ if (mode === "all" || mode === "unit") {
     ["test", "convex", "apps/web/lib", "apps/web/components", "packages", ...unitFiles],
     `unit tests (${unitFiles.length} files in tests/unit, browser suites excluded)`
   );
+  // Merge-gate and review-verdict scripts under scripts/factory. They are Node scripts (node:test or
+  // plain assert), so they run under node, not bun test. Before this they only ran by hand.
+  await run(["--test", ...FACTORY_TESTS], `factory merge-gate tests (${FACTORY_TESTS.length} files)`, "node");
 }
