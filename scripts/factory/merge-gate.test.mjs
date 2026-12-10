@@ -181,6 +181,10 @@ try {
   assert.equal(needsDisarm({ mode: "metadata", event: edited, pull, request: queued }), true);
   const rearmed = { autoMergeRequest: { enabledAt: "2026-12-06T08:02:00Z" } };
   assert.equal(needsDisarm({ mode: "metadata", event: edited, pull, request: rearmed }), false);
+  const retitled = { action: "edited", changes: { title: { from: "old title" } }, pull_request: { updated_at: "2026-12-06T08:01:00Z" } };
+  assert.equal(needsDisarm({ mode: "metadata", event: retitled, pull, request }), true);
+  assert.equal(needsDisarm({ mode: "metadata", event: retitled, pull, request: queued }), true);
+  assert.equal(needsDisarm({ mode: "metadata", event: retitled, pull, request: rearmed }), false);
   for (const verdict of ["REJECT", "REVOKED"]) {
     assert.equal(needsDisarm({ mode: "review", pull, request: queued, verdict }), true);
   }

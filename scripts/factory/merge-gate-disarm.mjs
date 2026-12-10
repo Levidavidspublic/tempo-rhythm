@@ -14,8 +14,8 @@ export function needsDisarm({ mode, event, pull, request, verdict }) {
     return true;
   }
   if (event.action === "unlabeled" && ["config", "convex-arch"].includes(event.label?.name)) return true;
-  const editedBody = event.action === "edited" && event.changes?.body;
-  if (event.action === "synchronize" || editedBody) {
+  const editedBoundText = event.action === "edited" && (event.changes?.body || event.changes?.title);
+  if (event.action === "synchronize" || editedBoundText) {
     const eventTime = Date.parse(event.pull_request.updated_at);
     const requestPredatesEvent = request.autoMergeRequest &&
       !(Date.parse(request.autoMergeRequest.enabledAt) > eventTime);
