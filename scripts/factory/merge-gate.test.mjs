@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { judge } from "./config-guard.mjs";
-import { canDequeueReviewedEntry, needsDisarm, reviewedDequeueReceipt } from "./merge-gate-disarm.mjs";
+import { canDequeueReviewedEntry, needsDisarm, reconcileDecision, reviewedDequeueReceipt } from "./merge-gate-disarm.mjs";
 
 const head = "a".repeat(40);
 const different = "b".repeat(40);
@@ -214,6 +214,10 @@ try {
   assert.equal(reviewedDequeueReceipt({ ...receipt, verdict: "APPROVE" }), "review-cleared");
   assert.equal(reviewedDequeueReceipt({ ...receipt, remaining: entry }), "replaced");
   assert.equal(reviewedDequeueReceipt({ ...receipt, removed: { ...entry, id: "QUEUE_2" } }), "unconfirmed");
+  assert.equal(reconcileDecision(0), "keep");
+  assert.equal(reconcileDecision(2), "revoke");
+  assert.equal(reconcileDecision(1), "stop");
+  assert.equal(reconcileDecision(undefined), "stop");
   const disarmSource = readFileSync(new URL("./merge-gate-disarm.mjs", import.meta.url), "utf8");
   const dequeueCall = disarmSource.indexOf('"query=" + dequeue');
   const entryRead = disarmSource.lastIndexOf("mergeQueueEntry", dequeueCall);

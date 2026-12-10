@@ -37,6 +37,12 @@ export function canDequeueReviewedEntry({ repo, pull, live, entry, currentEntry,
     currentEntry?.id === entry.id && entry.headCommit?.oid === head && currentEntry.headCommit?.oid === head;
 }
 
+export function reconcileDecision(status) {
+  if (status === 0) return "keep";
+  if (status === 2) return "revoke";
+  return "stop";
+}
+
 export function reviewedDequeueReceipt({ removed, remaining, currentEntry, head, verdict }) {
   if (removed?.id !== currentEntry?.id || removed?.headCommit?.oid !== head) return "unconfirmed";
   if (remaining) return "replaced";
@@ -86,7 +92,8 @@ async function main() {
         timeout: 90_000,
       });
       revoke = false;
-    } catch {
+    } catch (error) {
+      if (reconcileDecision(error?.status) !== "revoke") throw error;
       revoke = true;
     }
   } else {
