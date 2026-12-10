@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { judge } from "./config-guard.mjs";
-import { canDequeueReviewedEntry, needsDisarm, reconcileDecision, reviewedDequeueReceipt } from "./merge-gate-disarm.mjs";
+import { canDequeueReviewedEntry, needsDisarm, ordinaryTextStillAuthorized, reconcileDecision, reviewedDequeueReceipt } from "./merge-gate-disarm.mjs";
 
 const head = "a".repeat(40);
 const different = "b".repeat(40);
@@ -185,6 +185,17 @@ try {
   assert.equal(needsDisarm({ mode: "metadata", event: retitled, pull, request }), true);
   assert.equal(needsDisarm({ mode: "metadata", event: retitled, pull, request: queued }), true);
   assert.equal(needsDisarm({ mode: "metadata", event: retitled, pull, request: rearmed }), false);
+  const approvedEdit = { event: retitled, pull, verdict: "APPROVE" };
+  assert.equal(ordinaryTextStillAuthorized(approvedEdit), true);
+  assert.equal(needsDisarm({ mode: "metadata", ...approvedEdit, request }), false);
+  assert.equal(needsDisarm({ mode: "metadata", ...approvedEdit, request: queued }), false);
+  const sameTickets = { ...pull, body: "Closes #12 and fixes #4" };
+  const reordered = { action: "edited", changes: { body: { from: "Fixes #4. Closes #12." } }, pull_request: { updated_at: "2026-12-06T08:01:00Z" } };
+  assert.equal(needsDisarm({ mode: "metadata", event: reordered, pull: sameTickets, request, verdict: "APPROVE" }), false);
+  const relinked = { action: "edited", changes: { body: { from: "Closes #12" } }, pull_request: { updated_at: "2026-12-06T08:01:00Z" } };
+  assert.equal(needsDisarm({ mode: "metadata", event: relinked, pull: { ...pull, body: "Closes #13" }, request, verdict: "APPROVE" }), true);
+  assert.equal(needsDisarm({ mode: "metadata", event: retitled, pull: { ...pull, title: "REVIEW ONLY" }, request, verdict: "APPROVE" }), true);
+  assert.equal(ordinaryTextStillAuthorized({ event: retitled, pull, verdict: "WAIT" }), false);
   for (const verdict of ["REJECT", "REVOKED"]) {
     assert.equal(needsDisarm({ mode: "review", pull, request: queued, verdict }), true);
   }
@@ -230,6 +241,10 @@ try {
   const disableAt = disarmSource.indexOf('"--disable-auto"');
   const freshVerdictAt = disarmSource.lastIndexOf("codeRabbitVerdict", disableAt);
   assert.ok(requestOnlyAt > 0 && freshVerdictAt > requestOnlyAt && freshVerdictAt < disableAt);
+  const revokeAt = disarmSource.indexOf("revoke = needsDisarm");
+  const verdictForEdit = disarmSource.lastIndexOf("codeRabbitVerdict", revokeAt);
+  assert.ok(revokeAt > 0 && disarmSource.slice(0, revokeAt).includes("boundTextEdit"));
+  assert.ok(verdictForEdit > 0 && verdictForEdit < revokeAt);
   const arm = readFileSync(new URL("../../.github/workflows/merge-gate.yml", import.meta.url), "utf8");
   const armStep = arm.slice(arm.indexOf("name: Arm auto-merge"));
   const asked = armStep.indexOf('gh pr merge "$PR_NUMBER"');

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { codeRabbitVerdict } from "./review-verdict.mjs";
-import { gh, ghAll } from "./gh-api.mjs";
+import { gh, ghAll, linkedTickets } from "./gh-api.mjs";
 import { isMergeGateEntry } from "./merge-gate-checks.mjs";
 
 export function needsDisarm({ mode, event, pull, request, verdict }) {
@@ -15,6 +15,7 @@ export function needsDisarm({ mode, event, pull, request, verdict }) {
   }
   if (event.action === "unlabeled" && ["config", "convex-arch"].includes(event.label?.name)) return true;
   const editedBoundText = event.action === "edited" && (event.changes?.body || event.changes?.title);
+  if (editedBoundText && ordinaryTextStillAuthorized({ event, pull, verdict })) return false;
   if (event.action === "synchronize" || editedBoundText) {
     const eventTime = Date.parse(event.pull_request.updated_at);
     const requestPredatesEvent = request.autoMergeRequest &&
@@ -35,6 +36,16 @@ export function canDequeueReviewedEntry({ repo, pull, live, entry, currentEntry,
     live.state === "open" && live.base.ref === "integration" && live.base.repo?.full_name === repo &&
     live.head.repo?.full_name === repo && live.head.sha === head && Boolean(entry?.id) &&
     currentEntry?.id === entry.id && entry.headCommit?.oid === head && currentEntry.headCommit?.oid === head;
+}
+
+function ticketKey(body) {
+  return linkedTickets(body).slice().sort((a, b) => a - b).join(",");
+}
+
+export function ordinaryTextStillAuthorized({ event, pull, verdict }) {
+  if (verdict !== "APPROVE") return false;
+  if (!event.changes?.body) return true;
+  return ticketKey(event.changes.body.from) === ticketKey(pull.body);
 }
 
 export function reconcileDecision(status) {
@@ -97,7 +108,8 @@ async function main() {
       revoke = true;
     }
   } else {
-    const reviews = mode === "review" ? await ghAll(url + "/reviews") : [];
+    const boundTextEdit = event.action === "edited" && (event.changes?.body || event.changes?.title);
+    const reviews = mode === "review" || boundTextEdit ? await ghAll(url + "/reviews") : [];
     verdict = codeRabbitVerdict(reviews, pull.head.sha);
     revoke = needsDisarm({ mode, event, pull, request, verdict });
   }
