@@ -202,7 +202,9 @@ async function fallbackScope(p, evidence) {
   if (evidence.ticketFilesOnly) {
     return "This config-labeled ticket-writer PR has no closing ticket. The trusted config guard verified that every changed path is under docs/tickets/ or docs/contracts/. Review the exact diff against the ticket-writing scope and reject any drift.";
   }
-  return "This guarded configuration PR has no closing ticket. The trusted config guard checked the full changed-file list, permitted author and current-head approval. Review the exact diff against the declared configuration purpose, reject scope drift, and reject any weakening of checks or authority.";
+  if (typeof p.title !== "string") throw new Error("Could not verify the declared configuration purpose.");
+  const purpose = createHash("sha256").update(JSON.stringify([p.title, typeof p.body === "string" ? p.body : ""])).digest("hex");
+  return `This guarded configuration PR has no closing ticket. The trusted config guard checked the full changed-file list, permitted author and current-head approval. Review the exact diff against the declared configuration purpose (SHA-256: ${purpose}), reject scope drift, and reject any weakening of checks or authority.`;
 }
 
 async function fallbackEvidence() {

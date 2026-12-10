@@ -14,6 +14,7 @@ const pr = {
   number: 1,
   state: "open",
   draft: false,
+  title: "Bind review to the head",
   body: "",
   changed_files: 1,
   user: { login: "Division6066" },
@@ -124,9 +125,18 @@ try {
   files = [{ filename: ".github/workflows/merge-gate.yml" }];
   const reviewScope = (await call()).stdout.trim();
   assert.match(reviewScope, /guarded configuration/);
+  assert.match(reviewScope, /declared configuration purpose \(SHA-256: [a-f0-9]{64}\)/);
+  pull = { ...pr, body: "A different declared purpose." };
+  assert.notEqual((await call()).stdout.trim(), reviewScope);
+  pull = { ...pr, title: "A different declared purpose" };
+  assert.notEqual((await call()).stdout.trim(), reviewScope);
+  pull = pr;
   const observed = (scope) => createHash("sha256").update(scope).digest("hex");
   const fallback = { USED_FALLBACK: "true", REVIEW_SCOPE: reviewScope, OBSERVED_SCOPE_SHA256: observed(reviewScope) };
   assert.equal((await call("merge", fallback)).status, 0);
+  pull = { ...pr, body: "A different declared purpose." };
+  assert.equal((await call("merge", fallback)).status, 2);
+  pull = pr;
   assert.equal((await call("merge", { ...fallback, REVIEW_SCOPE: "stale scope" })).status, 2);
   assert.equal((await call("merge", { ...fallback, OBSERVED_SCOPE_SHA256: observed("other ticket text") })).status, 2);
   pull = { ...pr, labels: [] };
