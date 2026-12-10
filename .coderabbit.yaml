@@ -5,6 +5,13 @@
 # unless master is listed here. Patterns are not anchored; ^ and $ match
 # the whole branch name. Other settings stay at CodeRabbit defaults.
 reviews:
+  # A clean review must leave a verdict on the PR head: merge-gate step 5 waits for a CodeRabbit
+  # review on the exact head commit. Without auto-approval, a clean incremental review posts no
+  # new review, so the gate times out and falls back. The PR author may also ask for approval
+  # ("@coderabbitai approve"). Amit, 2026-12-10.
+  auto_approvals:
+    enabled: true
+    allow_author_approval: true
   auto_review:
     base_branches:
       - "^master$"
