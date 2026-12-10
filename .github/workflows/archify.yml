@@ -10,7 +10,8 @@ name: Archify
 #     `archify-architecture` artifact) -> dispatches this same workflow (workflow_dispatch).
 #     GITHUB_TOKEN may start workflow_dispatch runs (GitHub's documented exception); it opens no PR.
 #   workflow_dispatch -> job `refresh`: pause check (force=true bypasses, person only) ->
-#     claude-code-action (Claude GitHub App token, R15) re-reads the code that changed since the
+#     claude-code-action (pushes and opens the PR with FACTORY_BATCH_TOKEN as Division6066, so
+#     CodeRabbit reviews it; falls back to the Claude GitHub App token) re-reads the code that changed since the
 #     last map, updates the JSON only if architecture / factory-flow facts changed, re-renders with
 #     archify `finalize`, and opens or updates ONE PR from config/architecture-refresh into
 #     integration, labelled `config`. Nothing is merged here: config PRs merge through the normal
@@ -130,6 +131,11 @@ jobs:
       - uses: anthropics/claude-code-action@ed670b4cf9de2a5a570d130d2f6197b9e543cd64 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Push and open the refresh PR as Division6066 (FACTORY_BATCH_TOKEN), not as the Claude app:
+          # CodeRabbit skips bot-authored PRs ("Bot user detected"), so the merge gate never got a review
+          # and failed on every refresh. Amit, 2026-12-10: keep Archify; pay per reviewed file, not a bot seat.
+          # Without the secret the action falls back to its own app token (previous behaviour).
+          github_token: ${{ secrets.FACTORY_BATCH_TOKEN }}
           # The `gate` job self-dispatches this run with GITHUB_TOKEN, so the actor is github-actions[bot].
           # Without this the action refused every refresh ("non-human actor"; 34/34 failed 5-6 Oct, audit 2026-10-06).
           allowed_bots: "github-actions"
