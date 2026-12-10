@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { judge } from "./config-guard.mjs";
-import { canDequeueReviewedEntry, needsDisarm, ordinaryTextStillAuthorized, reconcileDecision, reviewedDequeueReceipt } from "./merge-gate-disarm.mjs";
+import { canDequeueReviewedEntry, metadataDecidedWithoutReview, needsDisarm, ordinaryTextStillAuthorized, reconcileDecision, reviewedDequeueReceipt } from "./merge-gate-disarm.mjs";
 
 const head = "a".repeat(40);
 const different = "b".repeat(40);
@@ -227,8 +227,15 @@ try {
   assert.equal(reviewedDequeueReceipt({ ...receipt, removed: { ...entry, id: "QUEUE_2" } }), "unconfirmed");
   assert.equal(reconcileDecision(0), "keep");
   assert.equal(reconcileDecision(2), "revoke");
+  assert.equal(reconcileDecision(2, { verdict: "REJECT", stderr: "CodeRabbit no longer clears this head." }), "revoke");
+  assert.equal(reconcileDecision(2, { verdict: "WAIT", stderr: "Error: CodeRabbit no longer clears this head." }), "stop");
+  assert.equal(reconcileDecision(2, { verdict: "WAIT", stderr: "Error: PR is no longer eligible for auto-merge." }), "revoke");
   assert.equal(reconcileDecision(1), "stop");
   assert.equal(reconcileDecision(undefined), "stop");
+  const textEdit = { event: retitled, pull, request };
+  assert.equal(metadataDecidedWithoutReview(textEdit), false);
+  assert.equal(metadataDecidedWithoutReview({ ...textEdit, pull: { ...pull, title: "REVIEW ONLY" } }), true);
+  assert.equal(metadataDecidedWithoutReview({ event: sync, pull, request }), true);
   const disarmSource = readFileSync(new URL("./merge-gate-disarm.mjs", import.meta.url), "utf8");
   const dequeueCall = disarmSource.indexOf('"query=" + dequeue');
   const entryRead = disarmSource.lastIndexOf("mergeQueueEntry", dequeueCall);
@@ -243,8 +250,11 @@ try {
   assert.ok(requestOnlyAt > 0 && freshVerdictAt > requestOnlyAt && freshVerdictAt < disableAt);
   const revokeAt = disarmSource.indexOf("revoke = needsDisarm");
   const verdictForEdit = disarmSource.lastIndexOf("codeRabbitVerdict", revokeAt);
+  const cleanupAt = disarmSource.indexOf('} else if (mode === "cleanup")');
+  const reviewFetchAt = disarmSource.indexOf("reviewDecides ? await ghAll");
   assert.ok(revokeAt > 0 && disarmSource.slice(0, revokeAt).includes("boundTextEdit"));
   assert.ok(verdictForEdit > 0 && verdictForEdit < revokeAt);
+  assert.ok(cleanupAt > 0 && reviewFetchAt > cleanupAt);
   const arm = readFileSync(new URL("../../.github/workflows/merge-gate.yml", import.meta.url), "utf8");
   const armStep = arm.slice(arm.indexOf("name: Arm auto-merge"));
   const asked = armStep.indexOf('gh pr merge "$PR_NUMBER"');

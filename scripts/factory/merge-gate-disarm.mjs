@@ -48,10 +48,21 @@ export function ordinaryTextStillAuthorized({ event, pull, verdict }) {
   return ticketKey(event.changes.body.from) === ticketKey(pull.body);
 }
 
-export function reconcileDecision(status) {
+export function metadataDecidedWithoutReview({ event, pull, request }) {
+  if (!request?.autoMergeRequest && !request?.mergeQueueEntry) return false;
+  if (pull?.draft || /REVIEW ONLY|DO NOT MERGE/i.test(pull?.title || "") ||
+      pull?.labels?.some(({ name }) => /^(?:blocked|do-not-merge$|review-only$)/i.test(name))) {
+    return true;
+  }
+  if (event?.action === "unlabeled" && ["config", "convex-arch"].includes(event.label?.name)) return true;
+  return event?.action === "synchronize";
+}
+
+export function reconcileDecision(status, evidence = {}) {
   if (status === 0) return "keep";
-  if (status === 2) return "revoke";
-  return "stop";
+  if (status !== 2) return "stop";
+  const waitingForReview = evidence.verdict === "WAIT" && /no longer clears/.test(evidence.stderr || "");
+  return waitingForReview ? "stop" : "revoke";
 }
 
 export function reviewedDequeueReceipt({ removed, remaining, currentEntry, head, verdict }) {
@@ -96,20 +107,32 @@ async function main() {
   let revoke;
   let verdict;
   if (mode === "reconcile") {
+    let stderr = "";
     try {
       execFileSync(process.execPath, [fileURLToPath(new URL("./merge-gate.mjs", import.meta.url)), "merge"], {
         env: { ...process.env, EXPECTED_HEAD: pull.head.sha, USED_FALLBACK: "false" },
-        stdio: "inherit",
+        stdio: ["inherit", "inherit", "pipe"],
+        encoding: "utf8",
         timeout: 90_000,
       });
       revoke = false;
     } catch (error) {
-      if (reconcileDecision(error?.status) !== "revoke") throw error;
+      stderr = `${error?.stderr || ""}`;
+      if (stderr) process.stderr.write(stderr);
+      const decision = reconcileDecision(error?.status, {
+        stderr,
+        verdict: codeRabbitVerdict(await ghAll(url + "/reviews"), pull.head.sha),
+      });
+      if (decision !== "revoke") throw error;
       revoke = true;
     }
+  } else if (mode === "cleanup") {
+    revoke = true;
   } else {
     const boundTextEdit = event.action === "edited" && (event.changes?.body || event.changes?.title);
-    const reviews = mode === "review" || boundTextEdit ? await ghAll(url + "/reviews") : [];
+    const reviewDecides = mode === "review" ||
+      (boundTextEdit && !metadataDecidedWithoutReview({ event, pull, request }));
+    const reviews = reviewDecides ? await ghAll(url + "/reviews") : [];
     verdict = codeRabbitVerdict(reviews, pull.head.sha);
     revoke = needsDisarm({ mode, event, pull, request, verdict });
   }
