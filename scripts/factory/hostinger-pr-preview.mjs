@@ -70,7 +70,9 @@ async function main() {
   const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, HEAD_SHA: head, EXPECTED_URL: expectedUrl } = process.env;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '') || !/^[1-9]\d*$/.test(number ?? '') ||
       !/^[a-f0-9]{40}$/.test(head ?? '')) throw new Error('Missing repository, PR number or full head SHA');
-  const deadline = Date.now() + 20 * 60_000;
+  // Allow the initial PR deployment to settle. Keep the shorter queue and post-test budgets.
+  const readinessMinutes = process.env.PREVIEW_EVENT === 'pull_request' && !expectedUrl ? 60 : 20;
+  const deadline = Date.now() + readinessMinutes * 60_000;
   do {
     let url;
     try {
