@@ -9,7 +9,7 @@ Doable, and most of the hard thinking is already done. The repo has a full Conve
 Status of the three blockers found on 25 Nov:
 1. **Amit's decision: made.** Amit, 2026-11-25 13:56, answering "Should Tempo's backend move to InsForge, with the Firebase move stopped?": "Yes, and InsForge also once it's merged should replace Vercel because it's one subscription to rule them all." So: backend = InsForge, the Firebase move stops, and hosting moves from Vercel to InsForge deployments after the migration merges (Stage 7).
 2. **Repo rules still say Firebase.** `AGENTS.md` (Layout, rule 4), `factory/SLOTS.md` (Backend row) and `docs/HARD_RULES.md` §2 change in one `config` PR (IF-001). Amit applies the approval label.
-3. **Code model.** Repo `AGENTS.md` rule 10 (Amit, 2026-11-24): Opus, Soul, Sol, Grok or Gemini Neon. Amit, 2026-11-25: workhorse models are Opus, Sol, Grok 4.7. Code workers use Sol (Codex subscription) or Grok 4.7. Sonnet is not used for code in this repo.
+3. **Code model.** Repo `AGENTS.md` rule 10: code is written only with workhorse models, the models just below the frontier, never pay-per-use (flat subscriptions or free tiers only). The rule names the tier, never a model (Amit, 2026-12-10; replaces the named lists of 2026-11-24 and 2026-11-25).
 
 ## What exists today (measured 25 Nov, integration HEAD)
 
@@ -87,7 +87,7 @@ Status of the three blockers found on 25 Nov:
 ## Phased tickets
 
 Lanes as in the repo: **K** = kitchen (component, max 3 files + 1 test, no hot files). **R** = rail (hot/guarded files; one `config` PR). **AT** = Amit.
-Code model: the week's workhorse pick (Grok, Soul, Sol or Gemini Neon). Never Fable. Opus only as orchestrator.
+Code model: a workhorse model (just below the frontier, never pay-per-use), as `AGENTS.md` rule 10 defines it. The orchestrator role is separate from the code model.
 
 ### Stage 0: decisions and rails
 | ID | Lane | What exists after it | Needs |
