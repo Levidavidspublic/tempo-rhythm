@@ -6,6 +6,10 @@ const migration = new URL(
   "../../../../insforge/migrations/20261210214000_tempo-waitlist-signups.sql",
   import.meta.url
 );
+const tableGrant = new URL(
+  "../../../../insforge/migrations/20261211100000_tempo-waitlist-anon-insert.sql",
+  import.meta.url
+);
 
 describe("waitlist signup save", () => {
   test("names only the missing public settings", () => {
@@ -37,8 +41,10 @@ describe("waitlist signup save", () => {
       "https://example.insforge.app/api/database/records/waitlist_signups"
     );
     expect(calls[0]?.init?.method).toBe("POST");
-    expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer fixture-anon");
-    expect(new Headers(calls[0]?.init?.headers).has("prefer")).toBe(false);
+    const headers = new Headers(calls[0]?.init?.headers);
+    expect(headers.get("authorization")).toBe("Bearer fixture-anon");
+    expect(headers.get("x-api-key")).toBe("fixture-anon");
+    expect(headers.get("prefer")).toBe("return=minimal");
     expect(calls[0]?.init?.body).toBe(
       JSON.stringify([{ email: "ada@example.com", source: "coming-soon", approved: false }])
     );
@@ -86,6 +92,13 @@ describe("waitlist signup migration", () => {
     expect(sql).toContain("for insert to anon");
     expect(sql).toContain("approved = false");
     expect(sql).not.toMatch(/for\s+(select|update|delete)\s+to\s+anon/i);
+    expect(sql).not.toMatch(/^\s*(begin|commit|rollback)\s*;/im);
+  });
+
+  test("grants table insert to anon and does not grant a read", async () => {
+    const sql = await readFile(tableGrant, "utf8");
+    expect(sql).toContain("grant insert on table public.waitlist_signups to anon");
+    expect(sql).not.toMatch(/grant\s+select\b/i);
     expect(sql).not.toMatch(/^\s*(begin|commit|rollback)\s*;/im);
   });
 });

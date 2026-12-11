@@ -53,7 +53,10 @@ export async function saveWaitlistSignup(
       signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${anonKey}`,
+        "x-api-key": anonKey,
         "Content-Type": "application/json",
+        // Anon may insert a pending row and may not read the table back.
+        Prefer: "return=minimal",
       },
       body: JSON.stringify([{ email, source: "coming-soon", approved: false }]),
     });
