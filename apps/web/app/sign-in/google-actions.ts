@@ -3,6 +3,7 @@
 import { createAuthActions } from "@insforge/sdk/ssr";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { parseDataBackend } from "../../lib/backend-flag";
 
 const SIGN_IN = "/sign-in";
 const UNAVAILABLE = "/sign-in?google=unavailable";
@@ -31,7 +32,7 @@ function httpsUrl(raw: string | undefined): URL | null {
 
 async function requestConfig() {
   if (
-    process.env.NEXT_PUBLIC_DATA_BACKEND !== "insforge" ||
+    parseDataBackend(process.env.NEXT_PUBLIC_DATA_BACKEND) !== "insforge" ||
     process.env.NEXT_PUBLIC_INSFORGE_GOOGLE_ENABLED !== "true"
   ) {
     return null;
@@ -165,9 +166,9 @@ export async function finishGoogleSignIn(formData: FormData) {
       verifier
     );
     if (!error && data?.user?.id && pendingCookies.length > 0) {
-      // The existing dashboard approval UI and database gate still govern access.
+      // An InsForge session alone cannot open protected routes. Re-read it at the approval gate.
       for (const write of pendingCookies) write();
-      destination = "/dashboard";
+      destination = "/sign-in?google=account";
     }
   } catch {
     // A failed exchange never exposes provider details or stages an approval.

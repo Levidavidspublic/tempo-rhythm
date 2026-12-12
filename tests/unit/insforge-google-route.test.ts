@@ -46,6 +46,8 @@ async function registerActionTests() {
     headers: async () => requestHeaders,
   }));
   mock.module("next/navigation", () => ({
+    usePathname: () => "/sign-in",
+    useSearchParams: () => new URLSearchParams("google=account"),
     redirect: (target: string) => {
       throw new Redirect(target);
     },
@@ -147,9 +149,9 @@ async function registerActionTests() {
     }
   });
 
-  test("exchanges a single valid code and commits session cookies before the dashboard", async () => {
+  test("exchanges a single valid code and commits session cookies before the account gate", async () => {
     cookieStore.set(verifierName, verifier, {});
-    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow("/dashboard");
+    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow("/sign-in?google=account");
     expect(cookieJar.get(verifierName)?.value).toBe("");
     expect(cookieJar.get("fixture_session")?.value).toBe("present");
     expect(calls).toEqual(["finish"]);
@@ -172,5 +174,49 @@ async function registerActionTests() {
     expect(cookieJar.get("fixture_session")).toBeUndefined();
     expect(cookieJar.get(verifierName)?.value).toBe("");
     expect(calls).toEqual(["finish"]);
+  });
+
+  test("matches the layout when the backend has surrounding whitespace", async () => {
+    process.env.NEXT_PUBLIC_DATA_BACKEND = " insforge ";
+    await expect(startGoogleSignIn()).rejects.toThrow(providerUrl);
+    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow("/sign-in?google=account");
+  });
+
+  test("the account URL cannot grant approval or assume a Convex session", async () => {
+    const web = import.meta.dir + "/../../apps/web";
+    const { createElement } = await import(Bun.resolveSync("react", web));
+    const { renderToStaticMarkup } = await import(Bun.resolveSync("react-dom/server", web));
+    let signedIn = false;
+    let approved = false;
+    let convex = false;
+    let mounted = false;
+    type Child = { children: unknown };
+    mock.module(Bun.resolveSync("convex/react", web), () => ({
+      useConvexAuth: () => ({ isLoading: false, isAuthenticated: convex }),
+    }));
+    mock.module("../../apps/web/lib/insforge/session", () => ({
+      InsforgeSessionProvider: ({ children }: Child) => {
+        mounted = true;
+        return children;
+      },
+      useInsforgeSession: () => ({ status: signedIn ? "signedIn" : "signedOut" }),
+    }));
+    mock.module("../../apps/web/components/approval/ApprovalGate", () => ({
+      ApprovalGate: ({ children }: Child) => approved ? children : "Waiting for approval",
+    }));
+    const { default: GoogleSignIn } = await import("../../apps/web/app/sign-in/GoogleSignIn");
+    const render = () => renderToStaticMarkup(createElement(GoogleSignIn, { children: "OTP" }));
+    expect(render()).toContain("Sign in again");
+    expect(mounted).toBe(true);
+    signedIn = true;
+    expect(render()).toContain("Waiting for approval");
+    expect(render()).not.toContain("/today");
+    approved = true;
+    expect(render()).toContain("Workspace access is unavailable");
+    expect(render()).not.toContain("/today");
+    convex = true;
+    expect(render()).toContain('href="/today"');
+    approved = false;
+    expect(render()).not.toContain("/today");
   });
 }

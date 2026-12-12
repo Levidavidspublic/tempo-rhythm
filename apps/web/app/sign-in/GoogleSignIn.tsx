@@ -1,8 +1,11 @@
 "use client";
 
+import { useConvexAuth } from "convex/react";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { useFormStatus } from "react-dom";
+import { ApprovalGate } from "../../components/approval/ApprovalGate";
+import { InsforgeSessionProvider, useInsforgeSession } from "../../lib/insforge/session";
 import { finishGoogleSignIn, startGoogleSignIn } from "./google-actions";
 
 function Submit({ label }: { label: string }) {
@@ -21,6 +24,46 @@ function Submit({ label }: { label: string }) {
 export default function GoogleSignIn({ children }: { children: ReactNode }) {
   if (usePathname() !== "/sign-in") return children;
   return <GoogleSignInPage>{children}</GoogleSignInPage>;
+}
+
+function ApprovedAccount() {
+  // The protected proxy also requires Convex during migration. Never bypass it
+  // or send an InsForge-only browser back through a sign-in redirect loop.
+  const { isLoading, isAuthenticated } = useConvexAuth();
+  if (isLoading) return <output>Checking workspace access…</output>;
+  return (
+    <main className="tp-auth" id="main" dir="ltr" lang="en">
+      <div className="tp-auth-card">
+        <h1 className="tp-auth-card__title">Your account is approved</h1>
+        {isAuthenticated ? (
+          <a className="tp-btn tp-btn--primary" href="/today">
+            Open Tempo Flow
+          </a>
+        ) : (
+          <output>You’re signed in. Workspace access is unavailable in this browser.</output>
+        )}
+        <a className="tp-auth-card__foot" href="/sign-in">
+          Back to sign in
+        </a>
+      </div>
+    </main>
+  );
+}
+
+function GoogleAccount() {
+  const session = useInsforgeSession();
+  if (session.status === "signedOut") {
+    return (
+      <p role="alert">
+        Session unavailable. <a href="/sign-in">Sign in again</a>
+      </p>
+    );
+  }
+  return (
+    <ApprovalGate>
+      <ApprovedAccount />
+    </ApprovalGate>
+  );
 }
 
 function GoogleSignInPage({ children }: { children: ReactNode }) {
@@ -42,6 +85,16 @@ function GoogleSignInPage({ children }: { children: ReactNode }) {
           </a>
         </div>
       </main>
+    );
+  }
+
+  if (codes.length === 0 && !params.has("error") && params.get("google") === "account") {
+    // The callback only changes the search string. The root session provider
+    // refetches on pathname changes, so read the new cookies with a fresh store.
+    return (
+      <InsforgeSessionProvider>
+        <GoogleAccount />
+      </InsforgeSessionProvider>
     );
   }
 
