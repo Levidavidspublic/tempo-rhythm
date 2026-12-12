@@ -9,7 +9,9 @@ const SIGN_IN = "/sign-in";
 const UNAVAILABLE = "/sign-in?google=unavailable";
 const GOOGLE_ORIGIN = "https://accounts.google.com";
 const GOOGLE_PATHS = ["/o/oauth2/v2/auth", "/o/oauth2/auth"];
-const VERIFIER_COOKIE = "__Host-tempo_google_pkce";
+const VERIFIER_PREFIX = "__Host-tempo_google_pkce_";
+const ATTEMPT_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const MAX_PENDING_ATTEMPTS = 6;
 const VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
 const TIMEOUT_MS = 8_000;
 const VERIFIER_OPTIONS = {
@@ -103,15 +105,27 @@ function createGoogleActions(
   });
 }
 
-function expireVerifier(store: SessionCookies) {
-  store.set(VERIFIER_COOKIE, "", { ...VERIFIER_OPTIONS, maxAge: 0 });
+function verifierName(data: FormData) {
+  const attempts = data.getAll("attempt");
+  const id = attempts[0];
+  if (attempts.length !== 1 || typeof id !== "string" || !ATTEMPT_PATTERN.test(id)) {
+    redirect(UNAVAILABLE);
+  }
+  return VERIFIER_PREFIX + id;
 }
 
-export async function startGoogleSignIn() {
+function expireVerifier(store: SessionCookies, name: string) {
+  store.set(name, "", { ...VERIFIER_OPTIONS, maxAge: 0 });
+}
+
+export async function startGoogleSignIn(formData: FormData) {
   const config = await requestConfig();
   if (!config) redirect(UNAVAILABLE);
 
+  const name = verifierName(formData);
   const store = await cookies();
+  const pending = store.getAll().filter((cookie) => cookie.name.startsWith(VERIFIER_PREFIX));
+  if (pending.length >= MAX_PENDING_ATTEMPTS || store.get(name)) redirect(UNAVAILABLE);
   let destination = UNAVAILABLE;
   try {
     const { data, error } = await createGoogleActions(config, store, []).signInWithOAuth("google", {
@@ -127,13 +141,13 @@ export async function startGoogleSignIn() {
       data.codeVerifier &&
       VERIFIER_PATTERN.test(data.codeVerifier)
     ) {
-      store.set(VERIFIER_COOKIE, data.codeVerifier, { ...VERIFIER_OPTIONS, maxAge: 600 });
+      store.set(name, data.codeVerifier, { ...VERIFIER_OPTIONS, maxAge: 600 });
       destination = provider.href;
     }
   } catch {
     // A failed upstream request never exposes provider details.
   }
-  if (destination === UNAVAILABLE) expireVerifier(store);
+  if (destination === UNAVAILABLE) expireVerifier(store, name);
   redirect(destination);
 }
 
@@ -142,9 +156,10 @@ export async function finishGoogleSignIn(formData: FormData) {
   if (!config) redirect(UNAVAILABLE);
 
   const codes = formData.getAll("insforge_code");
+  const name = verifierName(formData);
   const store = await cookies();
-  const verifier = store.get(VERIFIER_COOKIE)?.value;
-  expireVerifier(store);
+  const verifier = store.get(name)?.value;
+  expireVerifier(store, name);
 
   const code = codes[0];
   if (

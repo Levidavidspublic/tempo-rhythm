@@ -2,11 +2,45 @@
 
 import { useConvexAuth } from "convex/react";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { ApprovalGate } from "../../components/approval/ApprovalGate";
 import { InsforgeSessionProvider, useInsforgeSession } from "../../lib/insforge/session";
 import { finishGoogleSignIn, startGoogleSignIn } from "./google-actions";
+
+// A tab owns only a correlation ID. The verifier never leaves its HttpOnly cookie.
+const ATTEMPT_KEY = "tempo.google.attempt";
+
+function AttemptForm({ finish = false, children }: { finish?: boolean; children: ReactNode }) {
+  const [unavailable, setUnavailable] = useState(false);
+  async function submit(data: FormData) {
+    let attempt: string | null;
+    try {
+      if (finish) {
+        attempt = sessionStorage.getItem(ATTEMPT_KEY);
+      } else {
+        attempt = crypto.randomUUID();
+        sessionStorage.setItem(ATTEMPT_KEY, attempt);
+      }
+    } catch {
+      setUnavailable(true);
+      return;
+    }
+    if (!attempt) {
+      setUnavailable(true);
+      return;
+    }
+    data.set("attempt", attempt);
+    if (finish) await finishGoogleSignIn(data);
+    else await startGoogleSignIn(data);
+  }
+  return (
+    <form action={submit}>
+      {children}
+      {unavailable && <p role="alert">Google sign-in needs this tab. Use an email code instead.</p>}
+    </form>
+  );
+}
 
 function Submit({ label }: { label: string }) {
   const { pending } = useFormStatus();
@@ -76,10 +110,10 @@ function GoogleSignInPage({ children }: { children: ReactNode }) {
         <div className="tp-auth-card">
           <h1 className="tp-auth-card__title">Finish signing in</h1>
           <p className="tp-auth-card__lede">Continue with the Google account you just selected.</p>
-          <form action={finishGoogleSignIn}>
+          <AttemptForm finish>
             <input type="hidden" name="insforge_code" value={codes[0]} />
             <Submit label="Finish Google sign-in" />
-          </form>
+          </AttemptForm>
           <a className="tp-auth-card__foot" href="/sign-in" referrerPolicy="no-referrer">
             Use an email code instead
           </a>
@@ -102,9 +136,9 @@ function GoogleSignInPage({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="mx-auto mt-5 w-fit px-4 text-center" dir="ltr" lang="en">
-        <form action={startGoogleSignIn}>
+        <AttemptForm>
           <Submit label="Continue with Google" />
-        </form>
+        </AttemptForm>
         {failed ? (
           <p role="alert">Google sign-in did not finish. Try again or use an email code.</p>
         ) : null}

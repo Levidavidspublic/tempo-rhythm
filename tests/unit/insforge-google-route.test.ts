@@ -24,13 +24,16 @@ async function registerActionTests() {
   const backend = "https://backend.invalid";
   const providerUrl = "https://accounts.google.com/o/oauth2/v2/auth";
   const unavailable = "/sign-in?google=unavailable";
-  const verifierName = "__Host-tempo_google_pkce";
+  const attempt = crypto.randomUUID();
+  const prefix = "__Host-tempo_google_pkce_";
+  const verifierName = prefix + attempt;
   const verifier = "v".repeat(43);
   const code = "synthetic-code";
 
   const cookieJar = new Map<string, { value: string; options: unknown }>();
   const cookieStore = {
     get: (name: string) => cookieJar.get(name),
+    getAll: () => Array.from(cookieJar, ([name, item]) => ({ name, value: item.value })),
     set: (name: string, value: string, options: unknown) =>
       cookieJar.set(name, { value, options }),
   };
@@ -96,18 +99,19 @@ async function registerActionTests() {
 
   function callback(...codes: string[]) {
     const formData = new FormData();
+    formData.set("attempt", attempt);
     for (const value of codes) formData.append("insforge_code", value);
     return formData;
   }
 
   test("fails closed when backend, callback path, scheme, or callback query is wrong", async () => {
     process.env.NEXT_PUBLIC_DATA_BACKEND = "convex";
-    await expect(startGoogleSignIn()).rejects.toThrow(unavailable);
+    await expect(startGoogleSignIn(callback())).rejects.toThrow(unavailable);
     process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
 
     for (const path of ["http://preview.invalid/sign-in", origin + "/sign-in/verify", origin + "/sign-in?x=1"]) {
       process.env.INSFORGE_OAUTH_REDIRECT_URL = path;
-      await expect(startGoogleSignIn()).rejects.toThrow(unavailable);
+      await expect(startGoogleSignIn(callback())).rejects.toThrow(unavailable);
     }
     expect(calls).toEqual([]);
   });
@@ -120,7 +124,7 @@ async function registerActionTests() {
       { host: "other.invalid", origin, "x-forwarded-host": host },
     ]) {
       requestHeaders = new Headers(request as Record<string, string>);
-      await expect(startGoogleSignIn()).rejects.toThrow(unavailable);
+      await expect(startGoogleSignIn(callback())).rejects.toThrow(unavailable);
       await expect(finishGoogleSignIn(callback(code))).rejects.toThrow(unavailable);
     }
     expect(calls).toEqual([]);
@@ -128,7 +132,7 @@ async function registerActionTests() {
   });
 
   test("starts Google and stores a short-lived host-only verifier", async () => {
-    await expect(startGoogleSignIn()).rejects.toThrow(providerUrl);
+    await expect(startGoogleSignIn(callback())).rejects.toThrow(providerUrl);
     expect(cookieJar.get(verifierName)).toEqual({
       value: verifier,
       options: { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 600 },
@@ -143,8 +147,9 @@ async function registerActionTests() {
       "https://guest@accounts.google.com/o/oauth2/v2/auth",
       "https://accounts.google.com/other",
     ]) {
+      cookieJar.clear();
       provider = url;
-      await expect(startGoogleSignIn()).rejects.toThrow(unavailable);
+      await expect(startGoogleSignIn(callback())).rejects.toThrow(unavailable);
       expect(cookieJar.get(verifierName)?.value).toBe("");
     }
   });
@@ -176,9 +181,39 @@ async function registerActionTests() {
     expect(calls).toEqual(["finish"]);
   });
 
+  test("cleanup for the first callback cannot clear a second tab’s verifier", async () => {
+    const second = crypto.randomUUID();
+    const start = callback();
+    start.set("attempt", second);
+    await expect(startGoogleSignIn(callback())).rejects.toThrow(providerUrl);
+    await expect(startGoogleSignIn(start)).rejects.toThrow(providerUrl);
+    expect(cookieJar.get(prefix + second)?.value).toBe(verifier);
+    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow("/sign-in?google=account");
+    expect(cookieJar.get(verifierName)?.value).toBe("");
+    expect(cookieJar.get(prefix + second)?.value).toBe(verifier);
+  });
+
+  test("invalid, repeated and excessive attempts cannot overwrite another verifier", async () => {
+    const malformed = callback();
+    malformed.set("attempt", "/other");
+    await expect(startGoogleSignIn(malformed)).rejects.toThrow(unavailable);
+    const repeated = callback(code);
+    repeated.append("attempt", crypto.randomUUID());
+    await expect(finishGoogleSignIn(repeated)).rejects.toThrow(unavailable);
+    await expect(finishGoogleSignIn(new FormData())).rejects.toThrow(unavailable);
+    cookieStore.set(verifierName, verifier, {});
+    await expect(startGoogleSignIn(callback())).rejects.toThrow(unavailable);
+    for (let i = 0; i < 5; i++) cookieStore.set(prefix + crypto.randomUUID(), verifier, {});
+    const extra = callback();
+    extra.set("attempt", crypto.randomUUID());
+    await expect(startGoogleSignIn(extra)).rejects.toThrow(unavailable);
+    expect(cookieJar.get(verifierName)?.value).toBe(verifier);
+    expect(calls).toEqual([]);
+  });
+
   test("matches the layout when the backend has surrounding whitespace", async () => {
     process.env.NEXT_PUBLIC_DATA_BACKEND = " insforge ";
-    await expect(startGoogleSignIn()).rejects.toThrow(providerUrl);
+    await expect(startGoogleSignIn(callback())).rejects.toThrow(providerUrl);
     await expect(finishGoogleSignIn(callback(code))).rejects.toThrow("/sign-in?google=account");
   });
 
