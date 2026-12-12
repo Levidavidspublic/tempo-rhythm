@@ -4,6 +4,12 @@
 
 ---
 
+## Temporary overnight exception approved 12 December 2026
+
+For the overnight build-and-deploy runs Amit authorized on 12 December 2026, the 22:00–09:00 Asia/Jerusalem restriction on starting work is lifted for those runs alone. This exception to the quiet-hours rule in AGENTS.md expires as soon as those runs finish or stop. Restore the normal quiet-hours setting at that point unless Amit explicitly extends the exception.
+
+All other work keeps the normal quiet hours. All other repository rules, review requirements and production permissions remain in force.
+
 ## 1. Product posture
 
 Tempo Flow is an overwhelm-first personal operating system for neurodivergent people. Everything in the product serves that purpose:
