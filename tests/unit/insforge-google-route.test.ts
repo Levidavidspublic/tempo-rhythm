@@ -156,7 +156,7 @@ async function registerActionTests() {
 
   test("exchanges a single valid code and commits session cookies before the account gate", async () => {
     cookieStore.set(verifierName, verifier, {});
-    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow("/sign-in?google=account");
+    await expect(finishGoogleSignIn(callback(code))).resolves.toEqual({ userId: "synthetic-user" });
     expect(cookieJar.get(verifierName)?.value).toBe("");
     expect(cookieJar.get("fixture_session")?.value).toBe("present");
     expect(calls).toEqual(["finish"]);
@@ -188,7 +188,7 @@ async function registerActionTests() {
     await expect(startGoogleSignIn(callback())).rejects.toThrow(providerUrl);
     await expect(startGoogleSignIn(start)).rejects.toThrow(providerUrl);
     expect(cookieJar.get(prefix + second)?.value).toBe(verifier);
-    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow("/sign-in?google=account");
+    await expect(finishGoogleSignIn(callback(code))).resolves.toEqual({ userId: "synthetic-user" });
     expect(cookieJar.get(verifierName)?.value).toBe("");
     expect(cookieJar.get(prefix + second)?.value).toBe(verifier);
   });
@@ -214,13 +214,14 @@ async function registerActionTests() {
   test("matches the layout when the backend has surrounding whitespace", async () => {
     process.env.NEXT_PUBLIC_DATA_BACKEND = " insforge ";
     await expect(startGoogleSignIn(callback())).rejects.toThrow(providerUrl);
-    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow("/sign-in?google=account");
+    await expect(finishGoogleSignIn(callback(code))).resolves.toEqual({ userId: "synthetic-user" });
   });
 
   test("the account URL cannot grant approval or assume a Convex session", async () => {
     const web = import.meta.dir + "/../../apps/web";
     const { createElement } = await import(Bun.resolveSync("react", web));
     const { renderToStaticMarkup } = await import(Bun.resolveSync("react-dom/server", web));
+    let uid = "synthetic-user";
     let signedIn = false;
     let approved = false;
     let convex = false;
@@ -234,13 +235,22 @@ async function registerActionTests() {
         mounted = true;
         return children;
       },
-      useInsforgeSession: () => ({ status: signedIn ? "signedIn" : "signedOut" }),
+      useInsforgeSession: () => ({ uid, status: signedIn ? "signedIn" : "signedOut" }),
     }));
     mock.module("../../apps/web/components/approval/ApprovalGate", () => ({
       ApprovalGate: ({ children }: Child) => approved ? children : "Waiting for approval",
     }));
-    const { default: GoogleSignIn } = await import("../../apps/web/app/sign-in/GoogleSignIn");
-    const render = () => renderToStaticMarkup(createElement(GoogleSignIn, { children: "OTP" }));
+    mock.module("../../apps/web/app/sign-in/insforge-actions", () => ({
+      signOutInsforge: async () => {},
+    }));
+    const { default: GoogleSignIn, ConfirmedAccount } = await import(
+      "../../apps/web/app/sign-in/GoogleSignIn"
+    );
+    const plain = () => renderToStaticMarkup(createElement(GoogleSignIn, { children: "OTP" }));
+    expect(plain()).toContain("OTP");
+    expect(mounted).toBe(false);
+    const render = () =>
+      renderToStaticMarkup(createElement(ConfirmedAccount, { expected: "synthetic-user" }));
     expect(render()).toContain("Sign in again");
     expect(mounted).toBe(true);
     signedIn = true;
@@ -248,10 +258,37 @@ async function registerActionTests() {
     expect(render()).not.toContain("/today");
     approved = true;
     expect(render()).toContain("Workspace access is unavailable");
+    expect(render()).toContain("Sign out and return to sign in");
     expect(render()).not.toContain("/today");
     convex = true;
     expect(render()).toContain('href="/today"');
+    uid = "other-user";
+    expect(render()).toContain("account changed");
+    expect(render()).not.toContain("/today");
+    expect(plain()).not.toContain("/today");
+    uid = "synthetic-user";
     approved = false;
     expect(render()).not.toContain("/today");
+  });
+
+  test("an older callback cannot be rebound to a newer attempt in this tab", async () => {
+    const { bindCallback } = await import("../../apps/web/app/sign-in/GoogleSignIn");
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (name: string) => values.get(name) ?? null,
+      setItem: (name: string, value: string) => values.set(name, value),
+    } as unknown as Storage;
+    const key = "tempo.google.attempt";
+    expect(await bindCallback(storage, code)).toBeNull();
+    values.set(key, attempt);
+    expect(await bindCallback(storage, code)).toBe(attempt);
+    const second = crypto.randomUUID();
+    values.set(key, second);
+    expect(await bindCallback(storage, code)).toBeNull();
+    expect(await bindCallback(storage, "another-code")).toBe(second);
+    expect(JSON.stringify([...values])).not.toContain(code);
+    const pending = bindCallback(storage, "third-code");
+    values.set(key, crypto.randomUUID());
+    expect(await pending).toBeNull();
   });
 }

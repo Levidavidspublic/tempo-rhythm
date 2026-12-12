@@ -173,7 +173,6 @@ export async function finishGoogleSignIn(formData: FormData) {
     redirect(UNAVAILABLE);
   }
 
-  let destination = UNAVAILABLE;
   try {
     const pendingCookies: Array<() => void> = [];
     const { data, error } = await createGoogleActions(config, store, pendingCookies).exchangeOAuthCode(
@@ -183,10 +182,10 @@ export async function finishGoogleSignIn(formData: FormData) {
     if (!error && data?.user?.id && pendingCookies.length > 0) {
       // An InsForge session alone cannot open protected routes. Re-read it at the approval gate.
       for (const write of pendingCookies) write();
-      destination = "/sign-in?google=account";
+      return { userId: data.user.id };
     }
   } catch {
     // A failed exchange never exposes provider details or stages an approval.
   }
-  redirect(destination);
+  redirect(UNAVAILABLE);
 }
