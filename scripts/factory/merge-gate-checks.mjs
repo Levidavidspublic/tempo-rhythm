@@ -59,3 +59,15 @@ export function isMergeGateEntry(moduleUrl, argvPath) {
   if (!argvPath) return false;
   return moduleUrl === pathToFileURL(argvPath).href;
 }
+
+// The CLI imports this entry module before dispatching a gate. Keep ordinary
+// library imports and the read-only scope/checks commands free of network I/O.
+const entry = new URL("./merge-gate.mjs", import.meta.url);
+const command = process.argv[2];
+if (
+  isMergeGateEntry(entry.href, process.argv[1]) &&
+  (command === "coderabbit" || command === "merge")
+) {
+  const { requireApproval } = await import("./coderabbit-approval.mjs");
+  await requireApproval(command);
+}
