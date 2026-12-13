@@ -2,7 +2,8 @@
 
 import { useQuery } from "convex/react";
 import Link from "next/link";
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { ComplimentaryContext } from "@/lib/insforge/complimentary";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { Segmented } from "@/components/settings/controls";
 import { StateLoading } from "@/components/settings/states";
@@ -23,19 +24,33 @@ export function BillingPlan() {
   const plan = useQuery(api.users.getMyPlan, {});
   const [cycle, setCycle] = useState<BillingInterval>("month");
 
-  if (!plan) {
+  const benefit = useContext(ComplimentaryContext);
+  const included = benefit === "included";
+  if (benefit === "unavailable" && !plan) {
+    return (
+      <div className="bl-state" role="alert">
+        <strong>{t("set.billing.errorTitle")}</strong> {t("set.billing.errorBody")}
+      </div>
+    );
+  }
+  if (!plan && !included) {
     return <StateLoading label="set.billing.loading" className="bl-state" />;
   }
 
-  const snapshot: CurrentPlan = plan;
-  const early = isEarlyAccess(snapshot);
-  const current = currentTier(snapshot);
+  const snapshot: CurrentPlan | null = plan ?? null;
+  const early = included || (snapshot !== null && isEarlyAccess(snapshot));
+  const current = early ? "max" : snapshot && currentTier(snapshot);
   let title = t("set.billing.noneTitle");
   if (early) title = t("set.billing.earlyTitle");
   else if (current) title = t("set.billing.planTitle").replace("{tier}", t(`set.billing.${current}`));
 
   return (
     <>
+      {benefit === "unavailable" && (
+        <output>
+          {t("set.billing.errorTitle")} {t("set.billing.errorBody")}
+        </output>
+      )}
       <section
         className="tp-notice"
         data-tone={early ? "done" : "info"}

@@ -1,7 +1,9 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import getInsforgeClient from "@/lib/insforge/client";
+import { type Benefit, ComplimentaryContext, readBenefit } from "@/lib/insforge/complimentary";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { api } from "@/convex/_generated/api";
 import { DATA_BACKEND } from "@/lib/backend-flag";
@@ -51,13 +53,66 @@ function InsforgeApprovalGate({ children }: { children: ReactNode }) {
   if (session.status === "signedOut") return null;
   if (session.status === "loading" || me === undefined) return <ApprovalLoading />;
   if (me?.status === "error") return <ApprovalReadError />;
-  if (me?.status === "approved") return <>{children}</>;
+  if (me?.status === "approved") {
+    return (
+      <VerifiedBenefit key={session.uid} session={session}>
+        {children}
+      </VerifiedBenefit>
+    );
+  }
   return (
     <WaitingForApproval
       email={me?.email ?? session.email}
       revoked={me?.status !== "pending"}
       backend="insforge"
     />
+  );
+}
+
+function VerifiedBenefit({
+  session,
+  children,
+}: {
+  session: Extract<ReturnType<typeof useInsforgeSession>, { status: "signedIn" }>;
+  children: ReactNode;
+}) {
+  const [snapshot, setSnapshot] = useState<{ session: typeof session; result: Benefit }>();
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      let result: Benefit = "unavailable";
+      try {
+        const client = getInsforgeClient();
+        if (client) {
+          result = await readBenefit(
+            session.uid,
+            async () => {
+              const response = await client.auth.getCurrentUser();
+              if (response.error) throw new Error("Session check unavailable");
+              return response.data?.user?.id;
+            },
+            () => client.database.rpc("has_complimentary_premium", {})
+          );
+        }
+      } catch {
+        result = "unavailable";
+      }
+      if (!active) return;
+      setSnapshot({ session, result });
+      timer = setTimeout(refresh, 60_000);
+    };
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [session]);
+
+  return (
+    <ComplimentaryContext.Provider value={snapshot?.session === session ? snapshot.result : "pending"}>
+      {children}
+    </ComplimentaryContext.Provider>
   );
 }
 
