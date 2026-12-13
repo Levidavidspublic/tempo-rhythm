@@ -1,7 +1,9 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import getInsforgeClient from "@/lib/insforge/client";
+import { ComplimentaryContext, readBenefit } from "@/lib/insforge/complimentary";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { api } from "@/convex/_generated/api";
 import { DATA_BACKEND } from "@/lib/backend-flag";
@@ -48,10 +50,48 @@ function ConvexApprovalGate({ children }: { children: ReactNode }) {
 function InsforgeApprovalGate({ children }: { children: ReactNode }) {
   const session = useInsforgeSession();
   const me = useAccountGate(session);
+  const [included, setIncluded] = useState<typeof session | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      setIncluded(null);
+      if (session.status !== "signedIn" || me?.status !== "approved") return;
+      try {
+        const client = getInsforgeClient();
+        if (!client) return;
+        const verified = await readBenefit(
+          session.uid,
+          async () => {
+            const result = await client.auth.getCurrentUser();
+            return result.error ? undefined : result.data?.user?.id;
+          },
+          () => client.database.rpc("has_complimentary_premium", {})
+        );
+        if (active && verified) setIncluded(session);
+      } catch {
+        // No benefit on a missing session or unavailable backend.
+      } finally {
+        if (active) timer = setTimeout(refresh, 60_000);
+      }
+    };
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [session, me?.status]);
   if (session.status === "signedOut") return null;
   if (session.status === "loading" || me === undefined) return <ApprovalLoading />;
   if (me?.status === "error") return <ApprovalReadError />;
-  if (me?.status === "approved") return <>{children}</>;
+  if (me?.status === "approved") {
+    return (
+      <ComplimentaryContext.Provider value={included === session}>
+        {children}
+      </ComplimentaryContext.Provider>
+    );
+  }
   return (
     <WaitingForApproval
       email={me?.email ?? session.email}
