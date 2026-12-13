@@ -2,7 +2,7 @@
 
 Standalone Archify diagrams (v3.0.1). Open the `.html` in a browser (standalone, no install).
 
-Mapped from integration @ 5f9cf22443ed7a15881f1214b3b31ac203c82a21
+Mapped from integration @ 836a05ddcb4019eaaf7042a873b8cd8dce0d5cd5
 
 | File | What it shows |
 |---|---|

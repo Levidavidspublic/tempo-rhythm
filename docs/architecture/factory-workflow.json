@@ -10,7 +10,7 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "5f9cf22443ed7a15881f1214b3b31ac203c82a21"
+      "revision": "836a05ddcb4019eaaf7042a873b8cd8dce0d5cd5"
     }
   },
   "lanes": [
@@ -148,14 +148,20 @@
       "lane": "flow",
       "col": 4,
       "type": "security",
-      "label": "Bugbot",
-      "sublabel": "one per batch PR",
+      "label": "CodeRabbit",
+      "sublabel": "gate on current head",
       "sources": [
+        {
+          "path": ".github/workflows/merge-gate.yml",
+          "line": 1,
+          "end_line": 14,
+          "label": "ordered merge gate, CodeRabbit gate 5"
+        },
         {
           "path": ".github/workflows/factory-batch.yml",
           "line": 1,
           "end_line": 6,
-          "label": "factory-batch"
+          "label": "factory-batch Bugbot loop (older)"
         },
         {
           "path": ".github/workflows/factory-review-fix.yml",
@@ -171,25 +177,25 @@
       "col": 5,
       "type": "cloud",
       "label": "Ship",
-      "sublabel": "queue, preview, release",
+      "sublabel": "queue, preview, go",
       "sources": [
         {
-          "path": ".github/workflows/convex-deploy-test.yml",
+          "path": ".github/workflows/e2e-preview.yml",
           "line": 1,
-          "end_line": 6,
-          "label": "test deploy on push"
+          "end_line": 3,
+          "label": "Playwright on Hostinger preview"
+        },
+        {
+          "path": ".github/workflows/release-go.yml",
+          "line": 1,
+          "end_line": 10,
+          "label": "candidate check, Amit comments go"
         },
         {
           "path": ".github/workflows/release.yml",
           "line": 1,
-          "end_line": 14,
+          "end_line": 17,
           "label": "Release to production, Amit only"
-        },
-        {
-          "path": ".github/workflows/e2e-preview.yml",
-          "line": 1,
-          "end_line": 1,
-          "label": "e2e-preview present"
         }
       ]
     },
@@ -317,7 +323,7 @@
       "items": [
         "Ticket files land via factory-write-tickets. factory-promote opens GitHub issues from docs/tickets.",
         "Dispatcher is factory-dispatch (gh-aw lock + markdown, Copilot). agent-router and dispatch-router route by usage limits and agent preference (claude, codex, cursor); Freebuff and OpenCode are manual fallbacks. It routes; it does not implement the ticket.",
-        "Lanes: factory-lane-claude, factory-lane-cursor, factory-lane-codex. Checks present: CI, scope-guard, config-guard, Security.",
+        "Lanes: factory-lane-claude, factory-lane-cursor, factory-lane-codex. Checks present: CI, scope-guard, config-guard, Security, google-style, format-naming (the last two are not drawn on the Checks node).",
         "factory-quiet-hours gates new work 22:00-09:00 Asia/Jerusalem."
       ]
     },
@@ -325,9 +331,10 @@
       "dot": "amber",
       "title": "Review and ship",
       "items": [
-        "Batch loop (factory-batch, factory/LOOP.md): component PRs merge into batch/<loop-id>; ONE Cursor Bugbot review runs on the batch PR. factory-review-fix sends findings back to the lane, max 3 rounds, then blocked:amit.",
-        "Ship: batch PR enters the GitHub merge queue (enqueue via GraphQL) into integration, then Vercel preview plus convex-deploy-test to ceaseless-dog-617. Queue enabled on the repo: UNKNOWN.",
-        "Live: Amit runs Release to production (release.yml). It opens one integration to master release PR, re-runs CI, secret scans, Playwright and Bugbot, deploys Convex prod only if convex/ changed, merges, then checks www.tempoflow.dev/api/health. Rollback is manual. deploy-live.yml also exists."
+        "Merge gate (merge-gate.yml, pull_request_target): 1 scope, 2 checks, 5 CodeRabbit on the current head, 6 arm auto-merge. Gates 5-6 need repo variable MERGE_GATE_ENABLED=true; whether it is on: UNKNOWN. merge-gate-disarm turns auto-merge off on a new push, draft or blocking label. The Jev gate is gone.",
+        "Older batch loop (factory-batch, factory-review-fix) still describes one Cursor Bugbot review per batch PR, max 3 fix rounds, then blocked:amit. Which path is active: UNKNOWN. AGENTS.md says CodeRabbit is the only PR reviewer.",
+        "Ship: GitHub merge queue (squash) into integration, then the Hostinger preview and e2e-preview. convex-deploy-test still pushes convex/ to ceaseless-dog-617, and insforge-deploy applies migrations to the InsForge preview project when INSFORGE_DEPLOY_ENABLED is true.",
+        "Live: release-go posts a candidate check on the Release PR (CI, secret scans, signed-in preview-acceptance). Amit comments go, which dispatches release.yml. It opens the integration to master PR, re-runs the gate, asks for one review (Bugbot, or CodeRabbit when RELEASE_REVIEWER=coderabbit), merges, then verifies Hostinger serves the merged SHA. Rollback is manual (docs/operations/hostinger-insforge-release.md)."
       ]
     },
     {
