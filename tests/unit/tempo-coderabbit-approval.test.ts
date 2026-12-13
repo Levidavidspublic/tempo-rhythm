@@ -28,12 +28,17 @@ test("the real review and merge commands fail closed without invoking fallback",
   let state = "COMMENTED";
   let changed = false;
   let reads = 0;
+  let reviewReads = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
-      if (path.endsWith("/reviews")) return Response.json([{ ...approval, state }]);
+      if (path.endsWith("/reviews")) {
+        reviewReads++;
+        // A second review loop would see no review and request fallback.
+        return Response.json(reviewReads === 1 ? [{ ...approval, state }] : []);
+      }
       if (path.endsWith("/comments")) return Response.json([]);
       if (path.endsWith("/" + sha)) return Response.json({ commit: { committer: { date } } });
       if (path.endsWith("/pulls/1")) {
@@ -44,12 +49,14 @@ test("the real review and merge commands fail closed without invoking fallback",
     },
   });
   const run = async (command: string) => {
+    reviewReads = 0;
     const child = Bun.spawn([process.execPath, "scripts/factory/merge-gate.mjs", command], {
       cwd: import.meta.dir + "/../..",
       env: {
         GITHUB_API_URL: server.url.origin,
         GITHUB_REPOSITORY: "test/fixture",
         PR_NUMBER: "1",
+        CODERABBIT_WAIT_MIN: "-1",
         SystemRoot: process.env.SystemRoot,
         PATH: process.env.PATH,
       },
@@ -65,6 +72,7 @@ test("the real review and merge commands fail closed without invoking fallback",
       expect(await run(command)).toBe(1);
       state = "APPROVED";
       expect(await run(command)).toBe(0);
+      expect(reviewReads).toBe(1);
       reads = 0;
       changed = true;
       expect(await run(command)).toBe(1);
