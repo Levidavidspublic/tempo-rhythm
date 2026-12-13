@@ -6,7 +6,13 @@ const source = await Bun.file(
 
 describe("verified session benefit", () => {
   test("membership stays private and provisioned once", () => {
-    expect(source).toContain("REVOKE ALL ON SCHEMA launch_private FROM PUBLIC, anon, authenticated");
+    expect(source).not.toContain("CREATE SCHEMA");
+    expect(source).toContain("CREATE TABLE public.complimentary_testers");
+    expect(source).toContain("REVOKE ALL ON public.complimentary_testers FROM PUBLIC, anon, authenticated");
+    expect(source).toContain(
+      "REVOKE ALL ON FUNCTION public.provision_complimentary_testers(text[]) FROM PUBLIC, anon, authenticated"
+    );
+    expect(source).not.toMatch(/create\s+policy/i);
     expect(source).toContain("ENABLE ROW LEVEL SECURITY");
     expect(source).toContain("cardinality(digests) IS DISTINCT FROM 9");
     expect(source).toContain("count(DISTINCT x)");
