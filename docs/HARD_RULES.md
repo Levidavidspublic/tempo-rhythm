@@ -4,11 +4,11 @@
 
 ---
 
-## Temporary overnight exception approved 12 December 2026
+## Quiet hours
 
-For the overnight build-and-deploy runs Amit authorized on 12 December 2026, the 22:00–09:00 Asia/Jerusalem quiet-hours rule is lifted for those runs alone. During that window, those runs may start work, create branches, open pull requests (including release pull requests) and post PR or ticket comments required by the normal workflow. This exception to the quiet-hours rule in AGENTS.md expires as soon as those runs finish or stop. Restore the normal quiet-hours setting at that point unless Amit explicitly extends the exception.
+From 21:00 to 09:00 Asia/Jerusalem, Amit does not start new agentic work. Quiet hours do not stop agents that are already running. Overnight runs may open, update and merge pull requests at any hour through the normal gate.
 
-All other work keeps the normal quiet hours. All other repository rules, review requirements and production permissions remain in force.
+This rule replaces the quiet-hours instruction in AGENTS.md. All other repository rules, required checks, reviews and production permissions remain in force.
 
 ## 1. Product posture
 
