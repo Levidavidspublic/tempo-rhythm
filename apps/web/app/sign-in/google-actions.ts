@@ -158,8 +158,9 @@ export async function finishGoogleSignIn(formData: FormData) {
   const codes = formData.getAll("insforge_code");
   const name = verifierName(formData);
   const store = await cookies();
+  // The registered callback is fixed. Only a successful PKCE exchange proves
+  // ownership. Leave an unconfirmed verifier untouched, including its expiry.
   const verifier = store.get(name)?.value;
-  expireVerifier(store, name);
 
   const code = codes[0];
   if (
@@ -181,6 +182,7 @@ export async function finishGoogleSignIn(formData: FormData) {
     );
     if (!error && data?.user?.id && pendingCookies.length > 0) {
       // An InsForge session alone cannot open protected routes. Re-read it at the approval gate.
+      expireVerifier(store, name);
       for (const write of pendingCookies) write();
       return { userId: data.user.id };
     }

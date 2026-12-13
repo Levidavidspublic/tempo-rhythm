@@ -68,7 +68,7 @@ async function registerActionTests() {
         async exchangeOAuthCode(receivedCode: string, receivedVerifier: string) {
           expect(receivedCode).toBe(code);
           expect(receivedVerifier).toBe(verifier);
-          expect(cookieJar.get(verifierName)?.value).toBe("");
+          expect(cookieJar.get(verifierName)?.value).toBe(verifier);
           calls.push("finish");
           config.responseCookies.set("fixture_session", "present", {});
           return exchangeFails
@@ -159,6 +159,7 @@ async function registerActionTests() {
     await expect(finishGoogleSignIn(callback(code))).resolves.toEqual({ userId: "synthetic-user" });
     expect(cookieJar.get(verifierName)?.value).toBe("");
     expect(cookieJar.get("fixture_session")?.value).toBe("present");
+    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow(unavailable);
     expect(calls).toEqual(["finish"]);
   });
 
@@ -166,8 +167,10 @@ async function registerActionTests() {
     await expect(finishGoogleSignIn(callback(code))).rejects.toThrow(unavailable);
     for (const form of [callback(code, code), callback("z".repeat(2049))]) {
       cookieStore.set(verifierName, verifier, {});
+      const original = cookieJar.get(verifierName);
       await expect(finishGoogleSignIn(form)).rejects.toThrow(unavailable);
-      expect(cookieJar.get(verifierName)?.value).toBe("");
+      expect(cookieJar.get(verifierName)).toBe(original);
+      expect(cookieJar.get("fixture_session")).toBeUndefined();
     }
     expect(calls).toEqual([]);
   });
@@ -177,8 +180,21 @@ async function registerActionTests() {
     cookieStore.set(verifierName, verifier, {});
     await expect(finishGoogleSignIn(callback(code))).rejects.toThrow(unavailable);
     expect(cookieJar.get("fixture_session")).toBeUndefined();
-    expect(cookieJar.get(verifierName)?.value).toBe("");
+    expect(cookieJar.get(verifierName)?.value).toBe(verifier);
     expect(calls).toEqual(["finish"]);
+  });
+
+  test("a first-seen stale code cannot consume or extend the newer attempt", async () => {
+    await expect(startGoogleSignIn(callback())).rejects.toThrow(providerUrl);
+    const issued = cookieJar.get(verifierName);
+    exchangeFails = true;
+    await expect(finishGoogleSignIn(callback(code))).rejects.toThrow(unavailable);
+    expect(cookieJar.get(verifierName)).toBe(issued);
+    expect(cookieJar.has("fixture_session")).toBe(false);
+    exchangeFails = false;
+    await expect(finishGoogleSignIn(callback(code))).resolves.toEqual({ userId: "synthetic-user" });
+    expect(cookieJar.get(verifierName)?.value).toBe("");
+    expect(cookieJar.get("fixture_session")?.value).toBe("present");
   });
 
   test("cleanup for the first callback cannot clear a second tab’s verifier", async () => {
@@ -225,17 +241,19 @@ async function registerActionTests() {
     let signedIn = false;
     let approved = false;
     let convex = false;
+    let matched = true;
     let mounted = false;
     type Child = { children: unknown };
     mock.module(Bun.resolveSync("convex/react", web), () => ({
       useConvexAuth: () => ({ isLoading: false, isAuthenticated: convex }),
+      useQuery: () => ({ status: "approved", email: matched ? "test@example.invalid" : "other@example.invalid" }),
     }));
     mock.module("../../apps/web/lib/insforge/session", () => ({
       InsforgeSessionProvider: ({ children }: Child) => {
         mounted = true;
         return children;
       },
-      useInsforgeSession: () => ({ uid, status: signedIn ? "signedIn" : "signedOut" }),
+      useInsforgeSession: () => ({ uid, email: "test@example.invalid", status: signedIn ? "signedIn" : "signedOut" }),
     }));
     mock.module("../../apps/web/components/approval/ApprovalGate", () => ({
       ApprovalGate: ({ children }: Child) => approved ? children : "Waiting for approval",
@@ -252,9 +270,11 @@ async function registerActionTests() {
     const render = () =>
       renderToStaticMarkup(createElement(ConfirmedAccount, { expected: "synthetic-user" }));
     expect(render()).toContain("Sign in again");
+    expect(render()).toContain("Sign out and return");
     expect(mounted).toBe(true);
     signedIn = true;
     expect(render()).toContain("Waiting for approval");
+    expect(render()).toContain("Sign out and return");
     expect(render()).not.toContain("/today");
     approved = true;
     expect(render()).toContain("Workspace access is unavailable");
@@ -262,6 +282,10 @@ async function registerActionTests() {
     expect(render()).not.toContain("/today");
     convex = true;
     expect(render()).toContain('href="/today"');
+    matched = false;
+    expect(render()).not.toContain("/today");
+    expect(render()).toContain("Sign out and return");
+    matched = true;
     uid = "other-user";
     expect(render()).toContain("account changed");
     expect(render()).not.toContain("/today");

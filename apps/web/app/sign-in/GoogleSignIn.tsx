@@ -1,9 +1,10 @@
 "use client";
 
-import { useConvexAuth } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
+import { api } from "@/convex/_generated/api";
 import { ApprovalGate } from "../../components/approval/ApprovalGate";
 import { InsforgeSessionProvider, useInsforgeSession } from "../../lib/insforge/session";
 import { finishGoogleSignIn, startGoogleSignIn } from "./google-actions";
@@ -124,23 +125,30 @@ function Recovery() {
   );
 }
 
-function ApprovedAccount() {
+function ApprovedAccount({ email }: { email: string }) {
   // The protected proxy also requires Convex during migration. Never bypass it
   // or send an InsForge-only browser back through a sign-in redirect loop.
   const { isLoading, isAuthenticated } = useConvexAuth();
-  if (isLoading) return <output>Checking workspace access…</output>;
+  const account = useQuery(api.approval.myStatus, isAuthenticated ? {} : "skip");
+  if (isLoading || (isAuthenticated && account === undefined)) {
+    return <output>Checking workspace access…</output>;
+  }
+  const sameAccount =
+    isAuthenticated &&
+    account?.status === "approved" &&
+    !!email.trim() &&
+    account.email.trim().toLowerCase() === email.trim().toLowerCase();
   return (
     <main className="tp-auth" id="main" dir="ltr" lang="en">
       <div className="tp-auth-card">
         <h1 className="tp-auth-card__title">Your account is approved</h1>
-        {isAuthenticated ? (
+        {sameAccount ? (
           <a className="tp-btn tp-btn--primary" href="/today">
             Open Tempo Flow
           </a>
         ) : (
           <output>You’re signed in. Workspace access is unavailable in this browser.</output>
         )}
-        <Recovery />
       </div>
     </main>
   );
@@ -150,9 +158,10 @@ function GoogleAccount({ expected }: { expected: string }) {
   const session = useInsforgeSession();
   if (session.status === "signedOut") {
     return (
-      <p role="alert">
-        Session unavailable. <a href="/sign-in">Sign in again</a>
-      </p>
+      <>
+        <p role="alert">Session unavailable. Sign in again after signing out.</p>
+        <Recovery />
+      </>
     );
   }
   if (session.status === "loading") return <output>Checking account…</output>;
@@ -165,9 +174,12 @@ function GoogleAccount({ expected }: { expected: string }) {
     );
   }
   return (
-    <ApprovalGate>
-      <ApprovedAccount />
-    </ApprovalGate>
+    <>
+      <ApprovalGate>
+        <ApprovedAccount email={session.email} />
+      </ApprovalGate>
+      <Recovery />
+    </>
   );
 }
 
