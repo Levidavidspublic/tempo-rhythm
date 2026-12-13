@@ -2,54 +2,56 @@
 // stays in the step environment and Authorization headers.
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { matchesAppliedSql } from "./insforge-migration-content.mjs";
+import { productionBackend } from "./hostinger-release.mjs";
 
-class PreviewDeployError extends Error {}
+class DeployError extends Error {}
 
 function previewOrigin() {
   const { INSFORGE_API_BASE_URL, INSFORGE_API_KEY, INSFORGE_PREVIEW_ORIGIN } = process.env;
   if (!INSFORGE_API_BASE_URL || !INSFORGE_API_KEY || !INSFORGE_PREVIEW_ORIGIN) {
-    throw new PreviewDeployError("Missing required InsForge connection or preview origin configuration.");
+    throw new DeployError("Missing required InsForge connection or preview origin configuration.");
   }
   const expected = URL.parse(INSFORGE_PREVIEW_ORIGIN);
   const configured = URL.parse(INSFORGE_API_BASE_URL);
   if (!expected || expected.protocol !== "https:" || expected.origin !== INSFORGE_PREVIEW_ORIGIN ||
       !configured || configured.href !== expected.href) {
-    throw new PreviewDeployError("InsForge connection does not match the independently configured preview origin.");
+    throw new DeployError("InsForge connection does not match the independently configured preview origin.");
   }
   return expected.origin;
 }
 
-async function request(origin, path, method = "GET", data, allow = []) {
+async function request(origin, path, method = "GET", data, allow = [], apiKey = process.env.INSFORGE_API_KEY) {
   const response = await fetch(new URL(path, origin), {
     method,
     redirect: "error",
     signal: AbortSignal.timeout(60_000),
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.INSFORGE_API_KEY}`,
+      Authorization: `Bearer ${apiKey}`,
     },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
   if (!response.ok && !allow.includes(response.status)) {
-    throw new PreviewDeployError(`InsForge ${method} request failed with HTTP ${response.status}.`);
+    throw new DeployError(`InsForge ${method} request failed with HTTP ${response.status}.`);
   }
   return response;
 }
 
-async function migrationPlan(origin) {
+async function migrationPlan(origin, apiKey, target = "preview") {
   const endpoint = "/api/database/migrations";
-  const { migrations } = await (await request(origin, endpoint)).json();
+  const { migrations } = await (await request(origin, endpoint, "GET", undefined, [], apiKey)).json();
   if (!Array.isArray(migrations) || migrations.some((row) =>
     !row || !/^\d{14}$/.test(row.version) || typeof row.name !== "string" ||
     !Array.isArray(row.statements) || row.statements.length === 0 ||
     row.statements.some((statement) => typeof statement !== "string")
   )) {
-    throw new PreviewDeployError("Unexpected preview migration ledger.");
+    throw new DeployError(`Unexpected ${target} migration ledger.`);
   }
   const applied = new Map(migrations.map((migration) => [migration.version, migration]));
   if (applied.size !== migrations.length) {
-    throw new PreviewDeployError("Duplicate version in the preview migration ledger.");
+    throw new DeployError(`Duplicate version in the ${target} migration ledger.`);
   }
   const latest = [...applied.keys()].sort().at(-1) ?? "";
   const pending = [];
@@ -59,24 +61,24 @@ async function migrationPlan(origin) {
     const file = entry.name;
     const match = /^(\d{14})_([a-z0-9-]+)\.sql$/.exec(file);
     if (!match || !entry.isFile()) {
-      throw new PreviewDeployError("Invalid migration filename or file type.");
+      throw new DeployError("Invalid migration filename or file type.");
     }
     const [, version, name] = match;
     if (seen.has(version)) {
-      throw new PreviewDeployError(`Duplicate migration version: ${version}.`);
+      throw new DeployError(`Duplicate migration version: ${version}.`);
     }
     seen.add(version);
     const sql = await readFile(join("migrations", file), "utf8");
-    if (!sql.trim()) throw new PreviewDeployError(`Empty migration: ${version}.`);
+    if (!sql.trim()) throw new DeployError(`Empty migration: ${version}.`);
     const existing = applied.get(version);
     if (existing) {
       if (name !== existing.name || !matchesAppliedSql(sql, existing.statements)) {
-        throw new PreviewDeployError(`Local SQL differs from the preview ledger for migration ${version}.`);
+        throw new DeployError(`Local SQL differs from the ${target} ledger for migration ${version}.`);
       }
       continue;
     }
     if (version < latest) {
-      throw new PreviewDeployError(`Unapplied migration ${version} predates preview history head ${latest}.`);
+      throw new DeployError(`Unapplied migration ${version} predates ${target} history head ${latest}.`);
     }
     pending.push({ version, name, sql });
   }
@@ -97,7 +99,7 @@ async function functionSources() {
     try {
       const path = join("functions", entry.name, "index.ts");
       if (!(await lstat(path)).isFile()) {
-        throw new PreviewDeployError("Invalid edge function source file type.");
+        throw new DeployError("Invalid edge function source file type.");
       }
       code = await readFile(path, "utf8");
     } catch (error) {
@@ -105,7 +107,7 @@ async function functionSources() {
       throw error;
     }
     if (!/^[a-z0-9-]+$/.test(entry.name) || !code.trim()) {
-      throw new PreviewDeployError("Invalid edge function source.");
+      throw new DeployError("Invalid edge function source.");
     }
     sources.push({ slug: entry.name, code });
   }
@@ -126,11 +128,11 @@ async function deployFunction(origin, { slug, code }) {
   const { success, deployment, function: deployed } = await result.json();
   if (success !== true || deployment?.status !== "success" ||
       deployed?.slug !== slug || deployed.status !== "active") {
-    throw new PreviewDeployError(`InsForge did not confirm a successful edge function deployment: ${slug}.`);
+    throw new DeployError(`InsForge did not confirm a successful edge function deployment: ${slug}.`);
   }
 }
 
-async function main() {
+async function deployPreview() {
   const origin = previewOrigin();
   const [{ endpoint, applied, pending, remoteOnly }, sources] = await Promise.all([
     migrationPlan(origin),
@@ -144,7 +146,7 @@ async function main() {
     const { version, name, statements } = await (await request(origin, endpoint, "POST", migration)).json();
     if (version !== migration.version || name !== migration.name || !Array.isArray(statements) ||
         !matchesAppliedSql(migration.sql, statements)) {
-      throw new PreviewDeployError(`InsForge did not confirm migration ${migration.version}.`);
+      throw new DeployError(`InsForge did not confirm migration ${migration.version}.`);
     }
     console.log(`Applied preview migration ${version}.`);
   }
@@ -152,13 +154,68 @@ async function main() {
   console.log(`Preview deploy complete. Edge functions deployed: ${sources.length}.`);
 }
 
-try {
-  await main();
-} catch (error) {
-  if (error instanceof PreviewDeployError) {
-    console.error(error.message);
-  } else {
-    console.error("InsForge preview deploy failed during a network, file, or response operation.");
+// Production never deploys functions. Require the exact tracked history, even
+// though ordinary preview deploys tolerate pre-repository receipts.
+async function strictPlan(origin, apiKey, target) {
+  const plan = await migrationPlan(origin, apiKey, target);
+  if (plan.remoteOnly || (!plan.applied && !plan.pending.length)) {
+    throw new DeployError(`Unexpected or empty ${target} migration history.`);
   }
-  process.exitCode = 1;
+  return plan;
+}
+
+async function verifyPreview() {
+  const origin = previewOrigin();
+  if (origin === productionBackend) throw new DeployError("Preview must be separate from production.");
+  const plan = await strictPlan(origin, process.env.INSFORGE_API_KEY, "preview");
+  if (plan.pending.length) throw new DeployError("Preview migrations are not current.");
+}
+
+async function productionMigrations() {
+  const {
+    INSFORGE_PRODUCTION_ORIGIN: origin,
+    INSFORGE_PRODUCTION_API_KEY: key,
+    INSFORGE_PRODUCTION_MODE: mode = "plan",
+  } = process.env;
+  if (origin !== productionBackend || !key?.trim()) {
+    throw new DeployError("Production InsForge connection is missing or unpinned.");
+  }
+  if (!["plan", "apply"].includes(mode)) throw new DeployError("Invalid production mode.");
+  const plan = await strictPlan(origin, key, "production");
+  console.log(`Production migrations applied: ${plan.applied}. Pending: ${plan.pending.length}.`);
+  if (mode === "plan") return;
+  for (const [index, migration] of plan.pending.entries()) {
+    const response = await request(origin, plan.endpoint, "POST", migration, [], key);
+    const { version, name, statements } = await response.json();
+    if (version !== migration.version || name !== migration.name ||
+        !Array.isArray(statements) || !statements.length ||
+        !matchesAppliedSql(migration.sql, statements)) {
+      throw new DeployError(`InsForge did not confirm migration ${migration.version}.`);
+    }
+    const actual = await strictPlan(origin, key, "production");
+    if (actual.applied !== plan.applied + index + 1 ||
+        actual.pending[0]?.version !== plan.pending[index + 1]?.version) {
+      throw new DeployError("Unexpected production history after apply.");
+    }
+    console.log(`Verified production migration ${version}.`);
+  }
+}
+
+export async function main() {
+  switch (process.env.INSFORGE_TARGET ?? "preview") {
+    case "preview": return deployPreview();
+    case "verify-preview": return verifyPreview();
+    case "production": return productionMigrations();
+    default: throw new DeployError("Invalid InsForge target.");
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(error instanceof DeployError ? error.message :
+      "InsForge deploy failed during a network, file, or response operation.");
+    process.exitCode = 1;
+  }
 }

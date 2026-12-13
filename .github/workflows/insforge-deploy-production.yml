@@ -1,0 +1,89 @@
+name: InsForge production migrations
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Reviewed integration commit (full SHA)
+        type: string
+        required: true
+      mode:
+        description: Plan or apply production migrations after backup
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: insforge-deploy-production
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require owner dispatch from the reviewed integration commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -eu
+          test "$GITHUB_REPOSITORY" = "Levidavidspublic/tempo-rhythm"
+          test "$GITHUB_REF" = "refs/heads/integration"
+          test "$GITHUB_ACTOR" = "Division6066"
+          test "$GITHUB_TRIGGERING_ACTOR" = "Division6066"
+          test "$GITHUB_SHA" = "$REVIEWED_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/integration" --jq .object.sha)" = "$GITHUB_SHA"
+          case "$MODE" in plan|apply) ;; *) exit 1 ;; esac
+  migrate:
+    needs: guard
+    # A partial rerun can reuse a successful guard and a stale SHA.
+    # Require a fresh owner dispatch before entering Production.
+    if: >-
+      github.repository == 'Levidavidspublic/tempo-rhythm' &&
+      github.actor == 'Division6066' && github.triggering_actor == 'Division6066' &&
+      github.run_attempt == '1' &&
+      github.ref == 'refs/heads/integration' && github.sha == inputs.reviewed_sha
+    concurrency:
+      group: tempo-production
+      cancel-in-progress: false
+    environment: Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Test migration safeguards
+        run: node --test scripts/factory/deploy-insforge-preview.test.mjs
+      - name: Require the reviewed migration set on preview before applying
+        if: inputs.mode == 'apply'
+        env:
+          INSFORGE_PREVIEW_ORIGIN: ${{ vars.INSFORGE_PREVIEW_ORIGIN }}
+          INSFORGE_API_BASE_URL: ${{ secrets.INSFORGE_API_BASE_URL }}
+          INSFORGE_API_KEY: ${{ secrets.INSFORGE_API_KEY }}
+          INSFORGE_TARGET: verify-preview
+        working-directory: insforge
+        run: node ../scripts/factory/deploy-insforge-preview.mjs
+      - name: Revalidate the candidate after waiting for the promotion lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/integration" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Check the production ledger and run the selected mode
+        env:
+          INSFORGE_TARGET: production
+          INSFORGE_PRODUCTION_MODE: ${{ inputs.mode }}
+          INSFORGE_PRODUCTION_ORIGIN: ${{ vars.INSFORGE_PRODUCTION_ORIGIN }}
+          INSFORGE_PRODUCTION_API_KEY: ${{ secrets.INSFORGE_PRODUCTION_API_KEY }}
+        working-directory: insforge
+        run: node ../scripts/factory/deploy-insforge-preview.mjs
