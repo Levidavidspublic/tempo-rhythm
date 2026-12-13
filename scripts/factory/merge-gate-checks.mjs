@@ -55,7 +55,26 @@ export function partitionWait(runs, requiredNames = []) {
 
 import { pathToFileURL } from "node:url";
 
+// Dispatch each command exactly once. The approval command is implemented
+// here so the older dispatcher cannot re-read a different head and request
+// another reviewer after CodeRabbit has already delivered its verdict.
+let completedReviewEntry;
 export function isMergeGateEntry(moduleUrl, argvPath) {
-  if (!argvPath) return false;
+  if (!argvPath || moduleUrl === completedReviewEntry) return false;
   return moduleUrl === pathToFileURL(argvPath).href;
+}
+
+// The CLI imports this entry module before dispatching a gate. Keep ordinary
+// library imports and the read-only scope/checks commands free of network I/O.
+const entry = new URL("./merge-gate.mjs", import.meta.url);
+const command = process.argv[2];
+if (
+  isMergeGateEntry(entry.href, process.argv[1]) &&
+  (command === "coderabbit" || command === "merge")
+) {
+  const { requireApproval } = await import("./coderabbit-approval.mjs");
+  await requireApproval(command);
+  // Set only after successful validation. Errors propagate to the CLI.
+  // The merge command still runs all of its separate integration checks.
+  if (command === "coderabbit") completedReviewEntry = entry.href;
 }
