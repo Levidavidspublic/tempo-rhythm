@@ -41,7 +41,7 @@ AS $fn$
       JOIN public.account_gate g ON g.user_id=u.id
       WHERE g.approval_status='approved'
         AND g.deleted_at IS NULL AND coalesce(g.is_active,true)
-        AND lower(btrim(g.email))=lower(btrim(u.email))
+        -- Gate approval belongs to the UID. Only the current verified mailbox counts.
         AND u.id=auth.uid()
         AND u.email_verified IS TRUE
         AND nullif(btrim(u.email), '') IS NOT NULL

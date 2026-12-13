@@ -25,7 +25,10 @@ describe("verified session benefit", () => {
     expect(source).toContain("u.email_verified IS TRUE");
     expect(source).toContain("g.approval_status='approved'");
     expect(source).toContain("g.deleted_at IS NULL");
-    expect(source).toContain("lower(btrim(g.email))=lower(btrim(u.email))");
+    expect(source).toContain("g.user_id=u.id");
+    expect(source).toContain("nullif(btrim(u.email), ''");
+    expect(source).toContain("sha256(convert_to(lower(btrim(u.email))");
+    expect(source).not.toContain("g.email");
     expect(source).toContain("t.disabled_at IS NULL");
     expect(source).toContain("SET search_path = pg_catalog, pg_temp");
     expect(source).toContain("GRANT EXECUTE ON FUNCTION public.has_complimentary_premium() TO authenticated");
