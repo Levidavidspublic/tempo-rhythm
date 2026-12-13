@@ -44,7 +44,7 @@ export async function verifyRecoveryTarget({ provider, buildId, sha, hostingUser
   }
 }
 
-const productionBackend = "https://2idj6qn3.eu-central.insforge.app";
+export const productionBackend = "https://2idj6qn3.eu-central.insforge.app";
 const activeAccountsQuery = "SELECT count(*)::integer AS approved FROM public.account_gate " +
   "WHERE deleted_at IS NULL AND coalesce(is_active, true) AND approval_status = 'approved'";
 
