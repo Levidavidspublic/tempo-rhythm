@@ -1,6 +1,7 @@
 import { createContext } from "react";
 
-export const ComplimentaryContext = createContext(false);
+export type Benefit = "included" | "absent" | "unavailable";
+export const ComplimentaryContext = createContext<Benefit | "pending">("absent");
 
 type Result = { data: unknown; error: unknown };
 
@@ -9,12 +10,14 @@ export async function readBenefit(
   userId: string,
   currentUser: () => Promise<string | undefined>,
   lookup: () => PromiseLike<Result>
-): Promise<boolean> {
+): Promise<Benefit> {
   try {
-    if (!userId || (await currentUser()) !== userId) return false;
+    if (!userId || (await currentUser()) !== userId) return "absent";
     const { data, error } = await lookup();
-    return error == null && data === true && (await currentUser()) === userId;
+    if (error != null || typeof data !== "boolean") return "unavailable";
+    if (!data || (await currentUser()) !== userId) return "absent";
+    return "included";
   } catch {
-    return false;
+    return "unavailable";
   }
 }

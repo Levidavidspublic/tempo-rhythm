@@ -24,7 +24,15 @@ export function BillingPlan() {
   const plan = useQuery(api.users.getMyPlan, {});
   const [cycle, setCycle] = useState<BillingInterval>("month");
 
-  const included = useContext(ComplimentaryContext);
+  const benefit = useContext(ComplimentaryContext);
+  const included = benefit === "included";
+  if (benefit === "unavailable" && !plan) {
+    return (
+      <div className="bl-state" role="alert">
+        <strong>{t("set.billing.errorTitle")}</strong> {t("set.billing.errorBody")}
+      </div>
+    );
+  }
   if (!plan && !included) {
     return <StateLoading label="set.billing.loading" className="bl-state" />;
   }
@@ -38,6 +46,11 @@ export function BillingPlan() {
 
   return (
     <>
+      {benefit === "unavailable" && (
+        <output>
+          {t("set.billing.errorTitle")} {t("set.billing.errorBody")}
+        </output>
+      )}
       <section
         className="tp-notice"
         data-tone={early ? "done" : "info"}

@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { useEffect, useState, type ReactNode } from "react";
 import getInsforgeClient from "@/lib/insforge/client";
-import { ComplimentaryContext, readBenefit } from "@/lib/insforge/complimentary";
+import { type Benefit, ComplimentaryContext, readBenefit } from "@/lib/insforge/complimentary";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { api } from "@/convex/_generated/api";
 import { DATA_BACKEND } from "@/lib/backend-flag";
@@ -50,46 +50,14 @@ function ConvexApprovalGate({ children }: { children: ReactNode }) {
 function InsforgeApprovalGate({ children }: { children: ReactNode }) {
   const session = useInsforgeSession();
   const me = useAccountGate(session);
-  const [included, setIncluded] = useState<typeof session | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      setIncluded(null);
-      if (session.status !== "signedIn" || me?.status !== "approved") return;
-      try {
-        const client = getInsforgeClient();
-        if (!client) return;
-        const verified = await readBenefit(
-          session.uid,
-          async () => {
-            const result = await client.auth.getCurrentUser();
-            return result.error ? undefined : result.data?.user?.id;
-          },
-          () => client.database.rpc("has_complimentary_premium", {})
-        );
-        if (active && verified) setIncluded(session);
-      } catch {
-        // No benefit on a missing session or unavailable backend.
-      } finally {
-        if (active) timer = setTimeout(refresh, 60_000);
-      }
-    };
-    void refresh();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [session, me?.status]);
   if (session.status === "signedOut") return null;
   if (session.status === "loading" || me === undefined) return <ApprovalLoading />;
   if (me?.status === "error") return <ApprovalReadError />;
   if (me?.status === "approved") {
     return (
-      <ComplimentaryContext.Provider value={included === session}>
+      <VerifiedBenefit key={session.uid} session={session}>
         {children}
-      </ComplimentaryContext.Provider>
+      </VerifiedBenefit>
     );
   }
   return (
@@ -98,6 +66,53 @@ function InsforgeApprovalGate({ children }: { children: ReactNode }) {
       revoked={me?.status !== "pending"}
       backend="insforge"
     />
+  );
+}
+
+function VerifiedBenefit({
+  session,
+  children,
+}: {
+  session: Extract<ReturnType<typeof useInsforgeSession>, { status: "signedIn" }>;
+  children: ReactNode;
+}) {
+  const [snapshot, setSnapshot] = useState<{ session: typeof session; result: Benefit }>();
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      let result: Benefit = "unavailable";
+      try {
+        const client = getInsforgeClient();
+        if (client) {
+          result = await readBenefit(
+            session.uid,
+            async () => {
+              const response = await client.auth.getCurrentUser();
+              if (response.error) throw new Error("Session check unavailable");
+              return response.data?.user?.id;
+            },
+            () => client.database.rpc("has_complimentary_premium", {})
+          );
+        }
+      } catch {
+        result = "unavailable";
+      }
+      if (!active) return;
+      setSnapshot({ session, result });
+      timer = setTimeout(refresh, 60_000);
+    };
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [session]);
+
+  return (
+    <ComplimentaryContext.Provider value={snapshot?.session === session ? snapshot.result : "pending"}>
+      {children}
+    </ComplimentaryContext.Provider>
   );
 }
 
