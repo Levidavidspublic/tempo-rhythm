@@ -19,8 +19,9 @@ export async function getWebBackend(
   if (!session || !(await session.getCurrentUser()).data.user) return null;
   const client = getClient();
   if (!client) return null;
-  const { account, updateProfile, list, create, update } = createTempoBackend(client);
-  return { account, updateProfile, list, create, update };
+  const { account, updateProfile, list, create, update, writeTimeBlock } =
+    createTempoBackend(client);
+  return { account, updateProfile, list, create, update, writeTimeBlock };
 }
 
 type AccountGate = ReturnType<typeof parseAccountGate>;

@@ -245,3 +245,35 @@ test("web refresh precedes SDK access and signed-out sessions never construct a 
   expect(await getWebBackend(signedOut, getClient)).toBeNull();
   expect(calls).toHaveLength(2);
 });
+
+test("planner edits use the atomic RPC with the original version", async () => {
+  const { backend, requests, responses } = fixture({ write_time_block: taskId });
+  const edit = {
+    action: "edit",
+    id: taskId,
+    version: 17,
+    title: "Read",
+    kind: "focus",
+    startMinute: 60,
+    durationMinutes: 10,
+    startsAtMs: 3600000,
+    endsAtMs: 4200000,
+  } as const;
+  expect(await backend.writeTimeBlock(uid, edit)).toBe(taskId);
+  expect(requests.find((r) => r.path === "write_time_block")?.body).toEqual({
+    p_action: "edit",
+    p_id: taskId,
+    p_expected_updated_at: 17,
+    p_title: "Read",
+    p_kind: "focus",
+    p_start_minute: 60,
+    p_duration_minutes: 10,
+    p_starts_at_ms: 3600000,
+    p_ends_at_ms: 4200000,
+  });
+  responses.write_time_block = undefined;
+  await expect(backend.writeTimeBlock(uid, edit)).rejects.toThrow("InsForge request failed");
+  const forged = { ...edit, source: "coach" };
+  await expect(backend.writeTimeBlock(uid, forged)).rejects.toThrow();
+  expect(requests.some((r) => r.path === "time_blocks")).toBe(false);
+});

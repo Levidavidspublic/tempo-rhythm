@@ -97,6 +97,34 @@ export function parseAccountGate(rows: unknown, session: { uid: string; email: s
 
 // Only explicitly listed fields cross the SDK boundary. Never expose private
 // subscription rows, provider tokens, or the complimentary roster.
+const blockDetails = {
+  title: required,
+  startMinute: ms.min(0).max(1439),
+  durationMinutes: ms.min(5).max(720),
+  startsAtMs: ms,
+  endsAtMs: ms,
+  kind: z.enum(["focus", "task", "habit", "break", "other"]),
+};
+const blockAction = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("create"),
+    id,
+    ...blockDetails,
+    localDate: date,
+    taskId: id.optional(),
+    habitId: id.optional(),
+  }),
+  z.strictObject({ action: z.literal("edit"), id, version: ms, ...blockDetails }),
+  z.strictObject({
+    action: z.literal("status"),
+    id,
+    version: ms,
+    status: z.enum(["planned", "done", "skipped"]),
+  }),
+  z.strictObject({ action: z.literal("remove"), id, version: ms }),
+]);
+export type TimeBlockAction = z.input<typeof blockAction>;
+
 const writable = {
   tasks: z.strictObject({
     title: required,
@@ -159,20 +187,6 @@ const writable = {
     committedAt: ms.nullish(),
     reflection: text.nullish(),
   }),
-  time_blocks: z.strictObject({
-    localDate: date,
-    dayPlanId: id.nullish(),
-    title: required,
-    startMinute: ms.min(0).max(1439),
-    durationMinutes: ms.min(5).max(720),
-    startsAtMs: ms,
-    endsAtMs: ms,
-    kind: z.enum(["focus", "task", "habit", "break", "other"]),
-    taskId: id.nullish(),
-    habitId: id.nullish(),
-    status: z.enum(["planned", "done", "skipped"]),
-    source: z.enum(["user", "coach"]),
-  }),
   user_preferences: z.strictObject({
     theme: z.enum(["light", "dark", "system"]).optional(),
     locale: z.enum(["en", "he"]).optional(),
@@ -192,6 +206,16 @@ const writable = {
 };
 const readable = {
   ...writable,
+  time_blocks: z.strictObject({
+    localDate: date,
+    dayPlanId: id.nullish(),
+    ...blockDetails,
+    taskId: id.nullish(),
+    habitId: id.nullish(),
+    status: z.enum(["planned", "done", "skipped"]),
+    source: z.enum(["user", "coach"]),
+  }),
+
   tasks: writable.tasks.extend({ repeatCfgId: id.nullish() }),
   messages: z.object({
     conversationId: id,
@@ -379,6 +403,21 @@ export function createTempoBackend({ auth, database }: TempoClient) {
       );
       if (rows.length !== 1 || !rows[0]) throw new Error("Profile update not confirmed");
       return profile.parse(decode(profile, rows[0]));
+    },
+    // The planner RPC owns version advancement, provenance and link liveness.
+    async writeTimeBlock(uid: string, input: TimeBlockAction) {
+      const action = blockAction.parse(input);
+      await approved(uid);
+      const params = Object.fromEntries(
+        Object.entries(encode(action)).map(([name, value]) => [
+          name === "version" ? "p_expected_updated_at" : "p_" + name,
+          value,
+        ])
+      );
+      const result = await read(database.rpc("write_time_block", params));
+      await check(uid);
+      if (result !== action.id.toLowerCase()) throw new Error("Time block write not confirmed");
+      return result;
     },
     async list<K extends Resource>(uid: string, table: K): Promise<TempoRow<K>[]> {
       if (!Object.hasOwn(readable, table)) throw new Error("Invalid collection");
