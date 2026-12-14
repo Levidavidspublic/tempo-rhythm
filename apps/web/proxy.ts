@@ -86,10 +86,19 @@ const appProxy = convexAuthNextjsMiddleware(async (request: NextRequest, ctx) =>
     },
     hasInsforgeSession
   );
-  if (entry.denied) {
+  if (entry.denied && entry.redirect) {
+    if (request.method === "GET" && !/^\/(?:api|trpc)(?:\/|$)/.test(request.nextUrl.pathname)) {
+      const response = nextjsMiddlewareRedirect(request, entry.redirect);
+      response.headers.set("cache-control", "no-store");
+      return response;
+    }
     return new NextResponse("Tempo could not verify access for this account.", {
       status: 403,
-      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        link: `<${entry.redirect}>; rel="alternate"`,
+      },
     });
   }
   if (entry.redirect) return nextjsMiddlewareRedirect(request, entry.redirect);

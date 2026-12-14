@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import { NextRequest } from "next/server";
 import { CALENDAR_E2E_BYPASS_OPTION, hasAuthenticatedEntrySession } from "../rootEntry";
-import { decidePairedEntry, hasPairedEntryIdentity } from "./paired-entry";
+import { decidePairedEntry, hasPairedEntryIdentity, PAIRING_RECOVERY_QUERY } from "./paired-entry";
 import { readInsforgeEntryIdentity } from "./server-session";
 
 const convex = {
@@ -131,7 +131,13 @@ describe("paired app entry", () => {
       redirect: "/sign-in?next=%2Ftoday",
       denied: false,
     });
-    expect(decidePairedEntry(protectedPage, true)).toEqual({ redirect: null, denied: true });
+    const denied = decidePairedEntry({ ...protectedPage, search: "?view=week" }, true);
+    expect(denied.denied).toBe(true);
+    const recovery = new URL(denied.redirect ?? "/", "https://tempo.example.test");
+    expect(recovery.origin).toBe("https://tempo.example.test");
+    expect(recovery.pathname).toBe("/sign-in");
+    expect(recovery.searchParams.get("next")).toBe("/today?view=week");
+    expect(recovery.searchParams.get(PAIRING_RECOVERY_QUERY)).toBe("1");
     for (const [pathname, search] of [
       ["/sign-in", "?next=%2Ftoday"],
       ["/sign-in/verify", "?next=%2Ftoday"],

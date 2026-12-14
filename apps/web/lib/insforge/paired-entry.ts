@@ -15,14 +15,16 @@ type InsforgeEntryIdentity = Readonly<{
   gate: Record<string, unknown> | null;
 }>;
 
+export const PAIRING_RECOVERY_QUERY = "pairingRejected";
+
 export function decidePairedEntry(
   input: Parameters<typeof decideEntryRedirect>[0],
   hasInsforgeSession: boolean
 ) {
   const redirect = decideEntryRedirect(input);
   if (redirect && !input.isAuthenticated && hasInsforgeSession) {
-    // The sign-in page immediately advances an existing InsForge session.
-    return { redirect: null, denied: true };
+    // A valid InsForge session still needs proof that both sessions match an approved account.
+    return { redirect: `${redirect}&${PAIRING_RECOVERY_QUERY}=1`, denied: true };
   }
   return { redirect, denied: false };
 }
