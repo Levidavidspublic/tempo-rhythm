@@ -1,3 +1,4 @@
+import { reconcileHistory } from "./reconcile-insforge-history.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -125,4 +126,20 @@ test("a successful POST without a durable receipt stops the next migration", asy
   process.env.INSFORGE_PRODUCTION_MODE = "apply";
   await assert.rejects(main(), /history after apply/);
   assert.deepEqual(calls, ["GET", "POST", "GET"]);
+});
+
+test("unknown and incomplete launch receipts fail closed", () => {
+  const fake = { name: "launch-waitlist-signups", statements: ["SELECT 1"] };
+  const records = new Map([["20261204100000", fake]]);
+  assert.throws(() => reconcileHistory("production", records, []), /historical receipt/);
+  records.set("20261204093758", { ...fake, name: "waitlist" });
+  assert.throws(() => reconcileHistory("production", records, []), /historical receipt/);
+  const ordinary = [{ version: "20261205150000", name: "unchanged", sql: "SELECT 1;" }];
+  assert.deepEqual(reconcileHistory("preview", records, ordinary), { files: ordinary, verified: [] });
+  assert.deepEqual(reconcileHistory("production", new Map(), ordinary), { files: ordinary, verified: [] });
+});
+
+test("an unknown preview waitlist receipt never qualifies for production", () => {
+  const applied = new Map([["20261204093744", { name: "waitlist", statements: ["SELECT 1"] }]]);
+  assert.throws(() => reconcileHistory("preview", applied, []), /historical receipt/);
 });
