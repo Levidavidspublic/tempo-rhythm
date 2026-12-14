@@ -22,7 +22,7 @@ For cloud agent tasks (for example an agent mention on a PR). The commands match
 The environment setup script may already have run `bun install` and installed Chromium. The agent phase may have no internet.
 
 Before you finish, run all of these from the repo root, in order. Run every step even if an earlier one fails:
-0. Make sure Bun is 1.3.9 (older Bun has no `describe.serial` and misreads `bun.lock`, which gives mismatched `react`/`react-dom`). Run `bun --version`. If it does not print `1.3.9`, run `curl -fsSL https://bun.sh/install | bash -s bun-v1.3.9 && export PATH=$HOME/.bun/bin:$PATH`, then check `bun --version` again. Then run `bun install --frozen-lockfile` (again, if it already ran with another Bun). If Bun 1.3.9 can't be installed (no internet), report `UNKNOWN: bun 1.3.9 (install blocked)` and run the rest anyway.
+0. Make sure Bun is 1.4.2 (matches the primary CI runtime and supports the Windows KB-04 Chromium fixture). Run `bun --version`. If it does not print `1.4.2`, run `curl -fsSL https://bun.sh/install | bash -s bun-v1.4.2 && export PATH=$HOME/.bun/bin:$PATH`, then check `bun --version` again. Then run `bun install --frozen-lockfile` (again, if it already ran with another Bun). If Bun 1.4.2 can't be installed (no internet), report `UNKNOWN: bun 1.4.2 (install blocked)` and run the rest anyway.
 1. `bun install --frozen-lockfile` (skip if step 0 just ran it)
 2. `bun run lint`
 3. `bun run typecheck`
