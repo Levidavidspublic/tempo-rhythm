@@ -1,6 +1,6 @@
 import { reconcileHistory } from "./reconcile-insforge-history.mjs";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -142,4 +142,124 @@ test("unknown and incomplete launch receipts fail closed", () => {
 test("an unknown preview waitlist receipt never qualifies for production", () => {
   const applied = new Map([["20261204093744", { name: "waitlist", statements: ["SELECT 1"] }]]);
   assert.throws(() => reconcileHistory("preview", applied, []), /historical receipt/);
+});
+
+// Synthetic digests only. Neither the migration ledger nor SQL text carries the roster.
+const digest = (text) => createHash("sha256").update(text).digest("hex");
+const approved = Array.from({ length: 9 }, (_, i) => digest(String(i))).sort();
+const complete = { total: 9, disabled: 0, digests: [...approved].reverse() };
+const empty = { total: 0, disabled: 0, digests: null };
+
+function rosterHarness(t) {
+  const env = process.env;
+  const cwd = process.cwd();
+  t.after(() => {
+    process.env = env;
+    process.chdir(cwd);
+  });
+  process.chdir(fileURLToPath(dir));
+  process.env = {
+    INSFORGE_TARGET: "production",
+    INSFORGE_PRODUCTION_MODE: "roster-apply",
+    INSFORGE_PREVIEW_ORIGIN: preview,
+    INSFORGE_API_BASE_URL: preview,
+    INSFORGE_API_KEY: randomUUID(),
+    INSFORGE_PRODUCTION_ORIGIN: productionBackend,
+    INSFORGE_PRODUCTION_API_KEY: randomUUID(),
+    TEMPO_ROSTER_COMMITMENT: digest(approved.join("\n")),
+  };
+  const state = {
+    preview: complete, production: empty, after: complete, calls: [], writes: 0,
+    previewHistory: history, productionHistory: history,
+  };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const production = url.origin === productionBackend;
+    const key = production ? process.env.INSFORGE_PRODUCTION_API_KEY : process.env.INSFORGE_API_KEY;
+    assert.ok(options.headers.Authorization === "Bearer " + key);
+    assert.equal(options.redirect, "error");
+    assert.ok(production || url.origin === preview);
+    const target = production ? "production" : "preview";
+    if (url.pathname === "/api/database/migrations") {
+      state.calls.push(target + " ledger");
+      assert.equal(options.method, "GET");
+      return Response.json({ migrations: state[target + "History"] });
+    }
+    assert.equal(url.pathname, "/api/database/advance/rawsql");
+    assert.equal(options.method, "POST");
+    const { query, params } = JSON.parse(options.body);
+    if (query.includes("provision_complimentary_testers")) {
+      state.writes++;
+      state.calls.push(target + " provision");
+      assert.ok(production);
+      assert.equal(query.replace(/\s+/g, " "),
+        "SELECT public.provision_complimentary_testers( ARRAY[$1,$2,$3,$4,$5,$6,$7,$8,$9]::text[])");
+      assert.deepEqual(params, approved);
+      if (state.failure) throw new Error(state.failure);
+      state.production = state.after;
+      return Response.json({ rows: [{ provision_complimentary_testers: "" }] });
+    }
+    state.calls.push(target + " read");
+    assert.match(query, /^SELECT count\(\*\).*FROM public\.complimentary_testers$/s);
+    assert.deepEqual(params, []);
+    return Response.json({ rows: [state[target]] });
+  });
+  return state;
+}
+
+test("roster apply binds all nine once after both ledgers and reads back the approved set", async (t) => {
+  const state = rosterHarness(t);
+  await main();
+  assert.deepEqual(state.calls, [
+    "preview ledger", "production ledger", "preview read", "production read",
+    "production provision", "production read",
+  ]);
+  await main();
+  process.env.INSFORGE_PRODUCTION_MODE = "roster-verify";
+  await main();
+  assert.equal(state.writes, 1);
+});
+
+for (const [label, change] of [
+  ["missing commitment", () => { delete process.env.TEMPO_ROSTER_COMMITMENT; }],
+  ["wrong commitment", () => { process.env.TEMPO_ROSTER_COMMITMENT = digest("wrong"); }],
+  ["same project", () => {
+    process.env.INSFORGE_API_BASE_URL = process.env.INSFORGE_PREVIEW_ORIGIN = productionBackend;
+  }],
+  ["reused credential", () => { process.env.INSFORGE_API_KEY = process.env.INSFORGE_PRODUCTION_API_KEY; }],
+  ["pending preview", (s) => { s.previewHistory = history.slice(0, -1); }],
+  ["pending production", (s) => { s.productionHistory = history.slice(0, -1); }],
+  ["empty preview", (s) => { s.preview = empty; }],
+  ["duplicate preview", (s) => { s.preview = { ...complete, digests: Array(9).fill(approved[0]) }; }],
+  ["disabled preview", (s) => { s.preview = { ...complete, disabled: 1 }; }],
+  ["malformed preview", (s) => { s.preview = { ...complete, digests: [...approved.slice(1), "bad"] }; }],
+  ["partial production", (s) => { s.production = { total: 8, disabled: 0, digests: null }; }],
+  ["changed production", (s) => {
+    s.production = { ...complete, digests: [...approved.slice(1), digest("other")] };
+  }],
+  ["disabled production", (s) => { s.production = { ...complete, disabled: 1 }; }],
+  ["verify against empty production", () => { process.env.INSFORGE_PRODUCTION_MODE = "roster-verify"; }],
+]) {
+  test("no roster write for " + label, async (t) => {
+    const state = rosterHarness(t);
+    change(state);
+    await assert.rejects(main(), /Roster verification failed/);
+    assert.equal(state.writes, 0);
+  });
+}
+
+test("a missing durable roster receipt fails closed without a retry", async (t) => {
+  const state = rosterHarness(t);
+  state.after = empty;
+  await assert.rejects(main(), /Roster verification failed/);
+  assert.equal(state.writes, 1);
+  assert.equal(state.calls.at(-1), "production read");
+});
+
+test("provider failures cannot leak a roster or cause an automatic second attempt", async (t) => {
+  const state = rosterHarness(t);
+  state.failure = "provider details: " + approved.join(",");
+  await assert.rejects(main(), {
+    message: "Roster verification failed. Check configuration, history and roster state.",
+  });
+  assert.equal(state.writes, 1);
 });
