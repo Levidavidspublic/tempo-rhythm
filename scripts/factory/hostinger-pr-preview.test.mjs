@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPreview, previewRow, temporaryGitHubError } from './hostinger-pr-preview.mjs';
+import { findPreview, previewRow, probeServedRevision, temporaryGitHubError } from './hostinger-pr-preview.mjs';
 
 test('only transient GitHub transport and HTTP failures can be retried', () => {
   for (const status of [408, 429, 500, 503]) {
@@ -41,4 +41,54 @@ test('checks live PR state, commit resolution and the tested preview URL', async
   await assert.rejects(findPreview(input, async () => ({ state: 'closed' }), pages), /closed/);
   await assert.rejects(findPreview(input, async path => path.includes('/commits/') ? { sha: 'different' } : api(path), pages), /resolve/);
   await assert.rejects(findPreview({ ...input, expectedUrl: 'https://other.hostingersite.com' }, api, pages), /URL changed/);
+});
+
+test('health probe reports only fixed failure categories and safe HTTP statuses', async () => {
+  const privateDetail = 'https://private.invalid/path?value=redaction-fixture';
+  const rejected = code => () => {
+    throw new TypeError(privateDetail, { cause: { code, message: privateDetail } });
+  };
+  const valid = { ok: true, service: 'tempo-web', revision: head };
+  const cases = [
+    ['dns', rejected('ENOTFOUND')],
+    ['dns', rejected('EAI_AGAIN')],
+    ['tls', rejected('CERT_HAS_EXPIRED')],
+    ['tls', rejected('ERR_TLS_CERT_ALTNAME_INVALID')],
+    ['timeout', rejected('UND_ERR_CONNECT_TIMEOUT')],
+    ['timeout', () => { throw new DOMException(privateDetail, 'TimeoutError'); }],
+    ['transport', rejected('ECONNRESET')],
+    ['transport', rejected(privateDetail)],
+    ['http-503', () => new Response(privateDetail, { status: 503, statusText: privateDetail })],
+    ['invalid-response', () => ({ status: privateDetail })],
+    ['malformed-json', () => new Response(privateDetail)],
+    ['malformed-payload', () => Response.json(null)],
+    ['malformed-payload', () => Response.json({ ...valid, revision: head.slice(0, 7) })],
+    ['unhealthy', () => Response.json({ ...valid, ok: false })],
+    ['wrong-service', () => Response.json({ ...valid, service: privateDetail })],
+    ['wrong-revision', () => Response.json({ ...valid, revision: 'a'.repeat(40) })],
+    ['transport', () => ({ status: 200, json: rejected('UND_ERR_SOCKET') })],
+    ['timeout', () => ({ status: 200, json: rejected('UND_ERR_BODY_TIMEOUT') })],
+  ];
+  for (const [expected, fetchHealth] of cases) {
+    assert.equal(await probeServedRevision(url, head, fetchHealth), expected);
+  }
+});
+
+test('health probe accepts only an exact, fresh HTTPS revision check', async () => {
+  const neverFetch = () => assert.fail('Invalid target was fetched');
+  for (const invalidOrigin of ['http://' + host, url + '/extra', 'https://user@' + host, 'invalid']) {
+    assert.equal(await probeServedRevision(invalidOrigin, head, neverFetch), 'invalid-target');
+  }
+  assert.equal(await probeServedRevision(url, head.slice(0, 7), neverFetch), 'invalid-target');
+  const exact = await probeServedRevision(url, head, async (healthUrl, options) => {
+    assert.equal(healthUrl.origin, url);
+    assert.equal(healthUrl.pathname, '/api/health');
+    assert.match(healthUrl.searchParams.get('revision-check'), /^\d+$/);
+    assert.deepEqual(Object.keys(options).sort(), ['cache', 'redirect', 'signal']);
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.redirect, 'error');
+    assert.ok(options.signal instanceof AbortSignal);
+    return Response.json({ ok: true, service: 'tempo-web', revision: head });
+  });
+  assert.equal(exact, 'match');
 });
