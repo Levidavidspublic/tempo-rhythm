@@ -1,0 +1,217 @@
+import { expect, test } from "bun:test";
+import { createClient } from "@insforge/sdk";
+import { createMobileBackend } from "../../../mobile/lib/tempo-backend";
+import { createTempoBackend } from "../../../../packages/utils/src/tempo-backend";
+
+const uid = "e3109fa2-21f4-4d10-badf-049a54001234";
+const key = "71235aad-a8e3-4b90-b003-ed15179d94b6";
+const user = { id: uid, email: "person@example.invalid", emailVerified: true } as const;
+const gate = {
+  user_id: uid,
+  email: user.email,
+  approval_status: "approved",
+  user_type: "free",
+  is_active: true,
+  role: "user",
+  deleted_at: null,
+};
+const profile = { user_id: uid, name: "Name", full_name: null, onboarded_at: null };
+const task = {
+  id: key,
+  user_id: uid,
+  title: "Plan",
+  status: "todo",
+  priority: "medium",
+  due_at: 1000,
+  energy: null,
+  created_at: 1,
+  updated_at: 2,
+  deleted_at: null,
+};
+
+// Exercise the installed InsForge SDK and PostgREST serialization without a network.
+function fixture(overrides: Record<string, unknown> = {}) {
+  const requests: {
+    path: string;
+    params: URLSearchParams;
+    method: string;
+    body: Record<string, unknown>;
+  }[] = [];
+  const responses: Record<string, unknown> = {
+    current: { user },
+    account_gate: [gate],
+    profiles: [profile],
+    has_complimentary_premium: true,
+    tasks: [task],
+    ...overrides,
+  };
+  const transport = async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const path = url.pathname.split("/").at(-1) ?? "";
+    requests.push({
+      path,
+      params: url.searchParams,
+      method: init?.method ?? "GET",
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : {},
+    });
+    const value = responses[path];
+    return value === undefined ? Response.json({}, { status: 403 }) : Response.json(value);
+  };
+  const client = createClient({
+    baseUrl: "https://example.invalid",
+    isServerMode: true,
+    fetch: Object.assign(transport, { preconnect: fetch.preconnect }),
+    retryCount: 0,
+  });
+  client.setAccessToken("local-test-session");
+  return { client, requests, responses, backend: createTempoBackend(client) };
+}
+
+test.each(["pending", "revoked"])("%s never reads profile or benefits", async (status) => {
+  const { backend, requests } = fixture({
+    account_gate: [{ ...gate, approval_status: status, user_type: "paid" }],
+  });
+  expect(await backend.account()).toMatchObject({
+    access: { status },
+    premium: false,
+    profile: null,
+  });
+  await expect(backend.list(uid, "tasks")).rejects.toThrow("Approval required");
+  expect(requests.every((r) => ["current", "account_gate"].includes(r.path))).toBe(true);
+});
+
+test("rejects foreign, deleted, duplicate and inactive owners before mutations", async () => {
+  for (const rows of [
+    [{ ...gate, user_id: key }],
+    [{ ...gate, deleted_at: 0 }],
+    [gate, gate],
+    [{ ...gate, is_active: false }],
+    [],
+  ]) {
+    const { backend, requests } = fixture({ account_gate: rows });
+    await expect(backend.updateProfile(uid, { name: "Other" })).rejects.toThrow(
+      "Approval required"
+    );
+    expect(requests.some((r) => r.method === "PATCH")).toBe(false);
+  }
+});
+
+test("paid or verified complimentary access only", async () => {
+  const { backend, responses } = fixture();
+  expect(await backend.account()).toMatchObject({
+    premium: true,
+    profile: { name: "Name", fullName: null },
+  });
+  responses.has_complimentary_premium = "true";
+  expect((await backend.account()).premium).toBe(false);
+  responses.account_gate = [{ ...gate, user_type: "paid" }];
+  responses.has_complimentary_premium = false;
+  expect((await backend.account()).premium).toBe(true);
+  responses.current = { user: { ...user, emailVerified: false } };
+  await expect(backend.account()).rejects.toThrow();
+});
+
+test("profile writes map only editable fields and require the same owner", async () => {
+  const { backend, requests, responses } = fixture();
+  await backend.updateProfile(uid, { fullName: "Name" });
+  const write = requests.find((r) => r.method === "PATCH");
+  expect(write?.params.get("user_id")).toBe("eq." + uid);
+  expect(write?.body).toEqual({ full_name: "Name", updated_at: expect.any(Number) });
+  responses.profiles = [{ ...profile, user_id: key }];
+  await expect(backend.account()).rejects.toThrow("Unexpected owner");
+});
+
+test("Expo task list maps nullable columns and scopes reads and writes", async () => {
+  const { client, requests } = fixture();
+  const mobile = createMobileBackend(client);
+  const [first] = await mobile.tasks(uid);
+  expect(first).toMatchObject({ _id: key, dueAt: 1000, energy: undefined });
+  expect(
+    await mobile.create(uid, "tasks", { title: "Plan", priority: "medium", status: "todo" })
+  ).toBe(key);
+  await mobile.update(uid, "tasks", key, { completedAt: 100, status: "done" });
+  const [list, insert, patch] = requests.filter((r) => r.path === "tasks");
+  expect(list?.params.get("deleted_at")).toBe("is.null");
+  expect(list?.params.get("user_id")).toBe("eq." + uid);
+  expect(insert?.body).toMatchObject({ user_id: uid, title: "Plan" });
+  expect(patch?.params.get("user_id")).toBe("eq." + uid);
+  expect(patch?.params.get("id")).toBe("eq." + key);
+  expect(patch?.body).toMatchObject({ completed_at: 100, status: "done" });
+});
+
+test("rejects identity injection, foreign rows and an account switch", async () => {
+  const { backend, client, requests, responses } = fixture();
+  const malicious = { title: "Mine", user_id: key };
+  await expect(backend.update(uid, "tasks", key, malicious)).rejects.toThrow();
+  expect(requests).toHaveLength(0);
+  responses.tasks = [{ ...task, user_id: key }];
+  await expect(backend.list(uid, "tasks")).rejects.toThrow("Unexpected owner");
+  const auth = Object.create(client.auth);
+  let calls = 0;
+  auth.getCurrentUser = async () => ({
+    data: { user: ++calls === 1 ? user : { ...user, id: key } },
+    error: null,
+  });
+  await expect(createTempoBackend({ auth, database: client.database }).account()).rejects.toThrow(
+    "Session changed"
+  );
+});
+
+test("OTP, native Google and PKCE use the same verified identity", async () => {
+  const { client } = fixture();
+  const auth = Object.create(client.auth);
+  const session = { data: { user }, error: null };
+  auth.signInWithOtp = async (args: unknown) => {
+    expect(args).toEqual({ email: user.email });
+    return { data: { success: true }, error: null };
+  };
+  auth.verifyOtp = async () => session;
+  auth.signInWithIdToken = async () => session;
+  auth.signInWithOAuth = async (provider: string, options: unknown) => {
+    expect(provider).toBe("google");
+    expect(options).toEqual({
+      redirectTo: "tempo-rhythm://auth/callback",
+      skipBrowserRedirect: true,
+    });
+    return {
+      data: { url: "https://example.invalid/login", codeVerifier: "verifier" },
+      error: null,
+    };
+  };
+  auth.exchangeOAuthCode = async (code: string, verifier: string) => {
+    expect([code, verifier]).toEqual(["code", "verifier"]);
+    return session;
+  };
+  const mobile = createMobileBackend({ auth, database: client.database });
+  await mobile.requestCode(" PERSON@example.invalid ");
+  await expect(mobile.verifyCode(user.email, "123")).rejects.toThrow();
+  expect(await mobile.verifyCode(user.email, "012345")).toEqual(user);
+  expect(await mobile.googleIdToken("native")).toEqual(user);
+  const start = await mobile.startGoogle();
+  expect(await mobile.finishGoogle("code", start.codeVerifier)).toEqual(user);
+  await expect(createTempoBackend(client).startGoogle("http://example.invalid")).rejects.toThrow(
+    "Invalid callback"
+  );
+});
+
+test("preference writes honor column grants and reject missing confirmations", async () => {
+  const { backend, requests, responses } = fixture({
+    user_preferences: [{ user_id: uid, id: key }],
+  });
+  await backend.create(uid, "user_preferences", { locale: "he", weekStartsOn: 0 });
+  expect(requests.find((r) => r.method === "POST")?.body).toEqual({
+    locale: "he",
+    week_starts_on: 0,
+    user_id: uid,
+  });
+  responses.user_preferences = [];
+  await expect(backend.update(uid, "user_preferences", key, { theme: "dark" })).rejects.toThrow(
+    "Write not confirmed"
+  );
+});
+
+test("a denied read never becomes an empty list and a failed benefit lookup grants nothing", async () => {
+  const { backend } = fixture({ has_complimentary_premium: undefined });
+  await expect(backend.list(uid, "notes")).rejects.toThrow("InsForge request failed");
+  await expect(backend.account()).rejects.toThrow("InsForge request failed");
+});

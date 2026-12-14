@@ -1,15 +1,25 @@
 "use client";
 
+import {
+  createTempoBackend,
+  gateColumns,
+  parseAccountGate,
+} from "../../../../packages/utils/src/tempo-backend";
+import getInsforgeClient from "./client";
 import { useEffect, useState } from "react";
 import { isInsforgeE2eMode } from "./e2e-mode";
 import { getOwnerRowTransport } from "./owner-row-transport";
 import type { InsforgeSession } from "./session";
 
-type AccountGate = {
-  status: "pending" | "approved" | "revoked";
-  isAdmin: boolean;
-  email: string;
-};
+/** Cookie-backed data operations only. Sign-in and sign-out use SSR actions. */
+export function getWebBackend() {
+  const client = getInsforgeClient();
+  if (!client) return null;
+  const { account, updateProfile, list, create, update } = createTempoBackend(client);
+  return { account, updateProfile, list, create, update };
+}
+
+type AccountGate = ReturnType<typeof parseAccountGate>;
 
 type AccountGateResult = AccountGate | { status: "error" } | null;
 
@@ -30,27 +40,9 @@ export async function readAccountGate(
     if (!transport) return { status: "error" };
     const rows = await transport.select(
       { table: "account_gate", uid: session.uid },
-      { select: "user_id,approval_status,role,email,is_active,deleted_at", filters: [] }
+      { select: gateColumns, filters: [] }
     );
-    if (!Array.isArray(rows) || rows.length !== 1) return null;
-    const row: unknown = rows[0];
-    if (typeof row !== "object" || row === null) return null;
-    const {
-      user_id: uid,
-      approval_status: status,
-      role,
-      email,
-      is_active: active,
-      deleted_at: deletedAt,
-    } = row as Record<string, unknown>;
-    if (uid !== session.uid || (active !== null && active !== true) || deletedAt !== null)
-      return null;
-    if (status !== "pending" && status !== "approved" && status !== "revoked") return null;
-    return {
-      status,
-      isAdmin: role === "admin",
-      email: typeof email === "string" ? email : session.email,
-    };
+    return parseAccountGate(rows, session);
   } catch {
     return { status: "error" };
   }
