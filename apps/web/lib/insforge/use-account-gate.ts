@@ -5,15 +5,19 @@ import {
   gateColumns,
   parseAccountGate,
 } from "../../../../packages/utils/src/tempo-backend";
-import getInsforgeClient from "./client";
+import getInsforgeClient, { makeInsforgeSessionSource } from "./client";
 import { useEffect, useState } from "react";
 import { isInsforgeE2eMode } from "./e2e-mode";
 import { getOwnerRowTransport } from "./owner-row-transport";
 import type { InsforgeSession } from "./session";
 
 /** Cookie-backed data operations only. Sign-in and sign-out use SSR actions. */
-export function getWebBackend() {
-  const client = getInsforgeClient();
+export async function getWebBackend(
+  session = makeInsforgeSessionSource(),
+  getClient = getInsforgeClient
+) {
+  if (!session || !(await session.getCurrentUser()).data.user) return null;
+  const client = getClient();
   if (!client) return null;
   const { account, updateProfile, list, create, update } = createTempoBackend(client);
   return { account, updateProfile, list, create, update };

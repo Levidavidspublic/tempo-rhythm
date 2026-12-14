@@ -350,19 +350,19 @@ export function createTempoBackend({ auth, database }: TempoClient) {
         await check(user.id);
         return { user, access, premium: false, profile: null };
       }
-      const [rows, complimentary] = await Promise.all([
+      const [rows, premium] = await Promise.all([
         owned(
           user.id,
           from("profiles").select("user_id,name,full_name,onboarded_at").eq("user_id", user.id)
         ),
-        read(database.rpc("has_complimentary_premium", {})),
+        access.paid ? true : read(database.rpc("has_complimentary_premium", {})),
       ]);
       await check(user.id);
       if (rows.length !== 1 || !rows[0]) throw new Error("Profile unavailable");
       return {
         user,
         access,
-        premium: access.paid || complimentary === true,
+        premium: flag.parse(premium),
         profile: profile.parse(decode(profile, rows[0])),
       };
     },

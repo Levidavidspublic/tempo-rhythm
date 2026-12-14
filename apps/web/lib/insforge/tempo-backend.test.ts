@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
+import { getWebBackend } from "./use-account-gate";
 import { createClient } from "@insforge/sdk";
 import { createMobileBackend } from "../../../mobile/lib/tempo-backend";
 import { createTempoBackend } from "../../../../packages/utils/src/tempo-backend";
 
 const uid = "e3109fa2-21f4-4d10-badf-049a54001234";
-const key = "71235aad-a8e3-4b90-b003-ed15179d94b6";
+const taskId = "71235aad-a8e3-4b90-b003-ed15179d94b6";
 const user = { id: uid, email: "person@example.invalid", emailVerified: true } as const;
 const gate = {
   user_id: uid,
@@ -17,7 +18,7 @@ const gate = {
 };
 const profile = { user_id: uid, name: "Name", full_name: null, onboarded_at: null };
 const task = {
-  id: key,
+  id: taskId,
   user_id: uid,
   title: "Plan",
   status: "todo",
@@ -82,7 +83,7 @@ test.each(["pending", "revoked"])("%s never reads profile or benefits", async (s
 
 test("rejects foreign, deleted, duplicate and inactive owners before mutations", async () => {
   for (const rows of [
-    [{ ...gate, user_id: key }],
+    [{ ...gate, user_id: taskId }],
     [{ ...gate, deleted_at: 0 }],
     [gate, gate],
     [{ ...gate, is_active: false }],
@@ -102,10 +103,14 @@ test("paid or verified complimentary access only", async () => {
     premium: true,
     profile: { name: "Name", fullName: null },
   });
-  responses.has_complimentary_premium = "true";
+  for (const invalid of ["true", null, {}]) {
+    responses.has_complimentary_premium = invalid;
+    await expect(backend.account()).rejects.toThrow();
+  }
+  responses.has_complimentary_premium = false;
   expect((await backend.account()).premium).toBe(false);
   responses.account_gate = [{ ...gate, user_type: "paid" }];
-  responses.has_complimentary_premium = false;
+  responses.has_complimentary_premium = undefined;
   expect((await backend.account()).premium).toBe(true);
   responses.current = { user: { ...user, emailVerified: false } };
   await expect(backend.account()).rejects.toThrow();
@@ -117,7 +122,7 @@ test("profile writes map only editable fields and require the same owner", async
   const write = requests.find((r) => r.method === "PATCH");
   expect(write?.params.get("user_id")).toBe("eq." + uid);
   expect(write?.body).toEqual({ full_name: "Name", updated_at: expect.any(Number) });
-  responses.profiles = [{ ...profile, user_id: key }];
+  responses.profiles = [{ ...profile, user_id: taskId }];
   await expect(backend.account()).rejects.toThrow("Unexpected owner");
 });
 
@@ -125,31 +130,31 @@ test("Expo task list maps nullable columns and scopes reads and writes", async (
   const { client, requests } = fixture();
   const mobile = createMobileBackend(client);
   const [first] = await mobile.tasks(uid);
-  expect(first).toMatchObject({ _id: key, dueAt: 1000, energy: undefined });
+  expect(first).toMatchObject({ _id: taskId, dueAt: 1000, energy: undefined });
   expect(
     await mobile.create(uid, "tasks", { title: "Plan", priority: "medium", status: "todo" })
-  ).toBe(key);
-  await mobile.update(uid, "tasks", key, { completedAt: 100, status: "done" });
+  ).toBe(taskId);
+  await mobile.update(uid, "tasks", taskId, { completedAt: 100, status: "done" });
   const [list, insert, patch] = requests.filter((r) => r.path === "tasks");
   expect(list?.params.get("deleted_at")).toBe("is.null");
   expect(list?.params.get("user_id")).toBe("eq." + uid);
   expect(insert?.body).toMatchObject({ user_id: uid, title: "Plan" });
   expect(patch?.params.get("user_id")).toBe("eq." + uid);
-  expect(patch?.params.get("id")).toBe("eq." + key);
+  expect(patch?.params.get("id")).toBe("eq." + taskId);
   expect(patch?.body).toMatchObject({ completed_at: 100, status: "done" });
 });
 
 test("rejects identity injection, foreign rows and an account switch", async () => {
   const { backend, client, requests, responses } = fixture();
-  const malicious = { title: "Mine", user_id: key };
-  await expect(backend.update(uid, "tasks", key, malicious)).rejects.toThrow();
+  const malicious = { title: "Mine", user_id: taskId };
+  await expect(backend.update(uid, "tasks", taskId, malicious)).rejects.toThrow();
   expect(requests).toHaveLength(0);
-  responses.tasks = [{ ...task, user_id: key }];
+  responses.tasks = [{ ...task, user_id: taskId }];
   await expect(backend.list(uid, "tasks")).rejects.toThrow("Unexpected owner");
   const auth = Object.create(client.auth);
   let calls = 0;
   auth.getCurrentUser = async () => ({
-    data: { user: ++calls === 1 ? user : { ...user, id: key } },
+    data: { user: ++calls === 1 ? user : { ...user, id: taskId } },
     error: null,
   });
   await expect(createTempoBackend({ auth, database: client.database }).account()).rejects.toThrow(
@@ -196,7 +201,7 @@ test("OTP, native Google and PKCE use the same verified identity", async () => {
 
 test("preference writes honor column grants and reject missing confirmations", async () => {
   const { backend, requests, responses } = fixture({
-    user_preferences: [{ user_id: uid, id: key }],
+    user_preferences: [{ user_id: uid, id: taskId }],
   });
   await backend.create(uid, "user_preferences", { locale: "he", weekStartsOn: 0 });
   expect(requests.find((r) => r.method === "POST")?.body).toEqual({
@@ -205,7 +210,7 @@ test("preference writes honor column grants and reject missing confirmations", a
     user_id: uid,
   });
   responses.user_preferences = [];
-  await expect(backend.update(uid, "user_preferences", key, { theme: "dark" })).rejects.toThrow(
+  await expect(backend.update(uid, "user_preferences", taskId, { theme: "dark" })).rejects.toThrow(
     "Write not confirmed"
   );
 });
@@ -214,4 +219,29 @@ test("a denied read never becomes an empty list and a failed benefit lookup gran
   const { backend } = fixture({ has_complimentary_premium: undefined });
   await expect(backend.list(uid, "notes")).rejects.toThrow("InsForge request failed");
   await expect(backend.account()).rejects.toThrow("InsForge request failed");
+});
+
+test("web refresh precedes SDK access and signed-out sessions never construct a backend", async () => {
+  const { client } = fixture();
+  const calls: string[] = [];
+  const getClient = () => {
+    calls.push("client");
+    return client;
+  };
+  const session = {
+    async getCurrentUser() {
+      calls.push("refresh");
+      return { data: { user }, error: null };
+    },
+    subscribe: () => () => {},
+  };
+  const backend = await getWebBackend(session, getClient);
+  expect(calls).toEqual(["refresh", "client"]);
+  expect((await backend?.account())?.premium).toBe(true);
+  const signedOut = {
+    ...session,
+    getCurrentUser: async () => ({ data: { user: null }, error: null }),
+  };
+  expect(await getWebBackend(signedOut, getClient)).toBeNull();
+  expect(calls).toHaveLength(2);
 });
