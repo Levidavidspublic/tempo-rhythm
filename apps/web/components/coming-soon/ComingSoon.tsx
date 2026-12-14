@@ -1,6 +1,7 @@
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./coming-soon.css";
 import "./export.generated.css";
+import { getSurface } from "@/lib/surface";
 import { ComingSoonEffects } from "./ComingSoonEffects";
 import { Closing } from "./sections/Closing";
 import { Compare } from "./sections/Compare";
@@ -12,8 +13,8 @@ import { Header } from "./sections/Header";
 import { Hero } from "./sections/Hero";
 import { Keynote } from "./sections/Keynote";
 import { Metronome } from "./sections/Metronome";
-import { Problem } from "./sections/Problem";
 import { Pledge } from "./sections/Pledge";
+import { Problem } from "./sections/Problem";
 import { WaitlistForm } from "./WaitlistForm";
 
 const TRIAL_LABEL = "Start your $1 trial";
@@ -28,7 +29,9 @@ const TRIAL_TERMS = "$1 today, a 21-day trial, then $10 a month.";
  * - no "Beta tester? Sign in" links;
  * - a "$1 trial" link in those same three places, only when `trialHref` is set (checkout flag on).
  */
-export function ComingSoon({ trialHref }: { trialHref: string | null }) {
+export function ComingSoon({ trialHref: requestedTrialHref }: { trialHref: string | null }) {
+  const launchOnly = getSurface() === "launch-only";
+  const trialHref = launchOnly ? null : requestedTrialHref;
   const nav = trialHref ? (
     <nav
       aria-label="Main"
@@ -109,13 +112,17 @@ export function ComingSoon({ trialHref }: { trialHref: string | null }) {
         <Fibre />
         <Header nav={nav} />
         <Hero waitlist={<WaitlistForm note={note} />} />
-        <Keynote />
-        <Problem />
-        <Metronome />
-        <Demo />
-        <Pledge />
-        <Compare />
-        <Closing trial={closingTrial} />
+        {!launchOnly && (
+          <>
+            <Keynote />
+            <Problem />
+            <Metronome />
+            <Demo />
+            <Pledge />
+            <Compare />
+            <Closing trial={closingTrial} />
+          </>
+        )}
         <Footer />
       </div>
       <ComingSoonEffects />

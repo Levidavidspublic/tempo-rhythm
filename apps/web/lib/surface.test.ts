@@ -1,5 +1,67 @@
 import { describe, expect, test } from "bun:test";
-import { appProxyApplies, decideComingSoon, getSurface, isComingSoonRoute } from "./surface";
+import {
+  appProxyApplies,
+  decideComingSoon,
+  decideLaunchRequest,
+  getSurface,
+  isComingSoonRoute,
+} from "./surface";
+
+describe("launch-only public boundary", () => {
+  test("launch is explicit and an ordinary preview is still the app", () => {
+    expect(getSurface({ TEMPO_SURFACE: "launch-only" })).toBe("launch-only");
+    expect(getSurface({ VERCEL_ENV: "preview" })).toBe("app");
+  });
+
+  test("allows only hero reads, required static reads, health reads, and waitlist writes", () => {
+    for (const method of ["GET", "HEAD"]) {
+      expect(decideLaunchRequest("/", method, false)).toEqual({
+        action: "rewrite",
+        to: "/coming-soon",
+      });
+      for (const path of [
+        "/api/health",
+        "/favicon.ico",
+        "/_next/static/chunks/main-123.js",
+        "/_next/static/chunks/hero.css",
+        "/_next/static/media/font.woff2",
+      ]) {
+        expect(decideLaunchRequest(path, method, false)).toEqual({ action: "next" });
+      }
+    }
+    expect(decideLaunchRequest("/api/waitlist", "POST", false)).toEqual({ action: "next" });
+  });
+
+  test("rejects alternate methods, server actions and direct requests to other surfaces", () => {
+    for (const [path, method] of [
+      ["/", "POST"],
+      ["/api/health", "POST"],
+      ["/api/waitlist", "GET"],
+      ["/api/waitlist", "OPTIONS"],
+      ["/api/waitlist/", "POST"],
+      ["/api/waitlist/admin", "POST"],
+      ["/api/whop/webhook", "POST"],
+      ["/api/auth", "GET"],
+      ["/api/insforge/session", "POST"],
+      ["/coming-soon", "GET"],
+      ["/sign-in", "GET"],
+      ["/app", "GET"],
+      ["/today", "HEAD"],
+      ["/pricing", "GET"],
+      ["/premium", "GET"],
+      ["/checkout", "GET"],
+      ["/_next/data/build/today.json", "GET"],
+      ["/_next/image", "GET"],
+      ["/_next/static/chunks/app.js.map", "GET"],
+      ["/_next/static/%2e%2e/private.js", "GET"],
+      ["/_next/static/../private.js", "GET"],
+    ] as const) {
+      expect(decideLaunchRequest(path, method, false)).toEqual({ action: "not-found" });
+    }
+    expect(decideLaunchRequest("/", "GET", true)).toEqual({ action: "not-found" });
+    expect(decideLaunchRequest("/api/waitlist", "POST", true)).toEqual({ action: "not-found" });
+  });
+});
 
 describe("surface", () => {
   test("live is coming-soon unless told otherwise (deny by default)", () => {
