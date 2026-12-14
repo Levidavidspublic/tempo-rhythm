@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { reconcileHistory } from "./reconcile-insforge-history.mjs";
 import { matchesAppliedSql } from "./insforge-migration-content.mjs";
 
 export const origins = Object.freeze({
@@ -62,22 +63,38 @@ export async function verifyProductionBackend({ origin, key, migrationsDirectory
   const { migrations } = await request("/api/database/migrations");
   const files = (await readdir(migrationsDirectory)).sort();
   if (!files.length || !Array.isArray(migrations)) throw new Error("Missing production migration ledger.");
+  if (migrations.some((row) => !row || !/^\d{14}$/.test(row.version) ||
+      typeof row.name !== "string" || !Array.isArray(row.statements) || !row.statements.length ||
+      row.statements.some((statement) => typeof statement !== "string"))) {
+    throw new Error("Invalid production migration receipt.");
+  }
   const versions = new Map(migrations.map((row) => [row.version, row]));
   if (versions.size !== migrations.length) throw new Error("Duplicate production migration version.");
-  const firstTrackedVersion = files[0].slice(0, 14);
-  const trackedVersions = new Set(files.map((file) => file.slice(0, 14)));
-  if ([...versions.keys()].some((version) => !/^\d{14}$/.test(version) ||
-      (version >= firstTrackedVersion && !trackedVersions.has(version)))) {
+  const sources = files.map((file) => {
+    const match = /^(\d{14})_([a-z0-9-]+)\.sql$/.exec(file);
+    if (!match) throw new Error("Invalid migration filename.");
+    return { file, version: match[1], name: match[2] };
+  });
+  const manifest = reconcileHistory("production", versions, sources);
+  const trackedVersions = new Set(manifest.verified);
+  for (const { version } of manifest.files) {
+    if (trackedVersions.has(version)) throw new Error("Duplicate tracked migration version.");
+    trackedVersions.add(version);
+  }
+  const firstTrackedVersion = sources[0].version;
+  if ([...versions.keys()].some((version) =>
+      version >= firstTrackedVersion && !trackedVersions.has(version))) {
     throw new Error("Production contains unexpected migration history.");
   }
-  for (const file of files) {
-    const match = /^(\d{14})_([a-z0-9-]+)\.sql$/.exec(file);
-    const row = match && versions.get(match[1]);
-    if (!row || row.name !== match[2] || !Array.isArray(row.statements) || !row.statements.length) {
+  for (const { file, version, name } of manifest.files) {
+    const row = versions.get(version);
+    if (!row || row.name !== name) {
       throw new Error(`Production has not confirmed migration ${file}.`);
     }
     const sql = await readFile(join(migrationsDirectory, file), "utf8");
-    if (!matchesAppliedSql(sql, row.statements)) throw new Error(`Production migration content differs for ${file}.`);
+    if (!sql.trim() || !matchesAppliedSql(sql, row.statements)) {
+      throw new Error(`Production migration content differs for ${file}.`);
+    }
   }
   const result = await request("/api/database/advance/rawsql", { query: activeAccountsQuery });
   const rows = result.rows ?? result.data;

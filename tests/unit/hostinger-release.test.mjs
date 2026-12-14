@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { origins, verifyProductionBackend, verifyRecoveryTarget, verifyRevision } from "../../scripts/factory/hostinger-release.mjs";
+import { origins, productionBackend, verifyProductionBackend, verifyRecoveryTarget, verifyRevision } from "../../scripts/factory/hostinger-release.mjs";
 import { releaseHeld } from "../../scripts/factory/release-gate.mjs";
 
 const sha = "a".repeat(40);
@@ -95,4 +95,26 @@ test("Hostinger recovery verifies provider receipt before accepting the serving 
   await verifyRecoveryTarget(options, checks);
   buildState = "failed";
   await assert.rejects(verifyRecoveryTarget(options, checks), /did not confirm/);
+});
+
+test("release refuses ambiguous launch history before querying accounts", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "tempo-verify-history-"));
+  const version = "20261205150000";
+  await writeFile(join(directory, version + "_fixture.sql"), "SELECT 1;\n");
+  const source = { version, name: "fixture", statements: ["SELECT 1"] };
+  let accountRequests = 0;
+  const check = (migrations) => verifyProductionBackend({
+    origin: productionBackend, key: "fixture", migrationsDirectory: directory,
+    fetchApi(url) {
+      if (url.pathname !== "/api/database/migrations") accountRequests++;
+      return response({ migrations });
+    },
+  });
+  await assert.rejects(check([source, source]), /Duplicate production migration/);
+  await assert.rejects(check([{ ...source, statements: [null] }]), /Invalid production migration receipt/);
+  await assert.rejects(check([{ ...source, version: "20261212090000" }]), /unexpected migration history/);
+  await assert.rejects(check([source, { ...source, version: "20261204093758", name: "waitlist" }]),
+    /historical receipt/);
+  await assert.rejects(check([source, { ...source, version: "20261204100000" }]), /historical receipt/);
+  assert.equal(accountRequests, 0);
 });
