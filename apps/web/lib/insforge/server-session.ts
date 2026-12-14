@@ -8,25 +8,32 @@ type InsforgeSessionEnv = {
   anonKey?: string;
 };
 
-export async function hasVerifiedInsforgeSession(
+type InsforgeClient = ReturnType<typeof createServerClient>;
+type InsforgeUser = NonNullable<
+  Awaited<ReturnType<InsforgeClient["auth"]["getCurrentUser"]>>["data"]["user"]
+>;
+
+async function withInsforgeSession<T>(
   request: Pick<NextRequest, "cookies" | "signal">,
-  env: InsforgeSessionEnv = {
+  read: (client: InsforgeClient, user: InsforgeUser) => Promise<T>,
+  env: InsforgeSessionEnv | undefined,
+  fetchUpstream: typeof fetch
+): Promise<T | null> {
+  env ??= {
     url: process.env.NEXT_PUBLIC_INSFORGE_URL,
     anonKey: process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY,
-  },
-  fetchUpstream = fetch
-): Promise<boolean> {
+  };
   const baseUrl = env.url?.trim();
   const anonKey = env.anonKey?.trim();
   if (!baseUrl || !anonKey || !request.cookies.get(getAccessTokenCookieName())?.value.trim()) {
-    return false;
+    return null;
   }
 
   try {
-    if (new URL(baseUrl).protocol !== "https:") return false;
+    if (new URL(baseUrl).protocol !== "https:") return null;
 
     const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]);
-    const { data, error } = await createServerClient({
+    const client = createServerClient({
       baseUrl,
       anonKey,
       cookies: request.cookies,
@@ -42,9 +49,41 @@ export async function hasVerifiedInsforgeSession(
           }),
         { preconnect: fetchUpstream.preconnect }
       ),
-    }).auth.getCurrentUser();
-    return !error && typeof data?.user?.id === "string" && data.user.id.trim().length > 0;
+    });
+    const { data, error } = await client.auth.getCurrentUser();
+    const user = data?.user;
+    if (error || typeof user?.id !== "string" || !user.id.trim()) return null;
+    return await read(client, user);
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function hasVerifiedInsforgeSession(
+  request: Pick<NextRequest, "cookies" | "signal">,
+  env?: InsforgeSessionEnv,
+  fetchUpstream = fetch
+): Promise<boolean> {
+  return (await withInsforgeSession(request, async () => true, env, fetchUpstream)) === true;
+}
+
+export function readInsforgeEntryIdentity(
+  request: Pick<NextRequest, "cookies" | "signal">,
+  env?: InsforgeSessionEnv,
+  fetchUpstream = fetch
+) {
+  return withInsforgeSession(
+    request,
+    async (client, user) => {
+      if (user.emailVerified !== true) return { user, gate: null };
+      const { data: gate, error } = await client.database
+        .from("account_gate")
+        .select("user_id,email,legacy_convex_id,approval_status,is_active,deleted_at")
+        .eq("user_id", user.id)
+        .single();
+      return { user, gate: error ? null : gate };
+    },
+    env,
+    fetchUpstream
+  );
 }
