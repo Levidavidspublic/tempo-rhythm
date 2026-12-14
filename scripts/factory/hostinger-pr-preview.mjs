@@ -109,6 +109,32 @@ export async function servedRevisionMatches(origin, sha, fetchHealth = fetch) {
   return (await probeServedRevision(origin, sha, fetchHealth)) === 'match';
 }
 
+export async function previewAttempt(input, {
+  api = gh, pages = ghAll, probe = probeServedRevision, verify = verifyRevision,
+} = {}) {
+  let promotionResult;
+  const checkPromotion = async (target, origin, head) => {
+    promotionResult = await probe(origin, head);
+    if (promotionResult !== 'match') throw new Error('Promotion health probe failed');
+    try {
+      await verify(target, origin, head);
+    } catch {
+      promotionResult = 'promotion-verification-failed';
+      throw new Error('Independent promotion verification failed');
+    }
+  };
+  let url;
+  try {
+    url = await findPreview(input, api, pages, checkPromotion);
+  } catch (error) {
+    if (!promotionResult || promotionResult === 'match') throw error;
+  }
+  if (promotionResult && promotionResult !== 'match') return { result: promotionResult };
+  if (promotionResult === 'match') return { url, result: promotionResult };
+  if (!url) return { result: 'no-advertisement' };
+  return { url, result: await probe(url, input.head) };
+}
+
 async function main() {
   const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, HEAD_SHA: head, EXPECTED_URL: expectedUrl } = process.env;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '') || !/^[1-9]\d*$/.test(number ?? '') ||
@@ -118,15 +144,15 @@ async function main() {
   const deadline = Date.now() + readinessMinutes * 60_000;
   const failures = new Map();
   do {
-    let url;
+    let attempt;
     try {
-      url = await findPreview({ repo, number, head, expectedUrl });
+      attempt = await previewAttempt({ repo, number, head, expectedUrl });
     } catch (error) {
       if (!temporaryGitHubError(error) || Date.now() >= deadline) throw error;
       await sleep(20_000);
       continue;
     }
-    const result = url ? await probeServedRevision(url, head) : 'no-advertisement';
+    const { url, result } = attempt;
     if (result === 'match') {
       if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'url=' + url + '\n');
       await summary(['Hostinger confirms ' + head + ' at ' + url + ' for PR #' + number]);
@@ -136,9 +162,9 @@ async function main() {
     if (expectedUrl || Date.now() >= deadline) {
       const counts = [...failures].sort(([a], [b]) => a.localeCompare(b))
         .map(([category, count]) => category + '=' + count).join(', ');
-      const reason = url
-        ? 'Hostinger advertised this commit but its health endpoint did not serve the expected revision'
-        : 'Hostinger has not confirmed the expected head';
+      const reason = result === 'no-advertisement'
+        ? 'Hostinger has not confirmed the expected head'
+        : 'Hostinger preview did not prove the expected revision';
       throw new Error(reason + ' (preview checks: ' + counts + ')');
     }
     await sleep(20_000);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPreview, previewRow, probeServedRevision, temporaryGitHubError } from './hostinger-pr-preview.mjs';
+import { findPreview, previewAttempt, previewRow, probeServedRevision, temporaryGitHubError } from './hostinger-pr-preview.mjs';
+import { origins } from './hostinger-release.mjs';
 
 test('only transient GitHub transport and HTTP failures can be retried', () => {
   for (const status of [408, 429, 500, 503]) {
@@ -91,4 +92,40 @@ test('health probe accepts only an exact, fresh HTTPS revision check', async () 
     return Response.json({ ok: true, service: 'tempo-web', revision: head });
   });
   assert.equal(exact, 'match');
+});
+
+test('promotion health failures survive both phases and differ from a missing PR notice', async () => {
+  const repo = 'owner/repo';
+  const input = { repo, number: '42', head };
+  const pr = {
+    state: 'open',
+    head: { sha: head, ref: 'integration', repo: { full_name: repo } },
+    base: { ref: 'master', repo: { full_name: repo } },
+  };
+  const never = () => assert.fail('Unexpected verification call');
+  const api = async () => pr;
+  for (const expectedUrl of [undefined, origins.preview]) {
+    for (const result of ['dns', 'timeout', 'http-503', 'wrong-revision']) {
+      assert.deepEqual(await previewAttempt({ ...input, expectedUrl }, {
+        api, pages: never, probe: async () => result, verify: never,
+      }), { result });
+    }
+    const visited = [];
+    const probe = async (...args) => { visited.push(args); return 'match'; };
+    const verify = async (...args) => { visited.push(args); };
+    assert.deepEqual(await previewAttempt({ ...input, expectedUrl }, { api, pages: never, probe, verify }), {
+      url: origins.preview, result: 'match',
+    });
+    assert.deepEqual(visited, [[origins.preview, head], ['preview', origins.preview, head]]);
+    assert.deepEqual(await previewAttempt({ ...input, expectedUrl }, {
+      api, pages: never, probe, verify: async () => { throw new Error('redaction-fixture'); },
+    }), { result: 'promotion-verification-failed' });
+  }
+  assert.deepEqual(await previewAttempt(input, {
+    api: async () => ({ ...pr, head: { ...pr.head, ref: 'feature' } }),
+    pages: async () => [], probe: never, verify: never,
+  }), { result: 'no-advertisement' });
+  await assert.rejects(previewAttempt({ ...input, expectedUrl: url }, {
+    api, pages: never, probe: never, verify: never,
+  }), /URL changed/);
 });
