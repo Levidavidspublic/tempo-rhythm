@@ -49,21 +49,90 @@ export function temporaryGitHubError(error) {
   return /^GitHub API GET [^ ]+ -> (?:408|429|5\d\d)\b/.test(error.message);
 }
 
-// The provider may update its PR notice before the new bundle is actually serving.
+const dnsCodes = new Set(['ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'ENODATA']);
+const tlsCodes = new Set([
+  'CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID', 'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+]);
+const timeoutCodes = new Set([
+  'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
+]);
+
+function transportFailure(error, signal) {
+  const code = error?.cause?.code ?? error?.code;
+  if (signal.aborted || error?.name === 'TimeoutError' || timeoutCodes.has(code)) return 'timeout';
+  if (dnsCodes.has(code)) return 'dns';
+  if (tlsCodes.has(code) || (typeof code === 'string' && /^ERR_(?:TLS|SSL)_/.test(code))) return 'tls';
+  return 'transport';
+}
+
 // Only fetch the HTTPS origin already validated by findPreview. Never forward GitHub credentials.
-export async function servedRevisionMatches(origin, sha, fetchHealth = fetch) {
+export async function probeServedRevision(origin, sha, fetchHealth = fetch) {
+  let healthUrl;
   try {
-    const healthUrl = new URL('/api/health', origin);
-    healthUrl.searchParams.set('revision-check', String(Date.now()));
-    const response = await fetchHealth(healthUrl, {
-      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
-    });
-    if (response.status !== 200) return false;
-    const health = await response.json();
-    return health?.ok === true && health.service === 'tempo-web' && health.revision === sha;
+    healthUrl = new URL('/api/health', origin);
   } catch {
-    return false;
+    return 'invalid-target';
   }
+  if (healthUrl.origin !== origin || healthUrl.protocol !== 'https:' || !/^[a-f0-9]{40}$/.test(sha)) {
+    return 'invalid-target';
+  }
+  healthUrl.searchParams.set('revision-check', String(Date.now()));
+  const signal = AbortSignal.timeout(10_000);
+  let response;
+  try {
+    response = await fetchHealth(healthUrl, { cache: 'no-store', redirect: 'error', signal });
+  } catch (error) {
+    return transportFailure(error, signal);
+  }
+  if (response.status !== 200) {
+    return Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+      ? 'http-' + response.status : 'invalid-response';
+  }
+  let health;
+  try {
+    health = await response.json();
+  } catch (error) {
+    return error instanceof SyntaxError ? 'malformed-json' : transportFailure(error, signal);
+  }
+  if (typeof health?.ok !== 'boolean' || typeof health.service !== 'string' ||
+      typeof health.revision !== 'string' || !/^[a-f0-9]{40}$/.test(health.revision)) {
+    return 'malformed-payload';
+  }
+  if (!health.ok) return 'unhealthy';
+  if (health.service !== 'tempo-web') return 'wrong-service';
+  return health.revision === sha ? 'match' : 'wrong-revision';
+}
+
+export async function servedRevisionMatches(origin, sha, fetchHealth = fetch) {
+  return (await probeServedRevision(origin, sha, fetchHealth)) === 'match';
+}
+
+export async function previewAttempt(input, {
+  api = gh, pages = ghAll, probe = probeServedRevision, verify = verifyRevision,
+} = {}) {
+  let promotionResult;
+  const checkPromotion = async (target, origin, head) => {
+    promotionResult = await probe(origin, head);
+    if (promotionResult !== 'match') throw new Error('Promotion health probe failed');
+    try {
+      await verify(target, origin, head);
+    } catch {
+      promotionResult = 'promotion-verification-failed';
+      throw new Error('Independent promotion verification failed');
+    }
+  };
+  let url;
+  try {
+    url = await findPreview(input, api, pages, checkPromotion);
+  } catch (error) {
+    if (!promotionResult || promotionResult === 'match') throw error;
+  }
+  if (promotionResult && promotionResult !== 'match') return { result: promotionResult };
+  if (promotionResult === 'match') return { url, result: promotionResult };
+  if (!url) return { result: 'no-advertisement' };
+  return { url, result: await probe(url, input.head) };
 }
 
 async function main() {
@@ -73,24 +142,30 @@ async function main() {
   // Allow the initial PR deployment to settle. Keep the shorter queue and post-test budgets.
   const readinessMinutes = process.env.PREVIEW_EVENT === 'pull_request' && !expectedUrl ? 60 : 20;
   const deadline = Date.now() + readinessMinutes * 60_000;
+  const failures = new Map();
   do {
-    let url;
+    let attempt;
     try {
-      url = await findPreview({ repo, number, head, expectedUrl });
+      attempt = await previewAttempt({ repo, number, head, expectedUrl });
     } catch (error) {
       if (!temporaryGitHubError(error) || Date.now() >= deadline) throw error;
       await sleep(20_000);
       continue;
     }
-    if (url && await servedRevisionMatches(url, head)) {
+    const { url, result } = attempt;
+    if (result === 'match') {
       if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'url=' + url + '\n');
       await summary(['Hostinger confirms ' + head + ' at ' + url + ' for PR #' + number]);
       return;
     }
+    failures.set(result, (failures.get(result) ?? 0) + 1);
     if (expectedUrl || Date.now() >= deadline) {
-      throw new Error(url
-        ? 'Hostinger advertised this commit but its health endpoint did not serve the expected revision'
-        : 'Hostinger has not confirmed the expected head');
+      const counts = [...failures].sort(([a], [b]) => a.localeCompare(b))
+        .map(([category, count]) => category + '=' + count).join(', ');
+      const reason = result === 'no-advertisement'
+        ? 'Hostinger has not confirmed the expected head'
+        : 'Hostinger preview did not prove the expected revision';
+      throw new Error(reason + ' (preview checks: ' + counts + ')');
     }
     await sleep(20_000);
   } while (true);
