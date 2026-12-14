@@ -10,7 +10,7 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "836a05ddcb4019eaaf7042a873b8cd8dce0d5cd5"
+      "revision": "77587abd387807598e5bcf377e1d32a7a268fa29"
     }
   },
   "lanes": [
@@ -333,7 +333,7 @@
       "items": [
         "Merge gate (merge-gate.yml, pull_request_target): 1 scope, 2 checks, 5 CodeRabbit on the current head, 6 arm auto-merge. Gates 5-6 need repo variable MERGE_GATE_ENABLED=true; whether it is on: UNKNOWN. merge-gate-disarm turns auto-merge off on a new push, draft or blocking label. The Jev gate is gone.",
         "Older batch loop (factory-batch, factory-review-fix) still describes one Cursor Bugbot review per batch PR, max 3 fix rounds, then blocked:amit. Which path is active: UNKNOWN. AGENTS.md says CodeRabbit is the only PR reviewer.",
-        "Ship: GitHub merge queue (squash) into integration, then the Hostinger preview and e2e-preview. convex-deploy-test still pushes convex/ to ceaseless-dog-617, and insforge-deploy applies migrations to the InsForge preview project when INSFORGE_DEPLOY_ENABLED is true.",
+        "Ship: GitHub merge queue (squash) into integration, then the Hostinger preview and e2e-preview. convex-deploy-test still pushes convex/ to ceaseless-dog-617, and insforge-deploy applies migrations to the InsForge preview project when INSFORGE_DEPLOY_ENABLED is true. Production migrations run only from insforge-deploy-production (manual dispatch by Division6066 on the reviewed integration SHA, plan or apply, Production environment, preview verified first).",
         "Live: release-go posts a candidate check on the Release PR (CI, secret scans, signed-in preview-acceptance). Amit comments go, which dispatches release.yml. It opens the integration to master PR, re-runs the gate, asks for one review (Bugbot, or CodeRabbit when RELEASE_REVIEWER=coderabbit), merges, then verifies Hostinger serves the merged SHA. Rollback is manual (docs/operations/hostinger-insforge-release.md)."
       ]
     },

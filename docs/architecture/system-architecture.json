@@ -10,7 +10,7 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "836a05ddcb4019eaaf7042a873b8cd8dce0d5cd5"
+      "revision": "77587abd387807598e5bcf377e1d32a7a268fa29"
     }
   },
   "components": [
@@ -116,6 +116,7 @@
       "tag": "separate projects",
       "sources": [
         { "path": ".github/workflows/insforge-deploy.yml", "line": 1, "end_line": 4, "label": "preview project migrations" },
+        { "path": ".github/workflows/insforge-deploy-production.yml", "line": 1, "end_line": 89, "label": "owner-dispatched production migrations" },
         { "path": "docs/operations/hostinger-insforge-release.md", "line": 11, "end_line": 11, "label": "production origin and key in Production env" }
       ]
     },
@@ -218,7 +219,7 @@
       "title": "Backend migration",
       "items": [
         "Amit decided on 2026-11-25 to move from Convex to InsForge (Postgres + RLS, @insforge/sdk). convex/ is read-only until Stage 5 of docs/backlog/INSFORGE-MIGRATION-PLAN.md. The Firebase move stopped.",
-        "Web signs in with InsForge email OTP and reads data through apps/web/lib/insforge. SQL migrations are in insforge/migrations (25 files). insforge-deploy applies them to the preview project when INSFORGE_DEPLOY_ENABLED is true.",
+        "Web signs in with InsForge email OTP and reads data through apps/web/lib/insforge. SQL migrations are in insforge/migrations (28 files). insforge-deploy applies them to the preview project when INSFORGE_DEPLOY_ENABLED is true.",
         "Convex is still wired: mobile uses the Convex client, apps/web still depends on convex, and the old deployments remain (dev tremendous-bass-443, test ceaseless-dog-617, prod precious-wildcat-890). How much web traffic still reaches Convex: UNKNOWN."
       ]
     },
