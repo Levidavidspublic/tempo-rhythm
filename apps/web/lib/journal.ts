@@ -27,15 +27,24 @@ export function promptFor(iso: string, shift = 0): MessageKey {
   return JOURNAL_PROMPTS[index] as MessageKey;
 }
 
-/** "Monday, 12 October 2026" / "יום שני, 12 באוקטובר 2026" for a YYYY-MM-DD date. */
+/** "Monday 12 October 2026" / "יום שני, 12 באוקטובר 2026" for a YYYY-MM-DD date. */
 export function journalDate(iso: string, lang: Lang): string {
   const ms = Date.parse(`${iso}T00:00:00Z`);
   if (Number.isNaN(ms)) return iso;
-  return new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", {
+  const date = new Date(ms);
+  const formatter = new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
     timeZone: "UTC",
-  }).format(new Date(ms));
+  });
+  if (lang === "he") return formatter.format(date);
+
+  // Keep English journal labels consistent across locale data versions.
+  return formatter
+    .formatToParts(date)
+    .filter(({ type }) => type !== "literal")
+    .map(({ value }) => value)
+    .join(" ");
 }
