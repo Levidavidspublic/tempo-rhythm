@@ -1,7 +1,14 @@
 import { missingWaitlistEnv, saveWaitlistSignup } from "@/lib/insforge/waitlist-signup";
 import { logServerProblem } from "@/lib/server/log";
 import { readBodyLimited } from "@/lib/server/read-body";
-import { createRateLimiter, isSameOrigin, MAX_BODY_BYTES, parseWaitlistBody } from "@/lib/waitlist";
+import {
+  createRateLimiter,
+  createWaitlistBrowserTokens,
+  isSameOrigin,
+  MAX_BODY_BYTES,
+  parseWaitlistBody,
+  waitlistDocumentId,
+} from "@/lib/waitlist";
 
 /**
  * POST /api/waitlist — the coming-soon join form.
@@ -12,7 +19,9 @@ import { createRateLimiter, isSameOrigin, MAX_BODY_BYTES, parseWaitlistBody } fr
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const allow = createRateLimiter(5, 10 * 60_000);
+const allowBrowser = createRateLimiter(5, 10 * 60_000);
+const allowEmail = createRateLimiter(3, 10 * 60_000);
+const browsers = createWaitlistBrowserTokens();
 
 /** JSON answer that is never cached. */
 function json(body: { ok: boolean; reason?: string; upstream?: number }, status: number): Response {
@@ -21,11 +30,18 @@ function json(body: { ok: boolean; reason?: string; upstream?: number }, status:
 
 /** Handles one join: checks the request, then writes the pending email to InsForge. */
 export async function POST(request: Request): Promise<Response> {
-  if (!isSameOrigin(request.headers.get("origin"), request.headers.get("host"))) {
+  const origin = request.headers.get("origin");
+  if (!origin || !isSameOrigin(origin, request.headers.get("host"))) {
     return json({ ok: false, reason: "forbidden" }, 403);
   }
-  const visitor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (!allow(visitor, Date.now())) {
+  const now = Date.now();
+  const browser = browsers.read(request.headers.get("cookie"), now);
+  if (!browser) {
+    const response = json({ ok: false, reason: "browser_required" }, 428);
+    response.headers.set("set-cookie", browsers.issue(now, process.env.NODE_ENV === "production"));
+    return response;
+  }
+  if (!allowBrowser(browser, now)) {
     return json({ ok: false, reason: "slow_down" }, 429);
   }
 
@@ -45,6 +61,9 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (input.kind === "ignore") {
     return json({ ok: true }, 200);
+  }
+  if (!allowEmail(await waitlistDocumentId(input.email), now)) {
+    return json({ ok: false, reason: "slow_down" }, 429);
   }
 
   const env = {

@@ -23,11 +23,13 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
     const data = new FormData(event.currentTarget);
     setStatus("sending");
     try {
-      const response = await fetch("/api/waitlist", {
+      const request = {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: data.get("email"), company: data.get("company") }),
-      });
+      };
+      const first = await fetch("/api/waitlist", request);
+      const response = first.status === 428 ? await fetch("/api/waitlist", request) : first;
       setStatus(response.ok ? "joined" : "error");
     } catch {
       setStatus("error");
@@ -65,6 +67,7 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
             name="email"
             type="email"
             autoComplete="email"
+            aria-describedby="tf-waitlist-consent"
             placeholder="you@example.com"
             required
             maxLength={254}
@@ -106,6 +109,10 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
           Join the waitlist
         </button>
       </form>
+      <p id="tf-waitlist-consent" style={{ color: "var(--tp-ink-muted)" }}>
+        By joining, you agree that Tempo Flow can save your email and use it to send one message
+        when your spot opens. We use a browser cookie to limit repeat submissions.
+      </p>
       <div data-joined="" hidden={status !== "joined"}>
         {/* biome-ignore lint/a11y/useSemanticElements: the export's markup; a paragraph keeps its block layout */}
         <p
