@@ -1,5 +1,6 @@
 // Use the same backend endpoints as @insforge/cli 0.2.8. The project key
 // stays in the step environment and Authorization headers.
+import { reconcileHistory } from "./reconcile-insforge-history.mjs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -55,7 +56,7 @@ async function migrationPlan(origin, apiKey, target = "preview") {
   }
   const latest = [...applied.keys()].sort().at(-1) ?? "";
   const pending = [];
-  const seen = new Set();
+  const sources = [];
   const files = await readdir("migrations", { withFileTypes: true });
   for (const entry of files.sort((left, right) => left.name.localeCompare(right.name))) {
     const file = entry.name;
@@ -64,12 +65,17 @@ async function migrationPlan(origin, apiKey, target = "preview") {
       throw new DeployError("Invalid migration filename or file type.");
     }
     const [, version, name] = match;
+    const sql = await readFile(join("migrations", file), "utf8");
+    if (!sql.trim()) throw new DeployError(`Empty migration: ${version}.`);
+    sources.push({ version, name, sql });
+  }
+  const manifest = reconcileHistory(target, applied, sources);
+  const seen = new Set(manifest.verified);
+  for (const { version, name, sql } of manifest.files) {
     if (seen.has(version)) {
       throw new DeployError(`Duplicate migration version: ${version}.`);
     }
     seen.add(version);
-    const sql = await readFile(join("migrations", file), "utf8");
-    if (!sql.trim()) throw new DeployError(`Empty migration: ${version}.`);
     const existing = applied.get(version);
     if (existing) {
       if (name !== existing.name || !matchesAppliedSql(sql, existing.statements)) {
