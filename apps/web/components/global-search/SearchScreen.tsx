@@ -40,7 +40,7 @@ export function SearchScreen() {
 
 /** The screen itself, once mounted (exported for its render tests). */
 export function SearchScreenBody() {
-  const { t, lang } = useLocale();
+  const { t } = useLocale();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -70,8 +70,8 @@ export function SearchScreenBody() {
 
   // Radio group keys: one tab stop (the checked option); arrows move and choose, wrapping.
   const onKindKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const forward = event.key === (lang === "he" ? "ArrowLeft" : "ArrowRight") || event.key === "ArrowDown";
-    const back = event.key === (lang === "he" ? "ArrowRight" : "ArrowLeft") || event.key === "ArrowUp";
+    const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
+    const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
     if (!forward && !back) return;
     event.preventDefault();
     const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
