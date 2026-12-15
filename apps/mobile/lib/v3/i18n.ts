@@ -80,12 +80,13 @@ export function textDirection(text: string, fallback: "ltr" | "rtl" = "ltr"): "l
  * Start-of-line alignment for React Native. RN mirrors `left`/`right` when the native layout is
  * right-to-left (`I18nManager.isRTL`), so the value depends on both the text and the native layout.
  */
-export function startAlign(textRtl: boolean, nativeRtl: boolean): "left" | "right" {
+// React Native Web may omit I18nManager.isRTL. The default layout is LTR.
+export function startAlign(textRtl: boolean, nativeRtl = false): "left" | "right" {
   return textRtl === nativeRtl ? "left" : "right";
 }
 
 /** Row direction that reads in the language's order whatever the native layout direction is. */
-export function rowDirection(langRtl: boolean, nativeRtl: boolean): "row" | "row-reverse" {
+export function rowDirection(langRtl: boolean, nativeRtl = false): "row" | "row-reverse" {
   return langRtl === nativeRtl ? "row" : "row-reverse";
 }
 

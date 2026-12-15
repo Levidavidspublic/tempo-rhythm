@@ -87,7 +87,7 @@ export default function TodayScreen() {
           kind: "icon",
           icon: Search,
           label: t("top.search"),
-          onPress: () => router.push({ pathname: "/tasks", params: { search: "1" } }),
+          onPress: () => router.push("/explore"),
         }}
       />
       {offline ? <OfflineNotice title={t("offline.title")} body={t("offline.body")} /> : null}

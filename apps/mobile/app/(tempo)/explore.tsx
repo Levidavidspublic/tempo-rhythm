@@ -1,0 +1,1531 @@
+/**
+ * Phone command palette and supporting views. See docs/design/zen/pack/screens.
+ * Resolve selection ids against the signed-in account before reading a detail.
+ */
+import { useMutation, useQuery } from "convex/react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRef, useState } from "react";
+import { Linking, Platform, View } from "react-native";
+import { usePrefs } from "@/components/v3/prefs";
+import {
+  Button,
+  Card,
+  PageHeader,
+  SearchField,
+  SectionHead,
+  SwitchControl,
+  T,
+  TextField,
+  TouchRow,
+} from "@/components/v3/primitives";
+import { MobileTopBar, Screen } from "@/components/v3/Shell";
+import { useOffline, useTempoSession, useToday } from "@/components/v3/session";
+import { QueryBoundary, StateLoading } from "@/components/v3/states";
+import { api } from "@/convex/_generated/api";
+import { dailyPageMeta } from "@/lib/v3/daily-page";
+import { addDays, localIsoDate, longDay, weekdayOf } from "@/lib/v3/dates";
+import { splitTempoFences } from "@/lib/v3/markdown";
+import { isOpen } from "@/lib/v3/tasks";
+
+const titles = {
+  memory: ["Memory", "זיכרון"],
+  importMemory: ["Import memory", "ייבוא זיכרונות"],
+  billing: ["Plan and billing", "מסלול וחיוב"],
+  search: ["Search", "חיפוש"],
+  projects: ["Projects", "פרויקטים"],
+  board: ["Project board", "לוח הפרויקט"],
+  goals: ["Goals", "מטרות"],
+  progress: ["Goal progress", "התקדמות במטרות"],
+  task: ["Task details", "פרטי משימה"],
+  reminders: ["Reminders", "תזכורות"],
+  plan: ["Plan my day", "תכנון היום"],
+  dump: ["Brain dump", "כל מה שבראש"],
+  activity: ["Activity", "פעילות"],
+  insights: ["Insights", "תובנות"],
+  notifications: ["Notifications", "התראות"],
+  alerts: ["Notification preferences", "העדפות התראות"],
+  push: ["Push notifications", "התראות במכשיר"],
+  daily: ["Daily note", "דף יומי"],
+  weekly: ["Weekly page", "דף שבועי"],
+  page: ["New page", "דף חדש"],
+  builder: ["Template builder", "בניית תבנית"],
+  sketch: ["Sketch a template", "טיוטת תבנית"],
+  editor: ["Template editor", "עריכת תבנית"],
+  run: ["Use a template", "שימוש בתבנית"],
+  habits: ["Habit details", "פרטי הרגל"],
+  history: ["Coach history", "שיחות קודמות"],
+  profile: ["Profile", "פרופיל"],
+  privacy: ["Privacy", "פרטיות"],
+  study: ["Study", "למידה"],
+} as const;
+type Panel = keyof typeof titles;
+type Translate = (en: string, he: string) => string;
+function useWords(): Translate {
+  const { lang } = usePrefs();
+  return (en, he) => (lang === "he" ? he : en);
+}
+
+function useGo() {
+  const router = useRouter();
+  return (view: Panel, id?: string) =>
+    router.push({ pathname: "/explore", params: id ? { view, id } : { view } });
+}
+
+function Jump({ to, id, label }: { to: Panel; id?: string; label?: string }) {
+  const go = useGo();
+  const t = useWords();
+  return (
+    <TouchRow
+      role="link"
+      label={label ?? t(titles[to][0], titles[to][1])}
+      onPress={() => go(to, id)}
+    />
+  );
+}
+
+function Empty() {
+  const t = useWords();
+  return (
+    <T tone="muted" accessibilityLiveRegion="polite">
+      {t("Nothing here yet.", "עדיין אין כאן פריטים.")}
+    </T>
+  );
+}
+
+function Loading() {
+  const t = useWords();
+  return <StateLoading label={t("Loading", "בטעינה")} />;
+}
+
+function useSave() {
+  const t = useWords();
+  const offline = useOffline();
+  const lock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function save(action: () => Promise<unknown>) {
+    if (lock.current || offline) return;
+    lock.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+      setMessage(t("Saved", "נשמר"));
+    } catch {
+      setMessage(t("Couldn’t save. Try again.", "השמירה נכשלה. אפשר לנסות שוב."));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  return {
+    save,
+    disabled: busy || offline,
+    status: message ? <T accessibilityLiveRegion="polite">{message}</T> : null,
+  };
+}
+
+export default function ExploreScreen() {
+  const t = useWords();
+  const session = useTempoSession();
+  const offline = useOffline();
+  const params = useLocalSearchParams<{ view?: string; id?: string }>();
+  const view = titlesKey(params.view);
+  const id = typeof params.id === "string" ? params.id : undefined;
+  return (
+    <Screen keyboard contentStyle={{ width: "100%", maxWidth: 640, alignSelf: "center" }}>
+      <MobileTopBar title="Tempo" start={{ kind: "back" }} />
+      <PageHeader title={t(titles[view][0], titles[view][1])} />
+      {offline && (
+        <T accessibilityLiveRegion="polite">
+          {t("Offline. Connect to save changes.", "אין חיבור. יש להתחבר כדי לשמור שינויים.")}
+        </T>
+      )}
+      <QueryBoundary
+        key={JSON.stringify([view, id, session.profile?._id])}
+        fallback={(retry) => (
+          <Button label={t("Couldn’t load. Retry", "הטעינה נכשלה. ניסיון נוסף")} onPress={retry} />
+        )}
+      >
+        {session.ready ? (
+          <PanelBody view={view} id={id} />
+        ) : session.isLoading ? (
+          <Loading />
+        ) : (
+          <Empty />
+        )}
+      </QueryBoundary>
+    </Screen>
+  );
+}
+
+function titlesKey(value?: string): Panel {
+  return typeof value === "string" && Object.hasOwn(titles, value) ? (value as Panel) : "search";
+}
+
+type Selection = { view: Panel; id?: string };
+function PanelBody({ view, id }: Selection) {
+  switch (view) {
+    case "search":
+      return <Search />;
+    case "goals":
+    case "progress":
+      return <Goals view={view} id={id} />;
+    case "projects":
+    case "board":
+    case "task":
+    case "plan":
+    case "insights":
+      return <Tasks view={view} id={id} />;
+    case "daily":
+    case "weekly":
+      return <Period weekly={view === "weekly"} />;
+    case "dump":
+      return <BrainDump />;
+    case "memory":
+      return <Memory />;
+    case "importMemory":
+      return <ImportMemory />;
+    case "billing":
+      return <Billing />;
+    case "page":
+    case "sketch":
+    case "builder":
+    case "editor":
+      return <Composer view={view} id={id} />;
+    case "run":
+      return <Templates />;
+    case "activity":
+      return <Activity />;
+    case "notifications":
+      return <Notifications />;
+    case "profile":
+      return <Profile />;
+    case "privacy":
+    case "alerts":
+    case "push":
+      return <Preferences view={view} />;
+    case "reminders":
+      return <Reminders />;
+    case "history":
+      return <History id={id} />;
+    case "habits":
+      return <Habits id={id} />;
+    case "study":
+      return <Study />;
+  }
+}
+
+const destinations = [
+  ["/today", "Today", "היום"],
+  ["/tasks", "Tasks", "משימות"],
+  ["/notes", "Notes", "דפים"],
+  ["/coach", "Coach", "מאמן"],
+  ["/capture", "Quick capture", "הוספה מהירה"],
+  ["/calendar", "Calendar", "לוח שנה"],
+  ["/journal", "Journal", "יומן"],
+  ["/habits", "Habits", "הרגלים"],
+  ["/routines", "Routines", "שגרות"],
+  ["/templates", "Templates", "תבניות"],
+  ["/tracking", "Tracking", "מעקב"],
+  ["/settings", "Settings", "הגדרות"],
+  ["/accessibility", "Accessibility", "נגישות"],
+] as const;
+
+function Search() {
+  const router = useRouter();
+  const t = useWords();
+  const [input, setInput] = useState("");
+  const query = input.trim().toLocaleLowerCase();
+  const matches = (text: string) => text.toLocaleLowerCase().includes(query);
+  const tasks = useQuery(api.tasks.list, query ? {} : "skip");
+  const notes = useQuery(api.notes.list, query ? {} : "skip");
+  const rows = tasks?.filter((item) => matches(item.title) || matches(item.description ?? ""));
+  const pages = notes?.filter(
+    (item) =>
+      matches(item.title) ||
+      splitTempoFences(item.body).some((part) => part.kind === "text" && matches(part.source))
+  );
+  const paths = destinations.filter(([, en, he]) => matches(en) || matches(he));
+  const panels = (Object.keys(titles) as Panel[]).filter(
+    (key) => !["search", "board"].includes(key) && titles[key].some(matches)
+  );
+  return (
+    <>
+      <SearchField
+        label={t(...titles.search)}
+        placeholder={t("Tasks, pages or commands", "משימות, דפים או פעולות")}
+        value={input}
+        onChangeText={setInput}
+      />
+      {!!query &&
+        (!rows || !pages ? (
+          <Loading />
+        ) : (
+          <>
+            {!rows.length && !pages.length && !paths.length && !panels.length && <Empty />}
+            {!!rows.length && (
+              <Card>
+                <SectionHead title={t("Tasks", "משימות")} count={String(rows.length)} />
+                {rows.map((item) => (
+                  <Jump key={item._id} to="task" id={item._id} label={item.title} />
+                ))}
+              </Card>
+            )}
+            {!!pages.length && (
+              <Card>
+                <SectionHead title={t("Pages", "דפים")} count={String(pages.length)} />
+                {pages.map((item) => (
+                  <TouchRow
+                    role="link"
+                    key={item._id}
+                    label={item.title || t("Untitled", "ללא שם")}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/page/[id]",
+                        params: { id: item._id },
+                      })
+                    }
+                  />
+                ))}
+              </Card>
+            )}
+          </>
+        ))}
+      {!!panels.length && (
+        <Card>
+          <SectionHead title={t("Commands", "פעולות")} />
+          {panels.map((key) => (
+            <Jump key={key} to={key} />
+          ))}
+        </Card>
+      )}
+      {!!paths.length && (
+        <Card>
+          {paths.map(([path, en, he]) => (
+            <TouchRow key={path} label={t(en, he)} role="link" onPress={() => router.push(path)} />
+          ))}
+        </Card>
+      )}
+    </>
+  );
+}
+
+function Goals({ view, id }: Selection) {
+  const t = useWords();
+  const items = useQuery(api.goals.list, {});
+  const create = useMutation(api.goals.create);
+  const update = useMutation(api.goals.update);
+  const [title, setTitle] = useState("");
+  const { save, disabled, status } = useSave();
+  if (!items) return <Loading />;
+  const goal = items.find((item) => item._id === id);
+  if (id && !goal) return <Empty />;
+  return (
+    <>
+      {!id && view === "goals" && (
+        <Card style={{ gap: 12 }}>
+          <TextField
+            label={t("New goal", "מטרה חדשה")}
+            user
+            value={title}
+            onChangeText={setTitle}
+          />
+          <Button
+            label={t("Add goal", "הוספת מטרה")}
+            disabled={disabled || !title.trim()}
+            onPress={() =>
+              save(async () => {
+                await create({ title: title.trim() });
+                setTitle("");
+              })
+            }
+          />
+          <Jump to="progress" />
+        </Card>
+      )}
+      {status}
+      {!items.length && <Empty />}
+      {(goal ? [goal] : items).map((item) => (
+        <Card key={item._id} style={{ gap: 12 }}>
+          {goal ? (
+            <T size="xl" user serif>
+              {item.title}
+            </T>
+          ) : (
+            <Jump to="goals" id={item._id} label={item.title} />
+          )}
+          <T tone="muted">
+            {item.status === "completed"
+              ? t("Completed", "הושלמה")
+              : item.status === "active"
+                ? t("Active", "פעילה")
+                : t("Archived", "בארכיון")}
+          </T>
+          {!!item.description && <T user>{item.description}</T>}
+          <Meter value={item.progressPercent} total={100} label={t("Progress", "התקדמות")} />
+          {goal && (
+            <Button
+              disabled={disabled}
+              label={
+                item.status === "completed"
+                  ? t("Reopen", "פתיחה מחדש")
+                  : t("Mark complete", "סימון כהושלמה")
+              }
+              onPress={() =>
+                save(() =>
+                  update({
+                    goalId: item._id,
+                    status: item.status === "completed" ? "active" : "completed",
+                    progressPercent: item.status === "completed" ? 0 : 100,
+                  })
+                )
+              }
+            />
+          )}
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function Meter({ value, total, label }: { value: number; total: number; label: string }) {
+  const { colors, row } = usePrefs();
+  return (
+    <View style={{ gap: 6 }}>
+      <T>
+        {label} ·{" "}
+        <T ltr mono>
+          {value} / {total}
+        </T>
+      </T>
+      <View
+        style={{
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: colors.sunken,
+          flexDirection: row,
+        }}
+      >
+        <View
+          style={{
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: colors.accent,
+            width: total ? `${Math.min(100, (100 * value) / total)}%` : "0%",
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+function Tasks({ view, id }: Selection) {
+  const t = useWords();
+  const { lang } = usePrefs();
+  const { iso, startMs, endMs } = useToday();
+  const tasks = useQuery(api.tasks.list, {});
+  const update = useMutation(api.tasks.update);
+  const create = useMutation(api.tasks.create);
+  const [title, setTitle] = useState<string>();
+  const [project, setProject] = useState<string>();
+  const { save, disabled, status } = useSave();
+  if (!tasks) return <Loading />;
+  if (view === "insights") {
+    const days = Array.from({ length: 7 }, (_, i) => addDays(iso, i - 6));
+    const counts = days.map(
+      (day) =>
+        tasks.filter((item) => item.completedAt && localIsoDate(new Date(item.completedAt)) === day)
+          .length
+    );
+    const total = counts.reduce((a, b) => a + b, 0);
+    return (
+      <Card style={{ gap: 16 }}>
+        <SectionHead
+          title={t("Tasks completed in the last seven days", "משימות שהושלמו בשבעת הימים האחרונים")}
+          count={String(total)}
+        />
+        {counts.map((count, i) => (
+          <Meter key={days[i]} value={count} total={total} label={longDay(days[i], lang)} />
+        ))}
+      </Card>
+    );
+  }
+  const task = tasks.find((item) => item._id === id);
+  if (view === "task") {
+    if (id && !task) return <Empty />;
+    const name = title ?? task?.title ?? "";
+    const group = project ?? task?.projectName ?? "";
+    return (
+      <Card style={{ gap: 16 }}>
+        <TextField label={t("Task", "משימה")} user value={name} onChangeText={setTitle} />
+        <TextField label={t("Project", "פרויקט")} user value={group} onChangeText={setProject} />
+        {task?.description && <T user>{task.description}</T>}
+        <Button
+          disabled={disabled || !name.trim()}
+          label={t("Save task", "שמירת המשימה")}
+          onPress={() =>
+            save(async () => {
+              if (task)
+                await update({
+                  taskId: task._id,
+                  title: name.trim(),
+                  ...(project !== undefined && group.trim() !== (task.projectName ?? "")
+                    ? { projectName: group.trim() || null, projectId: null }
+                    : {}),
+                });
+              else {
+                await create({
+                  title: name.trim(),
+                  projectName: group.trim() || undefined,
+                });
+                setTitle("");
+                setProject("");
+              }
+            })
+          }
+        />
+        {status}
+        <Jump to="reminders" />
+      </Card>
+    );
+  }
+  if (view === "plan") {
+    return (
+      <>
+        {status}
+        <PageHeader title={longDay(iso, lang)} />
+        {!tasks.some(isOpen) && <Empty />}
+        {tasks.filter(isOpen).map((item) => (
+          <Card key={item._id} style={{ gap: 8 }}>
+            <T user>{item.title}</T>
+            {item.dueAt != null ? (
+              <T tone="muted">{longDay(localIsoDate(new Date(item.dueAt)), lang)}</T>
+            ) : (
+              <Button
+                disabled={disabled}
+                variant="secondary"
+                label={t("Add to today", "הוספה להיום")}
+                onPress={() =>
+                  save(() =>
+                    update({
+                      taskId: item._id,
+                      dueAt: Math.max(startMs, endMs - 1),
+                    })
+                  )
+                }
+              />
+            )}
+          </Card>
+        ))}
+      </>
+    );
+  }
+  const groups = new Map<string, string>();
+  for (const item of tasks) {
+    const key = item.projectId || item.projectName;
+    if (key) groups.set(key, item.projectName || key);
+  }
+  if (!id)
+    return (
+      <Card>
+        {!groups.size && <Empty />}
+        {Array.from(groups, ([key, name]) => (
+          <Jump key={key} to="projects" id={key} label={name} />
+        ))}
+        <Jump to="task" label={t("Add a task to a project", "הוספת משימה לפרויקט")} />
+      </Card>
+    );
+  if (!groups.has(id)) return <Empty />;
+  const items = tasks.filter((item) => (item.projectId || item.projectName) === id);
+  const columns = {
+    todo: t("To do", "לביצוע"),
+    ["in_progress"]: t("In progress", "בתהליך"),
+    done: t("Done", "הושלם"),
+  };
+  const steps = ["todo", "in_progress", "done"] as const;
+  return (
+    <>
+      <T user serif size="xl">
+        {groups.get(id)}
+      </T>
+      {status}
+      {view === "projects" ? (
+        <Card>
+          <Jump to="board" id={id} />
+          {items.map((item) => (
+            <Jump key={item._id} to="task" id={item._id} label={item.title} />
+          ))}
+        </Card>
+      ) : (
+        steps.map((step) => (
+          <Card key={step} style={{ gap: 12 }}>
+            <SectionHead title={columns[step]} />
+            {items
+              .filter((item) => item.status === step)
+              .map((item) => (
+                <View key={item._id} style={{ gap: 8 }}>
+                  <Jump to="task" label={item.title} id={item._id} />
+                  {steps
+                    .filter((next) => next !== step)
+                    .map((next) => (
+                      <Button
+                        key={next}
+                        variant="secondary"
+                        disabled={disabled}
+                        label={columns[next]}
+                        accessibilityLabel={`${item.title} · ${columns[next]}`}
+                        onPress={() => save(() => update({ taskId: item._id, status: next }))}
+                      />
+                    ))}
+                </View>
+              ))}
+          </Card>
+        ))
+      )}
+    </>
+  );
+}
+
+function Period({ weekly }: { weekly: boolean }) {
+  const t = useWords();
+  const { iso } = useToday();
+  const { lang } = usePrefs();
+  const [offset, setOffset] = useState(0);
+  const date = addDays(iso, weekly ? offset * 7 - ((weekdayOf(iso) + 6) % 7) : offset);
+  const pageType = weekly ? "weekly" : "daily";
+  const note = useQuery(api.notes.getPeriodPage, { pageType, date });
+  const ensure = useMutation(api.notes.ensurePeriodPage);
+  const { save, disabled, status } = useSave();
+  const router = useRouter();
+  const title = longDay(date, lang);
+  return (
+    <Card style={{ gap: 12 }}>
+      <T size="xl" serif>
+        {title}
+      </T>
+      {note === undefined ? (
+        <Loading />
+      ) : (
+        <>
+          {note && (
+            <T user lines={8}>
+              {note.title}
+            </T>
+          )}
+          <Button
+            disabled={!note && disabled}
+            label={note ? t("Open page", "פתיחת הדף") : t("Create page", "יצירת דף")}
+            onPress={() => {
+              const open = (id: string) => router.push({ pathname: "/page/[id]", params: { id } });
+              if (note) open(note._id);
+              else
+                save(async () =>
+                  open(
+                    await ensure({
+                      date,
+                      pageType,
+                      title,
+                      body: dailyPageMeta(date).replace(
+                        '"pageType":"daily"',
+                        `"pageType":"${pageType}"`
+                      ),
+                    })
+                  )
+                );
+            }}
+          />
+          {status}
+        </>
+      )}
+      <Button
+        variant="secondary"
+        label={t("Previous", "הקודם")}
+        onPress={() => setOffset(offset - 1)}
+      />
+      <Button variant="secondary" label={t("Next", "הבא")} onPress={() => setOffset(offset + 1)} />
+    </Card>
+  );
+}
+
+function plainText(body: string) {
+  return splitTempoFences(body)
+    .flatMap((part) => (part.kind === "text" ? [part.source] : []))
+    .join("\n")
+    .trim();
+}
+
+function Composer({ view, id }: Selection) {
+  const t = useWords();
+  const router = useRouter();
+  const addPage = useMutation(api.notes.create);
+  const addTemplate = useMutation(api.templates.create);
+  const edit = useMutation(api.templates.update);
+  const template = useQuery(api.templates.list, view === "editor" ? { scope: "mine" } : "skip");
+  const [name, setName] = useState<string>();
+  const [draft, setDraft] = useState<string>();
+  const { save, disabled, status } = useSave();
+  const page = view === "page";
+  const current = template?.find((item) => item.templateId === id);
+  if (view === "editor" && !template) return <Loading />;
+  if (id && !current) return <Empty />;
+  const title = name ?? current?.name ?? "";
+  const body = draft ?? current?.body ?? "";
+  const text =
+    view === "sketch"
+      ? body
+          .split("\n")
+          .filter((line) => line.trim())
+          .map((line) => "## " + line.trim())
+          .join("\n\n")
+      : body;
+  return (
+    <>
+      <TextField label={t("Title", "כותרת")} value={title} user onChangeText={setName} />
+      <TextField
+        label={
+          view === "sketch" ? t("One section per line", "חלק אחד בכל שורה") : t("Content", "תוכן")
+        }
+        user
+        multiline
+        minHeight={140}
+        value={body}
+        onChangeText={setDraft}
+      />
+      {!page && !!body && (
+        <Card>
+          <SectionHead title={t("Preview", "תצוגה מקדימה")} />
+          <T user>{plainText(text)}</T>
+        </Card>
+      )}
+      <Button
+        disabled={disabled || !title.trim() || (!page && !text.trim())}
+        label={page ? t("Save page", "שמירת הדף") : t("Save template", "שמירת התבנית")}
+        onPress={() =>
+          save(async () => {
+            if (page) {
+              const noteId = await addPage({ title: title.trim(), body });
+              router.replace({
+                pathname: "/page/[id]",
+                params: { id: noteId },
+              });
+            } else if (current)
+              await edit({
+                templateId:
+                  current.templateId as import("@/convex/_generated/dataModel").Id<"templates">,
+                name: title.trim(),
+                body: text,
+              });
+            else {
+              await addTemplate({
+                name: title.trim(),
+                body: text,
+                periodType: "none",
+              });
+              router.replace("/templates");
+            }
+          })
+        }
+      />
+      {status}
+      {template &&
+        !id &&
+        template.map((item) => (
+          <Jump key={item.templateId} label={item.name} id={item.templateId} to="editor" />
+        ))}
+      {page && <Jump to="run" />}
+    </>
+  );
+}
+
+function Templates() {
+  const t = useWords();
+  const templates = useQuery(api.templates.list, {});
+  const apply = useMutation(api.templates.applyToNote);
+  const router = useRouter();
+  const { save, status, disabled } = useSave();
+  if (!templates) return <Loading />;
+  return (
+    <>
+      {status}
+      <Jump to="builder" />
+      {templates.map((item) => (
+        <Card key={item.templateId} style={{ gap: 12 }}>
+          <T size="lg" user>
+            {item.name}
+          </T>
+          <T user>{item.description}</T>
+          <Button
+            variant="secondary"
+            disabled={disabled}
+            label={t("Use template", "שימוש בתבנית")}
+            onPress={() =>
+              save(async () => {
+                const id = await apply({ templateId: item.templateId });
+                router.replace({ pathname: "/page/[id]", params: { id } });
+              })
+            }
+          />
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function Activity() {
+  const { lang } = usePrefs();
+  const items = useQuery(api.activity.list, {});
+  if (!items) return <Loading />;
+  return items.length ? (
+    <>
+      {items.map((item) => (
+        <Card key={item.id}>
+          <T tone="muted">
+            {longDay(localIsoDate(new Date(item.occurredAt)), lang)} · {item.action}
+          </T>
+          <T user size="lg">
+            {item.title}
+          </T>
+        </Card>
+      ))}
+    </>
+  ) : (
+    <Empty />
+  );
+}
+
+function Notifications() {
+  const t = useWords();
+  const items = useQuery(api.notifications.list, {});
+  const mark = useMutation(api.notifications.markRead);
+  const all = useMutation(api.notifications.markAllRead);
+  const { save, disabled, status } = useSave();
+  if (!items) return <Loading />;
+  return (
+    <>
+      <Jump to="alerts" />
+      {items.some((item) => !item.readAt) && (
+        <Button
+          label={t("Mark all as read", "סימון הכול כנקרא")}
+          disabled={disabled}
+          onPress={() => save(() => all({}))}
+        />
+      )}
+      {status}
+      {!items.length && <Empty />}
+      {items.map((item) => (
+        <Card key={item._id} style={{ gap: 8 }}>
+          <T user weight="600">
+            {item.title}
+          </T>
+          <T user>{item.body}</T>
+          {item.readAt ? (
+            <T tone="muted">{t("Read", "נקרא")}</T>
+          ) : (
+            <Button
+              variant="secondary"
+              label={t("Mark as read", "סימון כנקרא")}
+              disabled={disabled}
+              onPress={() => save(() => mark({ notificationId: item._id }))}
+            />
+          )}
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  const t = useWords();
+  return (
+    <View style={{ gap: 4 }}>
+      <T>{label}</T>
+      <SwitchControl
+        label={label}
+        value={checked}
+        disabled={disabled}
+        onChange={onChange}
+        onWord={t("On", "פעיל")}
+        offWord={t("Off", "כבוי")}
+      />
+    </View>
+  );
+}
+
+function Preferences({ view }: Selection) {
+  const t = useWords();
+  const router = useRouter();
+  const prefs = useQuery(api.preferences.get, view === "push" ? "skip" : {});
+  const update = useMutation(api.preferences.update);
+  const { save, disabled, status } = useSave();
+  const [failed, setFailed] = useState(false);
+  if (view === "push")
+    return (
+      <Card style={{ gap: 16 }}>
+        <T>
+          {t(
+            "Manage permission for notifications in your device settings.",
+            "אפשר לנהל את הרשאות ההתראות בהגדרות המכשיר."
+          )}
+        </T>
+        {Platform.OS !== "web" && !failed && (
+          <Button
+            label={t("Open settings", "פתיחת ההגדרות")}
+            onPress={() => Linking.openSettings().catch(() => setFailed(true))}
+          />
+        )}
+        {(failed || Platform.OS === "web") && (
+          <T tone="muted">
+            {t("Device settings aren’t available here.", "הגדרות המכשיר אינן זמינות כאן.")}
+          </T>
+        )}
+        <Jump to="alerts" />
+      </Card>
+    );
+  if (!prefs) return <Loading />;
+  return (
+    <Card style={{ gap: 16 }}>
+      {view === "alerts" ? (
+        <>
+          <Toggle
+            checked={prefs.inAppNotifications}
+            disabled={disabled}
+            label={t("In-app notifications", "התראות באפליקציה")}
+            onChange={(inAppNotifications) => save(() => update({ inAppNotifications }))}
+          />
+          <Toggle
+            checked={prefs.emailReminders}
+            disabled={disabled}
+            label={t("Email reminders", "תזכורות בדוא״ל")}
+            onChange={(emailReminders) => save(() => update({ emailReminders }))}
+          />
+          <Jump to="push" />
+        </>
+      ) : (
+        <>
+          <Toggle
+            checked={prefs.coachWebSearch}
+            disabled={disabled}
+            label={t("Let the coach search the web", "לאפשר למאמן לחפש באינטרנט")}
+            onChange={(coachWebSearch) => save(() => update({ coachWebSearch }))}
+          />
+          <TouchRow
+            role="link"
+            label={t("Account settings", "הגדרות חשבון")}
+            onPress={() => router.push("/settings")}
+          />
+        </>
+      )}
+      {status}
+    </Card>
+  );
+}
+
+function Profile() {
+  const { profile } = useTempoSession();
+  const t = useWords();
+  const [draft, setDraft] = useState<string>();
+  const update = useMutation(api.users.updateMyProfile);
+  const { save, disabled, status } = useSave();
+  const name = draft ?? profile?.fullName ?? "";
+  if (!profile) return <Loading />;
+  return (
+    <Card style={{ gap: 12 }}>
+      <TextField label={t("Full name", "שם מלא")} user value={name} onChangeText={setDraft} />
+      <Button
+        disabled={disabled || !name.trim()}
+        label={t("Save", "שמירה")}
+        onPress={() => save(() => update({ fullName: name.trim() }))}
+      />
+      {status}
+      <Jump to="privacy" />
+      <Jump to="alerts" />
+    </Card>
+  );
+}
+
+function Reminders() {
+  const t = useWords();
+  const items = useQuery(api.nags.list, {});
+  const create = useMutation(api.nags.create);
+  const add = useMutation(api.nags.addPhrase);
+  const toggle = useMutation(api.nags.setEnabled);
+  const [name, setName] = useState("");
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const { save, disabled, status } = useSave();
+  if (!items) return <Loading />;
+  return (
+    <>
+      <Card style={{ gap: 12 }}>
+        <TextField
+          user
+          label={t("New reminder", "תזכורת חדשה")}
+          value={name}
+          onChangeText={setName}
+        />
+        <Button
+          label={t("Add reminder", "הוספת תזכורת")}
+          disabled={disabled || !name.trim()}
+          onPress={() =>
+            save(async () => {
+              await create({ label: name.trim() });
+              setName("");
+            })
+          }
+        />
+      </Card>
+      {status}
+      {items.map((item) => {
+        const phrases = item.phrases.filter((p) => p.status === "accepted");
+        const text = draft[item._id] ?? "";
+        return (
+          <Card key={item._id} style={{ gap: 12 }}>
+            <Toggle
+              checked={item.enabled}
+              label={item.label}
+              disabled={disabled || (!item.enabled && !phrases.length)}
+              onChange={(enabled) => save(() => toggle({ nagId: item._id, enabled }))}
+            />
+            {phrases.map((p) => (
+              <T key={p.id} user>
+                {p.text}
+              </T>
+            ))}
+            <TextField
+              label={t("In your own words", "במילים שלך")}
+              user
+              value={text}
+              onChangeText={(value) => setDraft({ ...draft, [item._id]: value })}
+            />
+            <Button
+              variant="secondary"
+              label={t("Add phrase", "הוספת משפט")}
+              disabled={disabled || !text.trim()}
+              onPress={() =>
+                save(async () => {
+                  await add({ source: "user", nagId: item._id, text: text.trim() });
+                  setDraft((old) => ({ ...old, [item._id]: "" }));
+                })
+              }
+            />
+          </Card>
+        );
+      })}
+    </>
+  );
+}
+
+function History({ id }: { id?: string }) {
+  const t = useWords();
+  const items = useQuery(api.conversations.list, {});
+  const thread = items?.find((item) => item._id === id);
+  const messages = useQuery(api.messages.list, thread ? { conversationId: thread._id } : "skip");
+  if (!items || (thread && !messages)) return <Loading />;
+  if (!items.length || (id && !thread)) return <Empty />;
+  if (!thread)
+    return (
+      <Card>
+        {items.map((item) => (
+          <Jump key={item._id} label={item.title} to="history" id={item._id} />
+        ))}
+      </Card>
+    );
+  const visible = messages?.filter((item) => item.role !== "system");
+  return (
+    <>
+      <T user size="xl">
+        {thread.title}
+      </T>
+      {!visible?.length && <Empty />}
+      {visible?.map((item) => (
+        <Card key={item._id}>
+          <T tone="muted">{item.role === "user" ? t("You", "אני") : t("Coach", "מאמן")}</T>
+          <T user>{item.content}</T>
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function Habits({ id }: { id?: string }) {
+  const t = useWords();
+  const items = useQuery(api.habits.list, {});
+  const item = items?.find((habit) => habit._id === id);
+  if (!items) return <Loading />;
+  if (!items.length || (id && !item)) return <Empty />;
+  if (!item)
+    return (
+      <Card>
+        {items.map((habit) => (
+          <Jump key={habit._id} label={habit.name} to="habits" id={habit._id} />
+        ))}
+      </Card>
+    );
+  return (
+    <Card style={{ gap: 12 }}>
+      <T user size="xl" serif>
+        {item.name}
+      </T>
+      <T>{item.cadence === "daily" ? t("Daily", "יומי") : t("Weekly", "שבועי")}</T>
+      <Meter
+        value={item.currentStreak}
+        total={item.longestStreak}
+        label={t("Current streak / longest", "רצף נוכחי לעומת הארוך ביותר")}
+      />
+    </Card>
+  );
+}
+
+// No study service is present on integration. Keep practice private to this
+// session, without writing cards to unrelated notes or claiming sync.
+type Flashcard = { front: string; back: string; quality?: 0 | 3 | 4 | 5 };
+function Study() {
+  const t = useWords();
+  const [cards, setCards] = useState<Flashcard[]>([]);
+  const [front, setFront] = useState("");
+  const [back, setBack] = useState("");
+  const [mode, setMode] = useState<"deck" | "review" | "quiz" | "stats">("deck");
+  const [index, setIndex] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [score, setScore] = useState(0);
+  const [choice, setChoice] = useState("");
+  const card = cards[index];
+  const answers = Array.from(new Set(cards.map((item) => item.back))).sort();
+  const fresh = cards.filter((item) => item.quality === undefined).length;
+  const learning = cards.filter((item) => item.quality === 0 || item.quality === 3).length;
+  function start(next: typeof mode) {
+    setMode(next);
+    setIndex(0);
+    setRevealed(false);
+    setScore(0);
+    setChoice("");
+  }
+  function advance() {
+    setIndex(index + 1);
+    setChoice("");
+    setRevealed(false);
+  }
+  if (mode === "deck")
+    return (
+      <>
+        <T tone="muted">
+          {t(
+            "Practice deck · Cards last until you leave Study.",
+            "חפיסת תרגול · הכרטיסיות נשמרות עד היציאה מהלמידה."
+          )}
+        </T>
+        <Card style={{ gap: 12 }}>
+          <SectionHead title={t("Cards", "כרטיסיות")} count={String(cards.length)} />
+          <TextField label={t("Question", "שאלה")} user value={front} onChangeText={setFront} />
+          <TextField label={t("Answer", "תשובה")} user value={back} onChangeText={setBack} />
+          <Button
+            variant="secondary"
+            label={t("Add card", "הוספת כרטיסייה")}
+            disabled={!front.trim() || !back.trim()}
+            onPress={() => {
+              setCards([...cards, { front: front.trim(), back: back.trim() }]);
+              setFront("");
+              setBack("");
+            }}
+          />
+        </Card>
+        <Button
+          label={t("Start review", "התחלת חזרה")}
+          disabled={!cards.length}
+          onPress={() => start("review")}
+        />
+        <Button
+          label={t("Test", "מבחן")}
+          variant="secondary"
+          disabled={answers.length < 2}
+          onPress={() => start("quiz")}
+        />
+        <TouchRow label={t("Study statistics", "נתוני למידה")} onPress={() => start("stats")} />
+      </>
+    );
+  return (
+    <>
+      {mode === "stats" ? (
+        <Card style={{ gap: 16 }}>
+          <SectionHead title={t("Study statistics", "נתוני למידה")} />
+          <Meter label={t("New", "חדשות")} value={fresh} total={cards.length} />
+          <Meter label={t("Learning", "בלמידה")} value={learning} total={cards.length} />
+          <Meter
+            label={t("Reviewing", "בחזרה")}
+            value={cards.length - fresh - learning}
+            total={cards.length}
+          />
+          <T>
+            {t(
+              `You reviewed ${cards.length - fresh} of ${cards.length} cards.`,
+              `עברת על ${cards.length - fresh} מתוך ${cards.length} כרטיסיות.`
+            )}
+          </T>
+        </Card>
+      ) : !card ? (
+        <Card style={{ gap: 16 }}>
+          <T accessibilityLiveRegion="polite" size="xl">
+            {mode === "review"
+              ? t("Session complete", "החזרה הסתיימה")
+              : t(
+                  `You scored ${score} of ${cards.length}`,
+                  `ענית נכון על ${score} מתוך ${cards.length}`
+                )}
+          </T>
+          <Button label={t("Try again", "ניסיון נוסף")} onPress={() => start(mode)} />
+        </Card>
+      ) : (
+        <Card style={{ gap: 16 }}>
+          <Meter
+            label={mode === "quiz" ? t("Question", "שאלה") : t("Card", "כרטיסייה")}
+            value={index + 1}
+            total={cards.length}
+          />
+          <T accessibilityLiveRegion="polite" user size="xl" serif>
+            {card.front}
+          </T>
+          {mode === "review" ? (
+            revealed ? (
+              <>
+                <T accessibilityLiveRegion="polite" user>
+                  {card.back}
+                </T>
+                {(
+                  [
+                    [0, t("Again", "שוב")],
+                    [3, t("Hard", "קשה")],
+                    [4, t("Good", "טוב")],
+                    [5, t("Easy", "קל")],
+                  ] as const
+                ).map(([quality, label]) => (
+                  <Button
+                    key={quality}
+                    label={label}
+                    variant="secondary"
+                    onPress={() => {
+                      setCards(cards.map((item, i) => (i === index ? { ...item, quality } : item)));
+                      advance();
+                    }}
+                  />
+                ))}
+              </>
+            ) : (
+              <Button label={t("Show answer", "הצגת תשובה")} onPress={() => setRevealed(true)} />
+            )
+          ) : (
+            <>
+              {answers.map((answer) => (
+                <Button
+                  key={answer}
+                  label={answer}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: choice === answer }}
+                  pressed={choice === answer}
+                  variant="secondary"
+                  disabled={revealed}
+                  onPress={() => setChoice(answer)}
+                />
+              ))}
+              {revealed ? (
+                <>
+                  <T accessibilityLiveRegion="polite">
+                    {choice === card.back ? t("Correct", "נכון") : t("Not quite", "כמעט")}
+                  </T>
+                  <Button label={t("Next", "הבא")} onPress={advance} />
+                </>
+              ) : (
+                <Button
+                  label={t("Check", "בדיקה")}
+                  disabled={!choice}
+                  onPress={() => {
+                    if (choice === card.back) setScore(score + 1);
+                    setRevealed(true);
+                  }}
+                />
+              )}
+            </>
+          )}
+        </Card>
+      )}
+      <Button
+        label={t("Back to deck", "חזרה לחפיסה")}
+        variant="ghost"
+        onPress={() => start("deck")}
+      />
+    </>
+  );
+}
+
+function Billing() {
+  const t = useWords();
+  const plan = useQuery(api.users.getMyPlan, {});
+  if (plan === undefined) return <Loading />;
+  if (!plan) return <Empty />;
+  const labels = {
+    active: t("Active", "פעיל"),
+    inactive: t("Inactive", "לא פעיל"),
+    grace: t("Grace period", "תקופת חסד"),
+    cancelled: t("Cancelled", "בוטל"),
+  };
+  return (
+    <Card style={{ gap: 12 }}>
+      <SectionHead title={t("Current plan", "המסלול הנוכחי")} />
+      <T size="2xl" serif>
+        {plan.label}
+      </T>
+      <T>{labels[plan.status]}</T>
+      <T tone="muted">
+        {t("Plan changes aren’t available in this app.", "שינוי מסלול אינו זמין באפליקציה.")}
+      </T>
+    </Card>
+  );
+}
+
+function Memory() {
+  const t = useWords();
+  const items = useQuery(api.memory.list, {});
+  const forget = useMutation(api.memory.forget);
+  const restore = useMutation(api.memory.restore);
+  const [removed, setRemoved] = useState<Parameters<typeof restore>[0]>();
+  const [query, setQuery] = useState("");
+  const { save, status, disabled } = useSave();
+  if (!items) return <Loading />;
+  const matches = items.filter((item) =>
+    item.content.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+  );
+  return (
+    <>
+      <Jump to="importMemory" />
+      <SearchField
+        label={t("Search memory", "חיפוש בזיכרון")}
+        value={query}
+        onChangeText={setQuery}
+        placeholder={t("Find a memory", "חיפוש זיכרון")}
+      />
+      {status}
+      {removed && (
+        <Button
+          label={t("Undo", "ביטול")}
+          disabled={disabled}
+          onPress={() =>
+            save(async () => {
+              if (!(await restore(removed)).success) throw new Error("Expired");
+              setRemoved(undefined);
+            })
+          }
+        />
+      )}
+      {!matches.length && <Empty />}
+      {matches.map((item) => (
+        <Card key={item._id}>
+          <T user>{item.content}</T>
+          <Button
+            variant="dangerGhost"
+            label={t("Forget", "לשכוח")}
+            disabled={disabled}
+            onPress={() =>
+              save(async () => {
+                await forget({ memoryId: item._id });
+                setRemoved({ memoryId: item._id });
+              })
+            }
+          />
+        </Card>
+      ))}
+    </>
+  );
+}
+
+function ImportMemory() {
+  const t = useWords();
+  const commit = useMutation(api.memoryImport.saveReviewed);
+  const [source, setSource] = useState<"chatgpt" | "claude" | "other">("other");
+  const [text, setText] = useState("");
+  const [review, setReview] = useState<string[]>([]);
+  const [result, setResult] = useState("");
+  const { save, disabled, status } = useSave();
+  return (
+    <>
+      {review.length === 0 ? (
+        <>
+          <T>
+            {t(
+              "Paste one memory per line. Review before saving.",
+              "הדבקת זיכרון אחד בכל שורה. אפשר לעבור על הרשימה לפני השמירה."
+            )}
+          </T>
+          {(["chatgpt", "claude", "other"] as const).map((key) => (
+            <Button
+              key={key}
+              variant="secondary"
+              accessibilityRole="radio"
+              pressed={source === key}
+              accessibilityState={{ checked: source === key }}
+              label={key === "other" ? t("Other", "אחר") : key === "chatgpt" ? "ChatGPT" : "Claude"}
+              onPress={() => setSource(key)}
+            />
+          ))}
+          <TextField
+            label={t("Memories", "זיכרונות")}
+            multiline
+            minHeight={120}
+            value={text}
+            user
+            onChangeText={setText}
+          />
+          <Button
+            label={t("Review", "בדיקה")}
+            disabled={!text.trim()}
+            onPress={() => {
+              setResult("");
+              setReview(
+                Array.from(
+                  new Set(
+                    text
+                      .split("\n")
+                      .map((line) => line.trim())
+                      .filter(Boolean)
+                  )
+                )
+              );
+            }}
+          />
+        </>
+      ) : (
+        <>
+          {review.map((line, i) => (
+            <Card key={line}>
+              <T user>{line}</T>
+              <Button
+                variant="ghost"
+                label={t("Skip", "דילוג")}
+                onPress={() => setReview(review.filter((_, j) => j !== i))}
+              />
+            </Card>
+          ))}
+          {review.length > 300 && (
+            <T>{t("Choose up to 300 memories.", "אפשר לבחור עד 300 זיכרונות.")}</T>
+          )}
+          <Button
+            label={t("Save reviewed memories", "שמירת הזיכרונות שנבדקו")}
+            disabled={disabled || review.length > 300}
+            onPress={() =>
+              save(async () => {
+                const { added, skipped } = await commit({ items: review, source });
+                setResult(
+                  t(`Added ${added}, skipped ${skipped}`, `נוספו ${added}, דולגו ${skipped}`)
+                );
+                setReview([]);
+                setText("");
+              })
+            }
+          />
+          <Button label={t("Edit", "עריכה")} variant="ghost" onPress={() => setReview([])} />
+        </>
+      )}
+      {status}
+      {!!result && <T accessibilityLiveRegion="polite">{result}</T>}
+    </>
+  );
+}
+
+// A local outline keeps unsubmitted thoughts on the phone. Only the tasks
+// explicitly accepted here go to the planning mutation.
+function BrainDump() {
+  const t = useWords();
+  const accept = useMutation(api.brain_dump.acceptPlan);
+  const [body, setBody] = useState("");
+  const [items, setItems] = useState<Parameters<typeof accept>[0]["items"]>([]);
+  const { save, disabled, status } = useSave();
+  const urgencyLabels = {
+    now: t("Now", "עכשיו"),
+    soon: t("Soon", "בקרוב"),
+    later: t("Later", "אחר כך"),
+  };
+  const lines = body
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return (
+    <>
+      {!items.length ? (
+        <Card style={{ gap: 12 }}>
+          <TextField
+            label={t("One thought per line", "מחשבה אחת בכל שורה")}
+            user
+            multiline
+            minHeight={180}
+            value={body}
+            onChangeText={setBody}
+          />
+          <T tone="muted">
+            {t(
+              "Choose up to six tasks. Nothing is saved until you accept.",
+              "עד שש משימות. שום דבר לא יישמר לפני אישור."
+            )}
+          </T>
+          <Button
+            label={t("Review plan", "בדיקת התוכנית")}
+            disabled={!lines.length || lines.length > 6}
+            onPress={() => setItems(lines.map((title) => ({ title, urgency: "soon" })))}
+          />
+        </Card>
+      ) : (
+        <>
+          {items.map((item, i) => (
+            <Card key={i} style={{ gap: 8 }}>
+              <TextField
+                label={t("Task", "משימה")}
+                user
+                value={item.title}
+                onChangeText={(title) =>
+                  setItems(items.map((row, j) => (i === j ? { ...row, title } : row)))
+                }
+              />
+              {(["now", "soon", "later"] as const).map((urgency) => (
+                <Button
+                  key={urgency}
+                  label={urgencyLabels[urgency]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: item.urgency === urgency }}
+                  pressed={item.urgency === urgency}
+                  variant="secondary"
+                  onPress={() =>
+                    setItems(items.map((row, j) => (i === j ? { ...row, urgency } : row)))
+                  }
+                />
+              ))}
+              <Button
+                label={t("Skip", "דילוג")}
+                variant="ghost"
+                onPress={() => setItems(items.filter((_, j) => j !== i))}
+              />
+            </Card>
+          ))}
+          <Button
+            label={t("Accept plan", "אישור התוכנית")}
+            disabled={disabled || items.some((item) => !item.title.trim())}
+            onPress={() =>
+              save(async () => {
+                await accept({ items });
+                setItems([]);
+                setBody("");
+              })
+            }
+          />
+        </>
+      )}
+      {status}
+    </>
+  );
+}

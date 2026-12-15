@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { rowDirection, startAlign } from "../../apps/mobile/lib/v3/i18n";
 
 const ROOT = join(import.meta.dir, "../..");
 const MOBILE = join(ROOT, "apps/mobile");
@@ -71,4 +72,42 @@ describe("v3 mobile code stays on tokens and on its own app", () => {
       expect([file, /from ["']react-native["']/.test(readFileSync(file, "utf8"))]).toEqual([file, false]);
     }
   });
+});
+
+describe("Expo command palette", () => {
+  const source = readFileSync(join(MOBILE, "app/(tempo)/explore.tsx"), "utf8");
+
+  test("Today opens the authenticated search route", () => {
+    const today = readFileSync(join(MOBILE, "app/(tempo)/(tabs)/today.tsx"), "utf8");
+    expect(today).toContain('router.push("/explore")');
+    expect(source).toContain("export default function ExploreScreen");
+    expect(source).toContain("session.ready");
+  });
+
+  test("each command has English and Hebrew labels and a screen", () => {
+    const labels = source.match(/const titles = \{([\s\S]+?)\} as const/)?.[1] ?? "";
+    const commands = [...labels.matchAll(/(\w+): \["([^"]+)", "([^"]+)"\]/g)];
+    expect(commands.length).toBeGreaterThanOrEqual(25);
+    for (const [, key, en, he] of commands) {
+      expect(en).toMatch(/[a-z]/i);
+      expect(he).toMatch(/[א-ת]/);
+      expect(source).toContain(`case "${key}":`);
+    }
+  });
+
+  test("command destinations exist in the Expo stack or tab group", () => {
+    const paths = [...source.matchAll(/\["\/(\w+)", "/g)];
+    expect(paths.length).toBeGreaterThanOrEqual(10);
+    const routes = files(join(MOBILE, "app/(tempo)"));
+    for (const [, path] of paths) {
+      expect(routes.some((file) => file.endsWith(`/${path}.tsx`))).toBe(true);
+    }
+  });
+});
+
+test("web without a native RTL flag follows the selected language", () => {
+  expect(startAlign(false, undefined)).toBe("left");
+  expect(startAlign(true, undefined)).toBe("right");
+  expect(rowDirection(false, undefined)).toBe("row");
+  expect(rowDirection(true, undefined)).toBe("row-reverse");
 });
