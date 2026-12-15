@@ -15,9 +15,19 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 2. **Release PR.** When a batch is ready, Amit opens one PR from `integration` into `release`.
 3. **Preview + CodeRabbit.** Hostinger builds a preview of the release PR. `release-pr-label.yml`
    adds the `release-review` label, and CodeRabbit reviews the PR (it reviews labelled PRs only;
-   see `.coderabbit.yaml`). The same five checks run, plus the `CodeRabbit` check.
+   see `.coderabbit.yaml`). The same five checks run, plus the `CodeRabbit` check. On a release PR
+   `e2e-preview` must test the real Hostinger preview: it has no local fallback, and it fails closed when
+   no preview is configured (`FACTORY_HAS_PREVIEW` is not `true`).
 4. **Merge = deploy.** Amit merges the release PR. Hostinger's Git auto-deploy builds `release`
    and the live site serves it. Nobody pushes to `release` directly.
+
+   Until the follow-ups are built, Amit checks three things by hand:
+   - **Before merging:** CodeRabbit left an **APPROVED review on the current head commit**. A green
+     `CodeRabbit` check alone is not enough: it can also mean the review was skipped (follow-up #2276).
+   - **Before merging:** the "Before promotion" checks in `docs/operations/hostinger-insforge-release.md`
+     (InsForge migration ledger, approved account gates, recorded recovery build) (follow-up #2277).
+   - **After merging:** the public health endpoint reports the full merge commit SHA. A green merge only
+     starts the Hostinger build; a failed build keeps serving the old one (follow-up #2277).
 
 ## Rules
 
@@ -29,6 +39,19 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
   can still deploy the live site.
 - A failed Hostinger build keeps serving the previous build, so the live site stays up.
 - `master` is the older promotion branch. It is left as it was and is not used by this flow.
+
+## Recover the live site
+
+1. In Hostinger's Deployments panel, roll back to the last good build. Check that the public health
+   endpoint reports that build's full SHA.
+2. If no stored build is available, **revert on `release`, not on `master`**: Hostinger builds `release`,
+   so a master revert does not change the live site. Start a branch at current `release`, revert the bad
+   release merge commit, and open a PR into `release` (`config` label on the current head when it touches
+   guarded files, no ticket link). It needs the same checks and a CodeRabbit approval; Amit merges it.
+   Then check the public health endpoint reports the revert's merge SHA.
+3. Bring the same revert (or a checked fix) into `integration` with a normal PR before the next release PR.
+4. Details (schema compatibility, CDN purge): `docs/operations/hostinger-insforge-release.md`,
+   "Recover a failed release".
 
 ## First release PR (one time)
 
