@@ -1,3 +1,4 @@
+import { MicOff } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { candidates, crisis, validPhrase } from '@/lib/flow/actions';
 import { shift } from '@/lib/flow/dates';
@@ -25,6 +26,7 @@ import {
   Row,
   T,
 } from './UI';
+import { Progress } from './Zen';
 
 function Ground() {
   const { t } = useFlow();
@@ -51,7 +53,7 @@ function Ground() {
           'במשך עשר שניות, ציינו צבע אחד שרואים.'
         )}
       </T>
-      <T tone="title">{left}</T>
+      <T tone="display">{left}</T>
     </Card>
   );
 }
@@ -99,7 +101,7 @@ export function Coach() {
             )}
           </T>
           <A
-            primary
+            primary={!review}
             label={
               panic
                 ? t('Finish grounding', 'סיום תרגול')
@@ -134,6 +136,7 @@ export function Coach() {
                   <T tone="heading">
                     {t('Coach dial', 'עוצמת הליווי')} · {dial}/10
                   </T>
+                  <Progress value={dial * 10} />
                   <Row>
                     <A
                       label={t('Softer', 'עדין יותר')}
@@ -248,7 +251,7 @@ export function History() {
                 <Empty />
               ) : (
                 messages.map((m) => (
-                  <Card key={m._id} wash={m.role === 'user'}>
+                  <Card key={m._id} bubble={m.role === 'user'}>
                     <T tone="accent">
                       {m.role === 'user'
                         ? t('You', 'אני')
@@ -268,17 +271,23 @@ export function History() {
   );
 }
 export function Voice() {
-  const { t } = useFlow();
+  const { t, c } = useFlow();
   return (
     <Page title={t('Voice', 'קול')}>
-      <T>
-        {t(
-          'Voice needs provider and privacy setup. The microphone is off.',
-          'שיחה קולית דורשת הגדרות ספק ופרטיות. המיקרופון כבוי.'
-        )}
-      </T>
-      <Go href="/coach" label={t('Use text', 'מעבר לטקסט')} />
-      <Go href="/session-player" label={t('Focus', 'מיקוד')} />
+      <Card wash>
+        <Row>
+          <MicOff size={24} color={c.accent} />
+          <T tone="eyebrow">{t('Microphone off', 'המיקרופון כבוי')}</T>
+        </Row>
+        <T>
+          {t(
+            'Voice needs provider and privacy setup. The microphone is off.',
+            'שיחה קולית דורשת הגדרות ספק ופרטיות. המיקרופון כבוי.'
+          )}
+        </T>
+        <Go primary href="/coach" label={t('Use text', 'מעבר לטקסט')} />
+        <Go href="/session-player" label={t('Focus', 'מיקוד')} />
+      </Card>
     </Page>
   );
 }
@@ -556,7 +565,7 @@ function Reminder({ item }: { item?: Nag }) {
         onPress={() => allow(!accepted)}
       />
       <A
-        primary
+        primary={!item}
         label={t('Save', 'שמירה')}
         disabled={
           !label.trim() || (!item && !accepted) || (!!text && !accepted)

@@ -7,6 +7,7 @@ import {
   type Rows,
   requireValid,
 } from '@/lib/flow/types';
+import { radius, space } from '@/lib/flow/zen';
 import { useFlow } from './App';
 import {
   A,
@@ -25,6 +26,7 @@ import {
   T,
   useId,
 } from './UI';
+import { Progress, Tag } from './Zen';
 
 type Habits = Rows['habits'];
 type Checks = Rows['habit_check_ins'];
@@ -136,7 +138,7 @@ function HabitEdit({ habit }: { habit?: Habits[number] }) {
   );
 }
 export function Habits({ detail = false }: { detail?: boolean }) {
-  const { t, day } = useFlow();
+  const { t, day, c } = useFlow();
   const id = useId();
   return (
     <Page title={t('Habits', 'הרגלים')}>
@@ -145,11 +147,62 @@ export function Habits({ detail = false }: { detail?: boolean }) {
           if (!detail)
             return (
               <>
+                {habits.length ? (
+                  <T tone="muted">
+                    {
+                      checks.filter(
+                        (x) =>
+                          x.localDate === day &&
+                          habits.some((h) => h._id === x.habitId)
+                      ).length
+                    }{' '}
+                    / {habits.length} · {t('logged today', 'סומנו היום')}
+                  </T>
+                ) : null}
                 <HabitEdit />
                 {habits.length ? (
                   habits.map((h) => (
                     <Card key={h._id}>
                       <LinkRow title={h.name} href={'/habits/' + h._id} />
+                      <Tag
+                        label={
+                          h.cadence === 'weekly'
+                            ? t('Weekly', 'שבועי')
+                            : t('Daily', 'יומי')
+                        }
+                      />
+                      <T tone="muted">
+                        {t('Last seven days', 'שבעת הימים האחרונים')}
+                      </T>
+                      <Row>
+                        {Array.from({ length: 7 }, (_, i) =>
+                          shift(day, i - 6)
+                        ).map((date) => {
+                          const done = checks.some(
+                            (x) => x.habitId === h._id && x.localDate === date
+                          );
+                          return (
+                            <View
+                              key={date}
+                              accessible
+                              accessibilityLabel={
+                                date +
+                                (done
+                                  ? t(' · done', ' · בוצע')
+                                  : t(' · open', ' · פתוח'))
+                              }
+                              style={{
+                                borderRadius: radius.pill,
+                                width: space[4],
+                                height: space[4],
+                                backgroundColor: done ? c.done : c.paper,
+                                borderWidth: 1,
+                                borderColor: done ? c.done : c.lineControl,
+                              }}
+                            />
+                          );
+                        })}
+                      </Row>
                       <Check
                         habit={h}
                         checks={checks}
@@ -222,7 +275,7 @@ function ItemForm({ item, kind }: { item?: Item; kind: Kind }) {
         set={write}
       />
       <A
-        primary
+        primary={!item}
         label={
           item
             ? t('Save changes', 'שמירת שינויים')
@@ -346,6 +399,11 @@ export function Items({
                     }
                   />
                 ) : null}
+                {kind === 'card' ? (
+                  <T tone="muted">
+                    {items.length} {t('study cards', 'כרטיסיות לימוד')}
+                  </T>
+                ) : null}
                 <ItemForm kind={kind} />
                 {!items.length ? (
                   <Empty />
@@ -388,6 +446,7 @@ export function Items({
                 <Card>
                   <T>{item.body}</T>
                   <A
+                    primary={!item.enabled}
                     label={
                       item.enabled
                         ? t('Enabled', 'פעיל')
@@ -401,6 +460,15 @@ export function Items({
                 </Card>
               ) : (
                 <Card>
+                  <Row>
+                    <Tag
+                      pink
+                      label={
+                        Math.min(index + 1, steps.length) + ' / ' + steps.length
+                      }
+                    />
+                  </Row>
+                  <Progress value={(100 * index) / Math.max(steps.length, 1)} />
                   <T>{steps[index] ?? t('Routine complete', 'השגרה הושלמה')}</T>
                   <Row>
                     {index < steps.length ? (
@@ -546,13 +614,14 @@ export function Goals({ mode }: { mode: 'goals' | 'goal' | 'progress' }) {
                 <Empty />
               ) : (
                 goals.map((g) => (
-                  <View key={g._id}>
+                  <Card key={g._id}>
                     <LinkRow
                       title={g.title}
                       detail={(g.progressPercent ?? 0) + '%'}
                       href={'/goals/' + g._id}
                     />
-                  </View>
+                    <Progress value={g.progressPercent ?? 0} />
+                  </Card>
                 ))
               )}
             </>

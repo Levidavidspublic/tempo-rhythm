@@ -15,12 +15,14 @@ import {
   type Rows,
   requireValid,
 } from '@/lib/flow/types';
+import { space } from '@/lib/flow/zen';
 import { parseMarkdownView } from '@/lib/v3/markdown';
 import { useFlow } from './App';
 import {
   A,
   back,
   Card,
+  Confirm,
   Empty,
   Field,
   Go,
@@ -34,6 +36,7 @@ import {
   T,
   useId,
 } from './UI';
+import { Tag } from './Zen';
 
 type Note = RecordRow<'notes'>;
 function Preview({
@@ -74,7 +77,7 @@ function Preview({
       );
     }
     return (
-      <View key={i} style={{ gap: 6 }}>
+      <View key={i} style={{ gap: space[2] }}>
         {parseMarkdownView(s.source).map((b, j) => {
           if (b.kind === 'tempo' || b.kind === 'rule') return null;
           const prefix =
@@ -100,10 +103,66 @@ function Preview({
     );
   });
 }
-function Composer({
+// A phone-sized alternative to dragging. Leave the prose and damaged
+// segments in place, including the newline convention of each slot.
+function BlockMenu({
   body,
   set,
 }: {
+  body: string;
+  set: (value: string) => void;
+}) {
+  const { t } = useFlow();
+  const parts = parseTempoBlocks(body);
+  const blocks = parts.flatMap((s, i) =>
+    s.kind === 'valid' && s.block.type === 'task'
+      ? [{ i, id: s.block.id, title: s.block.data.title }]
+      : []
+  );
+  function change(index: number, delta: number) {
+    const current = blocks[index],
+      other = blocks[index + delta];
+    const swap = (slot: string, value: string) =>
+      value.replace(/(\r?\n)$/, '') + (slot.match(/\r?\n$/)?.[0] ?? '');
+    set(
+      parts
+        .map((s, i) => {
+          if (i === current.i)
+            return delta ? swap(s.source, parts[other.i].source) : '';
+          if (i === other.i) return swap(s.source, parts[current.i].source);
+          return s.source;
+        })
+        .join('')
+    );
+  }
+  return blocks.map((block, index) => (
+    <Card key={block.id}>
+      <T tone="label">{block.title}</T>
+      <Row>
+        <A
+          label={t('Move up', 'העברה למעלה')}
+          disabled={!index}
+          onPress={() => change(index, -1)}
+        />
+        <A
+          label={t('Move down', 'העברה למטה')}
+          disabled={index === blocks.length - 1}
+          onPress={() => change(index, 1)}
+        />
+        <Confirm
+          label={t('Remove block', 'הסרת מקטע')}
+          action={async () => change(index, 0)}
+        />
+      </Row>
+    </Card>
+  ));
+}
+function Composer({
+  body,
+  set,
+  menu = false,
+}: {
+  menu?: boolean;
   body: string;
   set: (body: string) => void;
 }) {
@@ -155,7 +214,8 @@ function Composer({
           write('');
         }}
       />
-      <T tone="accent">{t('Preview', 'תצוגה מקדימה')}</T>
+      {menu ? <BlockMenu body={body} set={set} /> : null}
+      <T tone="eyebrow">{t('Preview', 'תצוגה מקדימה')}</T>
       <Preview body={body} toggle={(id) => set(toggleInline(body, id))} />
     </>
   );
@@ -199,11 +259,13 @@ export function Library({ journal = false }: { journal?: boolean }) {
   const [query, search] = useState('');
   return (
     <Page
+      eyebrow={journal ? day : undefined}
       tab={!journal}
       title={journal ? t('Journal', 'יומן') : t('Notes', 'דפים')}
     >
       {journal ? (
         <Card>
+          <T tone="heading">{t('Today’s entry', 'הרשומה של היום')}</T>
           <Field
             label={t('Reflection · ', 'מחשבה · ') + day}
             value={text}
@@ -264,6 +326,7 @@ export function Library({ journal = false }: { journal?: boolean }) {
           ) : (
             rows.map((n) => (
               <Card key={n._id}>
+                {n.pinned ? <Tag label={t('Pinned', 'נעוץ')} pink /> : null}
                 <LinkRow
                   title={n.title}
                   detail={visible(n.body).slice(0, 100)}
@@ -474,7 +537,17 @@ export function Templates({ mode }: { mode: 'templates' | 'newPage' | 'run' }) {
   const [selected, pick] = useState('');
   const library = mode === 'templates';
   return (
-    <Page title={library ? t('Templates', 'תבניות') : t('New page', 'דף חדש')}>
+    <Page
+      subtitle={
+        library
+          ? t(
+              'Start with a ready-made page or build your own.',
+              'אפשר להתחיל בדף מוכן או לבנות תבנית משלך.'
+            )
+          : undefined
+      }
+      title={library ? t('Templates', 'תבניות') : t('New page', 'דף חדש')}
+    >
       {library ? (
         <Row>
           <Go
@@ -586,7 +659,7 @@ function Builder({
           t('Monthly', 'חודשי'),
         ]}
       />
-      <Composer body={body} set={write} />
+      <Composer menu body={body} set={write} />
       <A
         primary
         label={t('Save template', 'שמירת תבנית')}

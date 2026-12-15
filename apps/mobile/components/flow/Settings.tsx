@@ -21,6 +21,7 @@ import {
   Row,
   T,
 } from './UI';
+import { Tag } from './Zen';
 export function Languages() {
   const { lang, preferences } = useFlow();
   return (
@@ -37,10 +38,12 @@ export function Settings({ children }: { children: React.ReactNode }) {
   return (
     <Page title={t('Settings', 'הגדרות')}>
       <Card>
+        <T tone="eyebrow">{t('Your account', 'החשבון שלך')}</T>
         <T tone="heading">
           {account?.profile?.name ??
             (local ? t('Practice', 'תרגול') : account?.user.email)}
         </T>
+        <T tone="label">{t('Language', 'שפה')}</T>
         <Languages />
         <A
           danger
@@ -51,6 +54,7 @@ export function Settings({ children }: { children: React.ReactNode }) {
         />
       </Card>
       <Card>
+        <T tone="heading">{t('Personal settings', 'הגדרות אישיות')}</T>
         <LinkRow href="/settings/profile" title={t('Profile', 'פרופיל')} />
         <LinkRow
           href="/settings/preferences"
@@ -205,11 +209,14 @@ export function Billing() {
               ? t('Paid plan', 'מסלול בתשלום')
               : t('Free plan', 'מסלול חינם')}
         </T>
-        <T>
-          {account?.premium
-            ? t('Premium active', 'פרימיום פעיל')
-            : t('Premium inactive', 'פרימיום לא פעיל')}
-        </T>
+        <Tag
+          done={account?.premium}
+          label={
+            account?.premium
+              ? t('Premium active', 'פרימיום פעיל')
+              : t('Premium inactive', 'פרימיום לא פעיל')
+          }
+        />
         <T tone="muted">
           {t(
             'Purchases are unavailable in this preview.',
@@ -307,7 +314,7 @@ export function Notifications() {
                       onPress={() => api.read(n._id)}
                     />
                   ) : (
-                    <T tone="muted">{t('Read', 'נקראה')}</T>
+                    <T tone="done">{t('Read', 'נקראה')}</T>
                   )}
                 </Card>
               ))}

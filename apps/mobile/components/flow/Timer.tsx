@@ -178,7 +178,7 @@ export function Focus() {
               </>
             ) : null}
             <Card wash>
-              <T tone="title">{format(ms)}</T>
+              <T tone="display">{format(ms)}</T>
               {!stopped ? (
                 <>
                   <A
@@ -309,7 +309,7 @@ export function BreathworkTimer({ pattern }: { pattern: BreathworkPattern }) {
       <T tone="heading">
         {phase.id === 'inhale' ? t('Inhale', 'שאיפה') : t('Exhale', 'נשיפה')}
       </T>
-      <T tone="title">{Math.ceil((phase.durationMs - position) / 1000)}</T>
+      <T tone="display">{Math.ceil((phase.durationMs - position) / 1000)}</T>
       <Row>
         <A
           primary

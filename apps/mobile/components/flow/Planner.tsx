@@ -1,4 +1,4 @@
-import { Check, Feather, Plus } from 'lucide-react-native';
+import { Plus, Square, SquareCheck } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { accepted, linked, open, proposal, sorted } from '@/lib/flow/actions';
@@ -9,6 +9,7 @@ import {
   type Status,
   uuid,
 } from '@/lib/flow/types';
+import { space } from '@/lib/flow/zen';
 import { useFlow } from './App';
 import { Agenda } from './Calendar';
 import { Nudge } from './Coach';
@@ -32,6 +33,7 @@ import {
   T,
   useId,
 } from './UI';
+import { Tag } from './Zen';
 
 type Task = RecordRow<'tasks'>;
 type Note = RecordRow<'notes'>;
@@ -47,7 +49,7 @@ export function Capture() {
     await api.create(
       'notes',
       {
-        title: t('Brain dump', 'כל מה שבראש'),
+        title: t('Capture', 'איסוף'),
         body,
         pageType: 'brain-dump',
         date,
@@ -85,7 +87,7 @@ export function Capture() {
       }
     >
       {!draft ? (
-        <>
+        <Card>
           <T>
             {t(
               'One thought per line. Choose what becomes a task next.',
@@ -104,7 +106,7 @@ export function Capture() {
             disabled={!body.trim()}
             onPress={() => edit(proposal(body))}
           />
-        </>
+        </Card>
       ) : (
         <>
           <Field
@@ -180,7 +182,13 @@ export function Capture() {
     </Page>
   );
 }
-function QuickAdd({ project }: { project?: Note }) {
+function QuickAdd({
+  project,
+  main = false,
+}: {
+  project?: Note;
+  main?: boolean;
+}) {
   const { api, t, c, day, zone } = useFlow();
   const [title, set] = useState('');
   return (
@@ -193,8 +201,13 @@ function QuickAdd({ project }: { project?: Note }) {
         placeholder={t('A small next step', 'צעד קטן הבא')}
       />
       <A
-        primary
-        icon={<Plus color={c.onAccent} size={18} />}
+        primary={main}
+        icon={
+          <Plus
+            color={main && title.trim() ? c.onAccent : c.inkMuted}
+            size={18}
+          />
+        }
         label={t('Add task', 'הוספת משימה')}
         disabled={!title.trim()}
         onPress={async () => {
@@ -215,18 +228,27 @@ function QuickAdd({ project }: { project?: Note }) {
 }
 function TaskLine({ task, edit }: { task: Task; edit?: () => void }) {
   const { t, c, api, zone } = useFlow();
+  const done = task.status === 'done';
+  const Box = done ? SquareCheck : Square;
   return (
-    <Card>
+    <View
+      style={{
+        gap: space[1],
+        borderBottomWidth: 1,
+        borderColor: c.line,
+        paddingBottom: space[2],
+      }}
+    >
       <Row>
-        <View style={{ flex: 1 }}>
-          <T>{task.title}</T>
-          {task.projectName ? <T tone="muted">{task.projectName}</T> : null}
-        </View>
         <A
+          iconOnly={!done}
+          quiet
           icon={
-            task.status === 'done' ? undefined : (
-              <Check size={16} color={c.ink} />
-            )
+            <Box
+              size={22}
+              color={done ? c.done : c.lineControl}
+              strokeWidth={1.5}
+            />
           }
           label={
             task.status === 'done'
@@ -237,11 +259,17 @@ function TaskLine({ task, edit }: { task: Task; edit?: () => void }) {
           selected={task.status === 'done'}
           onPress={() => api.toggle(task)}
         />
+        <View style={{ flex: 1, gap: space[1] }}>
+          <T tone={done ? 'done' : 'body'}>{task.title}</T>
+          {task.projectName ? <Tag label={task.projectName} pink /> : null}
+          {task.dueAt != null ? (
+            <T tone="meta">{zone.day(task.dueAt)}</T>
+          ) : null}
+        </View>
       </Row>
-      {task.dueAt != null ? <T tone="muted">{zone.day(task.dueAt)}</T> : null}
       {edit ? (
         <Row>
-          <A label={t('Edit', 'עריכה')} onPress={edit} />
+          <A quiet label={t('Edit', 'עריכה')} onPress={edit} />
           <A
             danger
             label={t('Remove', 'הסרה')}
@@ -249,21 +277,27 @@ function TaskLine({ task, edit }: { task: Task; edit?: () => void }) {
           />
         </Row>
       ) : null}
-    </Card>
+    </View>
   );
 }
 export function Today() {
-  const { t, day, zone, lang, api, c, now, run } = useFlow();
+  const { t, day, zone, lang, api, now, run, account } = useFlow();
+  const hour = Number(zone.time(now).slice(0, 2));
+  const greet =
+    hour < 12
+      ? t('Good morning', 'בוקר טוב')
+      : hour < 18
+        ? t('Good afternoon', 'צהריים טובים')
+        : t('Good evening', 'ערב טוב');
+  const name = account?.profile?.name;
+  const date = new Intl.DateTimeFormat(lang === 'he' ? 'he-IL' : 'en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: zone.timeZone,
+  }).format(now);
   return (
-    <Page tab title={t('Today', 'היום')}>
-      <T tone="accent">
-        {new Intl.DateTimeFormat(lang === 'he' ? 'he-IL' : 'en-GB', {
-          weekday: 'long',
-          day: 'numeric',
-          month: 'long',
-          timeZone: zone.timeZone,
-        }).format(now)}
-      </T>
+    <Page tab eyebrow={name ? greet + ', ' + name : greet} title={date}>
       <Read
         keys={[
           'tasks',
@@ -292,15 +326,42 @@ export function Today() {
           return (
             <>
               <Card wash>
-                <Row>
-                  <Feather size={20} color={c.accent} />
-                  <T tone="accent">{t('Next up', 'הבא בתור')}</T>
-                </Row>
+                <T tone="eyebrow">{t('Next up', 'הבא בתור')}</T>
                 <T tone="heading">
                   {next?.title ??
                     t('Room for a fresh start', 'מקום להתחלה חדשה')}
                 </T>
-                {plan?.intention ? <T>{plan.intention}</T> : null}
+                {plan?.intention ? (
+                  <T>{plan.intention}</T>
+                ) : !next ? (
+                  <T tone="muted">
+                    {t(
+                      'Capture a thought or add one small task to begin.',
+                      'אפשר להתחיל במחשבה או במשימה קטנה אחת.'
+                    )}
+                  </T>
+                ) : null}
+                {next ? (
+                  <Row>
+                    {next.projectName ? (
+                      <Tag label={next.projectName} pink />
+                    ) : null}
+                    {next.timeEstimate ? (
+                      <Tag label={next.timeEstimate + t(' min', ' דק׳')} />
+                    ) : null}
+                    {next.energy ? (
+                      <Tag
+                        label={
+                          next.energy === 'low'
+                            ? t('Low energy', 'אנרגיה נמוכה')
+                            : next.energy === 'medium'
+                              ? t('Steady', 'קצב רגיל')
+                              : t('High energy', 'אנרגיה גבוהה')
+                        }
+                      />
+                    ) : null}
+                  </Row>
+                ) : null}
                 <Row>
                   {next ? (
                     <A
@@ -514,7 +575,12 @@ export function Tasks() {
             );
           return (
             <>
-              <QuickAdd />
+              <T tone="muted">
+                {db.tasks.filter(open).length} {t('open', 'פתוחות')} ·{' '}
+                {db.tasks.filter((task) => task.status === 'done').length}{' '}
+                {t('done', 'הושלמו')}
+              </T>
+              <QuickAdd main />
               <Row>
                 <Go href="/tasks/priority" label={t('Priority', 'עדיפות')} />
                 <Go href="/tasks/energy" label={t('Energy', 'אנרגיה')} />
@@ -527,7 +593,7 @@ export function Tasks() {
               {[true, false].map((active) => {
                 const rows = sorted(db.tasks.filter((r) => open(r) === active));
                 return (
-                  <View key={String(active)} style={{ gap: 10 }}>
+                  <View key={String(active)} style={{ gap: space[2] }}>
                     <T tone="heading">
                       {active
                         ? t('Open', 'פתוחות')

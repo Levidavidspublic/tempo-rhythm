@@ -50,7 +50,7 @@ export function Agenda({
   blocks: Block[];
   edit?: (event: Event) => void;
 }) {
-  const { t, zone } = useFlow();
+  const { t, zone, lang } = useFlow();
   const filter = (e: Event | Block) => intersects(e, day, shift(day, 1), zone);
   const fixed = events
     .filter(filter)
@@ -60,7 +60,15 @@ export function Agenda({
     .sort((a, b) => a.startsAtMs - b.startsAtMs);
   return (
     <Card>
-      <T tone="heading">{day}</T>
+      <T tone="heading">
+        {new Intl.DateTimeFormat(lang === 'he' ? 'he-IL' : 'en-GB', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }).format(new Date(day + 'T12:00:00Z'))}
+      </T>
       {!fixed.length && !work.length ? (
         <Empty>
           {t('No events or time blocks.', 'אין אירועים או מקטעי זמן.')}
@@ -409,7 +417,7 @@ function DayPlan({ db, day }: { db: PlanData; day: string }) {
   const [editing, edit] = useState<Block | 'new'>();
   return (
     <>
-      <T tone="accent">{day}</T>
+      <T tone="meta">{day}</T>
       <Field label={t('Intention', 'כוונה')} value={intention} set={set} />
       <T>{t('Energy', 'אנרגיה')}</T>
       <Levels value={energy} set={choose} />
@@ -434,7 +442,7 @@ function DayPlan({ db, day }: { db: PlanData; day: string }) {
         <Go href="/tasks" label={t('Add tasks', 'הוספת משימות')} />
       )}
       <A
-        primary
+        primary={!editing}
         label={
           plan
             ? t('Update plan', 'עדכון התוכנית')
