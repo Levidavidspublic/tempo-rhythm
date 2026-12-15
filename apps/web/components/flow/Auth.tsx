@@ -166,7 +166,7 @@ export function FlowEntry({
     history.pushState(
       null,
       "",
-      routes[next].path + (dest === "/today" ? "" : "?next=" + encodeURIComponent(dest))
+      routes[next].path + (dest === "/today" ? "" : `?next=${encodeURIComponent(dest)}`)
     );
     setRequested(false);
     digits("");

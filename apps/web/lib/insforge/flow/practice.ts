@@ -201,7 +201,7 @@ export function practice() {
         const existing = table("tasks").get(id);
         if (
           existing &&
-          (deleted.has("tasks" + id) || existing.title !== title || existing.dueAt !== dueAt)
+          (deleted.has(`tasks${id}`) || existing.title !== title || existing.dueAt !== dueAt)
         )
           fail("conflict");
       }

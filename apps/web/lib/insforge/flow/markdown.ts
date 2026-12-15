@@ -21,7 +21,7 @@ export function toggleBlock(body: string, id: string) {
 export function independent(body: string) {
   return serializeTempoBlocks(
     parseTempoBlocks(body).map((s) =>
-      s.kind === "valid" ? { ...s, source: tempoFence({ ...s.block, id: "blk_" + ulid() }) } : s
+      s.kind === "valid" ? { ...s, source: tempoFence({ ...s.block, id: `blk_${ulid()}` }) } : s
     )
   );
 }

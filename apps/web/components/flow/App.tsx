@@ -301,7 +301,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   ) : null;
   return (
     <div
-      className={"tf" + (needsIntro ? " auth" : "")}
+      className={`tf${needsIntro ? " auth" : ""}`}
       dir={lang === "he" ? "rtl" : "ltr"}
       lang={lang}
       data-large={device.largeText}

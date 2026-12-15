@@ -1,19 +1,7 @@
 import { useState } from "react";
 import { type Details, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { clock, minutes, shift, week } from "@/lib/insforge/flow/dates";
-import {
-  Button,
-  Empty,
-  Field,
-  Form,
-  levels,
-  Remove,
-  Select,
-  Sheet,
-  To,
-  useFlow,
-  value,
-} from "./ui";
+import { Button, Empty, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
 
 type EventRow = Row<"calendar_events">;
 type Block = Row<"time_blocks">;
@@ -68,13 +56,13 @@ export function Calendar() {
   const [event, edit] = useState<EventRow | null>();
   const [block, schedule] = useState<Block | null>();
   const plan = screen === "plan";
-  const month = day.slice(0, 7) + "-01";
+  const month = `${day.slice(0, 7)}-01`;
   const start = mode === "day" ? day : week(mode === "month" ? month : day, prefs.weekStartsOn);
   const days = Array.from({ length: mode === "month" ? 42 : 7 }, (_, i) => shift(start, i));
   const move = (n: number) =>
     set(
       mode === "month"
-        ? (n > 0 ? shift(month, 32) : shift(month, -1)).slice(0, 7) + "-01"
+        ? `${(n > 0 ? shift(month, 32) : shift(month, -1)).slice(0, 7)}-01`
         : shift(day, n * (mode === "week" ? 7 : 1))
     );
   return (
@@ -121,7 +109,7 @@ export function Calendar() {
               <Button
                 key={d}
                 aria-pressed={day === d}
-                aria-label={d + " · " + count}
+                aria-label={`${d} · ${count}`}
                 onClick={() => set(d)}
               >
                 {Number(d.slice(-2))}

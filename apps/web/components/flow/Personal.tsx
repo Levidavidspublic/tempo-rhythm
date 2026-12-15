@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { type Fields, fail, type Row, reason, ulid, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
-import { Area, Button, Empty, Field, Form, Links, Select, To, useFlow, value } from "./ui";
+import { Area, Button, Empty, Field, Form, Select, To, useFlow, value } from "./ui";
 
 type Source = NonNullable<Fields["memories"]["source"]>;
 const normalize = (line: string) =>
@@ -41,7 +41,7 @@ function memory(content: string, source: Source | null): Fields["memories"] {
 function exportLocal(rows: Row<"memories">[]) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
-    new Blob([rows.map((r) => "- " + r.content).join("\n")], { type: "text/markdown" })
+    new Blob([rows.map((r) => `- ${r.content}`).join("\n")], { type: "text/markdown" })
   );
   a.download = "tempo-memory.md";
   a.click();
@@ -65,7 +65,7 @@ function Memories() {
         }
       }
     } finally {
-      report(t("Completed ", "הושלמו ") + done + " / " + items.length);
+      report(`${t("Completed ", "הושלמו ") + done} / ${items.length}`);
     }
   }
   if (screen === "importMemory")
@@ -247,7 +247,7 @@ function Nags() {
           return create("nags", {
             label: value(d, "label"),
             enabled: false,
-            phrases: [{ id: "phr_" + ulid(), text, source: "user", status: "proposed" }],
+            phrases: [{ id: `phr_${ulid()}`, text, source: "user", status: "proposed" }],
           });
         }}
       >
@@ -371,7 +371,7 @@ function Coach() {
       )}
       <section>
         <Field
-          label={t("Coach intensity", "עוצמת האימון") + " · " + dial}
+          label={`${t("Coach intensity", "עוצמת האימון")} · ${dial}`}
           type="range"
           min={0}
           max={10}

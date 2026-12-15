@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type Fields, fail, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
+import { fail, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { Agenda } from "./Calendar";
 import { HabitStrip } from "./Life";
 import { MarkdownEditor } from "./Pages";

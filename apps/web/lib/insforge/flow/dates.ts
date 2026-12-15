@@ -1,11 +1,11 @@
 import { fail, type Row } from "./contract";
 export const iso = (date: Date) => date.toISOString().slice(0, 10);
 export function validDay(day: string) {
-  const stamp = Date.parse(day + "T00:00:00Z");
+  const stamp = Date.parse(`${day}T00:00:00Z`);
   return Number.isFinite(stamp) && iso(new Date(stamp)) === day;
 }
 export function shift(day: string, days: number) {
-  const d = new Date(day + "T00:00:00Z");
+  const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return iso(d);
 }
@@ -16,7 +16,7 @@ export function isoMonday(key: string) {
   if (!/^\d{4}-W\d{2}$/.test(key)) return null;
   const year = key.slice(0, 4),
     n = Number(key.slice(6));
-  const monday = shift(week(year + "-01-04"), (n - 1) * 7);
+  const monday = shift(week(`${year}-01-04`), (n - 1) * 7);
   return n >= 1 && n <= 53 && shift(monday, 3).startsWith(year) ? monday : null;
 }
 export const clock = (minute: number) =>
@@ -35,11 +35,11 @@ export function calendar(timeZone: string) {
   const parts = (ms: number) => fmt.format(ms);
   function at(day: string, time = "00:00") {
     if (!validDay(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return fail("validation");
-    const target = Date.parse(day + "T" + time + "Z");
+    const target = Date.parse(`${day}T${time}Z`);
     let value = target;
     // Solve for the zone offset at the requested wall time, including DST changes.
     for (let i = 0; i < 4; i++) {
-      const local = Date.parse(parts(value).replace(" ", "T") + "Z");
+      const local = Date.parse(`${parts(value).replace(" ", "T")}Z`);
       if (local === target) return value;
       value += target - local;
     }

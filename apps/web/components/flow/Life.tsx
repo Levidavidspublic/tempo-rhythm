@@ -16,7 +16,7 @@ function Check({
   const check = rows.habit_check_ins.find((c) => c.localDate === date && c.habitId === habit._id);
   return (
     <Button
-      aria-label={habit.name + " " + date}
+      aria-label={`${habit.name} ${date}`}
       title={date}
       aria-pressed={!!check}
       onClick={() =>
@@ -303,7 +303,7 @@ function useClock(active: boolean) {
   return now;
 }
 const display = (ms: number) =>
-  Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0");
+  `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 function Tracking() {
   const { rows, t, cal, run, create } = useFlow();
   const [timer, set] = useState<Timer>();

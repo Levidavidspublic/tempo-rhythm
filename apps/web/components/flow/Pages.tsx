@@ -175,7 +175,7 @@ export function MarkdownEditor({
           <Button
             disabled={!inline.trim()}
             onClick={() => {
-              set(body + "\n" + tempoFence(newTaskBlock(inline.trim())) + "\n");
+              set(`${body}\n${tempoFence(newTaskBlock(inline.trim()))}\n`);
               write("");
             }}
           >
@@ -240,7 +240,7 @@ export function Pages() {
     .filter(
       (n) =>
         (!journal || n.pageType === "journal") &&
-        (n.title + " " + projectPageText(n.body).searchText)
+        `${n.title} ${projectPageText(n.body).searchText}`
           .toLocaleLowerCase()
           .includes(query.trim().toLocaleLowerCase())
     )
@@ -317,7 +317,7 @@ function Templates() {
               text
                 .split("\n")
                 .filter((s) => s.trim())
-                .map((s) => "## " + s.trim())
+                .map((s) => `## ${s.trim()}`)
                 .join("\n\n")
             );
             go("builder");

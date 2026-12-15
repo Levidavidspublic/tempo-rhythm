@@ -102,7 +102,7 @@ export function resolve(path: string) {
     const pattern = routes[screen].path;
     if (pattern === normalized && !pattern.includes(":")) return { screen, id: "", valid: true };
     if (!pattern.includes(":")) continue;
-    const id = new RegExp("^" + pattern.replace(":id", "([^/]+)") + "$").exec(normalized)?.[1];
+    const id = new RegExp(`^${pattern.replace(":id", "([^/]+)")}$`).exec(normalized)?.[1];
     if (id)
       return {
         screen,
@@ -117,8 +117,7 @@ export function resolve(path: string) {
 }
 export function destination(path: string | null, admin = false) {
   const match = path && resolve(path);
-  return match &&
-    match.valid &&
+  return match?.valid &&
     !isAuth(match.screen) &&
     match.screen !== "onboarding" &&
     (admin || match.screen !== "approvals")
