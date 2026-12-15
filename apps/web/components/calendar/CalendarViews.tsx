@@ -179,6 +179,17 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
   }, [eventSourceMode]);
 
   const selectedDate = useMemo(() => parseDateInputValue(selectedDateValue), [selectedDateValue]);
+  function movePeriod(direction: -1 | 1) {
+    if (!selectedDate) return;
+    const date = new Date(selectedDate);
+    if (view === "month") {
+      date.setMonth(date.getMonth() + direction, 1);
+    } else {
+      date.setDate(date.getDate() + direction * (view === "week" ? 7 : 1));
+    }
+    setSelectedDateValue(toDateInputValue(date));
+  }
+
   const range = useMemo(
     () => getCalendarRangeMs(view, selectedDate ?? new Date()),
     [selectedDate, view]
@@ -383,7 +394,18 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
             ))}
           </div>
         </fieldset>
-        <p className="tp-muted tp-small tp-toolbar__end">
+        <div className="flex flex-wrap items-center gap-1">
+          <button className="tp-btn tp-btn--secondary min-h-11" type="button" disabled={!selectedDate} onClick={() => movePeriod(-1)}>
+            {lang === "he" ? "הקודם" : "Previous"}
+          </button>
+          <button className="tp-btn tp-btn--ghost min-h-11" type="button" onClick={() => setSelectedDateValue(toDateInputValue(new Date()))}>
+            {lang === "he" ? "היום" : "Today"}
+          </button>
+          <button className="tp-btn tp-btn--secondary min-h-11" type="button" disabled={!selectedDate} onClick={() => movePeriod(1)}>
+            {lang === "he" ? "הבא" : "Next"}
+          </button>
+        </div>
+        <p className="tp-muted tp-small tp-toolbar__end" aria-live="polite">
           {formatRange(view, range, intlLocale(lang))}
         </p>
       </div>

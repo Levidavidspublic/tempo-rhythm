@@ -26,7 +26,7 @@ function StateCard({ where, note, children }: { where: Where; note?: MessageKey;
           <TpIcon name={where.icon} size="sm" />
           <span>{t(where.label)}</span>
         </span>
-        <Link className="tp-btn tp-btn--link" href={where.href}>
+        <Link className="tp-btn tp-btn--link min-h-11" aria-label={`${t("es.see")} · ${t(where.label)}`} href={where.href}>
           {t("es.see")}
         </Link>
       </div>
@@ -106,7 +106,7 @@ function Section({ id, title, count, children }: { id: string; title: MessageKey
   return (
     <section className="tp-section" data-component="Section" aria-labelledby={id}>
       <div className="tp-section__head">
-        <h2 className="tp-section__title" id={id} tabIndex={-1}>
+        <h2 className="tp-section__title scroll-mt-24" id={id} tabIndex={-1}>
           {t(title)}
         </h2>
         <span className="tp-section__count tp-num">{count}</span>
@@ -156,17 +156,17 @@ export default function Page() {
         </ul>
       </section>
 
-      <nav className="es-toc" aria-label={t("es.toc")}>
-        <a className="tp-btn tp-btn--secondary tp-btn--sm" href="#k-empty">
+      <nav className="flex flex-wrap gap-2 px-4 sm:px-0" aria-label={t("es.toc")}>
+        <a className="tp-btn tp-btn--secondary min-h-11" href="#k-empty">
           {t("es.k.empty")}
         </a>
-        <a className="tp-btn tp-btn--secondary tp-btn--sm" href="#k-loading">
+        <a className="tp-btn tp-btn--secondary min-h-11" href="#k-loading">
           {t("es.k.loading")}
         </a>
-        <a className="tp-btn tp-btn--secondary tp-btn--sm" href="#k-error">
+        <a className="tp-btn tp-btn--secondary min-h-11" href="#k-error">
           {t("es.k.error")}
         </a>
-        <a className="tp-btn tp-btn--secondary tp-btn--sm" href="#k-offline">
+        <a className="tp-btn tp-btn--secondary min-h-11" href="#k-offline">
           {t("es.k.offline")}
         </a>
       </nav>

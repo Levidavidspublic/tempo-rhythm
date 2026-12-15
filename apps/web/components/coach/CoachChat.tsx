@@ -475,11 +475,11 @@ export function CoachConversation({
             <div className="tp-coach-start" data-component="CoachStarters">
               <h2 className="tp-coach-start__title">{t("cc.startTitle")}</h2>
               <p className="tp-muted tp-small">{t("coachChat.empty")}</p>
-              <ul className="tp-coach-starters">
+              <ul className="tp-coach-starters grid! grid-cols-1 sm:grid-cols-2">
                 {COACH_STARTERS.map((starter) => (
                   <li key={starter.label}>
                     <button
-                      className="tp-coach-starter"
+                      className="tp-coach-starter min-h-11 h-full w-full text-start"
                       type="button"
                       disabled={pickDisabled}
                       onClick={() => void deliver(t(starter.label), false)}
@@ -844,7 +844,7 @@ export function CoachChat() {
               <TpIcon name="sidebar" size="sm" />
               <span>{t("cc.chats")}</span>
             </button>
-            <p className="tp-coach-chathead__title" dir="auto">
+            <p className="tp-coach-chathead__title" dir="auto" title={title}>
               {title}
             </p>
             <button

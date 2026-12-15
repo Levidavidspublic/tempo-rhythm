@@ -66,6 +66,11 @@ export function BillingPlan() {
         </span>
       </section>
 
+      {current === "trial" && (
+        <Link className="tp-btn tp-btn--secondary min-h-11 justify-self-start" href="/billing/trial-end">
+          {t("set.trial.title")}
+        </Link>
+      )}
       <section className="tp-section bl-tiers" aria-labelledby="tiers-title" data-component="Section">
         <div className="tp-section__head bl-cycle">
           <h2 className="tp-section__title" id="tiers-title">
@@ -81,7 +86,7 @@ export function BillingPlan() {
             ]}
           />
         </div>
-        <div className="tp-tiers" data-component="TierCard">
+        <div className="tp-tiers" aria-live="polite" data-component="TierCard">
           {TIERS.map((tier) => (
             <PlanCard key={tier.id} tier={tier} interval={cycle} current={current === tier.id} early={early} />
           ))}

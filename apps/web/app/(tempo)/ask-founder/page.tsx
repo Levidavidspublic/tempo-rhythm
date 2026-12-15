@@ -24,15 +24,15 @@ export default function Page() {
         </div>
       </header>
 
-      <section className="tp-settings-section" aria-labelledby="founder-mail-title" data-component="SettingsSection">
-        <div className="tp-settings-section__head">
+      <section className="tp-surface" aria-labelledby="founder-mail-title" data-component="SettingsSection">
+        <div className="grid gap-3">
           <h2 className="tp-settings-section__title" id="founder-mail-title">
             {t("set.founder.mail")}
           </h2>
           <p className="tp-settings-section__desc">{t("set.founder.mailHelp")}</p>
         </div>
-        <div className="tp-setting-row" data-component="SettingRow">
-          <a className="tp-btn tp-btn--secondary" href={`mailto:${FOUNDER_EMAIL}`}>
+        <div className="rounded-2xl bg-muted p-3" data-component="SettingRow">
+          <a className="tp-btn tp-btn--primary min-h-11 w-full" href={`mailto:${FOUNDER_EMAIL}`}>
             <TpIcon name="mail" size="sm" />
             <span dir="ltr">{FOUNDER_EMAIL}</span>
           </a>

@@ -94,7 +94,10 @@ function ActivityContent({ onRetry }: { onRetry: () => void }) {
   const timedOut = useLoadingTimeout(deriveScreenState({ ...input, failed: false }) === "loading");
   const state = deriveScreenState({ ...input, failed: timedOut });
 
-  const groups = groupByDay(activity ?? [], bounds.startMs);
+  const [todayOnly, setTodayOnly] = useState(false);
+  const { lang } = useLocale();
+  const allDays = groupByDay(activity ?? [], bounds.startMs);
+  const groups = todayOnly ? allDays.filter((day) => day.daysAgo === 0) : allDays;
 
   return (
     <div className="tp-page" data-component="PageLayout">
@@ -110,7 +113,21 @@ function ActivityContent({ onRetry }: { onRetry: () => void }) {
           className={groups.length > 0 ? "tp-surface" : undefined}
           aria-label={t("act.title")}
         >
-          {groups.length === 0 ? (
+          {allDays.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="tp-btn tp-btn--secondary min-h-11 aria-pressed:bg-muted"
+                aria-pressed={!todayOnly} onClick={() => setTodayOnly(false)}>
+                {lang === "he" ? "שבעת הימים האחרונים" : "Last seven days"}
+              </button>
+              <button type="button" className="tp-btn tp-btn--secondary min-h-11 aria-pressed:bg-muted"
+                aria-pressed={todayOnly} onClick={() => setTodayOnly(true)}>
+                {lang === "he" ? "היום" : "Today"}
+              </button>
+            </div>
+          )}
+          {todayOnly && !groups.length ? (
+            <output>{lang === "he" ? "אין פעילות היום." : "No activity today."}</output>
+          ) : groups.length === 0 ? (
             <StateEmpty
               icon="history"
               title={t("act.empty.t")}
@@ -122,7 +139,7 @@ function ActivityContent({ onRetry }: { onRetry: () => void }) {
                 </Link>
               }
             />
-          ) : <ActivityFeed groups={groups} />}
+          ) : <ActivityFeed key={String(todayOnly)} groups={groups} />}
         </section>
       ) : null}
     </div>

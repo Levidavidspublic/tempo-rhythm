@@ -345,11 +345,16 @@ export function BrainDumpScreen() {
         aria-labelledby={`${textareaId}-label`}
       >
         <div className="tp-field" data-component="Field">
+          <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="tp-label" htmlFor={textareaId} id={`${textareaId}-label`}>
             {t("bd.label")}
           </label>
+          <span className="tp-small tp-muted">
+            {lang === "he" ? "שורות" : "Lines"} · {draft.split(/\r?\n/).filter((line) => line.trim()).length}
+          </span>
+          </div>
           <textarea
-            className="tp-textarea"
+            className="tp-textarea resize-y leading-relaxed"
             id={textareaId}
             rows={7}
             dir="auto"
