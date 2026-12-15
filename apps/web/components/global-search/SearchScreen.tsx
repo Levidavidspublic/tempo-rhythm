@@ -93,7 +93,7 @@ export function SearchScreenBody() {
   const noMatches = results !== undefined && total === 0;
 
   return (
-    <div className="sr-screen" role="search">
+    <search className="sr-screen">
       <div className="tp-toolbar" data-component="Toolbar">
         <div className="tp-search tp-toolbar__grow" data-component="SearchInput">
           <div className="tp-search__box">
@@ -199,7 +199,7 @@ export function SearchScreenBody() {
           </>
         )}
       </div>
-    </div>
+    </search>
   );
 }
 
