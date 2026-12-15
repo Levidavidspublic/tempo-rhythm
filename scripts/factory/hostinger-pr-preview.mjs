@@ -18,7 +18,7 @@ export function previewRow(comments) {
   return { url: 'https://' + match[1], commit: match[2] };
 }
 
-export async function findPreview({ repo, number, head, expectedUrl }, api = gh, pages = ghAll, checkRevision = verifyRevision) {
+export async function findPreview({ repo, number, head, expectedUrl, fallback }, api = gh, pages = ghAll, checkRevision = verifyRevision) {
   const base = '/repos/' + repo;
   const pr = await api(base + '/pulls/' + number);
   if (pr.state !== 'open' || pr.head.sha !== head) throw new Error('PR closed or head changed');
@@ -37,7 +37,12 @@ export async function findPreview({ repo, number, head, expectedUrl }, api = gh,
   const comments = await pages(base + '/issues/' + number + '/comments');
   if (comments.length >= 3000) throw new Error('Cannot verify a complete comment listing');
   const row = previewRow(comments);
-  if (!row || !head.startsWith(row.commit)) return null;
+  if (!row) return null;
+  if (!head.startsWith(row.commit)) {
+    // A stale notice can be polled in Hostinger-only mode, but cannot authorize a local run.
+    if (fallback) throw new Error('Advertised commit does not resolve to the PR head');
+    return null;
+  }
   const resolved = await api(base + '/commits/' + row.commit);
   if (resolved.sha !== head) throw new Error('Advertised commit does not resolve to the PR head');
   if (expectedUrl && row.url !== expectedUrl) throw new Error('Preview URL changed during tests');
@@ -135,42 +140,56 @@ export async function previewAttempt(input, {
   return { url, result: await probe(url, input.head) };
 }
 
-async function main() {
-  const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, HEAD_SHA: head, EXPECTED_URL: expectedUrl } = process.env;
+export async function resolvePreview(env, { now = Date.now, pause = sleep, report = summary, ...dependencies } = {}) {
+  const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, HEAD_SHA: head, EXPECTED_URL: expectedUrl } = env;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '') || !/^[1-9]\d*$/.test(number ?? '') ||
       !/^[a-f0-9]{40}$/.test(head ?? '')) throw new Error('Missing repository, PR number or full head SHA');
-  // Allow the initial PR deployment to settle. Keep the shorter queue and post-test budgets.
-  const readinessMinutes = process.env.PREVIEW_EVENT === 'pull_request' && !expectedUrl ? 60 : 20;
-  const deadline = Date.now() + readinessMinutes * 60_000;
+  // GitHub expressions compare strings case-insensitively. Check the raw switch here.
+  const fallback = env.E2E_PREVIEW_FALLBACK === 'on' && !expectedUrl;
+  const minutes = env.E2E_PREVIEW_HOSTINGER_WAIT_MINUTES;
+  const readinessMinutes = fallback
+    ? (/^(?:[1-9]|[1-5][0-9]|60)$/.test(minutes) ? Number(minutes) : 10)
+    : (env.PREVIEW_EVENT === 'pull_request' && !expectedUrl ? 60 : 20);
+  const deadline = now() + readinessMinutes * 60_000;
+  const pollDelay = () => fallback ? Math.min(20_000, Math.max(0, deadline - now())) : 20_000;
   const failures = new Map();
   do {
     let attempt;
     try {
-      attempt = await previewAttempt({ repo, number, head, expectedUrl });
+      attempt = await previewAttempt({ repo, number, head, expectedUrl, fallback }, dependencies);
     } catch (error) {
-      if (!temporaryGitHubError(error) || Date.now() >= deadline) throw error;
-      await sleep(20_000);
+      if (!temporaryGitHubError(error) || now() >= deadline) throw error;
+      await pause(pollDelay());
       continue;
     }
     const { url, result } = attempt;
     if (result === 'match') {
-      if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'url=' + url + '\n');
-      await summary(['Hostinger confirms ' + head + ' at ' + url + ' for PR #' + number]);
+      if (env.GITHUB_OUTPUT) await appendFile(env.GITHUB_OUTPUT, 'url=' + url + '\n');
+      const lines = ['Hostinger confirms ' + head + ' at ' + url + ' for PR #' + number];
+      if (!expectedUrl) lines.push('path: hostinger', 'sha: ' + head);
+      await report(lines);
       return;
     }
     failures.set(result, (failures.get(result) ?? 0) + 1);
-    if (expectedUrl || Date.now() >= deadline) {
+    if (expectedUrl || now() >= deadline) {
       const counts = [...failures].sort(([a], [b]) => a.localeCompare(b))
         .map(([category, count]) => category + '=' + count).join(', ');
+      // A matching promotion probe followed by a failed independent verification
+      // is never evidence of an unavailable preview.
+      if (fallback && !failures.has('promotion-verification-failed') && !failures.has('invalid-target')) {
+        if (env.GITHUB_OUTPUT) await appendFile(env.GITHUB_OUTPUT, 'fallback=true\n');
+        await report(['Hostinger preview checks: ' + counts]);
+        return;
+      }
       const reason = result === 'no-advertisement'
         ? 'Hostinger has not confirmed the expected head'
         : 'Hostinger preview did not prove the expected revision';
       throw new Error(reason + ' (preview checks: ' + counts + ')');
     }
-    await sleep(20_000);
+    await pause(pollDelay());
   } while (true);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(error => { console.error(error.message); process.exitCode = 1; });
+  resolvePreview(process.env).catch(error => { console.error(error.message); process.exitCode = 1; });
 }
