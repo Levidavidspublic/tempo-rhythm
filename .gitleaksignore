@@ -2,3 +2,4 @@
 # reference with an empty password) in the dispatch router; later commits pass the key via curl -K.
 # Exactly one fingerprint; every other finding still fails the scan.
 a4c9aea180e5eee81ab02d64fdbbe44b561140db:.github/workflows/dispatch-router.yml:curl-auth-user:147
+fea2df6aa5e5aa829fac2350fe34ec4f7634be9f:apps/web/lib/insforge/tempo-backend.test.ts:generic-api-key:7
