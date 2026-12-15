@@ -1,0 +1,40 @@
+import {type Backend,type Archivable,type Fields,type Input,type Creatable,type Writable,type Row,fail,reason,uuid} from "./contract"
+import {undoWindow} from "./practice"
+
+export type Undo={id:string;expiresAt:number;restore:()=>Promise<unknown>}
+export function operations(client:Backend,uid:string,remember:(item:Undo)=>void){
+ async function remove(key:Archivable,id:string){
+  const at=await client.archive(uid,key,id,false)
+  remember({id,expiresAt:at+undoWindow,restore:()=>client.archive(uid,key,id,true)})
+ }
+ async function create<K extends Creatable>(key:K,fields:Fields[K],id:string=uuid()){
+  const generated=key==="goals"||key==="user_preferences"
+  try{
+   return await client.create(uid,key,(generated?fields:{...fields,id}) as Input<K>)
+  }catch(error){
+   if(reason(error)!=="unconfirmed")throw error
+   // Check only this session's rows, never retry a generated ID or accept a partial match.
+   if(!generated){
+    const match=await client.list(uid,key).then(rows=>rows.find(row=>row._id===id),()=>null)
+    if(match&&Object.entries(fields).every(([k,v])=>JSON.stringify(Reflect.get(match,k))===JSON.stringify(v)))return id
+   }
+   throw error
+  }
+ }
+ async function update<K extends Writable>(key:K,id:string,patch:Partial<Fields[K]>){
+  return client.update(uid,key,id,patch)
+ }
+ async function tick(row:Row<"tasks">){
+  const status=row.status==="done"?"todo":"done"
+  const completedAt=status==="done"?Date.now():null
+  await update("tasks",row._id,{status,completedAt})
+  const current=(await client.list(uid,"tasks")).find(r=>r._id===row._id)
+  if(!current||current.status!==status||current.completedAt!==completedAt)return
+  remember({id:row._id,expiresAt:Date.now()+undoWindow,restore:async()=>{
+   const latest=(await client.list(uid,"tasks")).find(r=>r._id===row._id)
+   if(!latest||latest.updatedAt!==current.updatedAt)fail("stale")
+   return update("tasks",row._id,{status:row.status,completedAt:row.completedAt??null})
+  }})
+ }
+ return {create,update,remove,tick}
+}

@@ -1,0 +1,61 @@
+import {createContext,useContext,useEffect,useRef,type ReactNode,type ComponentProps} from "react"
+import type {Account,Backend,Fields,Tables,Lang,Approval,Connection} from "@/lib/insforge/flow/contract"
+import type {calendar} from "@/lib/insforge/flow/dates"
+import type {operations} from "@/lib/insforge/flow/operations"
+import {routes,type Screen} from "./routes"
+
+export type Translate=(en:string,he:string)=>string
+export type Device={largeText:boolean;readingMode:boolean;reducedMotion:boolean;plainMode:boolean}
+export type Answer={answer:"now"|"snooze"|"notToday";until:number|null}
+export type View=ReturnType<typeof operations>&{
+ t:Translate;lang:Lang;screen:Screen;id:string;rows:Tables;uid:string;client:Backend;account:Account;mock:boolean;day:string;cal:ReturnType<typeof calendar>;prefs:Fields["user_preferences"];device:Device;toggle:(key:keyof Device)=>void
+ go:(screen:Screen,id?:string)=>void;run:(write:()=>Promise<unknown>,after?:()=>void)=>void;exit:()=>void
+ preferences:(fields:Fields["user_preferences"])=>Promise<void>;refreshAccount:()=>Promise<void>
+ draft:string;setDraft:(s:string)=>void;answers:Record<string,Answer>;answer:(id:string,a:Answer)=>void;queue:Approval[];connection:Connection
+}
+export const Context=createContext<View|null>(null)
+export function useFlow(){const view=useContext(Context);if(!view)throw new Error("Missing flow provider");return view}
+export function Button(props:ComponentProps<"button">){
+ return <button type="button" {...props}/>
+}
+export function To({screen,id,children,...props}:{screen:Screen;id?:string}&Omit<ComponentProps<"button">,"id">){
+ const {go,lang}=useFlow()
+ return <Button {...props} onClick={()=>go(screen,id)}>{children??routes[screen][lang]}</Button>
+}
+export function Links({to}:{to:Screen[]}){
+ return <div className="line">{to.map(screen=><To key={screen} screen={screen}/>)}</div>
+}
+export function Empty({children}:{children?:ReactNode}){
+ const {t}=useFlow()
+ return <p className="quiet">{children??t("Nothing here yet.","עדיין אין כאן פריטים.")}</p>
+}
+export function Missing({back="today"}:{back?:Screen}){
+ const {t}=useFlow()
+ return <section><p>{t("This item is unavailable.","הפריט אינו זמין.")}</p><To screen={back}>{t("Go back","חזרה")}</To></section>
+}
+export function Field({label,...props}:{label:string}&ComponentProps<"input">){
+ return <label>{label}<input dir={["date","time","number","email"].includes(props.type??"")?"ltr":"auto"} {...props}/></label>
+}
+export function Area({label,...props}:{label:string}&ComponentProps<"textarea">){
+ return <label>{label}<textarea dir="auto" rows={5} {...props}/></label>
+}
+export function Select({label,items,...props}:{label:string;items:Record<string,string>}&ComponentProps<"select">){
+ return <label>{label}<select {...props}>{Object.entries(items).map(([value,title])=><option key={value} value={value} dir="auto">{title}</option>)}</select></label>
+}
+export const value=(data:FormData,key:string)=>String(data.get(key)??"").trim()
+export function Form({submit,children,label,clear,after,className}:{submit:(data:FormData)=>Promise<unknown>;children:ReactNode;label?:string;clear?:boolean;after?:()=>void;className?:string}){
+ const {run,t}=useFlow()
+ return <form className={className} onSubmit={e=>{e.preventDefault();const form=e.currentTarget,data=new FormData(form);run(()=>submit(data),()=>{if(clear)form.reset();after?.()})}}>{children}<Button className="primary" type="submit">{label??t("Save","שמירה")}</Button></form>
+}
+export function Sheet({close,label,children}:{close:()=>void;label:string;children:ReactNode}){
+ const ref=useRef<HTMLDialogElement>(null)
+ const {t}=useFlow()
+ useEffect(()=>{const d=ref.current;d?.showModal();return ()=>d?.close()},[])
+ return <dialog aria-label={label} ref={ref} onCancel={close}><div className="line"><h2>{label}</h2><Button onClick={close}>{t("Close","סגירה")}</Button></div>{children}</dialog>
+}
+export const levels=(t:Translate)=>({high:t("High","גבוהה"),medium:t("Medium","בינונית"),low:t("Low","נמוכה")})
+export const statuses=(t:Translate)=>({todo:t("To do","לביצוע"),in_progress:t("In progress","בתהליך"),done:t("Done","הושלם"),cancelled:t("Cancelled","בוטל")})
+export function Remove({onClick}:{onClick:()=>Promise<unknown>}){
+ const {run,t}=useFlow()
+ return <Button className="remove" onClick={()=>run(onClick)}>{t("Remove","הסרה")}</Button>
+}

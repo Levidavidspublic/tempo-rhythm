@@ -1,0 +1,91 @@
+import type {Resource} from "@/lib/insforge/flow/contract"
+import {validId} from "@/lib/insforge/flow/contract"
+import {isoMonday} from "@/lib/insforge/flow/dates"
+
+const stats:Resource[]=["tasks","habits","habit_check_ins","notes","goals","focus_blocks"]
+function route(path:string,en:string,he:string,...read:Resource[]){return {path,en,he,read}}
+export const routes={
+ signIn:route("/sign-in","Sign in","כניסה"),
+ signUp:route("/sign-up","Create account","יצירת חשבון"),
+ verify:route("/sign-in/verify","Check your email","בדיקת הדואר"),
+ onboarding:route("/onboarding","Make Tempo yours","נעים להכיר"),
+ today:route("/today","Today","היום","tasks","calendar_events","time_blocks","habits","habit_check_ins","day_plans","nags"),
+ dump:route("/brain-dump","Brain dump","כל מה שבראש"),
+ daily:route("/daily-note","Daily note","דף יומי","notes"),
+ weekly:route("/week","Weekly page","דף שבועי","notes"),
+ plan:route("/plan","Plan my day","תכנון היום","tasks","habits","calendar_events","time_blocks","day_plans"),
+ calendar:route("/calendar","Calendar","לוח שנה","calendar_events","time_blocks"),
+ tasks:route("/tasks","Tasks","משימות","tasks","notes"),
+ priority:route("/tasks/priority","Priority","עדיפות","tasks"),
+ energy:route("/tasks/energy","Energy","אנרגיה","tasks"),
+ checklists:route("/tasks/checklists","Checklists","רשימות בדיקה","tasks"),
+ projects:route("/projects","Projects","פרויקטים","notes","tasks"),
+ project:route("/projects/:id","Project","פרויקט","notes","tasks"),
+ board:route("/projects/:id/kanban","Project board","לוח הפרויקט","notes","tasks"),
+ notes:route("/notes","Notes","דפים","notes"),
+ newPage:route("/notes/new","New page","דף חדש","templates","flow_items"),
+ page:route("/notes/:id","Page","דף","notes"),
+ journal:route("/journal","Journal","יומן","notes"),
+ templates:route("/templates","Templates","תבניות","templates","flow_items"),
+ builder:route("/templates/builder","Template builder","בניית תבנית"),
+ sketch:route("/templates/sketch","Sketch a template","טיוטת תבנית"),
+ editor:route("/templates/editor/:id","Edit template","עריכת תבנית","templates"),
+ run:route("/templates/run/:id","Use a template","שימוש בתבנית","templates","flow_items"),
+ habits:route("/habits","Habits","הרגלים","habits","habit_check_ins"),
+ habit:route("/habits/:id","Habit details","פרטי הרגל","habits","habit_check_ins"),
+ routines:route("/routines","Routines","שגרות","flow_items"),
+ routine:route("/routines/:id","Routine","שגרה","flow_items"),
+ goals:route("/goals","Goals","מטרות","goals"),
+ goal:route("/goals/:id","Goal","מטרה","goals"),
+ progress:route("/goals/progress","Goal progress","התקדמות במטרות","goals"),
+ tracking:route("/tracking","Focus & time","מיקוד וזמן","focus_blocks","tasks"),
+ movement:route("/movement","Movement","תנועה"),
+ breathwork:route("/breathwork","Breathwork","תרגול נשימה"),
+ insights:route("/insights","Insights","תובנות",...stats),
+ activity:route("/activity","Activity","פעילות",...stats),
+ coach:route("/coach","Coach","אימון","coach_settings"),
+ history:route("/history","Coach history","שיחות קודמות","conversations","messages"),
+ memory:route("/settings/memory","Memory","זיכרון","memories"),
+ importMemory:route("/settings/memory/import","Import memory","ייבוא זיכרונות","memories"),
+ nags:route("/settings/nags","Reminders","תזכורות","nags"),
+ modules:route("/modules","Modules","מודולים","flow_items"),
+ preview:route("/modules/preview/:id","Module preview","תצוגה מקדימה של מודול","flow_items"),
+ marketplace:route("/marketplace","Marketplace","קטלוג תוספים"),
+ plugin:route("/marketplace/:id","Plugin details","פרטי התוסף"),
+ study:route("/study","Study","למידה","flow_items"),
+ search:route("/search","Search","חיפוש","notes","tasks"),
+ command:route("/command","All destinations","כל היעדים"),
+ empty:route("/empty-states","Getting started","צעדים ראשונים"),
+ notifications:route("/notifications","Notifications","התראות","notifications"),
+ settings:route("/settings","Settings","הגדרות"),
+ profile:route("/settings/profile","Profile","פרופיל"),
+ preferences:route("/settings/preferences","Preferences","העדפות"),
+ integrations:route("/settings/integrations","Integrations","חיבורים"),
+ privacy:route("/settings/privacy","Privacy","פרטיות"),
+ founder:route("/ask-founder","Ask the founder","שאלה למייסד"),
+ billing:route("/billing","Plan and billing","מסלול וחיוב"),
+ trial:route("/billing/trial-end","Trial status","מצב תקופת הניסיון"),
+ approvals:route("/admin/approvals","Approvals","אישור חשבונות")
+}
+export type Screen=keyof typeof routes
+export const screens=Object.keys(routes) as Screen[]
+export const isAuth=(s:Screen)=>s==="signIn"||s==="signUp"||s==="verify"
+export function resolve(path:string){
+ const normalized=path.replace(/^\/p\//,"/notes/")
+ if(normalized.startsWith("/week/")) {
+  const id=normalized.slice(6)
+  return {screen:"weekly" as Screen,id,valid:!!isoMonday(id)}
+ }
+ for(const screen of screens){
+  const pattern=routes[screen].path
+  if(pattern===normalized&&!pattern.includes(":"))return {screen,id:"",valid:true}
+  if(!pattern.includes(":"))continue
+  const id=new RegExp("^"+pattern.replace(":id","([^/]+)")+"$").exec(normalized)?.[1]
+  if(id)return {screen,id,valid:validId(id)||(screen==="plugin"&&/^[a-z-]+$/.test(id))||(screen==="run"&&["daily","weekly","reflection"].includes(id))}
+ }
+ return null
+}
+export function destination(path:string|null,admin=false){
+ const match=path&&resolve(path)
+ return match&&match.valid&&!isAuth(match.screen)&&match.screen!=="onboarding"&&(admin||match.screen!=="approvals")?path:"/today"
+}
