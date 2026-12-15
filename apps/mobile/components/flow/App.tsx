@@ -90,7 +90,9 @@ function useController(live?: Adapter) {
   const [now, tick] = useState(Date.now);
   const [generation, bump] = useState(0);
   const [answers, answer] = useState<Record<string, number>>({});
-  const next = useRef<string | undefined>(undefined);
+  const next = useRef<string | undefined>(
+    signedInPaths.has(path) ? path : undefined
+  );
   const current = useRef<Snapshot | undefined>(undefined);
   const locked = useRef(false);
   const epoch = useRef(0);
@@ -246,7 +248,7 @@ function useController(live?: Adapter) {
     };
   }, []);
   useEffect(() => {
-    if (gate === 'signIn' && signedInPaths.has(path)) next.current = path;
+    if (gate === 'ready' && next.current === path) next.current = undefined;
   }, [gate, path]);
   async function preferences(changes: Preferences) {
     const entry = current.current;
@@ -269,9 +271,7 @@ function useController(live?: Adapter) {
     await adapter?.signOut();
   }
   const destination = () => {
-    const href = next.current ?? '/today';
-    next.current = undefined;
-    return href as Href;
+    return (next.current ?? '/today') as Href;
   };
   return {
     t,
