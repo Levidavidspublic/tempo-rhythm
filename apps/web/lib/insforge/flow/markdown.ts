@@ -25,3 +25,15 @@ export function independent(body: string) {
     )
   );
 }
+
+// Keep visually blank pages valid for the nonempty Markdown field.
+export function emptyPage(pageType: "plain" | "project" | "daily" | "weekly", date?: string) {
+  return (
+    tempoFence({
+      type: "page-meta",
+      v: 1,
+      id: "blk_" + ulid(),
+      data: { pageType, date, tags: [] },
+    }) + "\n"
+  );
+}

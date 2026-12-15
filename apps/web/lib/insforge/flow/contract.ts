@@ -34,7 +34,13 @@ export type Details = {
 type Links = { taskId?: string | null; habitId?: string | null };
 type BlockState = "planned" | "done" | "skipped";
 export type TimeBlockAction =
-  | ({ action: "create"; id: string; localDate: string } & Links & Details)
+  | ({
+      action: "create";
+      id: string;
+      localDate: string;
+      taskId?: string;
+      habitId?: string;
+    } & Details)
   | ({ action: "edit"; id: string; version: number } & Details)
   | { action: "status"; id: string; version: number; status: BlockState }
   | { action: "remove"; id: string; version: number };

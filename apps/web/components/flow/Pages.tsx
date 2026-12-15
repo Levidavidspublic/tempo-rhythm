@@ -4,7 +4,7 @@ import Markdown from "react-markdown";
 import { newTaskBlock, tempoFence } from "@/lib/editor/markdown-model";
 import { fail, type Period, type Row, reason } from "@/lib/insforge/flow/contract";
 import { isoMonday, shift, week } from "@/lib/insforge/flow/dates";
-import { independent, toggleBlock } from "@/lib/insforge/flow/markdown";
+import { emptyPage, independent, toggleBlock } from "@/lib/insforge/flow/markdown";
 import { templatePageDraft } from "@/lib/template-pages";
 import {
   Area,
@@ -100,7 +100,11 @@ export function MarkdownEditor({
 }) {
   const { update, t, create, run, go, remove, client, uid } = useFlow();
   const [title, name] = useState(note?.title ?? date ?? "");
-  const [body, set] = useState(note?.body ?? "");
+  const [body, set] = useState(() => {
+    const source = note?.body ?? "";
+    const last = parseTempoBlocks(source).at(-1);
+    return last?.kind === "valid" ? source + "\n" : source;
+  });
   const [preview, show] = useState(false);
   const [inline, write] = useState("");
   const [winner, found] = useState<Note>();
@@ -123,7 +127,7 @@ export function MarkdownEditor({
     try {
       return await create("notes", {
         title,
-        body: next,
+        body: next.trim() ? next : emptyPage(period ?? "plain", date),
         date,
         pageType: period,
         periodType: period,
@@ -399,7 +403,11 @@ function Templates() {
           submit={async (d) =>
             go(
               "page",
-              await create("notes", { title: value(d, "title"), body: "", pageType: "plain" })
+              await create("notes", {
+                title: value(d, "title"),
+                body: emptyPage("plain"),
+                pageType: "plain",
+              })
             )
           }
         >
@@ -434,6 +442,7 @@ function Builder({ draft, template }: { draft: string; template?: Row<"templates
       <Form
         after={done}
         submit={(d) => {
+          if (!body.trim()) return fail("validation");
           const data = { name, body, periodType: value(d, "period") as Period };
           return template ? update("templates", template._id, data) : create("templates", data);
         }}

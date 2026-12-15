@@ -20,7 +20,7 @@ test("bilingual routes resolve including aliases and enforce internal destinatio
     expect(resolve(path)?.screen).toBe(key);
     expect(routes[key].en).not.toBe(routes[key].he);
   }
-  expect(resolve("/p/" + uuid())?.screen).toBe("page");
+  expect(resolve(`/p/${uuid()}`)?.screen).toBe("page");
   expect(resolve("/week/2026-W01")?.valid).toBe(true);
   for (const input of [
     "/tasks?q=private",
@@ -119,7 +119,7 @@ const groups: [React.ComponentType, Screen[]][] = [
   ],
 ];
 for (const lang of ["en", "he"] as const) {
-  test("render approved empty screens and unavailable details in " + lang, () => {
+  test(`render approved empty screens and unavailable details in ${lang}`, () => {
     const { client, account } = practice();
     const uid = account.user.id;
     for (const [Component, keys] of groups) {

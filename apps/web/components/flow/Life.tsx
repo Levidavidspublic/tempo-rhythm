@@ -305,7 +305,7 @@ function useClock(active: boolean) {
 const display = (ms: number) =>
   `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 function Tracking() {
-  const { rows, t, cal, run, create } = useFlow();
+  const { rows, t, cal, run, create, id } = useFlow();
   const [timer, set] = useState<Timer>();
   const [stopped, stop] = useState(false);
   const now = useClock(!!timer && !timer.pausedAt);
@@ -444,7 +444,7 @@ function Tracking() {
       </h2>
       {!history.length && <Empty />}
       {history.map((b) => (
-        <div className="row" key={b._id}>
+        <div className="row" aria-current={b._id === id ? "true" : undefined} key={b._id}>
           <bdi>{b.label ?? t("Focus", "מיקוד")}</bdi>
           <small dir="ltr">
             {cal.date(b.startedAtMs)} · {display(b.durationMs)}

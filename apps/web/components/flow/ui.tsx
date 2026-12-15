@@ -11,6 +11,7 @@ import type {
   Approval,
   Backend,
   Connection,
+  FailureCode,
   Fields,
   Lang,
   Tables,
@@ -29,6 +30,7 @@ export type Device = {
 export type Answer = { answer: "now" | "snooze" | "notToday"; until: number | null };
 export type View = ReturnType<typeof operations> & {
   t: Translate;
+  failure?: FailureCode;
   lang: Lang;
   screen: Screen;
   id: string;
@@ -185,7 +187,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { t } = useFlow();
+  const { t, failure } = useFlow();
   useEffect(() => {
     const d = ref.current;
     d?.showModal();
@@ -197,6 +199,19 @@ export function Sheet({
         <h2>{label}</h2>
         <Button onClick={close}>{t("Close", "סגירה")}</Button>
       </div>
+      {failure && (
+        <p role="alert">
+          {failure === "validation"
+            ? t(
+                "Check your input, including the local time range.",
+                "יש לבדוק את השדות ואת טווח השעות המקומיות."
+              )
+            : t(
+                "Couldn’t save. Close this panel to check the current record.",
+                "לא ניתן לשמור. אפשר לסגור את החלונית ולבדוק את הרשומה הנוכחית."
+              )}
+        </p>
+      )}
       {children}
     </dialog>
   );

@@ -99,6 +99,11 @@
   gap: 0.55em;
   flex-wrap: wrap;
 }
+.tf form.line {
+  flex-direction: row;
+  align-items: flex-end;
+}
+
 .tf header,
 .tf .undo {
   justify-content: space-between;
@@ -393,4 +398,11 @@
     width: 100%;
     border-radius: 1.3rem 1.3rem 0 0;
   }
+}
+.tf .row[aria-current="true"] {
+  background: var(--tp-accent-wash);
+  padding-inline: 1em;
+}
+.tf form.line button.primary {
+  align-self: flex-end;
 }

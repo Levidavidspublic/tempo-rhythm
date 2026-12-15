@@ -68,6 +68,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const { lang, setLang } = useLocale();
   const { client } = session;
   const [profile, setProfile] = useState(session.account.profile);
+  useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
   const uid = account.user.id;
   const active = useRef(false);
@@ -86,13 +87,16 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const route = resolve(path);
   const needsIntro = !profile?.onboardedAt;
   const screen = needsIntro ? "onboarding" : (route?.screen ?? "today");
-  const id = route?.id ?? "";
+  // Static sheet destinations use a session-local selection, never a query string.
+  const [selection, select] = useState<{ screen: Screen; id: string }>();
+  const id = route?.id || (selection?.screen === screen ? selection.id : "");
   const denied = screen === "approvals" && !account.access?.isAdmin;
   const valid = !!route?.valid && !denied;
   const go = useCallback((s: Screen, id?: string) => {
     if (!active.current) return;
     const url = routes[s].path.replace(":id", id ?? "");
     if (!resolve(url)?.valid) return;
+    select(id && !routes[s].path.includes(":") ? { screen: s, id } : undefined);
     history.pushState(null, "", url);
     window.scrollTo(0, 0);
   }, []);
@@ -103,6 +107,8 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   useEffect(() => {
     active.current = true;
     const timer = setInterval(() => setNow(Date.now()), 15000);
+    const resetSelection = () => select(undefined);
+    window.addEventListener("popstate", resetSelection);
     const key = (e: KeyboardEvent) => {
       if (!needsIntro && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -115,6 +121,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       gen.current++;
       clearInterval(timer);
       window.removeEventListener("keydown", key);
+      window.removeEventListener("popstate", resetSelection);
     };
   }, [go, needsIntro]);
   useEffect(() => {
@@ -221,6 +228,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     }
   };
   const view: View | undefined = data && {
+    failure,
     ...ops,
     ...data,
     t,

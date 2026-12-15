@@ -142,7 +142,7 @@ test("ISO weeks, local midnight and DST gaps use calendar boundaries", () => {
 test("inline edits preserve malformed fences, avoid leaking JSON and rekey template copies", () => {
   const block = newTaskBlock("hello שלום");
   const broken = "```json tempo\n{bad}\n```\n";
-  const body = "שלום\n" + tempoFence(block) + broken;
+  const body = `שלום\n${tempoFence(block)}${broken}`;
   const result = toggleBlock(body, block.id);
   expect(result.endsWith(broken)).toBe(true);
   expect(projectPageText(result).searchText).toContain("hello שלום");
@@ -150,4 +150,23 @@ test("inline edits preserve malformed fences, avoid leaking JSON and rekey templ
   const copy = parseTempoBlocks(independent(result)).find((s) => s.kind === "valid");
   expect(copy?.block.id).not.toEqual(block.id);
   expect(() => toggleBlock(body, "absent")).toThrow();
+});
+
+test("restored sessions reject account swaps and strip restricted projections", async () => {
+  const { restoreAccount } = await import("./adapter");
+  const { client, account } = practice();
+  const facade = {
+    ...client,
+    signOut: async () => {},
+    restore: async () => ({ status: "approved" as const, client, account }),
+  };
+  await expect(restoreAccount(facade, uuid())).rejects.toMatchObject({ code: "session" });
+  const session = await restoreAccount(facade, account.user.id);
+  expect(session.status).toBe("approved");
+  if (account.access) account.access.status = "revoked";
+  account.premium = true;
+  expect(await restoreAccount(facade, account.user.id)).toEqual({
+    status: "restricted",
+    account: { ...account, premium: false, profile: null },
+  });
 });

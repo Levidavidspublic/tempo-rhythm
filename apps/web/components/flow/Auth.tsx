@@ -62,6 +62,7 @@ export function FlowEntry({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [leaving, setLeaving] = useState(false);
   const [requested, setRequested] = useState(false);
   const epoch = useRef(0);
   const signedOut = () => {
@@ -70,6 +71,7 @@ export function FlowEntry({
     email("");
   };
   useEffect(() => {
+    if (leaving) return;
     if (local || !live.ready) {
       if (!local) setSession({ status: "signedOut" });
       return;
@@ -108,7 +110,7 @@ export function FlowEntry({
       off?.();
       document.removeEventListener("visibilitychange", foreground);
     };
-  }, [local, live, screen, retry]);
+  }, [local, live, screen, retry, leaving]);
   function leave() {
     epoch.current++;
     local?.signOut();
@@ -117,7 +119,13 @@ export function FlowEntry({
     setError("");
     history.replaceState(null, "", "/sign-in");
     if (local) onLeave();
-    else void live.signOut().catch(() => setError("unconfirmed"));
+    else {
+      setLeaving(true);
+      void live
+        .signOut()
+        .catch(() => setError("unconfirmed"))
+        .finally(() => setLeaving(false));
+    }
   }
   function start() {
     onPractice();
@@ -133,7 +141,7 @@ export function FlowEntry({
   if (session?.status === "approved" && (local || !isAuth(screen))) {
     return (
       <Workspace
-        key={session.account.user.id}
+        key={session.account.user.id + String(session.account.access?.isAdmin)}
         session={session}
         path={path}
         mock={!!local}
@@ -149,7 +157,7 @@ export function FlowEntry({
     return (
       <>
         <div className="tf-entry">
-          <Button onClick={start}>
+          <Button disabled={!session} onClick={start}>
             {t(
               "Try Tempo Flow in practice · clears on reload",
               "התנסות בטמפו · הנתונים נמחקים ברענון"
@@ -173,7 +181,7 @@ export function FlowEntry({
     setError("");
   }
   async function submit(action: "send" | "verify" | "resend") {
-    if (busy) return;
+    if (busy || leaving) return;
     const token = epoch.current;
     setBusy(true);
     setError("");

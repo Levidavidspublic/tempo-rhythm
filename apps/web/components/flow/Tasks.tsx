@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { fail, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
+import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { Agenda } from "./Calendar";
 import { HabitStrip } from "./Life";
 import { MarkdownEditor } from "./Pages";
@@ -42,7 +43,7 @@ function matches(task: Task, project: Note) {
 }
 export function Tasks() {
   const { screen, rows, t, go, id, day, cal, create } = useFlow();
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(screen === "tasks" ? id : "");
   if (screen === "dump") return <Capture />;
   const tasks = rows.tasks.slice().sort(ordered);
   const active = tasks.filter(open);
@@ -105,7 +106,7 @@ export function Tasks() {
                 "project",
                 await create("notes", {
                   title: value(data, "title"),
-                  body: "",
+                  body: emptyPage("project"),
                   pageType: "project",
                 })
               )
@@ -271,7 +272,10 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
             timeEstimate: Number(value(d, "duration")) || null,
             flexibility: (value(d, "flex") as Task["flexibility"]) || null,
             projectId,
-            projectName: projects.find((p) => p._id === projectId)?.title ?? null,
+            projectName:
+              projects.find((p) => p._id === projectId)?.title ??
+              (projectId === task.projectId ? task.projectName : null) ??
+              null,
           });
         }}
       >
@@ -281,9 +285,12 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           label={t("Project", "פרויקט")}
           items={{
             "": t("None", "ללא"),
+            ...(task.projectId && !current
+              ? { [task.projectId]: task.projectName || t("Previous project", "פרויקט קודם") }
+              : {}),
             ...Object.fromEntries(projects.map((n) => [n._id, n.title])),
           }}
-          defaultValue={current?._id}
+          defaultValue={current?._id ?? task.projectId ?? ""}
         />
         <Area
           name="description"
@@ -467,6 +474,7 @@ export function Capture() {
   >([]);
   const [keep, toggle] = useState(false);
   const [noteId] = useState(uuid);
+  const [planDay] = useState(day);
   const [saved, setSaved] = useState(false);
   const accepted = rows.filter((r) => r.decision === "keep");
   if (!rows.length)
@@ -559,7 +567,7 @@ export function Capture() {
               }
               const result = await client.addPlan(
                 uid,
-                accepted.map((r) => ({ id: r.id, title: r.title.trim(), dueAt: cal.at(day) }))
+                accepted.map((r) => ({ id: r.id, title: r.title.trim(), dueAt: cal.at(planDay) }))
               );
               if (
                 result.length !== accepted.length ||

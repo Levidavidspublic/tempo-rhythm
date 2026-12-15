@@ -117,7 +117,8 @@ export function resolve(path: string) {
   return null;
 }
 export function destination(path: string | null, admin = false) {
-  const match = path && resolve(path);
+  if (!path) return "/today";
+  const match = resolve(path);
   return match?.valid &&
     !isAuth(match.screen) &&
     match.screen !== "onboarding" &&
