@@ -16,6 +16,7 @@ type UpdateQuery = {
 };
 type Fields = Record<string, unknown>;
 export interface TempoClient {
+  getHttpClient(): { readonly baseUrl: string; getHeaders(): Record<string, string> };
   auth: {
     getCurrentUser(): Result;
     signInWithOtp(input: { email: string }): Result;
@@ -231,6 +232,7 @@ const readable = {
   }),
   memories: z.object({ content: text, sector: text, salience: z.number(), lastAccessed: ms }),
 };
+const taskCreate = writable.tasks.extend({ id: id.toLowerCase() });
 type Resource = keyof typeof readable;
 type Writable = keyof typeof writable;
 type Input<K extends Writable> = z.input<(typeof writable)[K]>;
@@ -258,7 +260,8 @@ function decode(schema: z.ZodObject, row: Fields) {
   );
 }
 
-export function createTempoBackend({ auth, database }: TempoClient) {
+export function createTempoBackend(client: TempoClient, plannerFetch = fetch) {
+  const { auth, database } = client;
   function from(name: Resource | "profiles" | "account_gate") {
     const builder = database.from(name);
     if (!isTable(builder)) throw new Error("Invalid InsForge query builder");
@@ -298,7 +301,9 @@ export function createTempoBackend({ auth, database }: TempoClient) {
   async function save<K extends Writable>(uid: string, table: K, fields: Fields, key?: string) {
     if (!Object.hasOwn(writable, table)) throw new Error("Invalid collection");
     const schema = writable[table];
-    const values = encode((key === undefined ? schema : schema.partial()).parse(fields));
+    const createSchema = table === "tasks" ? taskCreate : schema;
+    const values = encode((key === undefined ? createSchema : schema.partial()).parse(fields));
+    const expectedId = key ?? values.id;
     if (!Object.keys(values).length && table !== "conversations") throw new Error("Empty write");
     await approved(uid);
     const now = Date.now();
@@ -313,7 +318,7 @@ export function createTempoBackend({ auth, database }: TempoClient) {
         ? resource.insert({ ...values, user_id: uid })
         : resource.update(values).eq("user_id", uid).eq("id", id.parse(key)).is("deleted_at", null);
     const rows = await owned(uid, query.select("id,user_id"));
-    if (rows.length !== 1 || (key !== undefined && key !== rows[0]?.id))
+    if (rows.length !== 1 || (expectedId !== undefined && expectedId !== rows[0]?.id))
       throw new Error("Write not confirmed");
     return id.parse(rows[0]?.id);
   }
@@ -414,7 +419,23 @@ export function createTempoBackend({ auth, database }: TempoClient) {
           value,
         ])
       );
-      const result = await read(database.rpc("write_time_block", params));
+      // The browser SDK transport rereads cookies on each request. Verify the
+      // exact bearer used by the RPC, without cookie substitution or refresh.
+      const http = client.getHttpClient();
+      const headers = new Headers(http.getHeaders());
+      if (!headers.has("Authorization")) throw new Error("Session unavailable");
+      headers.set("Content-Type", "application/json");
+      const options = { headers, credentials: "omit", redirect: "error" } as const;
+      const session = await plannerFetch(http.baseUrl + "/api/auth/sessions/current", options);
+      if (!session.ok || identity.parse(await session.json()).user.id !== uid)
+        throw new Error("Session changed");
+      const response = await plannerFetch(http.baseUrl + "/api/database/rpc/write_time_block", {
+        ...options,
+        method: "POST",
+        body: JSON.stringify(params),
+      });
+      if (!response.ok) throw new Error("InsForge request failed");
+      const result: unknown = await response.json();
       await check(uid);
       if (result !== action.id.toLowerCase()) throw new Error("Time block write not confirmed");
       return result;
@@ -445,7 +466,12 @@ export function createTempoBackend({ auth, database }: TempoClient) {
         } as TempoRow<K>;
       });
     },
-    create<K extends Writable>(uid: string, table: K, fields: Input<K>) {
+    /** Allocate a task UUID once per draft and reuse it on every retry. */
+    create<K extends Writable>(
+      uid: string,
+      table: K,
+      fields: K extends "tasks" ? z.input<typeof taskCreate> : Input<K>
+    ) {
       return save(uid, table, fields);
     },
     update<K extends Writable>(uid: string, table: K, key: string, patch: Partial<Input<K>>) {

@@ -65,7 +65,14 @@ function fixture(overrides: Record<string, unknown> = {}) {
     retryCount: 0,
   });
   client.setAccessToken("local-test-session");
-  return { client, requests, responses, backend: createTempoBackend(client) };
+  const plannerFetch = Object.assign(transport, { preconnect: fetch.preconnect });
+  return {
+    client,
+    requests,
+    responses,
+    plannerFetch,
+    backend: createTempoBackend(client, plannerFetch),
+  };
 }
 
 test.each(["pending", "revoked"])("%s never reads profile or benefits", async (status) => {
@@ -132,13 +139,18 @@ test("Expo task list maps nullable columns and scopes reads and writes", async (
   const [first] = await mobile.tasks(uid);
   expect(first).toMatchObject({ _id: taskId, dueAt: 1000, energy: undefined });
   expect(
-    await mobile.create(uid, "tasks", { title: "Plan", priority: "medium", status: "todo" })
+    await mobile.create(uid, "tasks", {
+      id: taskId,
+      title: "Plan",
+      priority: "medium",
+      status: "todo",
+    })
   ).toBe(taskId);
   await mobile.update(uid, "tasks", taskId, { completedAt: 100, status: "done" });
   const [list, insert, patch] = requests.filter((r) => r.path === "tasks");
   expect(list?.params.get("deleted_at")).toBe("is.null");
   expect(list?.params.get("user_id")).toBe("eq." + uid);
-  expect(insert?.body).toMatchObject({ user_id: uid, title: "Plan" });
+  expect(insert?.body).toMatchObject({ id: taskId, user_id: uid, title: "Plan" });
   expect(patch?.params.get("user_id")).toBe("eq." + uid);
   expect(patch?.params.get("id")).toBe("eq." + taskId);
   expect(patch?.body).toMatchObject({ completed_at: 100, status: "done" });
@@ -157,9 +169,13 @@ test("rejects identity injection, foreign rows and an account switch", async () 
     data: { user: ++calls === 1 ? user : { ...user, id: taskId } },
     error: null,
   });
-  await expect(createTempoBackend({ auth, database: client.database }).account()).rejects.toThrow(
-    "Session changed"
-  );
+  await expect(
+    createTempoBackend({
+      auth,
+      database: client.database,
+      getHttpClient: () => client.getHttpClient(),
+    }).account()
+  ).rejects.toThrow("Session changed");
 });
 
 test("OTP, native Google and PKCE use the same verified identity", async () => {
@@ -187,7 +203,11 @@ test("OTP, native Google and PKCE use the same verified identity", async () => {
     expect([code, verifier]).toEqual(["code", "verifier"]);
     return session;
   };
-  const mobile = createMobileBackend({ auth, database: client.database });
+  const mobile = createMobileBackend({
+    auth,
+    database: client.database,
+    getHttpClient: () => client.getHttpClient(),
+  });
   await mobile.requestCode(" PERSON@example.invalid ");
   await expect(mobile.verifyCode(user.email, "123")).rejects.toThrow();
   expect(await mobile.verifyCode(user.email, "012345")).toEqual(user);
@@ -276,4 +296,65 @@ test("planner edits use the atomic RPC with the original version", async () => {
   const forged = { ...edit, source: "coach" };
   await expect(backend.writeTimeBlock(uid, forged)).rejects.toThrow();
   expect(requests.some((r) => r.path === "time_blocks")).toBe(false);
+});
+
+test("task retries preserve the original ID after an uncertain commit", async () => {
+  const { backend, requests, responses } = fixture();
+  const draft = { id: taskId, title: "Plan", priority: "medium", status: "todo" } as const;
+  await expect(backend.create(uid, "tasks", { ...draft, id: "" })).rejects.toThrow();
+  await expect(backend.update(uid, "tasks", taskId, draft)).rejects.toThrow();
+  expect(requests).toHaveLength(0);
+  let reads = 0;
+  Object.defineProperty(responses, "current", {
+    get: () => (++reads === 2 ? undefined : { user }),
+  });
+  await expect(backend.create(uid, "tasks", draft)).rejects.toThrow("InsForge request failed");
+  // The primary key conflict must not trigger a new ID or overwrite the row.
+  responses.tasks = undefined;
+  await expect(backend.create(uid, "tasks", draft)).rejects.toThrow("InsForge request failed");
+  expect(requests.filter((r) => r.path === "tasks").map((r) => [r.method, r.body.id])).toEqual([
+    ["POST", taskId],
+    ["POST", taskId],
+  ]);
+  responses.tasks = [{ ...task, id: uid }];
+  await expect(backend.create(uid, "tasks", draft)).rejects.toThrow("Write not confirmed");
+});
+
+test("planner rejects a different bearer owner before RPC dispatch", async () => {
+  const { client, requests } = fixture();
+  const pinned = Object.assign(async () => Response.json({ user: { ...user, id: taskId } }), {
+    preconnect: fetch.preconnect,
+  });
+  const backend = createTempoBackend(client, pinned);
+  await expect(
+    backend.writeTimeBlock(uid, { action: "remove", id: taskId, version: 1 })
+  ).rejects.toThrow("Session changed");
+  expect(requests.map((r) => r.path)).toEqual(["current", "account_gate"]);
+});
+
+test("planner keeps the verified credential if the SDK session switches during dispatch", async () => {
+  const { client, plannerFetch, requests } = fixture({ write_time_block: taskId });
+  const credentials: string[] = [];
+  const pinned = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      expect(init?.credentials).toBe("omit");
+      credentials.push(new Headers(init?.headers).get("Authorization") ?? "");
+      client.setAccessToken("another-session");
+      return plannerFetch(input, init);
+    },
+    { preconnect: fetch.preconnect }
+  );
+  await createTempoBackend(client, pinned).writeTimeBlock(uid, {
+    action: "create",
+    id: taskId,
+    title: "Read",
+    localDate: "2026-12-15",
+    kind: "focus",
+    startMinute: 60,
+    durationMinutes: 10,
+    startsAtMs: 3600000,
+    endsAtMs: 4200000,
+  });
+  expect(credentials).toEqual(["Bearer local-test-session", "Bearer local-test-session"]);
+  expect(requests.filter((r) => r.path === "write_time_block")).toHaveLength(1);
 });
