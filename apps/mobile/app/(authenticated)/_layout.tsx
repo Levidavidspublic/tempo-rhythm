@@ -6,7 +6,7 @@ import { PAYMENT_SYSTEM_ENABLED } from '@/config/appConfig';
 import { useRevenueCat } from '@/contexts/RevenueCatContext';
 import { IS_RTL } from '@/lib/rtl';
 
-export default function AuthenticatedLayout() {
+function SampleTabs() {
   const { isAuthenticated, isLoading } = useConvexAuth(); // בדיקת סטטוס האימות
   const { isPremium, isLoading: isRevenueCatLoading } = useRevenueCat(); // בדיקת סטטוס פרימיום
   const navigationState = useRootNavigationState();
@@ -109,4 +109,10 @@ export default function AuthenticatedLayout() {
       ))}
     </Tabs>
   );
+}
+
+import { useSegments } from 'expo-router'
+export default function AuthenticatedLayout(){
+const segments=useSegments() as string[]
+return segments.includes('page1')||segments.includes('page2')?<SampleTabs/>:<Redirect href="/today"/>
 }
