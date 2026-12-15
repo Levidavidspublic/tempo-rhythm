@@ -117,3 +117,9 @@ export function Confirm({label,action}:{label:string;action:()=>Promise<unknown>
  const [asked,set]=useState(false)
  return asked?<Row><A danger label={t('Confirm','אישור')} onPress={async()=>{await action();set(false)}}/><A label={t('Cancel','ביטול')} onPress={()=>set(false)}/></Row>:<A label={label} danger onPress={()=>set(true)}/>
 }
+
+import type {Level} from '@/lib/flow/types'
+export function Levels({value,set}:{value?:Level|null;set:(s:Level)=>void}){
+ const {t}=useFlow()
+ return <Pick values={['low','medium','high'] as const} labels={[t('Low','נמוכה'),t('Medium','בינונית'),t('High','גבוהה')]} value={value} set={set}/>
+}
