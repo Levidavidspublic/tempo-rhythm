@@ -132,6 +132,7 @@ function ProjectsContent() {
   const { t, lang } = useLocale();
   const { signedIn, tasks } = useProjectsData();
   const online = useOnline();
+  const [search, setSearch] = useState("");
   const startProject = useStartProject();
   const [filter, setFilter] = useQueryParam<ProjectFilter>("status", "all", isProjectFilter);
 
@@ -146,7 +147,9 @@ function ProjectsContent() {
 
   const loading = tasks === undefined;
   const projects = summarizeProjects(tasks ?? []);
-  const shown = filterProjects(projects, filter);
+  const shown = filterProjects(projects, filter).filter((project) =>
+    project.name.toLocaleLowerCase(lang).includes(search.trim().toLocaleLowerCase(lang))
+  );
   const empty = !loading && projects.length === 0;
 
   return (
@@ -161,6 +164,9 @@ function ProjectsContent() {
       ) : (
         <>
           <div className="tp-toolbar" data-component="Toolbar">
+            <input className="tp-input min-w-0" type="search" dir="auto" value={search}
+              aria-label={t("pj.title")} placeholder={lang === "he" ? "חיפוש פרויקט" : "Find a project"}
+              onChange={(event) => setSearch(event.target.value)} />
             <span className="tp-label" id="pj-filter-label">
               {t("pj.filter")}
             </span>
@@ -184,7 +190,7 @@ function ProjectsContent() {
               ))}
             </div>
           ) : (
-            <ProjectListState kind="filtered" lang={lang} onAction={() => setFilter("all")} />
+            <ProjectListState kind="filtered" lang={lang} onAction={() => { setSearch(""); setFilter("all"); }} />
           )}
         </>
       )}

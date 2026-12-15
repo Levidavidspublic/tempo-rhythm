@@ -13,7 +13,7 @@ import { StateEmpty } from "@/components/you/ScreenStates";
 export function ModulePreviewScreen() {
   const { t } = useLocale();
   return (
-    <div className="tp-page tp-page--wide" data-component="PageLayout">
+    <div className="tp-page mx-auto max-w-3xl" data-component="PageLayout">
       <header className="tp-pagehead" data-component="PageHeader">
         <div className="tp-pagehead__text">
           <h1 className="tp-pagehead__title">{t("mp.title")}</h1>
@@ -25,7 +25,7 @@ export function ModulePreviewScreen() {
         title={t("mp.empty.t")}
         body={t("mp.empty.b")}
         action={
-          <Link className="tp-btn tp-btn--secondary" href="/modules">
+          <Link className="tp-btn tp-btn--primary" href="/modules">
             <TpIcon name="module" size="sm" />
             <span>{t("mp.back")}</span>
           </Link>

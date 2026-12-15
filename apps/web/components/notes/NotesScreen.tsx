@@ -256,7 +256,7 @@ type NotePageProps = {
 /** Loads one page, saves edits (debounced), and draws it with PageEditorView. Also used by Today. */
 export function NotePage({ noteId, backHref, lead, canDelete }: NotePageProps) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const { isAuthenticated } = useConvexAuth();
   // notes.getSafe calls requireUser, so wait until the corresponding user row exists.
   // During sign-in getProfile resolves safely while the user record is being created.
@@ -490,7 +490,11 @@ export function NotePage({ noteId, backHref, lead, canDelete }: NotePageProps) {
       onConfirmDelete={() => void handleDelete()}
       onCancelDelete={() => setConfirmingDelete(false)}
       backHref={backHref}
-      lead={lead ?? (note?.pageType === "weekly" && note.date ? <WeekGlance monday={note.date} /> : undefined)}
+      lead={lead ?? (note?.pageType === "weekly" && note.date ? <WeekGlance monday={note.date} /> : (
+        <p className="tp-muted tp-small">
+          {lang === "he" ? "מספר מילים" : "Word count"} · <bdi>{body.match(/\S+/gu)?.length ?? 0}</bdi>
+        </p>
+      ))}
       canDelete={canDelete}
     />
   );

@@ -201,6 +201,15 @@ export function NotesList() {
             <TpIcon name="pin" size="sm" />
             <span>{t("notes.pinnedOnly")}</span>
           </button>
+          {filtered ? (
+            <button type="button" className="tp-btn tp-btn--ghost" onClick={() => {
+              setSearch("");
+              setPinnedOnly(false);
+              if (type !== "all") router.replace("/notes");
+            }}>
+              {lang === "he" ? "ניקוי מסננים" : "Clear filters"}
+            </button>
+          ) : null}
         </div>
       </div>
 

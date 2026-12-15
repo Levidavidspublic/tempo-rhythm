@@ -193,6 +193,10 @@ function BoardContent({ projectSlug }: { projectSlug: string }) {
               kind="project"
               status={projectStatusFor(columns.done.length, projectTasks.filter((x) => x.status !== "cancelled").length)}
             />
+            {onBoard > 0 ? (
+              <progress aria-label={lang === "he" ? "השלמת משימות" : "Tasks completed"}
+                max={onBoard} value={columns.done.length} className="max-w-full" />
+            ) : null}
             <span>{t("kb.hint")}</span>
           </div>
         </div>

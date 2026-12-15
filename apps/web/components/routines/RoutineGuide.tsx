@@ -277,6 +277,9 @@ function GuideBody({ note, online }: { note: Doc<"notes">; online: boolean }) {
           {note.title.trim() || t("notes.untitled")}
         </h1>
         <p className="tp-pagehead__sub">{t("rd.sub")}</p>
+          {steps.length > 0 ? (
+            <Link className="tp-site-link" href={editHref}>{t("rd.edit")}</Link>
+          ) : null}
       </div>
     </header>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon, type TpIconName } from "@/components/tempo/TpIcon";
 import { StateEmpty } from "@/components/you/ScreenStates";
@@ -11,10 +12,10 @@ import type { MessageKey } from "@/lib/i18n";
  * empty state and the built-in page types are listed without switches that could not save.
  */
 
-const BUILT_INS: readonly { id: string; icon: TpIconName; name: MessageKey; does: MessageKey }[] = [
-  { id: "daily", icon: "today", name: "md.b.daily", does: "md.b.dailyDoes" },
-  { id: "weekly", icon: "calendar-grid", name: "md.b.weekly", does: "md.b.weeklyDoes" },
-  { id: "project", icon: "folder", name: "md.b.project", does: "md.b.projectDoes" },
+const BUILT_INS: readonly { id: string; icon: TpIconName; href: string; name: MessageKey; does: MessageKey }[] = [
+  { id: "daily", href: "/today", icon: "today", name: "md.b.daily", does: "md.b.dailyDoes" },
+  { id: "weekly", href: "/week", icon: "calendar-grid", name: "md.b.weekly", does: "md.b.weeklyDoes" },
+  { id: "project", href: "/projects", icon: "folder", name: "md.b.project", does: "md.b.projectDoes" },
 ];
 
 export function ModulesScreen() {
@@ -55,7 +56,7 @@ export function ModulesScreen() {
                 <span className="tp-module-card__icon">
                   <TpIcon name={module.icon} />
                 </span>
-                <h3 className="tp-module-card__name">{t(module.name)}</h3>
+                <h3 className="tp-module-card__name"><Link className="tp-site-link" href={module.href}>{t(module.name)}</Link></h3>
                 <p className="tp-module-card__does">{t(module.does)}</p>
                 <div className="tp-module-card__meta">
                   <span className="tp-badge" data-component="Badge">

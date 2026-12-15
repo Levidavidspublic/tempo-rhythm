@@ -74,12 +74,12 @@ export function RoutinesScreen() {
   );
 }
 
-function RoutinesHeader({ children }: { children?: ReactNode }) {
+function RoutinesHeader({ children, count }: { children?: ReactNode; count?: number }) {
   const { t } = useLocale();
   return (
     <header className="tp-pagehead" data-component="PageHeader">
       <div className="tp-pagehead__text">
-        <h1 className="tp-pagehead__title">{t("rt.title")}</h1>
+        <h1 className="tp-pagehead__title">{t("rt.title")}{count ? <span className="tp-muted tp-small"> · {count}</span> : null}</h1>
         <p className="tp-pagehead__sub">{t("rt.sub")}</p>
       </div>
       {children ? <div className="tp-pagehead__actions">{children}</div> : null}
@@ -192,7 +192,7 @@ function RoutinesContent() {
 
   return (
     <div className="tp-page tp-page--wide" data-component="PageLayout">
-      <RoutinesHeader>{state === "default" ? newButton : null}</RoutinesHeader>
+      <RoutinesHeader count={routines.length}>{state === "default" ? newButton : null}</RoutinesHeader>
 
       {online ? null : <StateOffline />}
       {createError ? (

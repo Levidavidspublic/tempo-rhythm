@@ -347,6 +347,10 @@ function ProjectDetailContent({ projectId }: { projectId: string }) {
                 </span>
               </div>
               {ordered.length > 0 ? (
+                <progress className="w-full" max={ordered.length} value={done}
+                  aria-label={lang === "he" ? "השלמת משימות" : "Tasks completed"} />
+              ) : null}
+              {ordered.length > 0 ? (
                 <ul className="tp-block-task" data-component="TaskBlock">
                   {ordered.map((task) => (
                     <TaskRow
