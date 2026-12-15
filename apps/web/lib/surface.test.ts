@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ComingSoon } from "../components/coming-soon/ComingSoon";
 import {
   appProxyApplies,
   decideComingSoon,
@@ -14,6 +17,29 @@ describe("launch-only public boundary", () => {
       expect(getSurface({ TEMPO_SURFACE: "launch-only", VERCEL_ENV })).toBe("launch-only");
     }
     expect(getSurface({ VERCEL_ENV: "preview" })).toBe("app");
+  });
+
+  test("launch renders the full waitlist page and disables all beta sign-ins even with a trial URL", () => {
+    const previous = process.env.TEMPO_SURFACE;
+    try {
+      process.env.TEMPO_SURFACE = "launch-only";
+      const html = renderToStaticMarkup(createElement(ComingSoon, { trialHref: "/checkout" }));
+      expect(html.match(/<(?:section|header|footer)\b/g)).toHaveLength(10);
+      expect(html).toContain('href="#demo"');
+      expect(html).toContain('class="tf-kp"');
+      expect(html).toContain("Red badges. Lost streaks. “Overdue.”");
+      expect(html).toContain("Meet your metronome");
+      expect(html.match(/role="tab"/g)).toHaveLength(3);
+      expect(html).toContain("No red “overdue”.");
+      expect(html).toContain("Why not just use ChatGPT, Notion or Todoist?");
+      expect(html).toContain("Your brain deserves better than another to-do list.");
+      expect(html.match(/Join the waitlist/g)).toHaveLength(2);
+      expect(html.match(/<button [^>]* disabled=""[^>]*>Beta tester\? Sign in/g)).toHaveLength(3);
+      expect(html).not.toMatch(/href="[^"]*(?:sign-in|sign-up|checkout)|\$1 trial/);
+    } finally {
+      if (previous === undefined) delete process.env.TEMPO_SURFACE;
+      else process.env.TEMPO_SURFACE = previous;
+    }
   });
 
   test("allows only hero reads, required static reads, health reads, and waitlist writes", () => {
