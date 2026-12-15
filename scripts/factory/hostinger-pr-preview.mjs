@@ -18,7 +18,12 @@ export function previewRow(comments) {
   return { url: 'https://' + match[1], commit: match[2] };
 }
 
-export async function findPreview({ repo, number, head, expectedUrl, fallback }, api = gh, pages = ghAll, checkRevision = verifyRevision) {
+export async function findPreview(input, api = gh, pages = ghAll, checkRevision = verifyRevision) {
+  const preview = await lookupPreview(input, api, pages, checkRevision);
+  return preview.url ?? null;
+}
+
+async function lookupPreview({ repo, number, head, expectedUrl, fallback }, api, pages, checkRevision) {
   const base = '/repos/' + repo;
   const pr = await api(base + '/pulls/' + number);
   if (pr.state !== 'open' || pr.head.sha !== head) throw new Error('PR closed or head changed');
@@ -30,23 +35,22 @@ export async function findPreview({ repo, number, head, expectedUrl, fallback },
       await checkRevision('preview', origins.preview, head);
     } catch (error) {
       if (expectedUrl) throw error;
-      return null; // The stable build may still be deploying. Keep the existing bounded poll.
+      return { result: 'no-advertisement' }; // The stable build may still be deploying.
     }
-    return origins.preview;
+    return { url: origins.preview };
   }
   const comments = await pages(base + '/issues/' + number + '/comments');
   if (comments.length >= 3000) throw new Error('Cannot verify a complete comment listing');
   const row = previewRow(comments);
-  if (!row) return null;
+  if (!row) return { result: 'no-advertisement' };
   if (!head.startsWith(row.commit)) {
-    // A stale notice can be polled in Hostinger-only mode, but cannot authorize a local run.
-    if (fallback) throw new Error('Advertised commit does not resolve to the PR head');
-    return null;
+    // The bot updates a single notice in place. Never probe a previous head's URL.
+    return { result: fallback ? 'stale-advertisement' : 'no-advertisement' };
   }
   const resolved = await api(base + '/commits/' + row.commit);
   if (resolved.sha !== head) throw new Error('Advertised commit does not resolve to the PR head');
   if (expectedUrl && row.url !== expectedUrl) throw new Error('Preview URL changed during tests');
-  return row.url;
+  return { url: row.url };
 }
 
 export function temporaryGitHubError(error) {
@@ -72,7 +76,7 @@ function transportFailure(error, signal) {
   return 'transport';
 }
 
-// Only fetch the HTTPS origin already validated by findPreview. Never forward GitHub credentials.
+// Only fetch the HTTPS origin already validated by lookupPreview. Never forward GitHub credentials.
 export async function probeServedRevision(origin, sha, fetchHealth = fetch) {
   let healthUrl;
   try {
@@ -128,16 +132,15 @@ export async function previewAttempt(input, {
       throw new Error('Independent promotion verification failed');
     }
   };
-  let url;
+  let preview;
   try {
-    url = await findPreview(input, api, pages, checkPromotion);
+    preview = await lookupPreview(input, api, pages, checkPromotion);
   } catch (error) {
     if (!promotionResult || promotionResult === 'match') throw error;
   }
   if (promotionResult && promotionResult !== 'match') return { result: promotionResult };
-  if (promotionResult === 'match') return { url, result: promotionResult };
-  if (!url) return { result: 'no-advertisement' };
-  return { url, result: await probe(url, input.head) };
+  if (!preview.url) return preview;
+  return { url: preview.url, result: promotionResult ?? await probe(preview.url, input.head) };
 }
 
 export async function resolvePreview(env, { now = Date.now, pause = sleep, report = summary, ...dependencies } = {}) {

@@ -25,6 +25,8 @@ const notice = {
   performed_via_github_app: { id: 2163659 },
   body: '<!-- hostinger-pr-preview -->\n### Hostinger preview\n\n' + row,
 };
+const staleNotice = { ...notice, body: notice.body.replace('0300673', '1234567') };
+
 test('only a single provider-authored preview row is accepted', () => {
   assert.deepEqual(previewRow([notice]), { url, commit: head.slice(0, 7) });
   for (const fake of [{ user: { ...notice.user, id: 1 } }, { performed_via_github_app: null }, { body: row }]) {
@@ -41,7 +43,7 @@ test('checks live PR state, commit resolution and the tested preview URL', async
   const api = async path => path.endsWith('/pulls/42') ? { head: { sha: head }, state: 'open' } : { sha: head };
   assert.equal(await findPreview(input, api, pages), url);
   assert.equal(await findPreview(input, api, async () => []), null);
-  assert.equal(await findPreview(input, api, async () => [{ ...notice, body: notice.body.replace('0300673', '1234567') }]), null);
+  assert.equal(await findPreview(input, api, async () => [staleNotice]), null);
   await assert.rejects(findPreview(input, async () => ({ state: 'closed' }), pages), /closed/);
   await assert.rejects(findPreview(input, async path => path.includes('/commits/') ? { sha: 'different' } : api(path), pages), /resolve/);
   await assert.rejects(findPreview({ ...input, expectedUrl: 'https://other.hostingersite.com' }, api, pages), /URL changed/);
@@ -182,6 +184,39 @@ test('missing notices allow fallback only at the configured deadline, defaulting
   }
 });
 
+test('a stale notice waits until the deadline without resolving or probing the old commit', async t => {
+  for (const event of ['pull_request', 'merge_group']) {
+    const check = await resolver(t, { PREVIEW_EVENT: event }, {
+      pages: async () => [staleNotice],
+      api: async path => {
+        assert.equal(path, '/repos/owner/repo/pulls/42');
+        return openPr;
+      },
+      probe: () => assert.fail('stale preview was probed'),
+    });
+    await check.run();
+    assert.equal(check.minutes(), 1);
+    assert.equal(await check.output(), 'fallback=true\n');
+    assert.deepEqual(check.lines, ['Hostinger preview checks: stale-advertisement=4']);
+  }
+});
+
+test('an updated notice can still confirm the head after a stale notice', async t => {
+  const notices = [staleNotice, notice];
+  const check = await resolver(t, {}, { pages: async () => [notices.shift()] });
+  await check.run();
+  assert.equal(check.minutes(), 20 / 60);
+  assert.equal(await check.output(), 'url=' + url + '\n');
+  assert.deepEqual(check.lines.slice(-2), ['path: hostinger', 'sha: ' + head]);
+});
+
+test('without fallback a stale notice keeps the original wait and failure category', async t => {
+  const check = await resolver(t, { E2E_PREVIEW_FALLBACK: undefined }, { pages: async () => [staleNotice] });
+  await assert.rejects(check.run(), /Hostinger has not confirmed the expected head .*no-advertisement=181/);
+  assert.equal(check.minutes(), 60);
+  assert.equal(await check.output(), '');
+});
+
 test('queue fallback counts every unconfirmed result and emits no URL', async t => {
   const results = ['wrong-revision', 'http-503', 'wrong-revision'];
   let advertised = false;
@@ -212,7 +247,6 @@ test('integrity errors cannot authorize fallback', async t => {
     [{ pages: async () => [notice, notice] }, /Multiple/],
     [{ pages: async () => [{ ...notice, body: notice.body.replace(row, '') }] }, /Invalid/],
     [{ pages: async () => Array(3000).fill({}) }, /complete comment listing/],
-    [{ pages: async () => [{ ...notice, body: notice.body.replace('0300673', '1234567') }] }, /does not resolve/],
     [{ pages, api: async path => path.includes('/commits/') ? { sha: 'different' } : openPr }, /does not resolve/],
     [{ api: async () => ({ state: 'closed' }) }, /closed/],
     [{ api: async () => ({ state: 'open', head: { sha: 'changed' } }) }, /head changed/],
@@ -242,6 +276,7 @@ test('post-test verification cannot switch paths or wait out a failed probe', as
   for (const [expectedUrl, dependencies, reason] of [
     ['https://other.hostingersite.com', { pages }, /URL changed/],
     [url, {}, /no-advertisement=1/],
+    [url, { pages: async () => [staleNotice] }, /no-advertisement=1/],
     [url, { pages, probe: async () => 'wrong-revision' }, /wrong-revision=1/],
   ]) {
     const check = await resolver(t, { EXPECTED_URL: expectedUrl }, dependencies);
