@@ -1,10 +1,10 @@
 /* The web edition uses a paper reading column on a wider workspace.
    All declarations are local to the Flow entry or signed-in shell. */
-.tf[data-tempo-flow],
-.tf-entry[data-tempo-flow] {
+.tf[data-tempo-flow] {
   --tp-font-serif: var(--font-newsreader), "Frank Ruhl Libre", Georgia, serif;
   --tp-font-sans: "Source Sans 3", "Assistant", system-ui, sans-serif;
   --tp-font-mono: var(--font-ibm-mono), "Assistant", monospace;
+  --tp-danger: var(--tp-ink);
   --tp-shadow-card: 0 1px 2px rgb(27 25 22 / 5%), 0 4px 10px -8px rgb(27 25 22 / 16%);
   --tp-shadow-lift: 0 2px 4px rgb(27 25 22 / 6%), 0 12px 28px -14px rgb(27 25 22 / 24%);
   --light: radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 55%), transparent 60%);
@@ -15,12 +15,12 @@
   font: 400 1.0625rem / 1.6 var(--tp-font-sans);
   overflow-wrap: anywhere;
 }
-:is(.tf, .tf-entry)[data-tempo-flow][dir="rtl"] {
+.tf[data-tempo-flow][dir="rtl"] {
   --tp-font-serif: "Frank Ruhl Libre", var(--font-newsreader), Georgia, serif;
   --tp-font-sans: "Assistant", "Source Sans 3", system-ui, sans-serif;
 }
 /* Variant A dark values from zen/assets/tokens.css. The shared file supplies light. */
-:is(.tf, .tf-entry)[data-tempo-flow][data-zen-theme="dark"] {
+.tf[data-tempo-flow][data-zen-theme="dark"] {
   color-scheme: dark;
   --light: radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 3%), transparent 60%);
   --tp-ground: rgb(18 22 29);
@@ -46,7 +46,6 @@
   --tp-wave-wash: rgb(42 58 80);
   --tp-done: rgb(143 192 156);
   --tp-done-wash: rgb(31 45 35);
-  --tp-danger: var(--tp-seal);
   --tp-wood: rgb(201 176 138);
   --tp-wood-dark: rgb(168 140 98);
   --tp-glass: rgba(26, 32, 42, 0.86);
@@ -128,8 +127,7 @@
   margin: 0;
 }
 .tf :is(.line, .row, .undo, .topbar, .status),
-.tf-entry,
-:is(.tf, .tf-entry) .brand {
+.tf .brand {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -219,8 +217,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.tf button,
-.tf-entry button {
+.tf button {
   font: 600 1em / 1.3 var(--tp-font-sans);
   min-height: 44px;
   min-width: 44px;
@@ -265,12 +262,10 @@
   color: var(--tp-accent);
   border-color: transparent;
 }
-.tf button:hover:not(:disabled),
-.tf-entry button:hover {
+.tf button:hover:not(:disabled) {
   background: var(--tp-hover);
 }
-.tf button.primary:not(:disabled),
-.tf-entry button {
+.tf button.primary:not(:disabled) {
   min-height: 48px;
   align-self: flex-start;
   background: var(--tp-accent);
@@ -278,19 +273,16 @@
   color: var(--tp-on-accent);
   padding-inline: 20px;
 }
-.tf button.primary:hover:not(:disabled),
-.tf-entry button:hover {
+.tf button.primary:hover:not(:disabled) {
   box-shadow: var(--tp-shadow-lift);
 }
-.tf button:disabled,
-.tf-entry button:disabled {
+.tf button:disabled {
   color: var(--tp-ink-muted);
   background: var(--tp-sunken);
   border-color: var(--tp-line);
   cursor: not-allowed;
 }
-.tf :focus-visible,
-.tf-entry button:focus-visible {
+.tf :focus-visible {
   outline: 2px solid var(--tp-accent);
   outline-offset: 2px;
 }
@@ -485,18 +477,20 @@
 }
 
 /* Navigation and glass, with the same five destinations on narrow screens. */
-:is(.tf, .tf-entry) .brand {
+.tf .brand {
   flex: none;
   font: 500 1.18em / 1.2 var(--tp-font-serif);
   white-space: nowrap;
   color: var(--tp-ink);
 }
-:is(.tf, .tf-entry) .seal {
+.tf.gateway .tp-auth-card__brand::before,
+.tf .seal {
   display: inline-block;
   width: 30px;
   height: 30px;
   background: url("./art/logo-a.svg") center / contain no-repeat;
 }
+.tf.gateway .tp-auth-card__title::before,
 .tf .mascot {
   display: inline-block;
   flex: none;
@@ -566,8 +560,7 @@
   padding-inline: 12px;
 }
 .tf .topbar,
-.tf .dock,
-.tf-entry {
+.tf .dock {
   position: sticky;
   top: 0;
   z-index: 5;
@@ -581,7 +574,6 @@
 @supports (backdrop-filter: blur(18px)) {
   .tf .topbar,
   .tf .dock,
-  .tf-entry,
   .tf .chip {
     background: var(--tp-glass);
     backdrop-filter: blur(18px) saturate(150%);
@@ -617,14 +609,47 @@
 .tf .dock {
   display: none;
 }
-.tf-entry {
-  position: relative;
-  justify-content: center;
-  flex-wrap: wrap;
+/* Preserve the existing provider's form when it shares the practice entry. */
+.tf.gateway .tp-auth {
+  display: block;
+  width: 100%;
+  margin: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
-.tf-entry button {
-  align-self: center;
-  font-size: 0.9em;
+.tf.gateway .tp-auth-card {
+  width: 100%;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  gap: 16px;
+}
+.tf.gateway .tp-auth-card__brand {
+  color: var(--tp-ink);
+  text-decoration: none;
+}
+.tf.gateway .tp-auth-card__brand::before,
+.tf.gateway .tp-auth-card__title::before {
+  content: "";
+  display: block;
+}
+.tf.gateway .tp-auth-card__title::before {
+  margin-block-end: 16px;
+}
+.tf.gateway .tp-btn--primary {
+  background: transparent;
+  color: var(--tp-accent);
+  border: 1px solid var(--tp-line-control);
+}
+.tf.gateway .tf-entry {
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--tp-line);
+}
+.tf.gateway .tf-entry button {
+  font-size: 0.94em;
 }
 .tf.auth {
   display: flex;
@@ -882,7 +907,7 @@
     position: fixed;
     inset: auto 0 0;
     gap: 8px;
-    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    padding: 3px 8px calc(4px + env(safe-area-inset-bottom));
     border-block-start: 1px solid var(--tp-line);
     border-block-end: 0;
     min-height: 64px;
@@ -905,7 +930,7 @@
   }
   .tf .topbar {
     min-height: 56px;
-    padding: 6px 16px;
+    padding: 5px 16px 6px;
     gap: 8px;
   }
   .tf .content {
@@ -932,7 +957,7 @@
     padding: 16px;
     background-image: none;
   }
-  .tf :is(h1, .display) {
+  .tf .display {
     font-size: 1.88em;
   }
   .tf :is(.collection, .tiles, .board) {
@@ -943,7 +968,7 @@
     padding-inline: 12px;
   }
   .tf .topbar .exit span,
-  .tf .status span:not(.mascot) {
+  .tf .status .mascot {
     display: none;
   }
   .tf .topbar .quiet-button {
@@ -1018,10 +1043,16 @@
   animation: none;
   scroll-behavior: auto;
 }
+@media (prefers-contrast: more) {
+  .tf[data-tempo-flow] :is(.topbar, .dock, .chip, .coach-panel) {
+    background: var(--tp-glass-solid);
+    backdrop-filter: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  :is(.tf, .tf-entry)[data-tempo-flow] *,
-  :is(.tf, .tf-entry)[data-tempo-flow] *::before,
-  :is(.tf, .tf-entry)[data-tempo-flow] *::after {
+  .tf[data-tempo-flow] *,
+  .tf[data-tempo-flow] *::before,
+  .tf[data-tempo-flow] *::after {
     transition: none;
     animation: none;
     scroll-behavior: auto;

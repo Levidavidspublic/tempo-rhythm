@@ -158,24 +158,28 @@ export function FlowEntry({
   }
   if (legacy && !local)
     return (
-      <>
-        <div
-          className="tf-entry"
-          data-tempo-flow=""
-          data-zen-theme={theme}
-          dir={lang === "he" ? "rtl" : "ltr"}
-          lang={lang}
-        >
-          <Brand />
-          <Button disabled={!session} onClick={start}>
-            {t(
-              "Try Tempo Flow in practice · clears on reload",
-              "התנסות בטמפו · הנתונים נמחקים ברענון"
-            )}
-          </Button>
-        </div>
-        {legacy}
-      </>
+      <div
+        className="tf auth gateway"
+        data-tempo-flow=""
+        data-zen-theme={theme}
+        dir={lang === "he" ? "rtl" : "ltr"}
+        lang={lang}
+      >
+        <a className="skip" href="#main">
+          {t("Skip to sign in", "דילוג לכניסה")}
+        </a>
+        <section>
+          {legacy}
+          <div className="tf-entry">
+            <Button className="primary" disabled={!session} onClick={start}>
+              {t(
+                "Try Tempo Flow in practice · clears on reload",
+                "התנסות בטמפו · הנתונים נמחקים ברענון"
+              )}
+            </Button>
+          </div>
+        </section>
+      </div>
     );
   const signup = screen === "signUp",
     verify = screen === "verify" && !!address;
@@ -229,6 +233,9 @@ export function FlowEntry({
       dir={lang === "he" ? "rtl" : "ltr"}
       lang={lang}
     >
+      <a className="skip" href="#flow-access">
+        {t("Skip to account access", "דילוג לגישה לחשבון")}
+      </a>
       <section>
         <div className="line">
           <Brand />
@@ -237,6 +244,15 @@ export function FlowEntry({
           </Button>
         </div>
         <Mascot pose={waiting ? "resting" : "steady"} />
+        <h1 id="flow-access" tabIndex={-1}>
+          {!session
+            ? t("Account access", "גישה לחשבון")
+            : waiting
+              ? session.account.access?.status === "pending"
+                ? t("Waiting for approval", "ממתינים לאישור")
+                : t("Access unavailable", "הגישה אינה זמינה")
+              : routes[verify ? "verify" : signup ? "signUp" : "signIn"][lang]}
+        </h1>
         {error && (
           <p role="alert">
             {error === "invalid-code"
@@ -251,25 +267,21 @@ export function FlowEntry({
         )}
         {!session ? (
           error ? (
-            <Button onClick={() => setRetry((v) => v + 1)}>{t("Retry", "ניסיון נוסף")}</Button>
+            <Button className="primary" onClick={() => setRetry((v) => v + 1)}>
+              {t("Retry", "ניסיון נוסף")}
+            </Button>
           ) : (
             <output>{t("Checking access…", "בודקים גישה…")}</output>
           )
         ) : waiting ? (
           <>
-            <h1>
-              {session.account.access?.status === "pending"
-                ? t("Waiting for approval", "ממתינים לאישור")
-                : t("Access unavailable", "הגישה אינה זמינה")}
-            </h1>
-            <Button onClick={() => setRetry((v) => v + 1)}>
+            <Button className="primary" onClick={() => setRetry((v) => v + 1)}>
               {t("Check again", "בדיקה חוזרת")}
             </Button>
             <Button onClick={leave}>{t("Sign out", "יציאה")}</Button>
           </>
         ) : (
           <>
-            <h1>{routes[verify ? "verify" : signup ? "signUp" : "signIn"][lang]}</h1>
             {!live.ready && (
               <p>
                 {t(
