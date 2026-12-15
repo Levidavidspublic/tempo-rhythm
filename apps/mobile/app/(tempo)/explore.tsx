@@ -6,7 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useMutation, useQueries, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Search as SearchIcon } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useSyncExternalStore, useRef, useState } from "react";
 import { Linking, Platform, View } from "react-native";
 import { usePrefs } from "@/components/v3/prefs";
 import {
@@ -26,7 +26,7 @@ import { api } from "@/convex/_generated/api";
 import { dailyPageMeta } from "@/lib/v3/daily-page";
 import { addDays, localIsoDate, longDay, weekdayOf } from "@/lib/v3/dates";
 import { splitTempoFences } from "@/lib/v3/markdown";
-import { undoCountdown } from "@/lib/v3/undo";
+import { UNDO_MS, undoCountdown } from "@/lib/v3/undo";
 import { isOpen } from "@/lib/v3/tasks";
 
 const titles = {
@@ -535,7 +535,7 @@ function Tasks({ view, id }: Selection) {
   if (view === "task") {
     if (id && !task) return <Empty />;
     const name = title ?? task?.title ?? "";
-    const group = project ?? task?.projectName ?? "";
+    const group = project ?? task?.projectName ?? task?.projectId ?? "";
     const projects = new Map<string, string>();
     for (const item of tasks)
       if (item.projectId) projects.set(item.projectId, item.projectName || item.projectId);
@@ -586,7 +586,8 @@ function Tasks({ view, id }: Selection) {
                   taskId: task._id,
                   title: name.trim(),
                   ...(project !== undefined &&
-                  (group.trim() !== (task.projectName ?? "") || selectedId !== undefined)
+                  (group.trim() !== (task.projectName ?? "") ||
+                    (projectId ?? null) !== (task.projectId ?? null))
                     ? { projectName: group.trim() || null, projectId: projectId ?? null }
                     : {}),
                 });
@@ -1482,19 +1483,51 @@ function Billing() {
   );
 }
 
-// Every successful mutation gets its own deadline. A later change must
-// never extend an earlier window or replace an unrelated undo target.
-function useUndoQueue<T>() {
-  const [entries, setEntries] = useState<{ key: number; at: number; value: T }[]>([]);
-  const sequence = useRef(0);
+// The stack unmounts a panel on Back. Keep only IDs in memory, scoped
+// to the account, and expire each entry even while no panel is mounted.
+function createUndoStore<T>() {
+  type Entry = { key: number; owner: string; at: number; value: T };
+  let entries: Entry[] = [];
+  let sequence = 0;
+  const listeners = new Set<() => void>();
+  function publish(next: Entry[]) {
+    entries = next;
+    for (const notify of listeners) notify();
+  }
+  function remove(key: number) {
+    if (entries.some((entry) => entry.key === key))
+      publish(entries.filter((entry) => entry.key !== key));
+  }
+  return {
+    subscribe(notify: () => void) {
+      listeners.add(notify);
+      return () => {
+        listeners.delete(notify);
+      };
+    },
+    snapshot: () => entries,
+    add(owner: string, value: T) {
+      const key = ++sequence;
+      publish([...entries, { key, owner, at: Date.now(), value }]);
+      setTimeout(() => remove(key), UNDO_MS);
+    },
+    remove,
+  };
+}
+const forgotten = createUndoStore<{
+  memoryId: import("@/convex/_generated/dataModel").Id<"memories">;
+}>();
+const imported =
+  createUndoStore<FunctionReturnType<typeof api.memoryImport.saveReviewed>["memoryIds"]>();
+
+function useUndoQueue<T>(store: ReturnType<typeof createUndoStore<T>>) {
+  const owner = useTempoSession().profile?._id;
+  const entries = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot).filter(
+    (entry) => entry.owner === owner
+  );
   const now = useNow(1000, entries.length > 0);
-  useEffect(() => {
-    if (entries.some((item) => !undoCountdown(item.at, now)))
-      setEntries((old) => old.filter((item) => undoCountdown(item.at, now)));
-  }, [now, entries]);
   function add(value: T) {
-    const entry = { key: ++sequence.current, at: Date.now(), value };
-    setEntries((old) => [...old, entry]);
+    if (owner) store.add(owner, value);
   }
   function controls(
     label: string,
@@ -1515,7 +1548,7 @@ function useUndoQueue<T>() {
             save(async () => {
               if (!undoCountdown(item.at, Date.now())) throw new Error("Expired");
               await undo(item.value);
-              setEntries((old) => old.filter((entry) => entry.key !== item.key));
+              store.remove(item.key);
             })
           }
         />
@@ -1534,7 +1567,7 @@ function Memory() {
   const matches = term ? found : items;
   const forget = useMutation(api.memory.forget);
   const restore = useMutation(api.memory.restore);
-  const removed = useUndoQueue<Parameters<typeof restore>[0]>();
+  const removed = useUndoQueue(forgotten);
   const { save, status, disabled } = useSave();
   return (
     <>
@@ -1574,7 +1607,7 @@ function ImportMemory() {
   const t = useWords();
   const commit = useMutation(api.memoryImport.saveReviewed);
   const forgetBatch = useMutation(api.memory.forgetAll);
-  const imports = useUndoQueue<Awaited<ReturnType<typeof commit>>["memoryIds"]>();
+  const imports = useUndoQueue(imported);
   const [source, setSource] = useState<"chatgpt" | "claude" | "other">("other");
   const [text, setText] = useState("");
   const [review, setReview] = useState<string[]>([]);
