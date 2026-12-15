@@ -256,7 +256,7 @@ function TaskSection({
                     className="ml-auto text-destructive hover:text-destructive"
                     disabled={isBusy}
                     onClick={() => void onRemove(task._id)}
-                    aria-label={`${he ? "מחיקת" : "Delete"} ${task.title}`}
+                    aria-label={`${he ? "מחיקה" : "Delete"} ${task.title}`}
                   >
                     {he ? "מחיקה" : "Delete"}
                   </Button>

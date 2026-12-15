@@ -83,10 +83,16 @@ export function TemplateRun({ templateId }: { templateId: string }) {
     // The (bare) layout has no shell, so this page holds its own main landmark.
     <main className="tp-page tp-run" id="main" data-component="PageLayout">
       <TpIconSprite />
-      <Link href="/templates" className="tp-btn tp-btn--ghost min-h-11 justify-self-start">
-        <TpIcon name="chevron" size="sm" className="tp-icon--back" />
-        {t("tplRun.back")}
-      </Link>
+      {pending ? (
+        <button type="button" disabled className="tp-btn tp-btn--ghost min-h-11 justify-self-start">
+          {t("tplRun.back")}
+        </button>
+      ) : (
+        <Link href="/templates" className="tp-btn tp-btn--ghost min-h-11 justify-self-start">
+          <TpIcon name="chevron" size="sm" className="tp-icon--back" />
+          {t("tplRun.back")}
+        </Link>
+      )}
       <header className="tp-pagehead wrap-anywhere" data-component="PageHeader">
         <div className="tp-pagehead__text">
           <span className="tp-eyebrow">{t("tplRun.eyebrow")}</span>

@@ -105,7 +105,9 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
   const [title, setTitle] = useState(goal.title);
   const [why, setWhy] = useState(goal.description ?? "");
   const [saveError, setSaveError] = useState(false);
-  const savedWhy = useRef(goal.description ?? "");
+  const [savedWhy, setSavedWhy] = useState(goal.description ?? "");
+  const [savingWhy, setSavingWhy] = useState(false);
+  const pendingWhy = useRef<{ value: string } | null>(null);
   const whyTimer = useRef<number | undefined>(undefined);
 
   // Follow changes made elsewhere while this field isn't being edited.
@@ -117,12 +119,15 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
   // The same for "why": the box and the last saved text both follow the stored text, so the
   // next edit starts from it instead of writing a stale copy back.
   const remoteWhy = goal.description ?? "";
+  const previousWhy = useRef(remoteWhy);
   const whyFocused = useRef(false);
   useEffect(() => {
-    if (whyFocused.current) return;
-    savedWhy.current = remoteWhy;
+    if (previousWhy.current === remoteWhy) return;
+    previousWhy.current = remoteWhy;
+    if (whyFocused.current || pendingWhy.current !== null || why !== savedWhy) return;
+    setSavedWhy(remoteWhy);
     setWhy(remoteWhy);
-  }, [remoteWhy]);
+  }, [remoteWhy, savedWhy, why]);
 
   const run = (patch: Parameters<typeof update>[0]) =>
     update(patch).then(
@@ -142,26 +147,37 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
 
   const saveWhy = (value: string) => {
     window.clearTimeout(whyTimer.current);
-    if (value === savedWhy.current) return;
+    if (pendingWhy.current?.value === value || (pendingWhy.current === null && value === savedWhy)) return;
+    const request = { value };
+    pendingWhy.current = request;
+    setSavingWhy(true);
     // The saved value moves only once the save lands, so a failed save is tried again on blur.
     update({ goalId: goal._id, description: value.trim() ? value : null }).then(
       () => {
-        savedWhy.current = value;
+        if (pendingWhy.current !== request) return;
+        setSavedWhy(value);
         setSaveError(false);
       },
-      () => setSaveError(true),
-    );
+      () => {
+        if (pendingWhy.current === request) setSaveError(true);
+      },
+    ).finally(() => {
+      if (pendingWhy.current === request) {
+        pendingWhy.current = null;
+        setSavingWhy(false);
+      }
+    });
   };
 
   const onWhyBlur = () => {
     whyFocused.current = false;
-    if (why !== savedWhy.current) {
+    if (why !== savedWhy || pendingWhy.current !== null) {
       saveWhy(why);
       return;
     }
     // Nothing typed: show what changed elsewhere while the box had focus.
     window.clearTimeout(whyTimer.current);
-    savedWhy.current = remoteWhy;
+    setSavedWhy(remoteWhy);
     setWhy(remoteWhy);
   };
 
@@ -175,7 +191,13 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
     <div className="tp-page gd-stack" data-component="PageLayout">
       <nav className="flex flex-wrap items-center justify-between gap-2" aria-label={t("gl.title")}>
         <BackLink />
-        <Link href="/goals/progress" className="tp-btn tp-btn--secondary min-h-11">{t("gl.progress")}</Link>
+        {savingWhy || why !== savedWhy ? (
+          <button type="button" disabled className="tp-btn tp-btn--secondary min-h-11">
+            {t("gl.progress")}
+          </button>
+        ) : (
+          <Link href="/goals/progress" className="tp-btn tp-btn--secondary min-h-11">{t("gl.progress")}</Link>
+        )}
       </nav>
 
       <header className="tp-pagehead" data-component="PageHeader">
@@ -228,6 +250,12 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
       {saveError ? (
         <p className="tp-notice" data-tone="caution" role="alert">
           <span className="tp-notice__text">{t("gx.saveError")}</span>
+          {why !== savedWhy ? (
+            <button type="button" className="tp-btn tp-btn--secondary" disabled={savingWhy}
+              onClick={() => saveWhy(why)}>
+              {t("today.retry")}
+            </button>
+          ) : null}
         </p>
       ) : null}
 

@@ -150,6 +150,7 @@ function GoalsContent() {
     try {
       const goalId = await createGoal({ title });
       setNaming(false);
+      setQuery("");
       setFilter("all");
       setFocusTarget(`goal-${goalId}-link`);
       setToast(makeToast(t("gl.added"), () => removeGoal({ goalId: goalId as Id<"goals"> })));
