@@ -8,6 +8,7 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { UNDO_WINDOW_MS } from "@/convex/lib/softDelete";
 import { cn } from "@/lib/utils";
 import { type Energy, groupByEnergy } from "./groupByEnergy";
 
@@ -21,7 +22,7 @@ const allowLocalTaskViews =
 
 type RemovedTask = {
   taskId: Id<"tasks">;
-  undoUntilMs: number;
+  expiresAt: number;
 };
 
 function isEnergy(value: string | null): value is Energy {
@@ -66,7 +67,7 @@ export function EnergyBoard() {
     if (!removed) return;
     const timeout = window.setTimeout(
       () => setRemoved((current) => (current === removed ? null : current)),
-      Math.max(0, removed.undoUntilMs - Date.now())
+      Math.max(0, Math.ceil(removed.expiresAt - performance.now()))
     );
     return () => window.clearTimeout(timeout);
   }, [removed]);
@@ -81,13 +82,19 @@ export function EnergyBoard() {
   };
 
   const handleRemove = async (taskId: Id<"tasks">) => {
-    const result = await removeTask({ taskId });
-    setRemoved({ taskId, undoUntilMs: result.undoUntilMs });
+    await removeTask({ taskId });
+    // The server timestamp and the device clock can differ. Measure the lifetime
+    // of this notice on the same monotonic clock used by the click handler.
+    setRemoved({ taskId, expiresAt: performance.now() + UNDO_WINDOW_MS });
   };
 
   async function handleUndo() {
-    // The server decides expiry. A clock change must not disable a visible Undo.
     if (!removed || undoInFlight.current === removed) return;
+    // A throttled tab can deliver the click before the expiry callback.
+    if (performance.now() >= removed.expiresAt) {
+      setRemoved((current) => (current === removed ? null : current));
+      return;
+    }
     undoInFlight.current = removed;
     setRestoring(removed);
     setError(false);
