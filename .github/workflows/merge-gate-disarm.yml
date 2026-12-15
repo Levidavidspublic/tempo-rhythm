@@ -2,7 +2,7 @@ name: merge-gate-disarm
 
 # Companion to merge-gate.yml (auto-merge, Amit 2026-12-04). Turns auto-merge OFF on a PR into
 # integration when:
-#   - a new commit is pushed (merge-gate gates 1-5, incl. the review, must pass again on the new head;
+#   - a new commit is pushed (merge-gate gates 1-2 must pass again on the new head;
 #     merge-gate gate 6 then re-arms it), or
 #   - the PR becomes a draft, gets "REVIEW ONLY" / "DO NOT MERGE" in its title, or gets a
 #     blocked:* / do-not-merge / review-only label.

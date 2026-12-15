@@ -53,10 +53,11 @@ export function linkedTickets(body) {
   return [...new Set(numbers.filter((n) => Number.isSafeInteger(n) && n > 0))];
 }
 
-// Promotion PR = Amit's integration -> live-branch PR.
+// Promotion PR = Amit's integration -> live-branch PR. The live branch is `release` (docs/RELEASE.md);
+// master/main stay listed for the older promotion flow.
 export function isPromotion(pr) {
   return (
-    ["master", "main"].includes(pr.base.ref) &&
+    ["release", "master", "main"].includes(pr.base.ref) &&
     pr.head.ref === "integration" &&
     pr.head.repo &&
     pr.head.repo.full_name === pr.base.repo.full_name

@@ -51,11 +51,23 @@ test("release PR proves the pinned stable revision before and after Playwright",
   await assert.rejects(findPreview({ ...input, expectedUrl: "https://other.invalid" }, api, unreachable, unreachable), /URL changed/);
 });
 
+test("an integration -> release PR uses the same pinned stable revision proof", async () => {
+  const api = async () => ({ ...pr, base: { ...target, ref: "release" } });
+  assert.equal(await findPreview(input, api, unreachable, health(head)), origins.preview);
+  const after = { ...input, expectedUrl: origins.preview };
+  assert.equal(await findPreview(after, api, unreachable, health(head)), origins.preview);
+  assert.equal(await findPreview(input, api, unreachable, health("b".repeat(40))), null);
+  await assert.rejects(findPreview(after, api, unreachable, health("b".repeat(40))), /did not prove/);
+  await assert.rejects(findPreview({ ...input, expectedUrl: "https://other.invalid" }, api, unreachable, unreachable), /URL changed/);
+});
+
 test("feature branches, forks and other targets still require their own preview", async () => {
   for (const other of [
     { ...pr, head: { ...source, ref: "feature" } },
     { ...pr, head: { ...source, repo: { full_name: "fork/tempo-rhythm" } } },
     { ...pr, base: { ...target, ref: "integration" } },
+    { ...pr, base: { ...target, ref: "main" } },
+    { ...pr, base: { ...target, ref: "release", repo: { full_name: "fork/tempo-rhythm" } } },
     { ...pr, base: { ...target, repo: { full_name: "fork/tempo-rhythm" } } },
   ]) {
     assert.equal(await findPreview(input, async () => other, noNotice, unreachable), null);

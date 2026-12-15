@@ -4,8 +4,9 @@ name: e2e-preview
 
 on:
   pull_request:
-    branches: [integration, master, main, 'batch/**']
-    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [integration, release, master, main, 'batch/**']
+    # edited: a PR whose base is changed (e.g. integration -> release) is tested again for the new base.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   # Verify the queued PR's preview first. A local run tests the reconstructed queue tree.
   merge_group:
     branches: [integration, master, main]
@@ -31,9 +32,19 @@ jobs:
       LOCAL_URL: http://127.0.0.1:3000
       LOCAL_IMAGE: node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
     steps:
+      # Release PRs (base release, docs/RELEASE.md) must be tested on the real Hostinger preview:
+      # without one this check fails closed instead of passing untested.
       - name: No preview configured
         if: vars.FACTORY_HAS_PREVIEW != 'true'
-        run: echo "no preview configured (repo variable FACTORY_HAS_PREVIEW is not 'true'); passing." | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$BASE_REF" = "release" ]; then
+            echo "no preview configured (FACTORY_HAS_PREVIEW is not 'true') on a release PR; failing closed." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::error::Release PRs must run against a real Hostinger preview. Failing closed."
+            exit 1
+          fi
+          echo "no preview configured (repo variable FACTORY_HAS_PREVIEW is not 'true'); passing." | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         if: vars.FACTORY_HAS_PREVIEW == 'true'
         with:

@@ -1,0 +1,28 @@
+name: release-pr-label
+
+# Release flow (Amit, 2026-12-15, docs/RELEASE.md). CodeRabbit's automatic reviews are off; it reviews
+# only PRs labelled release-review (.coderabbit.yaml). This adds that label to every same-repo PR whose
+# base is release, so each release PR gets a CodeRabbit review without anyone asking for it.
+# pull_request_target: the workflow comes from the release branch; PR code is never checked out or run.
+# It only adds one label.
+on:
+  pull_request_target:
+    branches: [release]
+    # edited: a PR whose base is changed to release gets the label too.
+    types: [opened, reopened, edited, ready_for_review]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Add the release-review label (CodeRabbit reviews labelled PRs only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label release-review
