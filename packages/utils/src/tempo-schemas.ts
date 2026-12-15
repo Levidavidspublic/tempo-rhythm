@@ -267,7 +267,7 @@ export function checkFields(table: Resource, fields: Record<string, unknown>, pa
     const { phrases, enabled } = writable.nags.partial().parse(fields);
     const accepted = phrases?.filter((p) => p.status === "accepted");
     if (
-      accepted?.some((p) => /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(p.text))
+      accepted?.some((p) => /[\p{Extended_Pictographic}\p{Regional_Indicator}]|\u20e3/u.test(p.text))
     )
       return false;
     if (enabled && !accepted?.length && !(patch && !phrases)) return false;
