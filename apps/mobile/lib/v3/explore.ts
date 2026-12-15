@@ -60,7 +60,7 @@ const activityLabels: Record<string, string> = {
   "Created note": "נוצר דף",
   "Updated note": "הדף עודכן",
   "Logged habit": "ההרגל תועד",
-  ["Focused"]: "זמן מיקוד",
+  ["Focused"]: "תועד זמן מיקוד",
   "Updated event": "האירוע עודכן",
   "Completed goal": "המטרה הושלמה",
   "Updated goal": "המטרה עודכנה",
@@ -80,6 +80,25 @@ export function activityText(
   if (kind === "habit" && title === "Habit check-in") title = "תיעוד הרגל";
   if (kind === "focus" && title === "Focus session") title = "זמן מיקוד";
   return { action: activityLabels[action] ?? action, title };
+}
+
+// Restoring a block changes its activity timestamp, not its start time.
+// listInRange accepts a maximum of 93 days and uses an exclusive end.
+export function focusWindow(occurredAt: number) {
+  const day = 86_400_000;
+  const endMs = (Math.floor(occurredAt / day) + 1) * day;
+  return { startMs: endMs - 93 * day, endMs };
+}
+
+export function focusTitle(
+  item: ActivityRow & { id: string },
+  blocks: readonly { _id: string; label?: string }[] | undefined
+) {
+  const block = blocks?.find((entry) => "focus:" + entry._id === item.id);
+  // Earlier blocks can fall outside the only available query. Preserve the
+  // exact original alongside the localized caption until we have provenance.
+  if (!block) return { title: item.title, caption: activityText(item, "he", true).title };
+  return { title: activityText(item, "he", !block.label).title };
 }
 
 type Project = { projectName?: string; projectId?: string };

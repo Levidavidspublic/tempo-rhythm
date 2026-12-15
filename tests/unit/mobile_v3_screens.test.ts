@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { activityText, founderDraft, listings, matchesBody, projectSelection, titles } from "../../apps/mobile/lib/v3/explore";
+import { activityText, focusTitle, focusWindow, founderDraft, listings, matchesBody, projectSelection, titles } from "../../apps/mobile/lib/v3/explore";
 import { rowDirection, startAlign } from "../../apps/mobile/lib/v3/i18n";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -175,4 +175,19 @@ test("founder drafts keep user text out of recipient and header fields", () => {
   expect([...draft.searchParams.keys()]).toEqual(["subject", "body"]);
   expect(draft.searchParams.get("subject")).toBe("שלום &cc=test");
   expect(draft.searchParams.get("body")).toBe("Ideas & plans? #1\r\n\r\nLow");
+});
+
+test("restored focus sessions use start times and retain the original outside the query window", () => {
+  const restored = Date.UTC(2026,11,15,13);
+  const started = Date.UTC(2026,11,1,8);
+  const { startMs, endMs } = focusWindow(restored);
+  expect(startMs).toBeLessThanOrEqual(started);
+  expect(endMs).toBeGreaterThan(restored);
+  expect(endMs-startMs).toBe(93*86400000);
+  const row={kind:"focus", title:"Focus session", action:"Focused", id:"focus:abc"};
+  expect(focusTitle(row,[{_id:"abc"}])).toEqual({title:"זמן מיקוד"});
+  expect(focusTitle(row,[{_id:"abc",label:"Focus session"}])).toEqual({title:row.title});
+  const unresolved={title:row.title,caption:"זמן מיקוד"};
+  expect(focusTitle(row,[{_id:"other"}])).toEqual(unresolved);
+  expect(focusTitle(row,undefined)).toEqual(unresolved);
 });

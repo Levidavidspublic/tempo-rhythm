@@ -28,7 +28,14 @@ import { dailyPageMeta } from "@/lib/v3/daily-page";
 import { addDays, localIsoDate, longDay, weekdayOf } from "@/lib/v3/dates";
 import { splitTempoFences } from "@/lib/v3/markdown";
 import { UNDO_MS, undoCountdown } from "@/lib/v3/undo";
-import { activityText, matchesBody, projectSelection, titles } from "@/lib/v3/explore";
+import {
+  activityText,
+  focusWindow,
+  focusTitle,
+  matchesBody,
+  projectSelection,
+  titles,
+} from "@/lib/v3/explore";
 import { isOpen } from "@/lib/v3/tasks";
 
 type Panel = keyof typeof titles;
@@ -865,6 +872,24 @@ function Templates() {
 
 type FeedItem = FunctionReturnType<typeof api.activity.list>[number];
 
+function FocusTitle({
+  item,
+  blocks,
+}: {
+  item: FeedItem;
+  blocks?: FunctionReturnType<typeof api.focusBlocks.listInRange>;
+}) {
+  const { title, caption } = focusTitle(item, blocks);
+  return (
+    <>
+      {caption && <T tone="muted">{caption}</T>}
+      <T user size="lg">
+        {title}
+      </T>
+    </>
+  );
+}
+
 function ActivityTitle({ item }: { item: FeedItem }) {
   // Only mounted for ambiguous Hebrew rows. No unbounded notebook reads.
   const note = useQuery(
@@ -872,17 +897,14 @@ function ActivityTitle({ item }: { item: FeedItem }) {
     item.kind === "note" ? { noteId: item.id.slice("note:".length) } : "skip"
   );
   const habits = useQuery(api.habits.list, item.kind === "habit" ? {} : "skip");
-  const startMs = Math.floor(item.occurredAt / 86400000) * 86400000;
   const blocks = useQuery(
     api.focusBlocks.listInRange,
-    item.kind === "focus" ? { startMs: startMs - 86400000, endMs: startMs + 86400000 } : "skip"
+    item.kind === "focus" ? focusWindow(item.occurredAt) : "skip"
   );
-  const block = blocks?.find((entry) => "focus:" + entry._id === item.id);
+  if (item.kind === "focus") return <FocusTitle item={item} blocks={blocks} />;
   const confirmed = Boolean(
     (note && !note.title) ||
-      (habits &&
-        !habits.some((h) => "/habits/" + h._id === item.href && h.deletedAt === undefined)) ||
-      (block && !block.label)
+      (habits && !habits.some((h) => "/habits/" + h._id === item.href && h.deletedAt === undefined))
   );
   return (
     <T user size="lg">
@@ -917,7 +939,9 @@ function Activity() {
             {activityText(item, lang, true).title === title ? (
               raw
             ) : (
-              <QueryBoundary fallback={() => raw}>
+              <QueryBoundary
+                fallback={() => (item.kind === "focus" ? <FocusTitle item={item} /> : raw)}
+              >
                 <ActivityTitle item={item} />
               </QueryBoundary>
             )}
