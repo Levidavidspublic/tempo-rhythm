@@ -1,0 +1,45 @@
+import {fail,type Row} from "./contract"
+export const iso=(date:Date)=>date.toISOString().slice(0,10)
+export function validDay(day:string){
+ const stamp=Date.parse(day+"T00:00:00Z")
+ return Number.isFinite(stamp)&&iso(new Date(stamp))===day
+}
+export function shift(day:string,days:number){
+ const d=new Date(day+"T00:00:00Z")
+ d.setUTCDate(d.getUTCDate()+days)
+ return iso(d)
+}
+export function week(day:string,start=1){
+ return shift(day,-((new Date(day).getUTCDay()-start+7)%7))
+}
+export function isoMonday(key:string){
+ if(!/^\d{4}-W\d{2}$/.test(key))return null
+ const year=key.slice(0,4),n=Number(key.slice(6))
+ const monday=shift(week(year+"-01-04"),(n-1)*7)
+ return n>=1&&n<=53&&shift(monday,3).startsWith(year)?monday:null
+}
+export const clock=(minute:number)=>[Math.floor(minute/60),minute%60].map(v=>String(v).padStart(2,"0")).join(":")
+export const minutes=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3))
+export function calendar(timeZone:string){
+ const fmt=new Intl.DateTimeFormat("sv-SE",{timeZone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"})
+ const parts=(ms:number)=>fmt.format(ms)
+ function at(day:string,time="00:00"){
+   if(!validDay(day)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return fail("validation")
+   const target=Date.parse(day+"T"+time+"Z")
+   let value=target
+   // Solve for the zone offset at the requested wall time, including DST changes.
+   for(let i=0;i<4;i++){
+    const local=Date.parse(parts(value).replace(" ","T")+"Z")
+    if(local===target)return value
+    value+=target-local
+   }
+   return fail("validation")
+ }
+ const date=(ms=Date.now())=>parts(ms).slice(0,10)
+ const time=(ms:number)=>parts(ms).slice(-5)
+ function intersects(e:Row<"calendar_events">,day:string,end=shift(day,1)){
+   if(e.startDate&&e.endDate)return e.startDate<end&&e.endDate>day
+   return e.startsAtMs!=null&&e.startsAtMs<at(end)&&(e.endsAtMs!=null?e.endsAtMs>at(day):e.startsAtMs>=at(day))
+ }
+ return {timeZone,date,time,at,intersects}
+}
