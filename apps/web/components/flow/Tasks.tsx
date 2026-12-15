@@ -424,7 +424,8 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
       </To>
       <div className="tiles">
         {(Object.keys(statuses(t)) as Task["status"][]).map((status) => (
-          <section
+          <fieldset
+            aria-label={statuses(t)[status]}
             key={status}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
@@ -436,12 +437,14 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
             {tasks
               .filter((r) => r.status === status)
               .map((task) => (
-                <div
-                  key={task._id}
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("application/tempo-task", task._id)}
-                >
-                  <p dir="auto">{task.title}</p>
+                <div key={task._id}>
+                  <Button
+                    onClick={() => move(task._id, status === "done" ? "todo" : "done")}
+                    draggable
+                    onDragStart={(e) => e.dataTransfer.setData("application/tempo-task", task._id)}
+                  >
+                    <bdi>{task.title}</bdi>
+                  </Button>
                   <Select
                     label={t("Move to", "העברה אל")}
                     items={statuses(t)}
@@ -450,7 +453,7 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
                   />
                 </div>
               ))}
-          </section>
+          </fieldset>
         ))}
       </div>
     </>

@@ -27,7 +27,7 @@ export function Onboarding() {
         name="name"
         defaultValue={account.profile?.name ?? ""}
         required
-        pattern=".*\\S.*"
+        pattern={".*\\S.*"}
       />
       <label>
         {t("Language", "שפה")}
@@ -74,6 +74,7 @@ export function FlowEntry({
       if (!local) setSession({ status: "signedOut" });
       return;
     }
+    if (retry) setError("");
     async function check() {
       const token = ++epoch.current;
       try {
