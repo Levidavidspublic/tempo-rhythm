@@ -189,7 +189,7 @@ async function request(run: () => Result, fallback: ErrorCode = "unavailable") {
   }
   if (result?.error != null || (result?.status ?? 0) >= 400)
     sdkFailure(result?.error, result?.status, fallback);
-  if (!result || !("data" in result)) fail("validation");
+  if (!result || typeof result !== "object" || !("data" in result)) fail("validation");
   return result.data;
 }
 function isFailure(value: unknown): value is Failure {
@@ -281,8 +281,11 @@ export function createTempoBackend(client: TempoClient) {
   async function current(): Promise<User> {
     if (signedOut) fail("session");
     const ticket = epoch;
-    const user = verified(await request(() => auth.getCurrentUser()));
-    if (ticket !== epoch) fail("session");
+    const cached = verified(await request(() => auth.getCurrentUser()));
+    // In browser mode the SDK can answer from its local token manager.
+    const http = client.getHttpClient?.();
+    const user = http ? (await pin(http)).user : cached;
+    if (ticket !== epoch || user.id !== cached.id) fail("session");
     return user;
   }
   async function check(uid: string, ticket: number) {
@@ -304,8 +307,11 @@ export function createTempoBackend(client: TempoClient) {
     );
     return decode(profile, single(rows));
   }
-  async function authorize(uid: string, resource: string, ticket: number) {
-    const user = await check(parse(id, uid), ticket);
+  async function authorize(uid: string, resource: string, ticket: number, publishing = false) {
+    parse(id, uid);
+    const user = await current();
+    if (ticket !== epoch) fail("session");
+    if (user.id !== uid) fail(publishing ? "session" : "forbidden");
     const access = await accessFor(user);
     if (access?.status !== "approved") fail("approval");
     if (resource === "approvals" && !access.isAdmin) fail("forbidden");
@@ -316,16 +322,21 @@ export function createTempoBackend(client: TempoClient) {
     )
       fail("forbidden");
     if (epoch !== ticket) fail("session");
+    if (publishing) await check(uid, ticket);
   }
-  async function transport(uid: string, ticket: number) {
-    const http = client.getHttpClient?.();
-    if (!http) return (name: string, args: Fields) => request(() => database.rpc(name, args));
+  async function pin(http: ReturnType<NonNullable<TempoClient["getHttpClient"]>>) {
     const headers = new Headers(http.getHeaders());
     if (!headers.has("Authorization")) fail("session");
     headers.set("Content-Type", "application/json");
     const user = verified(
       await pinnedRequest(`${http.baseUrl}/api/auth/sessions/current`, headers)
     );
+    return { user, headers };
+  }
+  async function transport(uid: string, ticket: number) {
+    const http = client.getHttpClient?.();
+    if (!http) return (name: string, args: Fields) => request(() => database.rpc(name, args));
+    const { user, headers } = await pin(http);
     if (user.id !== uid || epoch !== ticket) fail("session");
     return (name: string, args: Fields) =>
       pinnedRequest(`${http.baseUrl}/api/database/rpc/${name}`, headers, args);
@@ -343,7 +354,8 @@ export function createTempoBackend(client: TempoClient) {
       access.paid ||
       parse(z.boolean(), await (await transport(user.id, ticket))("has_complimentary_premium", {}));
     const finalAccess = await accessFor(await check(user.id, ticket));
-    if (!same(access, finalAccess) || epoch !== ticket) fail("approval");
+    if (!same(access, finalAccess)) fail("approval");
+    await check(user.id, ticket);
     return { user, access, premium, profile: own };
   }
   async function restore(): Promise<Session> {
@@ -366,10 +378,13 @@ export function createTempoBackend(client: TempoClient) {
   }
   async function login(run: () => Result, address?: string) {
     const ticket = ++epoch;
-    const user = verified(await request(run, "invalid-code"));
+    const response = await request(run, "invalid-code");
+    const user = z.object({ status: z.literal("verified") }).safeParse(response).success
+      ? verified(await request(() => auth.getCurrentUser()))
+      : verified(response);
     if (ticket !== epoch || (address && user.email !== address)) fail("session");
     signedOut = false;
-    return user;
+    return check(user.id, ticket);
   }
   async function startGoogle(redirectTo: string) {
     googleAttempt = undefined;
@@ -434,7 +449,7 @@ export function createTempoBackend(client: TempoClient) {
       unconfirmed(uid, resource, ids);
     }
     try {
-      await authorize(uid, resource, ticket);
+      await authorize(uid, resource, ticket, true);
     } catch {
       unconfirmed(uid, resource, ids);
     }
@@ -454,7 +469,7 @@ export function createTempoBackend(client: TempoClient) {
     const send = async () => validate(await invoke(name, args));
     if (ids) return write(uid, resource, ids, ticket, send);
     const result = await send();
-    await authorize(uid, resource, ticket);
+    await authorize(uid, resource, ticket, true);
     return result;
   }
   async function list<K extends Resource>(uid: string, table: K): Promise<Row<K>[]> {
@@ -493,7 +508,7 @@ export function createTempoBackend(client: TempoClient) {
       if (page.length < 100) break;
       await check(uid, ticket);
     }
-    await authorize(uid, table, ticket);
+    await authorize(uid, table, ticket, true);
     return result;
   }
   async function reconcile(uid: string, table: Writable, fields: Fields, key: string) {
@@ -508,6 +523,33 @@ export function createTempoBackend(client: TempoClient) {
       ),
       uid
     );
+    // Concurrent first opens of a daily or weekly page have different draft
+    // IDs. Resolve the unique live winner without overwriting its Markdown.
+    if (
+      !rows.length &&
+      table === "notes" &&
+      (fields.page_type === "daily" || fields.page_type === "weekly")
+    ) {
+      const winners = ownRows(
+        await request(() =>
+          from(table)
+            .select(common + columns(schema))
+            .eq("user_id", uid)
+            .eq("page_type", String(fields.page_type))
+            .eq("date", String(fields.date))
+            .is("deleted_at", null)
+        ),
+        uid
+      );
+      if (
+        winners.length === 1 &&
+        winners[0]?.page_type === fields.page_type &&
+        winners[0]?.date === fields.date
+      ) {
+        decode(schema, winners[0]);
+        return parse(rowMeta, winners[0]).id;
+      }
+    }
     if (rows.length !== 1 || rows[0]?.id !== key || rows[0].deleted_at !== null) fail("conflict");
     const row = rows[0];
     parse(rowMeta, row);
