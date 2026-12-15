@@ -87,7 +87,9 @@ describe("Expo command palette", () => {
   test("each command has English and Hebrew labels and a screen", () => {
     const labels = source.match(/const titles = \{([\s\S]+?)\} as const/)?.[1] ?? "";
     const commands = [...labels.matchAll(/(\w+): \["([^"]+)", "([^"]+)"\]/g)];
-    expect(commands.length).toBeGreaterThanOrEqual(25);
+    const keys = [...labels.matchAll(/^\s*(\w+):/gm)].map((match) => match[1]);
+    expect(keys.length).toBeGreaterThanOrEqual(25);
+    expect(commands.map((match) => match[1])).toEqual(keys);
     for (const [, key, en, he] of commands) {
       expect(en).toMatch(/[a-z]/i);
       expect(he).toMatch(/[א-ת]/);

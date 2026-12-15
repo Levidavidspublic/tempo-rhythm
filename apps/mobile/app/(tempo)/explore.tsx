@@ -2,28 +2,31 @@
  * Phone command palette and supporting views. See docs/design/zen/pack/screens.
  * Resolve selection ids against the signed-in account before reading a detail.
  */
-import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { useMutation, useQueries, useQuery } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { Search as SearchIcon } from "lucide-react-native";
+import { useEffect, useRef, useState } from "react";
 import { Linking, Platform, View } from "react-native";
 import { usePrefs } from "@/components/v3/prefs";
 import {
   Button,
   Card,
   PageHeader,
-  SearchField,
+  Row,
   SectionHead,
   T,
   TextField,
   TouchRow,
 } from "@/components/v3/primitives";
 import { MobileTopBar, Screen } from "@/components/v3/Shell";
-import { useOffline, useTempoSession, useToday } from "@/components/v3/session";
+import { useNow, useOffline, useTempoSession, useToday } from "@/components/v3/session";
 import { QueryBoundary, StateLoading } from "@/components/v3/states";
 import { api } from "@/convex/_generated/api";
 import { dailyPageMeta } from "@/lib/v3/daily-page";
 import { addDays, localIsoDate, longDay, weekdayOf } from "@/lib/v3/dates";
 import { splitTempoFences } from "@/lib/v3/markdown";
+import { undoCountdown } from "@/lib/v3/undo";
 import { isOpen } from "@/lib/v3/tasks";
 
 const titles = {
@@ -232,20 +235,31 @@ const destinations = [
   ["/accessibility", "Accessibility", "נגישות"],
 ] as const;
 
+// The shared row and input both follow the normalized native direction.
+// Keeping the icon in flow avoids absolute start/end padding on web.
+function SearchField(props: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChangeText: (text: string) => void;
+}) {
+  const { colors } = usePrefs();
+  return (
+    <Row style={{ alignItems: "center", gap: 8 }}>
+      <SearchIcon size={18} color={colors.inkMuted} accessible={false} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <TextField {...props} user hideLabel autoCorrect={false} returnKeyType="search" />
+      </View>
+    </Row>
+  );
+}
+
 function Search() {
   const router = useRouter();
   const t = useWords();
   const [input, setInput] = useState("");
   const query = input.trim().toLocaleLowerCase();
   const matches = (text: string) => text.toLocaleLowerCase().includes(query);
-  const tasks = useQuery(api.tasks.list, query ? {} : "skip");
-  const notes = useQuery(api.notes.list, query ? {} : "skip");
-  const rows = tasks?.filter((item) => matches(item.title) || matches(item.description ?? ""));
-  const pages = notes?.filter(
-    (item) =>
-      matches(item.title) ||
-      splitTempoFences(item.body).some((part) => part.kind === "text" && matches(part.source))
-  );
   const paths = destinations.filter(([, en, he]) => matches(en) || matches(he));
   const panels = (Object.keys(titles) as Panel[]).filter(
     (key) => !["search", "board"].includes(key) && titles[key].some(matches)
@@ -258,40 +272,26 @@ function Search() {
         value={input}
         onChangeText={setInput}
       />
-      {!!query &&
-        (!rows || !pages ? (
-          <Loading />
-        ) : (
-          <>
-            {!rows.length && !pages.length && !paths.length && !panels.length && <Empty />}
-            {!!rows.length && (
-              <Card>
-                <SectionHead title={t("Tasks", "משימות")} count={String(rows.length)} />
-                {rows.map((item) => (
-                  <Jump key={item._id} to="task" id={item._id} label={item.title} />
-                ))}
-              </Card>
+      {!!query && (
+        <>
+          <QueryBoundary
+            key={"tasks-" + query}
+            fallback={(retry) => (
+              <Button label={t("Retry task search", "חיפוש משימות מחדש")} onPress={retry} />
             )}
-            {!!pages.length && (
-              <Card>
-                <SectionHead title={t("Pages", "דפים")} count={String(pages.length)} />
-                {pages.map((item) => (
-                  <TouchRow
-                    role="link"
-                    key={item._id}
-                    label={item.title || t("Untitled", "ללא שם")}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/page/[id]",
-                        params: { id: item._id },
-                      })
-                    }
-                  />
-                ))}
-              </Card>
+          >
+            <TaskMatches query={query} />
+          </QueryBoundary>
+          <QueryBoundary
+            key={"pages-" + query}
+            fallback={(retry) => (
+              <Button label={t("Retry page search", "חיפוש דפים מחדש")} onPress={retry} />
             )}
-          </>
-        ))}
+          >
+            <PageMatches query={query} />
+          </QueryBoundary>
+        </>
+      )}
       {!!panels.length && (
         <Card>
           <SectionHead title={t("Commands", "פעולות")} />
@@ -308,6 +308,84 @@ function Search() {
         </Card>
       )}
     </>
+  );
+}
+
+function TaskMatches({ query }: { query: string }) {
+  const t = useWords();
+  const tasks = useQuery(api.tasks.list, {});
+  if (!tasks) return <Loading />;
+  const rows = tasks.filter((item) =>
+    [item.title, item.description].some((text) => text?.toLocaleLowerCase().includes(query))
+  );
+  return (
+    <Card>
+      <SectionHead title={t("Tasks", "משימות")} count={String(rows.length)} />
+      {!rows.length && <Empty />}
+      {rows.map((item) => (
+        <Jump key={item._id} to="task" id={item._id} label={item.title} />
+      ))}
+    </Card>
+  );
+}
+
+function matchesBody(body: string, query: string) {
+  return splitTempoFences(body).some((part) => {
+    const text =
+      part.kind === "text"
+        ? part.source
+        : part.info.type === "task"
+          ? part.info.title
+          : part.info.type === "template"
+            ? part.info.name
+            : "";
+    return text.toLocaleLowerCase().includes(query);
+  });
+}
+
+// searchTitles has a server-side byte budget. Body matches are limited to
+// the seven rail documents, each fetched by its own owner-checked query.
+function PageMatches({ query }: { query: string }) {
+  const t = useWords();
+  const router = useRouter();
+  const hits = useQuery(api.notes.searchTitles, { query, limit: 20 });
+  const recent = useQuery(api.notes.listForRail, { limit: 7 });
+  const requests = Object.fromEntries(
+    (recent ?? []).map((note) => [
+      note._id,
+      { query: api.notes.getSafe, args: { noteId: note._id } },
+    ])
+  );
+  const bodies: Record<string, FunctionReturnType<typeof api.notes.getSafe> | Error | undefined> =
+    useQueries(requests);
+  if (!hits || !recent) return <Loading />;
+  const pages = new Map(hits.map((note) => [note._id, note]));
+  let loading = false;
+  for (const note of recent) {
+    const doc = bodies[note._id];
+    if (doc instanceof Error) throw doc;
+    if (doc === undefined) loading = true;
+    if (doc && matchesBody(doc.body, query)) pages.set(note._id, note);
+  }
+  return (
+    <Card>
+      <SectionHead title={t("Pages", "דפים")} count={String(pages.size)} />
+      <T size="sm" tone="muted">
+        {t(
+          "Searches recent page titles and the contents of up to seven recent or pinned pages.",
+          "החיפוש כולל כותרות אחרונות ותוכן של עד שבעה דפים אחרונים או מוצמדים."
+        )}
+      </T>
+      {loading ? <Loading /> : !pages.size && <Empty />}
+      {Array.from(pages.values(), (item) => (
+        <TouchRow
+          key={item._id}
+          role="link"
+          label={item.title || t("Untitled", "ללא שם")}
+          onPress={() => router.push({ pathname: "/page/[id]", params: { id: item._id } })}
+        />
+      ))}
+    </Card>
   );
 }
 
@@ -430,6 +508,7 @@ function Tasks({ view, id }: Selection) {
   const create = useMutation(api.tasks.create);
   const [title, setTitle] = useState<string>();
   const [project, setProject] = useState<string>();
+  const [selectedId, setSelectedId] = useState<string>();
   const { save, disabled, status, busy } = useSave();
   if (!tasks) return <Loading />;
   if (view === "insights") {
@@ -457,6 +536,12 @@ function Tasks({ view, id }: Selection) {
     if (id && !task) return <Empty />;
     const name = title ?? task?.title ?? "";
     const group = project ?? task?.projectName ?? "";
+    const projects = new Map<string, string>();
+    for (const item of tasks)
+      if (item.projectId) projects.set(item.projectId, item.projectName || item.projectId);
+    const matchingIds = Array.from(projects).filter(([, label]) => label === group.trim());
+    const projectId = selectedId ?? (matchingIds.length === 1 ? matchingIds[0][0] : undefined);
+    const ambiguous = project !== undefined && !selectedId && matchingIds.length > 1;
     return (
       <Card style={{ gap: 16 }}>
         <TextField
@@ -471,11 +556,28 @@ function Tasks({ view, id }: Selection) {
           label={t("Project", "פרויקט")}
           user
           value={group}
-          onChangeText={setProject}
+          onChangeText={(value) => {
+            setProject(value);
+            setSelectedId(undefined);
+          }}
         />
+        {Array.from(projects, ([key, label]) => (
+          <Button
+            key={key}
+            disabled={busy}
+            variant="secondary"
+            label={label}
+            pressed={(project === undefined ? task?.projectId : projectId) === key}
+            onPress={() => {
+              setProject(label);
+              setSelectedId(key);
+            }}
+          />
+        ))}
+        {ambiguous && <T>{t("Choose a project above.", "יש לבחור פרויקט מהרשימה.")}</T>}
         {task?.description && <T user>{task.description}</T>}
         <Button
-          disabled={disabled || !name.trim()}
+          disabled={disabled || ambiguous || !name.trim()}
           label={t("Save task", "שמירת המשימה")}
           onPress={() =>
             save(async () => {
@@ -483,17 +585,20 @@ function Tasks({ view, id }: Selection) {
                 await update({
                   taskId: task._id,
                   title: name.trim(),
-                  ...(project !== undefined && group.trim() !== (task.projectName ?? "")
-                    ? { projectName: group.trim() || null, projectId: null }
+                  ...(project !== undefined &&
+                  (group.trim() !== (task.projectName ?? "") || selectedId !== undefined)
+                    ? { projectName: group.trim() || null, projectId: projectId ?? null }
                     : {}),
                 });
               else {
                 await create({
                   title: name.trim(),
                   projectName: group.trim() || undefined,
+                  projectId,
                 });
                 setTitle("");
                 setProject("");
+                setSelectedId(undefined);
               }
             })
           }
@@ -609,7 +714,7 @@ function Period({ weekly }: { weekly: boolean }) {
   const pageType = weekly ? "weekly" : "daily";
   const note = useQuery(api.notes.getPeriodPage, { pageType, date });
   const ensure = useMutation(api.notes.ensurePeriodPage);
-  const { save, disabled, status } = useSave();
+  const { save, disabled, status, busy } = useSave();
   const router = useRouter();
   const title = longDay(date, lang);
   return (
@@ -653,10 +758,16 @@ function Period({ weekly }: { weekly: boolean }) {
       )}
       <Button
         variant="secondary"
+        disabled={busy}
         label={t("Previous", "הקודם")}
         onPress={() => setOffset(offset - 1)}
       />
-      <Button variant="secondary" label={t("Next", "הבא")} onPress={() => setOffset(offset + 1)} />
+      <Button
+        variant="secondary"
+        disabled={busy}
+        label={t("Next", "הבא")}
+        onPress={() => setOffset(offset + 1)}
+      />
     </Card>
   );
 }
@@ -792,6 +903,17 @@ function Templates() {
   );
 }
 
+const activityLabels: Record<string, string> = {
+  "Completed task": "המשימה הושלמה",
+  "Updated task": "המשימה עודכנה",
+  "Created note": "נוצר דף",
+  "Updated note": "הדף עודכן",
+  "Logged habit": "ההרגל תועד",
+  ["Focused"]: "זמן מיקוד",
+  "Updated event": "האירוע עודכן",
+  "Completed goal": "המטרה הושלמה",
+  "Updated goal": "המטרה עודכנה",
+};
 function Activity() {
   const { lang } = usePrefs();
   const items = useQuery(api.activity.list, {});
@@ -801,10 +923,19 @@ function Activity() {
       {items.map((item) => (
         <Card key={item.id}>
           <T tone="muted">
-            {longDay(localIsoDate(new Date(item.occurredAt)), lang)} · {item.action}
+            {longDay(localIsoDate(new Date(item.occurredAt)), lang)} ·{" "}
+            {lang === "he" ? (activityLabels[item.action] ?? item.action) : item.action}
           </T>
           <T user size="lg">
-            {item.title}
+            {lang === "en"
+              ? item.title
+              : item.kind === "note" && item.title === "Untitled note"
+                ? "דף ללא שם"
+                : item.kind === "habit" && item.title === "Habit check-in"
+                  ? "תיעוד הרגל"
+                  : item.kind === "focus" && item.title === "Focus session"
+                    ? "זמן מיקוד"
+                    : item.title}
           </T>
         </Card>
       ))}
@@ -885,6 +1016,11 @@ function Toggle({
 function Preferences({ view }: Selection) {
   const t = useWords();
   const router = useRouter();
+  const now = useNow(60000, view === "privacy");
+  const provider = useQuery(
+    api.coach.webSearchStatus,
+    view === "privacy" ? { utcDay: new Date(now).toISOString().slice(0, 10) } : "skip"
+  );
   const prefs = useQuery(api.preferences.get, view === "push" ? "skip" : {});
   const update = useMutation(api.preferences.update);
   const { save, disabled, status } = useSave();
@@ -933,9 +1069,27 @@ function Preferences({ view }: Selection) {
         </>
       ) : (
         <>
+          <T>
+            {t(
+              "When enabled, the coach sends search terms to Mistral.",
+              "כשהאפשרות פעילה, המאמן שולח את מילות החיפוש אל Mistral."
+            )}
+          </T>
+          {!provider ? (
+            <Loading />
+          ) : (
+            !provider.available && (
+              <T>
+                {t(
+                  "Web search is unavailable. Your saved permission is shown below.",
+                  "חיפוש באינטרנט אינו זמין. ההרשאה השמורה מוצגת למטה."
+                )}
+              </T>
+            )
+          )}
           <Toggle
             checked={prefs.coachWebSearch}
-            disabled={disabled}
+            disabled={disabled || (!prefs.coachWebSearch && !provider?.available)}
             label={t("Let the coach search the web", "לאפשר למאמן לחפש באינטרנט")}
             onChange={(coachWebSearch) => save(() => update({ coachWebSearch }))}
           />
@@ -1074,7 +1228,16 @@ function History({ id }: { id?: string }) {
       <T user size="xl">
         {thread.title}
       </T>
-      {!visible?.length && <Empty />}
+      {thread.chatMode === "agent" ? (
+        <T tone="muted">
+          {t(
+            "Only earlier messages are available here. Newer coach messages cannot be loaded on this device.",
+            "רק הודעות מוקדמות זמינות כאן. לא ניתן לטעון הודעות חדשות של המאמן במכשיר הזה."
+          )}
+        </T>
+      ) : (
+        !visible?.length && <Empty />
+      )}
       {visible?.map((item) => (
         <Card key={item._id}>
           <T tone="muted">{item.role === "user" ? t("You", "אני") : t("Coach", "מאמן")}</T>
@@ -1319,18 +1482,60 @@ function Billing() {
   );
 }
 
+// Every successful mutation gets its own deadline. A later change must
+// never extend an earlier window or replace an unrelated undo target.
+function useUndoQueue<T>() {
+  const [entries, setEntries] = useState<{ key: number; at: number; value: T }[]>([]);
+  const sequence = useRef(0);
+  const now = useNow(1000, entries.length > 0);
+  useEffect(() => {
+    if (entries.some((item) => !undoCountdown(item.at, now)))
+      setEntries((old) => old.filter((item) => undoCountdown(item.at, now)));
+  }, [now, entries]);
+  function add(value: T) {
+    const entry = { key: ++sequence.current, at: Date.now(), value };
+    setEntries((old) => [...old, entry]);
+  }
+  function controls(
+    label: string,
+    disabled: boolean,
+    save: ReturnType<typeof useSave>["save"],
+    undo: (value: T) => Promise<unknown>
+  ) {
+    return entries.map((item) => {
+      const remaining = undoCountdown(item.at, Math.max(item.at, now));
+      if (!remaining) return null;
+      return (
+        <Button
+          key={item.key}
+          variant="secondary"
+          label={`${label} · ${item.key} · ${remaining}`}
+          disabled={disabled}
+          onPress={() =>
+            save(async () => {
+              if (!undoCountdown(item.at, Date.now())) throw new Error("Expired");
+              await undo(item.value);
+              setEntries((old) => old.filter((entry) => entry.key !== item.key));
+            })
+          }
+        />
+      );
+    });
+  }
+  return { add, controls };
+}
+
 function Memory() {
   const t = useWords();
-  const items = useQuery(api.memory.list, {});
+  const [query, setQuery] = useState("");
+  const term = query.trim();
+  const items = useQuery(api.memory.list, term ? "skip" : {});
+  const found = useQuery(api.memory.recall, term ? { query: term } : "skip");
+  const matches = term ? found : items;
   const forget = useMutation(api.memory.forget);
   const restore = useMutation(api.memory.restore);
-  const [removed, setRemoved] = useState<Parameters<typeof restore>[0]>();
-  const [query, setQuery] = useState("");
+  const removed = useUndoQueue<Parameters<typeof restore>[0]>();
   const { save, status, disabled } = useSave();
-  if (!items) return <Loading />;
-  const matches = items.filter((item) =>
-    item.content.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-  );
   return (
     <>
       <Jump to="importMemory" />
@@ -1341,20 +1546,11 @@ function Memory() {
         placeholder={t("Find a memory", "חיפוש זיכרון")}
       />
       {status}
-      {removed && (
-        <Button
-          label={t("Undo", "ביטול")}
-          disabled={disabled}
-          onPress={() =>
-            save(async () => {
-              if (!(await restore(removed)).success) throw new Error("Expired");
-              setRemoved(undefined);
-            })
-          }
-        />
-      )}
-      {!matches.length && <Empty />}
-      {matches.map((item) => (
+      {removed.controls(t("Undo forget", "ביטול שכחה"), disabled, save, async (target) => {
+        if (!(await restore(target)).success) throw new Error("Expired");
+      })}
+      {!matches ? <Loading /> : !matches.length && <Empty />}
+      {matches?.map((item) => (
         <Card key={item._id}>
           <T user>{item.content}</T>
           <Button
@@ -1364,7 +1560,7 @@ function Memory() {
             onPress={() =>
               save(async () => {
                 await forget({ memoryId: item._id });
-                setRemoved({ memoryId: item._id });
+                removed.add({ memoryId: item._id });
               })
             }
           />
@@ -1377,6 +1573,8 @@ function Memory() {
 function ImportMemory() {
   const t = useWords();
   const commit = useMutation(api.memoryImport.saveReviewed);
+  const forgetBatch = useMutation(api.memory.forgetAll);
+  const imports = useUndoQueue<Awaited<ReturnType<typeof commit>>["memoryIds"]>();
   const [source, setSource] = useState<"chatgpt" | "claude" | "other">("other");
   const [text, setText] = useState("");
   const [review, setReview] = useState<string[]>([]);
@@ -1451,7 +1649,8 @@ function ImportMemory() {
             disabled={disabled || review.length > 300}
             onPress={() =>
               save(async () => {
-                const { added, skipped } = await commit({ items: review, source });
+                const { added, skipped, memoryIds } = await commit({ items: review, source });
+                if (memoryIds.length) imports.add(memoryIds);
                 setResult(
                   t(`Added ${added}, skipped ${skipped}`, `נוספו ${added}, דולגו ${skipped}`)
                 );
@@ -1469,6 +1668,11 @@ function ImportMemory() {
         </>
       )}
       {status}
+      {imports.controls(t("Undo import", "ביטול ייבוא"), disabled, save, async (memoryIds) => {
+        if (!memoryIds.length) return;
+        await forgetBatch({ memoryIds });
+        setResult("");
+      })}
       {!!result && <T accessibilityLiveRegion="polite">{result}</T>}
     </>
   );
@@ -1525,6 +1729,11 @@ function BrainDump() {
                 label={t("Task", "משימה")}
                 user
                 value={item.title}
+                error={
+                  item.title.trim().length > 200
+                    ? t("Use 200 characters or fewer.", "עד 200 תווים.")
+                    : undefined
+                }
                 onChangeText={(title) =>
                   setItems(items.map((row, j) => (i === j ? { ...row, title } : row)))
                 }
@@ -1553,7 +1762,9 @@ function BrainDump() {
           ))}
           <Button
             label={t("Accept plan", "אישור התוכנית")}
-            disabled={disabled || items.some((item) => !item.title.trim())}
+            disabled={
+              disabled || items.some((item) => !item.title.trim() || item.title.trim().length > 200)
+            }
             onPress={() =>
               save(async () => {
                 await accept({ items });
