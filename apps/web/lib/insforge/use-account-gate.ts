@@ -14,13 +14,17 @@ import type { InsforgeSession } from "./session";
 /** Cookie-backed data operations only. Sign-in and sign-out use SSR actions. */
 export async function getWebBackend(
   session = makeInsforgeSessionSource(),
-  getClient = getInsforgeClient
+  getClient = getInsforgeClient,
+  plannerFetch = fetch
 ) {
   if (!session || !(await session.getCurrentUser()).data.user) return null;
   const client = getClient();
   if (!client) return null;
-  const { account, updateProfile, list, create, update, writeTimeBlock } =
-    createTempoBackend(client);
+  const { account, updateProfile, list, create, update, writeTimeBlock } = createTempoBackend(
+    client,
+    plannerFetch,
+    getClient
+  );
   return { account, updateProfile, list, create, update, writeTimeBlock };
 }
 

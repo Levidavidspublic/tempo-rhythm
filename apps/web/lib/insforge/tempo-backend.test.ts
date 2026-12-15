@@ -146,13 +146,13 @@ test("Expo task list maps nullable columns and scopes reads and writes", async (
       status: "todo",
     })
   ).toBe(taskId);
-  await mobile.update(uid, "tasks", taskId, { completedAt: 100, status: "done" });
+  await mobile.update(uid, "tasks", taskId.toUpperCase(), { completedAt: 100, status: "done" });
   const [list, insert, patch] = requests.filter((r) => r.path === "tasks");
   expect(list?.params.get("deleted_at")).toBe("is.null");
   expect(list?.params.get("user_id")).toBe("eq." + uid);
   expect(insert?.body).toMatchObject({ id: taskId, user_id: uid, title: "Plan" });
   expect(patch?.params.get("user_id")).toBe("eq." + uid);
-  expect(patch?.params.get("id")).toBe("eq." + taskId);
+  expect(patch?.params.get("id")).toBe("eq." + taskId.toUpperCase());
   expect(patch?.body).toMatchObject({ completed_at: 100, status: "done" });
 });
 
@@ -357,4 +357,43 @@ test("planner keeps the verified credential if the SDK session switches during d
   });
   expect(credentials).toEqual(["Bearer local-test-session", "Bearer local-test-session"]);
   expect(requests.filter((r) => r.path === "write_time_block")).toHaveLength(1);
+});
+
+test("notes keep a stable draft ID and reject mismatched acknowledgements", async () => {
+  const { backend, responses, requests } = fixture({ notes: [{ id: uid, user_id: uid }] });
+  const draft = { id: taskId.toUpperCase(), title: "Note", body: "Body" };
+  await expect(backend.create(uid, "notes", draft)).rejects.toThrow("Write not confirmed");
+  responses.notes = [{ id: taskId, user_id: uid }];
+  expect(await backend.create(uid, "notes", draft)).toBe(taskId);
+  expect(requests.filter((r) => r.path === "notes").map((r) => r.body.id)).toEqual([
+    taskId,
+    taskId,
+  ]);
+});
+
+test("web planner snapshots renewed credentials after approval and bounds both requests", async () => {
+  const { client, plannerFetch, requests } = fixture({ write_time_block: taskId });
+  const session = {
+    getCurrentUser: async () => ({ data: { user }, error: null }),
+    subscribe: () => () => {},
+  };
+  const signals = new Set<AbortSignal>();
+  const transport = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer renewed");
+      if (init?.signal) signals.add(init.signal);
+      return plannerFetch(input, init);
+    },
+    { preconnect: fetch.preconnect }
+  );
+  const web = await getWebBackend(
+    session,
+    () => {
+      if (requests.some((r) => r.path === "account_gate")) client.setAccessToken("renewed");
+      return client;
+    },
+    transport
+  );
+  expect(await web?.writeTimeBlock(uid, { action: "remove", id: taskId, version: 1 })).toBe(taskId);
+  expect(signals.size).toBe(2);
 });

@@ -232,7 +232,8 @@ const readable = {
   }),
   memories: z.object({ content: text, sector: text, salience: z.number(), lastAccessed: ms }),
 };
-const taskCreate = writable.tasks.extend({ id: id.toLowerCase() });
+// Goals and preferences do not grant INSERT on the id column.
+type GeneratedId = "goals" | "user_preferences";
 type Resource = keyof typeof readable;
 type Writable = keyof typeof writable;
 type Input<K extends Writable> = z.input<(typeof writable)[K]>;
@@ -260,7 +261,31 @@ function decode(schema: z.ZodObject, row: Fields) {
   );
 }
 
-export function createTempoBackend(client: TempoClient, plannerFetch = fetch) {
+export function createTempoBackend(
+  client: TempoClient,
+  plannerFetch = fetch,
+  getPlannerClient: () => TempoClient | null = () => client
+) {
+  async function plannerRequest(url: string, options: RequestInit): Promise<unknown> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const response = await plannerFetch(url, { ...options, signal: controller.signal });
+      if (!response.ok) throw new Error("InsForge request failed");
+      return await response.json();
+    } catch (error) {
+      if (controller.signal.aborted)
+        throw new Error(
+          options.method === "POST"
+            ? "Time block write not confirmed"
+            : "Session verification timed out"
+        );
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   const { auth, database } = client;
   function from(name: Resource | "profiles" | "account_gate") {
     const builder = database.from(name);
@@ -301,9 +326,12 @@ export function createTempoBackend(client: TempoClient, plannerFetch = fetch) {
   async function save<K extends Writable>(uid: string, table: K, fields: Fields, key?: string) {
     if (!Object.hasOwn(writable, table)) throw new Error("Invalid collection");
     const schema = writable[table];
-    const createSchema = table === "tasks" ? taskCreate : schema;
+    const createSchema =
+      table === "goals" || table === "user_preferences"
+        ? schema
+        : schema.extend({ id: id.toLowerCase() });
     const values = encode((key === undefined ? createSchema : schema.partial()).parse(fields));
-    const expectedId = key ?? values.id;
+    const expectedId = key?.toLowerCase() ?? values.id;
     if (!Object.keys(values).length && table !== "conversations") throw new Error("Empty write");
     await approved(uid);
     const now = Date.now();
@@ -421,21 +449,19 @@ export function createTempoBackend(client: TempoClient, plannerFetch = fetch) {
       );
       // The browser SDK transport rereads cookies on each request. Verify the
       // exact bearer used by the RPC, without cookie substitution or refresh.
-      const http = client.getHttpClient();
+      const http = getPlannerClient()?.getHttpClient();
+      if (!http) throw new Error("Session unavailable");
       const headers = new Headers(http.getHeaders());
       if (!headers.has("Authorization")) throw new Error("Session unavailable");
       headers.set("Content-Type", "application/json");
       const options = { headers, credentials: "omit", redirect: "error" } as const;
-      const session = await plannerFetch(http.baseUrl + "/api/auth/sessions/current", options);
-      if (!session.ok || identity.parse(await session.json()).user.id !== uid)
-        throw new Error("Session changed");
-      const response = await plannerFetch(http.baseUrl + "/api/database/rpc/write_time_block", {
+      const session = await plannerRequest(http.baseUrl + "/api/auth/sessions/current", options);
+      if (identity.parse(session).user.id !== uid) throw new Error("Session changed");
+      const result = await plannerRequest(http.baseUrl + "/api/database/rpc/write_time_block", {
         ...options,
         method: "POST",
         body: JSON.stringify(params),
       });
-      if (!response.ok) throw new Error("InsForge request failed");
-      const result: unknown = await response.json();
       await check(uid);
       if (result !== action.id.toLowerCase()) throw new Error("Time block write not confirmed");
       return result;
@@ -466,11 +492,11 @@ export function createTempoBackend(client: TempoClient, plannerFetch = fetch) {
         } as TempoRow<K>;
       });
     },
-    /** Allocate a task UUID once per draft and reuse it on every retry. */
+    /** Allocate a UUID once per draft and reuse it on every retry. */
     create<K extends Writable>(
       uid: string,
       table: K,
-      fields: K extends "tasks" ? z.input<typeof taskCreate> : Input<K>
+      fields: Input<K> & (K extends GeneratedId ? unknown : { id: string })
     ) {
       return save(uid, table, fields);
     },
