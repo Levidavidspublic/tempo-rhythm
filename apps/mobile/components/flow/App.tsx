@@ -1,4 +1,3 @@
-import { tempoV3Colors, tempoV3ColorsDark } from '@tempo/ui/theme';
 import { getLocales } from 'expo-localization';
 import { type Href, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -30,6 +29,7 @@ import {
   type Row,
   type Session,
 } from '@/lib/flow/types';
+import { night, paper } from '@/lib/flow/zen';
 
 type Device = {
   largeText: boolean;
@@ -105,7 +105,7 @@ function useController(live?: Adapter) {
     (pref?.theme ?? 'system') === 'system'
       ? os === 'dark'
       : pref?.theme === 'dark';
-  const c = dark ? tempoV3ColorsDark : tempoV3Colors;
+  const c = dark ? night : paper;
   const t = (en: string, he: string) => (lang === 'he' ? he : en);
   const zone = clock(pref?.timeZone);
   const gate: Gate = loading

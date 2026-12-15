@@ -1,6 +1,7 @@
 import { Redirect, Stack } from 'expo-router';
 import { useFlow } from '@/components/flow/App';
 import { Loading } from '@/components/flow/UI';
+import { motion as duration } from '@/lib/flow/zen';
 export default function TempoLayout() {
   const { gate, c, motion } = useFlow();
   if (gate === 'loading') return <Loading />;
@@ -13,7 +14,8 @@ export default function TempoLayout() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: c.ground },
-        animation: motion ? 'none' : 'default',
+        animation: motion ? 'none' : 'fade',
+        animationDuration: duration.base,
       }}
     >
       <Stack.Screen name="(tabs)" />

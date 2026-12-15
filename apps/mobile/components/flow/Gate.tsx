@@ -9,7 +9,7 @@ import { normalize } from '@/lib/flow/session';
 import { errorCode, requireValid } from '@/lib/flow/types';
 import { readPublicConvexUrl } from '@/utils/convexConfig';
 import { useFlow } from './App';
-import { A, Card, Field, Loading, Mark, Page, Row, T } from './UI';
+import { A, Field, Loading, Page, Row, T } from './UI';
 
 // Existing sample screens retain their independent sign-in and premium guards.
 export function Legacy({ children }: { children: ReactNode }) {
@@ -56,11 +56,17 @@ export function Language() {
   return (
     <Row>
       <A
+        segment
         label="English"
         selected={lang === 'en'}
         onPress={() => setLang('en')}
       />
-      <A label="עברית" selected={lang === 'he'} onPress={() => setLang('he')} />
+      <A
+        segment
+        label="עברית"
+        selected={lang === 'he'}
+        onPress={() => setLang('he')}
+      />
     </Row>
   );
 }
@@ -139,8 +145,7 @@ export function SignIn({ signup = false }: { signup?: boolean }) {
             : t('Welcome to Tempo', 'ברוכים הבאים לטמפו')
       }
     >
-      <Language />
-      <Card>
+      <>
         {sent ? (
           <>
             <T>{email}</T>
@@ -227,11 +232,10 @@ export function SignIn({ signup = false }: { signup?: boolean }) {
             />
           </>
         )}
-      </Card>
+      </>
       {!live ? (
-        <Card wash>
+        <>
           <Row>
-            <Mark />
             <T tone="heading">{t('Try a blank day', 'מתחילים ביום ריק')}</T>
           </Row>
           <T>
@@ -245,8 +249,9 @@ export function SignIn({ signup = false }: { signup?: boolean }) {
             label={t('Start practice', 'התחלת תרגול')}
             onPress={start}
           />
-        </Card>
+        </>
       ) : null}
+      <Language />
     </Page>
   );
 }

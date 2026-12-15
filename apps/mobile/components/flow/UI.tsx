@@ -1,4 +1,9 @@
-import { type Href, router, useLocalSearchParams } from 'expo-router';
+import {
+  type Href,
+  router,
+  useLocalSearchParams,
+  usePathname,
+} from 'expo-router';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,7 +13,6 @@ import {
 } from 'lucide-react-native';
 import { type ReactNode, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,15 +23,24 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
 import {
   type Code,
   errorCode,
   type Resource,
   type Rows,
 } from '@/lib/flow/types';
+import {
+  type as font,
+  frame,
+  radius,
+  shadow,
+  size,
+  space,
+} from '@/lib/flow/zen';
 import { textDirection } from '@/lib/v3/i18n';
 import { useFlow } from './App';
+import { ZenTabs } from './Tabs';
+import { Mark, Mascot, Wash } from './Zen';
 export function go(path: string) {
   router.push(path as Href);
 }
@@ -40,17 +53,6 @@ export function useId(name = 'id') {
   const id = params[name];
   return typeof id === 'string' ? id : '';
 }
-export function Mark({ size = 30 }: { size?: number }) {
-  const { c } = useFlow();
-  return (
-    <Svg width={size} height={size} viewBox="0 0 36 36">
-      <Path
-        fill={c.accent}
-        d="M1 16C5 16 8 3 15 3h18l-4 7H17C11 10 9 20 1 20Zm4 9c7 0 9-11 15-11h8l-4 7h-3c-5 0-7 10-16 10Z"
-      />
-    </Svg>
-  );
-}
 type Tone =
   | 'title'
   | 'heading'
@@ -58,7 +60,12 @@ type Tone =
   | 'accent'
   | 'danger'
   | 'body'
-  | 'small';
+  | 'small'
+  | 'eyebrow'
+  | 'meta'
+  | 'label'
+  | 'done'
+  | 'display';
 export function T({
   children,
   tone = 'body',
@@ -67,16 +74,22 @@ export function T({
   tone?: Tone;
 }) {
   const { device, c, lang } = useFlow();
-  const big = tone === 'title' || tone === 'heading';
-  const size =
+  const big = tone === 'title' || tone === 'heading' || tone === 'display';
+  const mono = tone === 'meta' || tone === 'eyebrow';
+  const sz =
     {
-      title: 34,
-      heading: 21,
-      muted: 15,
-      small: 13,
-      accent: 16,
-      danger: 16,
-      body: 17,
+      title: 28,
+      display: size['2xl'],
+      heading: size.xl,
+      muted: size.sm,
+      small: size.xs,
+      accent: size.sm,
+      danger: size.sm,
+      body: size.md,
+      eyebrow: size.xs,
+      meta: size.xs,
+      label: size.sm,
+      done: size.sm,
     }[tone] * (device.largeText ? 1.18 : 1);
   const dir =
     typeof children === 'string'
@@ -86,27 +99,44 @@ export function T({
         : 'ltr';
   return (
     <Text
-      accessibilityRole={big ? 'header' : undefined}
+      accessibilityRole={
+        tone === 'title' || tone === 'heading' ? 'header' : undefined
+      }
+      aria-level={tone === 'title' ? 1 : tone === 'heading' ? 2 : undefined}
       selectable={!big}
       style={{
         color:
-          tone === 'muted' || tone === 'small'
-            ? c.inkMuted
-            : tone === 'danger'
-              ? c.danger
-              : tone === 'accent'
-                ? c.accent
+          tone === 'accent'
+            ? c.accent
+            : tone === 'done'
+              ? c.done
+              : tone === 'muted' || tone === 'small' || mono
+                ? c.inkMuted
                 : c.ink,
-        fontSize: size,
-        lineHeight: size * (device.readingMode ? 1.75 : big ? 1.2 : 1.45),
-        fontWeight: big || tone === 'accent' ? '600' : '400',
-        fontFamily:
-          big && !device.readingMode
-            ? Platform.OS === 'ios'
-              ? 'Georgia'
-              : 'serif'
-            : undefined,
-        letterSpacing: device.readingMode ? 0.7 : 0,
+        fontSize: sz,
+        lineHeight:
+          sz * (device.readingMode ? 1.75 : big ? font.heading : font.body),
+        fontWeight:
+          tone === 'label' || tone === 'danger' || tone === 'accent'
+            ? '600'
+            : big
+              ? '500'
+              : '400',
+        fontFamily: device.readingMode
+          ? font.sans
+          : big
+            ? font.serif
+            : mono
+              ? font.mono
+              : font.sans,
+        letterSpacing:
+          lang === 'he'
+            ? 0
+            : device.readingMode
+              ? 0.7
+              : sz *
+                (big ? font.display : tone === 'eyebrow' ? font.eyebrow : 0),
+        textTransform: tone === 'eyebrow' ? 'uppercase' : 'none',
         writingDirection: dir,
         textAlign: dir === 'rtl' ? 'right' : 'left',
         flexShrink: 1,
@@ -121,7 +151,7 @@ export function Row({ children }: { children: ReactNode }) {
     <View
       style={{
         flexDirection: 'row',
-        gap: 8,
+        gap: space[2],
         alignItems: 'center',
         flexWrap: 'wrap',
       }}
@@ -133,20 +163,24 @@ export function Row({ children }: { children: ReactNode }) {
 export function Card({
   children,
   wash = false,
+  bubble = false,
 }: {
   children: ReactNode;
   wash?: boolean;
+  bubble?: boolean;
 }) {
   const { c } = useFlow();
   return (
     <View
       style={{
-        padding: 16,
-        gap: 12,
-        borderRadius: 20,
-        backgroundColor: wash ? c.accentWash : c.paper,
-        borderColor: c.line,
-        borderWidth: wash ? 0 : 1,
+        padding: space[5],
+        gap: space[3],
+        borderRadius: radius.lg,
+        backgroundColor: bubble ? c.accentWash : c.paper,
+        borderColor: wash ? c.lineStrong : c.line,
+        borderWidth: 1,
+        boxShadow: wash ? shadow.lift : shadow.card,
+        marginStart: bubble ? space[6] : 0,
       }}
     >
       {children}
@@ -159,6 +193,9 @@ type ButtonProps = {
   primary?: boolean;
   danger?: boolean;
   selected?: boolean;
+  quiet?: boolean;
+  segment?: boolean;
+  iconOnly?: boolean;
   disabled?: boolean;
   name?: string;
   icon?: ReactNode;
@@ -169,6 +206,9 @@ export function A({
   primary,
   danger,
   selected,
+  quiet,
+  segment,
+  iconOnly,
   disabled,
   name,
   icon,
@@ -187,44 +227,65 @@ export function A({
       onBlur={() => set(false)}
       onPress={() => void run(async () => onPress())}
       style={({ pressed }) => ({
-        minHeight: 46,
+        minHeight: primary ? frame.button : frame.target,
+        minWidth: frame.target,
         maxWidth: '100%',
         justifyContent: 'center',
         alignItems: 'center',
         flexDirection: 'row',
-        gap: 6,
-        borderRadius: 15,
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        borderColor: focus ? c.info : selected ? c.accent : 'transparent',
-        borderWidth: 2,
-        backgroundColor: primary
-          ? c.accent
-          : selected
-            ? c.accentWash
-            : danger
-              ? c.dangerWash
-              : c.hover,
-        opacity: dim ? 0.55 : pressed ? 0.76 : 1,
+        gap: space[2],
+        borderRadius: segment || iconOnly ? radius.pill : radius.md,
+        paddingHorizontal: iconOnly ? 0 : quiet ? space[2] : space[3],
+        paddingVertical: space[2],
+        outlineWidth: focus ? frame.focus : 0,
+        outlineColor: c.accent,
+        outlineOffset: frame.offset,
+        borderColor:
+          quiet || segment || iconOnly
+            ? 'transparent'
+            : selected
+              ? c.accent
+              : dim
+                ? c.lineStrong
+                : primary
+                  ? c.accent
+                  : c.lineControl,
+        borderWidth: 1,
+        backgroundColor:
+          dim && !quiet
+            ? c.sunken
+            : primary
+              ? c.accent
+              : pressed
+                ? c.hover
+                : selected
+                  ? c.accentWash
+                  : 'transparent',
+        opacity: pressed ? 0.82 : 1,
       })}
     >
       {icon}
-      <Text
-        style={{
-          flexShrink: 1,
-          color: primary
-            ? c.onAccent
-            : danger
-              ? c.danger
-              : selected
-                ? c.accent
-                : c.ink,
-          fontWeight: '600',
-          fontSize: device.largeText ? 18 : 15,
-        }}
-      >
-        {label}
-      </Text>
+      {!iconOnly ? (
+        <Text
+          style={{
+            flexShrink: 1,
+            textAlign: 'center',
+            fontFamily: font.sans,
+            color: dim
+              ? c.inkMuted
+              : primary
+                ? c.onAccent
+                : quiet || selected
+                  ? c.accent
+                  : c.ink,
+            fontWeight: '600',
+            fontSize: device.largeText ? size.lg : primary ? size.md : size.sm,
+            textDecorationLine: quiet || danger ? 'underline' : 'none',
+          }}
+        >
+          {label}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -237,7 +298,14 @@ export function Go({
   label: string;
   primary?: boolean;
 }) {
-  return <A label={label} primary={primary} onPress={() => go(href)} />;
+  return (
+    <A
+      label={label}
+      primary={primary}
+      quiet={!primary}
+      onPress={() => go(href)}
+    />
+  );
 }
 export function LinkRow({
   title,
@@ -264,9 +332,12 @@ export function LinkRow({
       style={({ pressed }) => ({
         paddingVertical: 12,
         minHeight: 52,
+        outlineWidth: focus ? frame.focus : 0,
+        outlineColor: c.accent,
+        outlineOffset: frame.offset,
         borderBottomWidth: 1,
         borderColor: c.line,
-        backgroundColor: focus ? c.infoWash : pressed ? c.hover : undefined,
+        backgroundColor: focus ? c.accentWash : pressed ? c.hover : undefined,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
@@ -291,17 +362,32 @@ export function Pick<V extends string>({
   set: (v: V) => void;
   labels?: readonly string[];
 }) {
+  const { c } = useFlow();
   return (
-    <Row>
+    <View
+      style={{
+        alignSelf: 'flex-start',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space[2],
+        flexWrap: 'wrap',
+        padding: space[1],
+        borderWidth: 1,
+        borderColor: c.line,
+        borderRadius: radius.lg,
+        maxWidth: '100%',
+      }}
+    >
       {values.map((v, i) => (
         <A
           key={v}
+          segment
           label={labels?.[i] ?? v}
           selected={value === v}
           onPress={() => set(v)}
         />
       ))}
-    </Row>
+    </View>
   );
 }
 export function Field({
@@ -322,8 +408,8 @@ export function Field({
   const [focus, highlight] = useState(false);
   const dir = ltr ? 'ltr' : textDirection(value, lang === 'he' ? 'rtl' : 'ltr');
   return (
-    <View style={{ gap: 6 }}>
-      <T tone="muted">{label}</T>
+    <View style={{ gap: space[1] }}>
+      <T tone="label">{label}</T>
       <TextInput
         {...props}
         accessibilityLabel={label}
@@ -336,12 +422,17 @@ export function Field({
         placeholderTextColor={c.inkSubtle}
         selectionColor={c.accent}
         style={{
-          minHeight: lines ? 120 : 50,
-          padding: 12,
-          borderRadius: 13,
-          borderWidth: focus ? 2 : 1,
-          borderColor: focus ? c.info : c.lineControl,
-          backgroundColor: c.paper,
+          minHeight: lines ? 128 : frame.button,
+          paddingHorizontal: space[3],
+          paddingVertical: space[2],
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: c.lineControl,
+          outlineWidth: focus ? frame.focus : 0,
+          outlineColor: c.accent,
+          outlineOffset: frame.offset,
+          backgroundColor: c.input,
+          fontFamily: font.sans,
           color: c.ink,
           fontSize: device.largeText ? 20 : 17,
           lineHeight: device.readingMode ? 34 : 25,
@@ -372,13 +463,11 @@ export function Missing() {
   );
 }
 export function Loading() {
-  const { c, t } = useFlow();
+  const { t } = useFlow();
   return (
-    <ActivityIndicator
-      accessibilityLabel={t('Loading', 'בטעינה')}
-      color={c.accent}
-      size="large"
-    />
+    <View accessibilityLiveRegion="polite" style={{ padding: space[3] }}>
+      <T tone="muted">{t('Loading…', 'בטעינה…')}</T>
+    </View>
   );
 }
 function errorText(code: Code, t: ReturnType<typeof useFlow>['t']) {
@@ -421,7 +510,14 @@ export function Feedback() {
   return (
     <View
       accessibilityLiveRegion="polite"
-      style={{ backgroundColor: c.paper, padding: 10, gap: 6 }}
+      style={{
+        backgroundColor: c.paper,
+        paddingHorizontal: space[4],
+        paddingVertical: space[2],
+        gap: space[2],
+        borderTopWidth: 1,
+        borderColor: c.line,
+      }}
     >
       {busy ? (
         <Loading />
@@ -432,10 +528,69 @@ export function Feedback() {
         </Row>
       ) : (
         <Row>
-          <T tone="muted">{t('Change saved', 'השינוי נשמר')}</T>
+          <T tone="done">{t('Change saved', 'השינוי נשמר')}</T>
           <A label={t('Undo', 'ביטול')} onPress={() => restore(undo[0])} />
         </Row>
       )}
+    </View>
+  );
+}
+function TopBar({ backButton = false }: { backButton?: boolean }) {
+  const { c, t, local, lang, gate, device } = useFlow();
+  const Arrow = lang === 'he' ? ArrowRight : ArrowLeft;
+  return (
+    <View
+      style={{
+        minHeight: frame.bar,
+        paddingHorizontal: space[4],
+        gap: space[2],
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: c.glass,
+        borderBottomWidth: 1,
+        borderColor: c.line,
+      }}
+    >
+      {backButton ? (
+        <A
+          iconOnly
+          label={t('Back', 'חזרה')}
+          icon={<Arrow size={20} color={c.ink} />}
+          onPress={back}
+        />
+      ) : null}
+      <Mark />
+      <Text
+        numberOfLines={1}
+        style={{
+          flex: 1,
+          fontFamily: device.readingMode ? font.sans : font.serif,
+          fontWeight: '500',
+          color: c.ink,
+          fontSize: device.largeText ? size.lg : size.md,
+        }}
+      >
+        Tempo Flow
+      </Text>
+      {local ? <T tone="label">{t('Practice', 'תרגול')}</T> : null}
+      {gate === 'ready' ? (
+        <A
+          iconOnly
+          label={t('Explore', 'גילוי')}
+          icon={
+            <View
+              style={{
+                backgroundColor: c.accentWash,
+                padding: space[2],
+                borderRadius: radius.pill,
+              }}
+            >
+              <Compass size={18} color={c.accent} />
+            </View>
+          }
+          onPress={() => go('/explore')}
+        />
+      ) : null}
     </View>
   );
 }
@@ -444,69 +599,103 @@ export function Page({
   children,
   tab = false,
   publicPage = false,
+  eyebrow,
+  subtitle,
 }: {
   title: string;
   children: ReactNode;
   tab?: boolean;
   publicPage?: boolean;
+  eyebrow?: string;
+  subtitle?: string;
 }) {
-  const { c, t, local, lang, gate } = useFlow();
-  const Arrow = lang === 'he' ? ArrowRight : ArrowLeft;
+  const { c, lang, gate, device } = useFlow();
+  const path = usePathname();
+  const tools = !publicPage && gate === 'ready';
+  const current = /^(\/coach|\/voice-call|\/history)/.test(path)
+    ? 'coach'
+    : /^\/(tasks|projects)/.test(path)
+      ? 'tasks'
+      : /^\/(page|notes|week|journal|daily-note|templates)/.test(path)
+        ? 'notes'
+        : /^\/(plan|calendar|capture|today|habits|routines)/.test(path)
+          ? 'today'
+          : 'more';
+  const content = (
+    <>
+      <View style={{ gap: space[1] }}>
+        {eyebrow ? <T tone="eyebrow">{eyebrow}</T> : null}
+        <T tone="title">{title}</T>
+        {subtitle ? <T tone="muted">{subtitle}</T> : null}
+      </View>
+      {children}
+    </>
+  );
   return (
     <SafeAreaView
       edges={
-        tab ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']
+        tools ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']
       }
       style={{ flex: 1, backgroundColor: c.ground }}
     >
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={{
+          flex: 1,
+          width: '100%',
+          maxWidth: frame.width,
+          alignSelf: 'center',
+          direction: lang === 'he' ? 'rtl' : 'ltr',
+        }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        {!device.plainMode ? <Wash strong={publicPage} /> : null}
+        {publicPage ? null : <TopBar backButton={!tab} />}
         <ScrollView
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
-            maxWidth: 650,
-            width: '100%',
-            alignSelf: 'center',
-            padding: 18,
-            gap: 16,
-            paddingBottom: 40,
+            flexGrow: 1,
+            padding: space[4],
+            paddingTop: space[6],
+            paddingBottom: space[10],
+            gap: space[4],
+            justifyContent: publicPage ? 'center' : 'flex-start',
           }}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            {tab || publicPage ? (
+          {publicPage ? (
+            <View
+              style={{
+                padding: space[5],
+                gap: space[4],
+                backgroundColor: c.paper,
+                borderRadius: radius.xl,
+                borderWidth: 1,
+                borderColor: c.line,
+                boxShadow: shadow.lift,
+              }}
+            >
               <Row>
                 <Mark />
-                <T tone="accent">Tempo Flow</T>
+                <Text
+                  style={{
+                    fontSize: size.md,
+                    fontFamily: device.readingMode ? font.sans : font.serif,
+                    color: c.ink,
+                  }}
+                >
+                  Tempo Flow
+                </Text>
+                <View style={{ flex: 1 }} />
+                <Mascot />
               </Row>
-            ) : (
-              <A
-                label={t('Back', 'חזרה')}
-                icon={<Arrow color={c.ink} size={17} />}
-                onPress={back}
-              />
-            )}
-            {local ? <T tone="small">{t('Practice', 'תרגול')}</T> : null}
-            {!publicPage && gate === 'ready' ? (
-              <A
-                label={t('Explore', 'גילוי')}
-                icon={<Compass size={17} color={c.ink} />}
-                onPress={() => go('/explore')}
-              />
-            ) : null}
-          </View>
-          <T tone="title">{title}</T>
-          {children}
+              {content}
+            </View>
+          ) : (
+            content
+          )}
         </ScrollView>
         <Feedback />
+        {tools && !tab ? <ZenTabs current={current} /> : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
