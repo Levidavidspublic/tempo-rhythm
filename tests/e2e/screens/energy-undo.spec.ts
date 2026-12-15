@@ -13,6 +13,14 @@ test.beforeEach(async ({ page }) => {
 	// The fixture server deletes at noon. The device is one hour behind.
 	await page.clock.install({ time: new Date("2026-01-01T10:59:59Z") });
 	await page.clock.pauseAt(new Date("2026-01-01T11:00:00Z"));
+	await page.route("https://fixture.test/**", (route) =>
+		route.fulfill({
+			contentType: "text/html",
+			headers: { date: "Thu, 01 Jan 2026 12:00:00 GMT" },
+			body: "",
+		}),
+	);
+	await page.goto("https://fixture.test/tasks/energy");
 	await page.setContent('<div id="app"></div>');
 	await page.addScriptTag({ content: script });
 	await page.getByRole("button", { name: "Delete Read" }).click();
@@ -56,3 +64,21 @@ test("correcting the wall clock does not block an in-window restore", async ({
 	await page.getByRole("button", { name: "Undo" }).click();
 	await expect(page.locator("body")).toHaveAttribute("data-restored", "yes");
 });
+
+for (const wake of ["focus", "click"]) {
+	test(`sleep with a frozen timer and clock rollback expires Undo on ${wake}`, async ({
+		page,
+	}) => {
+		const undo = page.getByRole("button", { name: "Undo" });
+		const before = await page.evaluate(() => performance.now());
+		await page.clock.setSystemTime(new Date("2026-01-01T09:00:00Z"));
+		await page.route("**/api/health", (route) =>
+			route.fulfill({ headers: { date: "Thu, 01 Jan 2026 12:10:00 GMT" } }),
+		);
+		if (wake === "focus") await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+		else await undo.click();
+		await expect(undo).toHaveCount(0);
+		expect(await page.evaluate(() => performance.now())).toBe(before);
+		await expect(page.locator("body")).not.toHaveAttribute("data-restored", "yes");
+	});
+}
