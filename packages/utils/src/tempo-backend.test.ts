@@ -1,3 +1,4 @@
+import { serve } from "bun";
 import { describe, expect, test } from "bun:test";
 import {
   createTempoBackend,
@@ -503,4 +504,57 @@ describe("RPCs", () => {
     await failure(api.stopVoice(uid, key), "unavailable");
     expect([state.currentCalls, calls.length, rpcs.length]).toEqual([0, 0, 0]);
   });
+});
+
+test("a saved IANA zone rejects a DST gap and accepts the matching local minute", async () => {
+  const { api, state, rpcs } = fixture();
+  state.read = (q) =>
+    q.table === "user_preferences"
+      ? ok([{ user_id: uid, deleted_at: null, time_zone: "America/New_York" }])
+      : ok([]);
+  state.rpc = () => ok(key);
+  const start = Date.parse("2026-03-08T07:30:00Z");
+  const action = {
+    action: "create",
+    id: key,
+    title: "Spring",
+    localDate: "2026-03-08",
+    startMinute: 150,
+    durationMinutes: 5,
+    startsAtMs: start,
+    endsAtMs: start + 300000,
+    kind: "focus",
+  } as const;
+  await failure(api.writeTimeBlock(uid, action), "validation");
+  expect(rpcs).toHaveLength(0);
+  expect(await api.writeTimeBlock(uid, { ...action, startMinute: 210 })).toBe(key);
+  expect(rpcs[0]?.args).toMatchObject({ p_local_date: "2026-03-08", p_start_minute: 210 });
+});
+
+test("SDK browser current-user cache must agree with the bearer verified by the server", async () => {
+  const { api, client } = fixture();
+  let owner = other;
+  let writes = 0;
+  const server = serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      if (request.method === "GET") return Response.json({ user: { ...user, id: owner } });
+      writes++;
+      return Response.json(1);
+    },
+  });
+  try {
+    client.getHttpClient = () => ({
+      baseUrl: server.url.origin,
+      getHeaders: () => ({ Authorization: "local fixture" }),
+    });
+    await failure(api.markAllNotificationsRead(uid), "session");
+    expect(writes).toBe(0);
+    owner = uid;
+    expect(await api.markAllNotificationsRead(uid)).toBe(1);
+    expect(writes).toBe(1);
+  } finally {
+    server.stop(true);
+  }
 });

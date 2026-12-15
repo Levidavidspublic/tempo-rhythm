@@ -461,10 +461,15 @@ export function createTempoBackend(client: TempoClient) {
     name: string,
     args: Fields,
     validate: (data: unknown) => T,
-    ids?: string[]
+    ids?: string[],
+    prepare?: () => Promise<void>
   ) {
     const ticket = epoch;
     await authorize(uid, resource, ticket);
+    if (prepare) {
+      await prepare();
+      await check(uid, ticket);
+    }
     const invoke = await transport(uid, ticket);
     const send = async () => validate(await invoke(name, args));
     if (ids) return write(uid, resource, ids, ticket, send);
@@ -477,6 +482,7 @@ export function createTempoBackend(client: TempoClient) {
     const ticket = epoch;
     await authorize(uid, table, ticket);
     const schema = readable[table];
+    const allowed = new Set((common + columns(schema)).split(","));
     const result: Row<K>[] = [];
     let cursor: string | undefined;
     for (;;) {
@@ -493,6 +499,7 @@ export function createTempoBackend(client: TempoClient) {
       );
       if (page.length > 100) fail("validation");
       for (const row of page) {
+        if (Object.keys(row).some((key) => !allowed.has(key))) fail("validation");
         const meta = parse(rowMeta, row);
         if (cursor && cursor >= meta.id) fail("validation");
         cursor = meta.id;
@@ -644,6 +651,63 @@ export function createTempoBackend(client: TempoClient) {
       ids
     );
   }
+  // A wall-clock time in a daylight-saving gap normalizes to another hour
+  // in Date. Compare the instant back to the requested date and minute.
+  async function validateSchedule(uid: string, action: TimeBlockAction) {
+    if (action.action !== "create" && action.action !== "edit") return;
+    async function lookup(
+      table: "time_blocks" | "day_plans" | "user_preferences",
+      field: string,
+      filter?: [string, string]
+    ) {
+      const rows = ownRows(
+        await request(() => {
+          let query = from(table)
+            .select(`user_id,deleted_at,${field}`)
+            .eq("user_id", uid)
+            .is("deleted_at", null);
+          if (filter) query = query.eq(...filter);
+          return query;
+        }),
+        uid
+      );
+      if (!rows.length) return null;
+      const row = single(rows);
+      if (row.deleted_at !== null || !Object.hasOwn(row, field)) fail("validation");
+      return row[field];
+    }
+    const day =
+      action.action === "create"
+        ? action.localDate
+        : await lookup("time_blocks", "local_date", ["id", action.id]);
+    if (!day) fail("missing");
+    const date = parse(z.iso.date(), day);
+    const zone =
+      (await lookup("day_plans", "timezone", ["local_date", date])) ??
+      (await lookup("user_preferences", "time_zone")) ??
+      Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const timeZone = parse(writable.user_preferences.shape.timeZone.unwrap(), zone);
+    const instant = new Date(action.startsAtMs);
+    if (!Number.isFinite(instant.getTime()) || action.startsAtMs % 60000 !== 0) fail("validation");
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      })
+        .formatToParts(instant)
+        .map(({ type, value }) => [type, value])
+    );
+    if (
+      date !== `${parts.year}-${parts.month}-${parts.day}` ||
+      action.startMinute !== Number(parts.hour) * 60 + Number(parts.minute)
+    )
+      fail("validation");
+  }
   async function writeTimeBlock(uid: string, input: TimeBlockAction) {
     const action = parse(blockAction, input);
     const args = Object.fromEntries(
@@ -661,7 +725,10 @@ export function createTempoBackend(client: TempoClient) {
         if (value !== action.id) unconfirmed(uid, "time_blocks", [action.id]);
         return action.id;
       },
-      [action.id]
+      [action.id],
+      action.action === "create" || action.action === "edit"
+        ? () => validateSchedule(uid, action)
+        : undefined
     );
   }
   const backend = {
