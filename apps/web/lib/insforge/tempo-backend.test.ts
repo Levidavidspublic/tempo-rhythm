@@ -55,6 +55,8 @@ function fixture(overrides: Record<string, unknown> = {}) {
       method: init?.method ?? "GET",
       body: typeof init?.body === "string" ? JSON.parse(init.body) : {},
     });
+    if (init?.method === "POST" && responses[path + "_conflict"])
+      return Response.json({ code: "23505", message: "duplicate" }, { status: 409 });
     const value = responses[path];
     return value === undefined ? Response.json({}, { status: 403 }) : Response.json(value);
   };
@@ -292,7 +294,7 @@ test("planner edits use the atomic RPC with the original version", async () => {
     p_ends_at_ms: 4200000,
   });
   responses.write_time_block = undefined;
-  await expect(backend.writeTimeBlock(uid, edit)).rejects.toThrow("InsForge request failed");
+  await expect(backend.writeTimeBlock(uid, edit)).rejects.toThrow("Write not confirmed");
   const forged = { ...edit, source: "coach" };
   await expect(backend.writeTimeBlock(uid, forged)).rejects.toThrow();
   expect(requests.some((r) => r.path === "time_blocks")).toBe(false);
@@ -308,14 +310,28 @@ test("task retries preserve the original ID after an uncertain commit", async ()
   Object.defineProperty(responses, "current", {
     get: () => (++reads === 2 ? undefined : { user }),
   });
-  await expect(backend.create(uid, "tasks", draft)).rejects.toThrow("InsForge request failed");
-  // The primary key conflict must not trigger a new ID or overwrite the row.
-  responses.tasks = undefined;
-  await expect(backend.create(uid, "tasks", draft)).rejects.toThrow("InsForge request failed");
-  expect(requests.filter((r) => r.path === "tasks").map((r) => [r.method, r.body.id])).toEqual([
+  await expect(backend.create(uid, "tasks", draft)).rejects.toMatchObject({
+    name: "UnconfirmedWriteError",
+    ownerId: uid,
+    table: "tasks",
+    rowId: taskId,
+  });
+  responses.tasks_conflict = true;
+  expect(await backend.create(uid, "tasks", draft)).toBe(taskId);
+  const writes = requests.filter((r) => r.path === "tasks");
+  expect(writes.map((r) => [r.method, r.body.id])).toEqual([
     ["POST", taskId],
     ["POST", taskId],
+    ["GET", undefined],
   ]);
+  expect(writes[2]?.params.get("user_id")).toBe("eq." + uid);
+  expect(writes[2]?.params.get("id")).toBe("eq." + taskId);
+  expect(writes[2]?.params.get("deleted_at")).toBe("is.null");
+  responses.tasks = [];
+  await expect(backend.create(uid, "tasks", draft)).rejects.toThrow("Draft ID conflict");
+  responses.tasks = [{ ...task, user_id: taskId }];
+  await expect(backend.create(uid, "tasks", draft)).rejects.toThrow("Unexpected owner");
+  responses.tasks_conflict = false;
   responses.tasks = [{ ...task, id: uid }];
   await expect(backend.create(uid, "tasks", draft)).rejects.toThrow("Write not confirmed");
 });
@@ -396,4 +412,32 @@ test("web planner snapshots renewed credentials after approval and bounds both r
   );
   expect(await web?.writeTimeBlock(uid, { action: "remove", id: taskId, version: 1 })).toBe(taskId);
   expect(signals.size).toBe(2);
+});
+
+test("post-write session failures preserve the original goal and planner identities", async () => {
+  const { backend, responses, requests } = fixture({
+    goals: [{ id: taskId, user_id: uid }],
+    write_time_block: taskId,
+  });
+  Object.defineProperty(responses, "current", {
+    get: () =>
+      requests.at(-2)?.path === "goals" || requests.at(-2)?.path === "write_time_block"
+        ? undefined
+        : { user },
+  });
+  await expect(backend.create(uid, "goals", { title: "Goal" })).rejects.toMatchObject({
+    name: "UnconfirmedWriteError",
+    ownerId: uid,
+    table: "goals",
+    rowId: taskId,
+  });
+  expect(requests.find((r) => r.path === "goals")?.body).not.toHaveProperty("id");
+  await expect(
+    backend.writeTimeBlock(uid, { action: "remove", id: taskId, version: 1 })
+  ).rejects.toMatchObject({
+    name: "UnconfirmedWriteError",
+    ownerId: uid,
+    table: "time_blocks",
+    rowId: taskId,
+  });
 });

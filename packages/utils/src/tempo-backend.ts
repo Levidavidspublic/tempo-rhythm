@@ -1,10 +1,16 @@
 import { z } from "zod";
 
 // Structural subset of the public SDK. Each shell owns its session storage.
-type Result = PromiseLike<{ data: unknown; error: unknown }>;
+type Result = PromiseLike<{ data: unknown; error: unknown; status?: number }>;
 type Returning = { select(columns: string): Result };
 type ReadQuery = {
-  eq(column: "user_id", value: string): Result & { is(column: "deleted_at", value: null): Result };
+  eq(
+    column: "user_id",
+    value: string
+  ): Result & {
+    is(column: "deleted_at", value: null): Result;
+    eq(column: "id", value: string): { is(column: "deleted_at", value: null): Result };
+  };
 };
 type UpdateQuery = {
   eq(
@@ -261,6 +267,19 @@ function decode(schema: z.ZodObject, row: Fields) {
   );
 }
 
+/** Reconcile this row in the original account before retrying a dispatched write. */
+export class UnconfirmedWriteError extends Error {
+  constructor(
+    readonly ownerId: string,
+    readonly table: Resource,
+    readonly rowId: string,
+    cause: unknown
+  ) {
+    super("Write not confirmed", { cause });
+    this.name = "UnconfirmedWriteError";
+  }
+}
+
 export function createTempoBackend(
   client: TempoClient,
   plannerFetch = fetch,
@@ -317,9 +336,13 @@ export function createTempoBackend(
   async function approved(uid: string) {
     if ((await gate(await check(uid)))?.status !== "approved") throw new Error("Approval required");
   }
-  async function owned(uid: string, query: Result) {
-    const rows = z.array(z.record(text, z.unknown())).parse(await read(query));
+  function ownerRows(uid: string, data: unknown) {
+    const rows = z.array(z.record(text, z.unknown())).parse(data);
     if (rows.some((row) => row.user_id !== uid)) throw new Error("Unexpected owner");
+    return rows;
+  }
+  async function owned(uid: string, query: Result) {
+    const rows = ownerRows(uid, await read(query));
     await check(uid);
     return rows;
   }
@@ -345,10 +368,35 @@ export function createTempoBackend(
       key === undefined
         ? resource.insert({ ...values, user_id: uid })
         : resource.update(values).eq("user_id", uid).eq("id", id.parse(key)).is("deleted_at", null);
-    const rows = await owned(uid, query.select("id,user_id"));
+    const result = await query.select("id,user_id");
+    const conflict =
+      result.status === 409 ||
+      z.object({ code: z.literal("23505") }).safeParse(result.error).success;
+    if (key === undefined && typeof expectedId === "string" && conflict) {
+      // A lost acknowledgement can leave a live row. Never upsert over later edits.
+      const rows = await owned(
+        uid,
+        from(table)
+          .select("id,user_id,deleted_at")
+          .eq("user_id", uid)
+          .eq("id", expectedId)
+          .is("deleted_at", null)
+      );
+      if (rows.length === 1 && rows[0]?.id === expectedId && rows[0].deleted_at === null)
+        return expectedId;
+      throw new Error("Draft ID conflict");
+    }
+    if (result.error != null) throw new Error("InsForge request failed");
+    const rows = ownerRows(uid, result.data);
     if (rows.length !== 1 || (expectedId !== undefined && expectedId !== rows[0]?.id))
       throw new Error("Write not confirmed");
-    return id.parse(rows[0]?.id);
+    const rowId = id.parse(rows[0]?.id);
+    try {
+      await check(uid);
+    } catch (cause) {
+      throw new UnconfirmedWriteError(uid, table, rowId, cause);
+    }
+    return rowId;
   }
   return {
     current,
@@ -457,14 +505,19 @@ export function createTempoBackend(
       const options = { headers, credentials: "omit", redirect: "error" } as const;
       const session = await plannerRequest(http.baseUrl + "/api/auth/sessions/current", options);
       if (identity.parse(session).user.id !== uid) throw new Error("Session changed");
-      const result = await plannerRequest(http.baseUrl + "/api/database/rpc/write_time_block", {
-        ...options,
-        method: "POST",
-        body: JSON.stringify(params),
-      });
-      await check(uid);
-      if (result !== action.id.toLowerCase()) throw new Error("Time block write not confirmed");
-      return result;
+      const rowId = action.id.toLowerCase();
+      try {
+        const result = await plannerRequest(http.baseUrl + "/api/database/rpc/write_time_block", {
+          ...options,
+          method: "POST",
+          body: JSON.stringify(params),
+        });
+        if (result !== rowId) throw new Error("Unexpected time block ID");
+        await check(uid);
+        return rowId;
+      } catch (cause) {
+        throw new UnconfirmedWriteError(uid, "time_blocks", rowId, cause);
+      }
     },
     async list<K extends Resource>(uid: string, table: K): Promise<TempoRow<K>[]> {
       if (!Object.hasOwn(readable, table)) throw new Error("Invalid collection");
