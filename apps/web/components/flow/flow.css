@@ -1,3 +1,14 @@
+@media (prefers-reduced-motion: reduce) {
+  .tf * {
+    animation: none;
+    transition: none;
+  }
+}
+.tf[data-still="true"] * {
+  animation: none;
+  transition: none;
+}
+
 .tf-entry {
   display: flex;
   justify-content: center;
@@ -34,16 +45,6 @@
   align-items: center;
   justify-content: center;
   padding: 1rem;
-}
-.tf.auth > section,
-.tf.auth > main {
-  width: min(100%, 30rem);
-  padding: clamp(1rem, 4vw, 2.5rem);
-  background: var(--tp-paper);
-  border-radius: 1.5rem;
-}
-.tf.auth .content {
-  padding: 1rem 0;
 }
 .tf :is(form, fieldset, section, .stack, .content) {
   min-width: 0;
@@ -160,6 +161,16 @@
   padding: clamp(1em, 3vw, 1.5em);
   border: 1px solid var(--tp-line);
   border-radius: 1em;
+}
+.tf.auth > section,
+.tf.auth > main {
+  width: min(100%, 30rem);
+  padding: clamp(1rem, 4vw, 2.5rem);
+  background: var(--tp-paper);
+  border-radius: 1.5rem;
+}
+.tf.auth .content {
+  padding: 1rem 0;
 }
 .tf .hero {
   position: relative;
@@ -382,14 +393,4 @@
     width: 100%;
     border-radius: 1.3rem 1.3rem 0 0;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tf * {
-    animation: none;
-    transition: none;
-  }
-}
-.tf[data-still="true"] * {
-  animation: none;
-  transition: none;
 }

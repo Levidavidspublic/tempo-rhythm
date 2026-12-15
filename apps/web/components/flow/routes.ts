@@ -98,9 +98,10 @@ export function resolve(path: string) {
     const id = normalized.slice(6);
     return { screen: "weekly" as Screen, id, valid: !!isoMonday(id) };
   }
+  const exact = screens.find((key) => routes[key].path === path && !path.includes(":"));
+  if (exact) return { screen: exact, id: "", valid: true };
   for (const screen of screens) {
     const pattern = routes[screen].path;
-    if (pattern === normalized && !pattern.includes(":")) return { screen, id: "", valid: true };
     if (!pattern.includes(":")) continue;
     const id = new RegExp(`^${pattern.replace(":id", "([^/]+)")}$`).exec(normalized)?.[1];
     if (id)
