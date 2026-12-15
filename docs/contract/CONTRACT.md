@@ -40,6 +40,66 @@ Expo navigation from #2246 (draft #2269) where they match this contract.
   It has no network access, no administrator privileges and no automatic
   fallback from a failed live request. Both shells use the same interfaces.
 
+## Design source
+
+**Tempo Zen, variant A “Ukiyo-e glass”, is binding for both Next.js web
+and Expo React Native.** Amit confirmed this on 15 December 2026. Use
+[`docs/design/zen/`](../design/zen/) at `integration` `34242af`, introduced
+by #2085 (`64e88c98`) and #2087 (`e4970181`). The exports govern appearance, subject to the overrides below.
+This contract retains every route, feature, permission and data call.
+
+| Binding reference | How both shells use it |
+| --- | --- |
+| [DESIGN.md](../design/zen/DESIGN.md) | Use the screen inventory, paper and glass surfaces, typography, layout, responsive rules, motion and accessibility requirements. |
+| [CONVERSION-NOTES.md](../design/zen/CONVERSION-NOTES.md) | Apply its corrections over the exported examples. Keep the six-digit InsForge email code even where the ID says link sent. Follow the code’s routes. Do not loop motion. |
+| [SCREEN-ROUTE-MAP.md](../design/zen/SCREEN-ROUTE-MAP.md) | Use the IDs in §§2–3 and corrections in §6. A design ID identifies a visual reference. It never introduces a route, control, provider or API. |
+| [Web edition](../design/zen/web/) and [phone edition](../design/zen/mobile/) | Review `docs/design/zen/web/<screen-id>.html` at 1280 px and `docs/design/zen/mobile/<screen-id>.html` at 390 px. Use the native `mobile-*` ID where mapped for Expo. Narrow web uses the phone reflow of its web ID. Keep language, loading, empty, error and offline examples within the same screen. |
+| [assets/tokens.css](../design/zen/assets/tokens.css) and [assets/tokens.json](../design/zen/assets/tokens.json) | Use the Zen semantic roles for both shells, including light and dark variants. Expo maps the same values to native styles. Use the exported HTML and assets as design references, with app components at runtime. |
+| [Brand assets](../design/zen/assets/brand/) | Use the supplied [logo-a.svg](../design/zen/assets/brand/logo-a.svg), [logo-b.svg](../design/zen/assets/brand/logo-b.svg), [logo-ink.svg](../design/zen/assets/brand/logo-ink.svg) and `docs/design/zen/assets/brand/mascot-*.svg`. Keep the logo still and pair mascot status with text. |
+
+Use warm paper ground `#F7F3EA`, ink type `#1C1B19`, small sakura accents and
+**one indigo primary action** (`#1F3A5F`) per screen. Reserve vermilion
+`#B3362B` exclusively for the seal, stamp or logo. Never apply it to a button,
+destructive action or status, even where an older token aliases danger to seal.
+Keep glass on floating controls with an opaque fallback. Use Newsreader for
+display, Source Sans 3 for UI and IBM Plex Mono for times, counts and IDs.
+Hebrew uses Frank Ruhl Libre for display and Assistant for UI, with RTL layout,
+logical spacing and independent direction for mixed text.
+
+Use 120–180 ms transitions that play once and settle. Reduced motion disables
+animation. Preserve visible focus, labelled controls, 4.5:1 body contrast and
+44 px minimum targets. Check both widths in English and Hebrew for overflow.
+
+The web implementation reference is
+[`packages/ui/src/theme/tempo-flow-tokens.css`](../../packages/ui/src/theme/tempo-flow-tokens.css)
+with Zen `--tp-*` scoped to `[data-tempo-flow]`. Follow the React examples in
+[`apps/web/components/coming-soon/*`](../../apps/web/components/coming-soon/),
+[`apps/web/app/pricing/PricingDesignPreview.tsx`](../../apps/web/app/pricing/PricingDesignPreview.tsx)
+and [`apps/web/app/pricing/pricing-design.css`](../../apps/web/app/pricing/pricing-design.css).
+The same visual rules apply to Expo’s native components.
+
+[`docs/UI-BRIEF.md`](../UI-BRIEF.md) remains binding **for features and copy
+only**. `docs/design/zen/` supersedes its §4 tokens. Do not take visual
+values from the v3 `--tp-*` in `apps/web/app/globals.css`, `docs/design/v3/`,
+`docs/design/claude-export/`, `apps/mobile/components/v3/*` or
+`apps/mobile/tailwind.config.js`. Retire the orange accent and striped mark
+from both prototypes.
+
+### Reading the Zen columns
+
+Each ID links to its checked-in HTML reference. **†** marks a shared styling
+reference where the map has no dedicated design. Keep that screen’s existing
+layout and use only the shared Zen shell, tokens and applicable components.
+For Expo approvals, adapt the web reference to the phone layout because the
+export has no phone file. A dash means the shell has no separate screen.
+Grouped IDs follow route order. Study uses the deck and review states of the same screen. For the coach panel
+inside Today use [chat-coach-panel](../design/zen/web/chat-coach-panel.html)
+and its [phone edition](../design/zen/mobile/chat-coach-panel.html). Keep
+the coach thread on its existing route. Use the
+[web](../design/zen/web/system-offline.html) and
+[phone](../design/zen/mobile/system-offline.html) `system-offline` references
+for offline presentation only.
+
 ## Screens
 
 Each row assigns the web route, mobile route and backend work for one screen.
@@ -60,77 +120,77 @@ the session gate, cached `account` and `R user_preferences`. Local means no
 additional provider call. The operation and shape tables below specify the
 parameters, return types and failures for every combination.
 
-| Screen key | web · apps/web/app | mobile · apps/mobile/app | backend · client and SQL | Behavior |
-| --- | --- | --- | --- | --- |
-| signIn | root/sign-in | (auth)/sign-in | restore, requestCode | Email entry, switch to signUp, optional practice. |
-| signUp | root/sign-up | (auth)/sign-up | requestCode | Explain approval, link terms and privacy, send code. |
-| verify | root/sign-in/verify | (auth)/sign-in step | verifyCode, account, requestCode | Six digits, resend, edit address. |
-| waiting | root/sign-in gate | (auth)/sign-in gate | restore, account, signOut | Show pending or unavailable access and recheck. |
-| onboarding | (bare)/onboarding | (auth)/onboarding | updateProfile, RCU user_preferences | Save name and language, mark onboarded, continue to Today. |
-| today | /today | (tabs)/today | RCU tasks, R calendar_events time_blocks habits day_plans nags, RCD habit_check_ins | Next up, quick add, tick or undo, bring earlier open tasks forward, agenda, habit strip, daily note, plan, focus and capture. |
-| dump | /brain-dump | /capture | C notes | Split text locally on submit, keep as brain-dump note only on request. |
-| proposal | /brain-dump step | /capture step | addPlan | Edit, drop or restore rows, start over or confirm the accepted count. |
-| daily | (bare)/daily-note | +/daily-note | RCU notes | Local day, open or save daily Markdown, previous and next. |
-| weekly | /week and /week/[week] | +/week/[week] | RCU notes | Resolve ISO YYYY-Www to its Monday. Open or create that weekly page. |
-| plan | /plan | +/plan | R tasks habits calendar_events time_blocks, RCU day_plans, writeTimeBlock | Commit intention, energy and top three. Schedule, edit, finish, skip or remove a block. |
-| calendar | /calendar | /calendar | R calendar_events time_blocks | Day, week and month, local dates, fixed events first. Open event or plan. |
-| event | /calendar sheet | /calendar sheet | RCUD calendar_events | Title, timed or all-day range, save, remove and undo. |
-| tasks | /tasks | (tabs)/tasks | RCUD tasks | Open and completed lists, add, tick, remove and undo. |
-| task | /tasks sheet | (tabs)/tasks sheet | RUD tasks, R notes | Title, project, description, priority, energy, due day, duration, flexibility and status. |
-| priority | /tasks/priority | +/tasks/priority | RU tasks | Keep fixed work first. Filter or adjust priority. |
-| energy | /tasks/energy | +/tasks/energy | RU tasks | Filter or adjust energy. |
-| checklists | /tasks/checklists | +/tasks/checklists | RU tasks | Add, tick and remove steps by ID. |
-| projects | /projects | +/projects | RC notes, R tasks | Project pages and counts. Create a project page. |
-| project | /projects/[id] | +/projects/[id] | RU notes, RCUD tasks | Edit project text, add and finish linked work, open board. |
-| board | /projects/[id]/kanban | +/projects/[id]/kanban | R notes, RU tasks | Group by status, button alternative to drag, preserve task IDs. |
-| notes | /notes | (tabs)/notes | RUD notes | Search visible text, pin, open, remove and undo. |
-| page | /notes/[id] and /p/[pageId] | /page/[id] | RUD notes, C templates | Edit Markdown, render blocks, toggle inline tasks, save as template. |
-| newPage | /notes/new | +/notes/new | R templates flow_items, C notes | Start blank or preview a template. Write on confirmation. |
-| journal | /journal | /journal | RC notes | Dated reflections open in page. |
-| templates | /templates | /templates | R templates flow_items | Built-ins, enabled outlines and own templates. Open builder, editor or run. |
-| builder | (bare)/templates/builder | +/templates/builder | C templates | Name, period, Markdown, preview and save. |
-| sketch | /templates/sketch | +/templates/sketch | local | Turn a typed outline into an editable builder draft. |
-| editor | /templates/editor/[id] | +/templates/editor/[id] | RUD templates | Edit an owned template, preview or remove. |
-| run | (bare)/templates/run/[id] | +/templates/run/[id] | R templates flow_items, C notes | Resolve tokens, preview and create an independent page. |
-| habits | /habits | /habits | RC habits, RCD habit_check_ins | Add a daily or weekly habit. Check and undo by local day. |
-| habit | /habits/[id] | +/habits/[id] | RUD habits, RCD habit_check_ins | Edit cadence and name, show six weeks of local dates. |
-| routines | /routines | /routines | RC flow_items | List or add ordered steps of kind routine. |
-| routine | /routines/[id] | +/routines/[id] | RUD flow_items | Step through, restart, edit or remove. |
-| goals | /goals | +/goals | RC goals | Create and open goals. |
-| goal | /goals/[id] | +/goals/[id] | RUD goals | Edit title, description, target date, progress and state. |
-| progress | /goals/progress | +/goals/progress | R goals | Totals and per-goal progress from the same rows. |
-| tracking | /tracking | /tracking | RC focus_blocks | Log minutes, show totals and history, start focus. |
-| focus | /tracking player | /session-player | RC focus_blocks | Local running timer, optional task link, explicitly save elapsed time on stop. |
-| movement | +/movement | /movement | local | Choose guided exercise, step, pause, resume or exit. |
-| breathwork | +/breathwork | /breathwork | local | Timed inhale and exhale, pause or stop, reduced-motion text mode. |
-| insights | /insights | +/insights | R tasks habits habit_check_ins notes focus_blocks goals | Period summaries with empty and retry states. |
-| activity | /activity | +/activity | R tasks habits habit_check_ins notes focus_blocks goals | Most recently changed first, open source record. |
-| coach | /coach | (tabs)/coach | RCU coach_settings, addPlan, C notes templates, gated coachReply | Dial, panic grounding, crisis stop, review a proposed action before writing. State whether live replies are available. |
-| history | /history | +/history | R conversations messages | Select a thread and show messages in time order. |
-| voice | /coach panel | /voice-call | gated voiceAvailability, startVoice, stopVoice | Check availability. Explain when voice is unavailable, offer text or focus. |
-| memory | /settings/memory | +/settings/memory | RCUD memories | Search, edit, forget one or all after confirmation, local Markdown export. |
-| importMemory | /settings/memory/import | +/settings/memory/import | RC memories | Review source and deduplicated candidates. Keep only selected lines. |
-| nags | /settings/nags | +/settings/nags | RCUD nags | User phrases, explicit acceptance, enable, pause, do now, snooze or dismiss today. |
-| modules | /modules | +/modules | RCU flow_items | Draft a module outline, turn off or use plain mode. |
-| preview | /modules/preview/[draftId] | +/modules/preview/[draftId] | RUD flow_items | Preview, edit, approve or discard an owned outline. |
-| marketplace | /marketplace | +/marketplace | local | Filter example catalog. No remote installation. |
-| plugin | /marketplace/[slug] | +/marketplace/[slug] | local | Catalog slug, description and requested permissions. No code execution. |
-| study | +/study | +/study | RCUD flow_items | Kind card only. Reveal answer, self-check and edit, isolated from daily work. |
-| search | /search | +/search | R tasks notes | Query visible titles and prose locally. Open source by ID. |
-| command | /command | +/explore | local | Localized destination search, keyboard palette on web, Explore on mobile. Hide unauthorized destinations. |
-| empty | /empty-states | +/empty-states | local | Explain empty views and link to the real action. |
-| notifications | /notifications | +/notifications | R notifications, markNotificationRead, markAllNotificationsRead | Unread status, mark one or all. |
-| alerts | /notifications settings | /settings panel | RCU user_preferences | Email and in-app preferences. No delivery promise. |
-| settings | /settings | /settings | account, signOut | Account and settings index, switch language, sign out or exit practice. |
-| profile | /settings/profile | +/settings/profile | account, updateProfile | View verified address and edit display name. |
-| preferences | /settings/preferences | +/settings/preferences | RCU user_preferences | Language, theme, week start and time zone. |
-| accessibility | /settings/preferences panel | /accessibility | local | Text scale, reading mode, reduced motion. |
-| integrations | /settings/integrations | +/settings/integrations | connectionStatus | Read-only connection status, no credentials. |
-| privacy | /settings/privacy | +/settings/privacy | local | Explain consent, link policies and memory. Learning and sharing remain off. |
-| founder | /ask-founder | +/ask-founder | local | Editable mail draft. Only an explicit action opens the mail app. |
-| billing | /billing | (auth)/paywall/index | account | Plan and premium status. Keep billing visible. No transaction. |
-| trial | (bare)/billing/trial-end | (auth)/paywall/index panel | account | Explain expiry and link to billing. Do not infer a trial date. |
-| approvals | /admin/approvals | +/admin/approvals | approvals, decideApproval | Admin only. Review pending accounts, approve or revoke, then refresh. |
+| Screen key | web · apps/web/app | mobile · apps/mobile/app | backend · client and SQL | Behavior | Zen web ID | Zen Expo ID |
+| --- | --- | --- | --- | --- | --- | --- |
+| signIn | root/sign-in | (auth)/sign-in | restore, requestCode | Email entry, switch to signUp, optional practice. | [`sign-in-sign-in`](../design/zen/web/sign-in-sign-in.html) | [`sign-in-sign-in`](../design/zen/mobile/sign-in-sign-in.html) |
+| signUp | root/sign-up | (auth)/sign-up | requestCode | Explain approval, link terms and privacy, send code. | [`sign-in-sign-up`](../design/zen/web/sign-in-sign-up.html) | [`sign-in-sign-up`](../design/zen/mobile/sign-in-sign-up.html) |
+| verify | root/sign-in/verify | (auth)/sign-in step | verifyCode, account, requestCode | Six digits, resend, edit address. | [`sign-in-link-sent`](../design/zen/web/sign-in-link-sent.html) | [`sign-in-link-sent`](../design/zen/mobile/sign-in-link-sent.html) |
+| waiting | root/sign-in gate | (auth)/sign-in gate | restore, account, signOut | Show pending or unavailable access and recheck. | [`sign-in-approval-pending`](../design/zen/web/sign-in-approval-pending.html) | [`sign-in-approval-pending`](../design/zen/mobile/sign-in-approval-pending.html) |
+| onboarding | (bare)/onboarding | (auth)/onboarding | updateProfile, RCU user_preferences | Save name and language, mark onboarded, continue to Today. | [`sign-in-onboarding`](../design/zen/web/sign-in-onboarding.html) | [`mobile-onboarding`](../design/zen/mobile/mobile-onboarding.html) |
+| today | /today | (tabs)/today | RCU tasks, R calendar_events time_blocks habits day_plans nags, RCD habit_check_ins | Next up, quick add, tick or undo, bring earlier open tasks forward, agenda, habit strip, daily note, plan, focus and capture. | [`today-today`](../design/zen/web/today-today.html) | [`mobile-today`](../design/zen/mobile/mobile-today.html) |
+| dump | /brain-dump | /capture | C notes | Split text locally on submit, keep as brain-dump note only on request. | [`today-brain-dump`](../design/zen/web/today-brain-dump.html) | [`mobile-capture`](../design/zen/mobile/mobile-capture.html) |
+| proposal | /brain-dump step | /capture step | addPlan | Edit, drop or restore rows, start over or confirm the accepted count. | [`today-brain-dump`](../design/zen/web/today-brain-dump.html) | [`today-brain-dump`](../design/zen/mobile/today-brain-dump.html) |
+| daily | (bare)/daily-note | +/daily-note | RCU notes | Local day, open or save daily Markdown, previous and next. | [`notes-daily-note`](../design/zen/web/notes-daily-note.html) | [`notes-daily-note`](../design/zen/mobile/notes-daily-note.html) |
+| weekly | /week and /week/[week] | +/week/[week] | RCU notes | Resolve ISO YYYY-Www to its Monday. Open or create that weekly page. | [`notes-weekly-page`](../design/zen/web/notes-weekly-page.html) | [`notes-weekly-page`](../design/zen/mobile/notes-weekly-page.html) |
+| plan | /plan | +/plan | R tasks habits calendar_events time_blocks, RCU day_plans, writeTimeBlock | Commit intention, energy and top three. Schedule, edit, finish, skip or remove a block. | [`calendar-plan`](../design/zen/web/calendar-plan.html) | [`calendar-plan`](../design/zen/mobile/calendar-plan.html) |
+| calendar | /calendar | /calendar | R calendar_events time_blocks | Day, week and month, local dates, fixed events first. Open event or plan. | [`calendar-calendar`](../design/zen/web/calendar-calendar.html) | [`mobile-calendar`](../design/zen/mobile/mobile-calendar.html) |
+| event | /calendar sheet | /calendar sheet | RCUD calendar_events | Title, timed or all-day range, save, remove and undo. | [`calendar-calendar`](../design/zen/web/calendar-calendar.html) | [`mobile-calendar`](../design/zen/mobile/mobile-calendar.html) |
+| tasks | /tasks | (tabs)/tasks | RCUD tasks | Open and completed lists, add, tick, remove and undo. | [`tasks-tasks-list`](../design/zen/web/tasks-tasks-list.html) | [`mobile-tasks`](../design/zen/mobile/mobile-tasks.html) |
+| task | /tasks sheet | (tabs)/tasks sheet | RUD tasks, R notes | Title, project, description, priority, energy, due day, duration, flexibility and status. | [`tasks-task-sheet`](../design/zen/web/tasks-task-sheet.html) | [`tasks-task-sheet`](../design/zen/mobile/tasks-task-sheet.html) |
+| priority | /tasks/priority | +/tasks/priority | RU tasks | Keep fixed work first. Filter or adjust priority. | [`tasks-tasks-list`](../design/zen/web/tasks-tasks-list.html)† | [`mobile-tasks`](../design/zen/mobile/mobile-tasks.html)† |
+| energy | /tasks/energy | +/tasks/energy | RU tasks | Filter or adjust energy. | [`tasks-tasks-list`](../design/zen/web/tasks-tasks-list.html)† | [`mobile-tasks`](../design/zen/mobile/mobile-tasks.html)† |
+| checklists | /tasks/checklists | +/tasks/checklists | RU tasks | Add, tick and remove steps by ID. | [`tasks-tasks-list`](../design/zen/web/tasks-tasks-list.html)† | [`mobile-tasks`](../design/zen/mobile/mobile-tasks.html)† |
+| projects | /projects | +/projects | RC notes, R tasks | Project pages and counts. Create a project page. | [`tasks-projects`](../design/zen/web/tasks-projects.html) | [`tasks-projects`](../design/zen/mobile/tasks-projects.html) |
+| project | /projects/[id] | +/projects/[id] | RU notes, RCUD tasks | Edit project text, add and finish linked work, open board. | [`tasks-project-detail`](../design/zen/web/tasks-project-detail.html) | [`tasks-project-detail`](../design/zen/mobile/tasks-project-detail.html) |
+| board | /projects/[id]/kanban | +/projects/[id]/kanban | R notes, RU tasks | Group by status, button alternative to drag, preserve task IDs. | [`tasks-project-kanban`](../design/zen/web/tasks-project-kanban.html) | [`tasks-project-kanban`](../design/zen/mobile/tasks-project-kanban.html) |
+| notes | /notes | (tabs)/notes | RUD notes | Search visible text, pin, open, remove and undo. | [`notes-notes-list`](../design/zen/web/notes-notes-list.html) | [`mobile-notes`](../design/zen/mobile/mobile-notes.html) |
+| page | /notes/[id] and /p/[pageId] | /page/[id] | RUD notes, C templates | Edit Markdown, render blocks, toggle inline tasks, save as template. | [`notes-page-editor`](../design/zen/web/notes-page-editor.html) | [`notes-page-editor`](../design/zen/mobile/notes-page-editor.html)† |
+| newPage | /notes/new | +/notes/new | R templates flow_items, C notes | Start blank or preview a template. Write on confirmation. | [`notes-new-page`](../design/zen/web/notes-new-page.html) | [`notes-new-page`](../design/zen/mobile/notes-new-page.html) |
+| journal | /journal | /journal | RC notes | Dated reflections open in page. | [`today-journal`](../design/zen/web/today-journal.html) | [`mobile-journal`](../design/zen/mobile/mobile-journal.html) |
+| templates | /templates | /templates | R templates flow_items | Built-ins, enabled outlines and own templates. Open builder, editor or run. | [`modules-templates`](../design/zen/web/modules-templates.html) | [`mobile-templates`](../design/zen/mobile/mobile-templates.html) |
+| builder | (bare)/templates/builder | +/templates/builder | C templates | Name, period, Markdown, preview and save. | [`modules-template-builder`](../design/zen/web/modules-template-builder.html) | [`modules-template-builder`](../design/zen/mobile/modules-template-builder.html) |
+| sketch | /templates/sketch | +/templates/sketch | local | Turn a typed outline into an editable builder draft. | [`modules-template-sketch`](../design/zen/web/modules-template-sketch.html) | [`modules-template-sketch`](../design/zen/mobile/modules-template-sketch.html) |
+| editor | /templates/editor/[id] | +/templates/editor/[id] | RUD templates | Edit an owned template, preview or remove. | [`modules-template-editor`](../design/zen/web/modules-template-editor.html) | [`modules-template-editor`](../design/zen/mobile/modules-template-editor.html) |
+| run | (bare)/templates/run/[id] | +/templates/run/[id] | R templates flow_items, C notes | Resolve tokens, preview and create an independent page. | [`modules-template-run`](../design/zen/web/modules-template-run.html) | [`modules-template-run`](../design/zen/mobile/modules-template-run.html) |
+| habits | /habits | /habits | RC habits, RCD habit_check_ins | Add a daily or weekly habit. Check and undo by local day. | [`habits-habits`](../design/zen/web/habits-habits.html) | [`mobile-habits`](../design/zen/mobile/mobile-habits.html) |
+| habit | /habits/[id] | +/habits/[id] | RUD habits, RCD habit_check_ins | Edit cadence and name, show six weeks of local dates. | [`habits-habit-detail`](../design/zen/web/habits-habit-detail.html) | [`habits-habit-detail`](../design/zen/mobile/habits-habit-detail.html) |
+| routines | /routines | /routines | RC flow_items | List or add ordered steps of kind routine. | [`habits-routines`](../design/zen/web/habits-routines.html) | [`mobile-routines`](../design/zen/mobile/mobile-routines.html) |
+| routine | /routines/[id] | +/routines/[id] | RUD flow_items | Step through, restart, edit or remove. | [`habits-routine-detail`](../design/zen/web/habits-routine-detail.html) | [`mobile-routines`](../design/zen/mobile/mobile-routines.html) |
+| goals | /goals | +/goals | RC goals | Create and open goals. | [`tasks-goals`](../design/zen/web/tasks-goals.html) | [`tasks-goals`](../design/zen/mobile/tasks-goals.html) |
+| goal | /goals/[id] | +/goals/[id] | RUD goals | Edit title, description, target date, progress and state. | [`tasks-goal-detail`](../design/zen/web/tasks-goal-detail.html) | [`tasks-goal-detail`](../design/zen/mobile/tasks-goal-detail.html) |
+| progress | /goals/progress | +/goals/progress | R goals | Totals and per-goal progress from the same rows. | [`tasks-goals-progress`](../design/zen/web/tasks-goals-progress.html) | [`tasks-goals-progress`](../design/zen/mobile/tasks-goals-progress.html) |
+| tracking | /tracking | /tracking | RC focus_blocks | Log minutes, show totals and history, start focus. | [`today-insights`](../design/zen/web/today-insights.html)† | [`today-insights`](../design/zen/mobile/today-insights.html)† |
+| focus | /tracking player | /session-player | RC focus_blocks | Local running timer, optional task link, explicitly save elapsed time on stop. | [`habits-routine-detail`](../design/zen/web/habits-routine-detail.html)† | [`habits-routine-detail`](../design/zen/mobile/habits-routine-detail.html)† |
+| movement | +/movement | /movement | local | Choose guided exercise, step, pause, resume or exit. | [`habits-routine-detail`](../design/zen/web/habits-routine-detail.html)† | [`habits-routine-detail`](../design/zen/mobile/habits-routine-detail.html)† |
+| breathwork | +/breathwork | /breathwork | local | Timed inhale and exhale, pause or stop, reduced-motion text mode. | [`habits-routine-detail`](../design/zen/web/habits-routine-detail.html)† | [`habits-routine-detail`](../design/zen/mobile/habits-routine-detail.html)† |
+| insights | /insights | +/insights | R tasks habits habit_check_ins notes focus_blocks goals | Period summaries with empty and retry states. | [`today-insights`](../design/zen/web/today-insights.html) | [`today-insights`](../design/zen/mobile/today-insights.html) |
+| activity | /activity | +/activity | R tasks habits habit_check_ins notes focus_blocks goals | Most recently changed first, open source record. | [`today-activity`](../design/zen/web/today-activity.html) | [`today-activity`](../design/zen/mobile/today-activity.html) |
+| coach | /coach | (tabs)/coach | RCU coach_settings, addPlan, C notes templates, gated coachReply | Dial, panic grounding, crisis stop, review a proposed action before writing. State whether live replies are available. | [`chat-coach-thread`](../design/zen/web/chat-coach-thread.html) | [`mobile-coach`](../design/zen/mobile/mobile-coach.html) |
+| history | /history | +/history | R conversations messages | Select a thread and show messages in time order. | [`chat-coach-history`](../design/zen/web/chat-coach-history.html) | [`chat-coach-history`](../design/zen/mobile/chat-coach-history.html) |
+| voice | /coach panel | /voice-call | gated voiceAvailability, startVoice, stopVoice | Check availability. Explain when voice is unavailable, offer text or focus. | [`chat-voice-call`](../design/zen/web/chat-voice-call.html) | [`mobile-voice-call`](../design/zen/mobile/mobile-voice-call.html) |
+| memory | /settings/memory | +/settings/memory | RCUD memories | Search, edit, forget one or all after confirmation, local Markdown export. | [`settings-memory`](../design/zen/web/settings-memory.html) | [`settings-memory`](../design/zen/mobile/settings-memory.html) |
+| importMemory | /settings/memory/import | +/settings/memory/import | RC memories | Review source and deduplicated candidates. Keep only selected lines. | [`settings-memory-import`](../design/zen/web/settings-memory-import.html) | [`settings-memory-import`](../design/zen/mobile/settings-memory-import.html) |
+| nags | /settings/nags | +/settings/nags | RCUD nags | User phrases, explicit acceptance, enable, pause, do now, snooze or dismiss today. | [`tasks-nags`](../design/zen/web/tasks-nags.html) | [`tasks-nags`](../design/zen/mobile/tasks-nags.html) |
+| modules | /modules | +/modules | RCU flow_items | Draft a module outline, turn off or use plain mode. | [`modules-modules`](../design/zen/web/modules-modules.html) | [`modules-modules`](../design/zen/mobile/modules-modules.html) |
+| preview | /modules/preview/[draftId] | +/modules/preview/[draftId] | RUD flow_items | Preview, edit, approve or discard an owned outline. | [`modules-module-preview`](../design/zen/web/modules-module-preview.html) | [`modules-module-preview`](../design/zen/mobile/modules-module-preview.html) |
+| marketplace | /marketplace | +/marketplace | local | Filter example catalog. No remote installation. | [`marketplace-marketplace`](../design/zen/web/marketplace-marketplace.html) | [`marketplace-marketplace`](../design/zen/mobile/marketplace-marketplace.html) |
+| plugin | /marketplace/[slug] | +/marketplace/[slug] | local | Catalog slug, description and requested permissions. No code execution. | [`marketplace-plugin-detail`](../design/zen/web/marketplace-plugin-detail.html) | [`marketplace-plugin-detail`](../design/zen/mobile/marketplace-plugin-detail.html) |
+| study | +/study | +/study | RCUD flow_items | Kind card only. Reveal answer, self-check and edit, isolated from daily work. | [`mobile-study-decks`](../design/zen/web/mobile-study-decks.html), [`mobile-study-review`](../design/zen/web/mobile-study-review.html) | [`mobile-study-decks`](../design/zen/mobile/mobile-study-decks.html), [`mobile-study-review`](../design/zen/mobile/mobile-study-review.html) |
+| search | /search | +/search | R tasks notes | Query visible titles and prose locally. Open source by ID. | [`search-search`](../design/zen/web/search-search.html) | [`search-search`](../design/zen/mobile/search-search.html) |
+| command | /command | +/explore | local | Localized destination search, keyboard palette on web, Explore on mobile. Hide unauthorized destinations. | [`search-command-palette`](../design/zen/web/search-command-palette.html) | [`search-command-palette`](../design/zen/mobile/search-command-palette.html) |
+| empty | /empty-states | +/empty-states | local | Explain empty views and link to the real action. | [`system-empty-states`](../design/zen/web/system-empty-states.html) | [`system-empty-states`](../design/zen/mobile/system-empty-states.html) |
+| notifications | /notifications | +/notifications | R notifications, markNotificationRead, markAllNotificationsRead | Unread status, mark one or all. | [`today-notifications`](../design/zen/web/today-notifications.html) | [`today-notifications`](../design/zen/mobile/today-notifications.html) |
+| alerts | /notifications settings | /settings panel | RCU user_preferences | Email and in-app preferences. No delivery promise. | [`today-notifications`](../design/zen/web/today-notifications.html) | [`mobile-notification-prefs`](../design/zen/mobile/mobile-notification-prefs.html) |
+| settings | /settings | /settings | account, signOut | Account and settings index, switch language, sign out or exit practice. | [`settings-preferences`](../design/zen/web/settings-preferences.html)† | [`mobile-settings`](../design/zen/mobile/mobile-settings.html) |
+| profile | /settings/profile | +/settings/profile | account, updateProfile | View verified address and edit display name. | [`settings-profile`](../design/zen/web/settings-profile.html) | [`settings-profile`](../design/zen/mobile/settings-profile.html) |
+| preferences | /settings/preferences | +/settings/preferences | RCU user_preferences | Language, theme, week start and time zone. | [`settings-preferences`](../design/zen/web/settings-preferences.html) | [`settings-preferences`](../design/zen/mobile/settings-preferences.html) |
+| accessibility | /settings/preferences panel | /accessibility | local | Text scale, reading mode, reduced motion. | [`settings-preferences`](../design/zen/web/settings-preferences.html)† | [`settings-preferences`](../design/zen/mobile/settings-preferences.html)† |
+| integrations | /settings/integrations | +/settings/integrations | connectionStatus | Read-only connection status, no credentials. | [`settings-preferences`](../design/zen/web/settings-preferences.html)† | [`mobile-settings`](../design/zen/mobile/mobile-settings.html)† |
+| privacy | /settings/privacy | +/settings/privacy | local | Explain consent, link policies and memory. Learning and sharing remain off. | [`settings-privacy`](../design/zen/web/settings-privacy.html) | [`settings-privacy`](../design/zen/mobile/settings-privacy.html) |
+| founder | /ask-founder | +/ask-founder | local | Editable mail draft. Only an explicit action opens the mail app. | [`settings-ask-founder`](../design/zen/web/settings-ask-founder.html) | [`settings-ask-founder`](../design/zen/mobile/settings-ask-founder.html) |
+| billing | /billing | (auth)/paywall/index | account | Plan and premium status. Keep billing visible. No transaction. | [`billing-billing`](../design/zen/web/billing-billing.html) | [`billing-billing`](../design/zen/mobile/billing-billing.html)† |
+| trial | (bare)/billing/trial-end | (auth)/paywall/index panel | account | Explain expiry and link to billing. Do not infer a trial date. | [`billing-trial-end`](../design/zen/web/billing-trial-end.html) | [`billing-trial-end`](../design/zen/mobile/billing-trial-end.html)† |
+| approvals | /admin/approvals | +/admin/approvals | approvals, decideApproval | Admin only. Review pending accounts, approve or revoke, then refresh. | [`admin-approvals`](../design/zen/web/admin-approvals.html) | [`admin-approvals`](../design/zen/web/admin-approvals.html)† |
 
 ### Existing entry points and other screens
 
@@ -139,18 +199,18 @@ They do not create a second set of planner operations. Web has the existing
 public website. Mobile opens its public links in the system browser. The launch
 surface can be more restrictive than the app surface.
 
-| Surface | web · apps/web/app | mobile · apps/mobile/app | backend or action |
-| --- | --- | --- | --- |
-| Landing | root/page.tsx | — | Public marketing when signed out, approved app entry resolves to today. |
-| Launch and waitlist | root/coming-soon | — | Public joinWaitlist. Joining never approves the account. |
-| About, changes | root/about, root/changelog | — | Static copy. Keep existing proxy rules. |
-| Pricing, receipt | root/pricing, root/success | (auth)/paywall/index | Public web copy and optional checkout_id display. Only account determines premium in-app. |
-| Terms, privacy, contact | root/terms, root/privacy, root/contact | External links | Public static pages, explicit link or mail action. |
-| Auth entry | root/sign-in | (auth)/index | Redirect to signIn. |
-| Old dashboard and home | (app)/dashboard | (authenticated)/index | Redirect or link to today after account checks. |
-| Passkeys | root/settings/passkeys | — | Preserve legacy availability notice, no enrollment in this build. |
-| Sample pages | root/page1, root/page2, root/page3 | (authenticated)/page1, (authenticated)/page2 | Legacy only. Preserve existing auth and premium guards, no planner state. |
-| Unknown route, calendar error | Framework 404, (tempo)/calendar/error.tsx | root/+not-found | Go back safely or retry the original calendar read. No write. |
+| Surface | web · apps/web/app | mobile · apps/mobile/app | backend or action | Zen web ID | Zen Expo ID |
+| --- | --- | --- | --- | --- | --- |
+| Landing | root/page.tsx | — | Public marketing when signed out, approved app entry resolves to today. | [`public-landing`](../design/zen/web/public-landing.html) | — |
+| Launch and waitlist | root/coming-soon | — | Public joinWaitlist. Joining never approves the account. | [`public-coming-soon`](../design/zen/web/public-coming-soon.html) | — |
+| About, changes | root/about, root/changelog | — | Static copy. Keep existing proxy rules. | [`public-about`](../design/zen/web/public-about.html), [`public-changelog`](../design/zen/web/public-changelog.html) | — |
+| Pricing, receipt | root/pricing, root/success | (auth)/paywall/index | Public web copy and optional checkout_id display. Only account determines premium in-app. | [`public-pricing`](../design/zen/web/public-pricing.html), [`billing-billing`](../design/zen/web/billing-billing.html)† | [`billing-billing`](../design/zen/mobile/billing-billing.html)† |
+| Terms, privacy, contact | root/terms, root/privacy, root/contact | External links | Public static pages, explicit link or mail action. | [`public-contact`](../design/zen/web/public-contact.html) (shared styling only for terms and privacy†) | — |
+| Auth entry | root/sign-in | (auth)/index | Redirect to signIn. | [`sign-in-sign-in`](../design/zen/web/sign-in-sign-in.html) | [`sign-in-sign-in`](../design/zen/mobile/sign-in-sign-in.html) |
+| Old dashboard and home | (app)/dashboard | (authenticated)/index | Redirect or link to today after account checks. | [`today-today`](../design/zen/web/today-today.html) | [`mobile-today`](../design/zen/mobile/mobile-today.html)† |
+| Passkeys | root/settings/passkeys | — | Preserve legacy availability notice, no enrollment in this build. | [`settings-preferences`](../design/zen/web/settings-preferences.html)† | — |
+| Sample pages | root/page1, root/page2, root/page3 | (authenticated)/page1, (authenticated)/page2 | Legacy only. Preserve existing auth and premium guards, no planner state. | [`today-today`](../design/zen/web/today-today.html)† | [`mobile-today`](../design/zen/mobile/mobile-today.html)† |
+| Unknown route, calendar error | Framework 404, (tempo)/calendar/error.tsx | root/+not-found | Go back safely or retry the original calendar read. No write. | [`system-empty-states`](../design/zen/web/system-empty-states.html)†, [`calendar-calendar`](../design/zen/web/calendar-calendar.html) | [`system-empty-states`](../design/zen/mobile/system-empty-states.html)† |
 
 ## Shapes
 
