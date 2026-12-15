@@ -41,8 +41,40 @@ export function Capture() {
   const [draft, edit] = useState<ReturnType<typeof proposal>>();
   const [keep, toggle] = useState(false);
   const [date, when] = useState(day);
-  const [noteId, identify] = useState(uuid);
-  const [saved, mark] = useState(false);
+  const [noteId] = useState(uuid);
+  const [planned, mark] = useState(false);
+  async function saveNote() {
+    await api.create(
+      'notes',
+      {
+        title: t('Brain dump', 'כל מה שבראש'),
+        body,
+        pageType: 'brain-dump',
+        date,
+      },
+      noteId
+    );
+    go('/tasks');
+  }
+  if (planned)
+    return (
+      <Page title={t('Tasks saved', 'המשימות נשמרו')}>
+        <Card>
+          <T>
+            {t(
+              'Your tasks are in the planner. The original note still needs to be saved.',
+              'המשימות בתכנון. נותר לשמור את הדף המקורי.'
+            )}
+          </T>
+          <A
+            primary
+            label={t('Retry note', 'שמירת הדף שוב')}
+            onPress={saveNote}
+          />
+          <Go href="/tasks" label={t('View tasks', 'צפייה במשימות')} />
+        </Card>
+      </Page>
+    );
   const count = draft?.filter((r) => r.decision === 'keep').length ?? 0;
   return (
     <Page
@@ -116,7 +148,7 @@ export function Capture() {
           <A
             label={t('Keep the original as a note', 'שמירת המקור כדף')}
             selected={keep}
-            disabled={saved || !count}
+            disabled={!count}
             onPress={() => toggle(!keep)}
           />
           <A
@@ -126,18 +158,10 @@ export function Capture() {
             onPress={async () => {
               const rows = accepted(draft, zone.at(date));
               await api.plan(rows);
-              if (keep && !saved) {
-                await api.create(
-                  'notes',
-                  {
-                    title: t('Brain dump', 'כל מה שבראש'),
-                    body,
-                    pageType: 'brain-dump',
-                    date,
-                  },
-                  noteId
-                );
+              if (keep) {
                 mark(true);
+                await saveNote();
+                return;
               }
               go('/tasks');
             }}
@@ -146,7 +170,7 @@ export function Capture() {
             label={t('Start over', 'התחלה מחדש')}
             onPress={() => {
               edit(undefined);
-              identify(uuid());
+
               mark(false);
               toggle(false);
             }}
