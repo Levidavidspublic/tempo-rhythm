@@ -82,22 +82,21 @@ export function EnergyBoard() {
 
   const handleRemove = async (taskId: Id<"tasks">) => {
     const result = await removeTask({ taskId });
-    undoInFlight.current = null;
     setRemoved({ taskId, undoUntilMs: result.undoUntilMs });
   };
 
   async function handleUndo() {
-    if (!removed || undoInFlight.current === removed || Date.now() >= removed.undoUntilMs) return;
+    // The server decides expiry. A clock change must not disable a visible Undo.
+    if (!removed || undoInFlight.current === removed) return;
     undoInFlight.current = removed;
     setRestoring(removed);
     setError(false);
     try {
       const result = await restoreTask({ taskId: removed.taskId });
-      if (undoInFlight.current !== removed) return;
       setRemoved((current) => (current === removed ? null : current));
       if (!result.success) setError(true);
     } catch {
-      if (undoInFlight.current === removed) setError(true);
+      setError(true);
     } finally {
       if (undoInFlight.current === removed) undoInFlight.current = null;
       setRestoring((current) => (current === removed ? null : current));

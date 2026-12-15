@@ -82,7 +82,6 @@ export function ChecklistBoard() {
     setFeedback("");
     try {
       const result = await removeTask({ taskId });
-      undoInFlight.current = null;
       setRemoved({ taskId, undoUntilMs: result.undoUntilMs });
     } catch {
       setFeedback(failed);
@@ -92,19 +91,19 @@ export function ChecklistBoard() {
   }
 
   async function handleUndo() {
-    if (!removed || undoInFlight.current === removed || Date.now() >= removed.undoUntilMs) return;
+    // The server decides expiry. A clock change must not disable a visible Undo.
+    if (!removed || undoInFlight.current === removed) return;
     undoInFlight.current = removed;
     setRestoring(removed);
     setFeedback("");
     try {
       const result = await restoreTask({ taskId: removed.taskId });
-      if (undoInFlight.current !== removed) return;
       setRemoved((current) => (current === removed ? null : current));
       setFeedback(
         he ? (result.success ? "המשימה שוחזרה." : "חלף הזמן לביטול המחיקה.") : undoFeedback(result)
       );
     } catch {
-      if (undoInFlight.current === removed) setFeedback(failed);
+      setFeedback(failed);
     } finally {
       if (undoInFlight.current === removed) undoInFlight.current = null;
       setRestoring((current) => (current === removed ? null : current));
