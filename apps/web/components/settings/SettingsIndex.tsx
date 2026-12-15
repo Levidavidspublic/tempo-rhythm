@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon, type TpIconName } from "@/components/tempo/TpIcon";
 import type { MessageKey } from "@/lib/i18n";
@@ -20,7 +21,12 @@ const PAGES: readonly { href: string; icon: TpIconName; label: MessageKey; sub: 
 
 /** /settings: one list of every settings page, built from the v3 ListRow and SettingsSection. */
 export function SettingsIndex() {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLocaleLowerCase(lang);
+  const pages = PAGES.filter(({ label, sub }) =>
+    [t(label), t(sub)].some((value) => value.toLocaleLowerCase(lang).includes(term))
+  );
   return (
     <>
       <header className="tp-pagehead" data-component="PageHeader">
@@ -30,8 +36,14 @@ export function SettingsIndex() {
         </div>
       </header>
       <nav className="tp-settings-section" aria-label={t("set.hub.title")} data-component="SettingsSection">
+        <input type="search" dir="auto" className="tp-input w-full" value={query}
+          aria-label={t("set.hub.title")} placeholder={lang === "he" ? "חיפוש בהגדרות" : "Find a setting"}
+          onChange={(event) => setQuery(event.target.value)} />
+        {pages.length === 0 ? (
+          <output className="tp-muted block py-4">{lang === "he" ? "לא נמצאו הגדרות מתאימות" : "No matching settings"}</output>
+        ) : null}
         <ul className="tp-list" data-component="ListRow">
-          {PAGES.map((page) => (
+          {pages.map((page) => (
             <li key={page.href}>
               <Link className="tp-list-row" href={page.href}>
                 <span className="tp-list-row__icon">

@@ -18,6 +18,10 @@ export function IntegrationsList() {
   const { t } = useLocale();
   return (
     <>
+      <nav className="flex flex-wrap gap-3" aria-label={t("set.nav.integ")}>
+        <a className="tp-site-link" href="#access-title">{t("exec.hub.controlTitle")}</a>
+        <a className="tp-site-link" href="#now-title">{t("exec.hub.otherTitle")}</a>
+      </nav>
       <ExecutorConnection />
       <section
         className="tp-settings-section"

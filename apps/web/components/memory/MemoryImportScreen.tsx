@@ -98,7 +98,7 @@ export function MemoryImportScreen() {
 }
 
 function MemoryImportContent() {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
   const profile = useQuery(api.users.getProfile, isAuthenticated ? {} : "skip");
   const ready = isAuthenticated && profile !== null && profile !== undefined;
@@ -358,6 +358,9 @@ function MemoryImportContent() {
                     />
                     <p className="tp-help" id="mi-paste-help">
                       {t("mi.s1.tip")}
+                      <span className="block">
+                        {lang === "he" ? "תווים" : "Characters"} · <bdi>{text.length.toLocaleString(lang)}</bdi>
+                      </span>
                     </p>
                     {fieldError ? (
                       <p className="tp-error-text" id="mi-field-error" role="alert">

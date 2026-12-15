@@ -24,6 +24,7 @@ import type { MessageKey } from "@/lib/i18n";
 import {
   checkMemory,
   MEMORY_FILTERS,
+  MEMORY_TEXT_MAX,
   type MemoryFilter,
   type MemoryProblem,
   shownMemories,
@@ -463,7 +464,10 @@ function MemoryContent({ onRetry }: { onRetry: () => void }) {
                   }}
                 />
                 <p className="tp-help" id="memory-new-help">
-                  {t("mm.add.help")}
+                  {t("mm.add.help")}{" "}
+                  <bdi className={draft.trim().length > MEMORY_TEXT_MAX ? "tp-error-text" : "tp-num"}>
+                    {draft.trim().length}/{MEMORY_TEXT_MAX}
+                  </bdi>
                 </p>
                 {draftError ? (
                   <p className="tp-error-text" id="memory-new-error" role="alert">

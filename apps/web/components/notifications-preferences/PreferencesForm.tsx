@@ -187,6 +187,11 @@ export function PreferencesForm() {
 
   return (
     <>
+      <nav className="flex flex-wrap gap-3" aria-label={t("set.nav.prefs")}>
+        <a className="tp-site-link" href="#look-title">{t("set.prefs.look")}</a>
+        <a className="tp-site-link" href="#coach-title">{t("set.prefs.coach")}</a>
+        <a className="tp-site-link" href="#notify-title">{t("set.prefs.week")}</a>
+      </nav>
       {failed ? (
         <p className="tp-error-text" role="alert">
           <TpIcon name="alert" size="sm" />

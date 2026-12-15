@@ -69,6 +69,10 @@ export function PrivacySettings() {
         </div>
       </section>
 
+      <Link className="tp-btn tp-btn--secondary" href="/settings/memory">
+        <TpIcon name="memory" size="sm" />
+        {t("nav.memory")}
+      </Link>
       <DeleteAccountCard />
     </>
   );
