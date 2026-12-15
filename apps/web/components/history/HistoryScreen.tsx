@@ -190,7 +190,7 @@ export function HistoryScreen() {
 
   if (isLoading) {
     return (
-      <div className="container mx-auto max-w-6xl px-6 py-12">
+      <div className="mx-auto max-w-6xl px-4 md:px-0">
         <div className="space-y-6">
           <div className="h-12 w-64 animate-pulse rounded-xl bg-muted" />
           <div className="grid gap-6 lg:grid-cols-[minmax(18rem,0.9fr)_minmax(0,1.4fr)]">
@@ -258,13 +258,14 @@ export function HistoryScreen() {
               <Pill tone="slate">{t("hist.title")}</Pill>
               <Pill tone="orange">{savedThreadsLabel(liveConversations, t)}</Pill>
             </div>
-            <h1 className="mt-4 font-heading text-3xl font-semibold text-foreground">
+            <h1 className="tp-pagehead__title">
               {t("hist.heading")}
             </h1>
-            <p className="mt-2 max-w-2xl text-muted-foreground">{t("hist.sub")}</p>
+            <p className="tp-pagehead__sub">{t("hist.sub")}</p>
+            <Link className="tp-btn tp-btn--secondary min-h-11 mt-3" href="/coach">{t("nav.coach")}</Link>
           </div>
           <label
-            className="flex min-w-full flex-col gap-2 lg:min-w-[20rem]"
+            className="flex min-w-full flex-col gap-2 lg:min-w-80"
             htmlFor="history-search"
           >
             <span className="text-sm font-medium text-foreground">{t("hist.search")}</span>

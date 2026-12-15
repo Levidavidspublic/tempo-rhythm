@@ -9,7 +9,7 @@ export function PluginDetail({ listing }: { listing: (typeof catalog)[number] })
   const i = lang === "he" ? 1 : 0;
   return (
     <div className="tp-page" lang={lang} dir={i ? "rtl" : "ltr"}>
-      <Link className="tp-site-link" href="/marketplace">
+      <Link className="tp-btn tp-btn--secondary min-h-11 justify-self-start" href="/marketplace">
         {i ? "קטלוג תוספים" : "Marketplace"}
       </Link>
       <header className="tp-pagehead">
@@ -21,7 +21,8 @@ export function PluginDetail({ listing }: { listing: (typeof catalog)[number] })
           )}
         </div>
       </header>
-      <section className="tp-card">
+      <div className="grid items-start gap-4 md:grid-cols-2">
+      <section className="tp-surface">
         <h2>{i ? "מה עושה התוסף" : "What this plugin does"}</h2>
         <p>
           {listing.slug === "weekly-reset"
@@ -31,10 +32,10 @@ export function PluginDetail({ listing }: { listing: (typeof catalog)[number] })
             : listing.description[i]}
         </p>
       </section>
-      <section className="tp-card">
+      <section className="tp-surface">
         <h2>{i ? "הרשאות" : "Permissions"}</h2>
         {listing.permissions.length ? (
-          <ul>
+          <ul className="list-disc space-y-2 ps-5">
             {listing.permissions.map((permission) => (
               <li key={permission[0]}>{permission[i]}</li>
             ))}
@@ -42,12 +43,13 @@ export function PluginDetail({ listing }: { listing: (typeof catalog)[number] })
         ) : (
           <p>{i ? "לא פורטו הרשאות בדוגמה הזאת." : "This sample does not specify permissions."}</p>
         )}
-        <p>
+        <p className="rounded-xl bg-muted p-4">
           {i
             ? "התקנה לא זמינה. לא ניתנות הרשאות."
             : "Installation is unavailable. No permissions are granted."}
         </p>
       </section>
+      </div>
     </div>
   );
 }

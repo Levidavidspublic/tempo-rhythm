@@ -25,13 +25,13 @@ export default function Marketplace() {
           </p>
         </div>
       </header>
-      <fieldset className="tp-toolbar">
+      <fieldset className="tp-card flex min-w-0 flex-wrap items-center gap-2">
         <legend>{i ? "קטגוריות" : "Categories"}</legend>
         {categories.map((label, n) => (
           <button
             key={label[0]}
             type="button"
-            className="tp-btn"
+            className={category === n ? "tp-btn tp-btn--primary min-h-11" : "tp-btn tp-btn--secondary min-h-11"}
             aria-pressed={category === n}
             onClick={() => setCategory(n)}
           >
@@ -46,16 +46,16 @@ export default function Marketplace() {
           </select>
         </label>
       </fieldset>
-      <ul className="tp-list">
+      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {matches.map((item) => (
-          <li key={item.slug} className="tp-list-row">
+          <li key={item.slug} className="tp-card min-w-0 wrap-anywhere">
             <div>
               <h2>
                 <Link className="tp-site-link" href={`/marketplace/${item.slug}`}>
                   {item.name[i]}
                 </Link>
               </h2>
-              <p>{item.description[i]}</p>
+              <p className="my-3">{item.description[i]}</p>
               <div className="flex flex-wrap gap-2 text-sm text-muted-foreground">
                 <span>{categories[item.category][i]}</span>
                 <span>

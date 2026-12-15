@@ -74,10 +74,11 @@ export function JournalScreen() {
         <h1 className="tp-pagehead__title">{t("journal.title")}</h1>
         <p className="tp-pagehead__sub">{t("journal.sub")}</p>
       </div>
+      <a href="#jr-past-h" className="tp-btn tp-btn--secondary min-h-11">{t("journal.past")}</a>
     </header>
     <section className="tp-surface" aria-labelledby="jr-prompt-h" data-component="Surface">
       <span className="tp-eyebrow" id="jr-prompt-h">{t("journal.prompt")}</span>
-      <p className="tp-nextup__title" dir="auto">{today ? t(promptFor(today, shift)) : " "}</p>
+      <p className="tp-nextup__title" aria-live="polite" dir="auto">{today ? t(promptFor(today, shift)) : " "}</p>
       <p className="tp-muted tp-small">{t("journal.optional")}</p>
       <div className="tp-nextup__actions">
         <Link className="tp-btn tp-btn--primary" href="/today">
@@ -88,7 +89,7 @@ export function JournalScreen() {
       </div>
     </section>
     <section className="tp-section" aria-labelledby="jr-past-h" data-component="Section">
-      <div className="tp-section__head"><h2 className="tp-section__title" id="jr-past-h">{t("journal.past")}</h2></div>
+      <div className="tp-section__head"><h2 className="tp-section__title scroll-mt-24" tabIndex={-1} id="jr-past-h">{t("journal.past")}</h2></div>
       {!isLoading && !isAuthenticated ? <p className="tp-muted">{t("journal.signIn")}</p>
         : profile && today ? <JournalChunk before={today} first />
         : <output className="kb04-state" aria-busy="true">{t("journal.loading")}</output>}

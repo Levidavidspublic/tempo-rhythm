@@ -214,7 +214,7 @@ function DetailBody({
     <>
       <header className="tp-pagehead" data-component="PageHeader">
         <div className="tp-pagehead__text">
-          <h1 className="tp-pagehead__title" dir="auto">
+          <h1 className="tp-pagehead__title wrap-anywhere" dir="auto">
             {habit.name}
           </h1>
           <p className="tp-pagehead__sub">
@@ -223,14 +223,14 @@ function DetailBody({
         </div>
         <div className="tp-pagehead__actions">
           <button
-            className="tp-btn tp-btn--ghost"
+            className="tp-btn tp-btn--secondary min-h-11"
             type="button"
             aria-controls="edit-habit"
             aria-expanded={editOpen}
-            onClick={() => setEditOpen(true)}
+            onClick={() => setEditOpen((open) => !open)}
           >
             <TpIcon name="edit" size="sm" />
-            <span>{t("hb.edit")}</span>
+            <span>{editOpen ? (lang === "he" ? "סגירת העריכה" : "Close editor") : t("hb.edit")}</span>
           </button>
         </div>
       </header>

@@ -173,7 +173,10 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
 
   return (
     <div className="tp-page gd-stack" data-component="PageLayout">
-      <BackLink />
+      <nav className="flex flex-wrap items-center justify-between gap-2" aria-label={t("gl.title")}>
+        <BackLink />
+        <Link href="/goals/progress" className="tp-btn tp-btn--secondary min-h-11">{t("gl.progress")}</Link>
+      </nav>
 
       <header className="tp-pagehead" data-component="PageHeader">
         <div className="tp-pagehead__text">
@@ -237,7 +240,7 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
           </div>
           <div className="tp-surface" data-component="Surface">
             <textarea
-              className="gd-why__input"
+              className="gd-why__input resize-y" rows={4}
               aria-labelledby="why-h"
               dir="auto"
               spellCheck

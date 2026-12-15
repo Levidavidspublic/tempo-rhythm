@@ -114,6 +114,7 @@ function GoalsContent() {
   const goals = useQuery(api.goals.list, signedIn === "ready" ? {} : "skip");
   const createGoal = useMutation(api.goals.create);
   const removeGoal = useMutation(api.goals.remove);
+  const [query, setQuery] = useState("");
   const [filter, setFilter] = useQueryParam<GoalFilter>("status", "all", isGoalFilter);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [creating, setCreating] = useState(false);
@@ -170,7 +171,10 @@ function GoalsContent() {
   }
 
   const live = (goals ?? []).filter((goal) => goal.deletedAt === undefined);
-  const shown = filterGoals(live, filter);
+  const term = query.trim().toLowerCase();
+  const shown = filterGoals(live, filter).filter((goal) =>
+    [goal.title, goal.description].some((text) => text?.toLowerCase().includes(term))
+  );
   const loading = goals === undefined;
   const empty = !loading && live.length === 0;
 
@@ -219,6 +223,11 @@ function GoalsContent() {
         <>
           {nameForm}
 
+          <label className="tp-field">
+            <span className="tp-label">{t("nav.search")} · {t("gl.title")}</span>
+            <input type="search" className="tp-input min-h-11" dir="auto" value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)} />
+          </label>
           <div className="tp-toolbar" data-component="Toolbar">
             <span className="tp-label" id="gl-filter-label">
               {t("gl.filter")}
@@ -249,7 +258,7 @@ function GoalsContent() {
               title={t("gl.none.title")}
               body={t("gl.none.body")}
               action={
-                <button className="tp-btn tp-btn--secondary" type="button" onClick={() => setFilter("all")}>
+                <button className="tp-btn tp-btn--secondary" type="button" onClick={() => { setQuery(""); setFilter("all"); }}>
                   <span>{t("gl.showall")}</span>
                 </button>
               }

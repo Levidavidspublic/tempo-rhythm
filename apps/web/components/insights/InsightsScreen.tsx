@@ -186,6 +186,7 @@ function InsightsHead({ sub }: { sub: string }) {
         <h1 className="tp-pagehead__title">{t("ins.title")}</h1>
         <p className="tp-pagehead__sub">{sub}</p>
       </div>
+      <Link href="/activity" className="tp-btn tp-btn--secondary min-h-11">{t("nav.activity")}</Link>
     </header>
   );
 }
@@ -395,7 +396,7 @@ function WeeksGlance({
       style={PANELUI_TOKENS}
     >
       <div className="tp-section__head">
-        <h2 className="tp-section__title" id="ins-ch-h">
+        <h2 className="tp-section__title" id="ins-ch-h" tabIndex={-1}>
           {t("ins.ch.h")}
         </h2>
       </div>

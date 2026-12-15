@@ -130,11 +130,18 @@ function ProgressContent() {
             />
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-4">
+            <output className="font-medium">
+              {lang === "he" ? "משימות שהושלמו בתקופה" : "Tasks completed in this period"}
+              {" · "}<span className="tp-num">{points.reduce((sum, point) => sum + point.count, 0)}</span>
+            </output>
+            <a href="#words-h" className="tp-btn tp-btn--secondary min-h-11">{t("gp.words.h")}</a>
+          </div>
           <GoalProgressView points={points} lang={lang} />
 
           <section className="tp-section" data-component="Section" aria-labelledby="words-h">
             <div className="tp-section__head">
-              <h2 className="tp-section__title" id="words-h">
+              <h2 className="tp-section__title scroll-mt-24" tabIndex={-1} id="words-h">
                 {t("gp.words.h")}
               </h2>
               <span className="tp-section__count">

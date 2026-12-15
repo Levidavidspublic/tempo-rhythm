@@ -303,7 +303,7 @@ function HabitsContent({ todayMs }: { todayMs: number }) {
                 })}
               </span>
             </h2>
-            <span className="tp-section__count">
+            <span className="tp-section__count" aria-live="polite">
               <span className="tp-num">{loggedCount}</span> <span>{t("hb.of")}</span>{" "}
               <span className="tp-num">{live.length}</span> <span>{t("hb.loggedtoday")}</span>
             </span>
@@ -313,6 +313,8 @@ function HabitsContent({ todayMs }: { todayMs: number }) {
               day: today.toLocaleDateString(locale, { weekday: "long" }),
             })}
           </p>
+          <progress className="h-2 w-full accent-primary" aria-label={t("hb.loggedtoday")}
+            max={live.length} value={loggedCount} />
           <div className="hb-list">
             {live.map((habit) => (
               <HabitCard
