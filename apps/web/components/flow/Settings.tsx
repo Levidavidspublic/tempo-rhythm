@@ -7,7 +7,9 @@ function Preferences() {
   const { prefs, t, preferences, lang, device, toggle, cal } = useFlow();
   return (
     <>
+      <h2>{t("Language and display", "שפה ותצוגה")}</h2>
       <Form
+        className="set-card"
         submit={async (d) => {
           const timeZone = value(d, "zone");
           try {
@@ -57,7 +59,7 @@ function Preferences() {
           defaultValue={cal.timeZone}
         />
       </Form>
-      <section>
+      <section className="set-card">
         <h2>{t("Accessibility", "נגישות")}</h2>
         {(["largeText", "readingMode", "reducedMotion"] as const).map((key) => (
           <label key={key}>
@@ -126,6 +128,7 @@ function Notifications() {
         <h2>{t("Alert preferences", "העדפות התראות")}</h2>
         <p>{t("Delivery is off in the prototype.", "אין משלוח התראות באב טיפוס.")}</p>
         <Form
+          className="set-card"
           submit={(d) =>
             preferences({ emailReminders: d.has("email"), inAppNotifications: d.has("app") })
           }
@@ -167,6 +170,7 @@ export function Settings() {
         <>
           <bdi dir="ltr">{mock ? t("Practice account", "חשבון התנסות") : account.user.email}</bdi>
           <Form
+            className="paper"
             submit={async (d) => {
               await client.updateProfile(uid, { name: value(d, "name") });
               await refreshAccount();
@@ -235,7 +239,7 @@ export function Settings() {
           <p>
             {t("Purchases are unavailable in this prototype.", "רכישות אינן זמינות באב הטיפוס.")}
           </p>
-          <To screen="trial" />
+          <To className="primary" screen="trial" />
         </section>
       );
     case "trial":
@@ -247,7 +251,7 @@ export function Settings() {
               "עם סיום הניסיון, הגישה תלויה במצב החשבון. אפשר לבדוק את המסלול הנוכחי."
             )}
           </p>
-          <To screen="billing" />
+          <To className="primary" screen="billing" />
         </>
       );
     case "approvals":
@@ -315,7 +319,7 @@ export function Settings() {
               {t("עברית", "English")}
             </Button>
           </section>
-          <div className="tiles">
+          <div className="tiles settings-list">
             {links.map((s) => (
               <To key={s} screen={s}>
                 {routes[s][lang]}

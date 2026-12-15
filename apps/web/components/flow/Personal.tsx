@@ -2,6 +2,7 @@ import { useState } from "react";
 import { type Fields, fail, type Row, reason, ulid, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { Area, Button, Empty, Field, Form, Select, To, useFlow, value } from "./ui";
+import { Mascot } from "./Zen";
 
 type Source = NonNullable<Fields["memories"]["source"]>;
 const normalize = (line: string) =>
@@ -99,7 +100,9 @@ function Memories() {
               }}
             />
             <Area required label={t("One memory per line", "זיכרון בכל שורה")} name="sourceText" />
-            <Button type="submit">{t("Review", "בדיקה")}</Button>
+            <Button className="primary" type="submit">
+              {t("Review", "בדיקה")}
+            </Button>
           </form>
         ) : (
           <>
@@ -146,6 +149,7 @@ function Memories() {
     <>
       <Form
         clear
+        className="line"
         label={t("Remember", "שמירה")}
         submit={(d) => create("memories", memory(value(d, "content"), null))}
       >
@@ -176,7 +180,10 @@ function Memories() {
       {!filtered.length && <Empty />}
       {filtered.map((m) => (
         <section key={m._id}>
-          <Form submit={(d) => update("memories", m._id, { content: value(d, "text") })}>
+          <Form
+            primary={false}
+            submit={(d) => update("memories", m._id, { content: value(d, "text") })}
+          >
             <Area
               label={t("Memory", "זיכרון")}
               required
@@ -334,6 +341,7 @@ function Coach() {
   if (panic)
     return (
       <section className="hero">
+        <Mascot pose="resting" />
         <h2>{t("Feel the ground beneath your feet.", "להרגיש את הרצפה מתחת לכפות הרגליים.")}</h2>
         <p>
           {t(
@@ -345,31 +353,122 @@ function Coach() {
       </section>
     );
   return (
-    <>
-      <p>
-        {t(
-          "Live replies need provider setup. You can review a local action here.",
-          "מענה חי דורש חיבור לספק. אפשר לבדוק כאן פעולה מקומית."
-        )}
-      </p>
-      <div className="line">
-        <Button onClick={() => ground(true)}>{t("I feel overwhelmed", "יש לי עומס")}</Button>
-        <Button onClick={() => panel(!voice)}>{t("Voice", "שיחה קולית")}</Button>
-        <To screen="history" />
-      </div>
-      {voice && (
-        <section>
+    <div className="coach-layout">
+      <div className="stack">
+        <div className="coach-turn">
+          <Mascot />
           <p>
             {t(
-              "Voice is unavailable until a provider is approved. No microphone is in use.",
-              "שיחה קולית דורשת ספק מאושר. המיקרופון אינו בשימוש."
+              "Live replies need provider setup. You can review a local action here.",
+              "מענה חי דורש חיבור לספק. אפשר לבדוק כאן פעולה מקומית."
             )}
           </p>
-          <Button onClick={() => panel(false)}>{t("Use text", "מעבר לטקסט")}</Button>
-          <To screen="tracking" />
-        </section>
-      )}
-      <section>
+        </div>
+        <div className="line">
+          <Button onClick={() => ground(true)}>{t("I feel overwhelmed", "יש לי עומס")}</Button>
+          <Button onClick={() => panel(!voice)}>{t("Voice", "שיחה קולית")}</Button>
+          <To screen="history" />
+        </div>
+        {voice && (
+          <section className="voice">
+            <p>
+              {t(
+                "Voice is unavailable until a provider is approved. No microphone is in use.",
+                "שיחה קולית דורשת ספק מאושר. המיקרופון אינו בשימוש."
+              )}
+            </p>
+            <Button className="link" onClick={() => panel(false)}>
+              {t("Use text", "מעבר לטקסט")}
+            </Button>
+            <To screen="tracking" />
+          </section>
+        )}
+        <div className="composer stack">
+          {" "}
+          <Area
+            label={t("Draft an action", "טיוטת פעולה")}
+            value={text}
+            onChange={(e) => {
+              write(e.target.value);
+              review("");
+            }}
+          />
+          {!proposal ? (
+            <div className="line">
+              {Object.entries({
+                tasks: t("Plan tasks", "תכנון משימות"),
+                notes: t("Note", "דף"),
+                templates: t("Template", "תבנית"),
+              }).map(([key, label]) => (
+                <Button
+                  className={key === "tasks" ? "primary" : undefined}
+                  key={key}
+                  disabled={!text.trim()}
+                  onClick={() => {
+                    renew(text.split("\n").map(() => uuid()));
+                    review(key);
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <section>
+              <h2>
+                {t("Review", "בדיקה")} ·{" "}
+                {proposal === "tasks"
+                  ? t("Tasks", "משימות")
+                  : proposal === "notes"
+                    ? t("Note", "דף")
+                    : t("Template", "תבנית")}
+              </h2>
+              <p dir="auto">{text}</p>
+              <Button
+                className="primary"
+                onClick={() =>
+                  run(
+                    async () => {
+                      if (crisis(text)) return fail("validation");
+                      const lines = text
+                        .trim()
+                        .split("\n")
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      if (proposal === "tasks")
+                        return client.addPlan(
+                          uid,
+                          lines.map((title, i) => ({ id: ids[i], title, dueAt: cal.at(day) }))
+                        );
+                      if (proposal === "notes")
+                        return create(
+                          "notes",
+                          { title: lines[0], body: text, pageType: "plain" },
+                          ids[0]
+                        );
+                      return create(
+                        "templates",
+                        { name: lines[0], body: text, periodType: "none" },
+                        ids[0]
+                      );
+                    },
+                    () => {
+                      review("");
+                      write("");
+                    }
+                  )
+                }
+              >
+                {t("Accept and save", "אישור ושמירה")}
+              </Button>
+              <Button onClick={() => review("")}>{t("Cancel", "ביטול")}</Button>
+            </section>
+          )}
+        </div>
+      </div>{" "}
+      <section className="coach-panel">
+        <h2>{t("Coach intensity", "עוצמת האימון")}</h2>
+        <Mascot pose={dial < 4 ? "leaning" : "steady"} />
         <Field
           label={`${t("Coach intensity", "עוצמת האימון")} · ${dial}`}
           type="range"
@@ -395,84 +494,7 @@ function Coach() {
           </Button>
         </div>
       </section>
-      <Area
-        label={t("Draft an action", "טיוטת פעולה")}
-        value={text}
-        onChange={(e) => {
-          write(e.target.value);
-          review("");
-        }}
-      />
-      {!proposal ? (
-        <div className="line">
-          {Object.entries({
-            tasks: t("Plan tasks", "תכנון משימות"),
-            notes: t("Note", "דף"),
-            templates: t("Template", "תבנית"),
-          }).map(([key, label]) => (
-            <Button
-              key={key}
-              disabled={!text.trim()}
-              onClick={() => {
-                renew(text.split("\n").map(() => uuid()));
-                review(key);
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-      ) : (
-        <section>
-          <h2>
-            {t("Review", "בדיקה")} ·{" "}
-            {proposal === "tasks"
-              ? t("Tasks", "משימות")
-              : proposal === "notes"
-                ? t("Note", "דף")
-                : t("Template", "תבנית")}
-          </h2>
-          <p dir="auto">{text}</p>
-          <Button
-            onClick={() =>
-              run(
-                async () => {
-                  if (crisis(text)) return fail("validation");
-                  const lines = text
-                    .trim()
-                    .split("\n")
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-                  if (proposal === "tasks")
-                    return client.addPlan(
-                      uid,
-                      lines.map((title, i) => ({ id: ids[i], title, dueAt: cal.at(day) }))
-                    );
-                  if (proposal === "notes")
-                    return create(
-                      "notes",
-                      { title: lines[0], body: text, pageType: "plain" },
-                      ids[0]
-                    );
-                  return create(
-                    "templates",
-                    { name: lines[0], body: text, periodType: "none" },
-                    ids[0]
-                  );
-                },
-                () => {
-                  review("");
-                  write("");
-                }
-              )
-            }
-          >
-            {t("Accept and save", "אישור ושמירה")}
-          </Button>
-          <Button onClick={() => review("")}>{t("Cancel", "ביטול")}</Button>
-        </section>
-      )}
-    </>
+    </div>
   );
 }
 export function Personal() {

@@ -1,4 +1,5 @@
 import { projectPageText } from "@tempo/utils";
+import { ArrowUpRight, CheckSquare, FileText } from "lucide-react";
 import { useState } from "react";
 import { week } from "@/lib/insforge/flow/dates";
 import { Prose } from "./Pages";
@@ -34,7 +35,7 @@ export function Explore() {
               "אין משימות? אפשר לכתוב שורה ולבחור מה לשמור."
             )}
           </p>
-          <To screen="dump" />
+          <To className="primary" screen="dump" />
         </section>
         <section>
           <p>{t("Start a blank page or use a template.", "אפשר לפתוח דף ריק או לבחור תבנית.")}</p>
@@ -70,9 +71,12 @@ export function Explore() {
     return (
       <>
         {search}
-        <div className="tiles">
+        <div className="tiles palette-list">
           {list.map((s) => (
-            <To key={s} screen={s} />
+            <To key={s} screen={s}>
+              {routes[s][lang]}
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </To>
           ))}
         </div>
         {!list.length && <Empty />}
@@ -99,9 +103,16 @@ export function Explore() {
         {search}
         {results.length ? (
           results.map((r) => (
-            <To key={r.id} screen={r.screen} id={r.id}>
-              <bdi>{r.title}</bdi>
-              <small dir="auto">{r.text.slice(0, 100)}</small>
+            <To className="result" key={r.id} screen={r.screen} id={r.id}>
+              {r.screen === "tasks" ? (
+                <CheckSquare size={19} aria-hidden="true" />
+              ) : (
+                <FileText size={19} aria-hidden="true" />
+              )}
+              <span>
+                <bdi>{r.title}</bdi>
+                <small dir="auto">{r.text.slice(0, 100)}</small>
+              </span>
             </To>
           ))
         ) : (
@@ -150,8 +161,11 @@ export function Explore() {
     <>
       {search}
       {shown.map((c) => (
-        <To key={c.slug} screen="plugin" id={c.slug}>
-          {c.title}
+        <To className="result" key={c.slug} screen="plugin" id={c.slug}>
+          <span>
+            {c.title}
+            <small>{c.description}</small>
+          </span>
         </To>
       ))}
       {!shown.length && <Empty />}
@@ -170,6 +184,7 @@ function Modules() {
         {t("Plain mode", "מצב פשוט")}
       </label>
       <Form
+        className="paper"
         label={item ? t("Approve outline", "אישור המתווה") : t("Preview draft", "תצוגה מקדימה")}
         submit={async (d) => {
           const title = value(d, "title");
@@ -277,7 +292,7 @@ function Study() {
       </Form>
       {!rows.flow_items.length && <Empty />}
       {rows.flow_items.map((c) => (
-        <section key={c._id}>
+        <section className="study-card" key={c._id}>
           <h2 dir="auto">{c.title}</h2>
           {c._id in scores && (
             <small>
@@ -339,7 +354,7 @@ function Stats({ period, choose }: { period: string; choose: (s: string) => void
       activity
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .map((r, i) => (
-          <To key={i} screen={r.screen} id={r.id}>
+          <To className="result" key={i} screen={r.screen} id={r.id}>
             <bdi>{r.title}</bdi>
             <small dir="ltr">
               {cal.date(r.updatedAt)} · {cal.time(r.updatedAt)}
@@ -389,7 +404,7 @@ function Stats({ period, choose }: { period: string; choose: (s: string) => void
       {!activity.some((r) => during(r.updatedAt)) ? (
         <Empty />
       ) : (
-        <div className="tiles">
+        <div className="tiles stats">
           {stats.map(([label, n]) => (
             <section key={label}>
               <strong className="feature">{n}</strong>

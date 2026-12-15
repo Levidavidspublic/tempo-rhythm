@@ -1,4 +1,5 @@
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
+import { FileText, LayoutTemplate } from "lucide-react";
 import { useState } from "react";
 import Markdown from "react-markdown";
 import { newTaskBlock, tempoFence } from "@/lib/editor/markdown-model";
@@ -61,7 +62,12 @@ export function Prose({
             />
           ) : (
             <div key={i} className="prose" dir="auto">
-              <Markdown skipHtml disallowedElements={["img", "a"]} unwrapDisallowed>
+              <Markdown
+                skipHtml
+                disallowedElements={["img", "a"]}
+                unwrapDisallowed
+                components={{ h1: ({ children }) => <h2>{children}</h2> }}
+              >
                 {s.source}
               </Markdown>
             </div>
@@ -143,19 +149,21 @@ export function MarkdownEditor({
   }
   return (
     <>
-      <Field
-        label={t("Title", "כותרת")}
-        required
-        value={title}
-        onChange={(e) => name(e.target.value)}
-      />
-      <div className="line">
-        <Button aria-pressed={preview} onClick={() => show(!preview)}>
-          {preview ? t("Edit", "עריכה") : t("Preview", "תצוגה מקדימה")}
-        </Button>
-        <Button className="primary" onClick={() => run(() => save(body))}>
-          {t("Save page", "שמירת דף")}
-        </Button>
+      <div className="editor-head">
+        <Field
+          label={t("Title", "כותרת")}
+          required
+          value={title}
+          onChange={(e) => name(e.target.value)}
+        />
+        <div className="line">
+          <Button aria-pressed={preview} onClick={() => show(!preview)}>
+            {preview ? t("Edit", "עריכה") : t("Preview", "תצוגה מקדימה")}
+          </Button>
+          <Button className="primary" onClick={() => run(() => save(body))}>
+            {t("Save page", "שמירת דף")}
+          </Button>
+        </div>
       </div>
       <Prose
         body={body}
@@ -221,7 +229,7 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
   const note = rows.notes.find((n) => n.pageType === period && n.date === date);
   return (
     <>
-      <div className="line">
+      <div className="line period-nav">
         <Button onClick={() => set(shift(date, -diff))}>{t("Previous", "הקודם")}</Button>
         <bdi>{date}</bdi>
         <Button onClick={() => set(shift(date, diff))}>{t("Next", "הבא")}</Button>
@@ -253,6 +261,7 @@ export function Pages() {
     <>
       {journal ? (
         <Form
+          className="paper"
           label={t("Add reflection", "הוספת מחשבה")}
           submit={async (d) =>
             go(
@@ -270,7 +279,7 @@ export function Pages() {
           <Area required name="body" label={t("Reflection", "מחשבות")} />
         </Form>
       ) : (
-        <Links to={["newPage", "daily", "weekly", "journal", "templates"]} />
+        <Links primary="newPage" to={["newPage", "daily", "weekly", "journal", "templates"]} />
       )}
       <Field
         type="search"
@@ -280,9 +289,13 @@ export function Pages() {
       />
       {!notes.length && <Empty />}
       {notes.map((n) => (
-        <div className="row" key={n._id}>
+        <div className="row note-row" key={n._id}>
           <To className="grow text" screen="page" id={n._id}>
-            <bdi>{n.title}</bdi>
+            <FileText size={20} aria-hidden="true" />
+            <span>
+              <bdi>{n.title}</bdi>
+              <small dir="auto">{projectPageText(n.body).searchText.slice(0, 90)}</small>
+            </span>
           </To>
           {journal ? (
             <small>{n.date}</small>
@@ -315,6 +328,7 @@ function Templates() {
           onChange={(e) => set(e.target.value)}
         />
         <Button
+          className="primary"
           disabled={!text.trim()}
           onClick={() => {
             setDraft(
@@ -399,6 +413,7 @@ function Templates() {
     <>
       {screen === "newPage" ? (
         <Form
+          className="line"
           label={t("Start blank", "יצירת דף ריק")}
           submit={async (d) =>
             go(
@@ -414,17 +429,23 @@ function Templates() {
           <Field name="title" required label={t("Title", "כותרת")} />
         </Form>
       ) : (
-        <Links to={["builder", "sketch", "modules"]} />
+        <Links primary="builder" to={["builder", "sketch", "modules"]} />
       )}
       <h2>{t("Preview a template", "תצוגה מקדימה של תבנית")}</h2>
-      {library.map((item) => (
-        <div className="row" key={item._id}>
-          <To className="text grow" screen="run" id={item._id}>
-            <bdi>{item.name}</bdi>
-          </To>
-          {"periodType" in item && <To screen="editor" id={item._id} />}
-        </div>
-      ))}
+      <div className="collection">
+        {library.map((item) => (
+          <section className="template-tile" key={item._id}>
+            <To className="text tile-title" screen="run" id={item._id}>
+              <LayoutTemplate size={20} aria-hidden="true" />
+              <bdi>{item.name}</bdi>
+            </To>
+            <p className="quiet" dir="auto">
+              {projectPageText(item.body).searchText.slice(0, 120)}
+            </p>
+            {"periodType" in item && <To screen="editor" id={item._id} />}
+          </section>
+        ))}
+      </div>
     </>
   );
 }
@@ -440,6 +461,7 @@ function Builder({ draft, template }: { draft: string; template?: Row<"templates
   return (
     <>
       <Form
+        className="builder"
         after={done}
         submit={(d) => {
           if (!body.trim()) return fail("validation");
@@ -475,6 +497,7 @@ function Builder({ draft, template }: { draft: string; template?: Row<"templates
           }
           change={preview ? undefined : set}
         />
+        {!preview && <BlockMenu body={body} set={set} />}
       </Form>
       {template && (
         <Button
@@ -485,5 +508,61 @@ function Builder({ draft, template }: { draft: string; template?: Row<"templates
         </Button>
       )}
     </>
+  );
+}
+
+// The builder works on the draft only. Preserve opaque or damaged fences verbatim.
+function BlockMenu({ body, set }: { body: string; set: (body: string) => void }) {
+  const { t } = useFlow();
+  const parts = parseTempoBlocks(body).flatMap((segment) => {
+    if (segment.kind !== "markdown") {
+      const editable = segment.kind === "valid" && segment.block.type !== "page-meta";
+      return [{ source: segment.source, editable, label: t("Tempo block", "מקטע טמפו") }];
+    }
+    const chunks = /```|~~~/.test(segment.source)
+      ? [segment.source]
+      : segment.source.split(/(?=^#{1,6} )/m);
+    return chunks.map((source) => ({
+      source,
+      editable: !!source.trim(),
+      label: source.trim().split("\n")[0].slice(0, 48),
+    }));
+  });
+  const indices = parts.flatMap((part, index) => (part.editable ? [index] : []));
+  if (!indices.length) return null;
+  function change(index: number, delta: number) {
+    const sources = parts.map((p) => p.source);
+    const here = indices[index],
+      there = indices[index + delta];
+    if (delta === 0) {
+      if (!confirm(t("Remove this block from the draft?", "להסיר את המקטע מהטיוטה?"))) return;
+      sources[here] = "";
+    } else {
+      if (there === undefined) return;
+      [sources[here], sources[there]] = [sources[there], sources[here]];
+      for (const i of [here, there]) {
+        if (i < parts.length - 1 && !sources[i].endsWith("\n")) sources[i] += "\n";
+      }
+    }
+    set(sources.join(""));
+  }
+  return (
+    <details className="block-menu">
+      <summary>{t("Arrange blocks", "סידור מקטעים")}</summary>
+      {indices.map((i, index) => (
+        <div className="row" key={i}>
+          <bdi className="grow">{parts[i].label}</bdi>
+          <Button disabled={!index} onClick={() => change(index, -1)}>
+            {t("Move up", "הזזה למעלה")}
+          </Button>
+          <Button disabled={index === indices.length - 1} onClick={() => change(index, 1)}>
+            {t("Move down", "הזזה למטה")}
+          </Button>
+          <Button className="remove" onClick={() => change(index, 0)}>
+            {t("Delete", "מחיקה")}
+          </Button>
+        </div>
+      ))}
+    </details>
   );
 }
