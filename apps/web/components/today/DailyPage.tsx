@@ -13,12 +13,16 @@ import { usePeriodPage } from "./usePeriodPage";
  * the Daily template on first open, with Next up on the paper above the body.
  */
 export function DailyPage({ dayStartMs, tasks }: { dayStartMs: number; tasks: readonly NextUpTask[] }) {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const date = localIsoDate(new Date(dayStartMs));
   const state = usePeriodPage("daily", date);
 
+  const dateLabel = new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-US", {
+    weekday: "long", month: "long", day: "numeric",
+  }).format(dayStartMs);
+
   const thisWeek = (
-    <Link className="tp-btn tp-btn--ghost tp-btn--sm" href={`/week/${weekKey(date)}`}>
+    <Link className="tp-btn tp-btn--secondary min-h-11" href={`/week/${weekKey(date)}`}>
       {t("today.thisWeek")}
     </Link>
   );
@@ -65,8 +69,11 @@ export function DailyPage({ dayStartMs, tasks }: { dayStartMs: number; tasks: re
         canDelete={false}
         lead={
           <section className="tp-page-content" aria-labelledby="nextup-eyebrow">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <time className="tp-eyebrow" dateTime={date}>{dateLabel}</time>
+              {thisWeek}
+            </div>
             <NextUpCard tasks={tasks} />
-            <div className="tp-page-meta">{thisWeek}</div>
           </section>
         }
       />

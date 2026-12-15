@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ReadView } from "@/components/editor/ReadView";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { TpIcon } from "@/components/tempo/TpIcon";
+import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
 import { api } from "@/convex/_generated/api";
 import { localIsoDate } from "@/lib/period-pages";
 import { templatePageDraft } from "@/lib/template-pages";
@@ -82,7 +82,12 @@ export function TemplateRun({ templateId }: { templateId: string }) {
   return (
     // The (bare) layout has no shell, so this page holds its own main landmark.
     <main className="tp-page tp-run" id="main" data-component="PageLayout">
-      <header className="tp-pagehead" data-component="PageHeader">
+      <TpIconSprite />
+      <Link href="/templates" className="tp-btn tp-btn--ghost min-h-11 justify-self-start">
+        <TpIcon name="chevron" size="sm" className="tp-icon--back" />
+        {t("tplRun.back")}
+      </Link>
+      <header className="tp-pagehead wrap-anywhere" data-component="PageHeader">
         <div className="tp-pagehead__text">
           <span className="tp-eyebrow">{t("tplRun.eyebrow")}</span>
           <h1 className="tp-pagehead__title" dir="auto">
@@ -96,7 +101,8 @@ export function TemplateRun({ templateId }: { templateId: string }) {
         </div>
       </header>
       <ProposalBanner periodType={template.periodType} title={title} />
-      <div className="tp-field">
+      <div className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="tp-field min-w-0">
         <label className="tp-label" htmlFor="template-run-title">
           {t("tplRun.title")}
         </label>
@@ -104,24 +110,28 @@ export function TemplateRun({ templateId }: { templateId: string }) {
           className="tp-input"
           id="template-run-title"
           dir="auto"
+          disabled={pending}
           value={title}
           placeholder={t("tplRun.optional")}
           onChange={(event) => setTitle(event.target.value)}
         />
       </div>
-      <section className="tp-surface" aria-label={t("tplRun.preview")}>
+      <section className="tp-surface wrap-anywhere" aria-label={t("tplRun.preview")}>
+        <h2 className="tp-eyebrow">{t("tplRun.preview")}</h2>
+        {draft && <p className="text-xl font-semibold" dir="auto">{draft.title}</p>}
         <p className="tp-small tp-muted">{t("tplRun.previewHint")}</p>
         <ReadView
           body={draft?.body ?? template.body}
           labels={{ minutes: t("editor.minutes"), brokenBlock: t("editor.broken"), template: t("editor.template") }}
         />
       </section>
+      </div>
       {error ? (
         <p className="tp-notice" data-tone="caution" role="alert">
           <span className="tp-notice__text">{error}</span>
         </p>
       ) : null}
-      <div className="tp-pagehead__actions">
+      <div className="tp-pagehead__actions border-t pt-4">
         <button type="button" className="tp-btn tp-btn--primary" onClick={onAccept} disabled={pending || !draft}>
           <TpIcon name="play" size="sm" />
           <span>{pending ? t("tplRun.creating") : t("tplRun.accept")}</span>

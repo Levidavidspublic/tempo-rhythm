@@ -278,18 +278,23 @@ function BuilderForm({ initial, mode, offerOutlines = false }: { initial: Templa
         </output>
       ) : null}
 
+      <nav aria-label={t("tb.title")} className="flex flex-wrap gap-2 px-4 lg:hidden">
+        <a className="tp-btn tp-btn--secondary min-h-11" href="#template-name">{t("tb.name")}</a>
+        <a className="tp-btn tp-btn--secondary min-h-11" href="#pv-h">{t("tb.pv.head")}</a>
+      </nav>
       {offerOutlines ? <HabitGoalTemplates blocked={pending ? "pending" : outlineLocked ? "locked" : null} onChoose={onChooseOutline} /> : null}
 
       <div className="tp-split tp-split--even bld-split" data-component="Split">
         <article className="tp-paper" data-component="PageEditor" aria-labelledby="template-name-label">
           <div className="tp-page__body">
             <div className="bld-fields">
+              <h2 className="tp-eyebrow">{t("tb.title")}</h2>
               <div className="tp-field" data-component="Field">
                 <label className="tp-label" id="template-name-label" htmlFor="template-name">
                   {t("tb.name")}
                 </label>
                 <input
-                  className="tp-input"
+                  className="tp-input scroll-mt-24"
                   id="template-name"
                   type="text"
                   dir="auto"
@@ -350,15 +355,15 @@ function BuilderForm({ initial, mode, offerOutlines = false }: { initial: Templa
         <section className="tp-surface bld-preview" data-component="TemplatePreview" aria-labelledby="pv-h">
           <div className="bld-row">
             <TpIcon name="page" size="sm" />
-            <h2 className="tp-eyebrow" id="pv-h">
+            <h2 className="tp-eyebrow scroll-mt-24" tabIndex={-1} id="pv-h">
               {t("tb.pv.head")}
             </h2>
           </div>
           {exampleDay ? <p className="tp-muted tp-small">{t("tb.pv.sub").replace("{day}", () => exampleDay)}</p> : null}
-          <div className="bld-preview__flow" id="pv-flow" aria-live="polite">
+          <div className="bld-preview__flow min-w-0 wrap-anywhere" id="pv-flow" aria-live="polite">
             {draft ? (
               <>
-                <h3 className="tp-page-title" dir="auto">
+                <h3 className="tp-page-title min-w-0" dir="auto">
                   {draft.title}
                 </h3>
                 {draft.body.trim() ? (

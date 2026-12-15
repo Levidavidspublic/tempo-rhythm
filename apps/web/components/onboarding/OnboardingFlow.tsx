@@ -24,7 +24,7 @@ import { NameStep } from "./NameStep";
 
 function Card({ children }: { children: ReactNode }) {
   return (
-    <div className="tp-auth-card" data-component="AuthCard">
+    <div className="tp-auth-card min-w-0 wrap-anywhere md:w-full! md:max-w-xl" data-component="AuthCard">
       {children}
     </div>
   );
@@ -231,12 +231,22 @@ export function OnboardingFlow() {
   return (
     <Card>
       <div className="ob-top">
-        <span className="tp-auth-card__brand">Tempo</span>
+        <span className="tp-auth-card__brand">
+          <span className="tp-rail__mark" aria-hidden="true">T</span>
+          Tempo
+        </span>
         <p className="tp-eyebrow" aria-live="polite">
           <span>{t("set.onb.step")}</span> <span className="tp-num">{step}</span> <span>{t("set.onb.of")}</span>{" "}
           <span className="tp-num">{ONBOARDING_STEPS}</span>
         </p>
       </div>
+
+      <progress
+        className="h-2 w-full accent-primary"
+        aria-label={t("set.onb.step")}
+        value={step}
+        max={ONBOARDING_STEPS}
+      />
 
       <StateOffline title="set.onb.offTitle" body="set.onb.offBody" />
 
@@ -261,10 +271,10 @@ export function OnboardingFlow() {
         {step === 1 ? (
           <section className="ob-step" aria-labelledby="s1-title">
             {stepTitle("s1-title", t("set.onb.s1Title"), t("set.onb.s1Lede"))}
-            <div className="ob-fieldsets">
+            <div className="ob-fieldsets sm:grid-cols-2">
               <fieldset className="ob-fieldset">
                 <legend className="tp-label">{t("set.onb.langLegend")}</legend>
-                <label className="tp-choice" data-component="Radio">
+                <label className="tp-choice rounded-xl border px-3 has-checked:border-primary has-checked:bg-muted" data-component="Radio">
                   <input
                     className="tp-radio"
                     type="radio"
@@ -277,7 +287,7 @@ export function OnboardingFlow() {
                     <span lang="en">English</span>
                   </span>
                 </label>
-                <label className="tp-choice" data-component="Radio">
+                <label className="tp-choice rounded-xl border px-3 has-checked:border-primary has-checked:bg-muted" data-component="Radio">
                   <input
                     className="tp-radio"
                     type="radio"
@@ -294,7 +304,7 @@ export function OnboardingFlow() {
               </fieldset>
               <fieldset className="ob-fieldset">
                 <legend className="tp-label">{t("set.onb.fontLegend")}</legend>
-                <label className="tp-choice" data-component="Radio">
+                <label className="tp-choice rounded-xl border px-3 has-checked:border-primary has-checked:bg-muted" data-component="Radio">
                   <input
                     className="tp-radio"
                     type="radio"
@@ -308,7 +318,7 @@ export function OnboardingFlow() {
                     <span className="tp-choice__hint">{t("set.onb.fontStdHint")}</span>
                   </span>
                 </label>
-                <label className="tp-choice" data-component="Radio">
+                <label className="tp-choice rounded-xl border px-3 has-checked:border-primary has-checked:bg-muted" data-component="Radio">
                   <input
                     className="tp-radio"
                     type="radio"
