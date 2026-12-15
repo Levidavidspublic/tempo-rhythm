@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -12,7 +13,7 @@ import { usePeriodPage } from "./usePeriodPage";
  * first open, and replaces the URL with the page's own.
  */
 export function WeekOpener({ weekKey }: { weekKey: string | null }) {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const router = useRouter();
   // The local date is only known in the browser.
   const [today, setToday] = useState<string | null>(null);
@@ -33,10 +34,24 @@ export function WeekOpener({ weekKey }: { weekKey: string | null }) {
 
   return (
     <div className="tp-paper" data-component="Page" aria-busy={state.status === "loading"}>
-      <div className="tp-page__body">
+      <div className="tp-page__body space-y-4">
+        <h1 className="tp-page-title">
+          {monday ? (
+            <time dateTime={monday}>
+              {new Date(`${monday}T12:00:00`).toLocaleDateString(lang, { dateStyle: "long" })}
+            </time>
+          ) : t("today.thisWeek")}
+        </h1>
         <p className={state.status === "error" ? undefined : "tp-muted"} role={state.status === "error" ? "alert" : undefined}>
           {message}
         </p>
+        {state.status === "ready" ? (
+          <Link className="tp-site-link" href={`/notes/${state.noteId}`}>{t("notes.title")}</Link>
+        ) : (
+          <Link className="tp-site-link" href={weekKey && !monday ? "/week" : "/today"}>
+            {weekKey && !monday ? t("today.thisWeek") : t("nav.today")}
+          </Link>
+        )}
         {state.status === "error" ? (
           <button className="tp-btn tp-btn--secondary" type="button" onClick={state.retry}>
             {t("today.retry")}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { useConvexAuth, useQuery } from "convex/react";
 import Link from "next/link";
 import { CarryOverStrip } from "@/components/carry-over-strip/CarryOverStrip";
@@ -43,6 +44,7 @@ function TodayWiredStrips() {
 }
 
 export function TodayScreen() {
+  const { t, lang } = useLocale();
   // Reactive bounds: refreshes across local midnight, on visibility change, and
   // on window focus, so quick-add and brain-dump-to-Today never tag tasks with
   // yesterday's `dueAt` after a tab is left open overnight.
@@ -105,12 +107,12 @@ export function TodayScreen() {
     return (
       <div className="container mx-auto max-w-5xl px-6 py-16 text-center">
         <SoftCard className="mx-auto max-w-xl">
-          <h1 className="font-heading text-2xl font-semibold text-foreground">Sign in required</h1>
+          <h1 className="font-heading text-2xl font-semibold text-foreground">{lang === "he" ? "נדרשת התחברות" : "Sign in required"}</h1>
           <p className="mt-3 text-muted-foreground">
-            We could not load your session. Sign in again to pick up where you left off.
+            {lang === "he" ? "יש להתחבר שוב כדי להמשיך." : "We could not load your session. Sign in again to pick up where you left off."}
           </p>
           <Button asChild className="mt-6">
-            <Link href="/sign-in">Sign in</Link>
+            <Link href="/sign-in?next=/today">{lang === "he" ? "כניסה" : "Sign in"}</Link>
           </Button>
         </SoftCard>
       </div>
@@ -121,14 +123,19 @@ export function TodayScreen() {
     <div className="container mx-auto max-w-5xl px-6 py-12">
       <div className="space-y-8">
         <TodayGreeting greetingName={profile.greetingName} />
+        <nav className="flex flex-wrap gap-4" aria-label={t("nav.today")}>
+          <a href="#daily-editor" className="tp-site-link">{t("notes.title")}</a>
+          <a href="#today-tasks" className="tp-site-link">{t("nav.tasks")}</a>
+          <Link className="tp-site-link" href="/plan">{t("nav.plan")}</Link>
+        </nav>
         <TodayChat />
-        <DailyPage dayStartMs={bounds.startMs} tasks={todayTasks} />
+        <div id="daily-editor"><DailyPage dayStartMs={bounds.startMs} tasks={todayTasks} /></div>
         <TodayWiredStrips />
         <TodayBrainDumpPanel dueAt={bounds.endMs - 1} />
         <TodayAgenda events={mapCalendarEventsToAgenda(calendarEvents)} />
         <div className="grid gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] xl:items-start">
           <TodayQuickAdd dueAt={bounds.endMs - 1} />
-          <TodayTaskList tasks={todayTasks} />
+          <div id="today-tasks"><TodayTaskList tasks={todayTasks} /></div>
         </div>
         <TodayEnergyRecommendations
           dueAt={bounds.endMs - 1}

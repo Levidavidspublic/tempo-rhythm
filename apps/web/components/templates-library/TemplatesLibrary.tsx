@@ -100,6 +100,7 @@ export function TemplatesLibrary() {
             <TpIcon name="plus" size="sm" />
             <span>{t("tpl.new")}</span>
           </Link>
+          <Link className="tp-btn tp-btn--ghost" href="/templates/sketch">{t("ts.h1")}</Link>
           {shell?.coachAvailable ? (
             <button type="button" className="tp-btn tp-btn--primary" onClick={shell.openCoach}>
               <TpIcon name="sparkle" size="sm" />

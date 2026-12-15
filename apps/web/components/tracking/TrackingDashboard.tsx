@@ -290,6 +290,9 @@ export function TrackingDashboard() {
           </div>
         </div>
         <p className="max-w-2xl text-muted-foreground">{t("track.lede")}</p>
+        <a className="tp-site-link inline-flex min-h-11 items-center" href="#session-intention">
+          {t("track.log")}
+        </a>
       </header>
 
       <section className="grid gap-4 sm:grid-cols-2">

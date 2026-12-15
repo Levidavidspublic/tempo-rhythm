@@ -220,6 +220,7 @@ function EditorForm({ template }: { template: SourceTemplate }) {
           <p className="tp-pagehead__sub">{readOnly ? t("te.readOnly") : t("te.sub")}</p>
         </div>
         <div className="tp-pagehead__actions">
+          <a className="tp-site-link" href="#sec-h">{t("te.sec.h")} · {count}</a>
           {readOnly ? (
             <button
               className="tp-btn tp-btn--primary"

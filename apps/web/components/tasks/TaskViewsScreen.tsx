@@ -557,11 +557,17 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
             {heading}
           </h1>
           <p className="tp-pagehead__sub">{summary}</p>
+          {taskStoreReady ? (
+            <button type="button" className="tp-site-link min-h-11"
+              onClick={() => titleInputRef.current?.focus()}>
+              {t("tasks.create")}
+            </button>
+          ) : null}
         </div>
       </header>
 
       <nav aria-label={t("tasks.views")} className="tk-views">
-        <ul className="tp-segmented">
+        <ul className="tp-segmented flex-wrap">
           {viewLinks.map((link) => (
             <li key={link.href}>
               <Link

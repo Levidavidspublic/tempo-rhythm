@@ -190,7 +190,7 @@ export function TemplateSketch() {
                 }}
               />
               <p className="tp-help" id="sk-help">
-                {t("ts.help")}
+                {t("ts.help")} <bdi className="tp-num">{outline.length}/{SKETCH_MAX_CHARS}</bdi>
               </p>
               {needName ? (
                 <p className="tp-error-text" id="sk-error">
