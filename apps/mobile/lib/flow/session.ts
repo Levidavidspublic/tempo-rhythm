@@ -1,10 +1,16 @@
 import {
   type Account,
   type Adapter,
+  type Creatable,
   type Data,
+  type Editable,
   errorCode,
+  type Fields,
   fail,
+  type Insert,
   isId,
+  type Resource,
+  type Row,
   type Session,
   type User,
 } from './types';
@@ -23,7 +29,36 @@ type Sdk = {
     verifyOtp(input: { email: string; otp: string }): Promise<TokenResponse>;
   };
 };
-type Facade = Data & {
+// Match each resource independently. The shared client infers its generic
+// projections from Zod, while the unlinked Expo branch uses plain TS fields.
+type Overloads<U> = (U extends unknown ? (value: U) => void : never) extends (
+  arg: infer F
+) => void
+  ? F
+  : never;
+type Facade = Omit<Data, 'list' | 'create' | 'update'> & {
+  list: Overloads<
+    { [K in Resource]: (uid: string, key: K) => Promise<Row<K>[]> }[Resource]
+  >;
+  create: Overloads<
+    {
+      [K in Creatable]: (
+        uid: string,
+        key: K,
+        fields: Insert<K>
+      ) => Promise<string>;
+    }[Creatable]
+  >;
+  update: Overloads<
+    {
+      [K in Editable]: (
+        uid: string,
+        key: K,
+        id: string,
+        patch: Partial<Fields[K]>
+      ) => Promise<string>;
+    }[Editable]
+  >;
   account(): Promise<Account>;
   requestCode(email: string): Promise<void>;
   current(): Promise<User>;
@@ -75,7 +110,7 @@ export async function previewAdapter<T extends Sdk>(options: {
     retryCount: 0,
   });
   if (client.getHttpClient().baseUrl !== previewOrigin) fail('forbidden');
-  const backend = createTempoBackend(client);
+  let backend = createTempoBackend(client);
   let pending = Promise.resolve();
   function serial<R>(action: () => Promise<R>) {
     const result = pending.then(action);
@@ -85,7 +120,11 @@ export async function previewAdapter<T extends Sdk>(options: {
     );
     return result;
   }
-  async function authenticate(response: TokenResponse, previous?: string) {
+  async function authenticate(
+    response: TokenResponse,
+    previous?: string,
+    address?: string
+  ) {
     const { data, error } = response;
     if (error) {
       const code = errorCode(error);
@@ -104,6 +143,7 @@ export async function previewAdapter<T extends Sdk>(options: {
       const user = await backend.current();
       if (
         !user.emailVerified ||
+        (address !== undefined && address !== user.email) ||
         !isId(user.id) ||
         (data.user && user.id !== data.user.id)
       )
@@ -116,7 +156,9 @@ export async function previewAdapter<T extends Sdk>(options: {
     }
   }
   return {
-    data: backend,
+    get data() {
+      return backend;
+    },
     account: () => backend.account(),
     restore: () =>
       serial(async () => {
@@ -143,7 +185,9 @@ export async function previewAdapter<T extends Sdk>(options: {
       serial(async () => {
         if (!/^\d{6}$/.test(otp)) fail('invalid-code');
         return authenticate(
-          await client.auth.verifyOtp({ email: normalize(email), otp })
+          await client.auth.verifyOtp({ email: normalize(email), otp }),
+          undefined,
+          normalize(email)
         );
       }),
     signOut: () =>
@@ -156,6 +200,7 @@ export async function previewAdapter<T extends Sdk>(options: {
           if (results.some((r) => r.status === 'rejected')) fail('unconfirmed');
         } finally {
           client.setAccessToken(null);
+          backend = createTempoBackend(client);
         }
       }),
   };
