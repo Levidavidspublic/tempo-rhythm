@@ -1,2 +1,4 @@
-import {Explore} from '@/components/flow/Explore'
-export default function Screen(){return <Explore/>}
+import { Explore } from '@/components/flow/Explore';
+export default function Screen() {
+  return <Explore />;
+}

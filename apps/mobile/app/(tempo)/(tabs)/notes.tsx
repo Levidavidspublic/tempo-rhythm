@@ -1,3 +1,5 @@
 // docs/design/v3/screens/mobile/notes.html
-import {Library} from '@/components/flow/Pages'
-export default function Screen(){return <Library/>}
+import { Library } from '@/components/flow/Pages';
+export default function Screen() {
+  return <Library />;
+}

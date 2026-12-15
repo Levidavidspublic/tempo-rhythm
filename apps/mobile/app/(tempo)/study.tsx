@@ -1,2 +1,4 @@
-import {Items} from '@/components/flow/Life'
-export default function Screen(){return <Items kind="card"/>}
+import { Items } from '@/components/flow/Life';
+export default function Screen() {
+  return <Items kind="card" />;
+}

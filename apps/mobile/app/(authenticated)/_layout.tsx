@@ -111,8 +111,12 @@ function SampleTabs() {
   );
 }
 
-import { useSegments } from 'expo-router'
-export default function AuthenticatedLayout(){
-const segments=useSegments() as string[]
-return segments.includes('page1')||segments.includes('page2')?<SampleTabs/>:<Redirect href="/today"/>
+import { useSegments } from 'expo-router';
+export default function AuthenticatedLayout() {
+  const segments = useSegments() as string[];
+  return segments.includes('page1') || segments.includes('page2') ? (
+    <SampleTabs />
+  ) : (
+    <Redirect href="/today" />
+  );
 }
