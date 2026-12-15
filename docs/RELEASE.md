@@ -32,11 +32,11 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 ## Rules
 
 - `release` is protected by the `factory-release` ruleset: changes only through a PR, the five checks
-  plus `CodeRabbit` must pass, the branch must be up to date, no force-push, no deletion.
+  plus `CodeRabbit` must pass, no force-push, no deletion. The branch does not have to be up to date
+  with `release` (strict mode is off, as on the older `master` flow).
 - `integration` keeps its own ruleset (`factory-integration`), unchanged.
-- Hostinger's Git auto-deploy branch must be `release`. On 2026-12-15 it was still `integration` (the switch
-  was held because Tempo's Hostinger build was failing); until it is switched, a merge into `integration`
-  can still deploy the live site.
+- Hostinger's Git auto-deploy branch was switched to `release` on 2026-12-15 at 15:43.
+- Owner check: before each release merge, verify in Hostinger that the auto-deploy branch is still `release`.
 - A failed Hostinger build keeps serving the previous build, so the live site stays up.
 - `master` is the older promotion branch. It is left as it was and is not used by this flow.
 
