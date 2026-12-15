@@ -181,6 +181,7 @@ export function A({
       accessibilityRole="button"
       accessibilityLabel={name ?? label}
       accessibilityState={{ disabled: dim, selected }}
+      aria-pressed={Platform.OS === 'web' ? selected : undefined}
       disabled={dim}
       onFocus={() => set(true)}
       onBlur={() => set(false)}
