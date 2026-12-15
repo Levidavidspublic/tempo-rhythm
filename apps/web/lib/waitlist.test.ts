@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { POST } from "../app/api/waitlist/route";
+import { WaitlistView, waitlistResult } from "../components/coming-soon/WaitlistForm";
 import {
   createRateLimiter,
   createWaitlistBrowserTokens,
@@ -108,5 +111,46 @@ describe("waitlist request guards", () => {
     const cookie = challenge.headers.get("set-cookie")?.split(";")[0] ?? "";
     for (let i = 1; i <= 5; i++) expect((await post(cookie, i)).status).toBe(200);
     expect((await post(cookie, 6)).status).toBe(429);
+  });
+});
+
+describe("waitlist form", () => {
+  function render(lang: "en" | "he", status?: number) {
+    return renderToStaticMarkup(
+      createElement(WaitlistView, {
+        lang,
+        note: "No spam, ever.",
+        status: status === undefined ? "idle" : waitlistResult(new Response(null, { status })),
+        onSubmit: () => {},
+      })
+    );
+  }
+
+  test("Hebrew localizes the form, consent and confirmation, keeping the address LTR", () => {
+    const form = render("he");
+    expect(form).toContain('lang="he" dir="rtl"');
+    expect(form).toContain("כתובת האימייל שלכם");
+    expect(form).toContain('dir="ltr"');
+    expect(form).toContain("הצטרפו לרשימת ההמתנה");
+    expect(form).toContain('aria-describedby="tf-waitlist-consent"');
+    expect(form).toContain("הודעה אחת כשיתפנה מקום");
+    expect(form).toContain("עוגייה בדפדפן");
+    expect(form).toContain("בלי ספאם");
+    expect(form).not.toMatch(/Your email|Join the waitlist|By joining|No spam/);
+    expect(render("he", 200)).toMatch(/<div data-joined=""><p role="status"[^>]*>אתם ברשימה/);
+  });
+
+  test("both limits give neutral retry guidance, distinct from a failed request", () => {
+    for (const [lang, limited, error] of [
+      ["en", "Too many attempts. Please try again in a few minutes.", "Try again in a moment."],
+      ["he", "היו יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.", "נסו שוב בעוד רגע."],
+    ] as const) {
+      const html = render(lang, 429);
+      expect(html).toMatch(/<div><p role="alert"/);
+      expect(html).toContain(`>${limited}</p>`);
+      expect(html).not.toContain(error);
+      expect(html).toContain('<div data-joined="" hidden="">');
+      expect(render(lang, 502)).toContain(error);
+    }
   });
 });
