@@ -250,10 +250,13 @@ export function LinkRow({
   onPress?: () => void;
 }) {
   const { c, lang, busy } = useFlow();
+  const [focus, setFocus] = useState(false);
   const Chevron = lang === 'he' ? ChevronLeft : ChevronRight;
   return (
     <Pressable
       accessibilityRole="link"
+      onFocus={() => setFocus(true)}
+      onBlur={() => setFocus(false)}
       accessibilityLabel={title}
       disabled={busy}
       onPress={onPress ?? (() => go(href!))}
@@ -262,7 +265,7 @@ export function LinkRow({
         minHeight: 52,
         borderBottomWidth: 1,
         borderColor: c.line,
-        backgroundColor: pressed ? c.hover : undefined,
+        backgroundColor: focus ? c.infoWash : pressed ? c.hover : undefined,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
@@ -514,13 +517,14 @@ export function Read<K extends Resource>({
   keys: readonly K[];
   children: (rows: Pick<Rows, K>) => ReactNode;
 }) {
-  const { api, t, versions, run } = useFlow();
+  const { api, t, versions, revision, run } = useFlow();
   const [data, store] = useState<Pick<Rows, K>>();
   const [failed, mark] = useState(false);
   const [attempt, retry] = useState(0);
   const request = JSON.stringify({
     keys,
     attempt,
+    revision,
     versions: keys.map((k) => versions[k]),
   });
   useEffect(() => {

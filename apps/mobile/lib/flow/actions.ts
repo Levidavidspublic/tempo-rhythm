@@ -90,3 +90,10 @@ export function crisis(text: string) {
     input
   );
 }
+
+export function validPhrase(text: string) {
+  return (
+    !!text.trim() &&
+    !/[\p{Extended_Pictographic}\p{Regional_Indicator}]|\u20e3/u.test(text)
+  );
+}

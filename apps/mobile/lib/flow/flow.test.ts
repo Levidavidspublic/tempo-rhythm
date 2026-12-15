@@ -171,8 +171,8 @@ test('day, check-in and time block constraints', async () => {
     habitId,
     localDate: date,
     startMinute: 0,
-    startsAtMs: 0,
-    endsAtMs: 300000,
+    startsAtMs: clock().at(date),
+    endsAtMs: clock().at(date) + 300000,
     durationMinutes: 5,
   });
   const version = (await client.list('time_blocks'))[0].updatedAt;

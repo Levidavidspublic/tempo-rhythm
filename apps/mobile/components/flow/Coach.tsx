@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { candidates, crisis } from '@/lib/flow/actions';
+import { candidates, crisis, validPhrase } from '@/lib/flow/actions';
 import { shift } from '@/lib/flow/dates';
 import {
   type Fields,
@@ -529,7 +529,7 @@ function Reminder({ item }: { item?: Nag }) {
   const [label, set] = useState(item?.label ?? '');
   const [text, write] = useState('');
   const [accepted, allow] = useState(false);
-  const valid = !!text.trim() && !/\p{Extended_Pictographic}/u.test(text);
+  const valid = validPhrase(text);
   return (
     <Card>
       <Field

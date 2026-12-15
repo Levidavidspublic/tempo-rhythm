@@ -49,9 +49,17 @@ export class OwnerClient {
     return this.call(() => this.data.list(this.uid, k));
   }
   private async write<K extends Resource, T>(k: K, op: () => Promise<T>) {
-    const result = await this.call(op);
-    this.changed(k);
-    return result;
+    try {
+      const result = await this.call(op);
+      this.changed(k);
+      return result;
+    } catch (error) {
+      if (
+        ['conflict', 'missing', 'stale', 'expired'].includes(errorCode(error))
+      )
+        this.changed(k);
+      throw error;
+    }
   }
   async create<K extends Creatable>(k: K, fields: Fields[K], id = uuid()) {
     // Generated IDs cannot be replayed safely after an ambiguous response.

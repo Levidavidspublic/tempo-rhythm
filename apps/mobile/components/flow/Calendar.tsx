@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { open, sorted } from '@/lib/flow/actions';
 import {
+  clock,
   hhmm,
   intersects,
   minutes,
@@ -280,6 +281,13 @@ function BlockForm({
   close: () => void;
 }) {
   const { api, t, zone } = useFlow();
+  const schedule = clock(
+    db.day_plans.find((p) => p.localDate === day)?.timezone ?? zone.timeZone
+  );
+  const [blockId] = useState(uuid);
+  const stale =
+    old &&
+    db.time_blocks.find((b) => b._id === old._id)?.updatedAt !== old.updatedAt;
   const [title, set] = useState(old?.title ?? '');
   const [time, at] = useState(hhmm(old?.startMinute ?? 540));
   const [duration, estimate] = useState(String(old?.durationMinutes ?? 30));
@@ -342,7 +350,12 @@ function BlockForm({
       <Row>
         <A
           primary
-          label={t('Save block', 'שמירת מקטע')}
+          disabled={stale}
+          label={
+            stale
+              ? t('Reopen this block', 'יש לפתוח את המקטע מחדש')
+              : t('Save block', 'שמירת מקטע')
+          }
           onPress={async () => {
             requireValid(
               title.trim() &&
@@ -350,7 +363,7 @@ function BlockForm({
                 +duration >= 5 &&
                 +duration <= 720
             );
-            const startsAtMs = zone.at(day, time);
+            const startsAtMs = schedule.at(day, time);
             const details = {
               title: title.trim(),
               startMinute: minutes(time),
@@ -369,7 +382,7 @@ function BlockForm({
                   }
                 : {
                     action: 'create',
-                    id: uuid(),
+                    id: blockId,
                     localDate: day,
                     ...details,
                     ...(kind === 'task' && link
@@ -433,7 +446,9 @@ function DayPlan({ db, day }: { db: PlanData; day: string }) {
             energy,
             localDate: day,
             timezone: zone.timeZone,
-            topTaskIds: top,
+            topTaskIds: top.filter((id) =>
+              db.tasks.some((task) => task._id === id)
+            ),
             status: 'committed' as const,
             committedAt: Date.now(),
           };

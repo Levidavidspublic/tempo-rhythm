@@ -82,8 +82,10 @@ function useController(live?: Adapter) {
   const [loading, load] = useState(Boolean(live));
   const [blocked, block] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState('');
   const [error, setError] = useState<Code>();
   const [undo, setUndo] = useState<Undo[]>([]);
+  const [revision, invalidate] = useState(0);
   const [versions, setVersions] = useState<Partial<Record<Resource, number>>>(
     {}
   );
@@ -123,6 +125,7 @@ function useController(live?: Adapter) {
     current.current?.owner?.close();
     current.current = undefined;
     publish(undefined);
+    setPendingEmail('');
     setUndo([]);
     answer({});
     setError(undefined);
@@ -176,6 +179,7 @@ function useController(live?: Adapter) {
       current.current = entry;
       publish(entry);
       if (pref?.locale) setLang(pref.locale);
+      if (reuse) invalidate((n) => n + 1);
       block(false);
     } catch (e) {
       if (token !== epoch.current) return;
@@ -227,6 +231,7 @@ function useController(live?: Adapter) {
       })
       .catch(() => {});
     const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') tick(Date.now());
       const existing = current.current;
       if (s === 'active' && existing && existing.adapter === start.live) {
         void start.resolve(existing.adapter).catch(() => {});
@@ -301,6 +306,7 @@ function useController(live?: Adapter) {
     error,
     setError,
     versions,
+    revision,
     changed,
     generation,
     exit,
@@ -308,6 +314,8 @@ function useController(live?: Adapter) {
     live,
     destination,
     start: () => resolve(practice()),
+    pendingEmail,
+    setPendingEmail,
     verify: async (email: string, code: string) => {
       if (!live) fail('unavailable');
       const user = await live.verifyCode(email, code);

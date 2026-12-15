@@ -86,15 +86,28 @@ export function Policies() {
   );
 }
 export function SignIn({ signup = false }: { signup?: boolean }) {
-  const { t, live, start, verify, gate, refresh, exit } = useFlow();
-  const [email, address] = useState('');
+  const {
+    t,
+    live,
+    start,
+    verify,
+    gate,
+    refresh,
+    exit,
+    pendingEmail,
+    setPendingEmail,
+  } = useFlow();
+  const [email, address] = useState(pendingEmail);
   const [otp, code] = useState('');
-  const [sent, step] = useState(false);
+  const [sent, step] = useState(Boolean(pendingEmail));
   const send = async () => {
     if (!live) return;
     await live.requestCode(normalize(email));
     code('');
-    step(true);
+    if (signup) {
+      setPendingEmail(normalize(email));
+      router.replace('/sign-in');
+    } else step(true);
   };
   if (gate === 'error' || gate === 'waiting')
     return (
@@ -159,6 +172,7 @@ export function SignIn({ signup = false }: { signup?: boolean }) {
               <A
                 label={t('Edit address', 'עריכת כתובת')}
                 onPress={() => {
+                  setPendingEmail('');
                   step(false);
                   code('');
                 }}

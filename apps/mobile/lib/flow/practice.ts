@@ -1,4 +1,5 @@
-import { validDay, validZone } from './dates';
+import { validPhrase } from './actions';
+import { clock, hhmm, validDay, validZone, weekStart } from './dates';
 import {
   type Account,
   type Adapter,
@@ -126,7 +127,9 @@ export function practice(now = Date.now): Adapter {
         fail('conflict');
     }
     if ('pageType' in f && (f.pageType === 'daily' || f.pageType === 'weekly'))
-      requireValid(f.date);
+      requireValid(
+        f.date && (f.pageType === 'daily' || weekStart(f.date) === f.date)
+      );
     if ('habitId' in f) get('habits', f.habitId);
     if ('taskId' in f && f.taskId) get('tasks', f.taskId);
     if ('timeZone' in f && f.timeZone != null)
@@ -168,16 +171,14 @@ export function practice(now = Date.now): Adapter {
       );
     if (k === 'nags') {
       const n = f as Fields['nags'];
+      const phrases = n.phrases ?? [];
+      const acceptedPhrases = phrases.filter((p) => p.status === 'accepted');
       requireValid(
         n.label.trim() &&
           n.label.length <= 60 &&
-          (!n.enabled ||
-            n.phrases?.some(
-              (p) =>
-                p.status === 'accepted' &&
-                p.text.trim() &&
-                !/\p{Extended_Pictographic}/u.test(p.text)
-            ))
+          (!n.enabled || acceptedPhrases.length) &&
+          acceptedPhrases.every((p) => validPhrase(p.text)) &&
+          new Set(phrases.map((p) => p.id)).size === phrases.length
       );
     }
   }
@@ -338,8 +339,20 @@ export function practice(now = Date.now): Adapter {
               status: 'planned' as const,
             }
           : get('time_blocks', id);
+      const plan = visible('day_plans').find(
+        (p) => p.localDate === base.localDate
+      );
+      const zone = clock(
+        plan?.timezone ?? visible('user_preferences')[0]?.timeZone
+      );
+      requireValid(
+        startsAtMs % 60000 === 0 &&
+          zone.day(startsAtMs) === base.localDate &&
+          zone.time(startsAtMs) === hhmm(startMinute)
+      );
       return put('time_blocks', id, {
         ...base,
+        dayPlanId: plan?._id ?? null,
         title,
         kind,
         startMinute,

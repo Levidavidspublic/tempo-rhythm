@@ -4,6 +4,7 @@ const two = (n: number) => String(n).padStart(2, '0');
 const civil = (day: string) => new Date(day + 'T00:00:00Z');
 export function validDay(day: string) {
   return (
+    !day.startsWith('0000-') &&
     /^\d{4}-\d\d-\d\d$/.test(day) &&
     Number.isFinite(+civil(day)) &&
     civil(day).toISOString().slice(0, 10) === day
@@ -33,7 +34,11 @@ export function isoWeek(day: string) {
   );
 }
 export function mondayOf(week: string) {
-  if (!/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/.test(week)) return;
+  if (
+    week.startsWith('0000-') ||
+    !/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/.test(week)
+  )
+    return;
   const day = shift(
     weekStart(week.slice(0, 4) + '-01-04'),
     7 * (Number(week.slice(6)) - 1)
@@ -43,7 +48,7 @@ export function mondayOf(week: string) {
 export function validZone(zone: string) {
   try {
     new Intl.DateTimeFormat('en', { timeZone: zone });
-    return Boolean(zone);
+    return !!zone && !/^[+-]/.test(zone);
   } catch {
     return false;
   }
