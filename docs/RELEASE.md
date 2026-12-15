@@ -21,11 +21,14 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 4. **Merge = deploy.** Amit merges the release PR. Hostinger's Git auto-deploy builds `release`
    and the live site serves it. Nobody pushes to `release` directly.
 
-   Until the follow-ups are built, Amit checks three things by hand:
+   Until the follow-ups are built, Amit checks four things by hand:
    - **Before merging:** CodeRabbit left an **APPROVED review on the current head commit**. A green
      `CodeRabbit` check alone is not enough: it can also mean the review was skipped (follow-up #2276).
    - **Before merging:** the "Before promotion" checks in `docs/operations/hostinger-insforge-release.md`
      (InsForge migration ledger, approved account gates, recorded recovery build) (follow-up #2277).
+   - **Before merging:** if a recovery change merged into `release` after this PR's preview ran, the PR has
+     been updated with it and `e2e-preview` and the other checks passed again on the new head commit
+     (see "Open release PRs after a recovery change" under Rules).
    - **After merging:** the public health endpoint reports the full merge commit SHA. A green merge only
      starts the Hostinger build; a failed build keeps serving the old one (follow-up #2277).
 
@@ -34,6 +37,17 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 - `release` is protected by the `factory-release` ruleset: changes only through a PR, the five checks
   plus `CodeRabbit` must pass, no force-push, no deletion. The branch does not have to be up to date
   with `release` (strict mode is off, as on the older `master` flow).
+- **Open release PRs after a recovery change.** Because strict mode is off, GitHub does not make a release
+  PR pick up changes that land on `release` after its preview passed. `e2e-preview` tests the PR's head
+  commit on the Hostinger preview, so a release PR is only checked on what will go live if its head already
+  contains everything on `release`. So, after any recovery change merges into `release`:
+  - Whoever merged it re-checks the open release PRs straight away.
+  - Every open release PR is updated with the latest `release`. Its head is `integration`, which only
+    changes through PRs, so GitHub's "Update branch" button cannot be used: bring the recovery change into
+    `integration` with a normal PR (step 3 of "Recover the live site").
+  - That new head commit re-runs `e2e-preview` (it runs on every push to the PR) on the combined code.
+    The release PR may merge only after that new preview and all required checks, plus the CodeRabbit
+    approval, pass on the new head commit.
 - `integration` keeps its own ruleset (`factory-integration`), unchanged.
 - Hostinger's Git auto-deploy branch was switched to `release` on 2026-12-15 at 15:43.
 - Owner check: before each release merge, verify in Hostinger that the auto-deploy branch is still `release`.
