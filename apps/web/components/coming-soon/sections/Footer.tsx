@@ -1,6 +1,8 @@
 // Ported from the design export (public-coming-soon.html). Markup is the export's, converted to JSX;
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
-export function Footer() {
+import type { ReactNode } from "react";
+
+export function Footer({ children }: { children?: ReactNode }) {
   return (
     <footer
       className="tf-reveal"
@@ -41,6 +43,7 @@ export function Footer() {
       <p style={{ margin: "0", maxWidth: "52ch" }}>
         Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line.
       </p>
+      {children}
     </footer>
   );
 }

@@ -10,6 +10,9 @@ import {
 describe("launch-only public boundary", () => {
   test("launch is explicit and an ordinary preview is still the app", () => {
     expect(getSurface({ TEMPO_SURFACE: "launch-only" })).toBe("launch-only");
+    for (const VERCEL_ENV of ["preview", "production"]) {
+      expect(getSurface({ TEMPO_SURFACE: "launch-only", VERCEL_ENV })).toBe("launch-only");
+    }
     expect(getSurface({ VERCEL_ENV: "preview" })).toBe("app");
   });
 
@@ -23,6 +26,7 @@ describe("launch-only public boundary", () => {
         "/api/health",
         "/favicon.ico",
         "/_next/static/chunks/main-123.js",
+        "/_next/static/chunks/0~runtime-123.js",
         "/_next/static/chunks/hero.css",
         "/_next/static/media/font.woff2",
       ]) {
@@ -45,6 +49,16 @@ describe("launch-only public boundary", () => {
       ["/api/insforge/session", "POST"],
       ["/coming-soon", "GET"],
       ["/sign-in", "GET"],
+      ["/sign-in/verify", "GET"],
+      ["/sign-up", "GET"],
+      ["/api/auth/insforge/refresh", "POST"],
+      ["/api/mcp", "POST"],
+      ["/tasks", "GET"],
+      ["/dashboard", "GET"],
+      ["/billing", "GET"],
+      ["/checkout", "POST"],
+      ["/api/whop/webhook", "GET"],
+      ["/_next/data/build/index.json", "GET"],
       ["/app", "GET"],
       ["/today", "HEAD"],
       ["/pricing", "GET"],
@@ -53,13 +67,43 @@ describe("launch-only public boundary", () => {
       ["/_next/data/build/today.json", "GET"],
       ["/_next/image", "GET"],
       ["/_next/static/chunks/app.js.map", "GET"],
+      ["/_next/static/chunks/app.js/extra", "GET"],
+      ["/_next/static/chunks/./main.js", "GET"],
+      ["/notes/example.css", "GET"],
       ["/_next/static/%2e%2e/private.js", "GET"],
       ["/_next/static/../private.js", "GET"],
     ] as const) {
       expect(decideLaunchRequest(path, method, false)).toEqual({ action: "not-found" });
     }
-    expect(decideLaunchRequest("/", "GET", true)).toEqual({ action: "not-found" });
-    expect(decideLaunchRequest("/api/waitlist", "POST", true)).toEqual({ action: "not-found" });
+  });
+
+  test("rejects Next data requests marked by a header even after path normalization", () => {
+    expect(decideLaunchRequest("/", "GET", false, true)).toEqual({ action: "not-found" });
+    expect(decideLaunchRequest("/api/health", "HEAD", false, true)).toEqual({
+      action: "not-found",
+    });
+    expect(decideLaunchRequest("/api/waitlist", "POST", false, true)).toEqual({
+      action: "not-found",
+    });
+  });
+
+  test("rejects action headers even on allowed paths, and every unlisted method", () => {
+    for (const path of [
+      "/",
+      "/api/health",
+      "/favicon.ico",
+      "/_next/static/chunks/0~main.js",
+      "/api/waitlist",
+    ]) {
+      for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        expect(decideLaunchRequest(path, method, true)).toEqual({ action: "not-found" });
+        const allowed =
+          path === "/api/waitlist" ? method === "POST" : method === "GET" || method === "HEAD";
+        if (!allowed) {
+          expect(decideLaunchRequest(path, method, false)).toEqual({ action: "not-found" });
+        }
+      }
+    }
   });
 });
 

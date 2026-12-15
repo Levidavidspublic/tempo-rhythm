@@ -106,7 +106,12 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
   if (surface === "launch-only") {
     return publicSurfaceResponse(
       request,
-      decideLaunchRequest(pathname, request.method, request.headers.has("next-action"))
+      decideLaunchRequest(
+        pathname,
+        request.method,
+        request.headers.has("next-action"),
+        request.headers.has("x-nextjs-data")
+      )
     );
   }
   // Keep the previous framework-path passthrough for the app and legacy coming-soon surface.

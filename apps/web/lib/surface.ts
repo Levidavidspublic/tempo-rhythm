@@ -4,11 +4,11 @@
  * - "coming-soon": only the coming-soon page, the waitlist API, the payment webhook and the
  *   release health check exist. Every other path answers 404. No sign-in, no app routes, no
  *   backend client.
- * - "launch-only": the public hero, waitlist and health endpoints, and static assets.
+ * - "launch-only": the public landing page, waitlist and health endpoints, and static assets.
  * - "app": the full app.
  *
  * Deny by default on live: the Vercel production environment is "coming-soon" unless
- * TEMPO_SURFACE says "app". Everywhere else is "app" unless TEMPO_SURFACE says "coming-soon".
+ * an explicit surface is selected. Other environments default to "app".
  */
 export type Surface = "coming-soon" | "launch-only" | "app";
 
@@ -36,15 +36,17 @@ export function getSurface(env: SurfaceEnv = process.env): Surface {
   return env.VERCEL_ENV === "production" ? "coming-soon" : "app";
 }
 
-const LAUNCH_ASSET_PATH = /^\/_next\/static\/(?:[\w.-]+\/)*[\w.-]+\.(?:css|js|mjs|woff2?)$/;
+// Turbopack uses tildes in chunk filenames. Keep the directory and extension restrictions.
+const LAUNCH_ASSET_PATH = /^\/_next\/static\/(?:[\w.-]+\/)*[\w.~-]+\.(?:css|js|mjs|woff2?)$/;
 
-/** Only the public hero, its static assets, and the exact waitlist and health methods can run. */
+/** Only the public landing page, its static assets, and the exact waitlist and health methods can run. */
 export function decideLaunchRequest(
   pathname: string,
   method: string,
-  hasServerAction: boolean
+  hasServerAction: boolean,
+  hasNextDataHeader = false
 ): ComingSoonDecision {
-  if (hasServerAction) return { action: "not-found" };
+  if (hasServerAction || hasNextDataHeader) return { action: "not-found" };
   if (pathname === "/api/waitlist" && method === "POST") return { action: "next" };
   if (method !== "GET" && method !== "HEAD") return { action: "not-found" };
   if (pathname === "/") return { action: "rewrite", to: COMING_SOON_PATH };

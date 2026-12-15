@@ -2,7 +2,7 @@
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
 import type { CSSProperties } from "react";
 
-export function Problem() {
+export function Problem({ launchOnly }: { launchOnly: boolean }) {
   return (
     <section style={{ maxWidth: "1200px", margin: "0 auto", padding: "80px 24px" }}>
       <div className="tf-reveal" style={{ position: "relative", isolation: "isolate" }}>
@@ -140,7 +140,9 @@ export function Problem() {
               margin: "8px 0 0",
             }}
           >
-            Red badges. A clock that counts what you missed. Another app that makes you feel behind.
+            {launchOnly
+              ? "Red badges. Lost streaks. “Overdue.” Another app that makes you feel behind."
+              : "Red badges. A clock that counts what you missed. Another app that makes you feel behind."}
           </p>
         </div>
         <div
