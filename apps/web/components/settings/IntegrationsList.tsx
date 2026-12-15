@@ -18,10 +18,6 @@ export function IntegrationsList() {
   const { t } = useLocale();
   return (
     <>
-      <nav className="flex flex-wrap gap-3" aria-label={t("set.nav.integ")}>
-        <a className="tp-site-link" href="#access-title">{t("exec.hub.controlTitle")}</a>
-        <a className="tp-site-link" href="#now-title">{t("exec.hub.otherTitle")}</a>
-      </nav>
       <ExecutorConnection />
       <section
         className="tp-settings-section"
@@ -33,10 +29,10 @@ export function IntegrationsList() {
             {t("exec.hub.controlTitle")}
           </h2>
         </div>
-        <ul className="tp-list" data-component="ListRow">
+        <ul className="grid gap-2 sm:grid-cols-2" data-component="ListRow">
           {ACCESS_NOTES.map((note) => (
             <li key={note.text}>
-              <div className="tp-list-row tp-setting-row">
+              <div className="tp-list-row tp-setting-row h-full items-start">
                 <span className="tp-list-row__icon">
                   <TpIcon name={note.icon} size="sm" />
                 </span>
@@ -51,7 +47,7 @@ export function IntegrationsList() {
             <span className="tp-help">{t("exec.hub.askBody")}</span>
           </div>
           <div className="tp-setting-row__control">
-            <Link className="tp-btn tp-btn--ghost" href="/ask-founder">
+            <Link className="tp-btn tp-btn--ghost min-h-11" href="/ask-founder">
               <span>{t("set.integ.askBtn")}</span>
               <TpIcon name="chevron" size="sm" flip />
             </Link>
@@ -74,7 +70,7 @@ export function IntegrationsList() {
             <span className="tp-help">{t("set.integ.memHelp")}</span>
           </div>
           <div className="tp-setting-row__control">
-            <Link className="tp-btn tp-btn--secondary" href="/settings/memory">
+            <Link className="tp-btn tp-btn--secondary min-h-11" href="/settings/memory">
               <TpIcon name="upload" size="sm" />
               <span>{t("set.integ.memBtn")}</span>
             </Link>
