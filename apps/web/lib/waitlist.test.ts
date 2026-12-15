@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { POST } from "../app/api/waitlist/route";
 import { WaitlistView, waitlistResult } from "../components/coming-soon/WaitlistForm";
+import * as signup from "./insforge/waitlist-signup";
 import {
   createRateLimiter,
   createWaitlistBrowserTokens,
@@ -111,6 +112,57 @@ describe("waitlist request guards", () => {
     const cookie = challenge.headers.get("set-cookie")?.split(";")[0] ?? "";
     for (let i = 1; i <= 5; i++) expect((await post(cookie, i)).status).toBe(200);
     expect((await post(cookie, 6)).status).toBe(429);
+  });
+
+  test("the email window starts at admission and follows the address across browsers", async () => {
+    const host = "waitlist.example.test";
+    const origin = `https://${host}`;
+    const post = (cookie: string, email: string) =>
+      POST(
+        new Request(`${origin}/api/waitlist`, {
+          method: "POST",
+          headers: { host, origin, cookie },
+          body: JSON.stringify({ email }),
+        })
+      );
+    const address = "join@example.test";
+    async function newBrowser() {
+      const challenge = await post("", address);
+      expect(challenge.status).toBe(428);
+      return challenge.headers.get("set-cookie")?.split(";")[0] ?? "";
+    }
+
+    const start = Date.now();
+    const clock = spyOn(Date, "now").mockReturnValue(start);
+    const config = spyOn(signup, "missingWaitlistEnv").mockReturnValue([]);
+    const save = spyOn(signup, "saveWaitlistSignup").mockResolvedValue({ result: "saved" });
+    try {
+      const first = await newBrowser();
+      const second = await newBrowser();
+      expect(first).not.toBe(second);
+
+      // Advance the clock while POST is awaiting the body of the first request.
+      const pending = post(first, "  Join@Example.test  ");
+      clock.mockReturnValue(start + 20_000);
+      expect((await pending).status).toBe(200);
+      expect((await post(first, address)).status).toBe(200);
+      expect((await post(first, address.toUpperCase())).status).toBe(200);
+
+      // More than ten minutes since request start, but only 9m50s since admission.
+      clock.mockReturnValue(start + 610_000);
+      const limited = await post(second, address);
+      expect(limited.status).toBe(429);
+      expect(await limited.json()).toEqual({ ok: false, reason: "slow_down" });
+      expect(save.mock.calls.map(([email]) => email)).toEqual([address, address, address]);
+      expect((await post(second, "other@example.test")).status).toBe(200);
+
+      clock.mockReturnValue(start + 620_000);
+      expect((await post(second, address)).status).toBe(200);
+    } finally {
+      save.mockRestore();
+      config.mockRestore();
+      clock.mockRestore();
+    }
   });
 });
 

@@ -62,7 +62,7 @@ export async function POST(request: Request): Promise<Response> {
   if (input.kind === "ignore") {
     return json({ ok: true }, 200);
   }
-  if (!allowEmail(await waitlistDocumentId(input.email), now)) {
+  if (!allowEmail(await waitlistDocumentId(input.email), Date.now())) {
     return json({ ok: false, reason: "slow_down" }, 429);
   }
 
