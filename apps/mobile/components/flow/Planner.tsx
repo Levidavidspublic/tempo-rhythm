@@ -49,7 +49,7 @@ export function Capture() {
     await api.create(
       'notes',
       {
-        title: t('Capture', 'איסוף'),
+        title: t('Brain dump', 'כל מה שבראש'),
         body,
         pageType: 'brain-dump',
         date,
@@ -81,9 +81,7 @@ export function Capture() {
   return (
     <Page
       title={
-        draft
-          ? t('Review your plan', 'בדיקת התוכנית')
-          : t('Brain dump', 'כל מה שבראש')
+        draft ? t('Review your plan', 'בדיקת התוכנית') : t('Capture', 'איסוף')
       }
     >
       {!draft ? (

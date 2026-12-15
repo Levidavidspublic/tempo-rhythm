@@ -484,7 +484,7 @@ function DayPlan({ db, day }: { db: PlanData; day: string }) {
         .map((b) => (
           <Card key={b._id}>
             <T tone="heading">{b.title}</T>
-            <T>
+            <T tone="meta">
               {hhmm(b.startMinute)} – {zone.time(b.endsAtMs)}
             </T>
             <Pick

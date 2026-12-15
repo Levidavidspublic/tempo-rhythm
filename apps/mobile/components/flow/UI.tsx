@@ -11,8 +11,10 @@ import {
   ChevronRight,
   Compass,
 } from 'lucide-react-native';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -36,6 +38,7 @@ import {
   shadow,
   size,
   space,
+  motion as transition,
 } from '@/lib/flow/zen';
 import { textDirection } from '@/lib/v3/i18n';
 import { useFlow } from './App';
@@ -505,12 +508,40 @@ function errorText(code: Code, t: ReturnType<typeof useFlow>['t']) {
   }
 }
 export function Feedback() {
-  const { error, t, busy, setError, undo, restore, c } = useFlow();
+  const { error, t, busy, setError, undo, restore, c, motion } = useFlow();
+  const slide = useRef(new Animated.Value(1)).current;
+  const visible = !busy && Boolean(error || undo.length);
+  useEffect(() => {
+    if (!visible || motion) {
+      slide.setValue(1);
+      return;
+    }
+    slide.setValue(0);
+    const effect = Animated.timing(slide, {
+      toValue: 1,
+      duration: transition.fast,
+      easing: Easing.bezier(...transition.easing),
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    effect.start();
+    return () => effect.stop();
+  }, [visible, motion, slide]);
   if (!error && !busy && !undo.length) return null;
   return (
-    <View
+    <Animated.View
       accessibilityLiveRegion="polite"
       style={{
+        opacity: motion ? 1 : slide,
+        transform: [
+          {
+            translateY: motion
+              ? 0
+              : slide.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [space[2], 0],
+                }),
+          },
+        ],
         backgroundColor: c.paper,
         paddingHorizontal: space[4],
         paddingVertical: space[2],
@@ -532,7 +563,7 @@ export function Feedback() {
           <A label={t('Undo', 'ביטול')} onPress={() => restore(undo[0])} />
         </Row>
       )}
-    </View>
+    </Animated.View>
   );
 }
 function TopBar({ backButton = false }: { backButton?: boolean }) {
@@ -564,6 +595,7 @@ function TopBar({ backButton = false }: { backButton?: boolean }) {
         numberOfLines={1}
         style={{
           flex: 1,
+          textAlign: lang === 'he' ? 'right' : 'left',
           fontFamily: device.readingMode ? font.sans : font.serif,
           fontWeight: '500',
           color: c.ink,

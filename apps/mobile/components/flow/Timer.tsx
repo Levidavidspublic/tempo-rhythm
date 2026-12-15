@@ -85,7 +85,7 @@ export function Tracking() {
                 .map((b) => (
                   <Card key={b._id}>
                     <T>{b.label ?? t('Focus', 'מיקוד')}</T>
-                    <T tone="muted">
+                    <T tone="meta">
                       {zone.day(b.startedAtMs)} · {zone.time(b.startedAtMs)} ·{' '}
                       {format(b.durationMs)}
                     </T>
@@ -295,7 +295,13 @@ export function Exercise({ routine }: { routine: Routine }) {
     </Page>
   );
 }
-export function BreathworkTimer({ pattern }: { pattern: BreathworkPattern }) {
+export function BreathworkTimer({
+  pattern,
+  inline = false,
+}: {
+  pattern: BreathworkPattern;
+  inline?: boolean;
+}) {
   const { t } = useFlow();
   const { timer, ms, running, stop, toggle } = useTimer();
   let position = ms % pattern.phases.reduce((sum, p) => sum + p.durationMs, 0);
@@ -312,7 +318,7 @@ export function BreathworkTimer({ pattern }: { pattern: BreathworkPattern }) {
       <T tone="display">{Math.ceil((phase.durationMs - position) / 1000)}</T>
       <Row>
         <A
-          primary
+          primary={!inline}
           label={
             !timer
               ? t('Start', 'התחלה')

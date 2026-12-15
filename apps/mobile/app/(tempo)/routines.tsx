@@ -22,7 +22,10 @@ export default function Screen() {
         />
       </Row>
       {show ? (
-        <BreathworkTimer pattern={namedBreathPatterns.coherence.pattern} />
+        <BreathworkTimer
+          inline
+          pattern={namedBreathPatterns.coherence.pattern}
+        />
       ) : null}
     </Items>
   );
