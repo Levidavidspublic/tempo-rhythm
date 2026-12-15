@@ -21,7 +21,13 @@ import {
   isInsforgeRefreshRequest,
   PUBLIC_ROUTE_PATTERNS,
 } from "./lib/rootEntry";
-import { appProxyApplies, decideComingSoon, getSurface } from "./lib/surface";
+import {
+  appProxyApplies,
+  type ComingSoonDecision,
+  decideComingSoon,
+  decideLaunchRequest,
+  getSurface,
+} from "./lib/surface";
 
 const isPublicRoute = createRouteMatcher([...PUBLIC_ROUTE_PATTERNS]);
 
@@ -108,8 +114,7 @@ const appProxy = convexAuthNextjsMiddleware(async (request: NextRequest, ctx) =>
  * Coming-soon surface (live, see lib/surface.ts): deny by default. Only "/", the waitlist API and
  * the payment webhook answer; everything else is 404. Runs before any sign-in or backend code.
  */
-function comingSoonProxy(request: NextRequest): NextResponse {
-  const decision = decideComingSoon(request.nextUrl.pathname);
+function publicSurfaceResponse(request: NextRequest, decision: ComingSoonDecision): NextResponse {
   switch (decision.action) {
     case "rewrite":
       return NextResponse.rewrite(new URL(decision.to, request.url));
@@ -132,8 +137,23 @@ function withPreviewSignInHint(response: Response, cookies: string[]): Response 
 
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
-  if (getSurface() === "coming-soon") {
-    return comingSoonProxy(request);
+  const surface = getSurface();
+  const pathname = request.nextUrl.pathname;
+  if (surface === "launch-only") {
+    return publicSurfaceResponse(
+      request,
+      decideLaunchRequest(
+        pathname,
+        request.method,
+        request.headers.has("next-action"),
+        request.headers.has("x-nextjs-data")
+      )
+    );
+  }
+  // Keep the previous framework-path passthrough for the app and legacy coming-soon surface.
+  if (pathname.startsWith("/_next")) return NextResponse.next();
+  if (surface === "coming-soon") {
+    return publicSurfaceResponse(request, decideComingSoon(pathname));
   }
   const previewEnv = {
     vercelEnv: process.env.VERCEL_ENV,
@@ -171,7 +191,6 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
 }
 
 export const config = {
-  // Every path outside /_next. Which of them the app surface acts on is decided in proxy() by
-  // appProxyApplies (lib/surface.ts), which holds the matcher this file used before.
-  matcher: ["/((?!_next).*)"],
+  // Launch checks framework paths too, so data routes and the image optimizer cannot bypass it.
+  matcher: ["/:path*"],
 };

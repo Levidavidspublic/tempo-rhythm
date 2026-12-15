@@ -1,0 +1,118 @@
+.tf-page .tf-nav-bar {
+  border-radius: 999px;
+  padding: 8px 10px 8px 18px;
+  display: flex;
+  gap: 12px;
+}
+
+.tf-launch nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 15px;
+}
+
+.tf-launch nav a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--tp-ink);
+  text-decoration: none;
+}
+
+.tf-launch nav a:hover {
+  text-decoration: underline;
+}
+
+.tf-launch .tf-beta {
+  border: none;
+  border-radius: 999px;
+  padding: 0 16px;
+  min-block-size: 44px;
+  font: inherit;
+  font-weight: 600;
+  background: var(--tp-ink);
+  color: var(--tp-ground);
+  cursor: not-allowed;
+  opacity: 0.76;
+}
+
+.tf-launch #top .tf-beta {
+  padding: 0;
+  min-block-size: auto;
+  background: transparent;
+  color: var(--tp-accent);
+}
+
+.tf-launch #signin .tf-beta {
+  background: transparent;
+  border: 1.5px solid currentColor;
+  min-block-size: 48px;
+  padding-inline: 22px;
+}
+
+/* The closing mascot's glow extends over the join link on narrow screens. */
+.tf-launch #signin .tf-depth {
+  pointer-events: none;
+}
+
+.tf-launch #tf-email-hero {
+  scroll-margin-block-start: 45vh;
+}
+
+.tf-launch #demo {
+  scroll-margin-block-start: 72px;
+}
+
+.tf-launch:lang(he) #top > .tf-par.d3 {
+  scale: -1 1;
+}
+
+.tf-launch:lang(he) .tf-tab {
+  font-family: Assistant, sans-serif;
+}
+
+@media (max-width: 640px) {
+  .tf-launch header nav {
+    display: contents;
+  }
+
+  .tf-launch .tf-nav-bar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 8px;
+    padding: 6px 12px 10px;
+    border-radius: 30px;
+  }
+
+  .tf-launch header a[lang] {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    padding-inline: 8px;
+  }
+
+  .tf-launch header .tf-beta {
+    padding-inline: 10px;
+    font-size: 15px;
+  }
+
+  .tf-launch header a[href="#demo"] {
+    justify-self: center;
+    font-size: 15px;
+  }
+
+  .tf-launch #demo {
+    scroll-margin-block-start: 120px;
+  }
+
+  /* The form can still fill the viewport when the desktop hero would fade out. */
+  .tf-launch .tf-hero-exit {
+    animation-range: 480px 980px;
+  }
+}
+
+.tf-launch .tf-hero-exit:focus-within {
+  animation: none;
+}

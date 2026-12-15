@@ -4,8 +4,8 @@ import localFont from "next/font/local";
 import Script from "next/script";
 import "./globals.css";
 import { ComingSoonOnly } from "@/components/coming-soon/ComingSoonOnly";
-import { Providers } from "@/components/providers/providers";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
+import { Providers } from "@/components/providers/providers";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { getSurface } from "@/lib/surface";
@@ -62,7 +62,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   // Coming-soon surface (live): one public page. No sign-in, no backend client, no theme script.
-  if (getSurface() === "coming-soon") {
+  if (getSurface() !== "app") {
     return (
       <html lang="en" dir="ltr" data-backend={DATA_BACKEND}>
         <body data-tempo-flow="" style={{ margin: 0, background: "var(--tp-ground)" }}>

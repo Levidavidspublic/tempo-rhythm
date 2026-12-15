@@ -2,7 +2,7 @@
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
 import type { CSSProperties } from "react";
 
-export function Pledge() {
+export function Pledge({ launchOnly }: { launchOnly: boolean }) {
   return (
     <section style={{ maxWidth: "1200px", margin: "0 auto", padding: "24px 24px 0" }}>
       <div
@@ -46,7 +46,7 @@ export function Pledge() {
             } as CSSProperties
           }
         >
-          No red badges.
+          {launchOnly ? "No red “overdue”." : "No red badges."}
         </span>
         <span
           className="tf-stag tf-tex"
