@@ -116,10 +116,11 @@ export function EnergyBoard() {
   };
 
   const handleRemove = async (taskId: Id<"tasks">) => {
+    // A delayed acknowledgement must not grant another five minutes.
+    const expiresAt = performance.now() + UNDO_WINDOW_MS;
     const { undoUntilMs } = await removeTask({ taskId });
-    // The server timestamp and the device clock can differ. Measure the lifetime
-    // of this notice on the same monotonic clock used by the click handler.
-    latestRemoval.current = { taskId, undoUntilMs, expiresAt: performance.now() + UNDO_WINDOW_MS };
+    if (performance.now() >= expiresAt) return;
+    latestRemoval.current = { taskId, undoUntilMs, expiresAt };
     setRemoved(latestRemoval.current);
   };
 

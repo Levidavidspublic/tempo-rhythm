@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 let script: string;
 test.beforeAll(() => {
@@ -23,13 +23,23 @@ test.beforeEach(async ({ page }) => {
 	await page.goto("https://fixture.test/tasks/energy");
 	await page.setContent('<div id="app"></div>');
 	await page.addScriptTag({ content: script });
-	await page.getByRole("button", { name: "Delete Read" }).click();
-	await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
 });
+
+async function removeTask(page: Page, delay = 0) {
+	if (delay) {
+		await page.evaluate((ms) => {
+			document.body.dataset.delay = String(ms);
+		}, delay);
+	}
+	await page.getByRole("button", { name: "Delete Read" }).click();
+	if (delay) await page.clock.fastForward(delay);
+	await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+}
 
 test("Energy removes Undo at five minutes despite a slow device clock", async ({
 	page,
 }) => {
+	await removeTask(page);
 	const undo = page.getByRole("button", { name: "Undo" });
 	await page.clock.fastForward(299_999);
 	await expect(undo).toBeVisible();
@@ -44,6 +54,7 @@ test("Energy removes Undo at five minutes despite a slow device clock", async ({
 test("a click at the deadline cannot beat a delayed timeout", async ({
 	page,
 }) => {
+	await removeTask(page);
 	const undo = page.getByRole("button", { name: "Undo" });
 	await undo.evaluate((button) => {
 		const deadline = performance.now() + 300_000;
@@ -60,6 +71,7 @@ test("a click at the deadline cannot beat a delayed timeout", async ({
 test("correcting the wall clock does not block an in-window restore", async ({
 	page,
 }) => {
+	await removeTask(page);
 	await page.clock.setSystemTime(new Date("2026-01-01T12:30:00Z"));
 	await page.getByRole("button", { name: "Undo" }).click();
 	await expect(page.locator("body")).toHaveAttribute("data-restored", "yes");
@@ -69,6 +81,7 @@ for (const wake of ["focus", "click"]) {
 	test(`sleep with a frozen timer and clock rollback expires Undo on ${wake}`, async ({
 		page,
 	}) => {
+		await removeTask(page);
 		const undo = page.getByRole("button", { name: "Undo" });
 		const before = await page.evaluate(() => performance.now());
 		await page.clock.setSystemTime(new Date("2026-01-01T09:00:00Z"));
@@ -82,3 +95,12 @@ for (const wake of ["focus", "click"]) {
 		await expect(page.locator("body")).not.toHaveAttribute("data-restored", "yes");
 	});
 }
+
+test("a delayed delete acknowledgement leaves only the remaining time", async ({
+	page,
+}) => {
+	await removeTask(page, 270_000);
+	await page.clock.fastForward(30_000);
+	await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+	await expect(page.locator("body")).not.toHaveAttribute("data-restored", "yes");
+});

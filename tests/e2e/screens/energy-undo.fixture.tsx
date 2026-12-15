@@ -37,6 +37,9 @@ const bundle = await Bun.build({
           const tasks = [{_id: "one", title: "Read", status: "todo", priority: "medium"}];
           export const useQuery = key => key === "profile" ? {} : tasks;
           export const useMutation = key => async () => {
+            if (key === "remove" && document.body.dataset.delay) {
+              await new Promise(resolve => setTimeout(resolve, Number(document.body.dataset.delay)));
+            }
             if (key === "restore") document.body.dataset.restored = "yes";
             return {success: true, undoUntilMs: Date.UTC(2026, 0, 1, 12, 5)};
           };
