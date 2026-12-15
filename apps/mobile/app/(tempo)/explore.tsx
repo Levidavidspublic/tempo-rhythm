@@ -13,7 +13,6 @@ import {
   PageHeader,
   SearchField,
   SectionHead,
-  SwitchControl,
   T,
   TextField,
   TouchRow,
@@ -120,6 +119,7 @@ function useSave() {
   }
   return {
     save,
+    busy,
     disabled: busy || offline,
     status: message ? <T accessibilityLiveRegion="polite">{message}</T> : null,
   };
@@ -317,7 +317,7 @@ function Goals({ view, id }: Selection) {
   const create = useMutation(api.goals.create);
   const update = useMutation(api.goals.update);
   const [title, setTitle] = useState("");
-  const { save, disabled, status } = useSave();
+  const { save, disabled, status, busy } = useSave();
   if (!items) return <Loading />;
   const goal = items.find((item) => item._id === id);
   if (id && !goal) return <Empty />;
@@ -326,6 +326,7 @@ function Goals({ view, id }: Selection) {
       {!id && view === "goals" && (
         <Card style={{ gap: 12 }}>
           <TextField
+            editable={!busy}
             label={t("New goal", "מטרה חדשה")}
             user
             value={title}
@@ -429,7 +430,7 @@ function Tasks({ view, id }: Selection) {
   const create = useMutation(api.tasks.create);
   const [title, setTitle] = useState<string>();
   const [project, setProject] = useState<string>();
-  const { save, disabled, status } = useSave();
+  const { save, disabled, status, busy } = useSave();
   if (!tasks) return <Loading />;
   if (view === "insights") {
     const days = Array.from({ length: 7 }, (_, i) => addDays(iso, i - 6));
@@ -458,8 +459,20 @@ function Tasks({ view, id }: Selection) {
     const group = project ?? task?.projectName ?? "";
     return (
       <Card style={{ gap: 16 }}>
-        <TextField label={t("Task", "משימה")} user value={name} onChangeText={setTitle} />
-        <TextField label={t("Project", "פרויקט")} user value={group} onChangeText={setProject} />
+        <TextField
+          editable={!busy}
+          label={t("Task", "משימה")}
+          user
+          value={name}
+          onChangeText={setTitle}
+        />
+        <TextField
+          editable={!busy}
+          label={t("Project", "פרויקט")}
+          user
+          value={group}
+          onChangeText={setProject}
+        />
         {task?.description && <T user>{task.description}</T>}
         <Button
           disabled={disabled || !name.trim()}
@@ -664,7 +677,7 @@ function Composer({ view, id }: Selection) {
   const template = useQuery(api.templates.list, view === "editor" ? { scope: "mine" } : "skip");
   const [name, setName] = useState<string>();
   const [draft, setDraft] = useState<string>();
-  const { save, disabled, status } = useSave();
+  const { save, disabled, status, busy } = useSave();
   const page = view === "page";
   const current = template?.find((item) => item.templateId === id);
   if (view === "editor" && !template) return <Loading />;
@@ -681,8 +694,15 @@ function Composer({ view, id }: Selection) {
       : body;
   return (
     <>
-      <TextField label={t("Title", "כותרת")} value={title} user onChangeText={setName} />
       <TextField
+        editable={!busy}
+        label={t("Title", "כותרת")}
+        value={title}
+        user
+        onChangeText={setName}
+      />
+      <TextField
+        editable={!busy}
         label={
           view === "sketch" ? t("One section per line", "חלק אחד בכל שורה") : t("Content", "תוכן")
         }
@@ -848,17 +868,17 @@ function Toggle({
 }) {
   const t = useWords();
   return (
-    <View style={{ gap: 4 }}>
-      <T>{label}</T>
-      <SwitchControl
-        label={label}
-        value={checked}
-        disabled={disabled}
-        onChange={onChange}
-        onWord={t("On", "פעיל")}
-        offWord={t("Off", "כבוי")}
-      />
-    </View>
+    <Button
+      block
+      variant="secondary"
+      accessibilityRole="switch"
+      accessibilityState={{ checked }}
+      accessibilityLabel={label}
+      label={label + " · " + (checked ? t("On", "פעיל") : t("Off", "כבוי"))}
+      disabled={disabled}
+      pressed={checked}
+      onPress={() => onChange(!checked)}
+    />
   );
 }
 
@@ -936,12 +956,18 @@ function Profile() {
   const t = useWords();
   const [draft, setDraft] = useState<string>();
   const update = useMutation(api.users.updateMyProfile);
-  const { save, disabled, status } = useSave();
+  const { save, disabled, status, busy } = useSave();
   const name = draft ?? profile?.fullName ?? "";
   if (!profile) return <Loading />;
   return (
     <Card style={{ gap: 12 }}>
-      <TextField label={t("Full name", "שם מלא")} user value={name} onChangeText={setDraft} />
+      <TextField
+        editable={!busy}
+        label={t("Full name", "שם מלא")}
+        user
+        value={name}
+        onChangeText={setDraft}
+      />
       <Button
         disabled={disabled || !name.trim()}
         label={t("Save", "שמירה")}
@@ -962,12 +988,13 @@ function Reminders() {
   const toggle = useMutation(api.nags.setEnabled);
   const [name, setName] = useState("");
   const [draft, setDraft] = useState<Record<string, string>>({});
-  const { save, disabled, status } = useSave();
+  const { save, disabled, status, busy } = useSave();
   if (!items) return <Loading />;
   return (
     <>
       <Card style={{ gap: 12 }}>
         <TextField
+          editable={!busy}
           user
           label={t("New reminder", "תזכורת חדשה")}
           value={name}
@@ -1002,6 +1029,7 @@ function Reminders() {
               </T>
             ))}
             <TextField
+              editable={!busy}
               label={t("In your own words", "במילים שלך")}
               user
               value={text}
@@ -1353,7 +1381,7 @@ function ImportMemory() {
   const [text, setText] = useState("");
   const [review, setReview] = useState<string[]>([]);
   const [result, setResult] = useState("");
-  const { save, disabled, status } = useSave();
+  const { save, disabled, status, busy } = useSave();
   return (
     <>
       {review.length === 0 ? (
@@ -1376,6 +1404,7 @@ function ImportMemory() {
             />
           ))}
           <TextField
+            editable={!busy}
             label={t("Memories", "זיכרונות")}
             multiline
             minHeight={120}
@@ -1408,6 +1437,7 @@ function ImportMemory() {
               <T user>{line}</T>
               <Button
                 variant="ghost"
+                disabled={busy}
                 label={t("Skip", "דילוג")}
                 onPress={() => setReview(review.filter((_, j) => j !== i))}
               />
@@ -1430,7 +1460,12 @@ function ImportMemory() {
               })
             }
           />
-          <Button label={t("Edit", "עריכה")} variant="ghost" onPress={() => setReview([])} />
+          <Button
+            disabled={busy}
+            label={t("Edit", "עריכה")}
+            variant="ghost"
+            onPress={() => setReview([])}
+          />
         </>
       )}
       {status}
@@ -1446,7 +1481,7 @@ function BrainDump() {
   const accept = useMutation(api.brain_dump.acceptPlan);
   const [body, setBody] = useState("");
   const [items, setItems] = useState<Parameters<typeof accept>[0]["items"]>([]);
-  const { save, disabled, status } = useSave();
+  const { save, disabled, status, busy } = useSave();
   const urgencyLabels = {
     now: t("Now", "עכשיו"),
     soon: t("Soon", "בקרוב"),
@@ -1461,6 +1496,7 @@ function BrainDump() {
       {!items.length ? (
         <Card style={{ gap: 12 }}>
           <TextField
+            editable={!busy}
             label={t("One thought per line", "מחשבה אחת בכל שורה")}
             user
             multiline
@@ -1485,6 +1521,7 @@ function BrainDump() {
           {items.map((item, i) => (
             <Card key={i} style={{ gap: 8 }}>
               <TextField
+                editable={!busy}
                 label={t("Task", "משימה")}
                 user
                 value={item.title}
@@ -1495,6 +1532,7 @@ function BrainDump() {
               {(["now", "soon", "later"] as const).map((urgency) => (
                 <Button
                   key={urgency}
+                  disabled={busy}
                   label={urgencyLabels[urgency]}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: item.urgency === urgency }}
@@ -1506,6 +1544,7 @@ function BrainDump() {
                 />
               ))}
               <Button
+                disabled={busy}
                 label={t("Skip", "דילוג")}
                 variant="ghost"
                 onPress={() => setItems(items.filter((_, j) => j !== i))}
