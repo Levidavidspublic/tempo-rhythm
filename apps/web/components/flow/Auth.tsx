@@ -6,6 +6,8 @@ import { practice } from "@/lib/insforge/flow/practice";
 import { Workspace } from "./App";
 import { destination, isAuth, routes, type Screen } from "./routes";
 import { Button, Field, Form, useFlow } from "./ui";
+import { Brand, Mascot, useZenTheme } from "./Zen";
+import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
 
 export function Onboarding() {
@@ -53,6 +55,7 @@ export function FlowEntry({
   onLeave: () => void;
 }) {
   const { lang, setLang } = useLocale();
+  const theme = useZenTheme();
   const t = (en: string, he: string) => (lang === "he" ? he : en);
   const [live] = useState(() => browserAdapter());
   const [local, setLocal] = useState<ReturnType<typeof practice>>();
@@ -156,7 +159,14 @@ export function FlowEntry({
   if (legacy && !local)
     return (
       <>
-        <div className="tf-entry">
+        <div
+          className="tf-entry"
+          data-tempo-flow=""
+          data-zen-theme={theme}
+          dir={lang === "he" ? "rtl" : "ltr"}
+          lang={lang}
+        >
+          <Brand />
           <Button disabled={!session} onClick={start}>
             {t(
               "Try Tempo Flow in practice · clears on reload",
@@ -212,14 +222,21 @@ export function FlowEntry({
   }
   const waiting = session?.status === "restricted" || session?.status === "approved";
   return (
-    <main className="tf auth" dir={lang === "he" ? "rtl" : "ltr"} lang={lang}>
+    <main
+      data-tempo-flow=""
+      data-zen-theme={theme}
+      className="tf auth"
+      dir={lang === "he" ? "rtl" : "ltr"}
+      lang={lang}
+    >
       <section>
         <div className="line">
-          <b className="brand">Tempo Flow</b>
+          <Brand />
           <Button onClick={() => setLang(lang === "he" ? "en" : "he")}>
             {t("עברית", "English")}
           </Button>
         </div>
+        <Mascot pose={waiting ? "resting" : "steady"} />
         {error && (
           <p role="alert">
             {error === "invalid-code"
@@ -330,7 +347,7 @@ export function FlowEntry({
                 "ההתנסות מתחילה ללא נתונים ונמחקת ביציאה או ברענון."
               )}
             </p>
-            <Button disabled={busy} onClick={start}>
+            <Button className={!live.ready ? "primary" : undefined} disabled={busy} onClick={start}>
               {t("Start practice", "התחלת התנסות")}
             </Button>
           </>

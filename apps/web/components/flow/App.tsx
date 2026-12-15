@@ -1,17 +1,3 @@
-import {
-  Activity,
-  BookOpen,
-  CalendarDays,
-  CheckSquare,
-  Folder,
-  Settings as Gear,
-  LayoutGrid,
-  MessageCircle,
-  Plus,
-  Search,
-  Sun,
-  Timer,
-} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -34,6 +20,8 @@ import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { type Answer, Button, Context, type Device, Missing, To, type View } from "./ui";
 
+import { Dock, Mascot, PageTitle, Rail, TopBar, useZenTheme } from "./Zen";
+
 type Props = {
   session: Extract<Session, { status: "approved" }>;
   mock: boolean;
@@ -42,22 +30,6 @@ type Props = {
   path: string;
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
-const icons = {
-  today: Sun,
-  tasks: CheckSquare,
-  dump: Plus,
-  calendar: CalendarDays,
-  tracking: Timer,
-  projects: Folder,
-  notes: BookOpen,
-  coach: MessageCircle,
-  command: LayoutGrid,
-  settings: Gear,
-  search: Search,
-  habits: Activity,
-};
-const rail = Object.keys(icons) as (keyof typeof icons)[];
-const nav = ["today", "tasks", "dump", "notes", "command"] as const;
 const initialDevice = {
   largeText: false,
   readingMode: false,
@@ -188,16 +160,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const data = snapshot?.path === path ? snapshot : undefined;
   const pref = data?.rows.user_preferences[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
-  useEffect(() => {
-    const root = document.documentElement;
-    const previous = root.getAttribute("data-theme");
-    if (pref?.theme === "system") root.removeAttribute("data-theme");
-    else if (pref?.theme) root.setAttribute("data-theme", pref.theme);
-    return () => {
-      if (previous) root.setAttribute("data-theme", previous);
-      else root.removeAttribute("data-theme");
-    };
-  }, [pref?.theme]);
+  const theme = useZenTheme(pref?.theme);
   const ops = operations(client, uid, (item) => {
     if (active.current)
       setUndo((prev) => [
@@ -262,19 +225,8 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     },
   };
   const last = undo.find((item) => item.expiresAt > now);
-  function menu(keys: readonly (keyof typeof icons)[]) {
-    return keys.map((k) => {
-      const Icon = icons[k];
-      return (
-        <Button key={k} aria-current={screen === k ? "page" : undefined} onClick={() => go(k)}>
-          <Icon size={19} />
-          {routes[k][lang]}
-        </Button>
-      );
-    });
-  }
   const feedback = failure ? (
-    <div role="alert" className="alert">
+    <div id="flow-error" role="alert" className="alert">
       {failure === "validation"
         ? t(
             "Check the fields and local dates, then try again.",
@@ -309,6 +261,9 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   ) : null;
   return (
     <div
+      data-tempo-flow=""
+      data-screen={screen}
+      data-zen-theme={theme}
       className={`tf${needsIntro ? " auth" : ""}`}
       dir={lang === "he" ? "rtl" : "ltr"}
       lang={lang}
@@ -317,43 +272,32 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       data-plain={device.plainMode}
       data-still={device.reducedMotion}
     >
-      {!needsIntro && (
-        <aside>
-          <div className="brand">
-            <i />
-            Tempo Flow
-          </div>
-          <nav>{menu(rail)}</nav>
-        </aside>
-      )}
+      <a className="skip" href="#flow-content">
+        {t("Skip to content", "דילוג לתוכן")}
+      </a>
+      {!needsIntro && <Rail screen={screen} t={t} lang={lang} go={go} />}
       <main>
-        <header>
-          <div className="line">
-            {mock && <span className="badge">{t("Practice", "התנסות")}</span>}
-            <Button
-              onClick={() =>
-                view && !needsIntro
-                  ? run(() => view.preferences({ locale: lang === "en" ? "he" : "en" }))
-                  : setLang(lang === "en" ? "he" : "en")
-              }
-            >
-              {t("עברית", "English")}
-            </Button>
-          </div>
-          <div className="line">
-            {!needsIntro && (
-              <Button onClick={() => go("command")}>
-                <Search size={16} />
-                <kbd dir="ltr">⌘ K</kbd>
-              </Button>
-            )}
-            <Button onClick={exit}>
-              {mock ? t("Exit practice", "סיום התנסות") : t("Sign out", "יציאה")}
-            </Button>
-          </div>
-        </header>
-        <div className="content">
-          <h1>{routes[screen][lang]}</h1>
+        <TopBar
+          name={profile?.name ?? ""}
+          intro={needsIntro}
+          mock={mock}
+          t={t}
+          go={go}
+          toggle={() =>
+            view && !needsIntro
+              ? run(() => view.preferences({ locale: lang === "en" ? "he" : "en" }))
+              : setLang(lang === "en" ? "he" : "en")
+          }
+          exit={exit}
+        />
+        <div
+          className="content"
+          tabIndex={-1}
+          id="flow-content"
+          aria-describedby={failure ? "flow-error" : undefined}
+        >
+          {needsIntro && <Mascot />}
+          <PageTitle screen={screen} lang={lang} day={cal.date(now)} t={t} />
           {feedback}
           {last && (
             <div className="undo">
@@ -386,7 +330,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
           )}
         </div>
       </main>
-      {!needsIntro && <nav className="dock">{menu(nav)}</nav>}
+      {!needsIntro && <Dock screen={screen} t={t} lang={lang} go={go} />}
     </div>
   );
 }
