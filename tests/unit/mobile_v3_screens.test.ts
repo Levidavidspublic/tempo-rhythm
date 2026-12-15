@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { activityText, matchesBody, projectSelection, titles } from "../../apps/mobile/lib/v3/explore";
 import { rowDirection, startAlign } from "../../apps/mobile/lib/v3/i18n";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -85,12 +86,11 @@ describe("Expo command palette", () => {
   });
 
   test("each command has English and Hebrew labels and a screen", () => {
-    const labels = source.match(/const titles = \{([\s\S]+?)\} as const/)?.[1] ?? "";
-    const commands = [...labels.matchAll(/(\w+): \["([^"]+)", "([^"]+)"\]/g)];
-    const keys = [...labels.matchAll(/^\s*(\w+):/gm)].map((match) => match[1]);
-    expect(keys.length).toBeGreaterThanOrEqual(25);
-    expect(commands.map((match) => match[1])).toEqual(keys);
-    for (const [, key, en, he] of commands) {
+    const commands = Object.entries(titles);
+    expect(commands.length).toBeGreaterThanOrEqual(25);
+    for (const [key, labels] of commands) {
+      expect(labels).toHaveLength(2);
+      const [en, he] = labels;
       expect(en).toMatch(/[a-z]/i);
       expect(he).toMatch(/[א-ת]/);
       expect(source).toContain(`case "${key}":`);
@@ -112,4 +112,39 @@ test("web without a native RTL flag follows the selected language", () => {
   expect(startAlign(true, undefined)).toBe("right");
   expect(rowDirection(false, undefined)).toBe("row");
   expect(rowDirection(true, undefined)).toBe("row-reverse");
+});
+
+describe("Explore data boundaries", () => {
+  test("page search includes displayed fields without exposing private fence metadata", () => {
+    const body = [
+      "Ink", "```json tempo", '{"type":"task","data":{"title":"גוונים","secret":"internal"}}', "```",
+      "```json tempo", '{"type":"template","data":{"name":"Weekly"}}', "```",
+    ].join("\n");
+    for (const term of ["ink", "גוונים", "weekly"]) expect(matchesBody(body, term)).toBe(true);
+    for (const term of ["internal", "secret", "json tempo"]) expect(matchesBody(body, term)).toBe(false);
+  });
+
+  test("an ID-backed board survives creation, rename-only edits and explicit unassignment", () => {
+    const item = { projectId: "p1", projectName: "Studio" };
+    const rows = [item, { projectId: "p1" }];
+    expect(projectSelection(rows, undefined, "Studio", "p1").create).toEqual(item);
+    expect(projectSelection(rows, undefined, " Studio ", undefined).create).toEqual(item);
+    expect(projectSelection(rows, item, undefined, undefined).update).toEqual({});
+    expect(projectSelection(rows, rows[1], "", undefined).update).toEqual({
+      projectId: null, projectName: null,
+    });
+    expect(projectSelection([], undefined, "New", undefined).create.projectId).toBeUndefined();
+    rows.push({projectName: "Studio", projectId: "p2"});
+    expect(projectSelection(rows, undefined, "Studio", undefined).ambiguous).toBe(true);
+    expect(projectSelection(rows, undefined, "Studio", "p2").create.projectId).toBe("p2");
+  });
+
+  test("Hebrew activity uses record-specific fallbacks and preserves other titles", () => {
+    const item = {kind: "task", title: "Focus session", action: "Completed task"};
+    expect(activityText(item, "he")).toEqual({action: "המשימה הושלמה", title: item.title});
+    expect(activityText({...item,kind:"focus",action:"Focused"}, "he").title).toBe("זמן מיקוד");
+    expect(activityText({...item,kind:"note",title:"Untitled note"}, "he").title).toBe("דף ללא שם");
+    expect(activityText({...item,kind:"habit",title:"Habit check-in"}, "he").title).toBe("תיעוד הרגל");
+    expect(activityText(item,"en")).toEqual({title:item.title,action:item.action});
+  });
 });

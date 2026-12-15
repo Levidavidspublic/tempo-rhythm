@@ -27,39 +27,9 @@ import { dailyPageMeta } from "@/lib/v3/daily-page";
 import { addDays, localIsoDate, longDay, weekdayOf } from "@/lib/v3/dates";
 import { splitTempoFences } from "@/lib/v3/markdown";
 import { UNDO_MS, undoCountdown } from "@/lib/v3/undo";
+import { activityText, matchesBody, projectSelection, titles } from "@/lib/v3/explore";
 import { isOpen } from "@/lib/v3/tasks";
 
-const titles = {
-  memory: ["Memory", "זיכרון"],
-  importMemory: ["Import memory", "ייבוא זיכרונות"],
-  billing: ["Plan and billing", "מסלול וחיוב"],
-  search: ["Search", "חיפוש"],
-  projects: ["Projects", "פרויקטים"],
-  board: ["Project board", "לוח הפרויקט"],
-  goals: ["Goals", "מטרות"],
-  progress: ["Goal progress", "התקדמות במטרות"],
-  task: ["Task details", "פרטי משימה"],
-  reminders: ["Reminders", "תזכורות"],
-  plan: ["Plan my day", "תכנון היום"],
-  dump: ["Brain dump", "כל מה שבראש"],
-  activity: ["Activity", "פעילות"],
-  insights: ["Insights", "תובנות"],
-  notifications: ["Notifications", "התראות"],
-  alerts: ["Notification preferences", "העדפות התראות"],
-  push: ["Push notifications", "התראות במכשיר"],
-  daily: ["Daily note", "דף יומי"],
-  weekly: ["Weekly page", "דף שבועי"],
-  page: ["New page", "דף חדש"],
-  builder: ["Template builder", "בניית תבנית"],
-  sketch: ["Sketch a template", "טיוטת תבנית"],
-  editor: ["Template editor", "עריכת תבנית"],
-  run: ["Use a template", "שימוש בתבנית"],
-  habits: ["Habit details", "פרטי הרגל"],
-  history: ["Coach history", "שיחות קודמות"],
-  profile: ["Profile", "פרופיל"],
-  privacy: ["Privacy", "פרטיות"],
-  study: ["Study", "למידה"],
-} as const;
 type Panel = keyof typeof titles;
 type Translate = (en: string, he: string) => string;
 function useWords(): Translate {
@@ -329,20 +299,6 @@ function TaskMatches({ query }: { query: string }) {
   );
 }
 
-function matchesBody(body: string, query: string) {
-  return splitTempoFences(body).some((part) => {
-    const text =
-      part.kind === "text"
-        ? part.source
-        : part.info.type === "task"
-          ? part.info.title
-          : part.info.type === "template"
-            ? part.info.name
-            : "";
-    return text.toLocaleLowerCase().includes(query);
-  });
-}
-
 // searchTitles has a server-side byte budget. Body matches are limited to
 // the seven rail documents, each fetched by its own owner-checked query.
 function PageMatches({ query }: { query: string }) {
@@ -535,13 +491,8 @@ function Tasks({ view, id }: Selection) {
   if (view === "task") {
     if (id && !task) return <Empty />;
     const name = title ?? task?.title ?? "";
-    const group = project ?? task?.projectName ?? task?.projectId ?? "";
-    const projects = new Map<string, string>();
-    for (const item of tasks)
-      if (item.projectId) projects.set(item.projectId, item.projectName || item.projectId);
-    const matchingIds = Array.from(projects).filter(([, label]) => label === group.trim());
-    const projectId = selectedId ?? (matchingIds.length === 1 ? matchingIds[0][0] : undefined);
-    const ambiguous = project !== undefined && !selectedId && matchingIds.length > 1;
+    const selection = projectSelection(tasks, task, project, selectedId);
+    const { group, projects, ambiguous, projectId } = selection;
     return (
       <Card style={{ gap: 16 }}>
         <TextField
@@ -567,7 +518,7 @@ function Tasks({ view, id }: Selection) {
             disabled={busy}
             variant="secondary"
             label={label}
-            pressed={(project === undefined ? task?.projectId : projectId) === key}
+            pressed={projectId === key}
             onPress={() => {
               setProject(label);
               setSelectedId(key);
@@ -585,17 +536,12 @@ function Tasks({ view, id }: Selection) {
                 await update({
                   taskId: task._id,
                   title: name.trim(),
-                  ...(project !== undefined &&
-                  (group.trim() !== (task.projectName ?? "") ||
-                    (projectId ?? null) !== (task.projectId ?? null))
-                    ? { projectName: group.trim() || null, projectId: projectId ?? null }
-                    : {}),
+                  ...selection.update,
                 });
               else {
                 await create({
                   title: name.trim(),
-                  projectName: group.trim() || undefined,
-                  projectId,
+                  ...selection.create,
                 });
                 setTitle("");
                 setProject("");
@@ -904,42 +850,25 @@ function Templates() {
   );
 }
 
-const activityLabels: Record<string, string> = {
-  "Completed task": "המשימה הושלמה",
-  "Updated task": "המשימה עודכנה",
-  "Created note": "נוצר דף",
-  "Updated note": "הדף עודכן",
-  "Logged habit": "ההרגל תועד",
-  ["Focused"]: "זמן מיקוד",
-  "Updated event": "האירוע עודכן",
-  "Completed goal": "המטרה הושלמה",
-  "Updated goal": "המטרה עודכנה",
-};
 function Activity() {
   const { lang } = usePrefs();
   const items = useQuery(api.activity.list, {});
   if (!items) return <Loading />;
   return items.length ? (
     <>
-      {items.map((item) => (
-        <Card key={item.id}>
-          <T tone="muted">
-            {longDay(localIsoDate(new Date(item.occurredAt)), lang)} ·{" "}
-            {lang === "he" ? (activityLabels[item.action] ?? item.action) : item.action}
-          </T>
-          <T user size="lg">
-            {lang === "en"
-              ? item.title
-              : item.kind === "note" && item.title === "Untitled note"
-                ? "דף ללא שם"
-                : item.kind === "habit" && item.title === "Habit check-in"
-                  ? "תיעוד הרגל"
-                  : item.kind === "focus" && item.title === "Focus session"
-                    ? "זמן מיקוד"
-                    : item.title}
-          </T>
-        </Card>
-      ))}
+      {items.map((item) => {
+        const { action, title } = activityText(item, lang);
+        return (
+          <Card key={item.id}>
+            <T tone="muted">
+              {longDay(localIsoDate(new Date(item.occurredAt)), lang)} · {action}
+            </T>
+            <T user size="lg">
+              {title}
+            </T>
+          </Card>
+        );
+      })}
     </>
   ) : (
     <Empty />
@@ -1219,7 +1148,16 @@ function History({ id }: { id?: string }) {
     return (
       <Card>
         {items.map((item) => (
-          <Jump key={item._id} label={item.title} to="history" id={item._id} />
+          <Jump
+            key={item._id}
+            label={
+              item.chatMode === "agent"
+                ? item.title + t(" · Partial history", " · היסטוריה חלקית")
+                : item.title
+            }
+            to="history"
+            id={item._id}
+          />
         ))}
       </Card>
     );
