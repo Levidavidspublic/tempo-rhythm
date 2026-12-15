@@ -2,7 +2,7 @@
 
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BatteryLow, BatteryMedium, BatteryFull } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { Button } from "@/components/ui/button";
@@ -28,8 +28,7 @@ type RemovedTask = {
 
 // Some browsers pause performance.now() during system sleep. The existing dynamic
 // health route provides an uncached HTTP Date independent of device clock changes.
-async function withinUndoWindow(notice: RemovedTask): Promise<boolean> {
-  if (performance.now() >= notice.expiresAt) return false;
+async function readServerTime(): Promise<number> {
   const response = await fetch("/api/health", {
     method: "HEAD",
     cache: "no-store",
@@ -38,6 +37,12 @@ async function withinUndoWindow(notice: RemovedTask): Promise<boolean> {
   });
   const serverTime = Date.parse(response.headers.get("Date") ?? "");
   if (!response.ok || !Number.isFinite(serverTime)) throw new Error("Cannot verify Undo time");
+  return serverTime;
+}
+
+async function withinUndoWindow(notice: RemovedTask): Promise<boolean> {
+  if (performance.now() >= notice.expiresAt) return false;
+  const serverTime = await readServerTime();
   // HTTP dates have whole-second precision. Use the upper bound of that second.
   return serverTime + 999 < notice.undoUntilMs && performance.now() < notice.expiresAt;
 }
@@ -66,10 +71,12 @@ export function EnergyBoard() {
   const labels = he
     ? { low: "אנרגיה נמוכה", medium: "אנרגיה בינונית", high: "אנרגיה גבוהה" }
     : { low: "Low energy", medium: "Medium energy", high: "High energy" };
+  const [clockError, setClockError] = useState(false);
   const [error, setError] = useState(false);
   const [removed, setRemoved] = useState<RemovedTask | null>(null);
   const [restoring, setRestoring] = useState<RemovedTask | null>(null);
   // A later deletion owns its own deadline, even while a previous restore is pending.
+  const lastDelete = useRef(0);
   const latestRemoval = useRef<RemovedTask | null>(null);
   const undoInFlight = useRef<RemovedTask | null>(null);
   async function run(action: () => Promise<unknown>) {
@@ -81,16 +88,23 @@ export function EnergyBoard() {
     }
   }
 
+  const dismiss = useCallback((notice: RemovedTask) => {
+    // Invalidate pending checks synchronously, including a click racing a wake check.
+    if (latestRemoval.current !== notice) return;
+    latestRemoval.current = null;
+    setRemoved((current) => (current === notice ? null : current));
+  }, []);
+
   useEffect(() => {
     if (!removed) return;
     const timeout = window.setTimeout(
-      () => setRemoved((current) => (current === removed ? null : current)),
+      () => dismiss(removed),
       Math.max(0, Math.ceil(removed.expiresAt - performance.now()))
     );
     const recheck = () => {
       if (document.hidden) return;
       void withinUndoWindow(removed).then((valid) => {
-        if (!valid) setRemoved((current) => (current === removed ? null : current));
+        if (!valid) dismiss(removed);
       }).catch(() => {
         // Offline on wake. Undo must still verify the deadline before restoring.
       });
@@ -104,7 +118,7 @@ export function EnergyBoard() {
       window.removeEventListener("pageshow", recheck);
       window.removeEventListener("focus", recheck);
     };
-  }, [removed]);
+  }, [removed, dismiss]);
 
   const groups = useMemo(() => groupByEnergy<EnergyItem>(tasks ?? []), [tasks]);
 
@@ -116,10 +130,30 @@ export function EnergyBoard() {
   };
 
   const handleRemove = async (taskId: Id<"tasks">) => {
-    // A delayed acknowledgement must not grant another five minutes.
-    const expiresAt = performance.now() + UNDO_WINDOW_MS;
+    const sentAt = performance.now();
     const { undoUntilMs } = await removeTask({ taskId });
-    if (performance.now() >= expiresAt) return;
+    const receivedAt = performance.now();
+    const sequence = ++lastDelete.current;
+    setClockError(false);
+    latestRemoval.current = null;
+    setRemoved(null);
+    // The server starts the window at commit. A slow outbound request does not
+    // consume it, but time between commit and acknowledgement does.
+    let expiresAt = receivedAt + UNDO_WINDOW_MS;
+    try {
+      const serverTime = await readServerTime();
+      const now = performance.now();
+      const age = serverTime - (undoUntilMs - UNDO_WINDOW_MS);
+      if (age > now - sentAt || age < -999) {
+        // The two services disagree or the device slept while deleting. Never
+        // silently drop the notice based on an implausible initial sample.
+        throw new Error("Cannot establish deletion time");
+      }
+      expiresAt = Math.min(expiresAt, now + undoUntilMs - serverTime);
+    } catch {
+      if (sequence === lastDelete.current) setClockError(true);
+    }
+    if (sequence !== lastDelete.current || performance.now() >= expiresAt) return;
     latestRemoval.current = { taskId, undoUntilMs, expiresAt };
     setRemoved(latestRemoval.current);
   };
@@ -128,7 +162,7 @@ export function EnergyBoard() {
     if (!removed || undoInFlight.current === removed) return;
     // A throttled tab can deliver the click before the expiry callback.
     if (performance.now() >= removed.expiresAt) {
-      setRemoved((current) => (current === removed ? null : current));
+      dismiss(removed);
       return;
     }
     undoInFlight.current = removed;
@@ -136,12 +170,12 @@ export function EnergyBoard() {
     setError(false);
     try {
       if (!(await withinUndoWindow(removed))) {
-        setRemoved((current) => (current === removed ? null : current));
+        dismiss(removed);
         return;
       }
       if (latestRemoval.current !== removed) return;
       const result = await restoreTask({ taskId: removed.taskId });
-      setRemoved((current) => (current === removed ? null : current));
+      dismiss(removed);
       if (!result.success) setError(true);
     } catch {
       setError(true);
@@ -189,6 +223,11 @@ export function EnergyBoard() {
         })}
       </fieldset>
 
+      {clockError && removed && (
+        <p role="alert">
+          {he ? "לא ניתן לאמת כמה זמן נותר לביטול." : "Could not verify how much time is left to undo."}
+        </p>
+      )}
       {error && (
         <p role="alert">
           {he ? "השינוי לא נשמר. כדאי לנסות שוב." : "Change not saved. Please try again."}

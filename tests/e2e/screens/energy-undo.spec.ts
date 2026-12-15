@@ -99,8 +99,56 @@ for (const wake of ["focus", "click"]) {
 test("a delayed delete acknowledgement leaves only the remaining time", async ({
 	page,
 }) => {
+	await page.route("**/api/health", (route) =>
+		route.fulfill({ headers: { date: "Thu, 01 Jan 2026 12:04:30 GMT" } }),
+	);
 	await removeTask(page, 270_000);
 	await page.clock.fastForward(30_000);
 	await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+	await expect(page.locator("body")).not.toHaveAttribute("data-restored", "yes");
+});
+
+test("a slow outbound delete still has five minutes after commit", async ({ page }) => {
+	await removeTask(page, 270_000);
+	await page.clock.fastForward(299_999);
+	await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+	await page.clock.fastForward(1);
+	await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+});
+
+test("a wake expiry invalidates an earlier Undo check still in flight", async ({ page }) => {
+	await removeTask(page);
+	await page.evaluate(() => {
+		const fetchResponse = window.fetch.bind(window);
+		window.fetch = async (...args) => {
+			const response = await fetchResponse(...args);
+			if (response.headers.get("date") === "Thu, 01 Jan 2026 12:00:01 GMT") {
+				document.body.dataset.resumed = "yes";
+			}
+			return response;
+		};
+	});
+	let signalStarted!: () => void;
+	const started = new Promise<void>((resolve) => { signalStarted = resolve; });
+	let release!: () => void;
+	const paused = new Promise<void>((resolve) => { release = resolve; });
+	let first = true;
+	await page.route("**/api/health", async (route) => {
+		if (first) {
+			first = false;
+			signalStarted();
+			await paused;
+			await route.fulfill({ headers: { date: "Thu, 01 Jan 2026 12:00:01 GMT" } });
+		} else {
+			await route.fulfill({ headers: { date: "Thu, 01 Jan 2026 12:06:00 GMT" } });
+		}
+	});
+	const undo = page.getByRole("button", { name: "Undo" });
+	await undo.click();
+	await started;
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await expect(undo).toHaveCount(0);
+	release();
+	await expect(page.locator("body")).toHaveAttribute("data-resumed", "yes");
 	await expect(page.locator("body")).not.toHaveAttribute("data-restored", "yes");
 });
