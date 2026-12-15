@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { Search as SearchIcon } from "lucide-react-native";
 import { useSyncExternalStore, useRef, useState } from "react";
 import { Linking, Platform, View } from "react-native";
+import { AskFounder, Modules, Marketplace } from "@/components/v3/MoreScreens";
 import { usePrefs } from "@/components/v3/prefs";
 import {
   Button,
@@ -138,6 +139,7 @@ function titlesKey(value?: string): Panel {
 
 type Selection = { view: Panel; id?: string };
 function PanelBody({ view, id }: Selection) {
+  const go = useGo();
   switch (view) {
     case "search":
       return <Search />;
@@ -159,8 +161,18 @@ function PanelBody({ view, id }: Selection) {
       return <Memory />;
     case "importMemory":
       return <ImportMemory />;
+    case "founder":
+      return <AskFounder />;
+    case "marketplace":
+    case "plugin":
+      return <Marketplace detail={view === "plugin"} id={id} go={go} />;
+    case "modules":
+    case "preview":
+      return <Modules preview={view === "preview"} id={id} go={go} />;
+    case "trial":
+    case "family":
     case "billing":
-      return <Billing />;
+      return <Billing view={view} />;
     case "page":
     case "sketch":
     case "builder":
@@ -174,6 +186,7 @@ function PanelBody({ view, id }: Selection) {
       return <Notifications />;
     case "profile":
       return <Profile />;
+    case "preferences":
     case "privacy":
     case "alerts":
     case "push":
@@ -232,7 +245,7 @@ function Search() {
   const matches = (text: string) => text.toLocaleLowerCase().includes(query);
   const paths = destinations.filter(([, en, he]) => matches(en) || matches(he));
   const panels = (Object.keys(titles) as Panel[]).filter(
-    (key) => !["search", "board"].includes(key) && titles[key].some(matches)
+    (key) => !["search", "board", "preview", "plugin"].includes(key) && titles[key].some(matches)
   );
   return (
     <>
@@ -589,7 +602,7 @@ function Tasks({ view, id }: Selection) {
   const groups = new Map<string, string>();
   for (const item of tasks) {
     const key = item.projectId || item.projectName;
-    if (key) groups.set(key, item.projectName || key);
+    if (key && (!groups.has(key) || item.projectName)) groups.set(key, item.projectName || key);
   }
   if (!id)
     return (
@@ -850,28 +863,84 @@ function Templates() {
   );
 }
 
+type FeedItem = FunctionReturnType<typeof api.activity.list>[number];
+
+function ActivityTitle({ item }: { item: FeedItem }) {
+  // Only mounted for ambiguous Hebrew rows. No unbounded notebook reads.
+  const note = useQuery(
+    api.notes.getSafe,
+    item.kind === "note" ? { noteId: item.id.slice("note:".length) } : "skip"
+  );
+  const habits = useQuery(api.habits.list, item.kind === "habit" ? {} : "skip");
+  const startMs = Math.floor(item.occurredAt / 86400000) * 86400000;
+  const blocks = useQuery(
+    api.focusBlocks.listInRange,
+    item.kind === "focus" ? { startMs: startMs - 86400000, endMs: startMs + 86400000 } : "skip"
+  );
+  const block = blocks?.find((entry) => "focus:" + entry._id === item.id);
+  const confirmed = Boolean(
+    (note && !note.title) ||
+      (habits &&
+        !habits.some((h) => "/habits/" + h._id === item.href && h.deletedAt === undefined)) ||
+      (block && !block.label)
+  );
+  return (
+    <T user size="lg">
+      {activityText(item, "he", confirmed).title}
+    </T>
+  );
+}
+
 function Activity() {
   const { lang } = usePrefs();
+  const t = useWords();
   const items = useQuery(api.activity.list, {});
+  const [page, setPage] = useState(0);
   if (!items) return <Loading />;
-  return items.length ? (
+  if (!items.length) return <Empty />;
+  const last = Math.ceil(items.length / 7) - 1;
+  const current = Math.min(page, last);
+  return (
     <>
-      {items.map((item) => {
+      {items.slice(current * 7, current * 7 + 7).map((item) => {
         const { action, title } = activityText(item, lang);
+        const raw = (
+          <T user size="lg">
+            {title}
+          </T>
+        );
         return (
           <Card key={item.id}>
             <T tone="muted">
               {longDay(localIsoDate(new Date(item.occurredAt)), lang)} · {action}
             </T>
-            <T user size="lg">
-              {title}
-            </T>
+            {activityText(item, lang, true).title === title ? (
+              raw
+            ) : (
+              <QueryBoundary fallback={() => raw}>
+                <ActivityTitle item={item} />
+              </QueryBoundary>
+            )}
           </Card>
         );
       })}
+      {last > 0 && (
+        <Row wrap style={{ gap: 8 }}>
+          <Button
+            variant="secondary"
+            label={t("Newer activity", "פעילות מאוחרת יותר")}
+            disabled={!current}
+            onPress={() => setPage(current - 1)}
+          />
+          <Button
+            variant="secondary"
+            label={t("Older activity", "פעילות קודמת")}
+            disabled={current === last}
+            onPress={() => setPage(current + 1)}
+          />
+        </Row>
+      )}
     </>
-  ) : (
-    <Empty />
   );
 }
 
@@ -979,6 +1048,69 @@ function Preferences({ view }: Selection) {
       </Card>
     );
   if (!prefs) return <Loading />;
+  if (view === "preferences") {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return (
+      <>
+        <Card style={{ gap: 12 }}>
+          <SectionHead title={t("First day of the week", "היום הראשון בשבוע")} />
+          <Row
+            wrap
+            accessibilityRole="radiogroup"
+            accessibilityLabel={t("Week starts on", "השבוע מתחיל ביום")}
+            style={{ gap: 8 }}
+          >
+            {(
+              [
+                [6, t("Saturday", "שבת")],
+                [0, t("Sunday", "ראשון")],
+                [1, t("Monday", "שני")],
+              ] as const
+            ).map(([day, label]) => {
+              const checked = prefs.weekStartsOn === day;
+              return (
+                <Button
+                  key={day}
+                  label={label}
+                  variant={checked ? "ink" : "secondary"}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked }}
+                  disabled={disabled}
+                  onPress={() => {
+                    if (!checked) save(() => update({ weekStartsOn: day }));
+                  }}
+                />
+              );
+            })}
+          </Row>
+          <T tone="muted">
+            {t("Weekly notes always start on Monday.", "דפים שבועיים מתחילים תמיד ביום שני.")}
+          </T>
+          <SectionHead title={t("Account time zone", "אזור הזמן בחשבון")} />
+          <T user>{prefs.timeZone}</T>
+          {zone && zone !== prefs.timeZone && (
+            <Button
+              variant="secondary"
+              disabled={disabled}
+              label={t("Use device time zone", "שימוש באזור הזמן של המכשיר") + " · " + zone}
+              onPress={() => save(() => update({ timeZone: zone }))}
+            />
+          )}
+          {status}
+        </Card>
+        <Card>
+          <TouchRow
+            role="link"
+            label={t("Language and appearance", "שפה ומראה")}
+            onPress={() => router.push("/settings")}
+          />
+          <Jump to="alerts" />
+          <Jump to="privacy" />
+          <Jump to="founder" />
+        </Card>
+      </>
+    );
+  }
   return (
     <Card style={{ gap: 16 }}>
       {view === "alerts" ? (
@@ -1396,7 +1528,7 @@ function Study() {
   );
 }
 
-function Billing() {
+function Billing({ view }: Selection) {
   const t = useWords();
   const plan = useQuery(api.users.getMyPlan, {});
   if (plan === undefined) return <Loading />;
@@ -1407,17 +1539,51 @@ function Billing() {
     grace: t("Grace period", "תקופת חסד"),
     cancelled: t("Cancelled", "בוטל"),
   };
+  const label =
+    (
+      {
+        ["Free"]: t("Free", "חינם"),
+        ["Trial"]: t("Trial", "תקופת ניסיון"),
+        ["Founder"]: t("Founder", "מייסד"),
+        "Beta tester": t("Beta tester", "בדיקות בטא"),
+      } as Record<string, string>
+    )[plan.label] ?? plan.label;
   return (
-    <Card style={{ gap: 12 }}>
-      <SectionHead title={t("Current plan", "המסלול הנוכחי")} />
-      <T size="2xl" serif>
-        {plan.label}
-      </T>
-      <T>{labels[plan.status]}</T>
-      <T tone="muted">
-        {t("Plan changes aren’t available in this app.", "שינוי מסלול אינו זמין באפליקציה.")}
-      </T>
-    </Card>
+    <>
+      <Card style={{ gap: 12 }}>
+        <SectionHead title={t("Current plan", "המסלול הנוכחי")} />
+        <T size="2xl" serif>
+          {label}
+        </T>
+        <T>{labels[plan.status]}</T>
+        <T tone="muted">
+          {view === "trial"
+            ? plan.plan === "trial"
+              ? t(
+                  "The end date isn’t available here. Check your original trial confirmation for the date and terms.",
+                  "תאריך הסיום אינו זמין כאן. התאריך והתנאים מופיעים באישור ההצטרפות לתקופת הניסיון."
+                )
+              : t("This account isn’t on a trial plan.", "החשבון אינו במסלול ניסיון.")
+            : view === "family"
+              ? t(
+                  "Family membership and invitations aren’t available here. Ask Amit about sharing a plan.",
+                  "פרטי המשפחה והזמנות אינם זמינים כאן. אפשר לשאול את עמית על שיתוף מסלול."
+                )
+              : t("Plan changes aren’t available in this app.", "שינוי מסלול אינו זמין באפליקציה.")}
+        </T>
+      </Card>
+      <Card>
+        {view === "billing" ? (
+          <>
+            {plan.plan === "trial" && <Jump to="trial" />}
+            <Jump to="family" />
+          </>
+        ) : (
+          <Jump to="billing" />
+        )}
+        <Jump to="founder" />
+      </Card>
+    </>
   );
 }
 

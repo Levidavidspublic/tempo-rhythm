@@ -2,6 +2,14 @@ import type { Lang } from "./i18n";
 import { splitTempoFences } from "./markdown";
 
 export const titles = {
+  preferences: ["Preferences", "העדפות"],
+  founder: ["Ask the founder", "שאלה למייסד"],
+  modules: ["Modules", "מודולים"],
+  preview: ["Module preview", "תצוגה מקדימה של מודול"],
+  marketplace: ["Marketplace", "קטלוג תוספים"],
+  plugin: ["Plugin details", "פרטי התוסף"],
+  trial: ["Trial status", "מצב תקופת הניסיון"],
+  family: ["Family plan", "מסלול משפחתי"],
   memory: ["Memory", "זיכרון"],
   importMemory: ["Import memory", "ייבוא זיכרונות"],
   billing: ["Plan and billing", "מסלול וחיוב"],
@@ -60,9 +68,14 @@ const activityLabels: Record<string, string> = {
 
 type ActivityRow = { kind: string; action: string; title: string };
 
-export function activityText({ kind, action, title }: ActivityRow, lang: Lang) {
+// The feed does not distinguish generated titles from identically named user content.
+export function activityText(
+  { kind, action, title }: ActivityRow,
+  lang: Lang,
+  fallbackConfirmed = false
+) {
   if (lang === "en") return { action, title };
-  // Fallback strings are specific to the originating record type.
+  if (!fallbackConfirmed) return { action: activityLabels[action] ?? action, title };
   if (kind === "note" && title === "Untitled note") title = "דף ללא שם";
   if (kind === "habit" && title === "Habit check-in") title = "תיעוד הרגל";
   if (kind === "focus" && title === "Focus session") title = "זמן מיקוד";
@@ -97,4 +110,65 @@ export function projectSelection(
   const update =
     draft === undefined ? {} : { projectName: label || null, projectId: projectId ?? null };
   return { projects, group, projectId, ambiguous, create, update };
+}
+
+// Zen sample data mirrors the web marketplace. The Expo bundle cannot import web routes.
+export const categories = [
+  ["All", "הכול"],
+  ["Planning", "תכנון"],
+  ["Coach", "אימון"],
+  ["Learning", "למידה"],
+  ["Habits", "הרגלים"],
+  ["Wellbeing", "רווחה"],
+  ["Other", "אחר"],
+] as const;
+
+// The Zen exports use sample listings; this static catalog never installs or executes software.
+export const catalog = [
+  {
+    slug: "weekly-reset",
+    name: ["Weekly reset", "פתיחת שבוע"],
+    description: ["A Sunday pass over the week ahead.", "סקירה קצרה ביום ראשון לקראת השבוע הקרוב."],
+    category: 1,
+    installs: 1204,
+    recent: 1,
+    permissions: [
+      ["Read your pages", "קריאת הדפים שלך"],
+      ["Add to your Today", "הוספה לדף היום"],
+      ["Schedule a repeating job", "תזמון פעולה חוזרת"],
+      ["Make a network request", "שליחת בקשת רשת"],
+    ],
+  },
+  {
+    slug: "reading-log",
+    name: ["Reading log", "יומן קריאה"],
+    description: ["Keep a light list of what you read.", "רשימה קצרה של מה שקראתם."],
+    category: 3,
+    installs: 386,
+    recent: 3,
+    permissions: [],
+  },
+  {
+    slug: "stand-up-notes",
+    name: ["Stand-up notes", "סיכומי פגישה"],
+    description: ["Three lines after each stand-up.", "שלוש שורות אחרי כל פגישת צוות."],
+    category: 6,
+    installs: 92,
+    recent: 2,
+    permissions: [],
+  },
+] as const;
+
+export function listings(category: number, sort: "popular" | "recent") {
+  return catalog
+    .filter((item) => !category || item.category === category)
+    .sort((a, b) => (sort === "popular" ? b.installs - a.installs : b.recent - a.recent));
+}
+
+export const founderEmail = "amit@tempoflow.app";
+
+export function founderDraft(subject: string, message: string, priority: string) {
+  const title = subject.replace(/[\r\n]+/g, " ").trim();
+  if (!title || !message.trim() || title.length > 120) return null;
+  return `mailto:${founderEmail}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(message.trim() + "\r\n\r\n" + priority)}`;
 }

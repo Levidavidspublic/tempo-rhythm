@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { activityText, matchesBody, projectSelection, titles } from "../../apps/mobile/lib/v3/explore";
+import { activityText, founderDraft, listings, matchesBody, projectSelection, titles } from "../../apps/mobile/lib/v3/explore";
 import { rowDirection, startAlign } from "../../apps/mobile/lib/v3/i18n";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -142,9 +142,37 @@ describe("Explore data boundaries", () => {
   test("Hebrew activity uses record-specific fallbacks and preserves other titles", () => {
     const item = {kind: "task", title: "Focus session", action: "Completed task"};
     expect(activityText(item, "he")).toEqual({action: "המשימה הושלמה", title: item.title});
-    expect(activityText({...item,kind:"focus",action:"Focused"}, "he").title).toBe("זמן מיקוד");
-    expect(activityText({...item,kind:"note",title:"Untitled note"}, "he").title).toBe("דף ללא שם");
-    expect(activityText({...item,kind:"habit",title:"Habit check-in"}, "he").title).toBe("תיעוד הרגל");
+    expect(activityText({...item,kind:"focus",action:"Focused"}, "he", true).title).toBe("זמן מיקוד");
+    expect(activityText({...item,kind:"note",title:"Untitled note"}, "he", true).title).toBe("דף ללא שם");
+    expect(activityText({...item,kind:"habit",title:"Habit check-in"}, "he", true).title).toBe("תיעוד הרגל");
     expect(activityText(item,"en")).toEqual({title:item.title,action:item.action});
   });
+});
+
+test("ambiguous activity titles stay verbatim without source confirmation", () => {
+  for (const [kind,title] of [["note","Untitled note"],["habit","Habit check-in"],["focus","Focus session"]]) {
+    const row={kind,title,action:"Updated note"};
+    expect(activityText(row,"he").title).toBe(title);
+    expect(activityText(row,"he",false).title).toBe(title);
+    expect(activityText(row,"he",true).title).not.toBe(title);
+  }
+});
+
+test("marketplace categories and order are independent of previous selections", () => {
+  expect(listings(0, "recent")[0].slug).toBe("reading-log");
+  expect(listings(0, "popular")[0].slug).toBe("weekly-reset");
+  expect(listings(3, "popular").map(item => item.slug)).toEqual(["reading-log"]);
+  expect(listings(2, "recent")).toEqual([]);
+});
+
+test("founder drafts keep user text out of recipient and header fields", () => {
+  expect(founderDraft(" ", "hello", "Low")).toBeNull();
+  expect(founderDraft("subject", " ", "Low")).toBeNull();
+  expect(founderDraft("a".repeat(121), "hello", "Low")).toBeNull();
+  const draft=new URL(founderDraft("שלום\r\n&cc=test", "Ideas & plans? #1", "Low") ?? "");
+  expect(draft.protocol).toBe("mailto:");
+  expect(draft.pathname).toBe("amit@tempoflow.app");
+  expect([...draft.searchParams.keys()]).toEqual(["subject", "body"]);
+  expect(draft.searchParams.get("subject")).toBe("שלום &cc=test");
+  expect(draft.searchParams.get("body")).toBe("Ideas & plans? #1\r\n\r\nLow");
 });
