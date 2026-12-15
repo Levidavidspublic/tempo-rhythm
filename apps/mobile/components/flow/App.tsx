@@ -12,6 +12,7 @@ import {
 import {
   AccessibilityInfo,
   AppState,
+  Platform,
   useColorScheme,
   View,
 } from 'react-native';
@@ -71,10 +72,15 @@ const signedInPaths = new Set([
   '/daily-note',
 ]);
 const Context = createContext<ReturnType<typeof useController> | null>(null);
+function phoneLocale() {
+  return getLocales()[0]?.languageCode === 'he' ? 'he' : 'en';
+}
 function useController(live?: Adapter) {
   const path = usePathname();
+  // Expo static HTML must match the first browser render. Apply the browser
+  // locale after hydration, before restore can supply an account preference.
   const [lang, setLang] = useState<'en' | 'he'>(() =>
-    getLocales()[0]?.languageCode === 'he' ? 'he' : 'en'
+    Platform.OS === 'web' ? 'en' : phoneLocale()
   );
   const [device, setDevice] = useState(baseDevice);
   const [reduce, reduced] = useState(false);
@@ -224,6 +230,7 @@ function useController(live?: Adapter) {
   const init = useRef({ live, resolve });
   useEffect(() => {
     let active = true;
+    if (Platform.OS === 'web') setLang(phoneLocale());
     const start = init.current;
     void Promise.resolve()
       .then(() => {
