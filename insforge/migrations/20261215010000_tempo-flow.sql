@@ -201,6 +201,10 @@ begin
     end if;
   elsif tg_table_name = 'nags' then
     for entry in select value from jsonb_array_elements(new.phrases) loop
+      -- Legacy phrase IDs can be retained, but new IDs use the contract prefix and ULID.
+      if entry->>'id' !~ '^phr_[0-7][0-9A-HJKMNP-TV-Z]{25}$' and
+          (tg_op = 'INSERT' or not old.phrases @> jsonb_build_array(jsonb_build_object('id',entry->>'id')))
+        then raise check_violation; end if;
       if entry - array['id','text','source','status'] <> '{}' or entry->>'id' = any(seen)
         or entry->>'id' !~ '[^[:space:]]' or entry->>'text' !~ '[^[:space:]]'
         or (entry->>'status' = 'accepted' and entry->>'text' ~ '[☀-➿🀀-🫿©®™⃣]') then

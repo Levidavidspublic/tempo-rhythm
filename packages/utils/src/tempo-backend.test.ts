@@ -314,7 +314,14 @@ describe("owner data", () => {
         {
           label: "hi",
           enabled: true,
-          phrases: [{ id: "a", text: "Hi 👋", source: "user", status: "accepted" }],
+          phrases: [
+            {
+              id: "phr_01JQ8Z3K4M5N6P7Q8R9S0T1V2W",
+              text: "Hi 👋",
+              source: "user",
+              status: "accepted",
+            },
+          ],
         },
       ],
       ["flow_items", { title: "x", body: "", kind: "module", enabled: false }],
@@ -557,4 +564,14 @@ test("SDK browser current-user cache must agree with the bearer verified by the 
   } finally {
     server.stop(true);
   }
+});
+
+test("the restored data client stays bound to its original user and login", async () => {
+  const { api } = fixture();
+  const session = await api.restore();
+  if (session.status !== "approved") throw new Error("unexpected gate");
+  await failure(session.client.list(other, "tasks"), "forbidden");
+  await api.signOut();
+  await api.verifyCode(user.email, "012345");
+  await failure(session.client.list(uid, "tasks"), "session");
 });

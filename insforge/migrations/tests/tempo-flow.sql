@@ -94,7 +94,7 @@ begin
     raise exception 'unlisted archive';
   exception when invalid_parameter_value then null; end;
   insert into public.nags(id,user_id,label,enabled,phrases)
-    values(nag,auth.uid(),'Read',true,'[{"id":"one","text":"Read","source":"user","status":"accepted"}]');
+    values(nag,auth.uid(),'Read',true,'[{"id":"phr_01JQ8Z3K4M5N6P7Q8R9S0T1V2W","text":"Read","source":"user","status":"accepted"}]');
   perform public.flow_archive('nags',nag,false);
   perform public.flow_archive('nags',nag,true);
   if (select enabled from public.nags where id=nag) is distinct from false then raise exception 'nag resumed'; end if;

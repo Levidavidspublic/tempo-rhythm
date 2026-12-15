@@ -85,7 +85,7 @@ export interface TempoClient {
 export type Session =
   | { status: "signedOut" }
   | { status: "restricted"; account: Account }
-  | { status: "approved"; account: Account; client: TempoBackend };
+  | { status: "approved"; account: Account; client: DataClient };
 
 const column = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const encode = (fields: Fields) =>
@@ -369,7 +369,7 @@ export function createTempoBackend(client: TempoClient) {
       }
       const value = await account();
       if (value.access?.status !== "approved") return { status: "restricted", account: value };
-      return { status: "approved", account: value, client: backend };
+      return { status: "approved", account: value, client: scoped(value.user.id, ticket) };
     } catch (error) {
       if (isFailure(error) && (error.code === "session" || error.code === "expired"))
         return { status: "signedOut" };
@@ -378,6 +378,7 @@ export function createTempoBackend(client: TempoClient) {
   }
   async function login(run: () => Result, address?: string) {
     const ticket = ++epoch;
+    googleAttempt = undefined;
     const response = await request(run, "invalid-code");
     const user = z.object({ status: z.literal("verified") }).safeParse(response).success
       ? verified(await request(() => auth.getCurrentUser()))
@@ -395,6 +396,8 @@ export function createTempoBackend(client: TempoClient) {
         !z.url({ protocol: /^https$/ }).safeParse(redirectTo).success)
     )
       fail("forbidden");
+    const callback = new URL(redirectTo);
+    if (callback.username || callback.password || callback.hash) fail("forbidden");
     if (!auth.signInWithOAuth) fail("unavailable");
     const ticket = epoch;
     const result = parse(
@@ -580,6 +583,10 @@ export function createTempoBackend(client: TempoClient) {
     const { id: insertId, ...data } = parsed;
     const expected = patch ? parse(id, key) : generated ? undefined : parse(id, insertId);
     const fields = encode(data);
+    if (!patch && table === "nags") {
+      const { phrases } = parse(writable.nags, data);
+      if (phrases?.some((p) => !/^phr_[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(p.id))) fail("validation");
+    }
     if ((patch && !Object.keys(fields).length) || !checkFields(table, data, patch))
       fail("validation");
     const ticket = epoch;
@@ -863,6 +870,54 @@ export function createTempoBackend(client: TempoClient) {
       fail("unavailable");
     },
   };
+  // A restored data client cannot outlive its session, even if the next
+  // login happens to be for the same email address.
+  function scoped(owner: string, ticket: number): DataClient {
+    function bind<A extends unknown[], R>(operation: (uid: string, ...args: A) => Promise<R>) {
+      return async (uid: string, ...args: A): Promise<R> => {
+        if (epoch !== ticket) fail("session");
+        if (owner !== uid) fail("forbidden");
+        return operation(uid, ...args);
+      };
+    }
+    return {
+      list: bind(backend.list),
+      create: bind(backend.create),
+      update: bind(backend.update),
+      updateProfile: bind(backend.updateProfile),
+      archive: bind(backend.archive),
+      addPlan: bind(backend.addPlan),
+      writeTimeBlock: bind(backend.writeTimeBlock),
+      markNotificationRead: bind(backend.markNotificationRead),
+      markAllNotificationsRead: bind(backend.markAllNotificationsRead),
+      connectionStatus: bind(backend.connectionStatus),
+      approvals: bind(backend.approvals),
+      decideApproval: bind(backend.decideApproval),
+      coachReply: bind(backend.coachReply),
+      voiceAvailability: bind(backend.voiceAvailability),
+      startVoice: bind(backend.startVoice),
+      stopVoice: bind(backend.stopVoice),
+    };
+  }
   return backend;
 }
 export type TempoBackend = ReturnType<typeof createTempoBackend>;
+export type DataClient = Pick<
+  TempoBackend,
+  | "list"
+  | "create"
+  | "update"
+  | "archive"
+  | "updateProfile"
+  | "addPlan"
+  | "writeTimeBlock"
+  | "markNotificationRead"
+  | "markAllNotificationsRead"
+  | "connectionStatus"
+  | "approvals"
+  | "decideApproval"
+  | "coachReply"
+  | "voiceAvailability"
+  | "startVoice"
+  | "stopVoice"
+>;
