@@ -15,17 +15,31 @@ import type { InsforgeSession } from "./session";
 export async function getWebBackend(
   session = makeInsforgeSessionSource(),
   getClient = getInsforgeClient,
-  plannerFetch = fetch
+  rpcFetch = fetch
 ) {
   if (!session || !(await session.getCurrentUser()).data.user) return null;
   const client = getClient();
   if (!client) return null;
-  const { account, updateProfile, list, create, update, writeTimeBlock } = createTempoBackend(
-    client,
-    plannerFetch,
-    getClient
-  );
-  return { account, updateProfile, list, create, update, writeTimeBlock };
+  const {
+    account,
+    updateProfile,
+    list,
+    create,
+    update,
+    writeTimeBlock,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = createTempoBackend(client, rpcFetch, getClient);
+  return {
+    account,
+    updateProfile,
+    list,
+    create,
+    update,
+    writeTimeBlock,
+    markNotificationRead,
+    markAllNotificationsRead,
+  };
 }
 
 type AccountGate = ReturnType<typeof parseAccountGate>;

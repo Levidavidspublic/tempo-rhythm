@@ -282,22 +282,20 @@ export class UnconfirmedWriteError extends Error {
 
 export function createTempoBackend(
   client: TempoClient,
-  plannerFetch = fetch,
-  getPlannerClient: () => TempoClient | null = () => client
+  rpcFetch = fetch,
+  getRpcClient: () => TempoClient | null = () => client
 ) {
-  async function plannerRequest(url: string, options: RequestInit): Promise<unknown> {
+  async function rpcRequest(url: string, options: RequestInit): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30_000);
     try {
-      const response = await plannerFetch(url, { ...options, signal: controller.signal });
+      const response = await rpcFetch(url, { ...options, signal: controller.signal });
       if (!response.ok) throw new Error("InsForge request failed");
       return await response.json();
     } catch (error) {
       if (controller.signal.aborted)
         throw new Error(
-          options.method === "POST"
-            ? "Time block write not confirmed"
-            : "Session verification timed out"
+          options.method === "POST" ? "Write not confirmed" : "Session verification timed out"
         );
       throw error;
     } finally {
@@ -335,6 +333,28 @@ export function createTempoBackend(
   }
   async function approved(uid: string) {
     if ((await gate(await check(uid)))?.status !== "approved") throw new Error("Approval required");
+  }
+  async function ownerRpc(uid: string) {
+    await approved(uid);
+    // The browser SDK transport rereads cookies on each request. Verify the
+    // exact bearer used by the RPC, without cookie substitution or refresh.
+    const http = getRpcClient()?.getHttpClient();
+    if (!http) throw new Error("Session unavailable");
+    const headers = new Headers(http.getHeaders());
+    if (!headers.has("Authorization")) throw new Error("Session unavailable");
+    headers.set("Content-Type", "application/json");
+    const options = { headers, credentials: "omit", redirect: "error" } as const;
+    const session = await rpcRequest(http.baseUrl + "/api/auth/sessions/current", options);
+    if (identity.parse(session).user.id !== uid) throw new Error("Session changed");
+    return (
+      name: "write_time_block" | "mark_notification_read" | "mark_all_notifications_read",
+      params: Fields
+    ) =>
+      rpcRequest(http.baseUrl + "/api/database/rpc/" + name, {
+        ...options,
+        method: "POST",
+        body: JSON.stringify(params),
+      });
   }
   function ownerRows(uid: string, data: unknown) {
     const rows = z.array(z.record(text, z.unknown())).parse(data);
@@ -485,33 +505,32 @@ export function createTempoBackend(
       if (rows.length !== 1 || !rows[0]) throw new Error("Profile update not confirmed");
       return profile.parse(decode(profile, rows[0]));
     },
+    async markNotificationRead(uid: string, notificationId: string) {
+      const notification_id = id.parse(notificationId);
+      const rpc = await ownerRpc(uid);
+      const count = await rpc("mark_notification_read", { notification_id });
+      await check(uid);
+      return ms.min(0).max(1).parse(count);
+    },
+    async markAllNotificationsRead(uid: string) {
+      const rpc = await ownerRpc(uid);
+      const count = await rpc("mark_all_notifications_read", {});
+      await check(uid);
+      return ms.min(0).parse(count);
+    },
     // The planner RPC owns version advancement, provenance and link liveness.
     async writeTimeBlock(uid: string, input: TimeBlockAction) {
       const action = blockAction.parse(input);
-      await approved(uid);
       const params = Object.fromEntries(
         Object.entries(encode(action)).map(([name, value]) => [
           name === "version" ? "p_expected_updated_at" : "p_" + name,
           value,
         ])
       );
-      // The browser SDK transport rereads cookies on each request. Verify the
-      // exact bearer used by the RPC, without cookie substitution or refresh.
-      const http = getPlannerClient()?.getHttpClient();
-      if (!http) throw new Error("Session unavailable");
-      const headers = new Headers(http.getHeaders());
-      if (!headers.has("Authorization")) throw new Error("Session unavailable");
-      headers.set("Content-Type", "application/json");
-      const options = { headers, credentials: "omit", redirect: "error" } as const;
-      const session = await plannerRequest(http.baseUrl + "/api/auth/sessions/current", options);
-      if (identity.parse(session).user.id !== uid) throw new Error("Session changed");
+      const rpc = await ownerRpc(uid);
       const rowId = action.id.toLowerCase();
       try {
-        const result = await plannerRequest(http.baseUrl + "/api/database/rpc/write_time_block", {
-          ...options,
-          method: "POST",
-          body: JSON.stringify(params),
-        });
+        const result = await rpc("write_time_block", params);
         if (result !== rowId) throw new Error("Unexpected time block ID");
         await check(uid);
         return rowId;

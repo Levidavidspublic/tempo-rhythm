@@ -441,3 +441,21 @@ test("post-write session failures preserve the original goal and planner identit
     rowId: taskId,
   });
 });
+
+test("notification actions use the approved account RPCs and validate changed counts", async () => {
+  const { backend, requests, responses } = fixture({
+    mark_notification_read: 1,
+    mark_all_notifications_read: 3,
+  });
+  expect(await backend.markNotificationRead(uid, taskId)).toBe(1);
+  expect(await backend.markAllNotificationsRead(uid)).toBe(3);
+  expect(requests.filter((r) => r.method === "POST").map((r) => [r.path, r.body])).toEqual([
+    ["mark_notification_read", { notification_id: taskId }],
+    ["mark_all_notifications_read", {}],
+  ]);
+  responses.mark_notification_read = 2;
+  await expect(backend.markNotificationRead(uid, taskId)).rejects.toThrow();
+  responses.account_gate = [];
+  await expect(backend.markAllNotificationsRead(uid)).rejects.toThrow("Approval required");
+  expect(requests.filter((r) => r.path === "mark_all_notifications_read")).toHaveLength(1);
+});
