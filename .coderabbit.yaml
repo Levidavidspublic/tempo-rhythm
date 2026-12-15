@@ -12,8 +12,18 @@ reviews:
   auto_approvals:
     enabled: true
     allow_author_approval: true
+  # Release flow (Amit, 2026-12-15, docs/RELEASE.md): CodeRabbit reviews release PRs only.
+  # Automatic reviews are off, so ticket PRs into integration (the default branch) are not reviewed.
+  # A PR labelled release-review is reviewed; release-pr-label.yml adds that label to every
+  # same-repo PR whose base is release. "release" keeps the older master promotion flow (release-go)
+  # reviewable. "@coderabbitai review" still works by hand on any PR.
   auto_review:
+    enabled: false
+    labels:
+      - "release-review"
+      - "release"
     base_branches:
+      - "^release$"
       - "^master$"
     # Cursor loop brief PRs (branch loop/*, title "[LOOP BRIEF] ...") are relayed and closed by
     # the VPS loop runner, so never review them. Title match is case-insensitive.

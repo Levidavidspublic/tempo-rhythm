@@ -1,0 +1,39 @@
+# Release flow
+
+Amit, 2026-12-15. The live site updates only from the `release` branch.
+
+```
+ticket PRs ──► integration ──► release PR ──► preview + CodeRabbit ──► Amit merges ──► live site
+             (automatic checks)  (integration → release)
+```
+
+## Steps
+
+1. **Tickets → integration.** Each ticket PR targets `integration`. It merges by itself (auto-merge)
+   once the required checks are green: `ci`, `e2e-preview`, `secret-scan`, `config-guard`,
+   `scope-guard`. CodeRabbit does not review these PRs.
+2. **Release PR.** When a batch is ready, Amit opens one PR from `integration` into `release`.
+3. **Preview + CodeRabbit.** Hostinger builds a preview of the release PR. `release-pr-label.yml`
+   adds the `release-review` label, and CodeRabbit reviews the PR (it reviews labelled PRs only;
+   see `.coderabbit.yaml`). The same five checks run, plus the `CodeRabbit` check.
+4. **Merge = deploy.** Amit merges the release PR. Hostinger's Git auto-deploy builds `release`
+   and the live site serves it. Nobody pushes to `release` directly.
+
+## Rules
+
+- `release` is protected by the `factory-release` ruleset: changes only through a PR, the five checks
+  plus `CodeRabbit` must pass, the branch must be up to date, no force-push, no deletion.
+- `integration` keeps its own ruleset (`factory-integration`), unchanged.
+- Hostinger's Git auto-deploy branch must be `release`. On 2026-12-15 it was still `integration` (the switch
+  was held because Tempo's Hostinger build was failing); until it is switched, a merge into `integration`
+  can still deploy the live site.
+- A failed Hostinger build keeps serving the previous build, so the live site stays up.
+- `master` is the older promotion branch. It is left as it was and is not used by this flow.
+
+## First release PR (one time)
+
+`config-guard`, `scope-guard` (and the labeller) run with `pull_request_target`, which reads the
+workflow file from the base branch. `release` was created from the live commit, before `release` was
+added to those workflows, so on the very first release PR they do not start: add the `release-review`
+label by hand, and the two guard checks need a one-time owner decision (see the config PR). From the
+second release PR on, `release` has the new workflows and everything runs by itself.

@@ -4,7 +4,7 @@ name: e2e-preview
 
 on:
   pull_request:
-    branches: [integration, master, main, 'batch/**']
+    branches: [integration, release, master, main, 'batch/**']
     types: [opened, synchronize, reopened, ready_for_review]
   # Verify the queued PR's preview first. A local run tests the reconstructed queue tree.
   merge_group:
