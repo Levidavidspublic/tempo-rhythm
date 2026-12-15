@@ -29,6 +29,7 @@ jobs:
     env:
       LOCAL_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
       LOCAL_URL: http://127.0.0.1:3000
+      LOCAL_IMAGE: node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
     steps:
       - name: No preview configured
         if: vars.FACTORY_HAS_PREVIEW != 'true'
@@ -119,6 +120,10 @@ jobs:
           E2E_PREVIEW_FALLBACK: ${{ vars.E2E_PREVIEW_FALLBACK }}
           E2E_PREVIEW_HOSTINGER_WAIT_MINUTES: ${{ vars.E2E_PREVIEW_HOSTINGER_WAIT_MINUTES }}
         run: node scripts/factory/hostinger-pr-preview.mjs
+      # The resolver has finished. Older PR heads may lack the standalone health verifier.
+      - name: Preserve the local verifier from the merge checkout
+        if: steps.preview.outputs.fallback == 'true'
+        run: cp scripts/factory/e2e-local-fallback.mjs "$RUNNER_TEMP/e2e-local-fallback.mjs"
       - name: Check out the exact commit for the local build
         if: steps.preview.outputs.fallback == 'true'
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -139,7 +144,7 @@ jobs:
         with:
           bun-version: '1.3.9'
       - name: Install dependencies and Chromium
-        if: steps.preview.outputs.url != '' || steps.preview.outputs.fallback == 'true'
+        if: steps.preview.outputs.url != ''
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps chromium
@@ -158,41 +163,61 @@ jobs:
           PR_NUMBER: ${{ steps.sha.outputs.pr }}
           EXPECTED_URL: ${{ steps.preview.outputs.url }}
         run: node scripts/factory/hostinger-pr-preview.mjs
+      # Copy the head into an isolated filesystem. No writable runner mounts, Actions
+      # command files or GitHub credentials are shared with install, build, server or tests.
+      - name: Install local build dependencies and Chromium
+        id: sandbox
+        if: steps.preview.outputs.fallback == 'true'
+        run: |
+          docker run --detach --name tempo-e2e --init --shm-size=1g --workdir /app \
+            --mount "type=bind,src=$(command -v bun),dst=/usr/local/bin/bun,readonly" \
+            "$LOCAL_IMAGE" sleep infinity
+          echo "started=true" >> "$GITHUB_OUTPUT"
+          docker cp "$GITHUB_WORKSPACE/." tempo-e2e:/app/
+          test "$(docker exec tempo-e2e git -c safe.directory=/app rev-parse HEAD)" = "$LOCAL_SHA"
+          docker exec tempo-e2e ln -s /usr/local/bin/bun /usr/local/bin/bunx
+          docker exec tempo-e2e bun install --frozen-lockfile
+          docker exec tempo-e2e bunx playwright install --with-deps chromium
       - name: Build tempo-web for Hostinger
         if: steps.preview.outputs.fallback == 'true'
         env:
           VERCEL_GIT_COMMIT_SHA: ${{ env.LOCAL_SHA }}
           NEXT_PUBLIC_DATA_BACKEND: insforge
           NEXT_PUBLIC_CONVEX_URL: https://example.convex.cloud
-        run: bun run --cwd apps/web build:hostinger
+        run: |
+          docker exec -e VERCEL_GIT_COMMIT_SHA -e NEXT_PUBLIC_DATA_BACKEND -e NEXT_PUBLIC_CONVEX_URL \
+            tempo-e2e bun run --cwd apps/web build:hostinger
       - name: Start and verify the local production build
         id: server
         if: steps.preview.outputs.fallback == 'true'
-        env:
-          HOSTNAME: 127.0.0.1
-          PORT: '3000'
         run: |
           web=apps/web/.next/standalone/apps/web
-          cp -R apps/web/public "$web/public"
-          cp -R apps/web/.next/static "$web/.next/static"
-          node "$web/server.js" >e2e-preview-server.log 2>&1 &
-          echo "pid=$!" >> "$GITHUB_OUTPUT"
-          node scripts/factory/e2e-local-fallback.mjs before
+          docker exec tempo-e2e cp -R apps/web/public "$web/public"
+          docker exec tempo-e2e cp -R apps/web/.next/static "$web/.next/static"
+          docker exec -d -e HOSTNAME=127.0.0.1 -e PORT=3000 tempo-e2e \
+            sh -c 'exec node "$1/server.js" >e2e-preview-server.log 2>&1' sh "$web"
+          # Only the loopback network is shared with the verifier, never the workload filesystem.
+          docker run --rm --network container:tempo-e2e -e LOCAL_URL -e LOCAL_SHA \
+            --mount "type=bind,src=$RUNNER_TEMP/e2e-local-fallback.mjs,dst=/verify.mjs,readonly" \
+            "$LOCAL_IMAGE" node /verify.mjs before
       - name: Playwright against the local build
         if: steps.preview.outputs.fallback == 'true'
         env:
           PREVIEW_AUTH_BACKEND: insforge
           PLAYWRIGHT_BASE_URL: ${{ env.LOCAL_URL }}
           CI: 'true'
-        run: bunx playwright test tests/e2e/preview-smoke.spec.ts --reporter=list,html
+        run: |
+          docker exec -e PREVIEW_AUTH_BACKEND -e PLAYWRIGHT_BASE_URL -e CI \
+            tempo-e2e bunx playwright test tests/e2e/preview-smoke.spec.ts --reporter=list,html
       - name: Verify the local build still serves the tested commit
         if: ${{ !cancelled() && steps.server.outcome == 'success' && steps.preview.outputs.fallback == 'true' }}
-        run: node scripts/factory/e2e-local-fallback.mjs after
-      - name: Stop the local server
-        if: always() && steps.server.outputs.pid != ''
-        env:
-          SERVER_PID: ${{ steps.server.outputs.pid }}
-        run: kill "$SERVER_PID"
+        run: |
+          docker run --rm --network container:tempo-e2e -e LOCAL_URL -e LOCAL_SHA \
+            --mount "type=bind,src=$RUNNER_TEMP/e2e-local-fallback.mjs,dst=/verify.mjs,readonly" \
+            "$LOCAL_IMAGE" node /verify.mjs after
+      - name: Stop the local server and all workload processes
+        if: always() && steps.sandbox.outputs.started == 'true'
+        run: docker stop tempo-e2e
       - name: Confirm the reviewed PR is still open at the same head
         if: steps.preview.outputs.fallback == 'true'
         env:
@@ -203,6 +228,13 @@ jobs:
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
             jq -e --arg sha "$PR_SHA" '.state == "open" and .head.sha == $sha' >/dev/null
+      - name: Collect local evidence after the PR check
+        if: always() && steps.sandbox.outputs.started == 'true'
+        run: |
+          trap 'docker rm -f tempo-e2e' EXIT
+          docker cp tempo-e2e:/app/e2e-preview-server.log .
+          docker cp tempo-e2e:/app/test-results .
+          docker cp tempo-e2e:/app/playwright-report .
       - name: Upload screenshots, traces and report
         if: always() && (steps.preview.outputs.url != '' || steps.preview.outputs.fallback == 'true')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
