@@ -21,8 +21,7 @@ export function Footer({ children }: { children?: ReactNode }) {
     >
       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
         <svg
-          role="img"
-          aria-label="Tempo Flow"
+          aria-hidden="true"
           viewBox="0 0 32 32"
           style={{
             width: "30px",

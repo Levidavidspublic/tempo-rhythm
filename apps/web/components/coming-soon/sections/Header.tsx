@@ -1,6 +1,7 @@
 // Ported from the design export (public-coming-soon.html). Markup is the export's, converted to JSX;
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
 import type { ReactNode } from "react";
+import { launchJsonLd } from "@/lib/seo";
 
 export function Header({ nav }: { nav: ReactNode }) {
   return (
@@ -40,8 +41,7 @@ export function Header({ nav }: { nav: ReactNode }) {
           }}
         >
           <svg
-            role="img"
-            aria-label="Tempo Flow"
+            aria-hidden="true"
             viewBox="0 0 32 32"
             style={{
               width: "30px",
@@ -69,6 +69,9 @@ export function Header({ nav }: { nav: ReactNode }) {
         </a>
         {nav}
       </div>
+      <script type="application/ld+json">
+        {JSON.stringify(launchJsonLd).replace(/</g, "\\u003c")}
+      </script>
     </header>
   );
 }
