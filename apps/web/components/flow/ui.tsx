@@ -78,11 +78,25 @@ export function To({
     </Button>
   );
 }
-export function Links({ to }: { to: Screen[] }) {
+export function Links({
+  to,
+  segmented = false,
+  primary,
+}: {
+  to: Screen[];
+  segmented?: boolean;
+  primary?: Screen;
+}) {
+  const { screen: active } = useFlow();
   return (
-    <div className="line">
+    <div className={segmented ? "segmented" : "line"}>
       {to.map((screen) => (
-        <To key={screen} screen={screen} />
+        <To
+          key={screen}
+          screen={screen}
+          aria-current={active === screen ? "page" : undefined}
+          className={primary === screen ? "primary" : undefined}
+        />
       ))}
     </div>
   );
@@ -145,7 +159,9 @@ export function Form({
   clear,
   after,
   className,
+  primary = true,
 }: {
+  primary?: boolean;
   submit: (data: FormData) => Promise<unknown>;
   children: ReactNode;
   label?: string;
@@ -153,9 +169,10 @@ export function Form({
   after?: () => void;
   className?: string;
 }) {
-  const { run, t } = useFlow();
+  const { run, t, failure } = useFlow();
   return (
     <form
+      aria-describedby={failure ? "flow-error" : undefined}
       className={className}
       onSubmit={(e) => {
         e.preventDefault();
@@ -171,7 +188,7 @@ export function Form({
       }}
     >
       {children}
-      <Button className="primary" type="submit">
+      <Button className={primary ? "primary" : undefined} type="submit">
         {label ?? t("Save", "שמירה")}
       </Button>
     </form>

@@ -1027,3 +1027,103 @@
     scroll-behavior: auto;
   }
 }
+
+/* Planner, time grid, habit cards and players */
+.tf .plan-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.tf .date-nav {
+  align-items: end;
+}
+.tf .date-nav label {
+  max-width: 240px;
+}
+.tf .date-nav button {
+  min-height: 46px;
+}
+.tf[data-screen="calendar"] .grid7 button {
+  min-height: 64px;
+  justify-content: start;
+  align-items: start;
+  gap: 4px;
+  padding: 8px;
+  background-color: var(--tp-paper);
+}
+.tf[data-screen="calendar"] .grid7 [aria-current="date"] {
+  border: 2px solid var(--tp-accent);
+}
+.tf[data-screen="calendar"] .grid7 [aria-pressed="true"] {
+  background: var(--tp-accent-wash);
+}
+.tf :is([data-task], .row) {
+  text-align: start;
+}
+.tf .proposal {
+  align-items: end;
+}
+.tf .proposal:has(input:disabled) {
+  background: var(--tp-sunken);
+  padding-inline: 8px;
+}
+.tf .proposal input:disabled {
+  text-decoration: line-through;
+}
+.tf .capture textarea {
+  min-height: 210px;
+}
+.tf .dots {
+  display: flex;
+  gap: 8px;
+}
+.tf .dots span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--tp-sunken);
+  border: 1px solid var(--tp-line-strong);
+}
+.tf .dots [data-checked="true"] {
+  background: var(--tp-done);
+  border-color: var(--tp-done);
+}
+.tf .collection .tile-title {
+  font: 500 1.35em / 1.3 var(--tp-font-serif);
+}
+.tf[data-screen="habits"] .collection [aria-pressed="true"] {
+  color: var(--tp-done);
+  background: var(--tp-done-wash);
+}
+.tf:is([data-screen="breathwork"], [data-screen="movement"]) .hero {
+  text-align: center;
+  align-items: center;
+  padding: 32px;
+}
+.tf:is([data-screen="breathwork"], [data-screen="movement"]) .hero :is(.mascot, .primary) {
+  align-self: center;
+}
+.tf:is([data-screen="breathwork"], [data-screen="movement"], [data-screen="tracking"])
+  strong[dir="ltr"] {
+  font: 500 2.47em var(--tp-font-mono);
+}
+@media (max-width: 1080px) {
+  .tf .plan-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .tf .date-nav label {
+    flex: 1 1 100%;
+    max-width: none;
+    order: -1;
+  }
+  .tf .date-nav button {
+    flex: 1;
+  }
+  .tf[data-screen="calendar"] .grid7 button {
+    padding: 4px;
+    align-items: center;
+  }
+}

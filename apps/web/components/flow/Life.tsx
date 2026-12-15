@@ -3,6 +3,8 @@ import type { Fields, Row } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, To, useFlow, value } from "./ui";
 
+import { Mascot } from "./Zen";
+
 function Check({
   habit,
   date,
@@ -38,8 +40,43 @@ function Check({
   );
 }
 export function HabitStrip() {
-  const { rows, day, t } = useFlow();
+  const { rows, day, t, screen } = useFlow();
   if (!rows.habits.length) return <Empty />;
+  if (screen === "habits")
+    return (
+      <div className="collection">
+        {rows.habits.map((h) => {
+          const checked = new Set(
+            rows.habit_check_ins.filter((c) => c.habitId === h._id).map((c) => c.localDate)
+          );
+          const days = Array.from({ length: 7 }, (_, i) => shift(day, i - 6));
+          return (
+            <section key={h._id}>
+              <div className="line">
+                <To screen="habit" className="text tile-title grow" id={h._id}>
+                  <bdi>{h.name}</bdi>
+                </To>
+                <span className="tag">
+                  {h.cadence === "daily" ? t("Daily", "יומי") : t("Weekly", "שבועי")}
+                </span>
+              </div>
+              <div className="dots" aria-hidden="true">
+                {days.map((d) => (
+                  <span key={d} data-checked={checked.has(d)} />
+                ))}
+              </div>
+              <div className="line">
+                <span className="grow quiet">
+                  {t("Last 7 days", "7 ימים אחרונים")} · {days.filter((d) => checked.has(d)).length}
+                  /7
+                </span>
+                <Check habit={h} date={day} />
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    );
   return (
     <>
       {rows.habits.map((h) => (
@@ -66,6 +103,7 @@ export function Life() {
   return (
     <>
       <Form
+        className="line"
         clear={!habit}
         label={habit ? t("Save", "שמירה") : t("Add habit", "הוספת הרגל")}
         submit={(d) => {
@@ -121,9 +159,19 @@ function Routines() {
       {routine && (
         <section className="hero">
           <h2 dir="auto">{routine.title}</h2>
+          <progress
+            aria-label={routine.title}
+            className="progress"
+            value={step}
+            max={steps.length || 1}
+          />
           <p dir="auto">{steps[step] ?? t("All done", "סיימנו")}</p>
           <div className="line">
-            <Button disabled={step === steps.length} onClick={() => move(step + 1)}>
+            <Button
+              className="primary"
+              disabled={step === steps.length}
+              onClick={() => move(step + 1)}
+            >
               {t("Next", "הבא")}
             </Button>
             <Button onClick={() => move(0)}>{t("Restart", "התחלה מחדש")}</Button>
@@ -131,6 +179,7 @@ function Routines() {
         </section>
       )}
       <Form
+        primary={!routine}
         clear={!routine}
         after={() => move(0)}
         label={routine ? t("Save", "שמירה") : t("Add routine", "הוספת שגרה")}
@@ -176,11 +225,17 @@ function Routines() {
           {t("Remove", "הסרה")}
         </Button>
       ) : rows.flow_items.length ? (
-        rows.flow_items.map((r) => (
-          <To key={r._id} id={r._id} screen="routine">
-            <bdi>{r.title}</bdi>
-          </To>
-        ))
+        <div className="collection">
+          {rows.flow_items.map((r) => (
+            <To key={r._id} id={r._id} screen="routine" className="tile">
+              <bdi className="tile-title">{r.title}</bdi>
+              <small>
+                {t("Steps", "שלבים")} · {r.body.split("\n").filter((s) => s.trim()).length}
+              </small>
+              <bdi>{r.body.split("\n")[0]}</bdi>
+            </To>
+          ))}
+        </div>
       ) : (
         <Empty />
       )}
@@ -204,6 +259,7 @@ function Goals() {
       ) : (
         <>
           <Form
+            className={goal ? undefined : "line"}
             clear={!goal}
             label={goal ? t("Save", "שמירה") : t("Add goal", "הוספת מטרה")}
             submit={(d) => {
@@ -271,11 +327,27 @@ function Goals() {
           {t("Remove", "הסרה")}
         </Button>
       ) : rows.goals.length ? (
-        rows.goals.map((g) => (
-          <To screen="goal" id={g._id} key={g._id}>
-            <bdi>{g.title}</bdi> · {g.progressPercent ?? 0}%
-          </To>
-        ))
+        <div className={progress ? "stack" : "collection"}>
+          {rows.goals.map((g) => (
+            <To screen="goal" id={g._id} key={g._id} className="tile">
+              <span className="line">
+                <bdi className="tile-title grow">{g.title}</bdi>
+                <small>{g.progressPercent ?? 0}%</small>
+              </span>
+              <progress
+                aria-label={g.title}
+                className="progress"
+                value={g.progressPercent ?? 0}
+                max={100}
+              />
+              {g.targetDate != null && (
+                <small>
+                  <bdi>{cal.date(g.targetDate)}</bdi>
+                </small>
+              )}
+            </To>
+          ))}
+        </div>
       ) : (
         <Empty />
       )}
@@ -413,6 +485,7 @@ function Tracking() {
             </Button>
             <Form
               clear
+              primary={false}
               after={reset}
               className="line"
               label={t("Log minutes", "רישום דקות")}
@@ -487,6 +560,7 @@ function Exercise({ breath }: { breath: boolean }) {
   }
   return (
     <section className="hero">
+      <Mascot pose={timer && !done ? "steady" : "resting"} />
       {!timer || done ? (
         <>
           {done && <h2>{t("Finished", "סיימנו")}</h2>}
@@ -507,6 +581,7 @@ function Exercise({ breath }: { breath: boolean }) {
           <h2 aria-live="polite">{steps[step % steps.length]}</h2>
           <strong dir="ltr">{length - (seconds % length)}</strong>
           <Button
+            className="primary"
             onClick={() =>
               set(
                 timer.pausedAt

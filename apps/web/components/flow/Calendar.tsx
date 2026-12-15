@@ -56,6 +56,11 @@ export function Calendar() {
   const [event, edit] = useState<EventRow | null>();
   const [block, schedule] = useState<Block | null>();
   const plan = screen === "plan";
+  const localDate = new Intl.DateTimeFormat(t("en-GB", "he-IL"), {
+    dateStyle: "full",
+    timeZone: "UTC",
+  });
+  const describe = (day: string) => localDate.format(new Date(day));
   const month = `${day.slice(0, 7)}-01`;
   const start = mode === "day" ? day : week(mode === "month" ? month : day, prefs.weekStartsOn);
   const days = Array.from({ length: mode === "month" ? 42 : 7 }, (_, i) => shift(start, i));
@@ -68,7 +73,7 @@ export function Calendar() {
   return (
     <>
       {!plan && (
-        <div className="line">
+        <div className="segmented">
           {Object.entries({
             day: t("Day", "יום"),
             week: t("Week", "שבוע"),
@@ -80,7 +85,7 @@ export function Calendar() {
           ))}
         </div>
       )}
-      <div className="line">
+      <div className="line date-nav">
         <Button onClick={() => move(-1)}>{t("Previous", "הקודם")}</Button>
         <Field
           type="date"
@@ -109,7 +114,8 @@ export function Calendar() {
               <Button
                 key={d}
                 aria-pressed={day === d}
-                aria-label={`${d} · ${count}`}
+                aria-label={`${describe(d)} · ${count}`}
+                aria-current={d === today ? "date" : undefined}
                 onClick={() => set(d)}
               >
                 {Number(d.slice(-2))}
@@ -119,23 +125,25 @@ export function Calendar() {
           })}
         </div>
       )}
-      {plan && <Plan key={day} day={day} />}
-      <section>
-        <h2 dir="ltr">{day}</h2>
-        <Agenda day={day} edit={plan ? undefined : edit} block={plan ? schedule : undefined} />
-        <div className="line">
-          {plan ? (
-            <Button className="primary" onClick={() => schedule(null)}>
-              {t("Schedule block", "תזמון מקטע")}
-            </Button>
-          ) : (
-            <Button className="primary" onClick={() => edit(null)}>
-              {t("Add event", "הוספת אירוע")}
-            </Button>
-          )}
-          <To screen={plan ? "calendar" : "plan"} />
-        </div>
-      </section>
+      <div className={plan ? "plan-layout" : "stack"}>
+        {plan && <Plan key={day} day={day} />}
+        <section>
+          <h2>
+            <time dateTime={day}>{describe(day)}</time>
+          </h2>
+          <Agenda day={day} edit={plan ? undefined : edit} block={plan ? schedule : undefined} />
+          <div className="line">
+            {plan ? (
+              <Button onClick={() => schedule(null)}>{t("Schedule block", "תזמון מקטע")}</Button>
+            ) : (
+              <Button className="primary" onClick={() => edit(null)}>
+                {t("Add event", "הוספת אירוע")}
+              </Button>
+            )}
+            <To screen={plan ? "calendar" : "plan"} />
+          </div>
+        </section>
+      </div>
       {event !== undefined && <EventEditor event={event} day={day} close={() => edit(undefined)} />}
       {block !== undefined && (
         <BlockEditor block={block} day={day} close={() => schedule(undefined)} />

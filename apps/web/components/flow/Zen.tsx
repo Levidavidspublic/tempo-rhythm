@@ -135,7 +135,7 @@ export function Rail({ lang, t, screen, go }: NavProps) {
   );
   return (
     <aside className="rail">
-      <Brand />
+      <span className="brand">Tempo Flow</span>
       <Button className="jump" onClick={() => go("command")}>
         <Search size={17} />
         {t("Search or jump to", "חיפוש או מעבר")}

@@ -23,6 +23,8 @@ import {
   value,
 } from "./ui";
 
+import { Mascot } from "./Zen";
+
 type Task = Row<"tasks">;
 type Note = Row<"notes">;
 const weight = { high: 0, medium: 1, low: 2 };
@@ -56,21 +58,75 @@ export function Tasks() {
     return (
       <>
         <section className="hero">
-          <h2>{t("Next up", "הבא בתור")}</h2>
-          {next ? (
-            <TaskRow task={next} />
-          ) : (
-            <p className="feature">{t("What’s one small step?", "מה הצעד הקטן הבא?")}</p>
-          )}
-          {plan?.intention && <p dir="auto">{plan.intention}</p>}
-          <Links to={["plan", "tracking", "dump"]} />
+          <div className="hero-head">
+            <div className="hero-body">
+              <h2 className="eyebrow">{t("Next up", "הבא בתור")}</h2>
+              {next ? (
+                <TaskRow task={next} />
+              ) : (
+                <p className="feature">{t("What’s one small step?", "מה הצעד הקטן הבא?")}</p>
+              )}
+              {next?.description && (
+                <p dir="auto" className="quiet">
+                  {next.description}
+                </p>
+              )}
+              {!next && (
+                <p className="quiet">
+                  {t(
+                    "Add one small thing, or empty your head first and sort it later.",
+                    "אפשר להוסיף דבר קטן, או לכתוב הכול ולעשות סדר אחר כך."
+                  )}
+                </p>
+              )}
+              {next && (
+                <div className="line">
+                  {next.timeEstimate != null && (
+                    <span className="chip">
+                      <bdi>{next.timeEstimate}</bdi> {t("min", "דק׳")}
+                    </span>
+                  )}
+                  {next.energy && (
+                    <span className="chip">
+                      {t("Energy", "אנרגיה")} · {levels(t)[next.energy]}
+                    </span>
+                  )}
+                  {next.projectName && (
+                    <span className="chip" dir="auto">
+                      {next.projectName}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="hero-side">
+              <Mascot pose={next ? "steady" : "resting"} />
+              <small>{next ? t("Steady", "יציב") : t("Resting", "במנוחה")}</small>
+            </div>
+          </div>
+          <Links to={["tracking", "plan", "dump"]} primary={next ? "tracking" : undefined} />
         </section>
-        <QuickAdd />
-        {current
-          .filter((task) => task !== next)
-          .map((task) => (
-            <TaskRow key={task._id} task={task} />
-          ))}
+        {plan?.intention && (
+          <section>
+            <h2>{t("Intention", "כוונה")}</h2>
+            <p dir="auto">{plan.intention}</p>
+          </section>
+        )}
+        {plan?.energy && (
+          <section>
+            <h2>{t("Energy", "אנרגיה")}</h2>
+            <p>{levels(t)[plan.energy]}</p>
+          </section>
+        )}
+        <section>
+          <h2>{t("Tasks", "משימות")}</h2>
+          <QuickAdd primary={!next} />
+          {current
+            .filter((task) => task !== next)
+            .map((task) => (
+              <TaskRow key={task._id} task={task} />
+            ))}
+        </section>
         {!!earlier.length && (
           <section>
             <h2>{t("From earlier", "מימים קודמים")}</h2>
@@ -99,6 +155,7 @@ export function Tasks() {
       return (
         <>
           <Form
+            className="line"
             clear
             label={t("Create project", "יצירת פרויקט")}
             submit={async (data) =>
@@ -115,12 +172,27 @@ export function Tasks() {
             <Field name="title" label={t("Project name", "שם הפרויקט")} required />
           </Form>
           {!projects.length && <Empty />}
-          {projects.map((p) => (
-            <To screen="project" id={p._id} key={p._id}>
-              <bdi>{p.title}</bdi> · {tasks.filter((r) => matches(r, p) && open(r)).length}{" "}
-              {t("open", "פתוחות")}
-            </To>
-          ))}
+          <div className="collection">
+            {projects.map((p) => {
+              const linked = tasks.filter((r) => matches(r, p));
+              const count = linked.filter(open).length;
+              const done = linked.filter((r) => r.status === "done").length;
+              return (
+                <To className="tile" screen="project" id={p._id} key={p._id}>
+                  <bdi className="tile-title">{p.title}</bdi>
+                  <small>
+                    {count} {t("open", "פתוחות")} · {done} {t("done", "הושלמו")}
+                  </small>
+                  <progress
+                    className="progress"
+                    aria-label={p.title}
+                    value={done}
+                    max={linked.length || 1}
+                  />
+                </To>
+              );
+            })}
+          </div>
         </>
       );
     const project = projects.find((p) => p._id === id);
@@ -141,7 +213,7 @@ export function Tasks() {
   const task = tasks.find((task) => task._id === selected);
   return (
     <>
-      <Links to={["tasks", "priority", "energy", "checklists", "projects"]} />
+      <Links segmented to={["tasks", "priority", "energy", "checklists", "projects"]} />
       {screen === "tasks" ? (
         <>
           <QuickAdd />
@@ -175,7 +247,7 @@ export function Tasks() {
         </>
       ) : screen === "checklists" ? (
         active.length ? (
-          active.map((task) => <Steps key={task._id} task={task} />)
+          active.map((task, index) => <Steps key={task._id} task={task} primary={index === 0} />)
         ) : (
           <Empty />
         )
@@ -199,12 +271,14 @@ function TaskRow({
   const { t, run, tick, remove, update, cal, day } = useFlow();
   return (
     <div className="row" data-task={task._id}>
-      <input
-        aria-label={task.title}
-        type="checkbox"
-        checked={task.status === "done"}
-        onChange={() => run(() => tick(task))}
-      />
+      <label className="check">
+        <input
+          aria-label={task.title}
+          type="checkbox"
+          checked={task.status === "done"}
+          onChange={() => run(() => tick(task))}
+        />
+      </label>
       <Button
         className="text grow"
         dir="auto"
@@ -222,11 +296,12 @@ function TaskRow({
     </div>
   );
 }
-function QuickAdd({ project }: { project?: Note }) {
+function QuickAdd({ project, primary = !project }: { project?: Note; primary?: boolean }) {
   const { create, day, cal, t } = useFlow();
   return (
     <Form
       clear
+      primary={primary}
       className="line"
       label={t("Add task", "הוספת משימה")}
       submit={(data) =>
@@ -372,7 +447,7 @@ function Calibration({ tasks, field }: { tasks: Task[]; field: "energy" | "prior
     </>
   );
 }
-function Steps({ task }: { task: Task }) {
+function Steps({ task, primary }: { task: Task; primary: boolean }) {
   const { t, update, run } = useFlow();
   const steps = task.checklist ?? [];
   const save = (checklist: Task["checklist"]) => update("tasks", task._id, { checklist });
@@ -407,6 +482,7 @@ function Steps({ task }: { task: Task }) {
       ))}
       <Form
         clear
+        primary={primary}
         className="line"
         label={t("Add", "הוספה")}
         submit={(d) => save([...steps, { id: uuid(), text: value(d, "step"), completed: false }])}
@@ -429,7 +505,7 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
       <To screen="project" id={project._id}>
         {project.title}
       </To>
-      <div className="tiles">
+      <div className="tiles board">
         {(Object.keys(statuses(t)) as Task["status"][]).map((status) => (
           <fieldset
             aria-label={statuses(t)[status]}
@@ -479,8 +555,8 @@ export function Capture() {
   const accepted = rows.filter((r) => r.decision === "keep");
   if (!rows.length)
     return (
-      <section>
-        <p>
+      <section className="capture">
+        <p className="quiet">
           {t(
             "One thought per line. Review before adding anything.",
             "מחשבה אחת בכל שורה. אפשר לעבור על הכול לפני ההוספה."
@@ -523,7 +599,7 @@ export function Capture() {
     <section>
       <h2>{t("Review for today", "סקירה להיום")}</h2>
       {rows.map((r, i) => (
-        <div className="row" key={r.id}>
+        <div className="row proposal" key={r.id}>
           <Field
             label={String(i + 1)}
             disabled={r.decision === "drop"}
