@@ -8,7 +8,8 @@ select set_config('request.jwt.claim.sub', :'owner_id',true);
 
 do $$
 begin
-  if public.account_is_active() or exists (select user_id from public.profiles) then
+  if public.account_is_active() or exists (select user_id from public.profiles)
+    or exists(select user_id from public.account_gate) then
     raise exception 'unverified access';
   end if;
 end $$;
@@ -125,6 +126,76 @@ begin
   exception when insufficient_privilege then null; end;
 end $$;
 
+-- Exercise the actual INSERT/RETURNING and update grants, including the
+-- generated IDs, and check the named RPCs against nonempty owner data.
+do $$
+declare
+  goal uuid;
+  page uuid := gen_random_uuid();
+  project uuid := gen_random_uuid();
+  task uuid := gen_random_uuid();
+  event uuid := gen_random_uuid();
+begin
+  insert into public.goals(user_id,title,created_at,updated_at) values(auth.uid(),'Goal',1,1)
+    returning id into strict goal;
+  update public.goals set progress_percent=50,updated_at=2 where id=goal;
+  if (select progress_percent from public.goals where id=goal) <> 50 then raise exception 'goal update'; end if;
+  insert into public.notes(id,user_id,title,body,date,page_type) values
+    (page,auth.uid(),'Week','Week plan','2026-12-14','weekly'),
+    (project,auth.uid(),'Project','Project note',null,'project');
+  begin
+    insert into public.notes(id,user_id,title,body,date,page_type)
+      values(gen_random_uuid(),auth.uid(),'Week','Copy','2026-12-14','weekly');
+    raise exception 'duplicate weekly page';
+  exception when unique_violation then null; end;
+  insert into public.tasks(id,user_id,title,status,priority,project_id,checklist)
+    values(task,auth.uid(),'First','todo','medium',project::text,'[{"id":"step","text":"Step","completed":false}]');
+  insert into public.day_plans(id,user_id,local_date,status,top_task_ids)
+    values(gen_random_uuid(),auth.uid(),'2026-12-15','committed',array[task]);
+  insert into public.focus_blocks(id,user_id,task_id,label,started_at_ms,duration_ms)
+    values(gen_random_uuid(),auth.uid(),task,null,1000,60000);
+  insert into public.calendar_events(id,user_id,title,start_date,end_date)
+    values(event,auth.uid(),'Today','2026-12-15','2026-12-16');
+  update public.calendar_events set start_date=null,end_date=null,starts_at_ms=1000 where id=event;
+  begin
+    update public.calendar_events set ends_at_ms=1000 where id=event;
+    raise exception 'invalid end';
+  exception when check_violation then null; end;
+  insert into public.templates(id,user_id,name,body,period_type)
+    values(gen_random_uuid(),auth.uid(),'Outline','## Heading','none');
+  insert into public.coach_settings(id,user_id,dial) values(gen_random_uuid(),auth.uid(),4);
+  insert into public.memories(id,user_id,content,sector,salience,decay_rate,last_accessed,access_count,source,imported_at)
+    values(gen_random_uuid(),auth.uid(),'A line','general',1,0,1,0,'other',1);
+  perform public.flow_archive('goals',goal,false);
+  perform public.flow_archive('goals',goal,true);
+  if not exists(select id from public.goals where id=goal) then raise exception 'goal restore'; end if;
+  begin
+    update public.flow_items set kind='routine' where kind='card';
+    raise exception 'mutable kind';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+insert into public.notifications(user_id,title,body,kind,created_at,updated_at) values
+  (:'owner_id','One','A','system',1,1),(:'owner_id','Two','B','billing',1,1),
+  (:'other_id','Other','C','reminder',1,1);
+with provider as (
+  insert into public.oauth_clients(issuer,redirect_uri,client_id,key_version,token_endpoint_auth_method,
+    authorization_endpoint,token_endpoint,code_challenge_s256,created_at,updated_at)
+    values('issuer','redirect','client',1,'none','auth','token',true,1,1) returning id
+)
+insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
+  select :'owner_id','executor','needs_reauth','local','issuer',id,1,1,1 from provider;
+set local role authenticated;
+do $$
+declare
+  notice uuid := (select id from public.notifications where title='One');
+begin
+  if public.mark_notification_read(notice) <> 1 then raise exception 'read one'; end if;
+  if public.mark_notification_read(notice) <> 0 then raise exception 'read twice'; end if;
+  if public.mark_all_notifications_read() <> 1 then raise exception 'read all'; end if;
+  if public.flow_connection_status() is distinct from 'needs_reauth' then raise exception 'status'; end if;
+end $$;
+
 reset role;
 update public.profiles set onboarded_at=1 where user_id=:'other_id';
 update public.account_gate set role='admin' where user_id=:'other_id';
@@ -144,6 +215,9 @@ declare
   target uuid := current_setting('test.owner')::uuid;
   task uuid := '89100000-0000-4000-8000-000000000002';
 begin
+  if public.flow_connection_status() is not null or not exists (
+    select id from public.notifications where read_at is null and title='Other'
+  ) then raise exception 'cross owner state'; end if;
   if exists(select id from public.tasks) or exists(select id from public.flow_items)
     or exists(select user_id from public.profiles where user_id=target) then raise exception 'admin read'; end if;
   begin
@@ -178,6 +252,8 @@ begin
     raise exception 'stale admin';
   exception when insufficient_privilege then null; end;
   perform set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
+  perform set_config('realtime.channel_name','tasks:'||auth.uid()::text,true);
+  if exists(select from realtime.channels) then raise exception 'revoked subscription'; end if;
   if exists(select id from public.tasks) or exists(select user_id from public.profiles)
     or not exists(select user_id from public.account_gate where approval_status='revoked') then
     raise exception 'revoked access';

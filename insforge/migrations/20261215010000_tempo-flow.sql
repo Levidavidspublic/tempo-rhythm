@@ -1,10 +1,18 @@
 -- Tempo Flow. Run after the existing InsForge migrations in a single transaction.
 -- Only the provider's verified flag is authoritative. The gate's legacy copy can lag.
+create function public.flow_verified() returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select exists(select from auth.users where id = auth.uid() and email_verified is true)
+$$;
+revoke execute on function public.flow_verified() from public,anon;
+grant execute on function public.flow_verified() to authenticated;
+alter policy account_gate_select_own on public.account_gate
+  using (user_id = (select auth.uid()) and (select public.flow_verified()));
+
 create or replace function public.account_is_active() returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  select exists (
-    select from public.account_gate g join auth.users u on u.id = g.user_id
-    where g.user_id = auth.uid() and u.email_verified is true
+  select public.flow_verified() and exists (
+    select from public.account_gate g where g.user_id = auth.uid()
       and g.deleted_at is null and coalesce(g.is_active,true) and g.approval_status = 'approved'
   )
 $$;
@@ -17,6 +25,15 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
 $$;
 revoke execute on function public.account_is_active(), public.flow_ready() from public, anon;
 grant execute on function public.account_is_active(), public.flow_ready() to authenticated;
+
+-- Retain the single exact owner-channel policy. Pending or revoked identities
+-- must not receive even a private row ID through the realtime subscription.
+alter policy tempo_owner_subscribe on realtime.channels using (
+  enabled and pattern ~ '^[a-z][a-z0-9_]*:%$'
+  and (select realtime.channel_name()) = split_part(pattern,':',1) || ':' || (select auth.uid())::text
+  and case when pattern in ('profiles:%','user_preferences:%') then (select public.account_is_active())
+    else (select public.flow_ready()) end
+);
 
 revoke all on public.account_gate, public.profiles, public.subscription_states from public, anon, authenticated;
 -- Include legacy_convex_id for the existing paired entry guard.
@@ -135,7 +152,9 @@ declare
   entry jsonb;
   seen text[] := '{}';
 begin
-  if auth.uid() is not null and new.user_id <> auth.uid() then raise insufficient_privilege; end if;
+  if auth.uid() is not null and (new.user_id <> auth.uid() or not public.flow_ready()) then
+    raise insufficient_privilege;
+  end if;
   if new.deleted_at is not null then return new; end if;
   if tg_table_name = 'tasks' then
     if new.status <> 'done' then new.completed_at := null;
@@ -365,6 +384,13 @@ declare
   local_start timestamp;
 begin
   if not public.flow_ready() then raise insufficient_privilege; end if;
+  if p_id is null or p_action is null or p_action not in ('create','edit','status','remove')
+    or (p_action = 'create' and p_expected_updated_at is not null)
+    or (p_action <> 'create' and (p_expected_updated_at is null or p_local_date is not null
+      or p_task_id is not null or p_habit_id is not null))
+    or (p_action <> 'status' and p_status is not null)
+    or (p_action in ('remove','status') and num_nonnulls(p_title,p_start_minute,p_duration_minutes,
+      p_starts_at_ms,p_ends_at_ms,p_kind) <> 0) then raise invalid_parameter_value; end if;
   if p_action <> 'create' then
     select * into prior from public.time_blocks where id = p_id and user_id = owner_id
       and deleted_at is null for update;
@@ -383,7 +409,8 @@ begin
     end if;
   end if;
   if p_action in ('create','edit') then
-    if p_ends_at_ms::numeric - p_starts_at_ms <> p_duration_minutes::bigint * 60000
+    if abs(p_starts_at_ms::numeric) > 9007199254740991 or abs(p_ends_at_ms::numeric) > 9007199254740991
+       or p_ends_at_ms::numeric - p_starts_at_ms <> p_duration_minutes::bigint * 60000
        or p_starts_at_ms % 60000 <> 0 then raise invalid_parameter_value; end if;
     select coalesce(
       (select timezone from public.day_plans where user_id = owner_id and local_date = schedule_day and deleted_at is null),
