@@ -152,7 +152,7 @@ export function practice() {
     async create(owner, key, input) {
       guard(owner);
       const { id, ...fields } = input;
-      return insert(key, id ?? uuid(), fields as Fields[typeof key]);
+      return insert(key, id ?? uuid(), fields as unknown as Fields[typeof key]);
     },
     async update(owner, key, id, patch) {
       guard(owner);

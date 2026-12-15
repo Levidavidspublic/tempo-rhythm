@@ -1,0 +1,395 @@
+.tf-entry {
+  display: flex;
+  justify-content: center;
+  padding: 0.6rem;
+  background: var(--tp-sunken);
+}
+.tf-entry button {
+  color: var(--tp-ink);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.tf {
+  --rail: 15rem;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  background: var(--tp-ground);
+  color: var(--tp-ink);
+  font-family: var(--tp-font-sans);
+  font-size: 1rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.tf[data-large="true"] {
+  font-size: 1.24rem;
+}
+.tf[data-reading="true"] {
+  line-height: 1.95;
+  word-spacing: 0.14em;
+  letter-spacing: 0.02em;
+}
+.tf.auth {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.tf.auth > section,
+.tf.auth > main {
+  width: min(100%, 30rem);
+  padding: clamp(1rem, 4vw, 2.5rem);
+  background: var(--tp-paper);
+  border-radius: 1.5rem;
+}
+.tf.auth .content {
+  padding: 1rem 0;
+}
+.tf :is(form, fieldset, section, .stack, .content) {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+}
+.tf :is(label, h2, h3, p, bdi, button, select, input, textarea, form, main, .line > *) {
+  min-width: 0;
+  max-width: 100%;
+}
+.tf main {
+  width: 100%;
+}
+.tf aside {
+  padding: 1.5rem 1rem;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: auto;
+  background: var(--tp-sunken);
+}
+.tf .brand {
+  font: 600 1.65rem var(--tp-font-serif);
+  letter-spacing: -0.04em;
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  direction: ltr;
+}
+.tf .brand i {
+  display: block;
+  width: 0.9em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-linear-gradient(115deg, var(--tp-accent) 0 4px, transparent 4px 6px);
+}
+.tf aside .brand {
+  margin: 0.25rem 0.7rem 2rem;
+}
+.tf nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18em;
+}
+.tf header,
+.tf .line,
+.tf .row,
+.tf .undo {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  flex-wrap: wrap;
+}
+.tf header,
+.tf .undo {
+  justify-content: space-between;
+}
+.tf header {
+  padding: 0.9rem clamp(1rem, 4vw, 3rem);
+  border-bottom: 1px solid var(--tp-line);
+}
+.tf.auth header {
+  padding: 0 0 1em;
+}
+.tf .content {
+  max-width: 48rem;
+  margin: auto;
+  padding: clamp(1rem, 5vw, 3.6rem) clamp(1rem, 4vw, 2.25rem) 8rem;
+  gap: 1.35em;
+}
+.tf h1,
+.tf h2,
+.tf .feature {
+  font-family: var(--tp-font-serif);
+  font-weight: 500;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.tf h1 {
+  font-size: clamp(2.3em, 5vw, 3.55em);
+  letter-spacing: -0.035em;
+}
+.tf h2 {
+  font-size: 1.65em;
+}
+.tf h3 {
+  font-weight: 600;
+}
+.tf p {
+  max-width: 68ch;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.tf .quiet,
+.tf small,
+.tf label {
+  color: var(--tp-ink-muted);
+}
+.tf small,
+.tf .badge,
+.tf kbd {
+  font-size: 0.85em;
+}
+.tf .badge {
+  background: var(--tp-accent-wash);
+  border-radius: 2rem;
+  padding: 0.3em 0.8em;
+  font-weight: 600;
+}
+.tf section,
+.tf dialog {
+  background: var(--tp-paper);
+  padding: clamp(1em, 3vw, 1.5em);
+  border: 1px solid var(--tp-line);
+  border-radius: 1em;
+}
+.tf .hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--tp-accent-wash);
+  border-color: transparent;
+  min-height: 10em;
+  justify-content: center;
+}
+.tf .hero:after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-inline-end: -3rem;
+  bottom: -7rem;
+  width: 15rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, var(--tp-accent) 0 1.5px, transparent 2px 9px);
+  opacity: 0.32;
+}
+.tf .feature {
+  font-size: 2em;
+  max-width: 23ch;
+}
+.tf .row {
+  padding: 0.65em 0;
+  border-bottom: 1px solid var(--tp-line);
+}
+.tf .row:last-child {
+  border: 0;
+}
+.tf .grow,
+.tf .row > label,
+.tf .line > label {
+  flex: 1 1 9em;
+}
+.tf .tiles {
+  display: grid;
+  gap: 0.7em;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr));
+}
+.tf button,
+.tf .link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  border-radius: 0.7em;
+  min-height: 2.75rem;
+  padding: 0.5em 0.85em;
+  background: var(--tp-sunken);
+  color: var(--tp-ink);
+  font: inherit;
+  font-size: 0.94em;
+  font-weight: 550;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tf :is(nav, header) button,
+.tf button.text {
+  background: transparent;
+  text-align: start;
+  justify-content: flex-start;
+}
+.tf button.text {
+  padding-inline: 0.2em;
+}
+.tf button:hover,
+.tf nav [aria-current] {
+  background: var(--tp-hover);
+  box-shadow: inset 0 0 0 1px var(--tp-line-control);
+}
+.tf nav [aria-current] {
+  background: var(--tp-paper);
+}
+.tf button.primary,
+.tf [aria-pressed="true"] {
+  background: var(--tp-ink);
+  color: var(--tp-ground);
+  align-self: flex-start;
+}
+.tf button.primary:hover {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+.tf button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.tf :is(input, select, textarea) {
+  display: block;
+  border: 1px solid var(--tp-line-control);
+  width: 100%;
+  border-radius: 0.65rem;
+  padding: 0.6em 0.7em;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  font: inherit;
+  min-height: 2.8rem;
+}
+.tf input[type="checkbox"] {
+  width: 1.25em;
+  height: 1.25em;
+  min-height: 0;
+  display: inline;
+  vertical-align: middle;
+  margin-inline-end: 0.5em;
+  accent-color: var(--tp-accent);
+}
+.tf textarea {
+  resize: vertical;
+  unicode-bidi: plaintext;
+}
+.tf a {
+  text-decoration: underline;
+}
+.tf :focus-visible,
+.tf-entry button:focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.tf .remove {
+  color: var(--tp-danger);
+  background: var(--tp-danger-wash);
+}
+.tf .undo,
+.tf .alert,
+.tf .saved {
+  padding: 0.6em 1em;
+  background: var(--tp-done-wash);
+  border-radius: 0.75em;
+}
+.tf .alert {
+  background: var(--tp-danger-wash);
+}
+.tf dialog {
+  width: min(94vw, 36rem);
+  margin: auto;
+  color: inherit;
+  max-height: 88dvh;
+  overflow: auto;
+}
+.tf dialog > .line {
+  margin-bottom: 1em;
+  justify-content: space-between;
+}
+.tf dialog::backdrop {
+  background: color-mix(in srgb, var(--tp-ink) 42%, transparent);
+}
+.tf .grid7 {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2em;
+}
+.tf .grid7 button {
+  padding: 0.2em;
+  font-size: 0.9em;
+  flex-direction: column;
+}
+.tf .dock {
+  display: none;
+}
+.tf .prose :is(ul, ol) {
+  padding-inline-start: 1.5em;
+  list-style: revert;
+}
+.tf .prose pre {
+  white-space: pre-wrap;
+}
+.tf .prose > * + * {
+  margin-top: 0.6em;
+}
+.tf .prose * {
+  unicode-bidi: plaintext;
+}
+.tf[data-plain="true"] .hero:after {
+  display: none;
+}
+.tf[data-plain="true"] section {
+  background: transparent;
+  border-inline: 0;
+  border-radius: 0;
+}
+@media (max-width: 899px) {
+  .tf {
+    display: block;
+  }
+  .tf aside {
+    display: none;
+  }
+  .tf .dock {
+    display: grid;
+    position: fixed;
+    bottom: 0;
+    width: 100%;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 0.45rem 0.25rem max(0.45rem, env(safe-area-inset-bottom));
+    background: var(--tp-paper);
+    border-top: 1px solid var(--tp-line);
+    z-index: 3;
+  }
+  .tf .dock button {
+    flex-direction: column;
+    font-size: 0.82em;
+    gap: 0.25em;
+    padding: 0.35em 0.1em;
+    text-align: center;
+  }
+  .tf header {
+    gap: 0.2em;
+    padding: 0.6em;
+  }
+  .tf header button {
+    padding: 0.4em;
+  }
+  .tf dialog {
+    margin: auto auto 0;
+    width: 100%;
+    border-radius: 1.3rem 1.3rem 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf * {
+    animation: none;
+    transition: none;
+  }
+}
+.tf[data-still="true"] * {
+  animation: none;
+  transition: none;
+}
