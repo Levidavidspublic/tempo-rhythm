@@ -2,7 +2,7 @@
 
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BatteryLow, BatteryMedium, BatteryFull } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,10 @@ export function EnergyBoard() {
     ? { low: "אנרגיה נמוכה", medium: "אנרגיה בינונית", high: "אנרגיה גבוהה" }
     : { low: "Low energy", medium: "Medium energy", high: "High energy" };
   const [error, setError] = useState(false);
+  const [removed, setRemoved] = useState<RemovedTask | null>(null);
+  const [restoring, setRestoring] = useState<RemovedTask | null>(null);
+  // A later deletion owns its own deadline, even while a previous restore is pending.
+  const undoInFlight = useRef<RemovedTask | null>(null);
   async function run(action: () => Promise<unknown>) {
     setError(false);
     try {
@@ -57,12 +61,11 @@ export function EnergyBoard() {
       setError(true);
     }
   }
-  const [removed, setRemoved] = useState<RemovedTask | null>(null);
 
   useEffect(() => {
     if (!removed) return;
     const timeout = window.setTimeout(
-      () => setRemoved(null),
+      () => setRemoved((current) => (current === removed ? null : current)),
       Math.max(0, removed.undoUntilMs - Date.now())
     );
     return () => window.clearTimeout(timeout);
@@ -79,15 +82,27 @@ export function EnergyBoard() {
 
   const handleRemove = async (taskId: Id<"tasks">) => {
     const result = await removeTask({ taskId });
+    undoInFlight.current = null;
     setRemoved({ taskId, undoUntilMs: result.undoUntilMs });
   };
 
-  const handleUndo = async () => {
-    if (!removed || Date.now() >= removed.undoUntilMs) return;
-    const result = await restoreTask({ taskId: removed.taskId });
-    setRemoved(null);
-    if (!result.success) setError(true);
-  };
+  async function handleUndo() {
+    if (!removed || undoInFlight.current === removed || Date.now() >= removed.undoUntilMs) return;
+    undoInFlight.current = removed;
+    setRestoring(removed);
+    setError(false);
+    try {
+      const result = await restoreTask({ taskId: removed.taskId });
+      if (undoInFlight.current !== removed) return;
+      setRemoved((current) => (current === removed ? null : current));
+      if (!result.success) setError(true);
+    } catch {
+      if (undoInFlight.current === removed) setError(true);
+    } finally {
+      if (undoInFlight.current === removed) undoInFlight.current = null;
+      setRestoring((current) => (current === removed ? null : current));
+    }
+  }
 
   const loading = !allowLocalTaskViews && tasks === undefined;
   const order = selectedEnergy
@@ -212,7 +227,8 @@ export function EnergyBoard() {
             type="button"
             className="min-h-11"
             variant="link"
-            onClick={() => void run(handleUndo)}
+            disabled={restoring === removed}
+            onClick={handleUndo}
           >
             {he ? "ביטול" : "Undo"}
           </Button>

@@ -18,6 +18,8 @@ import {
   undoFeedback,
 } from "./checklistOps";
 
+type RemovedTask = { taskId: Id<"tasks">; undoUntilMs: number };
+
 type OpenTask = Pick<Doc<"tasks">, "_id" | "title" | "status"> & { checklist?: ChecklistStep[] };
 
 export function ChecklistBoard() {
@@ -31,9 +33,11 @@ export function ChecklistBoard() {
   const removeTask = useRemoveTask();
   const restoreTask = useMutation(api.tasks.restore);
   const [pendingTaskId, setPendingTaskId] = useState<string | null>(null);
-  const [removed, setRemoved] = useState<{ taskId: Id<"tasks">; undoUntilMs: number } | null>(null);
+  const [removed, setRemoved] = useState<RemovedTask | null>(null);
+  const [restoring, setRestoring] = useState<RemovedTask | null>(null);
+  // A later deletion owns its own deadline, even while a previous restore is pending.
+  const undoInFlight = useRef<RemovedTask | null>(null);
   const [feedback, setFeedback] = useState("");
-  const undoInFlight = useRef(false);
 
   useEffect(() => {
     if (!removed) return;
@@ -42,7 +46,10 @@ export function ChecklistBoard() {
       setRemoved(null);
       return;
     }
-    const timeout = window.setTimeout(() => setRemoved(null), remaining);
+    const timeout = window.setTimeout(
+      () => setRemoved((current) => (current === removed ? null : current)),
+      remaining
+    );
     return () => window.clearTimeout(timeout);
   }, [removed]);
 
@@ -75,6 +82,7 @@ export function ChecklistBoard() {
     setFeedback("");
     try {
       const result = await removeTask({ taskId });
+      undoInFlight.current = null;
       setRemoved({ taskId, undoUntilMs: result.undoUntilMs });
     } catch {
       setFeedback(failed);
@@ -84,21 +92,22 @@ export function ChecklistBoard() {
   }
 
   async function handleUndo() {
-    if (!removed || undoInFlight.current) return;
-    undoInFlight.current = true;
-    setPendingTaskId(removed.taskId);
+    if (!removed || undoInFlight.current === removed || Date.now() >= removed.undoUntilMs) return;
+    undoInFlight.current = removed;
+    setRestoring(removed);
     setFeedback("");
     try {
       const result = await restoreTask({ taskId: removed.taskId });
-      setRemoved(null);
+      if (undoInFlight.current !== removed) return;
+      setRemoved((current) => (current === removed ? null : current));
       setFeedback(
         he ? (result.success ? "המשימה שוחזרה." : "חלף הזמן לביטול המחיקה.") : undoFeedback(result)
       );
     } catch {
-      setFeedback(failed);
+      if (undoInFlight.current === removed) setFeedback(failed);
     } finally {
-      undoInFlight.current = false;
-      setPendingTaskId(null);
+      if (undoInFlight.current === removed) undoInFlight.current = null;
+      setRestoring((current) => (current === removed ? null : current));
     }
   }
 
@@ -136,7 +145,7 @@ export function ChecklistBoard() {
             <Button
               variant="link"
               className="min-h-11"
-              disabled={pendingTaskId !== null}
+              disabled={restoring === removed}
               onClick={handleUndo}
             >
               {he ? "ביטול" : "Undo"}
