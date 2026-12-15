@@ -5,7 +5,8 @@ name: e2e-preview
 on:
   pull_request:
     branches: [integration, release, master, main, 'batch/**']
-    types: [opened, synchronize, reopened, ready_for_review]
+    # edited: a PR whose base is changed (e.g. integration -> release) is tested again for the new base.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   # Verify the queued PR's preview first. A local run tests the reconstructed queue tree.
   merge_group:
     branches: [integration, master, main]

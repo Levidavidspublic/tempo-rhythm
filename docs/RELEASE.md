@@ -46,8 +46,9 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
    endpoint reports that build's full SHA.
 2. If no stored build is available, **revert on `release`, not on `master`**: Hostinger builds `release`,
    so a master revert does not change the live site. Start a branch at current `release`, revert the bad
-   release merge commit, and open a PR into `release` (`config` label on the current head when it touches
-   guarded files, no ticket link). It needs the same checks and a CodeRabbit approval; Amit merges it.
+   release merge commit, and open a PR into `release`. Every recovery PR needs the `config` label (added on
+   its current head) and no ticket link, or scope-guard rejects it. It needs the same checks and a CodeRabbit
+   approval; Amit merges it.
    Then check the public health endpoint reports the revert's merge SHA.
 3. Bring the same revert (or a checked fix) into `integration` with a normal PR before the next release PR.
 4. Details (schema compatibility, CDN purge): `docs/operations/hostinger-insforge-release.md`,

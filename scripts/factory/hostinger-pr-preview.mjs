@@ -28,7 +28,9 @@ async function lookupPreview({ repo, number, head, expectedUrl, fallback }, api,
   const pr = await api(base + '/pulls/' + number);
   if (pr.state !== 'open' || pr.head.sha !== head) throw new Error('PR closed or head changed');
   // Hostinger builds integration on the stable site and posts no per-PR notice for promotion.
-  if (pr.head.ref === 'integration' && pr.base?.ref === 'master' &&
+  // Promotion = integration -> release (docs/RELEASE.md) or the older integration -> master.
+  // checkRevision still proves the stable site serves this exact head; release never falls back.
+  if (pr.head.ref === 'integration' && ['release', 'master'].includes(pr.base?.ref) &&
       pr.head.repo?.full_name === repo && pr.base.repo?.full_name === repo) {
     if (expectedUrl && expectedUrl !== origins.preview) throw new Error('Preview URL changed during tests');
     try {
