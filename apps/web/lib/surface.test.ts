@@ -257,3 +257,55 @@ describe("app surface proxy paths (unchanged from the previous matcher)", () => 
     }
   });
 });
+
+describe("invite-beta surface", () => {
+  test("production hosts default to launch-only on any platform and ignore case and ports", () => {
+    for (const host of ["tempoflow.dev", "WWW.TEMPOFLOW.DEV:443", "beta.example.com."]) {
+      for (const TEMPO_SURFACE of [undefined, "", "unknown"]) {
+        expect(
+          getSurface({ TEMPO_SURFACE, TEMPO_PRODUCTION_HOSTS: " , Beta.example.com " }, host)
+        ).toBe("launch-only");
+      }
+      expect(getSurface({ TEMPO_SURFACE: "app" }, host)).toBe("app");
+    }
+    expect(getSurface({ VERCEL_ENV: "production" }, "tempoflow.dev")).toBe("launch-only");
+    expect(getSurface({}, "tempoflow.dev.example.com")).toBe("app");
+  });
+
+  test("requires a usable server allowlist, including on preview", () => {
+    for (const BETA_ALLOWLIST_EMAILS of [undefined, "", "  , , ", "invalid"]) {
+      expect(getSurface({ TEMPO_SURFACE: "invite-beta", BETA_ALLOWLIST_EMAILS })).toBe(
+        "launch-only"
+      );
+    }
+    expect(
+      getSurface(
+        {
+          TEMPO_SURFACE: " invite-beta ",
+          BETA_ALLOWLIST_EMAILS: " , Tester@Example.com ",
+        },
+        "tempoflow.dev"
+      )
+    ).toBe("invite-beta");
+  });
+
+  test("all three beta links lead to email sign-in, never to a trial", () => {
+    const keys = ["TEMPO_SURFACE", "BETA_ALLOWLIST_EMAILS", "NEXT_PUBLIC_DATA_BACKEND"];
+    const original = keys.map((key) => [key, process.env[key]] as const);
+    try {
+      process.env.TEMPO_SURFACE = "invite-beta";
+      process.env.BETA_ALLOWLIST_EMAILS = "tester@example.com";
+      process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
+      const html = renderToStaticMarkup(createElement(ComingSoon, { trialHref: "/checkout" }));
+      expect(html.match(/<a [^>]*href="\/sign-in"[^>]*>Beta tester\? Sign in<\/a>/g)).toHaveLength(
+        3
+      );
+      expect(html).not.toMatch(/magic link|checkout|\$1 trial|tester@example.com/i);
+    } finally {
+      for (const [key, value] of original) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+});

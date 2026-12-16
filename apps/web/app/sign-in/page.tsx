@@ -8,11 +8,88 @@ import { useEffect, useState } from "react";
 import { signOutInsforge } from "@/app/sign-in/insforge-actions";
 import { getPostAuthDestination, SignInForm } from "@/components/auth/SignInForm";
 import { DATA_BACKEND } from "@/lib/backend-flag";
+import { useBetaAccess } from "@/lib/insforge/beta-entry";
 import { PAIRING_RECOVERY_QUERY } from "@/lib/insforge/paired-entry";
 import { useInsforgeSession } from "@/lib/insforge/session";
 
 export default function SignInPage() {
+  const beta = useBetaAccess();
+  if (beta !== null) {
+    return beta === "signed-out" ? (
+      <SignInScreen isAuthenticated={false} isLoading={false} beta />
+    ) : (
+      <BetaSignInStatus access={beta} />
+    );
+  }
   return DATA_BACKEND === "insforge" ? <InsforgeSignInPage /> : <ConvexSignInPage />;
+}
+
+function BetaSignInStatus({ access }: { access: string }) {
+  const [hydrated, setHydrated] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => setHydrated(true), []);
+
+  async function restart() {
+    setBusy(true);
+    setError(false);
+    try {
+      await signOutInsforge();
+      window.location.replace("/sign-in");
+    } catch {
+      setBusy(false);
+      setError(true);
+    }
+  }
+
+  const pending = access === "pending";
+  const approved = access === "approved";
+  return (
+    <main className="tp-auth" id="main" dir="ltr" lang="en">
+      <div
+        className="tp-auth-card"
+        data-component="AuthCard"
+        data-testid={pending ? "approval-waiting" : undefined}
+      >
+        <a className="tp-auth-card__brand" href="/">
+          Tempo
+        </a>
+        <h1 className="tp-auth-card__title">
+          {approved
+            ? "Welcome back"
+            : pending
+              ? "Waiting for approval"
+              : access === "revoked"
+                ? "Your access is paused"
+                : "We couldn’t verify access"}
+        </h1>
+        {pending && (
+          <p className="tp-auth-card__lede">
+            Thanks for signing up. Your account is waiting for an invitation. You can check again
+            here.
+          </p>
+        )}
+        {(approved || pending) && (
+          <a className="tp-btn tp-btn--primary tp-btn--block" href="/today">
+            {approved ? "Continue to Tempo" : "Check approval"}
+          </a>
+        )}
+        {error && (
+          <p className="tp-notice" role="alert">
+            We couldn’t sign you out. Try again.
+          </p>
+        )}
+        <button
+          type="button"
+          className="tp-btn tp-btn--secondary tp-btn--block"
+          disabled={!hydrated || busy}
+          onClick={restart}
+        >
+          {busy ? "Signing out…" : "Use a different email"}
+        </button>
+      </div>
+    </main>
+  );
 }
 
 function ConvexSignInPage() {
@@ -101,13 +178,15 @@ function InsforgeEntryRecovery() {
 function SignInScreen({
   isAuthenticated,
   isLoading,
+  beta = false,
 }: {
   isAuthenticated: boolean;
   isLoading: boolean;
+  beta?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = getPostAuthDestination(searchParams.get("next"));
+  const nextPath = beta ? "/today" : getPostAuthDestination(searchParams.get("next"));
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
 
