@@ -5,9 +5,14 @@ import { createContext, createElement, lazy, type ReactNode, useContext } from "
 
 // A server-side import alone still puts this eager Convex client in the layout's browser
 // entrypoint. Keep the import inside the client boundary and evaluate it only for the app.
-export const AppProviders = lazy(async () => ({
+const LazyProviders = lazy(async () => ({
   default: (await import("@/components/providers/providers")).Providers,
 }));
+
+// The server component boundary already wraps the exported component in React.lazy.
+export function AppProviders({ children }: { children: ReactNode }) {
+  return createElement(LazyProviders, { children });
+}
 
 const BetaAccess = createContext<string | null>(null);
 
