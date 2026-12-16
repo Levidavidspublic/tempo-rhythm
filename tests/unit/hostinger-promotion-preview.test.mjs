@@ -41,7 +41,7 @@ function health(revision) {
   });
 }
 
-test("release PR proves the pinned stable revision before and after Playwright", async () => {
+test("an integration -> master (older flow) PR proves the pinned stable revision before and after Playwright", async () => {
   const api = async () => pr;
   assert.equal(await findPreview(input, api, unreachable, health(head)), origins.preview);
   const after = { ...input, expectedUrl: origins.preview };
@@ -51,14 +51,26 @@ test("release PR proves the pinned stable revision before and after Playwright",
   await assert.rejects(findPreview({ ...input, expectedUrl: "https://other.invalid" }, api, unreachable, unreachable), /URL changed/);
 });
 
-test("an integration -> release PR uses the same pinned stable revision proof", async () => {
-  const api = async () => ({ ...pr, base: { ...target, ref: "release" } });
-  assert.equal(await findPreview(input, api, unreachable, health(head)), origins.preview);
-  const after = { ...input, expectedUrl: origins.preview };
-  assert.equal(await findPreview(after, api, unreachable, health(head)), origins.preview);
-  assert.equal(await findPreview(input, api, unreachable, health("b".repeat(40))), null);
-  await assert.rejects(findPreview(after, api, unreachable, health("b".repeat(40))), /did not prove/);
-  await assert.rejects(findPreview({ ...input, expectedUrl: "https://other.invalid" }, api, unreachable, unreachable), /URL changed/);
+// Since 2026-12-15 the stable site builds `release` (the live site), so only the older
+// integration -> master flow uses the stable-revision proof. A release PR uses hostinger[bot]'s
+// per-PR preview and never probes the live site.
+test("an integration -> release PR uses hostinger[bot]'s per-PR preview, never the stable site", async () => {
+  const host = "release-fixture.hostingersite.com";
+  const url = "https://" + host;
+  const notice = {
+    user: { login: "hostinger[bot]", id: 239733708 },
+    performed_via_github_app: { id: 2163659 },
+    body: "<!-- hostinger-pr-preview -->\n### Hostinger preview\n\n| [" + host + "](" + url + ") | `" +
+      head.slice(0, 7) + "` | Dec 16, 2026 10:00 UTC |",
+  };
+  const releasePr = { ...pr, base: { ...target, ref: "release" } };
+  const api = async path => path.includes("/commits/") ? { sha: head } : releasePr;
+  const withNotice = async () => [notice];
+  // The stable-revision proof (live site) must never run for a release PR.
+  assert.equal(await findPreview(input, api, withNotice, unreachable), url);
+  assert.equal(await findPreview({ ...input, expectedUrl: url }, api, withNotice, unreachable), url);
+  assert.equal(await findPreview(input, api, noNotice, unreachable), null);
+  await assert.rejects(findPreview({ ...input, expectedUrl: origins.preview }, api, withNotice, unreachable), /URL changed/);
 });
 
 test("feature branches, forks and other targets still require their own preview", async () => {
