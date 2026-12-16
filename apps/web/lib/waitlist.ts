@@ -1,9 +1,42 @@
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+
 /**
  * Waitlist rules shared by the API route and its tests. Pure: no network, no clock of its own.
  */
 export const WAITLIST_COLLECTION = "waitlist";
 export const MAX_EMAIL_LENGTH = 254;
 export const MAX_BODY_BYTES = 2048;
+export const WAITLIST_BROWSER_COOKIE = "tempo_waitlist_browser";
+const BROWSER_COOKIE_MAX_AGE_SECONDS = 24 * 60 * 60;
+
+/** The signed identifier expires after one day. Rotating the process invalidates old cookies. */
+export function createWaitlistBrowserTokens(signingKey = randomBytes(32)) {
+  function sign(value: string) {
+    return createHmac("sha256", signingKey).update(value).digest("hex");
+  }
+
+  return {
+    issue(now: number, secure: boolean) {
+      const value = `${randomUUID()}.${Math.floor(now / 1000) + BROWSER_COOKIE_MAX_AGE_SECONDS}`;
+      return `${WAITLIST_BROWSER_COOKIE}=${value}.${sign(value)}; Path=/api/waitlist; Max-Age=${BROWSER_COOKIE_MAX_AGE_SECONDS}; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
+    },
+    read(cookie: string | null, now: number) {
+      const prefix = `${WAITLIST_BROWSER_COOKIE}=`;
+      const matches = cookie
+        ?.split(";")
+        .map((part) => part.trim())
+        .filter((part) => part.startsWith(prefix));
+      if (matches?.length !== 1) return null;
+      const token = matches[0]?.slice(prefix.length) ?? "";
+      const match = /^([0-9a-f-]{36})\.(\d{10,12})\.([0-9a-f]{64})$/.exec(token);
+      if (!match || Number(match[2]) <= Math.floor(now / 1000)) return null;
+      const expected = sign(`${match[1]}.${match[2]}`);
+      return timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(match[3] ?? "", "hex"))
+        ? (match[1] ?? null)
+        : null;
+    },
+  };
+}
 
 // One "@", something on both sides, a dot in the domain, no spaces. The address is proven later
 // by the one email we send, not here.
@@ -62,6 +95,12 @@ export function isSameOrigin(origin: string | null, host: string | null): boolea
 export function createRateLimiter(limit: number, windowMs: number) {
   const hits = new Map<string, number[]>();
   return function allow(key: string, now: number): boolean {
+    if (!hits.has(key) && hits.size >= 5000) {
+      for (const [trackedKey, times] of hits) {
+        if (times.every((time) => now - time >= windowMs)) hits.delete(trackedKey);
+      }
+      if (hits.size >= 5000) return false;
+    }
     const recent = (hits.get(key) ?? []).filter((time) => now - time < windowMs);
     if (recent.length >= limit) {
       hits.set(key, recent);
@@ -69,9 +108,6 @@ export function createRateLimiter(limit: number, windowMs: number) {
     }
     recent.push(now);
     hits.set(key, recent);
-    if (hits.size > 5000) {
-      hits.clear();
-    }
     return true;
   };
 }
