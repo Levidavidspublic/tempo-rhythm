@@ -5,8 +5,11 @@ import { buildRevision } from "../../apps/web/next.config";
 const ENV_KEY = "VERCEL_GIT_COMMIT_SHA";
 const original = process.env[ENV_KEY];
 const originalPin = process.env.TEMPO_BUILD_REVISION;
+const originalSurface = process.env.TEMPO_SURFACE;
 
 afterEach(() => {
+  if (originalSurface === undefined) delete process.env.TEMPO_SURFACE;
+  else process.env.TEMPO_SURFACE = originalSurface;
   if (originalPin === undefined) delete process.env.TEMPO_BUILD_REVISION;
   else process.env.TEMPO_BUILD_REVISION = originalPin;
   if (original === undefined) {
@@ -43,5 +46,12 @@ describe("GET /api/health", () => {
     const res = GET();
     const body = await res.json();
     expect(body.commit).toBe("abcdef1");
+  });
+
+  test("reports the surface the proxy serves, so the preview smoke test can pick its contract", async () => {
+    process.env.TEMPO_SURFACE = "launch-only";
+    expect((await GET().json()).surface).toBe("launch-only");
+    process.env.TEMPO_SURFACE = "app";
+    expect((await GET().json()).surface).toBe("app");
   });
 });

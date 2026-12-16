@@ -9,16 +9,17 @@ name: config-guard
 # docs/tickets/** and docs/contracts/** only in a `config` PR that changes nothing else and links
 # no ticket (ticket writer / refresher PRs, any author).
 #
-# pull_request_target: the workflow AND the script come from the base branch, so a PR can never
-# rewrite the guard that judges it. It never checks out or runs PR code; it only reads the API.
+# pull_request_target: the workflow AND the script come from the default branch (integration), whatever
+# the PR's base (release and master included), so a PR can never rewrite the guard that judges it.
+# It never checks out or runs PR code; it only reads the API.
 # merge_group: same script, same rules. The checkout is the queue base SHA, not the queued diff.
 # The PR number comes from the queue ref. If it cannot be resolved, the job fails closed.
-# Note: for PRs into master/main the guard runs from master/main, so it reports there only after
-# the first promotion that contains this file.
+# So it runs on every PR into release (each release PR needs Amit's `release-approved` label on its
+# current head; a later push makes it stale; docs/RELEASE.md) and into master/main.
 
 on:
   pull_request_target:
-    branches: [integration, master, main, 'batch/**']
+    branches: [integration, release, master, main, 'batch/**']
     types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
   merge_group:
     branches: [integration, master, main]

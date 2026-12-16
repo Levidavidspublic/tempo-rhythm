@@ -16,7 +16,7 @@ export function Header({ nav }: { nav: ReactNode }) {
       }}
     >
       <div
-        className="tf-glass"
+        className="tf-glass tf-nav-bar"
         style={{
           background: "rgba(251,249,244,.58)",
           WebkitBackdropFilter: "blur(18px) saturate(150%)",
@@ -24,11 +24,7 @@ export function Header({ nav }: { nav: ReactNode }) {
           border: "1px solid rgba(255,255,255,.75)",
           boxShadow:
             "inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08)",
-          borderRadius: "999px",
-          padding: "8px 10px 8px 18px",
-          display: "flex",
           flexWrap: "wrap",
-          gap: "12px",
           alignItems: "center",
           justifyContent: "space-between",
         }}

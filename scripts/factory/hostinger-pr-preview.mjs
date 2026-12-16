@@ -18,11 +18,18 @@ export function previewRow(comments) {
   return { url: 'https://' + match[1], commit: match[2] };
 }
 
-export async function findPreview({ repo, number, head, expectedUrl }, api = gh, pages = ghAll, checkRevision = verifyRevision) {
+export async function findPreview(input, api = gh, pages = ghAll, checkRevision = verifyRevision) {
+  const preview = await lookupPreview(input, api, pages, checkRevision);
+  return preview.url ?? null;
+}
+
+async function lookupPreview({ repo, number, head, expectedUrl, fallback }, api, pages, checkRevision) {
   const base = '/repos/' + repo;
   const pr = await api(base + '/pulls/' + number);
   if (pr.state !== 'open' || pr.head.sha !== head) throw new Error('PR closed or head changed');
-  // Hostinger builds integration on the stable site and posts no per-PR notice for promotion.
+  // Older flow only: integration -> master was served by the stable site, with no per-PR notice.
+  // Since 2026-12-15 that site builds `release` (the live site), so a release PR
+  // (integration -> release, docs/RELEASE.md) uses hostinger[bot]'s per-PR preview below.
   if (pr.head.ref === 'integration' && pr.base?.ref === 'master' &&
       pr.head.repo?.full_name === repo && pr.base.repo?.full_name === repo) {
     if (expectedUrl && expectedUrl !== origins.preview) throw new Error('Preview URL changed during tests');
@@ -30,18 +37,22 @@ export async function findPreview({ repo, number, head, expectedUrl }, api = gh,
       await checkRevision('preview', origins.preview, head);
     } catch (error) {
       if (expectedUrl) throw error;
-      return null; // The stable build may still be deploying. Keep the existing bounded poll.
+      return { result: 'no-advertisement' }; // The stable build may still be deploying.
     }
-    return origins.preview;
+    return { url: origins.preview };
   }
   const comments = await pages(base + '/issues/' + number + '/comments');
   if (comments.length >= 3000) throw new Error('Cannot verify a complete comment listing');
   const row = previewRow(comments);
-  if (!row || !head.startsWith(row.commit)) return null;
+  if (!row) return { result: 'no-advertisement' };
+  if (!head.startsWith(row.commit)) {
+    // The bot updates a single notice in place. Never probe a previous head's URL.
+    return { result: fallback ? 'stale-advertisement' : 'no-advertisement' };
+  }
   const resolved = await api(base + '/commits/' + row.commit);
   if (resolved.sha !== head) throw new Error('Advertised commit does not resolve to the PR head');
   if (expectedUrl && row.url !== expectedUrl) throw new Error('Preview URL changed during tests');
-  return row.url;
+  return { url: row.url };
 }
 
 export function temporaryGitHubError(error) {
@@ -67,7 +78,7 @@ function transportFailure(error, signal) {
   return 'transport';
 }
 
-// Only fetch the HTTPS origin already validated by findPreview. Never forward GitHub credentials.
+// Only fetch the HTTPS origin already validated by lookupPreview. Never forward GitHub credentials.
 export async function probeServedRevision(origin, sha, fetchHealth = fetch) {
   let healthUrl;
   try {
@@ -123,54 +134,68 @@ export async function previewAttempt(input, {
       throw new Error('Independent promotion verification failed');
     }
   };
-  let url;
+  let preview;
   try {
-    url = await findPreview(input, api, pages, checkPromotion);
+    preview = await lookupPreview(input, api, pages, checkPromotion);
   } catch (error) {
     if (!promotionResult || promotionResult === 'match') throw error;
   }
   if (promotionResult && promotionResult !== 'match') return { result: promotionResult };
-  if (promotionResult === 'match') return { url, result: promotionResult };
-  if (!url) return { result: 'no-advertisement' };
-  return { url, result: await probe(url, input.head) };
+  if (!preview.url) return preview;
+  return { url: preview.url, result: promotionResult ?? await probe(preview.url, input.head) };
 }
 
-async function main() {
-  const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, HEAD_SHA: head, EXPECTED_URL: expectedUrl } = process.env;
+export async function resolvePreview(env, { now = Date.now, pause = sleep, report = summary, ...dependencies } = {}) {
+  const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, HEAD_SHA: head, EXPECTED_URL: expectedUrl } = env;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '') || !/^[1-9]\d*$/.test(number ?? '') ||
       !/^[a-f0-9]{40}$/.test(head ?? '')) throw new Error('Missing repository, PR number or full head SHA');
-  // Allow the initial PR deployment to settle. Keep the shorter queue and post-test budgets.
-  const readinessMinutes = process.env.PREVIEW_EVENT === 'pull_request' && !expectedUrl ? 60 : 20;
-  const deadline = Date.now() + readinessMinutes * 60_000;
+  // GitHub expressions compare strings case-insensitively. Check the raw switch here.
+  // Release PRs (base release, docs/RELEASE.md) must pass on the real Hostinger preview: no local fallback.
+  const fallback = env.E2E_PREVIEW_FALLBACK === 'on' && !expectedUrl && env.GITHUB_BASE_REF !== 'release';
+  const minutes = env.E2E_PREVIEW_HOSTINGER_WAIT_MINUTES;
+  const readinessMinutes = fallback
+    ? (/^(?:[1-9]|[1-5][0-9]|60)$/.test(minutes) ? Number(minutes) : 10)
+    : (env.PREVIEW_EVENT === 'pull_request' && !expectedUrl ? 60 : 20);
+  const deadline = now() + readinessMinutes * 60_000;
+  const pollDelay = () => fallback ? Math.min(20_000, Math.max(0, deadline - now())) : 20_000;
   const failures = new Map();
   do {
     let attempt;
     try {
-      attempt = await previewAttempt({ repo, number, head, expectedUrl });
+      attempt = await previewAttempt({ repo, number, head, expectedUrl, fallback }, dependencies);
     } catch (error) {
-      if (!temporaryGitHubError(error) || Date.now() >= deadline) throw error;
-      await sleep(20_000);
+      if (!temporaryGitHubError(error) || now() >= deadline) throw error;
+      await pause(pollDelay());
       continue;
     }
     const { url, result } = attempt;
     if (result === 'match') {
-      if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'url=' + url + '\n');
-      await summary(['Hostinger confirms ' + head + ' at ' + url + ' for PR #' + number]);
+      if (env.GITHUB_OUTPUT) await appendFile(env.GITHUB_OUTPUT, 'url=' + url + '\n');
+      const lines = ['Hostinger confirms ' + head + ' at ' + url + ' for PR #' + number];
+      if (!expectedUrl) lines.push('path: hostinger', 'sha: ' + head);
+      await report(lines);
       return;
     }
     failures.set(result, (failures.get(result) ?? 0) + 1);
-    if (expectedUrl || Date.now() >= deadline) {
+    if (expectedUrl || now() >= deadline) {
       const counts = [...failures].sort(([a], [b]) => a.localeCompare(b))
         .map(([category, count]) => category + '=' + count).join(', ');
+      // A matching promotion probe followed by a failed independent verification
+      // is never evidence of an unavailable preview.
+      if (fallback && !failures.has('promotion-verification-failed') && !failures.has('invalid-target')) {
+        if (env.GITHUB_OUTPUT) await appendFile(env.GITHUB_OUTPUT, 'fallback=true\n');
+        await report(['Hostinger preview checks: ' + counts]);
+        return;
+      }
       const reason = result === 'no-advertisement'
         ? 'Hostinger has not confirmed the expected head'
         : 'Hostinger preview did not prove the expected revision';
       throw new Error(reason + ' (preview checks: ' + counts + ')');
     }
-    await sleep(20_000);
+    await pause(pollDelay());
   } while (true);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(error => { console.error(error.message); process.exitCode = 1; });
+  resolvePreview(process.env).catch(error => { console.error(error.message); process.exitCode = 1; });
 }

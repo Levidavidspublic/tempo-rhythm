@@ -70,11 +70,12 @@ const entry = new URL("./merge-gate.mjs", import.meta.url);
 const command = process.argv[2];
 if (
   isMergeGateEntry(entry.href, process.argv[1]) &&
-  (command === "coderabbit" || command === "merge")
+  // Release flow (Amit, 2026-12-15, docs/RELEASE.md): gate 6 "merge" no longer needs a CodeRabbit
+  // approval; ticket PRs into integration merge on the automatic checks. CodeRabbit reviews release PRs.
+  command === "coderabbit"
 ) {
   const { requireApproval } = await import("./coderabbit-approval.mjs");
   await requireApproval(command);
   // Set only after successful validation. Errors propagate to the CLI.
-  // The merge command still runs all of its separate integration checks.
   if (command === "coderabbit") completedReviewEntry = entry.href;
 }

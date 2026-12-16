@@ -1,5 +1,137 @@
 import { describe, expect, test } from "bun:test";
-import { appProxyApplies, decideComingSoon, getSurface, isComingSoonRoute } from "./surface";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ComingSoon } from "../components/coming-soon/ComingSoon";
+import {
+  appProxyApplies,
+  decideComingSoon,
+  decideLaunchRequest,
+  getSurface,
+  isComingSoonRoute,
+} from "./surface";
+
+describe("launch-only public boundary", () => {
+  test("launch is explicit and an ordinary preview is still the app", () => {
+    expect(getSurface({ TEMPO_SURFACE: "launch-only" })).toBe("launch-only");
+    for (const VERCEL_ENV of ["preview", "production"]) {
+      expect(getSurface({ TEMPO_SURFACE: "launch-only", VERCEL_ENV })).toBe("launch-only");
+    }
+    expect(getSurface({ VERCEL_ENV: "preview" })).toBe("app");
+  });
+
+  test("launch renders the full waitlist page and disables all beta sign-ins even with a trial URL", () => {
+    const previous = process.env.TEMPO_SURFACE;
+    try {
+      process.env.TEMPO_SURFACE = "launch-only";
+      const html = renderToStaticMarkup(createElement(ComingSoon, { trialHref: "/checkout" }));
+      expect(html.match(/<(?:section|header|footer)\b/g)).toHaveLength(10);
+      expect(html).toContain('href="#demo"');
+      expect(html).toContain('class="tf-kp"');
+      expect(html).toContain("Red badges. Lost streaks. “Overdue.”");
+      expect(html).toContain("Meet your metronome");
+      expect(html.match(/role="tab"/g)).toHaveLength(3);
+      expect(html).toContain("No red “overdue”.");
+      expect(html).toContain("Why not just use ChatGPT, Notion or Todoist?");
+      expect(html).toContain("Your brain deserves better than another to-do list.");
+      expect(html.match(/Join the waitlist/g)).toHaveLength(2);
+      expect(html.match(/<button [^>]* disabled=""[^>]*>Beta tester\? Sign in/g)).toHaveLength(3);
+      expect(html).not.toMatch(/href="[^"]*(?:sign-in|sign-up|checkout)|\$1 trial/);
+    } finally {
+      if (previous === undefined) delete process.env.TEMPO_SURFACE;
+      else process.env.TEMPO_SURFACE = previous;
+    }
+  });
+
+  test("allows only hero reads, required static reads, health reads, and waitlist writes", () => {
+    for (const method of ["GET", "HEAD"]) {
+      expect(decideLaunchRequest("/", method, false)).toEqual({
+        action: "rewrite",
+        to: "/coming-soon",
+      });
+      for (const path of [
+        "/api/health",
+        "/favicon.ico",
+        "/_next/static/chunks/main-123.js",
+        "/_next/static/chunks/0~runtime-123.js",
+        "/_next/static/chunks/hero.css",
+        "/_next/static/media/font.woff2",
+      ]) {
+        expect(decideLaunchRequest(path, method, false)).toEqual({ action: "next" });
+      }
+    }
+    expect(decideLaunchRequest("/api/waitlist", "POST", false)).toEqual({ action: "next" });
+  });
+
+  test("rejects alternate methods, server actions and direct requests to other surfaces", () => {
+    for (const [path, method] of [
+      ["/", "POST"],
+      ["/api/health", "POST"],
+      ["/api/waitlist", "GET"],
+      ["/api/waitlist", "OPTIONS"],
+      ["/api/waitlist/", "POST"],
+      ["/api/waitlist/admin", "POST"],
+      ["/api/whop/webhook", "POST"],
+      ["/api/auth", "GET"],
+      ["/api/insforge/session", "POST"],
+      ["/coming-soon", "GET"],
+      ["/sign-in", "GET"],
+      ["/sign-in/verify", "GET"],
+      ["/sign-up", "GET"],
+      ["/api/auth/insforge/refresh", "POST"],
+      ["/api/mcp", "POST"],
+      ["/tasks", "GET"],
+      ["/dashboard", "GET"],
+      ["/billing", "GET"],
+      ["/checkout", "POST"],
+      ["/api/whop/webhook", "GET"],
+      ["/_next/data/build/index.json", "GET"],
+      ["/app", "GET"],
+      ["/today", "HEAD"],
+      ["/pricing", "GET"],
+      ["/premium", "GET"],
+      ["/checkout", "GET"],
+      ["/_next/data/build/today.json", "GET"],
+      ["/_next/image", "GET"],
+      ["/_next/static/chunks/app.js.map", "GET"],
+      ["/_next/static/chunks/app.js/extra", "GET"],
+      ["/_next/static/chunks/./main.js", "GET"],
+      ["/notes/example.css", "GET"],
+      ["/_next/static/%2e%2e/private.js", "GET"],
+      ["/_next/static/../private.js", "GET"],
+    ] as const) {
+      expect(decideLaunchRequest(path, method, false)).toEqual({ action: "not-found" });
+    }
+  });
+
+  test("rejects Next data requests marked by a header even after path normalization", () => {
+    expect(decideLaunchRequest("/", "GET", false, true)).toEqual({ action: "not-found" });
+    expect(decideLaunchRequest("/api/health", "HEAD", false, true)).toEqual({
+      action: "not-found",
+    });
+    expect(decideLaunchRequest("/api/waitlist", "POST", false, true)).toEqual({
+      action: "not-found",
+    });
+  });
+
+  test("rejects action headers even on allowed paths, and every unlisted method", () => {
+    for (const path of [
+      "/",
+      "/api/health",
+      "/favicon.ico",
+      "/_next/static/chunks/0~main.js",
+      "/api/waitlist",
+    ]) {
+      for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        expect(decideLaunchRequest(path, method, true)).toEqual({ action: "not-found" });
+        const allowed =
+          path === "/api/waitlist" ? method === "POST" : method === "GET" || method === "HEAD";
+        if (!allowed) {
+          expect(decideLaunchRequest(path, method, false)).toEqual({ action: "not-found" });
+        }
+      }
+    }
+  });
+});
 
 describe("surface", () => {
   test("live is coming-soon unless told otherwise (deny by default)", () => {

@@ -1,9 +1,11 @@
-import type { useAuthActions as useConvexAuthActions } from "@convex-dev/auth/react";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import type { useAuthActions as useConvexAuthActions } from "@convex-dev/auth/react";
 import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
 import { Children, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DataBackend } from "../backend-flag";
+import { PAIRING_RECOVERY_QUERY } from "./paired-entry";
+import type { InsforgeSession } from "./session";
 
 const realModules = {
   "@convex-dev/auth/react": { ...(await import("@convex-dev/auth/react")) },
@@ -11,6 +13,7 @@ const realModules = {
   "next/navigation": { ...(await import("next/navigation")) },
   "@/app/sign-in/insforge-actions": { ...(await import("@/app/sign-in/insforge-actions")) },
   "@/lib/backend-flag": { ...(await import("@/lib/backend-flag")) },
+  "@/lib/insforge/session": { ...(await import("@/lib/insforge/session")) },
 };
 const requestCode =
   mock<(typeof realModules)["@/app/sign-in/insforge-actions"]["requestInsforgeOtp"]>();
@@ -19,7 +22,10 @@ const verifyCode =
 type ConvexSignIn = ReturnType<typeof useConvexAuthActions>["signIn"];
 const signIn = mock<ConvexSignIn>(async () => ({ signingIn: false }));
 const useConvexAuth = mock(() => ({ isAuthenticated: false, isLoading: false }));
-const useAuthActions = mock(() => ({ signIn }));
+const signOut = mock(async () => {});
+const useAuthActions = mock(() => ({ signIn, signOut }));
+const useInsforgeSession = mock<() => InsforgeSession>();
+const signOutInsforge = mock(async () => {});
 const push = mock<(href: string) => void>();
 const replace = mock<(href: string) => void>();
 let searchParams = new URLSearchParams();
@@ -43,6 +49,11 @@ mock.module("next/navigation", () => ({
 mock.module("@/app/sign-in/insforge-actions", () => ({
   requestInsforgeOtp: requestCode,
   verifyInsforgeOtp: verifyCode,
+  signOutInsforge,
+}));
+mock.module("@/lib/insforge/session", () => ({
+  ...realModules["@/lib/insforge/session"],
+  useInsforgeSession,
 }));
 
 const { default: SignInPage } = await import("@/app/sign-in/page");
@@ -67,8 +78,11 @@ beforeEach(() => {
   requestCode.mockReset().mockResolvedValue({ status: "requested" });
   verifyCode.mockReset().mockResolvedValue({ status: "verified" });
   signIn.mockClear();
-  useConvexAuth.mockClear();
+  signOut.mockClear();
+  useConvexAuth.mockReset().mockReturnValue({ isAuthenticated: false, isLoading: false });
   useAuthActions.mockClear();
+  useInsforgeSession.mockReset().mockReturnValue({ status: "signedOut" });
+  signOutInsforge.mockClear();
   push.mockClear();
   replace.mockClear();
 });
@@ -87,6 +101,65 @@ test("InsForge renders OTP on the page and in the modal without calling Convex a
   expect(modal).not.toContain("Send magic link");
   expect(useConvexAuth).not.toHaveBeenCalled();
   expect(useAuthActions).not.toHaveBeenCalled();
+});
+
+test("InsForge holds partial sign-in on a recovery screen without exposing the identity", () => {
+  useInsforgeSession.mockReturnValue({
+    status: "signedIn",
+    uid: "test-user",
+    email: "tester@example.test",
+  });
+  const page = renderToStaticMarkup(createElement(SignInPage));
+  expect(page).toContain("requires a second sign-in");
+  expect(page).toContain("Use a different email");
+  expect(page).not.toContain("tester@example.test");
+  expect(page).not.toContain("test-user");
+  expect(page).not.toContain("Continue to Tempo");
+  expect(requestCode).not.toHaveBeenCalled();
+  expect(signIn).not.toHaveBeenCalled();
+  expect(signOutInsforge).not.toHaveBeenCalled();
+});
+
+test("InsForge waits for Convex session status before offering continuation", () => {
+  useInsforgeSession.mockReturnValue({ status: "signedIn", uid: "test-user", email: "" });
+  useConvexAuth.mockReturnValue({ isAuthenticated: false, isLoading: true });
+  const page = renderToStaticMarkup(createElement(SignInPage));
+  expect(page).toContain("Checking your sign-in");
+  expect(page).not.toContain("requires a second sign-in");
+  expect(page).not.toContain("Continue to Tempo");
+});
+
+test("a browser with both sessions can explicitly continue only to an in-app destination", () => {
+  useInsforgeSession.mockReturnValue({ status: "signedIn", uid: "test-user", email: "" });
+  useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+  const page = renderToStaticMarkup(createElement(SignInPage));
+  expect(page).toContain("Continue to Tempo");
+  expect(page).toContain('href="/tasks?view=week"');
+  expect(page).toContain("Use a different email");
+
+  searchParams = new URLSearchParams({ next: "//outside.example" });
+  const unsafeDestination = renderToStaticMarkup(createElement(SignInPage));
+  expect(unsafeDestination).toContain('href="/today"');
+  expect(unsafeDestination).not.toContain("outside.example");
+});
+
+test("a rejected pairing offers a reset and never offers the protected destination again", () => {
+  useInsforgeSession.mockReturnValue({
+    status: "signedIn",
+    uid: "test-user",
+    email: "tester@example.test",
+  });
+  useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+  searchParams.set(PAIRING_RECOVERY_QUERY, "1");
+
+  const page = renderToStaticMarkup(createElement(SignInPage));
+  expect(page).toContain("one approved account");
+  expect(page).toContain("Restart both sign-ins");
+  expect(page).not.toContain("Continue to Tempo");
+  expect(page).not.toContain("/tasks?view=week");
+  expect(page).not.toContain("tester@example.test");
+  expect(signOut).not.toHaveBeenCalled();
+  expect(signOutInsforge).not.toHaveBeenCalled();
 });
 
 const nonOtpBackends: DataBackend[] = ["convex", "firebase"];

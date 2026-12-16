@@ -178,7 +178,7 @@ async function merge() {
     throw new GateExit(1);
   }
   if (["main", "master"].includes(p.base.ref)) throw new GateExit(1);
-  await summary(["## 6 merge", "- Gates 1-5 passed. Squash-merging into integration."]);
+  await summary(["## 6 merge", "- Gates 1-2 passed. Squash-merging into integration."]);
 }
 
 if (isMergeGateEntry(import.meta.url, process.argv[1])) {
