@@ -1,9 +1,9 @@
-import { getSurface, requestSurface } from "@/lib/surface";
+import { requestSurface } from "@/lib/surface";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export function GET(request?: Request): Response {
+export function GET(request: Request): Response {
   const revision = process.env.TEMPO_BUILD_REVISION || null;
   const localProviderCommit =
     process.env.NODE_ENV !== "production"
@@ -17,11 +17,9 @@ export function GET(request?: Request): Response {
       commit: (revision ?? localProviderCommit)?.slice(0, 7) || "local",
       revision,
       // Which surface serves this request (lib/surface.ts). The preview smoke test reads it to
-      // pick the contract it checks. With a request it is exactly what the proxy routes by
-      // (requestSurface: host fallback and the invite-beta backend check); no secret.
-      surface: request
-        ? requestSurface(request.headers, new URL(request.url).hostname)
-        : getSurface(),
+      // pick the contract it checks. It is exactly what the proxy routes by (requestSurface:
+      // production-host fallback and the invite-beta backend check), and no secret.
+      surface: requestSurface(request.headers, new URL(request.url).hostname),
     },
     { headers: { "Cache-Control": "private, no-store, max-age=0" } }
   );
