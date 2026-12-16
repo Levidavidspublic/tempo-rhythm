@@ -16,7 +16,8 @@
 //            head commit or a request is already pending (waits --wait-auto seconds first).
 //   status   prints CI + CodeRabbit gate for the batch PR; after 3 review-fix rounds with findings -> blocked:amit.
 //   enqueue  CI green (5 required checks) + no open CodeRabbit findings + not blocked -> GraphQL enqueuePullRequest.
-//            (2026-12-16: a CodeRabbit review is required only while BATCH_REVIEW is true. See enqueueGate().)
+//            (2026-12-16: a CodeRabbit review is required only while BATCH_REVIEW is true. See enqueueGate().
+//            If someone asked for one by hand anyway, enqueue waits until it has finished.)
 //            (2026-11-24: the gate was Bugbot; Bugbot is off, CodeRabbit is the only reviewer. See enqueueGate().)
 //   finalize after the batch PR merged: comment on every component PR "landed via #B", label
 //            merged-via-batch; tickets -> status:done (GitHub closes them via the batch PR's Closes lines).
@@ -104,18 +105,25 @@ export function readiness({pr, labels, checkRuns}) {
 // Enqueue gate for the batch PR: open, not blocked:amit, 5 required checks green, no open CodeRabbit findings.
 // review = coderabbitState().state: clean | findings | blocked | pending.
 // reviewRequired (default BATCH_REVIEW): true = CodeRabbit must be clean. false (since 2026-12-16) = CodeRabbit
-// does not review batch PRs, so only unresolved findings (from a review someone asked for by hand) block.
+// does not review batch PRs, so only a review someone asked for by hand can block: its unresolved findings, or
+// reviewRequested = that review was asked for on the head commit and has not finished yet (review pending).
 export function enqueueGate({
   prState = 'open',
   labels = [],
   ci,
   review,
   reviewRequired = BATCH_REVIEW,
+  reviewRequested = false,
 }) {
   if (prState !== 'open') return {ok: false, why: `PR is ${prState}`};
   if (labels.includes('blocked:amit'))
     return {ok: false, why: 'blocked:amit: not enqueued'};
   if (!reviewRequired) {
+    if (review === 'pending' && reviewRequested)
+      return {
+        ok: false,
+        why: 'not enqueued: a CodeRabbit review was requested by hand for the head commit and has not finished',
+      };
     if (!ci?.ok || review === 'findings')
       return {
         ok: false,
@@ -182,6 +190,7 @@ export function reviewNeeded({headSha, headDate, reviews, comments}) {
   if (req.length)
     return {
       need: false,
+      requested: true,
       why: `review already requested at ${req[req.length - 1].created_at}`,
     };
   return {
@@ -511,11 +520,24 @@ async function status(owner, repo, loop) {
 async function enqueue(owner, repo, loop) {
   const s = await status(owner, repo, loop);
   if (!s || s.pr.state !== 'open') return;
+  // Batch reviews are off, but a review someone asked for by hand on the head commit is waited for.
+  let reviewRequested = false;
+  if (!BATCH_REVIEW && s.review === 'pending') {
+    const head = await gh(`/repos/${owner}/${repo}/commits/${s.pr.head.sha}`);
+    reviewRequested =
+      reviewNeeded({
+        headSha: s.pr.head.sha,
+        headDate: head.commit.committer.date,
+        reviews: await ghAll(`/repos/${owner}/${repo}/pulls/${s.pr.number}/reviews`),
+        comments: await ghAll(`/repos/${owner}/${repo}/issues/${s.pr.number}/comments`),
+      }).requested === true;
+  }
   const g = enqueueGate({
     prState: s.pr.state,
     labels: s.labels,
     ci: s.ci,
     review: s.review,
+    reviewRequested,
   });
   if (!g.ok) {
     say(g.why);

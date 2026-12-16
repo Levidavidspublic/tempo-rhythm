@@ -968,6 +968,19 @@ t("batch loop: CodeRabbit reviews only the release PR (2026-12-16): batch PR mer
     assert.equal(enqueueGate({ labels: [], ci: green, review }).ok, true);
   // Findings from a review someone asked for by hand still block.
   assert.match(enqueueGate({ labels: [], ci: green, review: "findings" }).why, /CodeRabbit findings/);
+  // A review someone asked for by hand on the head commit is waited for (pending = not finished yet).
+  const held = enqueueGate({ labels: [], ci: green, review: "pending", reviewRequested: true });
+  assert.equal(held.ok, false);
+  assert.match(held.why, /requested by hand/);
+  assert.equal(enqueueGate({ labels: [], ci: green, review: "clean", reviewRequested: true }).ok, true);
+  const req = reviewNeeded({
+    headSha: "abc",
+    headDate: "2026-12-16T08:00:00Z",
+    reviews: [],
+    comments: [{ user: { login: "Division6066" }, body: "@coderabbitai review", created_at: "2026-12-16T08:01:00Z" }],
+  });
+  assert.equal(req.requested, true);
+  assert.notEqual(reviewNeeded({ headSha: "abc", headDate: "2026-12-16T08:00:00Z", reviews: [], comments: [] }).requested, true);
   assert.equal(enqueueGate({ labels: [], ci: { ok: false, bad: ["ci=failure"] }, review: "clean" }).ok, false);
   assert.equal(enqueueGate({ labels: ["blocked:amit"], ci: green, review: "clean" }).ok, false);
   assert.equal(enqueueGate({ prState: "closed", labels: [], ci: green, review: "clean" }).ok, false);

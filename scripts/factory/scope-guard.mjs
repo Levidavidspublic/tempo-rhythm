@@ -23,7 +23,8 @@
 //    linked tickets' scopes with the component rules (c/d/f). Data folders: only with an approved
 //    `convex-arch` label (ticket 0 normally lands on integration before the batch, so a batch has none).
 // Promotion PRs (integration -> master/main) pass. Release PRs (integration -> release) pass only with a
-// current `release-approved` label from an ARCH_APPROVERS account (releaseApproval in gh-api.mjs).
+// current `release-approved` label from an ARCH_APPROVERS account (releaseApproval in gh-api.mjs). Their
+// ticket rules (one ticket, ticket lookup) are waived too (ticketsToCheck); the file-list check still runs.
 // Per repo (scripts/factory/scope-guard.config.json): dataFolders, and extraHotFiles (regex strings
 // added to the shared hot-file list, e.g. the backend's own config file).
 import { readFile } from "node:fs/promises";
@@ -75,6 +76,12 @@ export const ARCH_APPROVERS = ["Division6066"]; // same account list as config-g
 export function isBatchPR(pr) {
   return /^batch\/[A-Za-z0-9._-]+$/.test(pr?.head?.ref || "") && pr?.base?.ref === "integration" &&
     !!pr.head.repo && pr.head.repo.full_name === pr.base.repo.full_name;
+}
+
+// Tickets main() checks (one per PR, must exist). A release PR (integration -> release) lists every ticket it
+// brings in, and the release waiver covers the ticket rules, so none are checked; its label check still runs.
+export function ticketsToCheck(pr, tickets) {
+  return needsReleaseApproval(pr) ? [] : tickets;
 }
 
 // Which commits touched each file? (merge commits are skipped)
@@ -194,7 +201,7 @@ async function main() {
   const config = JSON.parse(await readFile(new URL("./scope-guard.config.json", import.meta.url), "utf8").catch(() => "{}"));
   const pr = await gh(`/repos/${owner}/${repo}/pulls/${number}`);
   const labels = pr.labels.map((l) => l.name);
-  const tickets = linkedTickets(pr.body);
+  const tickets = ticketsToCheck(pr, linkedTickets(pr.body));
   const archApproved = labels.includes(CONVEX_ARCH_LABEL) ? await archLabelApproved(owner, repo, number) : false;
   if (isBatchPR(pr)) return mainBatch({ owner, repo, number, pr, labels, tickets, config, archApproved });
   const extra = [];

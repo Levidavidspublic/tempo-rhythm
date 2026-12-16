@@ -12,7 +12,9 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 1. **Tickets → integration.** Each ticket PR targets `integration`. It merges by itself (auto-merge)
    once the required checks are green: `ci`, `e2e-preview`, `secret-scan`, `config-guard`,
    `scope-guard`. CodeRabbit does not review these PRs.
-   CodeRabbit reviews only the integration → release PR; nobody (agent or script) asks it to review any other PR.
+   CodeRabbit reviews only PRs into `release`: the integration → release PR and recovery PRs ("Recover the live site").
+   Nobody (agent or script) asks it to review any other PR. Automatic re-review is off, so after every push to a PR
+   into `release`, comment `@coderabbitai review` on it once to get a review of the new head commit.
 2. **Release PR.** When a batch is ready, Amit opens one PR from `integration` into `release`.
 3. **Preview + CodeRabbit.** Hostinger builds a preview of the release PR. `release-pr-label.yml`
    adds the `release-review` label, and CodeRabbit reviews the PR (it reviews labelled PRs only;
@@ -21,7 +23,9 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
    no preview is configured (`FACTORY_HAS_PREVIEW` is not `true`).
    **Owner label.** `config-guard` and `scope-guard` waive their ticket, scope and guarded-file rules for a
    release PR only while it carries the `release-approved` label, added by Division6066 on the current head
-   commit. Amit adds it once he has checked that head. Any later push to `integration` changes the head and
+   commit. Amit adds it once he has checked that head. The label approves the head the PR has at the moment it is
+   added, so right before adding it, check that the head commit shown on the PR is still the one he checked.
+   Any later push to `integration` changes the head and
    makes the label stale: remove it and add it again. Not `release`: that label marks the older flow's
    automated Release PR. CI and Security also re-run when a PR's base is changed to `release` (`edited`).
 4. **Merge = deploy.** Amit merges the release PR. Hostinger's Git auto-deploy builds `release`
@@ -39,6 +43,8 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
      the tracked migrations with the production ledger and applies nothing). It must pass and print
      `Pending: 0`. If anything is pending, or it fails, do not merge: apply the migrations through that
      workflow's `apply` mode first (owner decision), then run `plan` again.
+     The plan holds only for the commit it ran on. After any push to the release PR, run `plan` again with the new
+     head commit as `reviewed_sha`, and merge only while the PR's head is still the `reviewed_sha` of the last passing plan.
    - **Before merging:** if a recovery change merged into `release` after this PR's preview ran, the PR has
      been updated with it and `e2e-preview` and the other checks passed again on the new head commit
      (see "Open release PRs after a recovery change" under Rules).
@@ -79,15 +85,20 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
    that can remove the release workflows and guard checks, and later release PRs would then miss required
    checks. Details: "Recover a failed release", step 4, in `docs/operations/hostinger-insforge-release.md`.
    Open the PR into `release`. Every recovery PR needs the `config` label (added on its current head) and no
-   ticket link, or scope-guard rejects it. It needs the same checks and a CodeRabbit approval; Amit merges it.
+   ticket link, or scope-guard rejects it. It needs the same checks and a CodeRabbit approval on its current
+   head commit: after each push to it, comment
+   `@coderabbitai review` once (automatic re-review is off). Amit merges it.
    Then check the public health endpoint reports the revert's merge SHA.
 3. Bring the same app-only revert (or a checked fix) into `integration` with a normal PR before the next release PR.
 4. Details (schema compatibility, CDN purge): `docs/operations/hostinger-insforge-release.md`,
    "Recover a failed release".
 
-## First release PR (one time)
+## Release PR guards
 
 `config-guard`, `scope-guard` (and the labeller) run with `pull_request_target`, which reads the
 workflow file and the guard scripts from the default branch, `integration`, not from `release`. So they
 run on the very first release PR too, with the rules that are on `integration`. The `release-approved`
-rule already applies to the first release PR: Amit adds that label on its current head commit.
+rule applies to every release PR, the first one included: Amit adds that label on its current head commit, and any
+later push makes it stale. `release-pr-label` adds `release-review` by itself; nobody adds it by hand.
+On a release PR scope-guard also skips its ticket rules ("Closes #N" lines are allowed there); it still checks the
+file list and the `release-approved` label.
