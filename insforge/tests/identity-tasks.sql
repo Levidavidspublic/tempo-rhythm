@@ -11,13 +11,25 @@ declare
   ];
 begin
   if (select count(*) from public.account_gate where user_id = any(fixture_users)
-      and approval_status = 'pending') <> 2
-    or (select count(*) from public.profiles where user_id = any(fixture_users)) <> 2
-    or (select count(*) from public.subscription_states where user_id = any(fixture_users)) <> 2 then
-    raise exception 'auth.users trigger did not create the pending gate, profile and subscription rows';
+      and approval_status = 'pending' and user_type = 'free'
+      and beta_access = 'none' and entitlement_tier = 'none') <> 2 then
+    raise exception 'auth.users trigger did not create pending free gates';
+  end if;
+  if (select count(*) from public.profiles where user_id = any(fixture_users)) <> 2 then
+    raise exception 'auth.users trigger did not create profiles';
+  end if;
+  if exists (select from public.subscription_states where user_id = any(fixture_users)) then
+    raise exception 'auth.users trigger granted a subscription on signup';
   end if;
 end
 $$;
+
+-- Seed private billing rows only after checking the signup defaults, so RLS is exercised.
+insert into public.subscription_states (
+  user_id, plan, billing_cycle, status, trial_used, created_at, updated_at
+) values
+  (:'owner_id', 'basic', 'monthly', 'active', false, 1, 1),
+  (:'other_id', 'basic', 'monthly', 'active', false, 1, 1);
 
 insert into public.task_repeat_cfgs (id, user_id, repeat_cycle, repeat_every, weekdays,
   skip_overdue, wait_for_completion, repeat_from_completion_date, is_paused, created_at, updated_at)
