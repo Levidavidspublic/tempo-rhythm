@@ -12,6 +12,7 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 1. **Tickets → integration.** Each ticket PR targets `integration`. It merges by itself (auto-merge)
    once the required checks are green: `ci`, `e2e-preview`, `secret-scan`, `config-guard`,
    `scope-guard`. CodeRabbit does not review these PRs.
+   CodeRabbit reviews only the integration → release PR; nobody (agent or script) asks it to review any other PR.
 2. **Release PR.** When a batch is ready, Amit opens one PR from `integration` into `release`.
 3. **Preview + CodeRabbit.** Hostinger builds a preview of the release PR. `release-pr-label.yml`
    adds the `release-review` label, and CodeRabbit reviews the PR (it reviews labelled PRs only;
@@ -26,6 +27,13 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
      `CodeRabbit` check alone is not enough: it can also mean the review was skipped (follow-up #2276).
    - **Before merging:** the "Before promotion" checks in `docs/operations/hostinger-insforge-release.md`
      (InsForge migration ledger, approved account gates, recorded recovery build) (follow-up #2277).
+   - **Before merging: compare the InsForge migration ledger with production by hand.** This release flow
+     does not run the older master flow's production-readiness job, so nothing else checks it. In Actions, run
+     **InsForge production migrations** (`insforge-deploy-production.yml`) from `integration` with
+     `reviewed_sha` = the release PR's head commit and mode **`plan`**, the read-only verify mode (it compares
+     the tracked migrations with the production ledger and applies nothing). It must pass and print
+     `Pending: 0`. If anything is pending, or it fails, do not merge: apply the migrations through that
+     workflow's `apply` mode first (owner decision), then run `plan` again.
    - **Before merging:** if a recovery change merged into `release` after this PR's preview ran, the PR has
      been updated with it and `e2e-preview` and the other checks passed again on the new head commit
      (see "Open release PRs after a recovery change" under Rules).
@@ -59,12 +67,16 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 1. In Hostinger's Deployments panel, roll back to the last good build. Check that the public health
    endpoint reports that build's full SHA.
 2. If no stored build is available, **revert on `release`, not on `master`**: Hostinger builds `release`,
-   so a master revert does not change the live site. Start a branch at current `release`, revert the bad
-   release merge commit, and open a PR into `release`. Every recovery PR needs the `config` label (added on
-   its current head) and no ticket link, or scope-guard rejects it. It needs the same checks and a CodeRabbit
-   approval; Amit merges it.
+   so a master revert does not change the live site. Start a branch at current `release` and revert **only
+   the app changes** of the bad release (restore them from the last good revision). Keep the release and
+   check setup as it is on `release`: `.github/workflows/**`, `scripts/factory/**`, the Hostinger build entry
+   point, the health endpoint and applied migration files. Do **not** revert the whole release merge commit:
+   that can remove the release workflows and guard checks, and later release PRs would then miss required
+   checks. Details: "Recover a failed release", step 4, in `docs/operations/hostinger-insforge-release.md`.
+   Open the PR into `release`. Every recovery PR needs the `config` label (added on its current head) and no
+   ticket link, or scope-guard rejects it. It needs the same checks and a CodeRabbit approval; Amit merges it.
    Then check the public health endpoint reports the revert's merge SHA.
-3. Bring the same revert (or a checked fix) into `integration` with a normal PR before the next release PR.
+3. Bring the same app-only revert (or a checked fix) into `integration` with a normal PR before the next release PR.
 4. Details (schema compatibility, CDN purge): `docs/operations/hostinger-insforge-release.md`,
    "Recover a failed release".
 

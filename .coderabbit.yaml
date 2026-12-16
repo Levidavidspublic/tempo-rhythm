@@ -19,6 +19,10 @@ reviews:
   # reviewable. "@coderabbitai review" still works by hand on any PR.
   auto_review:
     enabled: false
+    # No automatic re-review on every new push, even on a reviewed (release) PR. Re-reviews were
+    # most of the review usage. Ask by hand on the release PR ("@coderabbitai review") when needed.
+    # Amit, 2026-12-16.
+    auto_incremental_review: false
     labels:
       - "release-review"
       - "release"

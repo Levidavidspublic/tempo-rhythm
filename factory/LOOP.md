@@ -1,5 +1,6 @@
 # Factory loop — one CodeRabbit review per loop (batch loop)
 <!-- Approved by Amit 2026-10-06 10:26 IDT. Goal: CodeRabbit reviews the ONE batch PR per loop, not once per PR. -->
+> **2026-12-16 (Amit):** CodeRabbit now reviews only the integration→release PR (`docs/RELEASE.md`). The batch PR merges on CI; steps 4–5 are off. Never post `@coderabbitai review` or `full review` on a ticket or batch PR.
 
 ## The loop
 | Step | What | Who / tool | Review |
@@ -9,9 +10,9 @@
 | 1 | **8–14 component tickets**, 3–5 per lane (each lane 2–5; 8 can't give every lane 3). Routing at dispatch: `scripts/factory/lane-limits.mjs` (usage limits `FACTORY_*_AT_LIMIT`, order `FACTORY_AGENT_PREFERENCE`, default claude,codex,cursor; `docs/factory/AGENT-LIMITS.md`): build tickets → **Claude/Codex**, browser tests → **Codex** (Playwright), Cursor last; all at limit → Freebuff, then OpenCode (manual, `needs:manual-run`). Components never touch `convex/`. | lanes | CI only (lint, typecheck, unit, Playwright). PRs open as **draft**. No `@coderabbitai review`. |
 | 2 | When the loop's component PRs are CI-green: `factory-batch` **build** creates `batch/<loop-id>` from `integration`, retargets each PR to it and merges its head (merges API). GitHub shows each component PR as **merged into `batch/<loop-id>`** (history kept; no "closed unmerged" noise). | `scripts/factory/batch-loop.mjs build` | — |
 | 3 | **open**: ONE PR `batch/<loop-id>` → `integration`, labels `batch` + `factory`, body = `Closes #N` for every ticket (they close when the batch lands). | `… open` (user token) | — |
-| 4 | **review**: ONE `@coderabbitai review` on the batch PR (skipped if CodeRabbit already reviewed the head). | `… review` | **CodeRabbit, once** |
-| 5 | Findings → fixed **on the batch branch** (`factory-review-fix` → `factory-lane-claude` `target_branch=batch/<loop-id>`, or a person). Each fix round = one more `review`. **Max 3 rounds** (`review-fix:1..3`), then `blocked:amit`. | review-fix / lane | CodeRabbit per round |
-| 6 | CodeRabbit clean (no `CHANGES_REQUESTED` on the head) + the 5 required checks green → **enqueue** (GraphQL `enqueuePullRequest`, squash). | `… enqueue` | — |
+| 4 | **review**: off since 2026-12-16. `… review` only logs that it is skipped; it posts no `@coderabbitai review`. | `… review` | none (CodeRabbit reviews the release PR only) |
+| 5 | CI failures → fixed **on the batch branch** (`factory-lane-claude` `target_branch=batch/<loop-id>`, or a person). **Max 3 rounds** (`review-fix:1..3`), then `blocked:amit`. No CodeRabbit round. | lane | none |
+| 6 | The 5 required checks green (and no unresolved CodeRabbit findings, if someone reviewed by hand) → **enqueue** (GraphQL `enqueuePullRequest`, squash). | `… enqueue` | — |
 | 7 | **finalize** (automatic when the batch PR merges): comment "landed via #B" + label `merged-via-batch` on each component PR; tickets → `status:done`. | factory-batch (`pull_request: closed`) | — |
 
 Conflicts while building: the PR goes back to `integration`, label `batch:conflict`, and rolls to the next loop.
