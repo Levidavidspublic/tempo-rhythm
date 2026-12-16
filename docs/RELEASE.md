@@ -19,6 +19,11 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
    see `.coderabbit.yaml`). The same five checks run, plus the `CodeRabbit` check. On a release PR
    `e2e-preview` must test the real Hostinger preview: it has no local fallback, and it fails closed when
    no preview is configured (`FACTORY_HAS_PREVIEW` is not `true`).
+   **Owner label.** `config-guard` and `scope-guard` waive their ticket, scope and guarded-file rules for a
+   release PR only while it carries the `release-approved` label, added by Division6066 on the current head
+   commit. Amit adds it once he has checked that head. Any later push to `integration` changes the head and
+   makes the label stale: remove it and add it again. Not `release`: that label marks the older flow's
+   automated Release PR. CI and Security also re-run when a PR's base is changed to `release` (`edited`).
 4. **Merge = deploy.** Amit merges the release PR. Hostinger's Git auto-deploy builds `release`
    and the live site serves it. Nobody pushes to `release` directly.
 
@@ -87,3 +92,5 @@ workflow file from the base branch. `release` was created from the live commit, 
 added to those workflows, so on the very first release PR they do not start: add the `release-review`
 label by hand, and the two guard checks need a one-time owner decision (see the config PR). From the
 second release PR on, `release` has the new workflows and everything runs by itself.
+The `release-approved` rule is read from `release` too, so it applies from the release after the one that
+brings it in.
