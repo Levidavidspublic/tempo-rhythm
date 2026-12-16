@@ -13,8 +13,22 @@ describe("preview smoke surface detection", () => {
     expect(contractFromHealth(200, { ...healthy, surface: "coming-soon" })).toBe("launch-only");
   });
 
+  test("the invite beta gets its own contract", () => {
+    expect(contractFromHealth(200, { ...healthy, surface: "invite-beta" })).toBe("invite-beta");
+  });
+
   test("an unknown surface fails instead of being skipped or guessed", () => {
-    for (const surface of ["invite-beta", "", "App", " app", "typo", "__proto__", "toString"]) {
+    for (const surface of [
+      "",
+      "App",
+      " app",
+      "Invite-Beta",
+      " invite-beta",
+      "invite_beta",
+      "typo",
+      "__proto__",
+      "toString",
+    ]) {
       expect(() => contractFromHealth(200, { ...healthy, surface })).toThrow(/Unknown served surface/);
     }
   });

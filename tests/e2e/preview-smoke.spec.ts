@@ -9,6 +9,10 @@ const submitName = process.env.PREVIEW_AUTH_BACKEND === "insforge"
   ? "Request sign-in code"
   : "Send magic link";
 
+// The invite beta only runs on the InsForge backend (lib/surface.ts falls back to launch-only otherwise),
+// so its sign-in form always asks for an email code.
+const EMAIL_CODE_SUBMIT = "Request sign-in code";
+
 function url(path: string): string {
   return new URL(path, baseURL ?? "http://localhost:3000").toString();
 }
@@ -29,6 +33,11 @@ async function expectNotServed(page: Page, path: string) {
   await expect(page).toHaveURL(url(path));
   await expect(page.locator("#sign-in-email, #sign-up-email")).toHaveCount(0);
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
+}
+
+/** Sign-in form label for the served contract. */
+function signInSubmitName(served: SmokeContract): string {
+  return served === "invite-beta" ? EMAIL_CODE_SUBMIT : submitName;
 }
 
 /** Largest contentful paint and cumulative layout shift of the open page, after one second. */
@@ -60,6 +69,36 @@ async function measurePaint(page: Page) {
   );
 }
 
+/**
+ * The public front door on launch-only and invite-beta: the landing renders with its waitlist form and
+ * no sign-in form, loads fast, and the waitlist API is routed (an empty join is rejected before
+ * anything is stored).
+ */
+async function expectLandingAndWaitlist(page: Page) {
+  // The landing's hero blurs in from opacity 0, and Chromium records no LCP entry for content
+  // that first paints invisible. With reduced motion (which the page honours) the same content
+  // paints at once, so LCP measures how fast the landing loads.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const response = await openPreviewPage(page, url("/"));
+  expect(response?.status(), "Landing document HTTP status").toBe(200);
+  await expect(page.locator("h1").first()).toBeVisible();
+  await expect(page.locator("#tf-email-hero")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Join the waitlist", exact: true })).toBeVisible();
+  await expect(page.locator("#sign-in-email, #sign-up-email")).toHaveCount(0);
+
+  const { lcp, cls } = await measurePaint(page);
+  expect(lcp).toBeGreaterThan(0);
+  expect(lcp).toBeLessThan(2500);
+  expect(cls).toBeLessThan(0.1);
+
+  const join = await page.request.post(url("/api/waitlist"), {
+    data: {},
+    headers: { origin: new URL(url("/")).origin },
+  });
+  expect(join.status(), "Waitlist API answers an empty join with 400").toBe(400);
+  expect(await join.json()).toEqual({ ok: false, reason: "invalid" });
+}
+
 test.describe("preview smoke", () => {
   test.beforeAll(async ({ playwright }) => {
     if (!baseURL) return;
@@ -83,13 +122,27 @@ test.describe("preview smoke", () => {
     }
     await openPreviewPage(page, url("/sign-in"));
     await expect(page.locator("#sign-in-email")).toBeVisible();
-    await expect(page.getByRole("button", { name: submitName, exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: signInSubmitName(servedContract()), exact: true })
+    ).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
-  test("sign-up shows the configured passwordless flow (404 on launch-only)", async ({ page }) => {
+  test("sign-up shows the configured passwordless flow (404 on launch-only, sign-in on invite-beta)", async ({
+    page,
+  }) => {
     if (servedContract() === "launch-only") {
       await expectNotServed(page, "/sign-up");
+      return;
+    }
+    if (servedContract() === "invite-beta") {
+      // The beta has no separate sign-up page: anyone signs in with an email code and an unapproved
+      // account waits for approval. The proxy sends a signed-out /sign-up to the email-code form.
+      await openPreviewPage(page, url("/sign-up"));
+      await expect(page).toHaveURL(/\/sign-in\?next=%2Fsign-up$/);
+      await expect(page.locator("#sign-in-email")).toBeVisible();
+      await expect(page.locator("#sign-up-email")).toHaveCount(0);
+      await expect(page.locator('input[type="password"]')).toHaveCount(0);
       return;
     }
     await openPreviewPage(page, url("/sign-up"));
@@ -111,31 +164,24 @@ test.describe("preview smoke", () => {
     await context.close();
   });
 
-  test("sign-in LCP (landing and waitlist LCP on launch-only)", async ({ page }) => {
+  test("checkout is closed (invite-beta and launch-only)", async ({ request }) => {
+    // The full app serves checkout through Polar; this smoke test never opens a payment flow there.
+    if (servedContract() === "auth") return;
+    for (const path of ["/checkout", "/api/checkout"]) {
+      const response = await request.get(url(path), { maxRedirects: 0 });
+      expect(response.status(), `${path} HTTP status on ${servedContract()}`).toBe(404);
+    }
+  });
+
+  test("sign-in LCP (landing and waitlist LCP on launch-only and invite-beta)", async ({ page }) => {
     if (servedContract() === "launch-only") {
-      // The landing's hero blurs in from opacity 0, and Chromium records no LCP entry for content
-      // that first paints invisible. With reduced motion (which the page honours) the same content
-      // paints at once, so LCP measures how fast the landing loads.
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const response = await openPreviewPage(page, url("/"));
-      expect(response?.status(), "Landing document HTTP status").toBe(200);
-      await expect(page.locator("h1").first()).toBeVisible();
-      await expect(page.locator("#tf-email-hero")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Join the waitlist", exact: true })).toBeVisible();
-      await expect(page.locator("#sign-in-email, #sign-up-email")).toHaveCount(0);
-
-      const { lcp, cls } = await measurePaint(page);
-      expect(lcp).toBeGreaterThan(0);
-      expect(lcp).toBeLessThan(2500);
-      expect(cls).toBeLessThan(0.1);
-
-      // The waitlist API is routed on launch-only. An empty body is rejected before anything is stored.
-      const join = await page.request.post(url("/api/waitlist"), {
-        data: {},
-        headers: { origin: new URL(url("/")).origin },
-      });
-      expect(join.status(), "Waitlist API answers an empty join with 400").toBe(400);
-      expect(await join.json()).toEqual({ ok: false, reason: "invalid" });
+      await expectLandingAndWaitlist(page);
+      return;
+    }
+    if (servedContract() === "invite-beta") {
+      await expectLandingAndWaitlist(page);
+      // The landing's beta link opens the email-code sign-in (it stays disabled on launch-only).
+      await expect(page.locator('a.tf-beta[href="/sign-in"]').first()).toBeAttached();
       return;
     }
     const response = await openPreviewPage(page, url("/sign-in"));
