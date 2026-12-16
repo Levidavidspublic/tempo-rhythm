@@ -27,10 +27,10 @@ async function lookupPreview({ repo, number, head, expectedUrl, fallback }, api,
   const base = '/repos/' + repo;
   const pr = await api(base + '/pulls/' + number);
   if (pr.state !== 'open' || pr.head.sha !== head) throw new Error('PR closed or head changed');
-  // Hostinger builds integration on the stable site and posts no per-PR notice for promotion.
-  // Promotion = integration -> release (docs/RELEASE.md) or the older integration -> master.
-  // checkRevision still proves the stable site serves this exact head; release never falls back.
-  if (pr.head.ref === 'integration' && ['release', 'master'].includes(pr.base?.ref) &&
+  // Older flow only: integration -> master was served by the stable site, with no per-PR notice.
+  // Since 2026-12-15 that site builds `release` (the live site), so a release PR
+  // (integration -> release, docs/RELEASE.md) uses hostinger[bot]'s per-PR preview below.
+  if (pr.head.ref === 'integration' && pr.base?.ref === 'master' &&
       pr.head.repo?.full_name === repo && pr.base.repo?.full_name === repo) {
     if (expectedUrl && expectedUrl !== origins.preview) throw new Error('Preview URL changed during tests');
     try {

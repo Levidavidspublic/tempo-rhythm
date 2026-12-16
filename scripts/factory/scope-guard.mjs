@@ -22,11 +22,15 @@
 //    many tickets. Every linked ticket needs front-matter; files are judged against the UNION of the
 //    linked tickets' scopes with the component rules (c/d/f). Data folders: only with an approved
 //    `convex-arch` label (ticket 0 normally lands on integration before the batch, so a batch has none).
-// Promotion PRs (integration -> master/main) pass.
+// Promotion PRs (integration -> master/main) pass. Release PRs (integration -> release) pass only with a
+// current `release-approved` label from an ARCH_APPROVERS account (releaseApproval in gh-api.mjs).
 // Per repo (scripts/factory/scope-guard.config.json): dataFolders, and extraHotFiles (regex strings
 // added to the shared hot-file list, e.g. the backend's own config file).
 import { readFile } from "node:fs/promises";
-import { gh, ghAll, repoParts, summary, linkedTickets, isPromotion } from "./gh-api.mjs";
+import {
+  gh, ghAll, repoParts, summary, linkedTickets, isPromotion,
+  needsReleaseApproval, releaseApproval, RELEASE_APPROVAL_LABEL,
+} from "./gh-api.mjs";
 
 export const HOT = [
   /(^|\/)package\.json$/,
@@ -109,6 +113,7 @@ export function judgeBatch({ pr, labels, tickets, files, commitFiles, config, ar
 
 export function judge({ pr, labels, ticket, fm, files, commitFiles, config, archApproved = false }) {
   const problems = [], notes = [];
+  if (needsReleaseApproval(pr)) return { problems, notes: [`Release PR (integration -> release): passes only with a current "${RELEASE_APPROVAL_LABEL}" label (checked in main).`] };
   if (isPromotion(pr)) return { problems, notes: ["Promotion PR (integration -> live branch): passes."] };
   const isConfig = labels.includes("config");
   if (!ticket) {
@@ -205,6 +210,7 @@ async function main() {
   const { files, commitFiles } = await readPrFiles(owner, repo, number, pr, extra);
   const { problems, notes } = judge({ pr, labels, ticket, fm, files, commitFiles, config, archApproved });
   problems.unshift(...extra);
+  if (needsReleaseApproval(pr)) problems.push(...(await releaseApproval(owner, repo, pr, ARCH_APPROVERS)));
   await summary(["## scope-guard", ...notes.map((n) => `- ${n}`), ...problems.map((p) => `- FAIL: ${p}`), problems.length ? "" : "- PASS"]);
   if (problems.length) process.exit(1);
 }

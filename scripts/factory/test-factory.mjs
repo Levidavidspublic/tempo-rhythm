@@ -32,6 +32,7 @@ import {
   isConflict,
   FINALIZE_CLEARS,
   enqueueGate,
+  BATCH_REVIEW,
 } from "./batch-loop.mjs";
 import { loopRouting } from "./validate-tickets.mjs";
 import { shouldDeploy, assertLiveKeyTarget, judgeSmoke } from "./deploy-live-plan.mjs";
@@ -942,24 +943,37 @@ t("batch loop: CI gate, readiness (drafts allowed), order, body, one review requ
     true
   );
 });
-t("batch loop: enqueue gate is CodeRabbit clean + CI green (not Bugbot)", () => {
+t("batch loop: enqueue gate is CodeRabbit clean + CI green when batch review is on (not Bugbot)", () => {
   const green = { ok: true, bad: [] };
-  assert.equal(enqueueGate({ labels: [], ci: green, review: "clean" }).ok, true);
+  const on = { reviewRequired: true };
+  assert.equal(enqueueGate({ ...on, labels: [], ci: green, review: "clean" }).ok, true);
   for (const review of ["findings", "pending", "blocked", undefined])
-    assert.equal(enqueueGate({ labels: [], ci: green, review }).ok, false);
+    assert.equal(enqueueGate({ ...on, labels: [], ci: green, review }).ok, false);
   assert.match(
-    enqueueGate({ labels: [], ci: green, review: "findings" }).why,
+    enqueueGate({ ...on, labels: [], ci: green, review: "findings" }).why,
     /CodeRabbit findings/
   );
   const red = { ok: false, bad: ["ci=failure"] };
-  assert.equal(enqueueGate({ labels: [], ci: red, review: "clean" }).ok, false);
-  assert.equal(enqueueGate({ labels: ["blocked:amit"], ci: green, review: "clean" }).ok, false);
+  assert.equal(enqueueGate({ ...on, labels: [], ci: red, review: "clean" }).ok, false);
+  assert.equal(enqueueGate({ ...on, labels: ["blocked:amit"], ci: green, review: "clean" }).ok, false);
   assert.equal(
-    enqueueGate({ prState: "closed", labels: [], ci: green, review: "clean" }).ok,
+    enqueueGate({ ...on, prState: "closed", labels: [], ci: green, review: "clean" }).ok,
     false
   );
+});
+t("batch loop: CodeRabbit reviews only the release PR (2026-12-16): batch PR merges on CI", () => {
+  assert.equal(BATCH_REVIEW, false);
+  const green = { ok: true, bad: [] };
+  for (const review of ["clean", "pending", "blocked", undefined])
+    assert.equal(enqueueGate({ labels: [], ci: green, review }).ok, true);
+  // Findings from a review someone asked for by hand still block.
+  assert.match(enqueueGate({ labels: [], ci: green, review: "findings" }).why, /CodeRabbit findings/);
+  assert.equal(enqueueGate({ labels: [], ci: { ok: false, bad: ["ci=failure"] }, review: "clean" }).ok, false);
+  assert.equal(enqueueGate({ labels: ["blocked:amit"], ci: green, review: "clean" }).ok, false);
+  assert.equal(enqueueGate({ prState: "closed", labels: [], ci: green, review: "clean" }).ok, false);
   const body = batchBody({ loop: "x", merged: [], skipped: [] });
-  assert.match(body, /@coderabbitai review/);
+  assert.doesNotMatch(body, /@coderabbitai review/);
+  assert.match(body, /release PR/);
   assert.doesNotMatch(body, /Bugbot|@cursor review/);
 });
 // async test: awaited at top level so a failure stops the run before 'all n passed'.
