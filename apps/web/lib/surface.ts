@@ -6,8 +6,10 @@ import { normalizeSignInEmail } from "./email-link-sign-in";
  * - "coming-soon": only the coming-soon page, the waitlist API, the payment webhook and the
  *   release health check exist. Every other path answers 404. No sign-in, no app routes, no
  *   backend client.
- * - "launch-only": the public landing page, waitlist and health endpoints, and static assets.
- * - "invite-beta": the launch page and InsForge email-code access to the private beta.
+ * - "launch-only": the public landing page, waitlist and health endpoints, the signed payment
+ *   webhook, and static assets.
+ * - "invite-beta": the launch page, the signed payment webhook, and InsForge email-code access
+ *   to the private beta.
  * - "app": the full app.
  *
  * Production hosts default to launch-only. Preserve the legacy Vercel production fallback.
@@ -81,7 +83,18 @@ export function isBetaStaticAsset(pathname: string) {
   );
 }
 
-/** Only the public landing page, its static assets, and the exact waitlist and health methods can run. */
+/**
+ * The signed payment webhook. It must answer on every surface (coming-soon, launch-only,
+ * invite-beta, app): a production host with no TEMPO_SURFACE falls back to launch-only, and
+ * existing memberships must keep updating. The route checks Whop's signature itself
+ * (app/api/whop/webhook/route.ts), so letting the POST through opens nothing else.
+ */
+export const PAYMENT_WEBHOOK_PATH = "/api/whop/webhook";
+
+/**
+ * Only the public landing page, its static assets, the exact waitlist and health methods, and
+ * the signed payment webhook's POST can run.
+ */
 export function decideLaunchRequest(
   pathname: string,
   method: string,
@@ -90,6 +103,7 @@ export function decideLaunchRequest(
 ): ComingSoonDecision {
   if (hasServerAction || hasNextDataHeader) return { action: "not-found" };
   if (pathname === "/api/waitlist" && method === "POST") return { action: "next" };
+  if (pathname === PAYMENT_WEBHOOK_PATH && method === "POST") return { action: "next" };
   if (method !== "GET" && method !== "HEAD") return { action: "not-found" };
   if (pathname === "/") return { action: "rewrite", to: COMING_SOON_PATH };
   if (

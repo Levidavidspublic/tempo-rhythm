@@ -72,12 +72,39 @@ describe("waitlist request guards", () => {
     expect(allow("a", 1011)).toBe(true);
   });
 
-  test("capacity pressure keeps active buckets and frees expired ones", () => {
+  test("a full limiter still lets every new visitor in, forgetting the least recently seen key", () => {
     const allow = createRateLimiter(1, 1000);
     for (let i = 0; i < 5000; i++) expect(allow(String(i), 0)).toBe(true);
-    expect(allow("new", 1)).toBe(false);
-    expect(allow("0", 1)).toBe(false);
-    expect(allow("new", 1001)).toBe(true);
+    // Full, and every bucket is still inside its window: new visitors are not locked out.
+    for (let i = 0; i < 10; i++) expect(allow(`new-${i}`, 1)).toBe(true);
+    // Only the ten least recently seen keys were forgotten; the rest keep their limits.
+    expect(allow("10", 2)).toBe(false);
+    expect(allow("4999", 2)).toBe(false);
+    expect(allow("new-0", 2)).toBe(false);
+    // A forgotten key starts a fresh window (the documented trade-off).
+    expect(allow("0", 2)).toBe(true);
+  });
+
+  test("a key that keeps hitting its limit stays tracked under capacity pressure", () => {
+    const allow = createRateLimiter(1, 1000, 3);
+    expect(allow("busy", 0)).toBe(true);
+    expect(allow("quiet-1", 1)).toBe(true);
+    expect(allow("quiet-2", 2)).toBe(true);
+    expect(allow("busy", 3)).toBe(false); // blocked, and now the most recently seen
+    expect(allow("new", 4)).toBe(true); // forgets quiet-1, not busy
+    expect(allow("busy", 5)).toBe(false);
+    expect(allow("quiet-1", 6)).toBe(true);
+  });
+
+  test("capacity pressure frees expired buckets before active ones", () => {
+    const allow = createRateLimiter(1, 1000, 3);
+    expect(allow("old", 0)).toBe(true);
+    expect(allow("active-1", 900)).toBe(true);
+    expect(allow("active-2", 950)).toBe(true);
+    expect(allow("new", 1001)).toBe(true); // "old" has expired, so it goes first
+    expect(allow("active-1", 1002)).toBe(false);
+    expect(allow("active-2", 1003)).toBe(false);
+    expect(allow("new", 1004)).toBe(false);
   });
 
   test("browser cookies are scoped, authenticated, unambiguous and expire", () => {
