@@ -10,7 +10,7 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "836a05ddcb4019eaaf7042a873b8cd8dce0d5cd5"
+      "revision": "931a661f2fb537ba87a69c19dc02db3c4a5ccf8d"
     }
   },
   "components": [
@@ -116,6 +116,7 @@
       "tag": "separate projects",
       "sources": [
         { "path": ".github/workflows/insforge-deploy.yml", "line": 1, "end_line": 4, "label": "preview project migrations" },
+        { "path": ".github/workflows/insforge-deploy-production.yml", "line": 1, "end_line": 20, "label": "owner-dispatched production migrations" },
         { "path": "docs/operations/hostinger-insforge-release.md", "line": 11, "end_line": 11, "label": "production origin and key in Production env" }
       ]
     },
@@ -209,7 +210,7 @@
       "title": "Apps and host",
       "items": [
         "Web is apps/web (Next.js 16). Mobile is apps/mobile (Expo 54). Package manager is Bun.",
-        "Release provider is hostinger-insforge (docs/operations/hostinger-insforge-release.md). The integration preview and e2e run against a Hostinger site (FACTORY_HOSTINGER_PREVIEW_URL). Whether production has cut over from Vercel: UNKNOWN. apps/web/vercel.json is still present.",
+        "Release provider is hostinger-insforge (docs/operations/hostinger-insforge-release.md). The integration preview and e2e run against a Hostinger site (FACTORY_HOSTINGER_PREVIEW_URL). The live site updates only from the release branch through Hostinger Git auto-deploy (docs/RELEASE.md). Whether production has fully cut over from Vercel: UNKNOWN. apps/web/vercel.json is still present.",
         "Polar checkout route sets server to sandbox."
       ]
     },
@@ -218,7 +219,7 @@
       "title": "Backend migration",
       "items": [
         "Amit decided on 2026-11-25 to move from Convex to InsForge (Postgres + RLS, @insforge/sdk). convex/ is read-only until Stage 5 of docs/backlog/INSFORGE-MIGRATION-PLAN.md. The Firebase move stopped.",
-        "Web signs in with InsForge email OTP and reads data through apps/web/lib/insforge. SQL migrations are in insforge/migrations (25 files). insforge-deploy applies them to the preview project when INSFORGE_DEPLOY_ENABLED is true.",
+        "Web signs in with InsForge email OTP and reads data through apps/web/lib/insforge. SQL migrations are in insforge/migrations (28 files). insforge-deploy applies them to the preview project when INSFORGE_DEPLOY_ENABLED is true. Production migrations run only through the owner-dispatched insforge-deploy-production workflow (Production environment).",
         "Convex is still wired: mobile uses the Convex client, apps/web still depends on convex, and the old deployments remain (dev tremendous-bass-443, test ceaseless-dog-617, prod precious-wildcat-890). How much web traffic still reaches Convex: UNKNOWN."
       ]
     },
