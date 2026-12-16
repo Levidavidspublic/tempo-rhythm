@@ -1,0 +1,383 @@
+{
+  "$schema": "floorplan/architecture@1",
+  "project": {
+    "name": "Tempo Flow",
+    "summary": "An ADHD-friendly day planner with an AI coach. A Next.js website and an Expo phone app plan tasks, habits, notes and the day; the data lives in Convex today and is moving to InsForge (Postgres), with server operations inside the website.",
+    "entrypoints": [
+      "apps/web/app/layout.tsx",
+      "apps/web/app/page.tsx",
+      "apps/mobile/app/(authenticated)/index.tsx",
+      "convex/schema.ts"
+    ]
+  },
+  "ignore": [
+    "docs/design/**",
+    "docs/architecture/**",
+    "**/_to_delete/**",
+    ".agents/**",
+    ".claude/**",
+    "convex/_generated/**"
+  ],
+  "nodes": [
+    {
+      "id": "web",
+      "label": "Website",
+      "kind": "ui",
+      "summary": "The Tempo Flow website: the planner, the coach, notes, settings, sign-up and payments.",
+      "paths": [
+        "apps/web"
+      ],
+      "exclude": [
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ]
+    },
+    {
+      "id": "web.pages",
+      "parent": "web",
+      "label": "Pages",
+      "kind": "feature",
+      "summary": "Every screen people open: today, tasks, habits, notes, the coach, settings, pricing and sign-in.",
+      "paths": [
+        "apps/web/app"
+      ]
+    },
+    {
+      "id": "web.planner",
+      "parent": "web",
+      "label": "Day planner",
+      "kind": "feature",
+      "summary": "The pieces for planning the day: today view, timeline, time blocks, calendar, carry-over and day plans.",
+      "paths": [
+        "apps/web/components/{today,day-timeline,time-block-dialog,calendar,day-plan-summary,day-plan-panel,carry-over-strip,tempo,history,activity,journal,insights}"
+      ]
+    },
+    {
+      "id": "web.tasks",
+      "parent": "web",
+      "label": "Tasks, habits and goals",
+      "kind": "feature",
+      "summary": "Lists of tasks, priorities, energy, checklists, habits, routines, goals and projects.",
+      "paths": [
+        "apps/web/components/{tasks,tasks-priority,tasks-energy,tasks-checklists,habits,habit-checkin-strip,habit-detail,habits-library,routines,goals,projects,tracking,brain-dump,templates-library,template-builder,template-run}"
+      ]
+    },
+    {
+      "id": "web.coach",
+      "parent": "web",
+      "label": "AI coach",
+      "kind": "feature",
+      "summary": "The coach chat, its suggestions, safety replies, reminders and memory.",
+      "paths": [
+        "apps/web/components/{coach,coach-proposal,coach-crisis,coach-controls,nags,nag-phrases,memory,memory-export,approval}"
+      ]
+    },
+    {
+      "id": "web.notes",
+      "parent": "web",
+      "label": "Notes",
+      "kind": "feature",
+      "summary": "Writing and organising notes and pages.",
+      "paths": [
+        "apps/web/components/{notes,notes-pages,editor}"
+      ]
+    },
+    {
+      "id": "web.account",
+      "parent": "web",
+      "label": "Account and settings",
+      "kind": "feature",
+      "summary": "Sign-in, profile, settings, notifications, plans and payments.",
+      "paths": [
+        "apps/web/components/{settings,settings-profile,account,you,auth,billing-plan,payments,notifications,notifications-preferences,onboarding,global-search,mcp,modules}",
+        "apps/web/components/Sign*.tsx"
+      ]
+    },
+    {
+      "id": "web.marketing",
+      "parent": "web",
+      "label": "Public pages",
+      "kind": "feature",
+      "summary": "The coming-soon page, waiting list and marketing pages.",
+      "paths": [
+        "apps/web/components/{coming-soon,marketing,marketing-pages,soft-editorial}",
+        "apps/web/components/{Navbar,Footer}.tsx"
+      ]
+    },
+    {
+      "id": "web.kit",
+      "parent": "web",
+      "label": "Shared screen parts",
+      "kind": "library",
+      "summary": "Buttons, panels and frames many screens reuse.",
+      "paths": [
+        "apps/web/components"
+      ]
+    },
+    {
+      "id": "web.server",
+      "parent": "web",
+      "label": "Server operations",
+      "kind": "service",
+      "summary": "The website's own server work: the new InsForge operations, payment notices and account actions.",
+      "paths": [
+        "apps/web/lib/server",
+        "apps/web/lib/insforge",
+        "apps/web/lib/whop-webhook.ts"
+      ]
+    },
+    {
+      "id": "web.data",
+      "parent": "web",
+      "label": "Data access",
+      "kind": "data",
+      "summary": "How screens read and save data, including the earlier Firestore move (paused).",
+      "paths": [
+        "apps/web/lib/{data,firestore,firestore-ops,firestore-docs}"
+      ]
+    },
+    {
+      "id": "web.logic",
+      "parent": "web",
+      "label": "Planner logic",
+      "kind": "library",
+      "summary": "The rules behind the screens: languages, settings, the editor, voice and small helpers.",
+      "paths": [
+        "apps/web/lib"
+      ]
+    },
+    {
+      "id": "mobile",
+      "label": "Phone app",
+      "kind": "ui",
+      "summary": "The Expo phone app with the planner and sign-in.",
+      "paths": [
+        "apps/mobile"
+      ],
+      "exclude": [
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ]
+    },
+    {
+      "id": "mobile.screens",
+      "parent": "mobile",
+      "label": "Screens",
+      "kind": "feature",
+      "summary": "The phone app's screens.",
+      "paths": [
+        "apps/mobile/app"
+      ]
+    },
+    {
+      "id": "mobile.parts",
+      "parent": "mobile",
+      "label": "Screen parts",
+      "kind": "library",
+      "summary": "Pieces the phone screens are built from.",
+      "paths": [
+        "apps/mobile/components"
+      ]
+    },
+    {
+      "id": "mobile.logic",
+      "parent": "mobile",
+      "label": "Phone logic",
+      "kind": "library",
+      "summary": "Data, sign-in and helpers for the phone app.",
+      "paths": [
+        "apps/mobile/lib"
+      ]
+    },
+    {
+      "id": "convex",
+      "label": "Convex data service (old)",
+      "kind": "service",
+      "summary": "The current data service: stores tasks, notes, habits and users. Read-only while the move to InsForge happens.",
+      "paths": [
+        "convex"
+      ],
+      "exclude": [
+        "**/*.test.ts"
+      ]
+    },
+    {
+      "id": "convex.lib",
+      "parent": "convex",
+      "label": "Data service helpers",
+      "kind": "library",
+      "summary": "Shared rules the data service functions use.",
+      "paths": [
+        "convex/lib"
+      ]
+    },
+    {
+      "id": "insforge",
+      "label": "InsForge database",
+      "kind": "data",
+      "summary": "The new Postgres tables, their access rules and the checks for them.",
+      "paths": [
+        "insforge"
+      ]
+    },
+    {
+      "id": "shared",
+      "label": "Shared packages",
+      "kind": "library",
+      "summary": "Design kit, icons, shared types and helpers used by both apps.",
+      "paths": [
+        "packages"
+      ]
+    },
+    {
+      "id": "factory",
+      "label": "Build and release tools",
+      "kind": "infra",
+      "summary": "The software factory: scripts and automated checks that write tickets, run agents, guard changes and release.",
+      "paths": [
+        "scripts",
+        "tools",
+        ".cursor",
+        "cyrus-setup.sh",
+        "playwright.config.ts"
+      ]
+    },
+    {
+      "id": "tests",
+      "label": "Tests",
+      "kind": "test",
+      "summary": "Automatic checks: small code checks, browser checks and the alpha run.",
+      "paths": [
+        "tests",
+        "e2e",
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ]
+    },
+    {
+      "id": "convexcloud",
+      "label": "Convex",
+      "kind": "external",
+      "summary": "The hosted service the old data service runs on.",
+      "packages": [
+        "npm:convex",
+        "npm:@convex-dev/auth",
+        "npm:convex-test"
+      ],
+      "hosts": [
+        "*.convex.cloud",
+        "*.convex.site"
+      ]
+    },
+    {
+      "id": "insforgecloud",
+      "label": "InsForge",
+      "kind": "external",
+      "summary": "The hosted Postgres and sign-in service the app is moving to.",
+      "packages": [
+        "npm:@insforge/sdk"
+      ],
+      "hosts": [
+        "*.insforge.app"
+      ]
+    },
+    {
+      "id": "whop",
+      "label": "Whop",
+      "kind": "external",
+      "summary": "Payments and subscriptions.",
+      "hosts": [
+        "whop.com",
+        "*.whop.com"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "whop",
+      "to": "apps/web/lib/whop-webhook.ts",
+      "kind": "http",
+      "label": "payment notices",
+      "description": "Whop tells the website when a subscription changes."
+    },
+    {
+      "from": "insforge",
+      "to": "insforgecloud",
+      "kind": "data",
+      "label": "builds tables"
+    }
+  ],
+  "flows": [
+    {
+      "id": "plan-day",
+      "title": "Planning the day",
+      "steps": [
+        {
+          "node": "web.pages",
+          "note": "The person opens Today."
+        },
+        {
+          "node": "web.planner",
+          "note": "The timeline and day plan show what is due."
+        },
+        {
+          "node": "web.data",
+          "note": "Reads and saves tasks and time blocks."
+        },
+        {
+          "node": "convexcloud",
+          "note": "Today the data is stored in Convex."
+        }
+      ]
+    },
+    {
+      "id": "coach",
+      "title": "Talking to the coach",
+      "steps": [
+        {
+          "node": "web.pages",
+          "note": "The person opens the coach."
+        },
+        {
+          "node": "web.coach",
+          "note": "The coach chat and its suggestions."
+        },
+        {
+          "node": "web.logic",
+          "note": "The planner rules the coach works with."
+        },
+        {
+          "node": "web.data",
+          "note": "Saves what the coach proposed and what was accepted."
+        }
+      ]
+    }
+  ],
+  "tour": [
+    {
+      "node": "web",
+      "title": "The website",
+      "note": "Most of Tempo Flow is here: pages, planner, coach and settings."
+    },
+    {
+      "node": "web.server",
+      "title": "Server operations",
+      "note": "New backend work goes here, on InsForge."
+    },
+    {
+      "node": "convex",
+      "title": "The old backend",
+      "note": "Still storing data today, read-only until the move finishes."
+    },
+    {
+      "node": "mobile",
+      "title": "The phone app",
+      "note": "Shares the same data as the website."
+    },
+    {
+      "node": "factory",
+      "title": "The software factory",
+      "note": "The scripts and checks that build and guard every change."
+    }
+  ]
+}
