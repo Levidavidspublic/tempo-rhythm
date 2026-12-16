@@ -2,7 +2,8 @@ import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./coming-soon.css";
 import "./export.generated.css";
 import "./sections/launch.css";
-import { getSurface } from "@/lib/surface";
+import { headers } from "next/headers";
+import { requestSurface, type Surface } from "@/lib/surface";
 import { ComingSoonEffects } from "./ComingSoonEffects";
 import { Closing } from "./sections/Closing";
 import { Compare } from "./sections/Compare";
@@ -22,8 +23,18 @@ import { WaitlistForm } from "./WaitlistForm";
 const TRIAL_LABEL = "Start your $1 trial";
 const TRIAL_TERMS = "$1 today, a 21-day trial, then $10 a month.";
 
-/** The launch page keeps the beta invitation visible without offering authentication or checkout. */
-function BetaSignIn({ magicLink = false }: { magicLink?: boolean }) {
+function BetaSignIn({ enabled, magicLink = false }: { enabled: boolean; magicLink?: boolean }) {
+  if (enabled) {
+    return (
+      <a
+        href="/sign-in"
+        className="tf-beta"
+        style={{ cursor: "pointer", opacity: 1, display: "inline-flex", alignItems: "center" }}
+      >
+        Beta tester? Sign in
+      </a>
+    );
+  }
   return (
     <button type="button" className="tf-beta" disabled>
       {magicLink ? "Beta tester? Sign in with a magic link" : "Beta tester? Sign in"}
@@ -37,14 +48,26 @@ const languageLink = (
   </a>
 );
 
-export function ComingSoon({ trialHref: requestedTrialHref }: { trialHref: string | null }) {
-  const launchOnly = getSurface() === "launch-only";
-  const trialHref = launchOnly ? null : requestedTrialHref;
-  const nav = launchOnly ? (
+export function ComingSoon({ trialHref }: { trialHref: string | null }) {
+  const surface = requestSurface(new Headers());
+  if (surface === "launch-only" || surface === "invite-beta") {
+    return <Landing surface={surface} trialHref={null} />;
+  }
+  return <RequestLanding trialHref={trialHref} />;
+}
+
+async function RequestLanding({ trialHref }: { trialHref: string | null }) {
+  return <Landing surface={requestSurface(await headers())} trialHref={trialHref} />;
+}
+
+function Landing({ surface, trialHref }: { surface: Surface; trialHref: string | null }) {
+  const beta = surface === "invite-beta";
+  const launch = beta || surface === "launch-only";
+  const nav = launch ? (
     <nav aria-label="Main">
       <a href="#demo">See it work</a>
       {languageLink}
-      <BetaSignIn />
+      <BetaSignIn enabled={beta} />
     </nav>
   ) : trialHref ? (
     <nav
@@ -77,9 +100,9 @@ export function ComingSoon({ trialHref: requestedTrialHref }: { trialHref: strin
     </nav>
   ) : null;
 
-  const note = launchOnly ? (
+  const note = launch ? (
     <>
-      <BetaSignIn magicLink /> · No spam, ever.
+      <BetaSignIn enabled={beta} magicLink /> · No spam, ever.
     </>
   ) : trialHref ? (
     <>
@@ -94,8 +117,8 @@ export function ComingSoon({ trialHref: requestedTrialHref }: { trialHref: strin
     "No spam, ever."
   );
 
-  const closingAction = launchOnly ? (
-    <BetaSignIn />
+  const closingAction = launch ? (
+    <BetaSignIn enabled={beta} />
   ) : trialHref ? (
     <a
       href={trialHref}
@@ -125,7 +148,7 @@ export function ComingSoon({ trialHref: requestedTrialHref }: { trialHref: strin
           color: "var(--tp-ink)",
           fontFamily: "'Source Sans 3',sans-serif",
           minHeight: "100%",
-          overflowX: launchOnly ? "clip" : "hidden",
+          overflowX: launch ? "clip" : "hidden",
         }}
       >
         <Defs />
@@ -133,17 +156,17 @@ export function ComingSoon({ trialHref: requestedTrialHref }: { trialHref: strin
         <Header nav={nav} />
         <Hero waitlist={<WaitlistForm note={note} />} />
         <Keynote />
-        <Problem launchOnly={launchOnly} />
+        <Problem launchOnly={launch} />
         <Metronome />
         <Demo />
-        <Pledge launchOnly={launchOnly} />
+        <Pledge launchOnly={launch} />
         <Compare />
         <Closing trial={closingAction} />
         <Footer>
-          {launchOnly && (
+          {launch && (
             <nav aria-label="Footer">
-              <span>Privacy</span>
-              <span>Terms</span>
+              {beta ? <a href="/privacy">Privacy</a> : <span>Privacy</span>}
+              {beta ? <a href="/terms">Terms</a> : <span>Terms</span>}
               <span>Contact</span>
               {languageLink}
             </nav>
@@ -154,7 +177,7 @@ export function ComingSoon({ trialHref: requestedTrialHref }: { trialHref: strin
     </>
   );
 
-  return launchOnly ? (
+  return launch ? (
     <LaunchPage>{content}</LaunchPage>
   ) : (
     <div className="tf-page" data-tempo-flow="">

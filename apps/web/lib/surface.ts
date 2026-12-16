@@ -1,3 +1,5 @@
+import { normalizeSignInEmail } from "./email-link-sign-in";
+
 /**
  * Which surface this deployment serves.
  *
@@ -5,12 +7,12 @@
  *   release health check exist. Every other path answers 404. No sign-in, no app routes, no
  *   backend client.
  * - "launch-only": the public landing page, waitlist and health endpoints, and static assets.
+ * - "invite-beta": the launch page and InsForge email-code access to the private beta.
  * - "app": the full app.
  *
- * Deny by default on live: the Vercel production environment is "coming-soon" unless
- * an explicit surface is selected. Other environments default to "app".
+ * Production hosts default to launch-only. Preserve the legacy Vercel production fallback.
  */
-export type Surface = "coming-soon" | "launch-only" | "app";
+export type Surface = "coming-soon" | "launch-only" | "invite-beta" | "app";
 
 export const COMING_SOON_PATH = "/coming-soon";
 
@@ -27,17 +29,57 @@ export const COMING_SOON_STATIC_PATHS = ["/favicon.ico"] as const;
 
 type SurfaceEnv = Record<string, string | undefined>;
 
-/** Which surface this deployment serves: TEMPO_SURFACE when it names one, else coming-soon on Vercel production and app everywhere else. */
-export function getSurface(env: SurfaceEnv = process.env): Surface {
+export function betaAllowlist(env: SurfaceEnv): Set<string> {
+  const emails = (env.BETA_ALLOWLIST_EMAILS ?? "").split(",").map(normalizeSignInEmail);
+  return new Set(emails.filter((email) => email !== null));
+}
+
+function hostname(host: string) {
+  return host.trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+}
+
+export function getSurface(env: SurfaceEnv = process.env, host = ""): Surface {
   const explicit = env.TEMPO_SURFACE?.trim();
   if (explicit === "app" || explicit === "coming-soon" || explicit === "launch-only") {
     return explicit;
   }
+  if (explicit === "invite-beta") {
+    return betaAllowlist(env).size ? "invite-beta" : "launch-only";
+  }
+  const production = [
+    "tempoflow.dev",
+    "www.tempoflow.dev",
+    ...(env.TEMPO_PRODUCTION_HOSTS ?? "").split(",").map(hostname).filter(Boolean),
+  ];
+  if (host.split(",").some((value) => production.includes(hostname(value)))) return "launch-only";
   return env.VERCEL_ENV === "production" ? "coming-soon" : "app";
+}
+
+/** A forwarded host can tighten the fallback, never override a production Host. */
+export function requestSurface(headers: Pick<Headers, "get">, urlHost = ""): Surface {
+  const hosts = [headers.get("host"), headers.get("x-forwarded-host"), urlHost].join(",");
+  const surface = getSurface(process.env, hosts);
+  // The existing sign-in form and verification page select their backend at build time.
+  if (surface === "invite-beta" && process.env.NEXT_PUBLIC_DATA_BACKEND?.trim() !== "insforge") {
+    return "launch-only";
+  }
+  return surface;
 }
 
 // Turbopack uses tildes in chunk filenames. Keep the directory and extension restrictions.
 const LAUNCH_ASSET_PATH = /^\/_next\/static\/(?:[\w.-]+\/)*[\w.~-]+\.(?:css|js|mjs|woff2?)$/;
+
+// Webpack emits the (tempo) group in the Today bundle URL, sometimes URL-encoded.
+// Keep this separate from the narrower launch-only allowlist.
+const BETA_STATIC_PATH =
+  /^\/_next\/static\/(?:(?:[\w.-]+|\(tempo\)|%28tempo%29)\/)+[\w.~-]+\.(?:css|m?js|woff2?|svg|png|webp|avif|jpe?g|gif|ico)$/;
+
+export function isBetaStaticAsset(pathname: string) {
+  return (
+    BETA_STATIC_PATH.test(pathname) &&
+    !pathname.split("/").some((part) => part === "." || part === "..")
+  );
+}
 
 /** Only the public landing page, its static assets, and the exact waitlist and health methods can run. */
 export function decideLaunchRequest(
