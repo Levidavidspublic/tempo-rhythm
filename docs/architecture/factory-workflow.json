@@ -10,7 +10,7 @@
       "url": "https://github.com/Levidavidspublic/tempo-rhythm",
       "provider": "github",
       "link_mode": "web",
-      "revision": "836a05ddcb4019eaaf7042a873b8cd8dce0d5cd5"
+      "revision": "931a661f2fb537ba87a69c19dc02db3c4a5ccf8d"
     }
   },
   "lanes": [
@@ -149,25 +149,25 @@
       "col": 4,
       "type": "security",
       "label": "CodeRabbit",
-      "sublabel": "gate on current head",
+      "sublabel": "release PRs only",
       "sources": [
         {
           "path": ".github/workflows/merge-gate.yml",
           "line": 1,
           "end_line": 14,
-          "label": "ordered merge gate, CodeRabbit gate 5"
+          "label": "merge gate: CodeRabbit gates removed"
         },
         {
-          "path": ".github/workflows/factory-batch.yml",
-          "line": 1,
-          "end_line": 6,
-          "label": "factory-batch Bugbot loop (older)"
+          "path": ".coderabbit.yaml",
+          "line": 15,
+          "end_line": 26,
+          "label": "auto review off, release-review label only"
         },
         {
-          "path": ".github/workflows/factory-review-fix.yml",
+          "path": ".github/workflows/release-pr-label.yml",
           "line": 1,
-          "end_line": 3,
-          "label": "factory-review-fix"
+          "end_line": 10,
+          "label": "labels PRs into release"
         }
       ]
     },
@@ -177,7 +177,7 @@
       "col": 5,
       "type": "cloud",
       "label": "Ship",
-      "sublabel": "queue, preview, go",
+      "sublabel": "queue, preview, release",
       "sources": [
         {
           "path": ".github/workflows/e2e-preview.yml",
@@ -189,13 +189,13 @@
           "path": ".github/workflows/release-go.yml",
           "line": 1,
           "end_line": 10,
-          "label": "candidate check, Amit comments go"
+          "label": "candidate check, Amit comments go (master flow)"
         },
         {
-          "path": ".github/workflows/release.yml",
+          "path": "docs/RELEASE.md",
           "line": 1,
-          "end_line": 17,
-          "label": "Release to production, Amit only"
+          "end_line": 33,
+          "label": "release branch deploys live, Amit merges"
         }
       ]
     },
@@ -331,10 +331,11 @@
       "dot": "amber",
       "title": "Review and ship",
       "items": [
-        "Merge gate (merge-gate.yml, pull_request_target): 1 scope, 2 checks, 5 CodeRabbit on the current head, 6 arm auto-merge. Gates 5-6 need repo variable MERGE_GATE_ENABLED=true; whether it is on: UNKNOWN. merge-gate-disarm turns auto-merge off on a new push, draft or blocking label. The Jev gate is gone.",
-        "Older batch loop (factory-batch, factory-review-fix) still describes one Cursor Bugbot review per batch PR, max 3 fix rounds, then blocked:amit. Which path is active: UNKNOWN. AGENTS.md says CodeRabbit is the only PR reviewer.",
-        "Ship: GitHub merge queue (squash) into integration, then the Hostinger preview and e2e-preview. convex-deploy-test still pushes convex/ to ceaseless-dog-617, and insforge-deploy applies migrations to the InsForge preview project when INSFORGE_DEPLOY_ENABLED is true.",
-        "Live: release-go posts a candidate check on the Release PR (CI, secret scans, signed-in preview-acceptance). Amit comments go, which dispatches release.yml. It opens the integration to master PR, re-runs the gate, asks for one review (Bugbot, or CodeRabbit when RELEASE_REVIEWER=coderabbit), merges, then verifies Hostinger serves the merged SHA. Rollback is manual (docs/operations/hostinger-insforge-release.md)."
+        "Merge gate (merge-gate.yml, pull_request_target): 1 scope, 2 checks, 6 arm auto-merge. Gate 6 needs repo variable MERGE_GATE_ENABLED=true; whether it is on: UNKNOWN. The CodeRabbit gate 5 and the 5b fallback review were removed on 2026-12-15. merge-gate-disarm turns auto-merge off on a new push, draft or blocking label. The Jev gate is gone.",
+        "Release flow (docs/RELEASE.md, Amit 2026-12-15): ticket PRs into integration merge on automatic checks only (ci, e2e-preview, secret-scan, config-guard, scope-guard). CodeRabbit auto review is off. It reviews only PRs labelled release-review, which release-pr-label.yml adds to same-repo PRs into release (the release label covers the older master flow).",
+        "Older batch loop (factory-batch, factory-review-fix) still describes one Cursor Bugbot review per batch PR, max 3 fix rounds, then blocked:amit. Which path is active: UNKNOWN.",
+        "Ship: GitHub merge queue (squash) into integration, then the Hostinger preview and e2e-preview (local-build fallback when the preview bot is down, not allowed on release PRs). convex-deploy-test still pushes convex/ to ceaseless-dog-617. insforge-deploy applies migrations to the InsForge preview project when INSFORGE_DEPLOY_ENABLED is true. insforge-deploy-production is owner-dispatched (Division6066, reviewed integration SHA, Production environment) with modes plan, apply, roster-verify, roster-apply.",
+        "Live: Amit opens a PR from integration into release. Hostinger builds a preview, CodeRabbit reviews it, and Amit merges by hand. Hostinger Git auto-deploy builds release and serves it. Rollback is manual: Hostinger Deployments panel or a revert PR into release (docs/RELEASE.md, docs/operations/hostinger-insforge-release.md). The older release-go / release.yml master promotion flow is left in place; whether it is still used: UNKNOWN."
       ]
     },
     {
