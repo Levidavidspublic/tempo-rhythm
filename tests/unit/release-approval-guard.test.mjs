@@ -7,7 +7,7 @@ import {
   RELEASE_APPROVAL_LABEL, needsReleaseApproval, releaseApprovalProblems,
 } from "../../scripts/factory/gh-api.mjs";
 import { judge as configJudge } from "../../scripts/factory/config-guard.mjs";
-import { judge as scopeJudge } from "../../scripts/factory/scope-guard.mjs";
+import { judge as scopeJudge, ticketsToCheck } from "../../scripts/factory/scope-guard.mjs";
 
 const repo = { full_name: "Levidavidspublic/tempo-rhythm" };
 const OLD = "a".repeat(40);
@@ -62,6 +62,14 @@ test("the guards' pure judges defer a release PR to the label check instead of w
   const files = [{ filename: ".github/workflows/ci.yml" }];
   expect(configJudge({ pr: releasePr([]), files }).notes.join(" ")).toContain(RELEASE_APPROVAL_LABEL);
   expect(scopeJudge({ pr: releasePr([]), labels: [], files, commitFiles: [], config: {} }).notes.join(" ")).toContain(RELEASE_APPROVAL_LABEL);
+});
+
+test("scope-guard waives the ticket rules on a release PR only (its label check still runs in main)", () => {
+  expect(ticketsToCheck(releasePr(), [1, 2])).toEqual([]);
+  expect(ticketsToCheck(releasePr([]), [7])).toEqual([]);
+  const ticketPr = { ...releasePr(), base: { ref: "integration", repo }, head: { ref: "t/1-x", sha: HEAD, repo } };
+  expect(ticketsToCheck(ticketPr, [1, 2])).toEqual([1, 2]);
+  expect(ticketsToCheck({ ...releasePr(), base: { ref: "master", repo } }, [1, 2])).toEqual([1, 2]);
 });
 
 const prTypes = (file) => {
