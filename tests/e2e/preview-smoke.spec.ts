@@ -71,8 +71,8 @@ async function measurePaint(page: Page) {
 
 /**
  * The public front door on launch-only and invite-beta: the landing renders with its waitlist form and
- * no sign-in form, loads fast, and the waitlist API is routed (an empty join is rejected before
- * anything is stored).
+ * no sign-in form, loads fast, and the waitlist API is routed (a join without a browser token is
+ * challenged with 428, and an empty join with a token is rejected before anything is stored).
  */
 async function expectLandingAndWaitlist(page: Page) {
   // The landing's hero blurs in from opacity 0, and Chromium records no LCP entry for content
@@ -91,9 +91,30 @@ async function expectLandingAndWaitlist(page: Page) {
   expect(lcp).toBeLessThan(2500);
   expect(cls).toBeLessThan(0.1);
 
-  const join = await page.request.post(url("/api/waitlist"), {
+  // The waitlist reads a join only from a browser holding its signed token
+  // (apps/web/app/api/waitlist/route.ts). Without one, any join answers 428 browser_required and
+  // the answer sets a fresh token cookie, before the body is read. The join form retries once with
+  // that cookie (WaitlistForm.tsx), and so does this check. The cookie goes in an explicit header,
+  // so the context's cookie jar (Secure, SameSite=Strict) cannot change what is sent.
+  const waitlist = url("/api/waitlist");
+  const origin = new URL(url("/")).origin;
+  const challenge = await page.request.post(waitlist, {
     data: {},
-    headers: { origin: new URL(url("/")).origin },
+    headers: { origin, cookie: "" },
+  });
+  expect(challenge.status(), "Waitlist API answers a join without a browser token with 428").toBe(428);
+  expect(await challenge.json()).toEqual({ ok: false, reason: "browser_required" });
+  const token = challenge
+    .headersArray()
+    .find((header) => header.name.toLowerCase() === "set-cookie")
+    ?.value.split(";")[0];
+  expect(token, "The 428 answer issues the waitlist browser token").toMatch(
+    /^tempo_waitlist_browser=\S+$/
+  );
+
+  const join = await page.request.post(waitlist, {
+    data: {},
+    headers: { origin, cookie: token ?? "" },
   });
   expect(join.status(), "Waitlist API answers an empty join with 400").toBe(400);
   expect(await join.json()).toEqual({ ok: false, reason: "invalid" });
