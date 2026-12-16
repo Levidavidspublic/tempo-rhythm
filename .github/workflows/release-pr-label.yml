@@ -3,7 +3,8 @@ name: release-pr-label
 # Release flow (Amit, 2026-12-15, docs/RELEASE.md). CodeRabbit's automatic reviews are off; it reviews
 # only PRs labelled release-review (.coderabbit.yaml). This adds that label to every same-repo PR whose
 # base is release, so each release PR gets a CodeRabbit review without anyone asking for it.
-# pull_request_target: the workflow comes from the release branch; PR code is never checked out or run.
+# pull_request_target: the workflow comes from the default branch (integration), not from release; PR code is
+# never checked out or run.
 # It only adds one label.
 on:
   pull_request_target:

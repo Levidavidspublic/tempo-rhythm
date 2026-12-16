@@ -1,19 +1,20 @@
 name: factory-batch
 
-# Batch loop (2026-10-06, factory/LOOP.md): ONE Cursor Bugbot review per loop instead of one per PR.
+# Batch loop (2026-10-06, factory/LOOP.md). Since 2026-12-16 (Amit) CodeRabbit reviews only the integration -> release
+# PR (docs/RELEASE.md); the batch PR gets no review and merges on CI. (Bugbot is off since 2026-11-24.)
 # Script: scripts/factory/batch-loop.mjs (read its header). Actions:
 #   plan     read-only readiness of the loop's component PRs
 #   build    create batch/<loop-id> from integration; retarget each CI-green component PR to it and merge its head
 #   open     open ONE PR batch/<loop-id> -> integration ("Closes #N" for every ticket)
-#   review   ONE "@cursor review" on the batch PR (skipped when Bugbot already ran / runs / was asked)
+#   review   off: logs a skip, posts no "@coderabbitai review" (batch-loop.mjs BATCH_REVIEW = false)
 #   run      build -> open -> review
-#   status   CI + Bugbot gate; 3 fix rounds with findings left -> blocked:amit
-#   enqueue  CI green + Bugbot clean -> GraphQL enqueuePullRequest (merge queue, squash)
+#   status   CI + CodeRabbit state; 3 fix rounds with findings left -> blocked:amit
+#   enqueue  CI green + no open CodeRabbit findings -> GraphQL enqueuePullRequest (merge queue, squash)
 #   finalize (also automatic when a batch/* PR merges) comment "landed via #B" on each component PR
-# Bugbot fix loop: factory-review-fix (Bugbot review on a batch/* head) -> factory-lane-claude target_branch.
+# Fix loop: a person or factory-lane-claude (target_branch) fixes the batch branch; no review bot round.
 #
 # Token (R15): every write except finalize needs a USER token, secret FACTORY_BATCH_TOKEN (Division6066). PRs
-# opened with GITHUB_TOKEN start no CI and Bugbot can't review them. Without the secret, write actions stop
+# opened with GITHUB_TOKEN start no CI. Without the secret, write actions stop
 # PARKED and the same script runs from a person's shell:
 #   GH_TOKEN=<Division6066 token> GITHUB_REPOSITORY=Levidavidspublic/tempo-rhythm \
 #     node scripts/factory/batch-loop.mjs run --loop <id>
@@ -39,7 +40,7 @@ on:
         type: string
         default: ""
       wait_auto:
-        description: review - seconds to wait for an automatic Bugbot run before posting "@cursor review"
+        description: review (off since 2026-12-16) - seconds to wait for an existing CodeRabbit review before asking
         required: false
         type: string
         default: "180"

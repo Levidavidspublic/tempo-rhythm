@@ -12,6 +12,7 @@
     "dev:web": "turbo run dev --filter=tempo-rhythm-web",
     "dev:mobile": "turbo run dev --filter=tempo-rhythm-mobile",
     "build": "turbo run build",
+    "build:hostinger": "bun run --cwd apps/web build:hostinger",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "check": "turbo run check",

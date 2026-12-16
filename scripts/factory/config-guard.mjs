@@ -22,10 +22,16 @@
 //      Division6066 must remove and re-add the label (so a lane can't slip a change into an
 //      approved config PR).
 // Promotion PRs (integration -> master/main) pass: Amit reviews and merges those.
+// Release PRs (integration -> release) pass only while they carry the `release-approved` label, added by
+// a GUARDED_AUTHORS account on the current head commit (same head-bound rule as `config`; any later push
+// to integration makes it stale). The waiver follows Amit's decision, not the branch pair.
 //
 // To let the Factory GitHub App open config PRs later, add its bot login (for example
 // "levidavids-factory[bot]") to GUARDED_AUTHORS through a config PR. Not done now on purpose.
-import { gh, ghAll, repoParts, summary, linkedTickets, isPromotion } from "./gh-api.mjs";
+import {
+  gh, ghAll, repoParts, summary, linkedTickets, isPromotion,
+  needsReleaseApproval, releaseApproval, labelHeadApproval, RELEASE_APPROVAL_LABEL,
+} from "./gh-api.mjs";
 
 export const GUARDED_AUTHORS = ["Division6066"];
 export const CONFIG_LABEL = "config";
@@ -42,6 +48,7 @@ export const PKG_KEYS = ["scripts", "jest", "c8", "nyc", "vitest", "playwright"]
 
 export function judge({ pr, files, extraGuarded = [] }) {
   const problems = [], notes = [];
+  if (needsReleaseApproval(pr)) return { problems, notes: [`Release PR (integration -> release): passes only with a current "${RELEASE_APPROVAL_LABEL}" label from ${GUARDED_AUTHORS.join(" or ")} (checked in main).`] };
   if (isPromotion(pr)) return { problems, notes: ["Promotion PR (integration -> live branch): Amit's merge, guard passes."] };
   const labels = pr.labels.map((l) => l.name);
   const isConfig = labels.includes(CONFIG_LABEL);
@@ -91,25 +98,8 @@ async function pkgGuarded(owner, repo, pr, files) {
 }
 
 // The config label approves exactly the head commit it was added on (= head of the newest
-// pull_request/push run on this branch created before the label).
-async function labelApproval(owner, repo, pr) {
-  const problems = [];
-  const tl = await ghAll(`/repos/${owner}/${repo}/issues/${pr.number}/timeline`);
-  const evts = tl.filter((e) => e.event === "labeled" && e.label && e.label.name === CONFIG_LABEL);
-  const evt = evts[evts.length - 1];
-  const who = evt && evt.actor ? evt.actor.login : null;
-  if (!who) return [`Could not find who added "${CONFIG_LABEL}".`];
-  if (!GUARDED_AUTHORS.includes(who)) return [`"${CONFIG_LABEL}" was added by ${who}; for guarded files it must be added by ${GUARDED_AUTHORS.join(" or ")}.`];
-  const at = new Date(evt.created_at).toISOString();
-  const runs = await ghAll(`/repos/${owner}/${repo}/actions/runs?branch=${encodeURIComponent(pr.head.ref)}&created=${encodeURIComponent("<" + at)}`, (j) => j.workflow_runs, 300);
-  const mine = runs.filter((r) => ["pull_request", "push"].includes(r.event) && r.head_repository && r.head_repository.full_name === pr.head.repo.full_name)
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  const approved = mine.length ? mine[0].head_sha : null;
-  if (!approved) problems.push(`No CI run on this branch before "${CONFIG_LABEL}" was added, so the approved commit is unknown. Failing closed.`);
-  else if (approved !== pr.head.sha) problems.push(`The head commit changed after "${CONFIG_LABEL}" was added (approved ${approved.slice(0, 7)}, head now ${pr.head.sha.slice(0, 7)}).`);
-  if (problems.length) problems.push(`${GUARDED_AUTHORS.join(" or ")} must remove and re-add "${CONFIG_LABEL}".`);
-  return problems;
-}
+// pull_request/push run on this branch created before the label). Shared with the release label:
+// labelHeadApproval in gh-api.mjs.
 
 async function main() {
   const { owner, repo } = repoParts();
@@ -120,7 +110,8 @@ async function main() {
   const extraGuarded = promo ? [] : await pkgGuarded(owner, repo, pr, files);
   const { problems, notes, guarded = [] } = judge({ pr, files, extraGuarded });
   if (!promo && guarded.length && pr.labels.some((l) => l.name === CONFIG_LABEL) && GUARDED_AUTHORS.includes(pr.user.login))
-    problems.push(...(await labelApproval(owner, repo, pr)));
+    problems.push(...(await labelHeadApproval(owner, repo, pr, CONFIG_LABEL, GUARDED_AUTHORS)));
+  if (needsReleaseApproval(pr)) problems.push(...(await releaseApproval(owner, repo, pr, GUARDED_AUTHORS)));
   if (files.length < pr.changed_files) problems.push(`Could only read ${files.length} of ${pr.changed_files} changed files. Failing closed.`);
   await summary(["## config-guard", ...notes.map((n) => `- ${n}`), ...problems.map((p) => `- FAIL: ${p}`), problems.length ? "" : "- PASS"]);
   if (problems.length) process.exit(1);
