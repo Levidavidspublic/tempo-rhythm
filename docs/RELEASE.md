@@ -88,9 +88,6 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 ## First release PR (one time)
 
 `config-guard`, `scope-guard` (and the labeller) run with `pull_request_target`, which reads the
-workflow file from the base branch. `release` was created from the live commit, before `release` was
-added to those workflows, so on the very first release PR they do not start: add the `release-review`
-label by hand, and the two guard checks need a one-time owner decision (see the config PR). From the
-second release PR on, `release` has the new workflows and everything runs by itself.
-The `release-approved` rule is read from `release` too, so it applies from the release after the one that
-brings it in.
+workflow file and the guard scripts from the default branch, `integration`, not from `release`. So they
+run on the very first release PR too, with the rules that are on `integration`. The `release-approved`
+rule already applies to the first release PR: Amit adds that label on its current head commit.
