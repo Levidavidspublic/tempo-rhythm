@@ -91,17 +91,28 @@ export function isSameOrigin(origin: string | null, host: string | null): boolea
   }
 }
 
-/** Best-effort limiter kept in one function instance's memory. Not a guarantee across instances. */
-export function createRateLimiter(limit: number, windowMs: number) {
+/**
+ * Best-effort limiter kept in one function instance's memory. Not a guarantee across instances.
+ *
+ * It tracks at most `maxKeys` keys. Every call moves its key to the end of the map, so the map
+ * runs from least to most recently seen. When a new key arrives and the map is full, it first
+ * forgets keys whose window has passed, then the least recently seen keys, until there is room.
+ * A full map therefore never locks out a new visitor; the cost is that a forgotten key starts a
+ * fresh window. Keys that keep hitting the limit stay recent, so they are forgotten last.
+ */
+export function createRateLimiter(limit: number, windowMs: number, maxKeys = 5000) {
   const hits = new Map<string, number[]>();
   return function allow(key: string, now: number): boolean {
-    if (!hits.has(key) && hits.size >= 5000) {
-      for (const [trackedKey, times] of hits) {
-        if (times.every((time) => now - time >= windowMs)) hits.delete(trackedKey);
-      }
-      if (hits.size >= 5000) return false;
-    }
+    const known = hits.has(key);
     const recent = (hits.get(key) ?? []).filter((time) => now - time < windowMs);
+    hits.delete(key);
+    if (!known && hits.size >= maxKeys) {
+      for (const [trackedKey, times] of hits) {
+        const expired = times.every((time) => now - time >= windowMs);
+        if (!expired && hits.size < maxKeys) break;
+        hits.delete(trackedKey);
+      }
+    }
     if (recent.length >= limit) {
       hits.set(key, recent);
       return false;

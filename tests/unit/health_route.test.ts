@@ -5,11 +5,14 @@ import { buildRevision } from "../../apps/web/next.config";
 const ENV_KEY = "VERCEL_GIT_COMMIT_SHA";
 const original = process.env[ENV_KEY];
 const originalPin = process.env.TEMPO_BUILD_REVISION;
-const originalSurface = process.env.TEMPO_SURFACE;
+const SURFACE_KEYS = ["TEMPO_SURFACE", "BETA_ALLOWLIST_EMAILS", "NEXT_PUBLIC_DATA_BACKEND"];
+const originalSurfaceEnv = SURFACE_KEYS.map((key) => [key, process.env[key]] as const);
 
 afterEach(() => {
-  if (originalSurface === undefined) delete process.env.TEMPO_SURFACE;
-  else process.env.TEMPO_SURFACE = originalSurface;
+  for (const [key, value] of originalSurfaceEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   if (originalPin === undefined) delete process.env.TEMPO_BUILD_REVISION;
   else process.env.TEMPO_BUILD_REVISION = originalPin;
   if (original === undefined) {
@@ -53,5 +56,22 @@ describe("GET /api/health", () => {
     expect((await GET().json()).surface).toBe("launch-only");
     process.env.TEMPO_SURFACE = "app";
     expect((await GET().json()).surface).toBe("app");
+  });
+
+  test("with a request, reports the surface the proxy actually routes by", async () => {
+    const health = (host = "localhost") =>
+      GET(new Request(`https://${host}/api/health`, { headers: { host } }));
+    process.env.TEMPO_SURFACE = "invite-beta";
+    process.env.BETA_ALLOWLIST_EMAILS = "tester@example.com";
+    // invite-beta without the InsForge sign-in build: the proxy serves launch-only, so must health.
+    delete process.env.NEXT_PUBLIC_DATA_BACKEND;
+    expect((await health().json()).surface).toBe("launch-only");
+    process.env.NEXT_PUBLIC_DATA_BACKEND = "convex";
+    expect((await health().json()).surface).toBe("launch-only");
+    process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
+    expect((await health().json()).surface).toBe("invite-beta");
+    // A production host with no surface set falls back to launch-only, as the proxy does.
+    delete process.env.TEMPO_SURFACE;
+    expect((await health("tempoflow.dev").json()).surface).toBe("launch-only");
   });
 });
