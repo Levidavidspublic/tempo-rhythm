@@ -180,7 +180,7 @@ function sdkFailure(error: unknown, status?: number, fallback: ErrorCode = "unav
   if (http && http >= 500) fail("unavailable");
   fail(fallback);
 }
-async function request(run: () => Result, fallback: ErrorCode = "unavailable") {
+async function request(run: () => Result, mode: "read" | "write" | "login" = "read") {
   let result: Awaited<Result>;
   try {
     result = await run();
@@ -188,8 +188,9 @@ async function request(run: () => Result, fallback: ErrorCode = "unavailable") {
     fail("unavailable");
   }
   if (result?.error != null || (result?.status ?? 0) >= 400)
-    sdkFailure(result?.error, result?.status, fallback);
-  if (!result || typeof result !== "object" || !("data" in result)) fail("validation");
+    sdkFailure(result?.error, result?.status, mode === "login" ? "invalid-code" : "unavailable");
+  if (!result || typeof result !== "object" || !("data" in result))
+    fail(mode === "write" ? "unavailable" : "validation");
   return result.data;
 }
 function isFailure(value: unknown): value is Failure {
@@ -228,7 +229,12 @@ function verified(value: unknown): User {
 
 // Reuse the verified bearer for the RPC even if browser cookies rotate between
 // the identity check and the POST. Never forward it through a redirect.
-async function pinnedRequest(url: string, headers: Headers, body?: Fields) {
+async function pinnedRequest(
+  url: string,
+  headers: Headers,
+  body?: Fields,
+  mode: "read" | "write" = "read"
+) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
@@ -241,7 +247,7 @@ async function pinnedRequest(url: string, headers: Headers, body?: Fields) {
     });
     const data: unknown = await response.json().catch(() => undefined);
     if (!response.ok) sdkFailure(data, response.status);
-    if (data === undefined) fail("validation");
+    if (data === undefined) fail(mode === "write" ? "unavailable" : "validation");
     return data;
   } catch (error) {
     if (isFailure(error)) throw error;
@@ -339,13 +345,13 @@ export function createTempoBackend(client: TempoClient) {
     );
     return { user, headers };
   }
-  async function transport(uid: string, ticket: number) {
+  async function transport(uid: string, ticket: number, mode: "read" | "write" = "read") {
     const http = client.getHttpClient?.();
-    if (!http) return (name: string, args: Fields) => request(() => database.rpc(name, args));
+    if (!http) return (name: string, args: Fields) => request(() => database.rpc(name, args), mode);
     const { user, headers } = await pin(http);
     if (user.id !== uid || epoch !== ticket) fail("session");
     return (name: string, args: Fields) =>
-      pinnedRequest(`${http.baseUrl}/api/database/rpc/${name}`, headers, args);
+      pinnedRequest(`${http.baseUrl}/api/database/rpc/${name}`, headers, args, mode);
   }
   async function account(): Promise<Account> {
     const ticket = epoch;
@@ -385,7 +391,7 @@ export function createTempoBackend(client: TempoClient) {
   async function login(run: () => Result, address?: string) {
     const ticket = ++epoch;
     googleAttempt = undefined;
-    const response = await request(run, "invalid-code");
+    const response = await request(run, "login");
     const user = z.object({ status: z.literal("verified") }).safeParse(response).success
       ? verified(await request(() => auth.getCurrentUser()))
       : verified(response);
@@ -464,6 +470,15 @@ export function createTempoBackend(client: TempoClient) {
     }
     return value;
   }
+  // Only decode successful replies here. Transport and server rejections
+  // must retain their own error codes.
+  function acknowledgement<T>(uid: string, resource: string, ids: string[], decode: () => T): T {
+    try {
+      return decode();
+    } catch {
+      unconfirmed(uid, resource, ids);
+    }
+  }
   async function rpc<T>(
     uid: string,
     resource: string,
@@ -479,10 +494,13 @@ export function createTempoBackend(client: TempoClient) {
       await prepare();
       await check(uid, ticket);
     }
-    const invoke = await transport(uid, ticket);
-    const send = async () => validate(await invoke(name, args));
-    if (ids) return write(uid, resource, ids, ticket, send);
-    const result = await send();
+    const invoke = await transport(uid, ticket, ids ? "write" : "read");
+    if (ids)
+      return write(uid, resource, ids, ticket, async () => {
+        const reply = await invoke(name, args);
+        return acknowledgement(uid, resource, ids, () => validate(reply));
+      });
+    const result = validate(await invoke(name, args));
     await authorize(uid, resource, ticket, true);
     return result;
   }
@@ -615,7 +633,7 @@ export function createTempoBackend(client: TempoClient) {
           (table === "day_plans" ||
             (table === "tasks" && ("parent_task_id" in fields || "project_id" in fields)))
         ) {
-          const invoke = await transport(uid, ticket);
+          const invoke = await transport(uid, ticket, "write");
           const saved = await invoke("flow_save_linked", {
             p_resource: table,
             p_id: expected,
@@ -632,7 +650,7 @@ export function createTempoBackend(client: TempoClient) {
               ? builder.insert({ ...values, user_id: uid, ...(expected ? { id: expected } : {}) })
               : builder.update(values).eq("user_id", uid).eq("id", key).is("deleted_at", null);
           return query.select("id,user_id");
-        });
+        }, "write");
       } catch (error) {
         if (!patch && expected && isFailure(error) && error.code === "conflict")
           return reconcile(uid, table, fields, expected);
@@ -652,16 +670,17 @@ export function createTempoBackend(client: TempoClient) {
     await authorize(uid, "profiles", ticket);
     await profileFor(uid, ticket);
     return write(uid, "profiles", [], ticket, async () => {
-      const rows = ownRows(
-        await request(() =>
+      const reply = await request(
+        () =>
           from("profiles")
             .update({ ...fields, updated_at: Date.now() })
             .eq("user_id", uid)
-            .select(profileColumns)
-        ),
-        uid
+            .select(profileColumns),
+        "write"
       );
-      return decode(profile, single(rows));
+      return acknowledgement(uid, "profiles", [], () =>
+        decode(profile, single(ownRows(reply, uid)))
+      );
     });
   }
   async function addPlan(uid: string, rows: PlanRow[]) {
@@ -800,11 +819,18 @@ export function createTempoBackend(client: TempoClient) {
     async update<K extends Editable>(uid: string, table: K, key: string, patch: Patch<K>) {
       return save(uid, table, patch, parse(id, key));
     },
-    async archive(uid: string, resource: Archivable, key: string, restore: boolean) {
+    async archive(
+      uid: string,
+      resource: Archivable,
+      key: string,
+      restore: boolean,
+      archivedAt?: number
+    ) {
       const args = {
         p_resource: parse(archivable, resource),
         p_id: parse(id, key),
         p_restore: parse(z.boolean(), restore),
+        ...(restore ? { p_archived_at: parse(ms, archivedAt) } : {}),
       };
       return rpc(uid, resource, "flow_archive", args, (value) => parse(ms, value), [key]);
     },

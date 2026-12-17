@@ -204,7 +204,13 @@ export interface Backend {
     id: string,
     patch: Partial<Fields[K]>
   ): Promise<string>;
-  archive(uid: string, key: Archivable, id: string, restore: boolean): Promise<number>;
+  archive(
+    uid: string,
+    key: Archivable,
+    id: string,
+    restore: boolean,
+    archivedAt?: number
+  ): Promise<number>;
   addPlan(uid: string, rows: PlanRow[]): Promise<string[]>;
   writeTimeBlock(uid: string, input: TimeBlockAction): Promise<string>;
   markNotificationRead(uid: string, id: string): Promise<number>;

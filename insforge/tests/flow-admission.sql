@@ -15,6 +15,9 @@ reset role;
 update auth.users set email_verified = true where id in (:'owner_id', :'other_id');
 set local role authenticated;
 do $$
+declare
+  parent_archive bigint;
+  child_archive bigint;
 begin
   if exists(select from public.profiles where user_id = auth.uid()) then raise exception 'profile exists'; end if;
   perform public.flow_ensure_profile();
@@ -36,18 +39,18 @@ begin
   insert into public.user_preferences(user_id,time_zone) values(auth.uid(),'America/New_York');
   perform public.flow_write_time_block('create',gen_random_uuid(),null,'2026-03-08','Spring',450,5,
     1772955000000,1772955300000,'task');
-  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',false);
-  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000003',false);
+  child_archive := public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',false);
+  parent_archive := public.flow_archive('tasks','89100000-0000-4000-8000-000000000003',false);
   begin
-    perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',true);
+    perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',true,child_archive);
     raise exception 'restored with deleted parent';
   exception when no_data_found then null; end;
   begin
     perform public.flow_save_linked('day_plans','89100000-0000-4000-8000-000000000005',true,'{"status":"committed"}');
     raise exception 'committed with deleted task';
   exception when no_data_found then null; end;
-  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000003',true);
-  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',true);
+  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000003',true,parent_archive);
+  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',true,child_archive);
   insert into public.flow_items(id,user_id,kind,title,body,enabled)
     values(gen_random_uuid(),auth.uid(),'card','Question','Answer',true);
 end $$;

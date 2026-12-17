@@ -1,3 +1,5 @@
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { BetaEntry } from "@/lib/insforge/beta-entry";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type Tables, uuid } from "@/lib/insforge/flow/contract";
@@ -144,6 +146,9 @@ for (const lang of ["en", "he"] as const) {
           device: { plainMode: false, reducedMotion: true, largeText: false, readingMode: false },
           prefs: {},
           answers: {},
+          setFocus: noop,
+          memoryReview: [],
+          setMemoryReview: noop,
           draft: "",
           connection: null,
           queue: [],
@@ -177,3 +182,17 @@ for (const lang of ["en", "he"] as const) {
     }
   });
 }
+
+test("public OTP pages render synchronously without loading Flow", () => {
+  for (const path of ["/sign-in", "/sign-in/verify"]) {
+    expect(
+      renderToStaticMarkup(
+        <PathnameContext.Provider value={path}>
+          <BetaEntry access="signed-out">
+            <form>OTP</form>
+          </BetaEntry>
+        </PathnameContext.Provider>
+      )
+    ).toBe("<form>OTP</form>");
+  }
+});

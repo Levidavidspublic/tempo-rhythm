@@ -111,6 +111,7 @@ export function MarkdownEditor({
     const last = parseTempoBlocks(source).at(-1);
     return last?.kind === "valid" ? source + "\n" : source;
   });
+  const [savedBody, markSaved] = useState(body);
   const [preview, show] = useState(false);
   const [inline, write] = useState("");
   const [winner, found] = useState<Note>();
@@ -160,11 +161,20 @@ export function MarkdownEditor({
           <Button aria-pressed={preview} onClick={() => show(!preview)}>
             {preview ? t("Edit", "עריכה") : t("Preview", "תצוגה מקדימה")}
           </Button>
-          <Button className="primary" onClick={() => run(() => save(body))}>
+          <Button
+            className="primary"
+            onClick={() =>
+              run(
+                () => save(body),
+                () => markSaved(body)
+              )
+            }
+          >
             {t("Save page", "שמירת דף")}
           </Button>
         </div>
       </div>
+      {body !== savedBody && <output>{t("Unsaved changes", "שינויים שלא נשמרו")}</output>}
       <Prose
         body={body}
         change={preview ? undefined : set}
@@ -172,7 +182,8 @@ export function MarkdownEditor({
           run(async () => {
             const next = toggleBlock(body, id);
             await save(next);
-            set(next);
+            markSaved(next);
+            set((current) => (current === body ? next : current));
           })
         }
       />

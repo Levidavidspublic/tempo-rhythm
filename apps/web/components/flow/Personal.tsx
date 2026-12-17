@@ -49,9 +49,18 @@ function exportLocal(rows: Row<"memories">[]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function Memories() {
-  const { rows, screen, t, create, remove, run, update } = useFlow();
+  const {
+    rows,
+    screen,
+    t,
+    create,
+    remove,
+    run,
+    update,
+    memoryReview: review,
+    setMemoryReview: show,
+  } = useFlow();
   const [q, set] = useState("");
-  const [review, show] = useState<ReturnType<typeof candidates>>([]);
   const [count, report] = useState("");
   async function batch<T>(items: T[], action: (x: T) => Promise<unknown>) {
     let done = 0;
@@ -130,10 +139,24 @@ function Memories() {
               onClick={() =>
                 run(async () => {
                   const selected = review.filter((x) => x.selected);
-                  show([]);
-                  await batch(selected, (item) =>
-                    create("memories", memory(item.content, item.source), item.id)
-                  );
+                  let done = 0;
+                  try {
+                    for (const item of selected) {
+                      // A reload after an unconfirmed write may already contain this ID.
+                      const saved = rows.memories.find((row) => row._id === item.id);
+                      if (saved) {
+                        if (saved.content !== item.content || saved.source !== item.source)
+                          fail("conflict");
+                      } else {
+                        await create("memories", memory(item.content, item.source), item.id);
+                      }
+                      done++;
+                      show((current) => current.filter((entry) => entry.id !== item.id));
+                    }
+                    show([]);
+                  } finally {
+                    report(`${t("Completed ", "הושלמו ") + done} / ${selected.length}`);
+                  }
                 })
               }
             >

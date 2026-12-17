@@ -549,7 +549,7 @@ export function Capture() {
     { id: string; sourceLine: string; title: string; decision: "keep" | "drop" }[]
   >([]);
   const [keep, toggle] = useState(false);
-  const [noteId] = useState(uuid);
+  const [noteId, setNoteId] = useState(uuid);
   const [planDay] = useState(day);
   const [saved, setSaved] = useState(false);
   const accepted = rows.filter((r) => r.decision === "keep");
@@ -657,7 +657,15 @@ export function Capture() {
       >
         {t("Add to plan", "הוספה לתוכנית")} ({accepted.length})
       </Button>
-      <Button onClick={() => propose([])}>{t("Start over", "התחלה מחדש")}</Button>
+      <Button
+        onClick={() => {
+          setNoteId(uuid());
+          setSaved(false);
+          propose([]);
+        }}
+      >
+        {t("Start over", "התחלה מחדש")}
+      </Button>
     </section>
   );
 }
