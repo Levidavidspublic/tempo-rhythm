@@ -32,8 +32,8 @@ describe("tasks copy (en + he)", () => {
       const he = MESSAGES.he[key];
       expect(en.trim().length).toBeGreaterThan(0);
       expect(he.trim().length).toBeGreaterThan(0);
-      expect(he).toMatch(/[֐-׿]/);
-      expect(he).not.toBe(en);
+      expect(he).not.toMatch(/[֐-׿]/);
+      expect(he).toBe(en);
     }
   });
 
@@ -85,9 +85,9 @@ describe("tasks copy (en + he)", () => {
 
   test("Hebrew templates fill with the title in place, and a $ in a title stays literal", () => {
     const he = MESSAGES.he;
-    expect(fill(he["tasks.markDone"], "title", "לקנות חלב")).toBe("סימון המשימה לקנות חלב כבוצעה");
-    expect(fill(he["tasks.deleteName"], "title", "לקנות חלב")).toBe("מחיקת לקנות חלב");
-    expect(fill(he["tasks.count.many"], "n", "3")).toBe("3 משימות בתצוגה הזו.");
+    expect(fill(he["tasks.markDone"], "title", "לקנות חלב")).toBe("Mark לקנות חלב complete");
+    expect(fill(he["tasks.deleteName"], "title", "לקנות חלב")).toBe("Delete לקנות חלב");
+    expect(fill(he["tasks.count.many"], "n", "3")).toBe("3 tasks in this view.");
     expect(fill(MESSAGES.en["tasks.editName"], "title", "Pay $& rent")).toBe("Edit Pay $& rent");
   });
 

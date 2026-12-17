@@ -48,7 +48,7 @@ async function layout() {
 	assert(width <= 0, page.url() + " overflow " + width);
 }
 async function login(name: string, lang = "en") {
-	await page.goto(app + "/sign-in");
+	await page.goto(app + "/sign-in?lang=" + lang);
 	await page.locator("input[type=email]").fill(server.users.get(name)!.email);
 	await button("Request sign-in code").click();
 	await page.locator("#otp-code").fill("012345");
@@ -63,7 +63,7 @@ async function login(name: string, lang = "en") {
 		return;
 	}
 	await page.locator(".tf input[name=name]").fill("Owner " + name);
-	await page.locator(".tf select[name=locale]").selectOption(lang);
+	await expect(page.locator(".tf select[name=locale]")).toHaveCount(0);
 	await page.locator(".tf button[type=submit]").click();
 	await page.locator("[data-screen=today] fieldset").waitFor();
 }
@@ -138,14 +138,14 @@ try {
 	await login("b", "he");
 	for (const path of screens) {
 		await open(path);
-		await expect(page.locator(".tf")).toHaveAttribute("dir", "rtl");
+		await expect(page.locator(".tf")).toHaveAttribute("dir", "ltr");
 		await layout();
 		await expect(page.locator(".tf")).not.toContainText("Private ");
 	}
 	await logout();
 	assert.deepEqual(errors, []);
 	console.log(
-		"PASS account isolation, 14 screens in English 1366px and Hebrew 375px, no overflow, console errors or Convex requests",
+		"PASS account isolation, 14 screens in English 1366px and English 375px, no overflow, console errors or Convex requests",
 	);
 } catch (error) {
 	console.error(

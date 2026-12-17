@@ -6,46 +6,41 @@ import type { catalog } from "../catalog";
 
 export function PluginDetail({ listing }: { listing: (typeof catalog)[number] }) {
   const { lang } = useLocale();
-  const i = lang === "he" ? 1 : 0;
   return (
-    <div className="tp-page" lang={lang} dir={i ? "rtl" : "ltr"}>
+    <div className="tp-page" lang={lang} dir="ltr">
       <Link className="tp-site-link" href="/marketplace">
-        {i ? "קטלוג תוספים" : "Marketplace"}
+        Marketplace
       </Link>
       <header className="tp-pagehead">
         <div className="tp-pagehead__text">
-          <h1 className="tp-pagehead__title">{listing.name[i]}</h1>
-          <p>{i ? "תוסף לדוגמה" : "Sample plugin"}</p>
+          <h1 className="tp-pagehead__title">{listing.name}</h1>
+          <p>Sample plugin</p>
           {listing.slug === "weekly-reset" && (
-            <p>{i ? "מאת North Studio · גרסה 1.2" : "By North Studio · Version 1.2"}</p>
+            <p>By North Studio · Version 1.2</p>
           )}
         </div>
       </header>
       <section className="tp-card">
-        <h2>{i ? "מה עושה התוסף" : "What this plugin does"}</h2>
+        <h2>What this plugin does</h2>
         <p>
           {listing.slug === "weekly-reset"
-            ? i
-              ? "פותח דף קצר לתחילת השבוע עם המבט קדימה, ומוסיף שלוש שורות לדף היום."
-              : "Opens a short Sunday page with the week ahead and adds three lines to Today."
-            : listing.description[i]}
+            ? "Opens a short Sunday page with the week ahead and adds three lines to Today."
+            : listing.description}
         </p>
       </section>
       <section className="tp-card">
-        <h2>{i ? "הרשאות" : "Permissions"}</h2>
+        <h2>Permissions</h2>
         {listing.permissions.length ? (
           <ul>
             {listing.permissions.map((permission) => (
-              <li key={permission[0]}>{permission[i]}</li>
+              <li key={permission}>{permission}</li>
             ))}
           </ul>
         ) : (
-          <p>{i ? "לא פורטו הרשאות בדוגמה הזאת." : "This sample does not specify permissions."}</p>
+          <p>This sample does not specify permissions.</p>
         )}
         <p>
-          {i
-            ? "התקנה לא זמינה. לא ניתנות הרשאות."
-            : "Installation is unavailable. No permissions are granted."}
+          Installation is unavailable. No permissions are granted.
         </p>
       </section>
     </div>

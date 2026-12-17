@@ -31,7 +31,7 @@ export function promptFor(iso: string, shift = 0): MessageKey {
 export function journalDate(iso: string, lang: Lang): string {
   const ms = Date.parse(`${iso}T00:00:00Z`);
   if (Number.isNaN(ms)) return iso;
-  return new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", {
+  return new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
     month: "long",

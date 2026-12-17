@@ -69,7 +69,7 @@ let fixtureDir: string;
 const stubs: Record<string, string> = {
   "convex/react": `import React from "${web}/node_modules/react";const rows=(before, scenario, released)=>{if(scenario==="loading" || (scenario==="delayed" && before!=="2026-10-19" && !released))return undefined;if(scenario==="empty")return [];if(before!=="2026-10-19"){if(scenario==="end")return [];return scenario==="multiple"||scenario==="delayed"?[{_id:"fictional-extra-1",date:"2026-10-08",title:"Maya's next day",tags:[]},{_id:"fictional-extra-2",date:"2026-10-07",title:"Dana's next day",tags:[]}]:[]};const count=scenario==="one"?1:10;return Array.from({length:count},(_,i)=>({_id:"fictional-"+i,date:"2026-10-"+String(18-i).padStart(2,"0"),title:i===0?"Maya's quiet morning":i===1?"Dana's walk":null,tags:i===0?["Reflection"]:[]}))};export const useConvexAuth=()=>({isAuthenticated:true,isLoading:false});export const useQuery=(ref,args)=>{const released=React.useSyncExternalStore(fn=>{window.addEventListener("kb04:query",fn);return()=>window.removeEventListener("kb04:query",fn)},()=>!!window.__loadedMore,()=>false);return args?.pageType==="daily"?rows(args.before,new URLSearchParams(location.search).get("scenario"),released):{name:"Maya"}};`,
   "next/link": `import React from "${web}/node_modules/react";export default function Link({href,children,...rest}){return React.createElement("a",{href,...rest},children)}`,
-  "@/components/providers/LocaleProvider": `import {translate} from "${web}/lib/i18n.ts";export function useLocale(){const lang=document.documentElement.lang==="he"?"he":"en";return {lang,dir:lang==="he"?"rtl":"ltr",t:key=>translate(lang,key)}}`,
+  "@/components/providers/LocaleProvider": `import {translate} from "${web}/lib/i18n.ts";export function useLocale(){const lang=document.documentElement.lang==="he"?"he":"en";return {lang,dir:"ltr",t:key=>translate(lang,key)}}`,
   "@/convex/_generated/api": `export const api={users:{getProfile:{}},notes:{listPeriodPages:{}}};`,
   "@/lib/useLocalDayBounds": `export function useLocalDayBounds(){return {startMs:Date.parse("2026-10-19T00:00:00Z")}}`,
 };
@@ -101,7 +101,7 @@ async function makeFixture() {
     const url = new URL(request.url);
     if (url.pathname === "/") {
       const lang = url.searchParams.get("lang") === "he" ? "he" : "en";
-      const dir = lang === "he" ? "rtl" : "ltr";
+      const dir = "ltr";
       const size = url.searchParams.get("size") === "l" ? "l" : "m";
       const theme = url.searchParams.get("theme") === "dark" ? "dark" : "light";
       const html = `<!doctype html><html lang="${lang}" dir="${dir}" data-text-size="${size}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css">${css.map(file => `<link rel="stylesheet" href="/${file}">`).join("")}</head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>`;
@@ -224,7 +224,7 @@ describe.serial("KB-04 mounted journal and gallery", () => {
   test("Hebrew dates use LTR isolates in an RTL page", async () => {
     const page = await open(390, "scenario=one&lang=he");
     await page.locator(".kb04-day time").waitFor();
-    expect(await page.locator("html").getAttribute("dir")).toBe("rtl");
+    expect(await page.locator("html").getAttribute("dir")).toBe("ltr");
     expect(await page.locator(".kb04-day time").getAttribute("dir")).toBe("ltr");
     expect(await noOverflow(page)).toBe(true);
     await page.close();
@@ -308,7 +308,7 @@ describe.serial("KB-04 mounted journal and gallery", () => {
       const page = await open(width, `gallery=1&lang=${lang}&theme=${theme}`);
       expect(await page.locator("main").count()).toBe(1);
       expect(await page.locator("h1").count()).toBe(1);
-      expect(await page.locator("main").getAttribute("dir")).toBe(lang === "he" ? "rtl" : "ltr");
+      expect(await page.locator("main").getAttribute("dir")).toBe("ltr");
       await capture(page, `gallery-${width}-${lang}-${theme}.png`);
       if (width === 390) expect(await page.getByRole("button", { name: kb04t(lang, "kb04.more") }).evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
       expect(await noOverflow(page)).toBe(true);

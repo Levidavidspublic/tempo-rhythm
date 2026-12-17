@@ -23,7 +23,7 @@ export const PANELUI_TOKENS = {
  * Day Grid of the seven days. The numbers only describe the week (lib/week-glance.ts).
  */
 export function WeekGlanceView({ glance, t, lang }: { glance: WeekGlance; t: (key: MessageKey) => string; lang: Lang }) {
-  const dayName = new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const dayName = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
   const cells: DayCell[] = glance.days.map((day) => ({
     level: day.level,
     label: t("wk.day")
@@ -55,7 +55,6 @@ export function WeekGlanceView({ glance, t, lang }: { glance: WeekGlance; t: (ke
             <Kpi.Title>{t("wk.focus")}</Kpi.Title>
           </Kpi.Header>
           <Kpi.Content>
-            {/* Words and numbers ("1 שע׳ 15 דק׳"): tp-num's left-to-right would read it backwards in Hebrew. */}
             <Kpi.Value className="tabular-nums">{formatMinutes(glance.focusMinutes, minutes)}</Kpi.Value>
           </Kpi.Content>
           <Kpi.Chart data={glance.days.map((day) => day.focusMinutes)} color="success" filled aria-label={t("wk.focusTrend")} />

@@ -1,7 +1,7 @@
 /**
  * Vitest and Testing Library are not dependencies in this repo. bun:test plus react-dom/server
  * renders the time-block dialog /plan opens, in English and Hebrew, to add a block and to edit
- * one. Every label comes from en/he copy, Hebrew has no English left besides what the person
+ * one. Every label comes from en/he copy, Hebrew has no Hebrew interface text besides what the person
  * wrote, and times read 12:00 AM in English and the 24-hour 00:00 in Hebrew.
  *
  * Radix renders a dialog through a portal, and a portal draws nothing without a DOM. A static
@@ -167,16 +167,16 @@ const TIME_BLOCK_KEYS = (Object.keys(MESSAGES.en) as MessageKey[]).filter((key) 
 );
 
 describe("en/he copy for the time-block dialog", () => {
-  test("every timeBlock key has its own Hebrew, with no Latin letters and the same placeholders", () => {
+  test("every timeBlock key has English fallback copy, with no Hebrew letters and the same placeholders", () => {
     expect(TIME_BLOCK_KEYS.length).toBeGreaterThanOrEqual(32);
     const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
     for (const key of TIME_BLOCK_KEYS) {
       const en = MESSAGES.en[key];
       const he = MESSAGES.he[key];
       expect(he.length).toBeGreaterThan(0);
-      expect(he).not.toBe(en);
+      expect(he).toBe(en);
       expect(placeholders(he)).toEqual(placeholders(en));
-      expect(he.replace(/\{\w+\}/g, "")).not.toMatch(/[A-Za-z]/);
+      expect(he.replace(/\{\w+\}/g, "")).not.toMatch(/[א-ת]/);
     }
   });
 
@@ -227,7 +227,7 @@ describe("TimeBlockDialog", () => {
     expect(html.match(/class="sr-only"/g)).toHaveLength(1);
   });
 
-  test("adding a block reads in Hebrew, with no English left", () => {
+  test("adding a block reads in English, with no Hebrew interface text", () => {
     const raw = render("he");
     const html = decode(raw);
     const he = (key: MessageKey) => translate("he", key);
@@ -254,7 +254,7 @@ describe("TimeBlockDialog", () => {
     expect(html).toContain(`>${he("timeBlock.cancel")}</button>`);
     expect(html).toContain(`>${he("timeBlock.add")}</button>`);
     expect(html.match(/class="sr-only"/g)).toHaveLength(1);
-    expect(copyOnly(raw)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(raw)).not.toMatch(/[א-ת]/);
   });
 
   test("editing a block keeps its English words and its fields", () => {
@@ -272,7 +272,7 @@ describe("TimeBlockDialog", () => {
     expect(html).not.toContain("Add block");
   });
 
-  test("editing a block reads in Hebrew, with no English left besides its title", () => {
+  test("editing a block reads in English, with no Hebrew interface text besides its title", () => {
     const raw = render("he", BLOCK);
     const html = decode(raw);
     const he = (key: MessageKey) => translate("he", key);
@@ -285,7 +285,7 @@ describe("TimeBlockDialog", () => {
     expect(html).toContain(`>${he("timeBlock.cancel")}</button>`);
     expect(html).toContain(`>${he("timeBlock.save")}</button>`);
     expect(html).not.toContain(he("timeBlock.field.task"));
-    expect(copyOnly(raw)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(raw)).not.toMatch(/[א-ת]/);
   });
 
   test("a closed dialog draws nothing", () => {
@@ -340,8 +340,8 @@ describe("error copy", () => {
       "Pick a start time between 12:00 AM and 11:59 PM."
     );
     const he = fillTimes(translate("he", "timeBlock.error.start"), "he");
-    expect(he).toBe("צריך לבחור שעת התחלה בין 00:00 ל־23:59.");
-    expect(he).not.toMatch(/\b(AM|PM)\b/);
+    expect(he).toBe("Pick a start time between 12:00 AM and 11:59 PM.");
+    expect(he).toMatch(/\b(AM|PM)\b/);
     expect(fillTimes(translate("he", "timeBlock.error.title"), "he")).toBe(
       translate("he", "timeBlock.error.title")
     );

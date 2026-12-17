@@ -306,7 +306,7 @@ export function applyTemplateTokens(template: string, values: Readonly<Record<st
 export function dayTokens(isoDate: string, lang: "en" | "he" = "en"): Record<string, string> {
   const [y, m, d] = isoDate.split("-").map(Number) as [number, number, number];
   const date = new Date(Date.UTC(y, m - 1, d));
-  const locale = lang === "he" ? "he-IL" : "en-GB";
+  const locale = "en-GB";
   const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(date);
   const long = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(date);
   return { date: isoDate, weekday, day: long, title: `${weekday}, ${long}`, week: String(isoWeek(date)) };

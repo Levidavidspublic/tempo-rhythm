@@ -205,24 +205,24 @@ describe("waitlist form", () => {
     );
   }
 
-  test("Hebrew localizes the form, consent and confirmation, keeping the address LTR", () => {
+  test("English for the form, consent and confirmation, keeping the address LTR", () => {
     const form = render("he");
-    expect(form).toContain('lang="he" dir="rtl"');
-    expect(form).toContain("כתובת האימייל שלכם");
+    expect(form).toContain('lang="en" dir="ltr"');
+    expect(form).toContain("Your email");
     expect(form).toContain('dir="ltr"');
-    expect(form).toContain("הצטרפו לרשימת ההמתנה");
+    expect(form).toContain("Join the waitlist");
     expect(form).toContain('aria-describedby="tf-waitlist-consent"');
-    expect(form).toContain("הודעה אחת כשיתפנה מקום");
-    expect(form).toContain("עוגייה בדפדפן");
-    expect(form).toContain("בלי ספאם");
-    expect(form).not.toMatch(/Your email|Join the waitlist|By joining|No spam/);
-    expect(render("he", 200)).toMatch(/<div data-joined=""><p role="status"[^>]*>אתם ברשימה/);
+    expect(form).toContain("one message when your spot opens");
+    expect(form).toContain("browser cookie");
+    expect(form).toContain("No spam");
+    expect(form).not.toMatch(/[א-ת]/);
+    expect(render("he", 200)).toMatch(/<div data-joined=""><p role="status"[^>]*>You&#x27;re on the list/);
   });
 
   test("both limits give neutral retry guidance, distinct from a failed request", () => {
     for (const [lang, limited, error] of [
       ["en", "Too many attempts. Please try again in a few minutes.", "Try again in a moment."],
-      ["he", "היו יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.", "נסו שוב בעוד רגע."],
+      ["he", "Too many attempts. Please try again in a few minutes.", "Try again in a moment."],
     ] as const) {
       const html = render(lang, 429);
       expect(html).toMatch(/<div><p role="alert"/);

@@ -14,7 +14,7 @@ import { PeriodFilter } from "./PeriodFilter";
 type RemovedNote = { noteId: Id<"notes">; undoUntilMs: number };
 
 export function NotesList() {
-  const { t, lang } = useLocale();
+  const { t } = useLocale();
   const router = useRouter();
   const params = useSearchParams();
   const rawType = params.get("type");
@@ -94,7 +94,7 @@ export function NotesList() {
                 : t("notes.count.many").replace("{n}", String(visible.length))}
           </output>
           <Link className="tp-site-link" href="/notes/new">
-            {lang === "he" ? "כתיבת טיוטה מתבנית" : "Draft from a template"}
+            Draft from a template
           </Link>
         </div>
       </header>

@@ -190,13 +190,13 @@ for (const as of ["en", "he"] as const) {
         expect(hits(empty, "section > p").at(-1)?.text).toBe("No habits yet. Add one on the Habits page.");
       });
     } else {
-      test("Hebrew has no Latin letters besides the habits' own names, on the rows and on the empty strip", () => {
+      test("English labels have no Hebrew letters besides the habits' own names, on the rows and on the empty strip", () => {
         const rest = readable(html).replaceAll(LONG_NAME, "").replaceAll(SHORT_NAME, "");
-        expect(rest).toMatch(HEBREW);
-        expect(rest).not.toMatch(/[A-Za-z]/);
+        expect(rest).not.toMatch(HEBREW);
+        expect(rest).not.toMatch(/[א-ת]/);
         const empty = readable(render("he", []));
         expect(empty).toContain(translate("he", "hb.strip.emptyLink"));
-        expect(empty).not.toMatch(/[A-Za-z]/);
+        expect(empty).not.toMatch(/[א-ת]/);
       });
     }
   });
@@ -222,14 +222,14 @@ describe("the strip's keys", () => {
     );
   });
 
-  test("every one has its own Hebrew, with the same {slots} and no Latin", () => {
+  test("every one has English fallback copy, with the same {slots} and no Hebrew", () => {
     const slots = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
     for (const key of keys) {
       const en = habitsCopy.en[key];
       const he = habitsCopy.he[key];
-      expect(he).not.toBe(en);
-      expect(he).toMatch(HEBREW);
-      expect(he.replace(/\{\w+\}/g, "")).not.toMatch(/[A-Za-z]/);
+      expect(he).toBe(en);
+      expect(he).not.toMatch(HEBREW);
+      expect(he.replace(/\{\w+\}/g, "")).not.toMatch(/[א-ת]/);
       expect(slots(he)).toEqual(slots(en));
     }
   });

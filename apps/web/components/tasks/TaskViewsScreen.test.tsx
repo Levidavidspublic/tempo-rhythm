@@ -111,7 +111,7 @@ function editorHtml(): string {
 /** The new-task form's Project input, as rendered. */
 function projectInput(props: Parameters<typeof TaskViewsScreen>[0]): string {
   const html = renderToStaticMarkup(createElement(TaskViewsScreen, props));
-  const input = html.match(/<input[^>]*aria-label="(?:Project|פרויקט)"[^>]*>/)?.[0];
+  const input = html.match(/<input[^>]*aria-label="Project"[^>]*>/)?.[0];
   expect(input).toBeDefined();
   return input ?? "";
 }
@@ -150,11 +150,11 @@ describe("TaskViewsScreen Project field", () => {
     expect(input).not.toContain("Home reset");
   });
 
-  test("starts empty on Today too, with the Hebrew placeholder (he)", () => {
+  test("starts empty on Today too, with the English placeholder (he)", () => {
     lang = "he";
     const input = projectInput({ view: "today" });
     expect(input).toContain('value=""');
-    expect(input).toContain('placeholder="לא חובה"');
+    expect(input).toContain('placeholder="Optional"');
     lang = "en";
   });
 
@@ -198,15 +198,15 @@ describe("row editor keys", () => {
     expect(shouldCancelOnEscape(key("Enter"))).toBe(false);
   });
 
-  test("the editor has Save task and Cancel, in English and Hebrew", () => {
+  test("the editor has Save task and Cancel, with either locale value", () => {
     lang = "en";
     const en = editorHtml();
     expect(en).toContain(">Save task</button>");
     expect(en).toMatch(/<button type="button" class="tp-btn tp-btn--ghost">Cancel<\/button>/);
     lang = "he";
     const he = editorHtml();
-    expect(he).toContain(">שמירת המשימה</button>");
-    expect(he).toContain(">ביטול</button>");
+    expect(he).toContain(">Save task</button>");
+    expect(he).toContain(">Cancel</button>");
     lang = "en";
   });
 
@@ -248,13 +248,13 @@ describe("delete Undo", () => {
     expect(html).toContain('aria-label="Dismiss"');
   });
 
-  test("the toast reads in Hebrew", () => {
+  test("the toast reads in English", () => {
     const html = deletedToastHtml("he");
     expect(html).toContain("<output");
-    expect(html).toContain("המשימה נמחקה");
-    expect(html).toContain("אפשר לבטל עוד");
-    expect(html).toContain("<span>ביטול</span>");
-    expect(html).toContain('aria-label="סגירה"');
+    expect(html).toContain("Task deleted");
+    expect(html).toContain("You can undo for");
+    expect(html).toContain("<span>Undo</span>");
+    expect(html).toContain('aria-label="Dismiss"');
   });
 
   test("local Undo puts the task back where it was, and only once", () => {

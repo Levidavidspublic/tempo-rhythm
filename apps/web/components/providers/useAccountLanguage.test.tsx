@@ -1,8 +1,4 @@
-/**
- * useAccountLanguage: a browser with no language of its own takes the account's, and dated pages
- * (usePeriodPage) are made only once that language is known. bun:test + react-dom with a bare
- * fake DOM; the probes render nothing. The Convex hooks are faked, LocaleProvider is the real one.
- */
+/** The real provider and dated pages ignore old account and device locales. */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
 import { act, createElement, type ReactNode, useSyncExternalStore } from "react";
@@ -149,12 +145,11 @@ afterAll(() => {
 
 type Seen = { lang: Lang; settled: boolean };
 let seen: Seen[] = [];
-let switchLanguage: ((next: Lang) => void) | null = null;
 
 function LanguageProbe() {
-  const { lang, setLang } = useLocale();
+  const { lang } = useLocale();
   const { settled } = useAccountLanguage();
-  switchLanguage = setLang;
+
   seen.push({ lang, settled });
   return null;
 }
@@ -212,7 +207,6 @@ beforeEach(() => {
   fakeDocument.documentElement.dir = "ltr";
   ensured.length = 0;
   seen = [];
-  switchLanguage = null;
 });
 
 afterEach(async () => {
@@ -232,15 +226,15 @@ describe("useAccountLanguage", () => {
     expect(fakeDocument.documentElement.lang).toBe("en");
   });
 
-  test("nothing saved: the account's Hebrew is applied and saved, and only then settled", async () => {
+  test("nothing saved: the account language is ignored without writing a device choice", async () => {
     await mount(createElement(LanguageProbe));
     await signIn();
-    expect(last()).toEqual({ lang: "en", settled: false });
+    expect(last()).toEqual({ lang: "en", settled: true });
     await step({ preferences: { locale: "he" } });
-    expect(last()).toEqual({ lang: "he", settled: true });
-    expect(seen.filter((s) => s.settled).every((s) => s.lang === "he")).toBe(true);
-    expect(saved.get(LANG_STORAGE_KEY)).toBe("he");
-    expect(fakeDocument.documentElement.dir).toBe("rtl");
+    expect(last()).toEqual({ lang: "en", settled: true });
+    expect(seen.filter((s) => s.settled).every((s) => s.lang === "en")).toBe(true);
+    expect(saved.has(LANG_STORAGE_KEY)).toBe(false);
+    expect(fakeDocument.documentElement.dir).toBe("ltr");
   });
 
   test("nothing saved and the account is English: settled, nothing changed or saved", async () => {
@@ -251,37 +245,36 @@ describe("useAccountLanguage", () => {
     expect(saved.has(LANG_STORAGE_KEY)).toBe(false);
   });
 
-  test("signed out: waits while auth loads, then settles with no change", async () => {
+  test("signed out: stays settled while auth loads with no change", async () => {
     await mount(createElement(LanguageProbe));
-    expect(last()).toEqual({ lang: "en", settled: false });
+    expect(last()).toEqual({ lang: "en", settled: true });
     await step({ auth: "out" });
     expect(last()).toEqual({ lang: "en", settled: true });
     expect(saved.has(LANG_STORAGE_KEY)).toBe(false);
   });
 
-  test("storage that throws counts as nothing saved: Hebrew is applied in memory", async () => {
+  test("storage that throws counts as nothing saved: English stays active", async () => {
     storageThrows = true;
     await mount(createElement(LanguageProbe));
     await signIn();
-    expect(last()).toEqual({ lang: "en", settled: false });
+    expect(last()).toEqual({ lang: "en", settled: true });
     await step({ preferences: { locale: "he" } });
-    expect(last()).toEqual({ lang: "he", settled: true });
+    expect(last()).toEqual({ lang: "en", settled: true });
     expect(saved.size).toBe(0);
   });
 
-  test("with storage blocked, a later screen does not undo a switch made after the account's language", async () => {
+  test("with storage blocked, later screens stay in English", async () => {
     storageThrows = true;
     await mount(createElement(LanguageProbe));
     await signIn();
     await step({ preferences: { locale: "he" } });
-    await act(async () => switchLanguage?.("en"));
     // A second screen mounts (as Today does) with the same account answer already loaded.
     await rerender([createElement(LanguageProbe, { key: "a" }), createElement(LanguageProbe, { key: "b" })]);
     expect(last()).toEqual({ lang: "en", settled: true });
   });
 
-  test("?lang chose this load's language: the account's is not applied", async () => {
-    fakeLocation.search = "?lang=en";
+  test("a query and a stored account choice cannot change English", async () => {
+    fakeLocation.search = "?lang=he";
     await mount(createElement(LanguageProbe));
     await signIn();
     await step({ preferences: { locale: "he" } });
@@ -290,15 +283,15 @@ describe("useAccountLanguage", () => {
   });
 });
 
-describe("usePeriodPage waits for the language", () => {
-  test("nothing saved, Hebrew account: no page while the language is unknown, then one titled in Hebrew", async () => {
+describe("usePeriodPage uses English immediately", () => {
+  test("nothing saved, Hebrew account: create one English page immediately", async () => {
     await mount(createElement(PageProbe));
     await signIn();
     await step({ page: null });
     await step({ template: { body: "# This week\n\n{{range}}\n" } });
-    expect(ensured).toEqual([]);
+    expect(ensured.map((e) => e.title)).toEqual(["Week 42"]);
     await step({ preferences: { locale: "he" } });
-    expect(ensured.map((e) => e.title)).toEqual(["שבוע 42"]);
+    expect(ensured.map((e) => e.title)).toEqual(["Week 42"]);
     expect(ensured[0]).toMatchObject({ pageType: "weekly", date: "2026-10-12" });
   });
 
@@ -311,12 +304,12 @@ describe("usePeriodPage waits for the language", () => {
     expect(ensured.map((e) => e.title)).toEqual(["Week 42"]);
   });
 
-  test("a saved Hebrew device makes the page in Hebrew without waiting for the account", async () => {
+  test("a saved Hebrew choice still creates an English page without waiting for the account", async () => {
     saved.set(LANG_STORAGE_KEY, "he");
     await mount(createElement(PageProbe));
     await signIn();
     await step({ page: null });
     await step({ template: { body: "" } });
-    expect(ensured.map((e) => e.title)).toEqual(["שבוע 42"]);
+    expect(ensured.map((e) => e.title)).toEqual(["Week 42"]);
   });
 });

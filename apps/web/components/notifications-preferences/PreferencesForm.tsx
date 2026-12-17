@@ -9,7 +9,6 @@ import { useSettingsStatus } from "@/components/settings/status";
 import { StateLoading } from "@/components/settings/states";
 import { TpIcon } from "@/components/tempo/TpIcon";
 import { api } from "@/convex/_generated/api";
-import { LANG_STORAGE_KEY, type Lang } from "@/lib/i18n";
 import { clampDial } from "@/lib/settings/dial";
 import { applyTextSize, readTextSize, TEXT_SIZE_STORAGE_KEY, type TextSize } from "@/lib/settings/textSize";
 
@@ -18,7 +17,6 @@ type WeekStartsOn = 0 | 1 | 6;
 
 type Preferences = {
   theme: Theme;
-  locale: Lang;
   weekStartsOn: WeekStartsOn;
   timeZone: string;
   emailReminders: boolean;
@@ -49,15 +47,14 @@ function toWeekStart(value: string): WeekStartsOn {
 /**
  * Settings · Preferences (docs/design/v3/screens/web/settings-prefs.html). Every change applies
  * at once and the page header says "Saved." There is no Save button.
- * Theme, language and the reading font drive the shell's own state (ThemeProvider,
- * LocaleProvider); theme and language are also saved with preferences.update. Text size is
+ * Theme and reading font use ThemeProvider. Only theme is saved to the account. Text size is
  * device-local like the reading font. The coach dial is coach.getSettings / coach.setDial.
  * "Your week and notices" keeps the stored settings that exist (week start, time zone, email
  * reminders, in-app notices); the designed "weekly page" and "founder replies" switches have no
  * backend field, so they are not shown.
  */
 export function PreferencesForm() {
-  const { t, lang, setLang } = useLocale();
+  const { t } = useLocale();
   const { theme, setTheme, dyslexia, setDyslexia } = useTheme();
   const announce = useSettingsStatus();
   const preferences = useQuery(api.preferences.get, {});
@@ -77,19 +74,6 @@ export function PreferencesForm() {
     setTextSize(readTextSize(document.documentElement.getAttribute("data-text-size")));
   }, []);
 
-  // A browser with no language of its own (no ?lang, nothing stored) takes the account's.
-  const accountLocale = preferences?.locale;
-  useEffect(() => {
-    if (!accountLocale || accountLocale === lang) return;
-    let deviceLang: string | null = null;
-    try {
-      deviceLang = localStorage.getItem(LANG_STORAGE_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-    if (deviceLang || new URLSearchParams(window.location.search).get("lang")) return;
-    setLang(accountLocale);
-  }, [accountLocale, lang, setLang]);
 
   // Leaving the page mid-drag still saves the last dial value.
   const setDialRef = useRef(setDial);
@@ -139,13 +123,6 @@ export function PreferencesForm() {
     void save({ theme: next });
   };
 
-  // The page switches language only once the account has it, so a failed save leaves the old
-  // language selected and picking the new one again retries.
-  const shownLang = overrides.locale ?? lang;
-  const onLang = (next: Lang) => {
-    if (next === shownLang) return;
-    void save({ locale: next }, () => setLang(next));
-  };
 
   const onTextSize = (next: TextSize) => {
     setTextSize(next);
@@ -216,26 +193,6 @@ export function PreferencesForm() {
                 { value: "light", label: t("set.prefs.themeLight"), icon: "sun" },
                 { value: "dark", label: t("set.prefs.themeDark"), icon: "moon" },
                 { value: "system", label: t("set.prefs.themeSystem") },
-              ]}
-            />
-          </div>
-        </div>
-
-        <div className="tp-setting-row tp-setting-row--stack od-row" data-component="SettingRow">
-          <div className="tp-setting-row__text">
-            <span className="tp-setting-row__label" id="lang-l">
-              {t("set.prefs.lang")}
-            </span>
-            <span className="tp-help">{t("set.prefs.langHelp")}</span>
-          </div>
-          <div className="tp-setting-row__control">
-            <Segmented<Lang>
-              labelledBy="lang-l"
-              value={shownLang}
-              onChange={onLang}
-              options={[
-                { value: "en", label: "English", lang: "en" },
-                { value: "he", label: "עברית", lang: "he" },
               ]}
             />
           </div>

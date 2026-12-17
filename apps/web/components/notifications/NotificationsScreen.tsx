@@ -370,7 +370,7 @@ export function Kb70Gallery({
 }: {
   readonly initialState?: Kb70GalleryState;
 } = {}) {
-  const { lang, setLang, t } = useLocale();
+  const { lang, t } = useLocale();
   const [state, setState] = useState<Kb70GalleryState>(initialState);
   const [openedId, setOpenedId] = useState<string | null>(null);
   const samples: Notice[] = [
@@ -416,29 +416,10 @@ export function Kb70Gallery({
       className="kb70-gallery"
       data-component="Kb70Gallery"
       lang={lang}
-      dir={lang === "he" ? "rtl" : "ltr"}
+      dir="ltr"
     >
       <TpIconSprite />
       <h1 className="tp-pagehead__title">{translateKb70(lang, "gallery.title")}</h1>
-      <fieldset className="kb70-gallery__controls">
-        <legend className="tp-sr-only">{translateKb70(lang, "gallery.language")}</legend>
-        <button
-          type="button"
-          className="tp-btn tp-btn--secondary"
-          aria-pressed={lang === "en"}
-          onClick={() => setLang("en")}
-        >
-          English
-        </button>
-        <button
-          type="button"
-          className="tp-btn tp-btn--secondary"
-          aria-pressed={lang === "he"}
-          onClick={() => setLang("he")}
-        >
-          עברית
-        </button>
-      </fieldset>
       <fieldset className="kb70-gallery__controls">
         <legend className="tp-sr-only">{translateKb70(lang, "gallery.states")}</legend>
         {states.map((next) => (

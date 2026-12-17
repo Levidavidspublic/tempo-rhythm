@@ -62,7 +62,7 @@ if (process.env.KB70_ISOLATED !== "1") {
     test("Hebrew pending copy uses the local group", () => {
       const html = render(createElement(NotificationReadFeedback, { pending: true, lang: "he" }));
       expect(html).toContain(translateKb70("he", "pending"));
-      expect(html).not.toContain("Marking notifications");
+      expect(html).toContain("Marking notifications");
     });
     test("default gallery mounts real notice rows with one main and heading", () => {
       const html = gallery();
@@ -271,8 +271,8 @@ render();`);
           await page.keyboard.press("Enter");
           expect(await page.locator('button[data-unread="true"]').count()).toBe(2);
           for (const lang of ["en", "he"] as const) {
-            await page.getByRole("button", { name: lang === "en" ? "English" : "עברית" }).click();
-            expect(await page.locator("main").getAttribute("dir")).toBe(lang === "he" ? "rtl" : "ltr");
+            expect(await page.getByRole("button", { name: "עברית" }).count()).toBe(0);
+            expect(await page.locator("main").getAttribute("dir")).toBe("ltr");
             for (const theme of ["light", "dark"] as const) {
               await page.evaluate((next) => document.documentElement.dataset.theme = next, theme);
               expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

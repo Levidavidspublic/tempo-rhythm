@@ -39,7 +39,7 @@ export function sortedEntries(entries: readonly ChangelogEntry[]): ChangelogEntr
 /** A day in words for the page's language, read as a calendar date (no time zone shift). */
 export function changelogDate(isoDate: string, lang: "en" | "he"): string {
   const [y, m, d] = isoDate.split("-").map(Number) as [number, number, number];
-  return new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", {
+  return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "long",
     year: "numeric",

@@ -155,7 +155,7 @@ type SidebarProps = {
  */
 export function Sidebar({ inert = false, onOpenPalette, onNavigate }: SidebarProps) {
   const pathname = usePathname();
-  const { t, lang, setLang } = useLocale();
+  const { t } = useLocale();
   const { dyslexia, setDyslexia } = useTheme();
 
   return (
@@ -224,17 +224,6 @@ export function Sidebar({ inert = false, onOpenPalette, onNavigate }: SidebarPro
             <TpIcon name="type" size="sm" />
           </span>
           <span className="tp-tree-item__label">{t("nav.dyslexia")}</span>
-        </button>
-        <button
-          className="tp-tree-item"
-          type="button"
-          lang={lang === "he" ? "en" : "he"}
-          onClick={() => setLang(lang === "he" ? "en" : "he")}
-        >
-          <span className="tp-tree-item__icon">
-            <TpIcon name="globe" size="sm" />
-          </span>
-          <span className="tp-tree-item__label">{t("nav.language")}</span>
         </button>
         <TreeLink
           item={{ href: "/settings/profile", label: "nav.settings", icon: "settings" }}

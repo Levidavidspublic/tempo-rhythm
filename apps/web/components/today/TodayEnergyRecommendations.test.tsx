@@ -87,10 +87,10 @@ function suggestionsMarkup(
 }
 
 /** Latin words in the visible text and the labels a screen reader reads, minus product names. */
-function latinWords(html: string): string[] {
+function hebrewLabels(html: string): string[] {
   const labels = [...html.matchAll(/\s(?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map((m) => m[1]);
   const text = html.replace(/<[^>]*>/g, " ").replace(/&[#\w]+;/g, " ");
-  const words = `${text} ${labels.join(" ")}`.match(/[A-Za-z]+/g) ?? [];
+  const words = `${text} ${labels.join(" ")}`.replaceAll("לשלוח מייל קצר", "").replaceAll("לסדר את השולחן", "").match(/[א-ת]+/g) ?? [];
   return words.filter((word) => word !== "Tempo");
 }
 
@@ -100,13 +100,13 @@ beforeEach(() => {
 });
 
 describe("TodayEnergyRecommendations copy", () => {
-  test("every card key has a Hebrew string with no English in it", () => {
+  test("every card key has an English fallback", () => {
     const keys = Object.keys(youEn).filter((key) => key.startsWith("today.energy.")) as MessageKey[];
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       const he = MESSAGES.he[key];
-      expect(he).not.toBe(MESSAGES.en[key]);
-      expect(latinWords(he.replace("{title}", ""))).toEqual([]);
+      expect(he).toBe(MESSAGES.en[key]);
+      expect(hebrewLabels(he.replace("{title}", ""))).toEqual([]);
     }
   });
 
@@ -121,14 +121,14 @@ describe("TodayEnergyRecommendations copy", () => {
     expect(html).toContain("High</button>");
   });
 
-  test("Hebrew: heading, prompt and level buttons have no English", () => {
+  test("Legacy locale: heading, prompt and level buttons have no Hebrew", () => {
     lang = "he";
     const html = card();
-    expect(html).toContain(">לפי האנרגיה שלכם</h2>");
-    expect(html).toContain("נמוכה</button>");
-    expect(html).toContain("בינונית</button>");
-    expect(html).toContain("גבוהה</button>");
-    expect(latinWords(html)).toEqual([]);
+    expect(html).toContain(">Match your energy</h2>");
+    expect(html).toContain("Low</button>");
+    expect(html).toContain("Medium</button>");
+    expect(html).toContain("High</button>");
+    expect(hebrewLabels(html)).toEqual([]);
   });
 
   test("English: loading, nothing fits, and suggestions with reasons and labels", () => {
@@ -146,24 +146,24 @@ describe("TodayEnergyRecommendations copy", () => {
     expect(html).toContain("Not now</button>");
   });
 
-  test("Hebrew: loading, nothing fits, and every level's suggestions have no English", () => {
+  test("Legacy locale: loading, nothing fits, and every level's suggestions have no Hebrew", () => {
     lang = "he";
     const loading = suggestionsMarkup("low", null);
-    expect(loading).toContain("מחפשים משימות שמתאימות…");
-    expect(latinWords(loading)).toEqual([]);
+    expect(loading).toContain("Finding tasks that fit…");
+    expect(hebrewLabels(loading)).toEqual([]);
 
     const empty = suggestionsMarkup("high", []);
-    expect(empty).toContain("כרגע אין משימה מחוץ לתוכנית של היום שמתאימה לאנרגיה הזו.");
-    expect(latinWords(empty)).toEqual([]);
+    expect(empty).toContain("Nothing outside today&#x27;s plan fits that energy right now.");
+    expect(hebrewLabels(empty)).toEqual([]);
 
     for (const energy of ["low", "medium", "high"] as const) {
-      const html = suggestionsMarkup(energy, suggestions(energy, ["לשלוח מייל קצר", "לסדר את השולחן"]));
+      const html = suggestionsMarkup(energy, suggestions(energy, ["לשלוח מייל קצר", "לסדר את השולחן"])).replaceAll("&#x27;", "'");
       expect(html).toContain(translate("he", `today.energy.why.${energy}`));
       expect(html).toContain(translate("he", `today.energy.near.${energy}`));
-      expect(html).toContain('aria-label="הוספת לשלוח מייל קצר להיום"');
-      expect(html).toContain('aria-label="לא עכשיו: לסדר את השולחן"');
+      expect(html).toContain('aria-label="Add לשלוח מייל קצר to Today"');
+      expect(html).toContain('aria-label="Not now: לסדר את השולחן"');
       expect(html).toContain('dir="auto">לשלוח מייל קצר</p>');
-      expect(latinWords(html)).toEqual([]);
+      expect(hebrewLabels(html)).toEqual([]);
     }
   });
 });

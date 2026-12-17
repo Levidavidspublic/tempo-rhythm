@@ -74,7 +74,7 @@ export function WaitingForApproval({
 
 function InsforgeSignOut() {
   const router = useRouter();
-  const { lang, t } = useLocale();
+  const { t } = useLocale();
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -96,9 +96,7 @@ function InsforgeSignOut() {
     <div className="flex flex-col items-start gap-2">
       {failed ? (
         <p className="text-sm text-destructive" role="alert">
-          {lang === "he"
-            ? "ההתנתקות לא הושלמה. אתם עדיין מחוברים, אפשר לנסות שוב."
-            : "Sign-out did not finish. You are still signed in, so try again."}
+          Sign-out did not finish. You are still signed in, so try again.
         </p>
       ) : null}
       <Button type="button" variant="outline" onClick={onSignOut} disabled={signingOut}>

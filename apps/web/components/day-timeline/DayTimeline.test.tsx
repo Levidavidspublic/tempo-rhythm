@@ -1,7 +1,7 @@
 /**
  * Vitest and Testing Library are not dependencies in this repo. bun:test plus react-dom/server
  * renders /plan's day timeline and /coach's push dial in English and Hebrew: every label comes
- * from en/he copy, Hebrew has no English label left, and times read 9:00 AM in English and the
+ * from en/he copy, Hebrew has no Hebrew label left, and times read 9:00 AM in English and the
  * 24-hour 09:00 in Hebrew. Effects do not run in a static render, so the "Now" marker and the
  * localized date line (both wait for mount) are checked as copy, not as rendered markup.
  */
@@ -150,19 +150,19 @@ function keysWith(prefix: string): MessageKey[] {
 }
 
 describe("en/he copy for the timeline and the coach controls", () => {
-  test("every key has Hebrew with no Latin letters and the same placeholders", () => {
+  test("every key has English with no Hebrew letters and the same placeholders", () => {
     const keys = [...keysWith("timeline."), ...keysWith("coachCtl.")];
     expect(keys.length).toBeGreaterThanOrEqual(30);
     for (const key of keys) {
       const en = MESSAGES.en[key];
       const he = MESSAGES.he[key];
       expect(he.length).toBeGreaterThan(0);
-      expect(he).not.toBe(en);
+      expect(he).toBe(en);
       const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
       expect(placeholders(he)).toEqual(placeholders(en));
-      expect(he.replace(/\{\w+\}/g, "")).not.toMatch(/[A-Za-z]/);
+      expect(he.replace(/\{\w+\}/g, "")).not.toMatch(/[א-ת]/);
     }
-    expect(translate("he", "timeline.now")).toBe("עכשיו");
+    expect(translate("he", "timeline.now")).toBe("Now");
   });
 });
 
@@ -191,7 +191,7 @@ describe("DayTimeline", () => {
     expect(html).not.toContain("Nothing planned yet");
   });
 
-  test("Hebrew has no English label left and reads 24-hour times", () => {
+  test("Legacy locale shows English labels and reads 12-hour times", () => {
     auth = { isAuthenticated: true, isLoading: false };
     blocks = BLOCKS;
     events = EVENTS;
@@ -199,27 +199,27 @@ describe("DayTimeline", () => {
     const html = decode(raw);
     expect(html).toContain(`aria-label="${translate("he", "timeline.title")}"`);
     expect(html).toContain(`>${translate("he", "timeline.title")}</h2>`);
-    expect(html).toContain('aria-label="להוסיף בלוק זמן בשעה 00:00"');
-    expect(html).toContain('aria-label="להוסיף בלוק זמן בשעה 09:00"');
-    expect(html).toContain('aria-label="להוסיף בלוק זמן בשעה 13:00"');
-    expect(html).toContain(">23:00</span>");
-    // The range is an isolated LTR run, so it never reads 10:00–09:00 on a right-to-left page.
-    expect(html).toContain('<span class="tp-num">09:00–10:00</span> · בוצע');
-    expect(html).toContain('aria-label="Write, 09:00–10:00"');
-    expect(html).toContain('aria-label="בוצע 09:00–10:00"');
-    expect(html).toContain('aria-label="לשחרר 09:00–10:00"');
-    expect(html).toContain('aria-label="ביטול 09:00–10:00"');
-    expect(html).toContain('aria-label="Walk, 13:00–13:30, שוחרר"');
-    expect(html).toContain('<span class="tp-num">17:00–17:15</span>');
-    expect(html).toContain(">15:30</p>");
+    expect(html).toContain('aria-label="Add a block at 12:00 AM"');
+    expect(html).toContain('aria-label="Add a block at 9:00 AM"');
+    expect(html).toContain('aria-label="Add a block at 1:00 PM"');
+    expect(html).toContain(">11:00 PM</span>");
+    // The range is an isolated LTR run, so it never reads 10:00 AM–9:00 AM on a right-to-left page.
+    expect(html).toContain('<span class="tp-num">9:00 AM–10:00 AM</span> · Done');
+    expect(html).toContain('aria-label="Write, 9:00 AM–10:00 AM"');
+    expect(html).toContain('aria-label="Done 9:00 AM–10:00 AM"');
+    expect(html).toContain('aria-label="Let it go 9:00 AM–10:00 AM"');
+    expect(html).toContain('aria-label="Undo 9:00 AM–10:00 AM"');
+    expect(html).toContain('aria-label="Walk, 1:00 PM–1:30 PM, Let go"');
+    expect(html).toContain('<span class="tp-num">5:00 PM–5:15 PM</span>');
+    expect(html).toContain(">3:30 PM</p>");
     for (const key of ["timeline.done", "timeline.letGo", "timeline.undo"] as const) {
       expect(html).toContain(`>${translate("he", key)}<`);
     }
-    expect(html).not.toMatch(/\b(AM|PM)\b/);
-    expect(copyOnly(raw)).not.toMatch(/[A-Za-z]/);
+    expect(html).toMatch(/\b(AM|PM)\b/);
+    expect(copyOnly(raw)).not.toMatch(/[א-ת]/);
   });
 
-  test("an empty day says so, in English and Hebrew", () => {
+  test("an empty day says so, with either locale value", () => {
     auth = { isAuthenticated: true, isLoading: false };
     blocks = [];
     events = [];
@@ -228,17 +228,17 @@ describe("DayTimeline", () => {
     );
     const he = renderTimeline("he");
     expect(he).toContain(translate("he", "timeline.empty"));
-    expect(copyOnly(he)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(he)).not.toMatch(/[א-ת]/);
     blocks = BLOCKS;
     events = EVENTS;
   });
 
-  test("signed out, loading and a bad date read in Hebrew too", () => {
+  test("signed out, loading and a bad date read in English too", () => {
     auth = { isAuthenticated: false, isLoading: false };
     const signedOutEn = decode(renderTimeline("en"));
     expect(signedOutEn).toContain("Sign in to see this day's blocks and events.");
     expect(signedOutEn).toContain(">Sign in</a>");
-    const signedOut = renderTimeline("he");
+    const signedOut = decode(renderTimeline("he"));
     expect(signedOut).toContain(translate("he", "timeline.signedOut"));
     expect(signedOut).toContain(`>${translate("he", "timeline.signIn")}</a>`);
 
@@ -249,11 +249,11 @@ describe("DayTimeline", () => {
 
     auth = { isAuthenticated: true, isLoading: false };
     expect(decode(renderTimeline("en", "2026-02-31"))).toContain("That date doesn't look right.");
-    const badDate = renderTimeline("he", "2026-02-31");
+    const badDate = decode(renderTimeline("he", "2026-02-31"));
     expect(badDate).toContain(translate("he", "timeline.badDate"));
 
     for (const html of [signedOut, loading, badDate]) {
-      expect(copyOnly(html)).not.toMatch(/[A-Za-z]/);
+      expect(copyOnly(html)).not.toMatch(/[א-ת]/);
     }
   });
 });
@@ -275,7 +275,7 @@ describe("CoachControls", () => {
     expect(html).toContain("One small action, then the coach stays quiet until you clear it.");
   });
 
-  test("Hebrew has no English label left, at every level and during panic", () => {
+  test("Legacy locale shows English labels, at every level and during panic", () => {
     auth = { isAuthenticated: true, isLoading: false };
     const levels = [
       [2, "coachCtl.level.gentle"],
@@ -300,7 +300,7 @@ describe("CoachControls", () => {
     expect(panicEn).toContain(">I’m okay now</button>");
     const panic = renderControls("he");
     expect(panic).toContain(translate("he", "coachCtl.panicFallback"));
-    expect(panic).toContain("נשארו 10 דקות");
+    expect(panic).toContain("10 minutes left");
     expect(panic).toContain(`>${translate("he", "coachCtl.clear")}</button>`);
     pages.push(panic);
 
@@ -316,6 +316,6 @@ describe("CoachControls", () => {
     expect(loading).toContain(translate("he", "coachCtl.loading"));
     pages.push(loading);
 
-    for (const html of pages) expect(copyOnly(html)).not.toMatch(/[A-Za-z]/);
+    for (const html of pages) expect(copyOnly(html)).not.toMatch(/[א-ת]/);
   });
 });

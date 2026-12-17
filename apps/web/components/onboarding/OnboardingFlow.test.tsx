@@ -417,7 +417,7 @@ describe("OnboardingFlow", () => {
     host = null;
   });
 
-  test("opens on step 1 of 5 with language and reading font, then the name step", async () => {
+  test("opens on step 1 of 5 with reading font, then the name step", async () => {
     const view = await renderFlow();
     expect(view.textContent).toContain("Welcome. Let's set Tempo up for you.");
     expect(view.textContent).toContain("Step 1 of 5");
@@ -429,7 +429,7 @@ describe("OnboardingFlow", () => {
     expect(view.textContent).not.toContain("{");
   });
 
-  test("language and reading font drive the shell's own switches", async () => {
+  test("only the reading font switch remains", async () => {
     const view = await renderFlow();
     const radios: TestNode[] = [];
     walk(view, (node) => {
@@ -437,13 +437,13 @@ describe("OnboardingFlow", () => {
     });
     const hebrew = radios.find((node) => node.attributes.value === "he" || node.value === "he");
     const dyslexia = radios.find((node) => node.attributes.value === "dyslexia" || node.value === "dyslexia");
-    if (!hebrew || !dyslexia) throw new Error("Missing radios");
+    expect(hebrew).toBeUndefined();
+    if (!dyslexia) throw new Error("Missing radios");
     await act(async () => {
-      (reactProps(hebrew).onChange as () => void)();
       (reactProps(dyslexia).onChange as () => void)();
     });
-    expect(setLang).toHaveBeenCalledWith("he");
-    expect(updatePreferences).toHaveBeenCalledWith({ locale: "he" });
+    expect(setLang).not.toHaveBeenCalled();
+    expect(updatePreferences).not.toHaveBeenCalledWith({ locale: "he" });
     expect(setDyslexia).toHaveBeenCalledWith(true);
   });
 

@@ -118,7 +118,7 @@ function UndoReceipt({ undoUntilMs, onUndo, onExpire }: UndoProps) {
 
 /** Fictional, interactive examples of the same notice mounted by NotesScreen. */
 export function Kb64Gallery() {
-  const { lang, setLang } = useLocale();
+  const { lang } = useLocale();
   const [deadline, setDeadline] = useState<number | null>(() => Date.now() + 30_000);
   const [attempts, setAttempts] = useState(0);
   return (
@@ -126,9 +126,6 @@ export function Kb64Gallery() {
       <h1>{kb64t(lang, "galleryTitle")}</h1>
       <p>{kb64t(lang, "galleryNote")}</p>
       <div className="kb64-gallery__controls">
-        <button type="button" onClick={() => setLang(lang === "en" ? "he" : "en")}>
-          {kb64t(lang, "language")}
-        </button>
         <button
           type="button"
           disabled={deadline !== null}

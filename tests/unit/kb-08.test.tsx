@@ -116,7 +116,7 @@ if (process.env.KB08_ISOLATED !== "1") {
 
     test("Hebrew count has RTL copy and isolated LTR digits", () => {
       const html = render(createElement(ProjectSummaryRow, { project, lang: "he" }));
-      expect(html).toContain("משימות הושלמו");
+      expect(html).toContain("tasks done");
       expect(html).toContain("\u20662\u2069");
       expect(html).toContain("\u20666\u2069");
     });
@@ -316,16 +316,16 @@ export const useMutation = () => () => { throw new Error("Unexpected mutation in
           expect(targetSizes.every(({ width: w, height: h }) => w >= 44 && h >= 44)).toBe(true);
         }
         for (const lang of ["en", "he"] as const) {
-          await page.getByRole("button", { name: lang === "en" ? "English" : "עברית" }).click();
+          expect(await page.getByRole("button", { name: "עברית" }).count()).toBe(0);
           expect(await page.locator("main").getAttribute("dir")).toBe(
-            lang === "he" ? "rtl" : "ltr"
+            "ltr"
           );
           expect(
             await page
               .locator(".kb08-row__count")
               .first()
               .evaluate((node) => getComputedStyle(node).direction)
-          ).toBe(lang === "he" ? "rtl" : "ltr");
+          ).toBe("ltr");
           for (const kind of ["empty", "error"] as const) {
             await page
               .getByRole("button", { name: translateKb08(lang, `gallery.${kind}`), exact: true })

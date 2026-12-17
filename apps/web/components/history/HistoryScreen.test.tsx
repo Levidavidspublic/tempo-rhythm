@@ -118,8 +118,8 @@ function readableText(html: string): string {
 }
 
 /** Latin words left in a render. The product name is the one that stays. */
-function englishWords(html: string): string[] {
-  return (readableText(html).match(/[A-Za-z]+/g) ?? []).filter((word) => word !== "Tempo");
+function hebrewLabels(html: string): string[] {
+  return readableText(html).replaceAll("תכנון השבוע", "").replaceAll("לשלוח את הדוח", "").match(/[א-ת]+/g) ?? [];
 }
 
 const renderHistory = () => renderToStaticMarkup(createElement(HistoryScreen));
@@ -136,13 +136,13 @@ beforeEach(() => {
 });
 
 describe("saved thread count", () => {
-  test("0, 1 and 2 threads read with the right form in English and Hebrew", () => {
+  test("0, 1 and 2 threads read with the right form with either locale value", () => {
     expect(savedThreadsLabel([], en)).toBe("0 saved threads");
     expect(savedThreadsLabel([planning], en)).toBe("1 saved thread");
     expect(savedThreadsLabel([planning, untitled], en)).toBe("2 saved threads");
-    expect(savedThreadsLabel([], he)).toBe("0 שיחות שמורות");
-    expect(savedThreadsLabel([planning], he)).toBe("שיחה שמורה אחת");
-    expect(savedThreadsLabel([planning, untitled], he)).toBe("2 שיחות שמורות");
+    expect(savedThreadsLabel([], he)).toBe("0 saved threads");
+    expect(savedThreadsLabel([planning], he)).toBe("1 saved thread");
+    expect(savedThreadsLabel([planning, untitled], he)).toBe("2 saved threads");
   });
 
   test("a thread with no message is not counted", () => {
@@ -154,28 +154,28 @@ describe("saved thread count", () => {
 });
 
 describe("/history", () => {
-  test("Hebrew list: no English, the right count, the empty thread left out", () => {
+  test("Legacy locale: English list, the right count, the empty thread left out", () => {
     conversations = [untitled, planning, empty];
     const html = renderHistory();
-    expect(englishWords(html)).toEqual([]);
-    expect(html).toContain("2 שיחות שמורות");
-    expect(html).toContain("מוצגות 2 מתוך 2");
+    expect(hebrewLabels(html)).toEqual([]);
+    expect(html).toContain("2 saved threads");
+    expect(html).toContain("2 of 2 shown");
     expect(html).toContain(he("hist.defaultTitle"));
     expect(html).toContain("תכנון השבוע");
     expect(html).not.toContain("טיוטה ריקה");
   });
 
-  test("Hebrew signed out: no English", () => {
+  test("Legacy locale: English sign-in prompt", () => {
     isAuthenticated = false;
     const html = renderHistory();
-    expect(englishWords(html)).toEqual([]);
+    expect(hebrewLabels(html)).toEqual([]);
     expect(html).toContain(he("hist.signInBody"));
   });
 
-  test("only empty threads show the no-conversations state, in Hebrew", () => {
+  test("only empty threads show the no-conversations state in English", () => {
     conversations = [empty];
     const html = renderHistory();
-    expect(englishWords(html)).toEqual([]);
+    expect(hebrewLabels(html)).toEqual([]);
     expect(html).toContain(he("hist.empty.title"));
   });
 
@@ -460,18 +460,18 @@ describe("/history thread list previews", () => {
 });
 
 describe("/calendar", () => {
-  test("Hebrew, signed in with a due task: no English, the plain title", () => {
+  test("Legacy locale, signed in with a due task: English labels, the plain title", () => {
     dueTasks = [{ _id: "t1", title: "לשלוח את הדוח", dueAt: Date.now(), status: "done" }];
     const html = renderCalendar("convex");
-    expect(englishWords(html)).toEqual([]);
+    expect(hebrewLabels(html)).toEqual([]);
     expect(html).toContain(`<h1 class="tp-pagehead__title">${he("nav.calendar")}</h1>`);
     expect(html).toContain(he("cal.due"));
     expect(html).toContain(` · ${he("cal.due.done")}`);
   });
 
-  test("Hebrew, local events: no English", () => {
+  test("Legacy locale, local events: English labels", () => {
     const html = renderCalendar("local");
-    expect(englishWords(html)).toEqual([]);
+    expect(hebrewLabels(html)).toEqual([]);
     expect(html).toContain(he("cal.events.empty"));
   });
 
@@ -483,15 +483,15 @@ describe("/calendar", () => {
   });
 });
 
-test("every calendar and history string has its own Hebrew, errors included", () => {
+test("every calendar and history string has English fallback copy, errors included", () => {
   const keys = (Object.keys(MESSAGES.en) as MessageKey[]).filter(
     (key) => key.startsWith("cal.") || key.startsWith("hist.")
   );
   expect(keys.length).toBeGreaterThan(50);
   for (const key of keys) {
     // {n}, {date} and the like are filled in, not read.
-    const words = englishWords(he(key).replace(/\{\w+\}/g, " "));
+    const words = hebrewLabels(he(key).replace(/\{\w+\}/g, " "));
     expect({ key, words }).toEqual({ key, words: [] });
-    expect({ key, same: he(key) === en(key) }).toEqual({ key, same: false });
+    expect({ key, same: he(key) === en(key) }).toEqual({ key, same: true });
   }
 });

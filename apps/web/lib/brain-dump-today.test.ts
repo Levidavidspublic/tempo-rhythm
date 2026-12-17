@@ -196,14 +196,14 @@ describe("Today's brain-dump panel", () => {
     expect(panel).not.toContain("planning pass");
   });
 
-  test("its own strings exist in both languages, calm and with no English in Hebrew", () => {
+  test("its own strings exist in both languages, calm and with English fallback", () => {
     expect(todayKeys.length).toBeGreaterThan(0);
     for (const key of todayKeys) {
       const en = translate("en", key);
       const he = translate("he", key);
       expect(en.length).toBeGreaterThan(0);
-      expect(he).not.toBe(en);
-      expect(he).not.toMatch(/[A-Za-z]/);
+      expect(he).toBe(en);
+      expect(he).not.toMatch(/[א-ת]/);
       expect(`${en} ${he}`).not.toContain("!");
     }
   });

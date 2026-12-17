@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseTempoBlocks } from "@tempo/utils";
 import { STARTER_TEMPLATES } from "@/convex/lib/templateCatalog";
 import { dayTokens } from "@/lib/editor/markdown-model";
-import { STARTER_BODIES_EN, STARTER_BODIES_HE } from "./period-page-bodies";
+import { STARTER_BODIES_EN } from "./period-page-bodies";
 import {
   addDays,
   isIsoDate,
@@ -101,9 +101,9 @@ describe("periodPageDraft", () => {
     expect(blocks).toHaveLength(1);
   });
 
-  test("Hebrew titles", () => {
-    expect(periodPageDraft("daily", "2026-10-12", "", "he").title).toBe("יום שני, 12 באוקטובר");
-    expect(periodPageDraft("weekly", "2026-10-12", "", "he").title).toBe("שבוע 42");
+  test("English titles for the legacy locale", () => {
+    expect(periodPageDraft("daily", "2026-10-12", "", "he").title).toBe("Monday, 12 October");
+    expect(periodPageDraft("weekly", "2026-10-12", "", "he").title).toBe("Week 42");
   });
 
   test("weekly tokens", () => {
@@ -142,42 +142,42 @@ describe("periodPageDraft", () => {
       expect(STARTER_BODIES_EN.weekly).toBe(STARTERS.weekly);
     });
 
-    test("each Hebrew outline has the English outline's headings, checkboxes and blank lines", () => {
-      for (const kind of KINDS) expect(shape(STARTER_BODIES_HE[kind])).toEqual(shape(STARTER_BODIES_EN[kind]));
+    test("the starter layouts match the catalog", () => {
+      for (const kind of KINDS) expect(shape(STARTER_BODIES_EN[kind])).toEqual(shape(STARTERS[kind]));
     });
 
-    test("he + the starter: Hebrew headings, as many headings and checkboxes as English, no English left", () => {
+    test("he + the starter: English headings and checkboxes", () => {
       for (const kind of KINDS) {
         const en = prose(draft(kind, STARTERS[kind], "en").body);
         const he = prose(draft(kind, STARTERS[kind], "he").body);
         expect(headings(he)).toHaveLength(headings(en).length);
         expect(checkboxes(he)).toHaveLength(checkboxes(en).length);
         expect(shape(he)).toEqual(shape(en));
-        for (const heading of headings(he)) expect(heading).toMatch(/^#{2,3} [א-ת][א-ת ]*$/);
-        expect(he).not.toMatch(/[A-Za-z]/);
+        for (const heading of headings(he)) expect(heading).toMatch(/^#{2,3} [A-Za-z][A-Za-z ]*$/);
+        expect(he).not.toMatch(/[א-ת]/);
       }
     });
 
     test("he + the daily starter: its headings and checkboxes", () => {
       const he = prose(draft("daily", STARTERS.daily, "he").body);
-      expect(headings(he)).toEqual(["## כוונה", "## לוח זמנים", "## הערות"]);
-      expect(checkboxes(he)).toEqual(["- [ ] בוקר", "- [ ] צהריים", "- [ ] אחר הצהריים"]);
+      expect(headings(he)).toEqual(["## Intention", "## Schedule", "## Notes"]);
+      expect(checkboxes(he)).toEqual(["- [ ] Morning", "- [ ] Midday", "- [ ] Afternoon"]);
     });
 
     test("he + the weekly starter: its headings, with the days in the week's own order", () => {
       const he = prose(draft("weekly", STARTERS.weekly, "he").body);
       const days = [0, 1, 2, 3, 4, 5, 6].map((i) => `### ${dayTokens(addDays(MONDAY, i), "he").weekday}`);
-      expect(headings(he)).toEqual(["## מיקוד", "## ימים", ...days, "## להמשך"]);
-      expect(days[0]).toBe("### יום שני");
-      expect(days[6]).toBe("### יום ראשון");
+      expect(headings(he)).toEqual(["## Focus", "## Days", ...days, "## Carry forward"]);
+      expect(days[0]).toBe("### Monday");
+      expect(days[6]).toBe("### Sunday");
       expect(checkboxes(he)).toEqual(["- [ ] ", "- [ ] ", "- [ ] "]);
     });
 
-    test("he + the starter with extra whitespace at its end is still the starter", () => {
+    test("he + English retains trailing whitespace on the starter", () => {
       for (const kind of KINDS) {
         const he = draft(kind, `${STARTERS[kind]}\n \t\n`, "he");
-        expect(he).toEqual(draft(kind, STARTERS[kind], "he"));
-        expect(prose(he.body)).toBe(prose(draft(kind, STARTER_BODIES_HE[kind], "he").body));
+        expect(he).toEqual(draft(kind, `${STARTERS[kind]}\n \t\n`, "en"));
+        expect(prose(he.body)).toBe(prose(draft(kind, `${STARTERS[kind]}\n \t\n`, "en").body));
       }
     });
 
@@ -197,8 +197,8 @@ describe("periodPageDraft", () => {
       // A starter for the other kind is not this kind's starter.
       expect(draft("weekly", STARTERS.daily, "he").body).toBe(draft("weekly", STARTERS.daily, "en").body);
       expect(draft("daily", STARTERS.weekly, "he").body).toBe(draft("daily", STARTERS.weekly, "en").body);
-      // Tokens are still filled in Hebrew.
-      expect(prose(draft("daily", template, "he").body)).toBe("## Intention\nFor יום שני 2026-10-12: {{mood}}\n");
+      // Tokens are filled in English.
+      expect(prose(draft("daily", template, "he").body)).toBe("## Intention\nFor Monday 2026-10-12: {{mood}}\n");
     });
 
     test("en + the starter: byte-identical to the drafts made before #1075", () => {

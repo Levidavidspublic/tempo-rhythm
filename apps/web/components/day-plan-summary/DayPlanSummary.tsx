@@ -23,12 +23,10 @@ function minuteOfDay(d: Date): number {
   return d.getHours() * 60 + d.getMinutes();
 }
 
-/** English reads 9:30 AM; Hebrew reads the 24-hour 09:30, with no English suffix. */
 function formatMinute(minute: number, lang: Lang): string {
   const wrapped = ((minute % 1440) + 1440) % 1440;
   const hours = Math.floor(wrapped / 60);
   const mins = String(wrapped % 60).padStart(2, "0");
-  if (lang === "he") return `${String(hours).padStart(2, "0")}:${mins}`;
   const suffix = hours >= 12 ? "PM" : "AM";
   return `${hours % 12 === 0 ? 12 : hours % 12}:${mins} ${suffix}`;
 }
