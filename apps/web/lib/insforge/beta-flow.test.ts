@@ -6,6 +6,7 @@ import { betaScreens, routes } from "../../components/flow/routes";
 import { betaProxy } from "../../proxy";
 import { betaSignOutPath } from "../surface";
 import { uuid } from "./flow/contract";
+import { SESSION_REQUEST_HEADER } from "./session-header";
 
 const origin = "https://beta.example.com";
 const user = { id: uuid(), email: "tester@example.com", emailVerified: true };
@@ -78,8 +79,8 @@ test("only the exact same-origin POST invokes InsForge sign-out", async () => {
     for (const headers of [
       {},
       { origin: "https://other.example" },
-      { origin, "sec-fetch-site": "cross-site" },
-      { origin, "next-action": "x" },
+      { origin, [SESSION_REQUEST_HEADER]: "1", "sec-fetch-site": "cross-site" },
+      { origin, [SESSION_REQUEST_HEADER]: "1", "next-action": "x" },
     ] as Record<string, string>[]) {
       const bad = request(betaSignOutPath, "POST", headers);
       expect((await betaProxy(bad, approved)).ok).toBe(false);
@@ -87,7 +88,10 @@ test("only the exact same-origin POST invokes InsForge sign-out", async () => {
     }
     expect(signOut).not.toHaveBeenCalled();
     expect((await betaProxy(request(betaSignOutPath), approved)).status).toBe(404);
-    const good = request(betaSignOutPath, "POST", { origin });
+    const good = new NextRequest("http://localhost:3000" + betaSignOutPath, {
+      method: "POST",
+      headers: { origin: "https://tempoflow.dev", [SESSION_REQUEST_HEADER]: "1", "sec-fetch-site": "same-origin" },
+    });
     expect((await betaProxy(good, approved)).headers.get("x-middleware-next")).toBe("1");
     expect((await POST(good)).status).toBe(204);
     expect(signOut).toHaveBeenCalledTimes(1);

@@ -1,3 +1,4 @@
+import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
 
 /**
@@ -167,7 +168,7 @@ export const betaSignOutPath = "/api/auth/insforge/sign-out";
 
 export function sameOriginSignOut(request: Request) {
   return request.method === "POST" &&
-    request.headers.get("origin") === new URL(request.url).origin &&
+    request.headers.get(SESSION_REQUEST_HEADER) === "1" &&
     request.headers.get("sec-fetch-site") !== "cross-site" &&
     !request.headers.has("next-action");
 }
