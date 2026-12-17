@@ -3,17 +3,79 @@
 begin;
 select set_config('test.owner', :'owner_id',true),set_config('test.other', :'other_id',true);
 update public.account_gate set approval_status = 'approved' where user_id in (:'owner_id',:'other_id');
-set local role authenticated;
 select set_config('request.jwt.claim.sub', :'owner_id',true);
 
+-- Seed a real owner row and an onboarded admin so missing data, onboarding
+-- and role checks cannot mask a broken admission check. Isolate each cause.
+savepoint admission;
+update public.profiles set onboarded_at=1 where user_id=:'owner_id';
+update public.account_gate set role='admin' where user_id=:'owner_id';
+insert into public.flow_items(id,user_id,kind,title,body,enabled)
+  values('89100000-0000-4000-8000-000000000099',:'owner_id','card','Private','Answer',true);
 do $$
+declare
+  owner_id uuid := current_setting('test.owner')::uuid;
+  scenario text;
+  call_sql text;
+  calls constant text[] := array[
+    'flow_ensure_profile()',
+    $q$flow_add_plan('[{"id":"89100000-0000-4000-8000-000000000009","title":"Denied","due_at":1}]')$q$,
+    $q$flow_check_task_links(jsonb_populate_record(null::public.tasks,jsonb_build_object('user_id',auth.uid())))$q$,
+    $q$flow_save_linked('tasks',gen_random_uuid(),false,'{"title":"Denied","priority":"low","status":"todo"}')$q$,
+    $q$flow_archive('flow_items','89100000-0000-4000-8000-000000000099',false)$q$,
+    'flow_connection_status()',
+    'flow_approvals()',
+    $q$flow_decide_approval(current_setting('test.other')::uuid,'revoked')$q$,
+    $q$flow_write_time_block('create',gen_random_uuid(),null,'2026-03-08','Denied',0,5,0,300000,'task')$q$,
+    'flow_stamp()'
+  ];
 begin
-  if public.account_is_active() or exists (select user_id from public.profiles)
-    or exists(select user_id from public.account_gate) then
-    raise exception 'unverified access';
+  -- Require a denial case for every new overload, including trigger helpers.
+  if (select count(*) from pg_proc where pronamespace='public'::regnamespace
+      and left(proname,5)='flow_') <> cardinality(calls)+2 then
+    raise exception 'update Flow denial coverage';
   end if;
+  foreach scenario in array array['unverified','pending','revoked','inactive','signed-out','anon'] loop
+    update auth.users set email_verified = scenario <> 'unverified' where id=owner_id;
+    update public.account_gate set is_active = scenario <> 'inactive',
+      approval_status = case when scenario in ('pending','revoked') then scenario else 'approved' end
+      where user_id=owner_id;
+    perform set_config('request.jwt.claim.sub',
+      case when scenario in ('signed-out','anon') then '' else owner_id::text end,true);
+    if scenario = 'anon' then
+      set local role anon;
+      if has_function_privilege('public.flow_admitted()','EXECUTE')
+         or has_function_privilege('public.flow_ready()','EXECUTE')
+         or has_any_column_privilege('public.flow_items','SELECT,INSERT,UPDATE')
+         or has_table_privilege('public.flow_items','DELETE') then
+        raise exception 'anonymous Flow grants';
+      end if;
+    else
+      set local role authenticated;
+      if public.flow_admitted() is distinct from false or public.flow_ready() is distinct from false
+        or exists(select from public.flow_items) then raise exception '%: exposed Flow data',scenario; end if;
+      update public.flow_items set enabled=false;
+      if found then raise exception '%: updated Flow data',scenario; end if;
+    end if;
+    foreach call_sql in array calls loop
+      begin
+        execute 'select public.' || call_sql;
+        raise exception '%: accepted %',scenario,call_sql;
+      exception when insufficient_privilege then null; end;
+    end loop;
+    begin
+      insert into public.flow_items(id,user_id,kind,title,body,enabled)
+        values(gen_random_uuid(),owner_id,'card','Denied','Answer',true);
+      raise exception '%: inserted Flow data',scenario;
+    exception when insufficient_privilege then null; end;
+    begin
+      delete from public.flow_items;
+      raise exception '%: allowed delete',scenario;
+    exception when insufficient_privilege then null; end;
+    reset role;
+  end loop;
 end $$;
-reset role;
+rollback to admission;
 update auth.users set email_verified = true where id in (:'owner_id',:'other_id');
 set local role authenticated;
 do $$
