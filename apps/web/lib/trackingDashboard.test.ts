@@ -82,18 +82,18 @@ describe("tracking copy follows the page language", () => {
     expect(formatBlockCount(3)).toBe("3 blocks");
   });
 
-  test("Hebrew minutes: one is spelled out, the rest are digits with the plural", () => {
-    expect(formatSessionMinutes(1, "he")).toBe("דקה אחת");
-    expect(formatSessionMinutes(2, "he")).toBe("2 דקות");
-    expect(formatSessionMinutes(5, "he")).toBe("5 דקות");
-    expect(formatSessionMinutes(60, "he")).toBe("60 דקות");
-    expect(formatSessionMinutes(0, "he")).toBe("0 דקות");
+  test("legacy locale uses English minute counts", () => {
+    expect(formatSessionMinutes(1, "he")).toBe("1 minute");
+    expect(formatSessionMinutes(2, "he")).toBe("2 minutes");
+    expect(formatSessionMinutes(5, "he")).toBe("5 minutes");
+    expect(formatSessionMinutes(60, "he")).toBe("60 minutes");
+    expect(formatSessionMinutes(0, "he")).toBe("0 minutes");
   });
 
-  test("Hebrew block counts", () => {
-    expect(formatBlockCount(1, "he")).toBe("בלוק אחד");
-    expect(formatBlockCount(2, "he")).toBe("2 בלוקים");
-    expect(formatBlockCount(0, "he")).toBe("0 בלוקים");
+  test("English block counts for legacy locale", () => {
+    expect(formatBlockCount(1, "he")).toBe("1 block");
+    expect(formatBlockCount(2, "he")).toBe("2 blocks");
+    expect(formatBlockCount(0, "he")).toBe("0 blocks");
   });
 
   test("day labels are words in the page language, not YYYY-MM-DD", () => {
@@ -101,8 +101,8 @@ describe("tracking copy follows the page language", () => {
     expect(formatTrackingDay("2026-10-16", "en")).toMatch(/^Fri,? 16 Oct$/);
     expect(formatTrackingDay("2026-11-01", "en")).toMatch(/^Sun,? 1 Nov$/);
     expect(formatTrackingDay("2026-10-16")).toMatch(/^Fri,? 16 Oct$/);
-    expect(formatTrackingDay("2026-10-16", "he")).toBe("יום ו׳, 16 באוק׳");
-    expect(formatTrackingDay("2026-11-01", "he")).toBe("יום א׳, 1 בנוב׳");
+    expect(formatTrackingDay("2026-10-16", "he")).toMatch(/^Fri,? 16 Oct$/);
+    expect(formatTrackingDay("2026-11-01", "he")).toMatch(/^Sun,? 1 Nov$/);
   });
 
   test("an unreadable day key is shown as written", () => {
@@ -110,14 +110,14 @@ describe("tracking copy follows the page language", () => {
     expect(formatTrackingDay("", "he")).toBe("");
   });
 
-  test("every track. key has English and Hebrew copy, and the Hebrew is not English", () => {
+  test("every track. key has the same English copy for legacy locales", () => {
     const keys = (Object.keys(MESSAGES.en) as MessageKey[]).filter((key) => key.startsWith("track."));
     expect(keys.length).toBeGreaterThan(20);
     for (const key of keys) {
       expect(MESSAGES.en[key].trim().length).toBeGreaterThan(0);
       expect(MESSAGES.he[key]?.trim().length ?? 0).toBeGreaterThan(0);
-      expect(MESSAGES.he[key]).not.toBe(MESSAGES.en[key]);
-      expect(MESSAGES.he[key]).toMatch(/[֐-׿]/);
+      expect(MESSAGES.he[key]).toBe(MESSAGES.en[key]);
+      expect(MESSAGES.he[key]).not.toMatch(/[֐-׿]/);
     }
   });
 });

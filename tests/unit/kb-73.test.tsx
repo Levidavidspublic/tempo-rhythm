@@ -49,7 +49,7 @@ if (process.env.KB73_ISOLATED !== "1") {
 
   const stubs: Record<string, string> = {
     "@/components/providers/ThemeProvider": `import React,{createContext,useContext,useEffect,useState}from"${web}/node_modules/react";const C=createContext(null);export function ThemeProvider({children}){const q=new URLSearchParams(location.search);const system=q.get("appearance")==="dark"?"dark":"light";const initial=q.get("preference")==="system"?"system":q.get("theme")==="dark"?"dark":"light";const[theme,setPreference]=useState(initial);const resolvedTheme=theme==="system"?system:theme;useEffect(()=>{document.documentElement.dataset.theme=resolvedTheme},[resolvedTheme]);function setTheme(next){window.__kb73Calls.push(next);setPreference(next)}return React.createElement(C.Provider,{value:{theme,resolvedTheme,setTheme}},children)}export function useTheme(){return useContext(C)}`,
-    "@/components/providers/LocaleProvider": `import React,{createContext,useContext,useEffect,useState}from"${web}/node_modules/react";import{translate}from"${web}/lib/i18n.ts";const C=createContext(null);export function LocaleProvider({children}){const[lang,setLang]=useState(new URLSearchParams(location.search).get("lang")==="he"?"he":"en");const dir=lang==="he"?"rtl":"ltr";useEffect(()=>{document.documentElement.lang=lang;document.documentElement.dir=dir},[lang,dir]);return React.createElement(C.Provider,{value:{lang,dir,setLang,t:key=>translate(lang,key)}},children)}export function useLocale(){return useContext(C)}`,
+    "@/components/providers/LocaleProvider": `import React,{createContext,useContext,useEffect,useState}from"${web}/node_modules/react";import{translate}from"${web}/lib/i18n.ts";const C=createContext(null);export function LocaleProvider({children}){const[lang,setLang]=useState(new URLSearchParams(location.search).get("lang")==="he"?"he":"en");const dir="ltr";useEffect(()=>{document.documentElement.lang=lang;document.documentElement.dir=dir},[lang,dir]);return React.createElement(C.Provider,{value:{lang,dir,setLang,t:key=>translate(lang,key)}},children)}export function useLocale(){return useContext(C)}`,
     "next/link": `import React from"${web}/node_modules/react";export default function Link({href,children,...rest}){return React.createElement("a",{href,...rest},children)}`,
   };
 
@@ -89,7 +89,7 @@ if (process.env.KB73_ISOLATED !== "1") {
       if (url.pathname !== "/") return new Response("not found", { status: 404 });
       const lang = url.searchParams.get("lang") === "he" ? "he" : "en";
       const theme = url.searchParams.get("theme") === "dark" || url.searchParams.get("appearance") === "dark" ? "dark" : "light";
-      return new Response(`<!doctype html><html lang="${lang}" dir="${lang === "he" ? "rtl" : "ltr"}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body><div id="root"></div><script type="module" src="/${js}"></script></body></html>`, { headers: { "content-type": "text/html" } });
+      return new Response(`<!doctype html><html lang="${lang}" dir="ltr" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body><div id="root"></div><script type="module" src="/${js}"></script></body></html>`, { headers: { "content-type": "text/html" } });
     } });
   }
 
@@ -137,8 +137,8 @@ if (process.env.KB73_ISOLATED !== "1") {
     for (const [lang, theme, label, next, expectedIcon] of [
       ["en", "light", "Switch to dark mode", "dark", "Moon"],
       ["en", "dark", "Switch to light mode", "light", "Sun"],
-      ["he", "light", "מעבר למצב כהה", "dark", "Moon"],
-      ["he", "dark", "מעבר למצב בהיר", "light", "Sun"],
+      ["he", "light", "Switch to dark mode", "dark", "Moon"],
+      ["he", "dark", "Switch to light mode", "light", "Sun"],
     ] as const) {
       test(`${lang === "en" ? "English" : "Hebrew"} ${theme} ${lang === "en" ? `shows ${expectedIcon}, names ${next} action, and sets explicit ${next}` : `names the ${next} action with ${expectedIcon}`}`, async () => {
         const page = await open(390, `lang=${lang}&theme=${theme}`);
@@ -182,9 +182,9 @@ if (process.env.KB73_ISOLATED !== "1") {
     test("gallery language switch updates the name without changing theme", async () => {
       const page = await open(390, "gallery=1");
       expect(await page.locator(".kb73-theme-toggle").getAttribute("aria-label")).toBe(en.switchDark);
-      await page.getByRole("button", { name: "עברית" }).click();
+      expect(await page.getByRole("button", { name: "עברית" }).count()).toBe(0);
       expect(await page.locator(".kb73-theme-toggle").getAttribute("aria-label")).toBe(he.switchDark);
-      expect(await page.locator("main").getAttribute("dir")).toBe("rtl");
+      expect(await page.locator("main").getAttribute("dir")).toBe("ltr");
       expect(await calls(page)).toEqual([]);
       await page.close();
     }, 90_000);
@@ -209,7 +209,7 @@ if (process.env.KB73_ISOLATED !== "1") {
         const page = await open(width, `lang=${lang}&theme=${theme}`);
         expect(await page.locator("main").count()).toBe(1);
         expect(await page.locator("h1").count()).toBe(1);
-        expect(await page.locator("html").getAttribute("dir")).toBe(lang === "he" ? "rtl" : "ltr");
+        expect(await page.locator("html").getAttribute("dir")).toBe("ltr");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         const motion = await page.locator(".kb73-theme-toggle").evaluate(node => getComputedStyle(node).transitionDuration.split(",").map(value => parseFloat(value)).filter(Number.isFinite));
         expect(motion.every(duration => duration <= 0.01)).toBe(true);

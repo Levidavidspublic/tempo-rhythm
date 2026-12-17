@@ -174,7 +174,7 @@ function ProgressContent() {
 type ProgressValuesProps = { readonly points: readonly WeekPoint[]; readonly lang: Lang };
 
 function dateLabel(ms: number, lang: Lang): string {
-  return new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-US", {
+  return new Intl.DateTimeFormat("en-US", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -286,7 +286,7 @@ const galleryStates: readonly GalleryState[] = ["default", "empty", "loading", "
 
 /** Isolated browser fixture: fictional values, real chart/table views and working controls. */
 export function Kb07Gallery({ initialLang = "en" }: { readonly initialLang?: Lang }) {
-  const [lang, setLang] = useState<Lang>(initialLang);
+  const lang = "en";
   const [state, setState] = useState<GalleryState>("default");
   const [weeks, setWeeks] = useState<4 | 8>(4);
   const defaultButton = useRef<HTMLButtonElement>(null);
@@ -295,7 +295,7 @@ export function Kb07Gallery({ initialLang = "en" }: { readonly initialLang?: Lan
     : galleryPoints.slice(0, state === "overflow" ? 8 : weeks);
 
   return (
-    <main className="kb07-gallery" dir={lang === "he" ? "rtl" : "ltr"} lang={lang}>
+    <main className="kb07-gallery" dir="ltr" lang={lang}>
       <h1>{copy("kb07.gallery.title")}</h1>
       <nav className="kb07-gallery__controls" aria-label={copy("kb07.gallery.title")}>
         {galleryStates.map((name) => (
@@ -305,9 +305,6 @@ export function Kb07Gallery({ initialLang = "en" }: { readonly initialLang?: Lan
         ))}
       </nav>
       <div className="kb07-gallery__controls">
-        <button type="button" onClick={() => setLang(lang === "en" ? "he" : "en")}>
-          {copy("kb07.gallery.language")}: {copy("kb07.gallery.otherLanguage")}
-        </button>
         <button type="button" aria-pressed={weeks === 4} onClick={() => setWeeks(4)}>{copy("kb07.gallery.range4")}</button>
         <button type="button" aria-pressed={weeks === 8} onClick={() => setWeeks(8)}>{copy("kb07.gallery.range8")}</button>
       </div>

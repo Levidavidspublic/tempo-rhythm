@@ -20,7 +20,7 @@ import {
 } from "./ui";
 
 export function Explore() {
-  const { screen, t, lang, id, rows, account } = useFlow();
+  const { screen, id, rows, account } = useFlow();
   const [query, set] = useState("");
   const [period, choose] = useState("week");
   if (screen === "study") return <Study />;
@@ -30,19 +30,16 @@ export function Explore() {
       <>
         <section>
           <p>
-            {t(
-              "No tasks yet? Capture one line and choose what to keep.",
-              "אין משימות? אפשר לכתוב שורה ולבחור מה לשמור."
-            )}
+            No tasks yet? Capture one line and choose what to keep.
           </p>
           <To className="primary" screen="dump" />
         </section>
         <section>
-          <p>{t("Start a blank page or use a template.", "אפשר לפתוח דף ריק או לבחור תבנית.")}</p>
+          <p>Start a blank page or use a template.</p>
           <To screen="newPage" />
         </section>
         <section>
-          <p>{t("Add a habit to check off today.", "אפשר להוסיף הרגל ולסמן אותו היום.")}</p>
+          <p>Add a habit to check off today.</p>
           <To screen="habits" />
         </section>
       </>
@@ -52,7 +49,7 @@ export function Explore() {
   const match = (s: string) => s.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const search = (
     <Field
-      label={t("Search", "חיפוש")}
+      label="Search"
       type="search"
       value={query}
       onChange={(e) => set(e.target.value)}
@@ -66,7 +63,7 @@ export function Explore() {
         s !== "command" &&
         !routes[s].path.includes(":") &&
         (s !== "approvals" || account.access?.isAdmin) &&
-        match(routes[s][lang])
+        match(routes[s].en)
     );
     return (
       <>
@@ -74,7 +71,7 @@ export function Explore() {
         <div className="tiles palette-list">
           {list.map((s) => (
             <To key={s} screen={s}>
-              {routes[s][lang]}
+              {routes[s].en}
               <ArrowUpRight size={16} aria-hidden="true" />
             </To>
           ))}
@@ -124,21 +121,21 @@ export function Explore() {
   const catalog = [
     {
       slug: "reading-list",
-      title: t("Reading list", "רשימת קריאה"),
-      description: t("Group your reading notes.", "קיבוץ דפי קריאה."),
-      permissions: t("Read notes", "קריאת דפים"),
+      title: "Reading list",
+      description: "Group your reading notes.",
+      permissions: "Read notes",
     },
     {
       slug: "week-view",
-      title: t("Week at a glance", "מבט שבועי"),
-      description: t("Show the week’s events together.", "הצגת אירועי השבוע יחד."),
-      permissions: t("Read calendar", "קריאת לוח השנה"),
+      title: "Week at a glance",
+      description: "Show the week’s events together.",
+      permissions: "Read calendar",
     },
     {
       slug: "quiet-clock",
-      title: t("Quiet clock", "שעון שקט"),
-      description: t("A simple clock for breaks.", "שעון פשוט להפסקות."),
-      permissions: t("None", "ללא"),
+      title: "Quiet clock",
+      description: "A simple clock for breaks.",
+      permissions: "None",
     },
   ];
   if (screen === "plugin") {
@@ -147,9 +144,9 @@ export function Explore() {
       <section>
         <h2>{entry.title}</h2>
         <p>{entry.description}</p>
-        <h3>{t("Requested permissions", "הרשאות מבוקשות")}</h3>
+        <h3>Requested permissions</h3>
         <p>{entry.permissions}</p>
-        <p>{t("Example only. Installation is unavailable.", "דוגמה בלבד. אין אפשרות התקנה.")}</p>
+        <p>Example only. Installation is unavailable.</p>
         <To screen="marketplace" />
       </section>
     ) : (
@@ -173,7 +170,7 @@ export function Explore() {
   );
 }
 function Modules() {
-  const { rows, id, device, toggle, create, update, remove, run, go, t } = useFlow();
+  const { rows, id, device, toggle, create, update, remove, run, go } = useFlow();
   const item = rows.flow_items.find((r) => r._id === id);
   const [body, set] = useState(item?.body ?? "");
   if (id && !item) return <Missing back="modules" />;
@@ -181,11 +178,11 @@ function Modules() {
     <>
       <label>
         <input type="checkbox" checked={device.plainMode} onChange={() => toggle("plainMode")} />
-        {t("Plain mode", "מצב פשוט")}
+        Plain mode
       </label>
       <Form
         className="paper"
-        label={item ? t("Approve outline", "אישור המתווה") : t("Preview draft", "תצוגה מקדימה")}
+        label={item ? "Approve outline" : "Preview draft"}
         submit={async (d) => {
           const title = value(d, "title");
           if (item) {
@@ -201,12 +198,12 @@ function Modules() {
         <Field
           required
           name="title"
-          label={t("Name", "שם")}
+          label="Name"
           defaultValue={item?.title}
           maxLength={200}
         />
         <Area
-          label={t("Markdown outline", "מתווה Markdown")}
+          label="Markdown outline"
           required
           value={body}
           onChange={(e) => set(e.target.value)}
@@ -223,7 +220,7 @@ function Modules() {
             )
           }
         >
-          {t("Discard", "ויתור")}
+          Discard
         </Button>
       ) : (
         <>
@@ -235,10 +232,10 @@ function Modules() {
               </To>
               {m.enabled ? (
                 <Button onClick={() => run(() => update("flow_items", m._id, { enabled: false }))}>
-                  {t("Turn off", "כיבוי")}
+                  Turn off
                 </Button>
               ) : (
-                <small>{t("Off", "כבוי")}</small>
+                <small>Off</small>
               )}
             </div>
           ))}
@@ -249,7 +246,7 @@ function Modules() {
   );
 }
 function Study() {
-  const { rows, create, update, remove, t } = useFlow();
+  const { rows, create, update, remove } = useFlow();
   const [reveal, set] = useState("");
   const [edit, select] = useState("");
   const [scores, score] = useState<Record<string, boolean>>({});
@@ -267,7 +264,7 @@ function Study() {
           select("");
           set("");
         }}
-        label={current ? t("Save", "שמירה") : t("Add card", "הוספת כרטיס")}
+        label={current ? "Save" : "Add card"}
         submit={(d) => {
           const fields = { title: value(d, "title"), body: value(d, "body") };
           return current
@@ -276,14 +273,14 @@ function Study() {
         }}
       >
         <Field
-          label={t("Question", "שאלה")}
+          label="Question"
           name="title"
           maxLength={200}
           required
           defaultValue={current?.title}
         />
         <Area
-          label={t("Answer", "תשובה")}
+          label="Answer"
           name="body"
           required
           maxLength={20000}
@@ -296,22 +293,22 @@ function Study() {
           <h2 dir="auto">{c.title}</h2>
           {c._id in scores && (
             <small>
-              {scores[c._id] ? t("Remembered", "זכרתי") : t("Practice again", "לתרגל שוב")}
+              {scores[c._id] ? "Remembered" : "Practice again"}
             </small>
           )}
           {reveal === c._id ? (
             <>
               <p dir="auto">{c.body}</p>
               <div className="line">
-                <Button onClick={() => rate(c._id, true)}>{t("I knew it", "ידעתי")}</Button>
-                <Button onClick={() => rate(c._id, false)}>{t("Again", "שוב")}</Button>
+                <Button onClick={() => rate(c._id, true)}>I knew it</Button>
+                <Button onClick={() => rate(c._id, false)}>Again</Button>
               </div>
             </>
           ) : (
-            <Button onClick={() => set(c._id)}>{t("Reveal", "הצגת תשובה")}</Button>
+            <Button onClick={() => set(c._id)}>Reveal</Button>
           )}
           <div className="line">
-            <Button onClick={() => select(c._id)}>{t("Edit", "עריכה")}</Button>
+            <Button onClick={() => select(c._id)}>Edit</Button>
             <Remove onClick={() => remove("flow_items", c._id)} />
           </div>
         </section>
@@ -320,7 +317,7 @@ function Study() {
   );
 }
 function Stats({ period, choose }: { period: string; choose: (s: string) => void }) {
-  const { screen, rows, day, cal, t, prefs } = useFlow();
+  const { screen, rows, day, cal, prefs } = useFlow();
   const start =
     period === "week"
       ? week(day, prefs.weekStartsOn)
@@ -343,12 +340,12 @@ function Stats({ period, choose }: { period: string; choose: (s: string) => void
   for (const r of rows.habit_check_ins)
     add(
       r,
-      rows.habits.find((h) => h._id === r.habitId)?.name ?? t("Check-in", "סימון"),
+      rows.habits.find((h) => h._id === r.habitId)?.name ?? "Check-in",
       "habit",
       r.habitId
     );
   for (const r of rows.goals) add(r, r.title, "goal");
-  for (const r of rows.focus_blocks) add(r, r.label ?? t("Focus", "מיקוד"), "tracking");
+  for (const r of rows.focus_blocks) add(r, r.label ?? "Focus", "tracking");
   if (screen === "activity")
     return activity.length ? (
       activity
@@ -367,16 +364,16 @@ function Stats({ period, choose }: { period: string; choose: (s: string) => void
   const goals = rows.goals.filter((g) => during(g.updatedAt));
   const stats = [
     [
-      t("Tasks done", "משימות שהושלמו"),
+      "Tasks done",
       rows.tasks.filter((r) => r.completedAt != null && during(r.completedAt)).length,
     ],
     [
-      t("Habit check-ins", "סימוני הרגלים"),
+      "Habit check-ins",
       rows.habit_check_ins.filter((r) => r.localDate >= start && r.localDate <= day).length,
     ],
-    [t("Pages edited", "דפים שנערכו"), rows.notes.filter((r) => during(r.updatedAt)).length],
+    ["Pages edited", rows.notes.filter((r) => during(r.updatedAt)).length],
     [
-      t("Focus minutes", "דקות מיקוד"),
+      "Focus minutes",
       Math.round(
         rows.focus_blocks
           .filter((r) => during(r.startedAtMs))
@@ -384,7 +381,7 @@ function Stats({ period, choose }: { period: string; choose: (s: string) => void
       ),
     ],
     [
-      t("Average goal progress", "התקדמות ממוצעת במטרות"),
+      "Average goal progress",
       Math.round(goals.reduce((a, g) => a + (g.progressPercent ?? 0), 0) / (goals.length || 1)) +
         "%",
     ],
@@ -392,13 +389,13 @@ function Stats({ period, choose }: { period: string; choose: (s: string) => void
   return (
     <>
       <Select
-        label={t("Period", "תקופה")}
+        label="Period"
         value={period}
         onChange={(e) => choose(e.target.value)}
         items={{
-          day: t("Today", "היום"),
-          week: t("This week", "השבוע"),
-          month: t("This month", "החודש"),
+          day: "Today",
+          week: "This week",
+          month: "This month",
         }}
       />
       {!activity.some((r) => during(r.updatedAt)) ? (

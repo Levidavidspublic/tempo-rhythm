@@ -83,12 +83,12 @@ describe("/ask-founder", () => {
     expect(html).not.toMatch(/<(form|button|input|textarea)\b/);
   });
 
-  test("Hebrew shows the Hebrew copy and keeps the address left-to-right", () => {
+  test("The legacy locale shows English copy and keeps the address left-to-right", () => {
     const html = renderAskFounder("he");
     expect(html).toContain(`>${translate("he", "set.founder.title")}</h1>`);
     for (const key of ["set.founder.sub", "set.founder.mail", "set.founder.mailHelp"] as const) {
       expect(html).toContain(translate("he", key));
-      expect(html).not.toContain(translate("en", key));
+      expect(html).toContain(translate("en", key));
     }
     expect(html).toContain('<span dir="ltr">amit@tempoflow.app</span>');
   });

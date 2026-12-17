@@ -101,7 +101,7 @@ function render(noteId?: string): string {
 }
 
 /** Latin words a reader sees or hears (text and labels), leaving out the user's own text. */
-function latinLabels(markup: string): string[] {
+function hebrewLabels(markup: string): string[] {
   const labels = [...markup.matchAll(/\s(?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map(
     (match) => match[1] ?? ""
   );
@@ -109,7 +109,7 @@ function latinLabels(markup: string): string[] {
     .join(" ")
     .replace(/&(?:amp|lt|gt|quot|#x27|#39|nbsp);/g, " ");
   for (const own of OWN_TEXT) seen = seen.split(own).join(" ");
-  return seen.match(/[A-Za-z]+/g) ?? [];
+  return seen.match(/[א-ת]+/g) ?? [];
 }
 
 const views: { name: string; setup: () => void; noteId?: string }[] = [
@@ -158,10 +158,10 @@ describe("notes views inside the shell", () => {
       expect(render(view.noteId)).not.toContain("<main");
     });
 
-    test(`${view.name}: the Hebrew render has no Latin label besides the user's text`, () => {
+    test(`${view.name}: the legacy locale shows English labels besides the user's text`, () => {
       lang = "he";
       view.setup();
-      expect(latinLabels(render(view.noteId))).toEqual([]);
+      expect(hebrewLabels(render(view.noteId))).toEqual([]);
     });
   }
 

@@ -2,18 +2,14 @@
 
 import { BrandMark, Wordmark } from "@tempo/ui/brand";
 import Link from "next/link";
-import { useEffect } from "react";
 import { ThemeToggle } from "@/components/marketing/ThemeToggle";
-import { LanguageSwitch } from "@/components/marketing-pages/MarketingChrome";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { getLandingCopy, type SampleLine } from "@/lib/landing-copy";
 
 /**
  * The landing page's body (apps/web/app/page.tsx).
  * @source docs/design/claude-export/design-system/landing.html
- * Words come from lib/landing-copy.ts. The language is the site's (LocaleProvider: ?lang=, then
- * the choice saved on this device, then English), like /about and /changelog; Hebrew is right to
- * left. Insets use start/end so the hero cards and badges mirror in Hebrew.
+ * English text and metadata come from lib/landing-copy.ts.
  */
 
 const CONTACT_EMAIL = "amit@tempoflow.app";
@@ -60,12 +56,8 @@ const EXAMPLE_WEEK = [
 export function LandingPage() {
   const { lang, dir } = useLocale();
   const copy = getLandingCopy(lang);
-  const arrow = dir === "rtl" ? "←" : "→";
+  const arrow = "→";
 
-  // The server picks the <title> from ?lang= only; follow the saved choice too.
-  useEffect(() => {
-    document.title = copy.meta.title;
-  }, [copy]);
 
   const { hero, features, coach, pricing, letter, closing, footer } = copy;
 
@@ -74,7 +66,6 @@ export function LandingPage() {
       <nav className={`${wrap} flex flex-wrap items-center gap-4 py-6 md:gap-8`}>
         <Link href="/" className="flex items-center gap-3" aria-label={copy.nav.home}>
           <BrandMark size={32} />
-          {/* The wordmark is a flex row: kept left to right so Hebrew doesn't read it "Flow Tempo". */}
           <span dir="ltr">
             <Wordmark size={22} />
           </span>
@@ -94,7 +85,6 @@ export function LandingPage() {
           </a>
         </div>
         {/* Phones: on the logo's row. Wider screens: after the section links. */}
-        <LanguageSwitch long={false} className="ms-auto md:ms-0" />
         <div className="flex items-center gap-2">
           <ThemeToggle />
           <Link href="/sign-in" className={ctaGhost}>
@@ -458,7 +448,6 @@ export function LandingPage() {
           </div>
           <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-mkt-dark-border pt-6 font-mono text-caption text-mkt-dark-fg-subtle">
             <span>{footer.license}</span>
-            <LanguageSwitch long className="font-sans" />
             <span>{footer.status}</span>
           </div>
         </div>

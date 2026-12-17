@@ -467,9 +467,9 @@ describe("preferences and notifications", () => {
     expect(setTheme).toHaveBeenCalledWith("dark");
     expect(updatePreferences).toHaveBeenLastCalledWith({ theme: "dark" });
 
-    await press(option("he"));
-    expect(setLang).toHaveBeenCalledWith("he");
-    expect(updatePreferences).toHaveBeenLastCalledWith({ locale: "he" });
+    expect(() => option("he")).toThrow("Missing option he");
+    expect(setLang).not.toHaveBeenCalled();
+    expect(updatePreferences).not.toHaveBeenCalledWith({ locale: "he" });
 
     await change(findById(view, "pref-week-start"), { value: "0" });
     expect(updatePreferences).toHaveBeenLastCalledWith({ weekStartsOn: 0 });
@@ -484,17 +484,17 @@ describe("preferences and notifications", () => {
     await press(findById(view, "pref-in-app"));
     expect(updatePreferences).toHaveBeenLastCalledWith({ inAppNotifications: false });
 
-    expect(updatePreferences).toHaveBeenCalledTimes(6);
+    expect(updatePreferences).toHaveBeenCalledTimes(5);
     expect(setTheme).toHaveBeenCalledTimes(1);
     expect(view.textContent).not.toContain("{");
   });
 
-  test("the account's language applies when the browser has none of its own; Saturday is always offered", async () => {
+  test("the account's language is ignored when the browser has none of its own; Saturday is always offered", async () => {
     const stored = prefs as Prefs;
     stored.locale = "he";
     try {
       const view = await render((<PreferencesForm />) as ReactElement);
-      expect(setLang).toHaveBeenCalledWith("he");
+      expect(setLang).not.toHaveBeenCalled();
       expect(updatePreferences).not.toHaveBeenCalled();
       const values: string[] = [];
       walk(findById(view, "pref-week-start"), (node) => {

@@ -1,4 +1,3 @@
-/** KB-67 selected-nag phrase feedback. Hebrew is machine-drafted for Amit's native read. */
 export const en = {
   "phrase.saving": "Saving this phrase…",
   "phrase.savingEarlier": "Finishing an earlier save. Your new words are still here.",
@@ -20,25 +19,7 @@ export const en = {
   "gallery.overflow": "Long words",
 } as const;
 
-export const he: Record<keyof typeof en, string> = {
-  "phrase.saving": "שומרים את המשפט…",
-  "phrase.savingEarlier": "השמירה הקודמת מסתיימת. המילים החדשות עדיין כאן.",
-  "phrase.saved": "המשפט נוסף אל {label}.",
-  "phrase.addedTo": "המשפט נוסף אל {label}.",
-  "phrase.canEnable": "המשפט נוסף אל {label}. עכשיו אפשר להפעיל את התזכורת.",
-  "phrase.error": "המשפט לא נשמר. המילים עדיין כאן, ואפשר לנסות שוב.",
-  "phrase.earlierError": "משפט קודם עבור {label} לא נשמר. המילים החדשות עדיין כאן.",
-  "suggest.pending": "מחפשים הצעות עבור {label}…",
-  "gallery.title": "מצבי עריכת משפטים",
-  "gallery.controls": "בחירת מצב לעריכת משפטים",
-  "gallery.default": "מוכן",
-  "gallery.empty": "אין הצעות",
-  "gallery.pending": "בהמתנה",
-  "gallery.success": "נשמר",
-  "gallery.error": "שגיאה",
-  "gallery.disabled": "לא זמין",
-  "gallery.overflow": "מילים ארוכות",
-};
+export const he = en;
 
 export type Kb67Lang = "en" | "he";
 export type Kb67Key = keyof typeof en;
@@ -47,6 +28,6 @@ export function kb67t(
   key: Kb67Key,
   values?: Readonly<Record<string, string>>
 ): string {
-  const message: string = (lang === "he" ? he : en)[key];
+  const message: string = en[key];
   return values ? message.replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? "") : message;
 }

@@ -178,7 +178,7 @@ describe("formatting", () => {
     });
     expect(dayLabel(new Date(2026, 9, 14, 9).getTime(), today, end, "he")).toEqual({
       kind: "day",
-      weekday: "ד׳",
+      weekday: "Wed",
       day: 14,
     });
   });

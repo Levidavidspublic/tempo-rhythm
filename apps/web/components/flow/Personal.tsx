@@ -49,7 +49,7 @@ function exportLocal(rows: Row<"memories">[]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function Memories() {
-  const { rows, screen, t, create, remove, run, update } = useFlow();
+  const { rows, screen, create, remove, run, update } = useFlow();
   const [q, set] = useState("");
   const [review, show] = useState<ReturnType<typeof candidates>>([]);
   const [count, report] = useState("");
@@ -66,7 +66,7 @@ function Memories() {
         }
       }
     } finally {
-      report(`${t("Completed ", "הושלמו ") + done} / ${items.length}`);
+      report(`${"Completed " + done} / ${items.length}`);
     }
   }
   if (screen === "importMemory")
@@ -90,18 +90,18 @@ function Memories() {
             }}
           >
             <Select
-              label={t("Source", "מקור")}
+              label="Source"
               name="source"
               items={{
                 chatgpt: "ChatGPT",
                 claude: "Claude",
                 grok: "Grok",
-                other: t("Other", "אחר"),
+                other: "Other",
               }}
             />
-            <Area required label={t("One memory per line", "זיכרון בכל שורה")} name="sourceText" />
+            <Area required label="One memory per line" name="sourceText" />
             <Button className="primary" type="submit">
-              {t("Review", "בדיקה")}
+              Review
             </Button>
           </form>
         ) : (
@@ -118,9 +118,9 @@ function Memories() {
                 />
                 <bdi>{item.content}</bdi> · {item.source}{" "}
                 {item.duplicate
-                  ? t("(duplicate)", "(כפול)")
+                  ? "(duplicate)"
                   : item.content.length > 2000
-                    ? t("(too long)", "(ארוך מדי)")
+                    ? "(too long)"
                     : ""}
               </label>
             ))}
@@ -137,9 +137,9 @@ function Memories() {
                 })
               }
             >
-              {t("Keep selected", "שמירת הבחירה")}
+              Keep selected
             </Button>
-            <Button onClick={() => show([])}>{t("Discard", "ויתור")}</Button>
+            <Button onClick={() => show([])}>Discard</Button>
           </>
         )}
       </>
@@ -150,30 +150,30 @@ function Memories() {
       <Form
         clear
         className="line"
-        label={t("Remember", "שמירה")}
+        label="Remember"
         submit={(d) => create("memories", memory(value(d, "content"), null))}
       >
-        <Field required maxLength={2000} name="content" label={t("New memory", "זיכרון חדש")} />
+        <Field required maxLength={2000} name="content" label="New memory" />
       </Form>
       <div className="line">
         <To screen="importMemory" />
         <Button onClick={() => exportLocal(rows.memories)}>
-          {t("Export Markdown", "ייצוא Markdown")}
+          Export Markdown
         </Button>
         <Button
           disabled={!rows.memories.length}
           onClick={() => {
-            if (confirm(t("Forget all memories?", "לשכוח את כל הזיכרונות?")))
+            if (confirm("Forget all memories?"))
               run(() => batch(rows.memories, (m) => remove("memories", m._id)));
           }}
         >
-          {t("Forget all", "שכחת הכול")}
+          Forget all
         </Button>
       </div>
       <output>{count}</output>
       <Field
         type="search"
-        label={t("Search", "חיפוש")}
+        label="Search"
         value={q}
         onChange={(e) => set(e.target.value)}
       />
@@ -185,7 +185,7 @@ function Memories() {
             submit={(d) => update("memories", m._id, { content: value(d, "text") })}
           >
             <Area
-              label={t("Memory", "זיכרון")}
+              label="Memory"
               required
               name="text"
               maxLength={2000}
@@ -194,11 +194,11 @@ function Memories() {
           </Form>
           <Button
             onClick={() => {
-              if (confirm(t("Forget this memory?", "לשכוח את הזיכרון?")))
+              if (confirm("Forget this memory?"))
                 run(() => remove("memories", m._id));
             }}
           >
-            {t("Forget", "שכחה")}
+            Forget
           </Button>
         </section>
       ))}
@@ -206,7 +206,7 @@ function Memories() {
   );
 }
 export function Reminders() {
-  const { t, rows, answers, answer, cal, day, go } = useFlow();
+  const { rows, answers, answer, cal, day, go } = useFlow();
   return (
     <>
       {rows.nags.map((n) => {
@@ -222,17 +222,17 @@ export function Reminders() {
                   go("tracking");
                 }}
               >
-                {t("Do now", "עכשיו")}
+                Do now
               </Button>
               <Button
                 onClick={() => answer(n._id, { answer: "snooze", until: Date.now() + 600000 })}
               >
-                {t("In 10 minutes", "בעוד 10 דקות")}
+                In 10 minutes
               </Button>
               <Button
                 onClick={() => answer(n._id, { answer: "notToday", until: cal.at(shift(day, 1)) })}
               >
-                {t("Not today", "לא היום")}
+                Not today
               </Button>
             </div>
           </section>
@@ -242,12 +242,12 @@ export function Reminders() {
   );
 }
 function Nags() {
-  const { rows, t, run, create, remove, update } = useFlow();
+  const { rows, run, create, remove, update } = useFlow();
   return (
     <>
       <Form
         clear
-        label={t("Review phrase", "בדיקת הניסוח")}
+        label="Review phrase"
         submit={(d) => {
           const text = value(d, "phrase");
           if (!text || /\p{Extended_Pictographic}/u.test(text)) return fail("validation");
@@ -258,11 +258,11 @@ function Nags() {
           });
         }}
       >
-        <Field required name="label" maxLength={60} label={t("Label", "כותרת")} />
+        <Field required name="label" maxLength={60} label="Label" />
         <Field
           required
           name="phrase"
-          label={t("Your words, without emoji", "במילים שלך, ללא אימוג׳י")}
+          label="Your words, without emoji"
         />
       </Form>
       <Reminders />
@@ -285,7 +285,7 @@ function Nags() {
                     )
                   }
                 >
-                  {t("Accept wording", "אישור הניסוח")}
+                  Accept wording
                 </Button>
               )}
             </div>
@@ -295,9 +295,9 @@ function Nags() {
               disabled={!n.phrases?.some((p) => p.status === "accepted")}
               onClick={() => run(() => update("nags", n._id, { enabled: !n.enabled }))}
             >
-              {n.enabled ? t("Pause", "השהיה") : t("Enable", "הפעלה")}
+              {n.enabled ? "Pause" : "Enable"}
             </Button>
-            <Button onClick={() => run(() => remove("nags", n._id))}>{t("Remove", "הסרה")}</Button>
+            <Button onClick={() => run(() => remove("nags", n._id))}>Remove</Button>
           </div>
         </section>
       ))}
@@ -310,7 +310,7 @@ export function crisis(input: string) {
   );
 }
 function Coach() {
-  const { rows, t, run, create, update, day, cal, client, uid } = useFlow();
+  const { rows, run, create, update, day, cal, client, uid } = useFlow();
   const settings = rows.coach_settings[0];
   const [dial, set] = useState(settings?.dial ?? 5);
   const [text, write] = useState("");
@@ -321,12 +321,9 @@ function Coach() {
   if (crisis(text))
     return (
       <section role="alert">
-        <h2>{t("Help is available", "יש עזרה זמינה")}</h2>
+        <h2>Help is available</h2>
         <p>
-          {t(
-            "If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust. In Israel, call 101 for an emergency or 1201 for emotional support.",
-            "בסכנה או במחשבות על פגיעה עצמית, יש לפנות עכשיו לשירותי החירום ולשתף אדם קרוב. בישראל אפשר להתקשר ל־101 בחירום או לער״ן ב־1201 לתמיכה נפשית."
-          )}
+          If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust. In Israel, call 101 for an emergency or 1201 for emotional support.
         </p>
         <Button
           onClick={() => {
@@ -334,7 +331,7 @@ function Coach() {
             review("");
           }}
         >
-          {t("Clear text", "ניקוי הטקסט")}
+          Clear text
         </Button>
       </section>
     );
@@ -342,14 +339,11 @@ function Coach() {
     return (
       <section className="hero">
         <Mascot pose="resting" />
-        <h2>{t("Feel the ground beneath your feet.", "להרגיש את הרצפה מתחת לכפות הרגליים.")}</h2>
+        <h2>Feel the ground beneath your feet.</h2>
         <p>
-          {t(
-            "For ten seconds, name one thing you can see.",
-            "במשך עשר שניות, לתת שם לדבר אחד שנמצא מולך."
-          )}
+          For ten seconds, name one thing you can see.
         </p>
-        <Button onClick={() => ground(false)}>{t("Return", "חזרה")}</Button>
+        <Button onClick={() => ground(false)}>Return</Button>
       </section>
     );
   return (
@@ -358,27 +352,21 @@ function Coach() {
         <div className="coach-turn">
           <Mascot />
           <p>
-            {t(
-              "Live replies need provider setup. You can review a local action here.",
-              "מענה חי דורש חיבור לספק. אפשר לבדוק כאן פעולה מקומית."
-            )}
+            Live replies need provider setup. You can review a local action here.
           </p>
         </div>
         <div className="line">
-          <Button onClick={() => ground(true)}>{t("I feel overwhelmed", "יש לי עומס")}</Button>
-          <Button onClick={() => panel(!voice)}>{t("Voice", "שיחה קולית")}</Button>
+          <Button onClick={() => ground(true)}>I feel overwhelmed</Button>
+          <Button onClick={() => panel(!voice)}>Voice</Button>
           <To screen="history" />
         </div>
         {voice && (
           <section className="voice">
             <p>
-              {t(
-                "Voice is unavailable until a provider is approved. No microphone is in use.",
-                "שיחה קולית דורשת ספק מאושר. המיקרופון אינו בשימוש."
-              )}
+              Voice is unavailable until a provider is approved. No microphone is in use.
             </p>
             <Button className="link" onClick={() => panel(false)}>
-              {t("Use text", "מעבר לטקסט")}
+              Use text
             </Button>
             <To screen="tracking" />
           </section>
@@ -386,7 +374,7 @@ function Coach() {
         <div className="composer stack">
           {" "}
           <Area
-            label={t("Draft an action", "טיוטת פעולה")}
+            label="Draft an action"
             value={text}
             onChange={(e) => {
               write(e.target.value);
@@ -396,9 +384,9 @@ function Coach() {
           {!proposal ? (
             <div className="line">
               {Object.entries({
-                tasks: t("Plan tasks", "תכנון משימות"),
-                notes: t("Note", "דף"),
-                templates: t("Template", "תבנית"),
+                tasks: "Plan tasks",
+                notes: "Note",
+                templates: "Template",
               }).map(([key, label]) => (
                 <Button
                   className={key === "tasks" ? "primary" : undefined}
@@ -416,12 +404,12 @@ function Coach() {
           ) : (
             <section>
               <h2>
-                {t("Review", "בדיקה")} ·{" "}
+                Review ·{" "}
                 {proposal === "tasks"
-                  ? t("Tasks", "משימות")
+                  ? "Tasks"
                   : proposal === "notes"
-                    ? t("Note", "דף")
-                    : t("Template", "תבנית")}
+                    ? "Note"
+                    : "Template"}
               </h2>
               <p dir="auto">{text}</p>
               <Button
@@ -459,18 +447,18 @@ function Coach() {
                   )
                 }
               >
-                {t("Accept and save", "אישור ושמירה")}
+                Accept and save
               </Button>
-              <Button onClick={() => review("")}>{t("Cancel", "ביטול")}</Button>
+              <Button onClick={() => review("")}>Cancel</Button>
             </section>
           )}
         </div>
       </div>{" "}
       <section className="coach-panel">
-        <h2>{t("Coach intensity", "עוצמת האימון")}</h2>
+        <h2>Coach intensity</h2>
         <Mascot pose={dial < 4 ? "leaning" : "steady"} />
         <Field
-          label={`${t("Coach intensity", "עוצמת האימון")} · ${dial}`}
+          label={`${"Coach intensity"} · ${dial}`}
           type="range"
           min={0}
           max={10}
@@ -479,7 +467,7 @@ function Coach() {
         />
         <div className="line">
           <Button onClick={() => set(Math.max(0, dial - 2))}>
-            {t("Bad day", "יום קשה")} · {dial} → {Math.max(0, dial - 2)}
+            Bad day · {dial} → {Math.max(0, dial - 2)}
           </Button>
           <Button
             onClick={() =>
@@ -490,7 +478,7 @@ function Coach() {
               )
             }
           >
-            {t("Save dial", "שמירת העוצמה")}
+            Save dial
           </Button>
         </div>
       </section>
@@ -498,17 +486,14 @@ function Coach() {
   );
 }
 export function Personal() {
-  const { screen, rows, t, mock } = useFlow();
+  const { screen, rows, mock } = useFlow();
   const [id, set] = useState("");
   if (screen === "coach")
     return mock ? (
       <Coach />
     ) : (
       <p>
-        {t(
-          "Live replies and voice are off during the beta.",
-          "מענה חי ושיחה קולית אינם זמינים בגרסת הבטא."
-        )}
+        Live replies and voice are off during the beta.
       </p>
     );
   if (screen === "nags") return <Nags />;
@@ -524,7 +509,7 @@ export function Personal() {
       ) : (
         rows.conversations.map((c) => (
           <Button key={c._id} aria-pressed={id === c._id} onClick={() => set(c._id)}>
-            <bdi>{c.title || t("Conversation", "שיחה")}</bdi>
+            <bdi>{c.title || "Conversation"}</bdi>
           </Button>
         ))
       )}
@@ -533,10 +518,10 @@ export function Personal() {
         <section key={m._id}>
           <small>
             {m.role === "user"
-              ? t("You", "אתם")
+              ? "You"
               : m.role === "assistant"
-                ? t("Coach", "אימון")
-                : t("System", "מערכת")}
+                ? "Coach"
+                : "System"}
           </small>
           <p dir="auto">{m.content}</p>
         </section>

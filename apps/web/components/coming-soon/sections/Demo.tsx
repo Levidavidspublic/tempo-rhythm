@@ -238,7 +238,7 @@ export function Demo() {
                   flex: "none",
                 }}
               ></span>
-              Works in English and Hebrew.
+              Write in any language.
             </li>
           </ul>
           <div

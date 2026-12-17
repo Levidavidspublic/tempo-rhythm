@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { InsforgePlanTimeline } from "@/components/day-timeline/InsforgePlanTimeline";
-import { useLocale } from "@/components/providers/LocaleProvider";
 import { toDateInputValue } from "@/lib/calendar/date-math";
 import getInsforgeClient from "@/lib/insforge/client";
 import { useInsforgeSession } from "@/lib/insforge/session";
@@ -54,11 +53,11 @@ async function day(uid: string, date: string, start: number, end: number): Promi
 
 export function InsforgeToday() {
   const session = useInsforgeSession();
-  const { lang } = useLocale();
+
   const { startMs, endMs } = useLocalDayBounds();
   const [retry, setRetry] = useState(0);
   if (session.status !== "signedIn")
-    return <output>{lang === "he" ? "בטעינה…" : "Loading your day…"}</output>;
+    return <output>Loading your day…</output>;
   const date = toDateInputValue(new Date(startMs));
   return (
     <OwnerDay
@@ -85,8 +84,7 @@ function OwnerDay({
   end: number;
   retry: () => void;
 }) {
-  const { lang } = useLocale();
-  const he = lang === "he";
+
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState(false);
@@ -116,14 +114,14 @@ function OwnerDay({
   if (failed)
     return (
       <main role="alert">
-        {he ? "הטעינה נכשלה." : "Couldn’t load your day."}{" "}
+        Couldn’t load your day.{" "}
         <button type="button" onClick={retry}>
-          {he ? "ניסיון נוסף" : "Try again"}
+          Try again
         </button>
       </main>
     );
   if (!snapshot)
-    return <output aria-busy="true">{he ? "היום שלך בטעינה…" : "Loading your day…"}</output>;
+    return <output aria-busy="true">Loading your day…</output>;
   const current = snapshot;
   async function run(action: () => Promise<void>) {
     if (busy.current) return;
@@ -213,12 +211,12 @@ function OwnerDay({
   }
   const next = current.tasks.find((task) => task.status !== "done");
   return (
-    <main className="tp-page tp-page--wide" dir={he ? "rtl" : "ltr"}>
+    <main className="tp-page tp-page--wide" dir="ltr">
       <header className="tp-pagehead">
         <div>
-          <p>{he ? "היום" : "Today"}</p>
+          <p>Today</p>
           <h1 className="tp-pagehead__title">
-            {new Intl.DateTimeFormat(he ? "he" : "en", {
+            {new Intl.DateTimeFormat("en", {
               weekday: "long",
               day: "numeric",
               month: "long",
@@ -228,7 +226,7 @@ function OwnerDay({
       </header>
       {next && (
         <section className="tp-card">
-          <h2>{he ? "המשימה הבאה" : "Next task"}</h2>
+          <h2>Next task</h2>
           <p>
             <bdi>{next.title}</bdi>
           </p>
@@ -243,7 +241,7 @@ function OwnerDay({
       >
         <fieldset disabled={pending} className="tp-field">
           <label className="tp-label" htmlFor="day-intention">
-            {he ? "כוונה" : "Intention"}
+            Intention
           </label>
           <textarea
             id="day-intention"
@@ -253,7 +251,7 @@ function OwnerDay({
             onChange={(event) => setIntention(event.target.value)}
           />
           <fieldset>
-            <legend>{he ? "איך האנרגיה שלך עכשיו?" : "How is your energy right now?"}</legend>
+            <legend>How is your energy right now?</legend>
             {(["low", "medium", "high"] as const).map((value, index) => (
               <label key={value} className="tp-choice">
                 <input
@@ -262,7 +260,7 @@ function OwnerDay({
                   checked={energy === value}
                   onChange={() => setEnergy(value)}
                 />
-                {(he ? ["שקטה", "יציבה", "גבוהה"] : ["Quiet", "Steady", "Push"])[index]}
+                {(["Quiet", "Steady", "Push"])[index]}
               </label>
             ))}
           </fieldset>
@@ -274,12 +272,12 @@ function OwnerDay({
               energy === (current.plan?.energy ?? null)
             }
           >
-            {he ? "שמירה" : "Save day"}
+            Save day
           </button>
         </fieldset>
       </form>
       <section className="tp-card">
-        <h2>{he ? "משימות" : "Tasks"}</h2>
+        <h2>Tasks</h2>
         {current.tasks.length ? (
           <ul>
             {current.tasks.map((task) => (
@@ -293,12 +291,12 @@ function OwnerDay({
                   />
                   <bdi>{task.title}</bdi>
                 </label>
-                {task.repeat_cfg_id && <small>{he ? "משימה חוזרת" : "Recurring task"}</small>}
+                {task.repeat_cfg_id && <small>Recurring task</small>}
               </li>
             ))}
           </ul>
         ) : (
-          <p>{he ? "אין משימות להיום." : "No tasks due today."}</p>
+          <p>No tasks due today.</p>
         )}
         <form
           onSubmit={(event) => {
@@ -306,7 +304,7 @@ function OwnerDay({
             void run(addTask);
           }}
         >
-          <label htmlFor="today-new-task">{he ? "משימה חדשה" : "New task"}</label>
+          <label htmlFor="today-new-task">New task</label>
           <input
             className="tp-input"
             id="today-new-task"
@@ -316,15 +314,13 @@ function OwnerDay({
             onChange={(event) => setTitle(event.target.value)}
           />
           <button className="tp-btn" type="submit" disabled={pending || !title.trim()}>
-            {he ? "הוספת משימה" : "Add task"}
+            Add task
           </button>
         </form>
       </section>
       {error && (
         <div role="alert">
-          {he
-            ? "השמירה נכשלה. הטיוטה עדיין כאן."
-            : "Could not save this version. Your draft is still here."}
+          Could not save this version. Your draft is still here.
           <button
             className="tp-btn"
             type="button"
@@ -337,24 +333,22 @@ function OwnerDay({
               })
             }
           >
-            {he ? "טעינת הגרסה שנשמרה והשוואה" : "Load saved version to compare"}
+            Load saved version to compare
           </button>
         </div>
       )}
       {reviewed && (
         <section className="tp-card" aria-live="polite">
-          <h2>{he ? "הגרסה השמורה" : "Saved version"}</h2>
-          <p>{current.plan?.intention ?? (he ? "ללא כוונה" : "No intention set")}</p>
+          <h2>Saved version</h2>
+          <p>{current.plan?.intention ?? ("No intention set")}</p>
           <p>
             {current.plan?.energy
               ? {
-                  low: he ? "שקטה" : "Quiet",
-                  medium: he ? "יציבה" : "Steady",
-                  high: he ? "גבוהה" : "Push",
+                  low: "Quiet",
+                  medium: "Steady",
+                  high: "Push",
                 }[current.plan.energy]
-              : he
-                ? "ללא בחירת אנרגיה"
-                : "No energy selected"}
+              : "No energy selected"}
           </p>
           <button
             className="tp-btn"
@@ -365,7 +359,7 @@ function OwnerDay({
               setReviewed(false);
             }}
           >
-            {he ? "שימוש בגרסה השמורה" : "Use saved version"}
+            Use saved version
           </button>
         </section>
       )}
@@ -373,7 +367,7 @@ function OwnerDay({
         <InsforgePlanTimeline localDate={date} />
       </section>
       <Link className="tp-btn" href="/notes">
-        {he ? "הדפים שלי" : "My pages"}
+        My pages
       </Link>
     </main>
   );

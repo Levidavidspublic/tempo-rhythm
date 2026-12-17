@@ -223,11 +223,11 @@ describe("the coach library renders Tempo's cards", () => {
     expect(render(CASES["template accepted"] as ProgramProposal)).not.toContain("Show all of it");
   });
 
-  test("Hebrew: the same card in the page language, the person's own words unchanged", () => {
+  test("Legacy locale: English card, the person's own words unchanged", () => {
     const html = render(CASES["task accepted"] as ProgramProposal, { lang: "he" });
     expect(html).toContain(translate("he", "proposal.accepted"));
     expect(html).toContain(`>${translate("he", "proposal.undo")}<`);
     expect(html).toContain("Call");
-    expect(html).not.toContain("Done. You can undo");
+    expect(html).toContain("Done. You can undo");
   });
 });

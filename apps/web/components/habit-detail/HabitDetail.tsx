@@ -151,7 +151,7 @@ function DetailBody({
   today: Date;
   online: boolean;
 }) {
-  const { t, lang } = useLocale();
+  const { t } = useLocale();
   const check = useMutation(api.habitCheckIns.check);
   const undo = useMutation(api.habitCheckIns.undo);
   const update = useMutation(api.habits.update);
@@ -176,7 +176,7 @@ function DetailBody({
     logged,
   });
   const anyLogged = [...logged].some((key) => key >= gridStartKey && key <= todayKey);
-  const locale = lang === "he" ? "he-IL" : "en-GB";
+  const locale = "en-GB";
   const dayMonth = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
 
   const toggle = (localDate: string) => {

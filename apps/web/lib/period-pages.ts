@@ -6,7 +6,6 @@
 import { parseTempoBlocks } from "@tempo/utils";
 import { applyTemplateTokens, dayTokens, newBlockId, tempoFence } from "@/lib/editor/markdown-model";
 import type { Lang } from "@/lib/i18n";
-import { localizedStarterBody } from "@/lib/period-page-bodies";
 
 export type PeriodKind = "daily" | "weekly";
 
@@ -87,7 +86,7 @@ export function weekTokens(monday: string, lang: Lang = "en"): Record<string, st
   const start = toUtc(monday);
   if (!start) throw new Error(`Not a date: ${monday}`);
   const end = new Date(start.getTime() + 6 * DAY_MS);
-  const locale = lang === "he" ? "he-IL" : "en-GB";
+  const locale = "en-GB";
   const range = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).formatRange(
     start,
     end,
@@ -98,7 +97,7 @@ export function weekTokens(monday: string, lang: Lang = "en"): Record<string, st
     week,
     range,
     year: weekKey(monday).slice(0, 4),
-    title: lang === "he" ? `שבוע ${week}` : `Week ${week}`,
+    title: `Week ${week}`,
   };
 }
 
@@ -120,8 +119,7 @@ function withoutTemplateBlocks(body: string): string {
  * The title and body of a new dated page made from `templateBody`. Known {{tokens}} are filled
  * (date, weekday, day, week, range, year, title); unknown ones stay as typed. The body opens with
  * the page-meta block that says what the page is (NT-07: it is the truth, and `notes.pageType`
- * and `notes.date` mirror it). For a weekly page the date is the week's Monday. A Hebrew page
- * made from the unchanged English starter gets the Hebrew starter outline instead.
+ * and `notes.date` mirror it). For a weekly page the date is the week's Monday.
  */
 export function periodPageDraft(
   kind: PeriodKind,
@@ -138,7 +136,6 @@ export function periodPageDraft(
     type: "page-meta",
     data: { pageType: kind, date: iso, tags: [] },
   });
-  const template = localizedStarterBody(kind, templateBody, lang);
-  const prose = applyTemplateTokens(withoutTopHeading(withoutTemplateBlocks(template)), tokens);
+  const prose = applyTemplateTokens(withoutTopHeading(withoutTemplateBlocks(templateBody)), tokens);
   return { title: tokens.title ?? iso, body: `${meta}${prose}` };
 }

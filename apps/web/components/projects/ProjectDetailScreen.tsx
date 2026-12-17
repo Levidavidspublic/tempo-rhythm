@@ -525,7 +525,7 @@ export function Kb09Gallery({ lang = "en" }: { lang?: "en" | "he" }) {
   const shownTitle =
     view === "overflow" ? `${title} — ${kb09t(lang, "gallery.longText").repeat(12)}` : title;
   return (
-    <main className="kb09-project" lang={lang} dir={lang === "he" ? "rtl" : "ltr"}>
+    <main className="kb09-project" lang={lang} dir="ltr">
       <div className="kb09-gallery">
         <h1 className="tp-page-title">{kb09t(lang, "gallery.title")}</h1>
         <fieldset className="kb09-gallery__states">

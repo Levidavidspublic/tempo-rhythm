@@ -10,9 +10,8 @@ import {
 } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { useTheme } from "@/components/providers/ThemeProvider";
-import type { Lang } from "@/lib/insforge/flow/contract";
 import { routes, type Screen } from "./routes";
-import { Button, type Translate } from "./ui";
+import { Button } from "./ui";
 
 // The mark and poses are the original, static SVGs from the Zen brand kit.
 export function Brand() {
@@ -82,19 +81,15 @@ function parent(screen: Screen) {
 
 export function PageTitle({
   screen,
-  lang,
   day,
-  t,
 }: {
   screen: Screen;
-  lang: Lang;
   day: string;
-  t: Translate;
 }) {
   const area = parent(screen);
-  const crumb = area && area !== screen ? routes[area][lang] : t("Pages", "דפים");
+  const crumb = area && area !== screen ? routes[area].en : "Pages";
   if (screen === "today") {
-    const date = new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", {
+    const date = new Intl.DateTimeFormat("en-GB", {
       timeZone: "UTC",
       weekday: "long",
       day: "numeric",
@@ -102,23 +97,23 @@ export function PageTitle({
     }).format(new Date(day));
     return (
       <div className="page-head">
-        <h1 className="eyebrow">{routes.today[lang]}</h1>
+        <h1 className="eyebrow">{routes.today.en}</h1>
         <time className="display" dateTime={day}>
           {date}
         </time>
-        <span className="tag">{t("Daily", "יומי")}</span>
+        <span className="tag">Daily</span>
       </div>
     );
   }
   return (
     <div className="page-head">
       {screen !== "onboarding" && <p className="eyebrow">{crumb}</p>}
-      <h1 className="display">{routes[screen][lang]}</h1>
+      <h1 className="display">{routes[screen].en}</h1>
     </div>
   );
 }
 
-type NavProps = { lang: Lang; t: Translate; screen: Screen; go: (key: Screen) => void };
+type NavProps = { screen: Screen; go: (key: Screen) => void };
 const tabs = {
   today: Sun,
   tasks: CheckSquare,
@@ -127,10 +122,10 @@ const tabs = {
   command: LayoutGrid,
 };
 
-export function Rail({ lang, t, screen, go }: NavProps) {
+export function Rail({ screen, go }: NavProps) {
   const link = (key: Screen) => (
     <Button key={key} aria-current={key === screen ? "page" : undefined} onClick={() => go(key)}>
-      {routes[key][lang]}
+      {routes[key].en}
     </Button>
   );
   return (
@@ -138,17 +133,17 @@ export function Rail({ lang, t, screen, go }: NavProps) {
       <span className="brand">Tempo Flow</span>
       <Button className="jump" onClick={() => go("command")}>
         <Search size={17} />
-        {t("Search or jump to", "חיפוש או מעבר")}
+        Search or jump to
         <kbd dir="ltr">⌘ K</kbd>
       </Button>
-      <nav aria-label={t("Main", "ראשי")}>
+      <nav aria-label="Main">
         {(["today", "tasks", "coach", "dump"] as const).map(link)}
       </nav>
-      <nav aria-label={t("Pages", "דפים")}>
-        <p className="eyebrow">{t("Pages", "דפים")}</p>
+      <nav aria-label="Pages">
+        <p className="eyebrow">Pages</p>
         {(["notes", "calendar", "projects", "habits", "tracking", "search"] as const).map(link)}
       </nav>
-      <nav aria-label={t("More", "עוד")}>
+      <nav aria-label="More">
         {link("command")}
         {link("settings")}
       </nav>
@@ -156,10 +151,10 @@ export function Rail({ lang, t, screen, go }: NavProps) {
   );
 }
 
-export function Dock({ lang, t, screen, go }: NavProps) {
+export function Dock({ screen, go }: NavProps) {
   const active = parent(screen);
   return (
-    <nav className="dock" aria-label={t("Main", "ראשי")}>
+    <nav className="dock" aria-label="Main">
       {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => {
         const Icon = tabs[k];
         return (
@@ -170,7 +165,7 @@ export function Dock({ lang, t, screen, go }: NavProps) {
             onClick={() => go(k)}
           >
             <Icon size={20} aria-hidden="true" />
-            {k === "command" ? t("More", "עוד") : routes[k][lang]}
+            {k === "command" ? "More" : routes[k].en}
           </Button>
         );
       })}
@@ -182,17 +177,13 @@ export function TopBar({
   intro,
   name,
   mock,
-  t,
   go,
-  toggle,
   exit,
 }: {
   intro: boolean;
   name: string;
   mock: boolean;
-  t: Translate;
   go: (key: Screen) => void;
-  toggle: () => void;
   exit: () => void;
 }) {
   const initials = name
@@ -202,21 +193,19 @@ export function TopBar({
     .map((s) => Array.from(s)[0])
     .join("")
     .toLocaleUpperCase();
-  const leave = mock ? t("Exit practice", "סיום התנסות") : t("Sign out", "יציאה");
+  const leave = mock ? "Exit practice" : "Sign out";
   return (
     <header className="topbar">
       <Brand />
       <div className="status">
         <Mascot />
-        <span>{mock ? t("Practice", "התנסות") : t("Steady", "יציב")}</span>
+        <span>{mock ? "Practice" : "Steady"}</span>
       </div>
-      <Button className="quiet-button" onClick={toggle}>
-        {t("עברית", "English")}
-      </Button>
+
       {!intro && (
         <Button
           className="quiet-button avatar"
-          aria-label={t("Profile", "פרופיל")}
+          aria-label="Profile"
           onClick={() => go("profile")}
         >
           <span>{initials || <UserRound size={18} />}</span>

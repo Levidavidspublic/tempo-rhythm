@@ -4,7 +4,6 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { type KeyboardEvent, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon } from "@/components/tempo/TpIcon";
-import type { Lang } from "@/lib/i18n";
 import { callView, minutesLow } from "@/lib/voice-call";
 import type { VoiceSessionState } from "./voiceSession";
 
@@ -19,8 +18,6 @@ type Props = {
   online: boolean;
   micOn: boolean;
   lines: readonly CallLine[];
-  /** The call's language (the page language stays as it is). */
-  callLang: Lang;
   minutesLeft?: number;
   /** Something the coach did in the call, with a 5-minute Undo. */
   action?: { text: string; onUndo: () => void };
@@ -29,7 +26,6 @@ type Props = {
   onEnd: () => void;
   onClose: () => void;
   onRetry: () => void;
-  onCallLang?: (lang: Lang) => void;
   onReadAloud?: (line: CallLine) => void;
   onPushStart?: () => void;
   onPushEnd?: () => void;
@@ -44,7 +40,7 @@ type Props = {
  */
 export function VoiceCall(props: Props) {
   const { t } = useLocale();
-  const { session, connecting, ended, online, micOn, lines, callLang, minutesLeft } = props;
+  const { session, connecting, ended, online, micOn, lines, minutesLeft } = props;
   const view = callView({ session, connecting, ended, online, micOn });
   const [holding, setHolding] = useState(false);
   const [reading, setReading] = useState<string | null>(null);
@@ -66,7 +62,6 @@ export function VoiceCall(props: Props) {
     else endPush();
   };
 
-  const nextLang: Lang = callLang === "en" ? "he" : "en";
   const low = minutesLeft !== undefined && minutesLow(minutesLeft);
 
   return (
@@ -95,21 +90,6 @@ export function VoiceCall(props: Props) {
                     <TpIcon name="clock" size="sm" />
                     <span className="tp-num">{minutesLeft}</span> <span>{low ? t("vc.minutesLow") : t("vc.minutes")}</span>
                   </span>
-                ) : null}
-                {props.onCallLang ? (
-                  <button
-                    className="tp-lang-chip"
-                    type="button"
-                    aria-label={t("vc.lang")}
-                    data-component="LanguageChip"
-                    onClick={() => props.onCallLang?.(nextLang)}
-                  >
-                    <TpIcon name="globe" size="sm" />
-                    <span lang={callLang}>{callLang === "en" ? "English" : "עברית"}</span>
-                    <span className="tp-lang-chip__other" lang={nextLang}>
-                      {nextLang === "en" ? "English" : "עברית"}
-                    </span>
-                  </button>
                 ) : null}
               </div>
             </div>

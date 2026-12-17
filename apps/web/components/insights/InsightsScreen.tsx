@@ -76,7 +76,6 @@ const RANGE_NAME: Record<InsightsRange, MessageKey> = {
   "4w": "ins.r4w.name",
   "3m": "ins.r3m.name",
 };
-/** Sparklines run with time: in Hebrew the oldest week is on the right, like the Day Grid. */
 const RTL_FLIP = "rtl:-scale-x-100";
 const RANGE_SUB: Record<InsightsRange, MessageKey> = {
   "2w": "ins.sub.2w",
@@ -421,7 +420,6 @@ function WeeksGlance({
               <Kpi.Title>{t("wk.focus")}</Kpi.Title>
             </Kpi.Header>
             <Kpi.Content>
-              {/* Words and numbers ("6 שע׳ 0 דק׳"): tp-num's left-to-right would read it backwards in Hebrew. */}
               <Kpi.Value className="tabular-nums">
                 {formatMinutes(glance.focusMinutes, minutes)}
               </Kpi.Value>
@@ -465,11 +463,11 @@ function WeeksGlance({
 /**
  * The Day Grid with the weekday names along it, Monday first. Up to seven weeks read like a
  * calendar, a row per week; three months get a column per week, so the grid stays short on a
- * phone. The grid and the names both run right to left in Hebrew.
+ * phone.
  */
 function DaysGrid({ glance, weeks }: { glance: InsightsGlance; weeks: number }) {
-  const { t, lang } = useLocale();
-  const dayName = new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", {
+  const { t } = useLocale();
+  const dayName = new Intl.DateTimeFormat("en-GB", {
     weekday: "short",
     day: "numeric",
     month: "short",

@@ -11,7 +11,6 @@ type Kb61Copy = {
   gallerySaved: string;
 };
 
-// Hebrew is machine-drafted for native review; wording stays plural/impersonal.
 export const kb61Copy: Record<"en" | "he", Kb61Copy> = {
   en: {
     saving: "Saving habit…",
@@ -25,16 +24,5 @@ export const kb61Copy: Record<"en" | "he", Kb61Copy> = {
     galleryError: "Show save error",
     gallerySaved: "Habits saved",
   },
-  he: {
-    saving: "ההרגל נשמר…",
-    closing: "סגירת החלונית אינה מבטלת את השמירה.",
-    error: "לא ניתן לשמור את ההרגל. הטיוטה עדיין כאן. אפשר לנסות לשמור שוב.",
-    retry: "ניסיון שמירה נוסף",
-    galleryTitle: "חלונית הרגל",
-    galleryOpen: "פתיחת חלונית הרגל",
-    galleryNext: "השמירה הבאה",
-    gallerySuccess: "שמירה מוצלחת",
-    galleryError: "הצגת שגיאת שמירה",
-    gallerySaved: "הרגלים שנשמרו",
-  },
+  get he() { return this.en; },
 };

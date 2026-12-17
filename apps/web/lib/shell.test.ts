@@ -29,8 +29,8 @@ describe("crumbsFor: every screen", () => {
       const en = read(crumbs, "en");
       const he = read(crumbs, "he");
       for (const text of en) expect(text.trim().length).toBeGreaterThan(0);
-      for (const text of he) expect(text).toMatch(HEBREW);
-      expect(he).not.toEqual(en);
+      for (const text of he) expect(text).not.toMatch(HEBREW);
+      expect(he).toEqual(en);
     },
   );
   test("screen labels are message keys in both languages", () => {
@@ -46,11 +46,11 @@ describe("crumbsFor: pages", () => {
     const crumbs = crumbsFor("/notes/k17abc", "  Weekend reset ");
     expect(crumbs).toEqual({ section: "top.crumb", current: { text: "Weekend reset" } });
     expect(read(crumbs, "en")).toEqual(["Pages", "Weekend reset"]);
-    expect(read(crumbs, "he")).toEqual(["דפים", "Weekend reset"]);
+    expect(read(crumbs, "he")).toEqual(["Pages", "Weekend reset"]);
   });
   test("a page with no title reads Pages › Untitled", () => {
     expect(read(crumbsFor("/notes/k17abc", ""), "en")).toEqual(["Pages", "Untitled"]);
-    expect(read(crumbsFor("/notes/k17abc", "   "), "he")).toEqual(["דפים", "ללא כותרת"]);
+    expect(read(crumbsFor("/notes/k17abc", "   "), "he")).toEqual(["Pages", "Untitled"]);
   });
   test("while the page loads, or when it can't be shown, only the section shows", () => {
     expect(crumbsFor("/notes/k17abc")).toEqual({ section: null, current: { key: "top.crumb" } });
@@ -62,7 +62,7 @@ describe("crumbsFor: pages", () => {
   test("the page list and the week opener are screens, not pages", () => {
     expect(read(crumbsFor("/notes", "ignored"), "en")).toEqual(["Pages", "Notes"]);
     expect(read(crumbsFor("/week/2026-W42"), "en")).toEqual(["Pages", "This week"]);
-    expect(read(crumbsFor("/week"), "he")).toEqual(["דפים", "השבוע"]);
+    expect(read(crumbsFor("/week"), "he")).toEqual(["Pages", "This week"]);
   });
   test("pageIdFor finds the id only on a single page route", () => {
     expect(pageIdFor("/notes/k17abc")).toBe("k17abc");
@@ -76,7 +76,7 @@ describe("crumbsFor: pages", () => {
 describe("crumbsFor: settings", () => {
   test("settings sub-pages read Settings › the sub-page", () => {
     expect(read(crumbsFor("/settings/preferences"), "en")).toEqual(["Settings", "Preferences"]);
-    expect(read(crumbsFor("/settings/preferences"), "he")).toEqual(["הגדרות", "העדפות"]);
+    expect(read(crumbsFor("/settings/preferences"), "he")).toEqual(["Settings", "Preferences"]);
     expect(read(crumbsFor("/settings/profile"), "en")).toEqual(["Settings", "Profile"]);
     expect(read(crumbsFor("/settings/integrations"), "en")).toEqual(["Settings", "Integrations"]);
     expect(read(crumbsFor("/settings/privacy"), "en")).toEqual(["Settings", "Privacy"]);
@@ -95,19 +95,19 @@ describe("crumbsFor: settings", () => {
 });
 
 describe("crumbsFor: other screens", () => {
-  const cases: [string, string[], string[]][] = [
-    ["/today", ["Pages", "Today"], ["דפים", "היום"]],
-    ["/tracking", ["Pages", "Session tracking"], ["דפים", "מעקב ריכוז"]],
-    ["/history", ["Pages", "Coach history"], ["דפים", "היסטוריית מאמן"]],
-    ["/goals/abc", ["Pages", "Goals"], ["דפים", "מטרות"]],
-    ["/projects/abc/kanban", ["Pages", "Projects"], ["דפים", "פרויקטים"]],
-    ["/templates/editor/abc", ["Pages", "Templates"], ["דפים", "תבניות"]],
-    ["/modules/preview/abc", ["Pages", "Modules"], ["דפים", "מודולים"]],
-    ["/command", ["Pages", "Command"], ["דפים", "פקודות"]],
+  const cases: [string, string[]][] = [
+    ["/today", ["Pages", "Today"]],
+    ["/tracking", ["Pages", "Session tracking"]],
+    ["/history", ["Pages", "Coach history"]],
+    ["/goals/abc", ["Pages", "Goals"]],
+    ["/projects/abc/kanban", ["Pages", "Projects"]],
+    ["/templates/editor/abc", ["Pages", "Templates"]],
+    ["/modules/preview/abc", ["Pages", "Modules"]],
+    ["/command", ["Pages", "Command"]],
   ];
-  test.each(cases)("%s", (route, en, he) => {
+  test.each(cases)("%s", (route, en) => {
     expect(read(crumbsFor(route), "en")).toEqual(en);
-    expect(read(crumbsFor(route), "he")).toEqual(he);
+    expect(read(crumbsFor(route), "he")).toEqual(en);
   });
   test("a sibling route is not a sub-route", () => {
     expect(read(crumbsFor("/goals-old"), "en")).toEqual(["Pages"]);
@@ -115,7 +115,7 @@ describe("crumbsFor: other screens", () => {
   test("an unknown route shows the section name, never an English fallback", () => {
     const crumbs = crumbsFor("/somewhere");
     expect(crumbs.current).toEqual({ key: "top.crumb" satisfies MessageKey });
-    expect(read(crumbs, "he")).toEqual(["דפים"]);
+    expect(read(crumbs, "he")).toEqual(["Pages"]);
   });
 });
 

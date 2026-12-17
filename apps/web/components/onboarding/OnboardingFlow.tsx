@@ -10,7 +10,6 @@ import { StateLoading, StateOffline, useOnline } from "@/components/settings/sta
 import { TpIcon } from "@/components/tempo/TpIcon";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { Lang } from "@/lib/i18n";
 import { clampDial } from "@/lib/settings/dial";
 import {
   finishArgs,
@@ -45,8 +44,6 @@ function rememberStep(step: number) {
 /**
  * Onboarding (docs/design/v3/screens/web/onboarding.html): five steps in the AuthCard, one per
  * view, "Step n of 5", Back after step 1, `?step=1..5` opens a step.
- *   1 language + reading font: the shell's own switches (LocaleProvider, ThemeProvider), the
- *     language also saved with preferences.update.
  *   2 name (optional): sent once, on finish, with users.completeOnboarding. Skipping this step
  *     sends no name; skipping a later step keeps the name that was entered.
  *   3 coach dial: coach.setDial when it changed.
@@ -56,7 +53,7 @@ function rememberStep(step: number) {
  */
 export function OnboardingFlow() {
   const router = useRouter();
-  const { t, lang, setLang } = useLocale();
+  const { t } = useLocale();
   const { dyslexia, setDyslexia } = useTheme();
   const online = useOnline();
   const profile = useQuery(api.users.getProfile, {});
@@ -65,7 +62,6 @@ export function OnboardingFlow() {
   const setCoachDial = useMutation(api.coach.setDial);
   const createNote = useMutation(api.notes.create);
   const updateNote = useMutation(api.notes.update);
-  const updatePreferences = useMutation(api.preferences.update);
   const [step, setStep] = useState<OnboardingStep>(1);
   const [typed, setTyped] = useState<string | null>(null);
   const [nameSkipped, setNameSkipped] = useState(false);
@@ -213,11 +209,6 @@ export function OnboardingFlow() {
     go(step + 1);
   };
 
-  const onLanguage = (next: Lang) => {
-    setLang(next);
-    // The device switch already applied; the stored preference is a mirror.
-    void updatePreferences({ locale: next }).catch(() => {});
-  };
 
   const stepTitle = (id: string, text: string, lede: string) => (
     <div className="ob-step__head">
@@ -262,36 +253,6 @@ export function OnboardingFlow() {
           <section className="ob-step" aria-labelledby="s1-title">
             {stepTitle("s1-title", t("set.onb.s1Title"), t("set.onb.s1Lede"))}
             <div className="ob-fieldsets">
-              <fieldset className="ob-fieldset">
-                <legend className="tp-label">{t("set.onb.langLegend")}</legend>
-                <label className="tp-choice" data-component="Radio">
-                  <input
-                    className="tp-radio"
-                    type="radio"
-                    name="language"
-                    value="en"
-                    checked={lang === "en"}
-                    onChange={() => onLanguage("en")}
-                  />
-                  <span className="tp-choice__text">
-                    <span lang="en">English</span>
-                  </span>
-                </label>
-                <label className="tp-choice" data-component="Radio">
-                  <input
-                    className="tp-radio"
-                    type="radio"
-                    name="language"
-                    value="he"
-                    checked={lang === "he"}
-                    onChange={() => onLanguage("he")}
-                  />
-                  <span className="tp-choice__text">
-                    <span lang="he">עברית</span>
-                    <span className="tp-choice__hint">{t("set.onb.heHint")}</span>
-                  </span>
-                </label>
-              </fieldset>
               <fieldset className="ob-fieldset">
                 <legend className="tp-label">{t("set.onb.fontLegend")}</legend>
                 <label className="tp-choice" data-component="Radio">
