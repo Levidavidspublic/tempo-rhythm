@@ -8,6 +8,7 @@ import { useState } from "react";
 import { requestInsforgeOtp, verifyInsforgeOtp } from "@/app/sign-in/insforge-actions";
 import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
 import { DATA_BACKEND } from "@/lib/backend-flag";
+import { useBetaAccess } from "@/lib/insforge/beta-entry";
 import { normalizeSignInEmail } from "@/lib/email-link-sign-in";
 import { attachPreviewSignInHost, previewSignInHintForPage } from "@/lib/preview-sign-in-origin";
 
@@ -384,6 +385,7 @@ function PageCard({
   onReset,
   otherHref,
 }: PageCardProps) {
+  const beta = useBetaAccess() !== null;
   const isSignUp = flow === "sign-up";
   let description = "No password. We'll email you a link that signs you in.";
   if (otp) {
@@ -465,15 +467,17 @@ function PageCard({
               <span>{submitText}</span>
             </button>
           </form>
-          <p className="tp-auth-card__foot">
-            {isSignUp ? "Already have an account? " : "Don't have an account? "}
-            <Link
-              href={otherHref}
-              className="font-semibold text-foreground underline underline-offset-2"
-            >
-              {isSignUp ? "Sign in" : "Create one"}
-            </Link>
-          </p>
+          {!beta && (
+            <p className="tp-auth-card__foot">
+              {isSignUp ? "Already have an account? " : "Don't have an account? "}
+              <Link
+                href={otherHref}
+                className="font-semibold text-foreground underline underline-offset-2"
+              >
+                {isSignUp ? "Sign in" : "Create one"}
+              </Link>
+            </p>
+          )}
         </>
       )}
     </div>

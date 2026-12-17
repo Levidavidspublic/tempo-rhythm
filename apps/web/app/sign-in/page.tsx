@@ -65,8 +65,7 @@ function BetaSignInStatus({ access }: { access: string }) {
         </h1>
         {pending && (
           <p className="tp-auth-card__lede">
-            Thanks for signing up. Your account is waiting for an invitation. You can check again
-            here.
+            You’re not on the list yet. You can check again here.
           </p>
         )}
         {(approved || pending) && (

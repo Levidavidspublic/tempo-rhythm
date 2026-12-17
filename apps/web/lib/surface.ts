@@ -1,3 +1,4 @@
+import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
 
 /**
@@ -74,7 +75,7 @@ const LAUNCH_ASSET_PATH = /^\/_next\/static\/(?:[\w.-]+\/)*[\w.~-]+\.(?:css|js|m
 // Webpack emits the (tempo) group in the Today bundle URL, sometimes URL-encoded.
 // Keep this separate from the narrower launch-only allowlist.
 const BETA_STATIC_PATH =
-  /^\/_next\/static\/(?:(?:[\w.-]+|\(tempo\)|%28tempo%29)\/)+[\w.~-]+\.(?:css|m?js|woff2?|svg|png|webp|avif|jpe?g|gif|ico)$/;
+  /^\/_next\/static\/(?:(?:[\w.-]+|\((?:tempo|bare)\)|%28(?:tempo|bare)%29|\[\w+\]|%5[Bb]\w+%5[Dd])\/)+[\w.~-]+\.(?:css|m?js|woff2?|svg|png|webp|avif|jpe?g|gif|ico)$/;
 
 export function isBetaStaticAsset(pathname: string) {
   return (
@@ -161,4 +162,13 @@ const APP_PROXY_API_PATHS = /^\/(?:api|trpc)(?:.*)$/;
 /** Whether the app surface's sign-in proxy handles this path (it skips file-like paths, as before). */
 export function appProxyApplies(pathname: string): boolean {
   return APP_PROXY_PAGE_PATHS.test(pathname) || APP_PROXY_API_PATHS.test(pathname);
+}
+
+export const betaSignOutPath = "/api/auth/insforge/sign-out";
+
+export function sameOriginSignOut(request: Request) {
+  return request.method === "POST" &&
+    request.headers.get(SESSION_REQUEST_HEADER) === "1" &&
+    request.headers.get("sec-fetch-site") !== "cross-site" &&
+    !request.headers.has("next-action");
 }
