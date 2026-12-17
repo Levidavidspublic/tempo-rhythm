@@ -300,11 +300,17 @@ export function createTempoBackend(client: TempoClient) {
     if (!Array.isArray(rows)) fail("validation");
     return parseAccountGate(rows, { uid: user.id, email: user.email });
   }
-  async function profileFor(uid: string) {
+  async function profileFor(uid: string, onboardingTicket?: number): Promise<Profile> {
     const rows = ownRows(
       await request(() => from("profiles").select(profileColumns).eq("user_id", uid)),
       uid
     );
+    if (!rows.length && onboardingTicket !== undefined) {
+      const invoke = await transport(uid, onboardingTicket);
+      await invoke("flow_ensure_profile", {});
+      await check(uid, onboardingTicket);
+      return profileFor(uid);
+    }
     return decode(profile, single(rows));
   }
   async function authorize(uid: string, resource: string, ticket: number, publishing = false) {
@@ -349,7 +355,7 @@ export function createTempoBackend(client: TempoClient) {
       await check(user.id, ticket);
       return { user, access, profile: null, premium: false };
     }
-    const own = await profileFor(user.id);
+    const own = await profileFor(user.id, ticket);
     const premium =
       access.paid ||
       parse(z.boolean(), await (await transport(user.id, ticket))("has_complimentary_premium", {}));
@@ -629,6 +635,7 @@ export function createTempoBackend(client: TempoClient) {
     if (!Object.keys(fields).length) fail("validation");
     const ticket = epoch;
     await authorize(uid, "profiles", ticket);
+    await profileFor(uid, ticket);
     return write(uid, "profiles", [], ticket, async () => {
       const rows = ownRows(
         await request(() =>
@@ -726,7 +733,7 @@ export function createTempoBackend(client: TempoClient) {
     return rpc(
       uid,
       "time_blocks",
-      "write_time_block",
+      action.action === "create" || action.action === "edit" ? "flow_write_time_block" : "write_time_block",
       args,
       (value) => {
         if (value !== action.id) unconfirmed(uid, "time_blocks", [action.id]);

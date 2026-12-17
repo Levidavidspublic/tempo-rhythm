@@ -575,3 +575,26 @@ test("the restored data client stays bound to its original user and login", asyn
   await api.verifyCode(user.email, "012345");
   await failure(session.client.list(uid, "tasks"), "session");
 });
+
+test("approved verified user without a profile can onboard and save a blank page", async () => {
+  const { api, state } = fixture();
+  state.profiles = [];
+  state.rpc = (name) => {
+    expect(name).toBe("flow_ensure_profile");
+    state.profiles = [{ user_id: uid, name: null, full_name: null, onboarded_at: null }];
+    return ok(uid);
+  };
+  expect((await api.account()).profile?.onboardedAt).toBeNull();
+  await failure(api.list(uid, "notes"), "forbidden");
+  state.write = (query) => {
+    if (query.table === "profiles") {
+      state.profiles = [{ ...state.profiles[0], ...query.values }];
+      return ok(state.profiles);
+    }
+    state.read = () => ok([{ ...query.values, deleted_at: null }]);
+    return ok([{ id: key, user_id: uid }]);
+  };
+  await api.updateProfile(uid, { name: "A", onboardedAt: 1 });
+  expect(await api.create(uid, "notes", { id: key, title: "Page", body: "" })).toBe(key);
+  expect((await api.list(uid, "notes"))[0]?.body).toBe("");
+});

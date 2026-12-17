@@ -15,7 +15,7 @@ grant execute on function public.flow_admitted(), public.flow_ready() to authent
 
 -- Existing approved accounts can predate profile creation. Never overwrite
 -- a concurrent onboarding write, and never accept an owner from the client.
-create function public.flow_ensure_profile() returns void
+create function public.flow_ensure_profile() returns uuid
 language plpgsql security invoker set search_path = pg_catalog, pg_temp as $$
 declare
   stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
@@ -23,6 +23,7 @@ begin
   if not public.flow_admitted() then raise insufficient_privilege; end if;
   insert into public.profiles(user_id,created_at,updated_at)
     values(auth.uid(),stamp,stamp) on conflict (user_id) do nothing;
+  return auth.uid();
 end $$;
 revoke execute on function public.flow_ensure_profile() from public,anon;
 grant execute on function public.flow_ensure_profile() to authenticated;

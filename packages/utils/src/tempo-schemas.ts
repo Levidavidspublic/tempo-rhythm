@@ -107,7 +107,7 @@ export const writable = {
   }),
   notes: z.strictObject({
     title: required,
-    body: markdown,
+    body: text.max(BLOCK_CODEC_LIMITS.maxBodyChars),
     pinned: flag.optional(),
     periodType: period.optional(),
     date: date.nullish(),
