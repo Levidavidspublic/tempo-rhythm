@@ -1,22 +1,22 @@
 // ============================================================================
-// טקסטים לתצוגת תוכניות (Paywall)
+
 // ============================================================================
-// קובץ זה מכיל את הטקסטים והמחירים לתצוגה בלבד עבור תוכניות התשלום.
-// הערה: המחיר בפועל נקבע ב-Polar Dashboard, הטקסט כאן הוא רק לתצוגה.
+
+
 
 export const PLAN_DISPLAY = {
   free: {
-    title: "חינם",
-    subtitle: "כל מה שצריך כדי להתחיל",
+    title: "Free",
+    subtitle: "Everything you need to get started",
   },
   monthly: {
-    title: "חודשי",
+    title: "Monthly",
     priceLine: "₪29",
-    subtitle: "למשתמש לחודש",
+    subtitle: "per user per month",
   },
   yearly: {
-    title: "שנתי",
+    title: "Yearly",
     priceLine: "₪290",
-    subtitle: "למשתמש לשנה",
+    subtitle: "per user per year",
   },
 } as const;

@@ -213,7 +213,7 @@ const root=createRoot(document.getElementById('app'));window.__kb59.unmountRoot=
       `http://127.0.0.1:${server.port}/?lang=${options.lang ?? "en"}&theme=${options.theme ?? "light"}&mode=${options.gallery ? "gallery" : "caller"}`
     );
     await expect(page.locator("#pref-coach-web-search")).toBeVisible();
-    await expect(page.locator("html")).toHaveAttribute("lang", options.lang ?? "en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("html")).toHaveAttribute("data-theme", options.theme ?? "light");
     await expect
       .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
@@ -227,8 +227,8 @@ const root=createRoot(document.getElementById('app'));window.__kb59.unmountRoot=
     await cdp.send("CSS.enable");
     const { root } = await cdp.send("DOM.getDocument");
     for (const [selector, family] of [
-      ["h1", options.lang === "he" ? "Frank Ruhl Libre" : "Newsreader"],
-      ["#web-search-l", options.lang === "he" ? "Assistant" : "Source Sans 3"],
+      ["h1", "Newsreader"],
+      ["#web-search-l", "Source Sans 3"],
     ]) {
       const node = page.locator(selector);
       expect(
@@ -593,15 +593,13 @@ const root=createRoot(document.getElementById('app'));window.__kb59.unmountRoot=
                 await expect(p.locator("h1")).toHaveCount(1);
                 await expect(p.locator("html")).toHaveAttribute(
                   "dir",
-                  lang === "he" ? "rtl" : "ltr"
+                  "ltr"
                 );
                 await toggle(p).focus();
                 await p.keyboard.press("Space");
                 await expect(feedback(p)).toBeVisible();
                 await expect(feedback(p)).toHaveText(
-                  lang === "he"
-                    ? "הבחירה נשמרת… אפשר לשנות אותה שוב."
-                    : "Saving this choice… You can change it again."
+                  "Saving this choice… You can change it again."
                 );
                 const box = await toggle(p).boundingBox();
                 expect(box?.height).toBeGreaterThanOrEqual(44);

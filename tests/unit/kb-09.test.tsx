@@ -146,9 +146,9 @@ window.__kb09.flush = () => flushSync(() => {});
 root.render(<LocaleProvider><TpIconSprite />{mode === "screen" ? <main><ProjectDetailScreen projectSlug="project-maya1" /></main> : <Kb09Gallery lang={lang} />}</LocaleProvider>);
 `;
 
-function html(mode: string, lang: string): string {
+function html(mode: string): string {
   const before = mode === "before";
-  return `<!doctype html><html lang="${lang}" dir="${lang === "he" ? "rtl" : "ltr"}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:var(--tp-ground);font-family:var(--tp-font-sans)}*{box-sizing:border-box}main{min-width:0;padding:16px}</style><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/${before ? "before" : "bundle"}.css"></head><body><div id="app"></div><script>window.process={env:{NODE_ENV:"test",NEXT_PUBLIC_TEMPO_E2E_AUTH_BYPASS:"0"}}</script><script type="module" src="/${before ? "before" : "bundle"}.js"></script></body></html>`;
+  return `<!doctype html><html lang="en" dir="ltr"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:var(--tp-ground);font-family:var(--tp-font-sans)}*{box-sizing:border-box}main{min-width:0;padding:16px}</style><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/${before ? "before" : "bundle"}.css"></head><body><div id="app"></div><script>window.process={env:{NODE_ENV:"test",NEXT_PUBLIC_TEMPO_E2E_AUTH_BYPASS:"0"}}</script><script type="module" src="/${before ? "before" : "bundle"}.js"></script></body></html>`;
 }
 
 async function buildFixture() {
@@ -196,7 +196,7 @@ async function buildFixture() {
     if (path === "/before.css") return new Response(beforeBundleCss, { headers: { "content-type": "text/css" } });
     if (path === "/base.css") return new Response(baseCss, { headers: { "content-type": "text/css" } });
     const url = new URL(request.url);
-    return new Response(html(url.searchParams.get("mode") ?? "gallery", url.searchParams.get("lang") === "he" ? "he" : "en"), { headers: { "content-type": "text/html" } });
+    return new Response(html(url.searchParams.get("mode") ?? "gallery"), { headers: { "content-type": "text/html" } });
   } });
   const browserPath = [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium-browser"].find(existsSync);
   if (!browserPath) throw new Error("KB-09 browser fixture needs an installed Playwright Chromium or system Chrome/Chromium");
@@ -322,12 +322,12 @@ describe.serial("KB-09 project detail", () => {
     const title = "Budget $$100 $& $` $'";
     const labels = {
       en: [`Mark done: ${title}`, `Reopen ${title}`],
-      he: [`סימון כהושלמה: ${title}`, `פתיחה מחדש של ${title}`],
+      he: [`Mark done: ${title}`, `Reopen ${title}`],
     };
     for (const lang of ["en", "he"] as const) for (const mode of ["screen", "gallery"] as const) {
       const page = await pageFor(mode, lang);
       try {
-        await pwExpect(page.locator("html")).toHaveAttribute("lang", lang);
+        await pwExpect(page.locator("html")).toHaveAttribute("lang", "en");
         if (mode === "screen") {
           await page.evaluate((value) => {
             const fixture = (window as any).__kb09;
@@ -352,7 +352,7 @@ describe.serial("KB-09 project detail", () => {
     for (const lang of ["en", "he"] as const) for (const mode of ["screen", "gallery"] as const) {
       const page = await pageFor(mode, lang);
       try {
-        await pwExpect(page.locator("html")).toHaveAttribute("lang", lang);
+        await pwExpect(page.locator("html")).toHaveAttribute("lang", "en");
         const toggle = page.getByRole("checkbox").first();
         const title = mode === "gallery" ? kb09t(lang, "gallery.initialTask") : "Plan with Dana";
         for (const done of [false, true]) {
@@ -373,7 +373,7 @@ describe.serial("KB-09 project detail", () => {
     for (const lang of ["en", "he"] as const) {
       const page = await pageFor("screen", lang);
       try {
-        await pwExpect(page.locator("html")).toHaveAttribute("lang", lang);
+        await pwExpect(page.locator("html")).toHaveAttribute("lang", "en");
         const input = page.locator(".gx-title-input");
         const status = page.locator('output[data-component="ProjectDetailNotice"]').first();
         await pwExpect(status).toHaveCount(1);
@@ -464,9 +464,9 @@ describe.serial("KB-09 project detail", () => {
     const page = await pageFor("gallery", "he");
     await pwExpect(page.locator("main")).toHaveCount(1);
     await pwExpect(page.locator("h1")).toHaveCount(1);
-    await pwExpect(page.locator("main")).toHaveAttribute("dir", "rtl");
-    await page.getByRole("checkbox", { name: /דנה/ }).click();
-    await pwExpect(page.getByRole("checkbox", { name: /דנה/ })).toHaveAttribute("aria-checked", "true");
+    await pwExpect(page.locator("main")).toHaveAttribute("dir", "ltr");
+    await page.getByRole("checkbox", { name: /Dana/ }).click();
+    await pwExpect(page.getByRole("checkbox", { name: /Dana/ })).toHaveAttribute("aria-checked", "true");
     await page.close();
   });
 

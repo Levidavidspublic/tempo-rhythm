@@ -1,5 +1,4 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type FailureCode,
   fail,
@@ -37,7 +36,6 @@ const initialDevice = {
   plainMode: false,
 };
 export function Workspace({ session, path, mock, exit, invalidate }: Props) {
-  const { lang, setLang } = useLocale();
   const { client } = session;
   const [profile, setProfile] = useState(session.account.profile);
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
@@ -57,7 +55,6 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [now, setNow] = useState(Date.now);
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const t = (en: string, he: string) => (lang === "he" ? he : en);
   const route = resolve(path);
   const needsIntro = !profile?.onboardedAt;
   const screen = needsIntro ? "onboarding" : (route?.screen ?? "today");
@@ -137,15 +134,13 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
         screen === "integrations" && valid ? await client.connectionStatus(uid) : null;
       if (seq !== gen.current || !active.current) return;
       setSnapshot({ path, rows, queue, connection });
-      const locale = rows.user_preferences[0]?.locale;
-      if (locale) setLang(locale);
     } catch (e) {
       if (seq === gen.current) {
         setSnapshot(undefined);
         report(e);
       }
     }
-  }, [client, uid, screen, path, valid, report, setLang]);
+  }, [client, uid, screen, path, valid, report]);
   useEffect(() => {
     setFailure(undefined);
     setSaved(false);
@@ -196,8 +191,6 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     failure,
     ...ops,
     ...data,
-    t,
-    lang,
     go,
     uid,
     screen,
@@ -234,26 +227,14 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const feedback = failure ? (
     <div id="flow-error" role="alert" className="alert">
       {failure === "validation"
-        ? t(
-            "Check the fields and local dates, then try again.",
-            "יש לבדוק את השדות והתאריכים ולנסות שוב."
-          )
+        ? "Check the fields and local dates, then try again."
         : failure === "unconfirmed"
-          ? t(
-              "Save unconfirmed. Reload and check the record before continuing.",
-              "השמירה לא אושרה. יש לרענן ולבדוק את הרשומה לפני המשך."
-            )
+          ? "Save unconfirmed. Reload and check the record before continuing."
           : reloadNeeded
-            ? t(
-                "This record changed or expired. Reload to continue.",
-                "הרשומה השתנתה או פגה. יש לרענן כדי להמשיך."
-              )
+            ? "This record changed or expired. Reload to continue."
             : failure === "rate-limit"
-              ? t("Please wait before trying again.", "יש להמתין לפני ניסיון נוסף.")
-              : t(
-                  "Couldn’t complete this request. Please retry.",
-                  "הבקשה לא הושלמה. אפשר לנסות שוב."
-                )}
+              ? "Please wait before trying again."
+              : "Couldn’t complete this request. Please retry."}
       <Button
         onClick={() => {
           setFailure(undefined);
@@ -261,7 +242,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
           void load();
         }}
       >
-        {t("Reload", "רענון")}
+        Reload
       </Button>
     </div>
   ) : null;
@@ -271,29 +252,23 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       data-screen={screen}
       data-zen-theme={theme}
       className={`tf${needsIntro ? " auth" : ""}`}
-      dir={lang === "he" ? "rtl" : "ltr"}
-      lang={lang}
+      lang="en"
+      dir="ltr"
       data-large={device.largeText}
       data-reading={device.readingMode}
       data-plain={device.plainMode}
       data-still={device.reducedMotion}
     >
       <a className="skip" href="#flow-content">
-        {t("Skip to content", "דילוג לתוכן")}
+        Skip to content
       </a>
-      {!needsIntro && <Rail screen={screen} t={t} lang={lang} go={go} />}
+      {!needsIntro && <Rail screen={screen} go={go} />}
       <main>
         <TopBar
           name={profile?.name ?? ""}
           intro={needsIntro}
           mock={mock}
-          t={t}
           go={go}
-          toggle={() =>
-            view && !needsIntro
-              ? run(() => view.preferences({ locale: lang === "en" ? "he" : "en" }))
-              : setLang(lang === "en" ? "he" : "en")
-          }
           exit={exit}
         />
         <div
@@ -303,11 +278,11 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
           aria-describedby={failure ? "flow-error" : undefined}
         >
           {needsIntro && <Mascot />}
-          <PageTitle screen={screen} lang={lang} day={cal.date(now)} t={t} />
+          <PageTitle screen={screen} day={cal.date(now)} />
           {feedback}
           {last && (
             <div className="undo">
-              <span>{t("Change saved", "השינוי נשמר")}</span>
+              <span>Change saved</span>
               <Button
                 disabled={busy}
                 onClick={() =>
@@ -320,11 +295,11 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
                   )
                 }
               >
-                {t("Undo", "ביטול")}
+                Undo
               </Button>
             </div>
           )}
-          {saved && !last && <output className="saved">{t("Saved", "נשמר")}</output>}
+          {saved && !last && <output className="saved">Saved</output>}
           {view ? (
             <Context.Provider value={view}>
               <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={busy}>
@@ -332,11 +307,11 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
               </fieldset>
             </Context.Provider>
           ) : (
-            !failure && <output>{t("Loading…", "בטעינה…")}</output>
+            !failure && <output>Loading…</output>
           )}
         </div>
       </main>
-      {!needsIntro && <Dock screen={screen} t={t} lang={lang} go={go} />}
+      {!needsIntro && <Dock screen={screen} go={go} />}
     </div>
   );
 }

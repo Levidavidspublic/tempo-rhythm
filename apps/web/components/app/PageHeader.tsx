@@ -8,7 +8,7 @@ type PageHeaderProps = {
 
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
-    <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between" dir="rtl">
+    <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between" dir="ltr">
       <div>
         <h1 className="font-bold text-3xl tracking-tight text-foreground">{title}</h1>
         {description ? (

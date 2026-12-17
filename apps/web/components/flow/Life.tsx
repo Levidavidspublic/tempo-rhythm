@@ -14,7 +14,7 @@ function Check({
   date: string;
   compact?: boolean;
 }) {
-  const { rows, create, run, remove, t, screen } = useFlow();
+  const { rows, create, run, remove, screen } = useFlow();
   const check = rows.habit_check_ins.find((c) => c.localDate === date && c.habitId === habit._id);
   return (
     <Button
@@ -35,12 +35,12 @@ function Check({
       }
     >
       {check ? "✓ " : ""}
-      {compact ? date.slice(8) : check ? t("Checked", "סומן") : t("Check", "סימון")}
+      {compact ? date.slice(8) : check ? "Checked" : "Check"}
     </Button>
   );
 }
 export function HabitStrip() {
-  const { rows, day, t, screen } = useFlow();
+  const { rows, day, screen } = useFlow();
   if (!rows.habits.length) return <Empty />;
   if (screen === "habits")
     return (
@@ -57,7 +57,7 @@ export function HabitStrip() {
                   <bdi>{h.name}</bdi>
                 </To>
                 <span className="tag">
-                  {h.cadence === "daily" ? t("Daily", "יומי") : t("Weekly", "שבועי")}
+                  {h.cadence === "daily" ? "Daily" : "Weekly"}
                 </span>
               </div>
               <div className="dots" aria-hidden="true">
@@ -67,7 +67,7 @@ export function HabitStrip() {
               </div>
               <div className="line">
                 <span className="grow quiet">
-                  {t("Last 7 days", "7 ימים אחרונים")} · {days.filter((d) => checked.has(d)).length}
+                  Last 7 days · {days.filter((d) => checked.has(d)).length}
                   /7
                 </span>
                 <Check habit={h} date={day} />
@@ -84,7 +84,7 @@ export function HabitStrip() {
           <To screen="habit" className="text grow" id={h._id}>
             <bdi>{h.name}</bdi>
           </To>
-          <small>{h.cadence === "daily" ? t("Daily", "יומי") : t("Weekly", "שבועי")}</small>
+          <small>{h.cadence === "daily" ? "Daily" : "Weekly"}</small>
           <Check habit={h} date={day} />
         </div>
       ))}
@@ -92,7 +92,7 @@ export function HabitStrip() {
   );
 }
 export function Life() {
-  const { screen, id, rows, t, day, go, run, update, remove, create } = useFlow();
+  const { screen, id, rows, day, go, run, update, remove, create } = useFlow();
   if (screen === "tracking") return <Tracking />;
   if (screen === "movement" || screen === "breathwork")
     return <Exercise breath={screen === "breathwork"} />;
@@ -105,7 +105,7 @@ export function Life() {
       <Form
         className="line"
         clear={!habit}
-        label={habit ? t("Save", "שמירה") : t("Add habit", "הוספת הרגל")}
+        label={habit ? "Save" : "Add habit"}
         submit={(d) => {
           const fields = {
             name: value(d, "name"),
@@ -114,17 +114,17 @@ export function Life() {
           return habit ? update("habits", id, fields) : create("habits", fields);
         }}
       >
-        <Field name="name" required label={t("Habit", "הרגל")} defaultValue={habit?.name} />
+        <Field name="name" required label="Habit" defaultValue={habit?.name} />
         <Select
           name="cadence"
-          label={t("How often", "תדירות")}
+          label="How often"
           defaultValue={habit?.cadence}
-          items={{ daily: t("Daily", "יומי"), weekly: t("Weekly", "שבועי") }}
+          items={{ daily: "Daily", weekly: "Weekly" }}
         />
       </Form>
       {habit ? (
         <>
-          <h2>{t("Last six weeks", "ששת השבועות האחרונים")}</h2>
+          <h2>Last six weeks</h2>
           <div className="grid7">
             {Array.from({ length: 42 }, (_, i) => shift(day, i - 41)).map((date) => (
               <Check compact key={date} date={date} habit={habit} />
@@ -139,7 +139,7 @@ export function Life() {
               )
             }
           >
-            {t("Remove", "הסרה")}
+            Remove
           </Button>
         </>
       ) : (
@@ -149,7 +149,7 @@ export function Life() {
   );
 }
 function Routines() {
-  const { rows, id, update, remove, create, run, go, t } = useFlow();
+  const { rows, id, update, remove, create, run, go } = useFlow();
   const [step, move] = useState(0);
   const routine = rows.flow_items.find((r) => r._id === id);
   if (id && !routine) return <Missing back="routines" />;
@@ -165,16 +165,16 @@ function Routines() {
             value={step}
             max={steps.length || 1}
           />
-          <p dir="auto">{steps[step] ?? t("All done", "סיימנו")}</p>
+          <p dir="auto">{steps[step] ?? "All done"}</p>
           <div className="line">
             <Button
               className="primary"
               disabled={step === steps.length}
               onClick={() => move(step + 1)}
             >
-              {t("Next", "הבא")}
+              Next
             </Button>
-            <Button onClick={() => move(0)}>{t("Restart", "התחלה מחדש")}</Button>
+            <Button onClick={() => move(0)}>Restart</Button>
           </div>
         </section>
       )}
@@ -182,7 +182,7 @@ function Routines() {
         primary={!routine}
         clear={!routine}
         after={() => move(0)}
-        label={routine ? t("Save", "שמירה") : t("Add routine", "הוספת שגרה")}
+        label={routine ? "Save" : "Add routine"}
         submit={(d) => {
           const fields = {
             title: value(d, "title"),
@@ -201,14 +201,14 @@ function Routines() {
           name="title"
           required
           maxLength={200}
-          label={t("Name", "שם")}
+          label="Name"
           defaultValue={routine?.title}
         />
         <Area
           name="body"
           required
           maxLength={20000}
-          label={t("One step per line", "שלב בכל שורה")}
+          label="One step per line"
           defaultValue={routine?.body}
         />
       </Form>
@@ -222,7 +222,7 @@ function Routines() {
             )
           }
         >
-          {t("Remove", "הסרה")}
+          Remove
         </Button>
       ) : rows.flow_items.length ? (
         <div className="collection">
@@ -230,7 +230,7 @@ function Routines() {
             <To key={r._id} id={r._id} screen="routine" className="tile">
               <bdi className="tile-title">{r.title}</bdi>
               <small>
-                {t("Steps", "שלבים")} · {r.body.split("\n").filter((s) => s.trim()).length}
+                Steps · {r.body.split("\n").filter((s) => s.trim()).length}
               </small>
               <bdi>{r.body.split("\n")[0]}</bdi>
             </To>
@@ -243,7 +243,7 @@ function Routines() {
   );
 }
 function Goals() {
-  const { rows, screen, id, cal, t, run, go, create, update, remove } = useFlow();
+  const { rows, screen, id, cal, run, go, create, update, remove } = useFlow();
   const goal = rows.goals.find((r) => r._id === id);
   if (id && !goal) return <Missing back="goals" />;
   const progress = screen === "progress";
@@ -253,7 +253,7 @@ function Goals() {
         <section className="hero">
           <h2>
             {rows.goals.filter((g) => g.status === "completed").length} / {rows.goals.length}{" "}
-            {t("completed", "הושלמו")}
+            completed
           </h2>
         </section>
       ) : (
@@ -261,7 +261,7 @@ function Goals() {
           <Form
             className={goal ? undefined : "line"}
             clear={!goal}
-            label={goal ? t("Save", "שמירה") : t("Add goal", "הוספת מטרה")}
+            label={goal ? "Save" : "Add goal"}
             submit={(d) => {
               const title = value(d, "title"),
                 date = value(d, "date");
@@ -275,18 +275,18 @@ function Goals() {
               });
             }}
           >
-            <Field label={t("Goal", "מטרה")} name="title" required defaultValue={goal?.title} />
+            <Field label="Goal" name="title" required defaultValue={goal?.title} />
             {goal && (
               <>
                 <Area
                   name="description"
-                  label={t("Description", "תיאור")}
+                  label="Description"
                   defaultValue={goal.description ?? ""}
                 />
                 <Field
                   type="date"
                   name="date"
-                  label={t("Target", "תאריך יעד")}
+                  label="Target"
                   defaultValue={goal.targetDate != null ? cal.date(goal.targetDate) : ""}
                 />
                 <Field
@@ -295,17 +295,17 @@ function Goals() {
                   min={0}
                   max={100}
                   required
-                  label={t("Progress (%)", "התקדמות (%)")}
+                  label="Progress (%)"
                   defaultValue={goal.progressPercent ?? 0}
                 />
                 <Select
                   name="status"
-                  label={t("Status", "מצב")}
+                  label="Status"
                   defaultValue={goal.status}
                   items={{
-                    active: t("Active", "פעילה"),
-                    completed: t("Completed", "הושלמה"),
-                    archived: t("Archived", "בארכיון"),
+                    active: "Active",
+                    completed: "Completed",
+                    archived: "Archived",
                   }}
                 />
               </>
@@ -324,7 +324,7 @@ function Goals() {
             )
           }
         >
-          {t("Remove", "הסרה")}
+          Remove
         </Button>
       ) : rows.goals.length ? (
         <div className={progress ? "stack" : "collection"}>
@@ -378,7 +378,7 @@ function useClock(active: boolean) {
 const display = (ms: number) =>
   `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 function Tracking() {
-  const { rows, t, cal, run, create, id, focus: timer, setFocus: set } = useFlow();
+  const { rows, cal, run, create, id, focus: timer, setFocus: set } = useFlow();
   const now = useClock(!!timer && !timer.pausedAt);
   const duration = timer ? elapsed(timer, now) : 0;
   const [label, name] = useState("");
@@ -395,12 +395,12 @@ function Tracking() {
       <section className="hero">
         {timer ? (
           <>
-            <h2 dir="auto">{timer.label ?? t("Focus", "מיקוד")}</h2>
+            <h2 dir="auto">{timer.label ?? "Focus"}</h2>
             <strong className="feature" dir="ltr">
               {display(duration)}
             </strong>
             {duration > 28800000 && (
-              <p>{t("Sessions can be up to eight hours.", "משך המפגש מוגבל לשמונה שעות.")}</p>
+              <p>Sessions can be up to eight hours.</p>
             )}
             <div className="line">
               {timer.stopped ? (
@@ -419,7 +419,7 @@ function Tracking() {
                     })
                   }
                 >
-                  {t("Save elapsed time", "שמירת הזמן")}
+                  Save elapsed time
                 </Button>
               ) : (
                 <>
@@ -436,36 +436,36 @@ function Tracking() {
                       )
                     }
                   >
-                    {timer.pausedAt ? t("Resume", "המשך") : t("Pause", "השהיה")}
+                    {timer.pausedAt ? "Resume" : "Pause"}
                   </Button>
                   <Button
                     onClick={() => {
                       set({ ...timer, pausedAt: timer.pausedAt ?? Date.now(), stopped: true });
                     }}
                   >
-                    {t("Stop", "עצירה")}
+                    Stop
                   </Button>
                 </>
               )}
               <Button
                 onClick={() => {
-                  if (confirm(t("Discard this session?", "לוותר על המפגש?"))) reset();
+                  if (confirm("Discard this session?")) reset();
                 }}
               >
-                {t("Discard", "ויתור")}
+                Discard
               </Button>
             </div>
           </>
         ) : (
           <>
             <Field
-              label={t("Focus on", "נושא המיקוד")}
+              label="Focus on"
               value={label}
               maxLength={120}
               onChange={(e) => name(e.target.value)}
             />
             <Select
-              label={t("Link task", "קישור למשימה")}
+              label="Link task"
               items={{
                 "": "—",
                 ...Object.fromEntries(rows.tasks.map((task) => [task._id, task.title])),
@@ -477,14 +477,14 @@ function Tracking() {
               className="primary"
               onClick={() => set({ ...fields, startedAt: Date.now(), pausedAt: null, pausedMs: 0 })}
             >
-              {t("Start focus", "התחלת מיקוד")}
+              Start focus
             </Button>
             <Form
               clear
               primary={false}
               after={reset}
               className="line"
-              label={t("Log minutes", "רישום דקות")}
+              label="Log minutes"
               submit={(d) => {
                 const durationMs = Number(value(d, "minutes")) * 60000;
                 return create("focus_blocks", {
@@ -496,7 +496,7 @@ function Tracking() {
             >
               <Field
                 name="minutes"
-                label={t("Minutes", "דקות")}
+                label="Minutes"
                 type="number"
                 required
                 min={1}
@@ -509,12 +509,12 @@ function Tracking() {
       <Links to={["movement", "breathwork"]} />
       <h2>
         {Math.round(history.reduce((sum, b) => sum + b.durationMs, 0) / 60000)}{" "}
-        {t("minutes total", "דקות בסך הכול")}
+        minutes total
       </h2>
       {!history.length && <Empty />}
       {history.map((b) => (
         <div className="row" aria-current={b._id === id ? "true" : undefined} key={b._id}>
-          <bdi>{b.label ?? t("Focus", "מיקוד")}</bdi>
+          <bdi>{b.label ?? "Focus"}</bdi>
           <small dir="ltr">
             {cal.date(b.startedAtMs)} · {display(b.durationMs)}
           </small>
@@ -524,22 +524,22 @@ function Tracking() {
   );
 }
 function Exercise({ breath }: { breath: boolean }) {
-  const { t, go } = useFlow();
+  const { go } = useFlow();
   const [kind, choose] = useState("shoulders");
   const [timer, set] = useState<Timer>();
   const now = useClock(!!timer && !timer.pausedAt);
   const steps = breath
-    ? [t("Inhale", "שאיפה"), t("Exhale", "נשיפה")]
+    ? ["Inhale", "Exhale"]
     : kind === "hands"
       ? [
-          t("Rest your hands.", "להניח את כפות הידיים."),
-          t("Gently spread your fingers.", "לפרוש את האצבעות בעדינות."),
-          t("Relax your fingers.", "לשחרר את האצבעות."),
+          "Rest your hands.",
+          "Gently spread your fingers.",
+          "Relax your fingers.",
         ]
       : [
-          t("Sit comfortably.", "לשבת בנוחות."),
-          t("Lift your shoulders gently.", "להרים כתפיים בעדינות."),
-          t("Let them settle.", "להרפות את הכתפיים."),
+          "Sit comfortably.",
+          "Lift your shoulders gently.",
+          "Let them settle.",
         ];
   const seconds = timer ? Math.floor(elapsed(timer, now) / 1000) : 0;
   const length = breath ? 4 : 10,
@@ -559,17 +559,17 @@ function Exercise({ breath }: { breath: boolean }) {
       <Mascot pose={timer && !done ? "steady" : "resting"} />
       {!timer || done ? (
         <>
-          {done && <h2>{t("Finished", "סיימנו")}</h2>}
+          {done && <h2>Finished</h2>}
           {!breath && (
             <Select
-              label={t("Exercise", "תרגיל")}
-              items={{ shoulders: t("Shoulders", "כתפיים"), hands: t("Hands", "כפות ידיים") }}
+              label="Exercise"
+              items={{ shoulders: "Shoulders", hands: "Hands" }}
               value={kind}
               onChange={(e) => choose(e.target.value)}
             />
           )}
           <Button className="primary" onClick={() => start()}>
-            {t("Start", "התחלה")}
+            Start
           </Button>
         </>
       ) : (
@@ -590,14 +590,14 @@ function Exercise({ breath }: { breath: boolean }) {
               )
             }
           >
-            {timer.pausedAt ? t("Resume", "המשך") : t("Pause", "השהיה")}
+            {timer.pausedAt ? "Resume" : "Pause"}
           </Button>
           {!breath && (
-            <Button onClick={() => start((step + 1) * length)}>{t("Next step", "השלב הבא")}</Button>
+            <Button onClick={() => start((step + 1) * length)}>Next step</Button>
           )}
         </>
       )}
-      <Button onClick={() => go("tracking")}>{t("Stop and exit", "עצירה ויציאה")}</Button>
+      <Button onClick={() => go("tracking")}>Stop and exit</Button>
     </section>
   );
 }

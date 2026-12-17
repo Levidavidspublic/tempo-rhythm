@@ -17,11 +17,11 @@ import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { Context, type View } from "./ui";
 
-test("bilingual routes resolve including aliases and enforce internal destinations", () => {
+test("English routes resolve including aliases and enforce internal destinations", () => {
   for (const key of screens) {
     const path = routes[key].path.replace(":id", uuid());
     expect(resolve(path)?.screen).toBe(key);
-    expect(routes[key].en).not.toBe(routes[key].he);
+    expect(routes[key].en).not.toMatch(/[א-ת]/);
   }
   expect(resolve(`/p/${uuid()}`)?.screen).toBe("page");
   expect(resolve("/week/2026-W01")?.valid).toBe(true);
@@ -122,7 +122,7 @@ const groups: [React.ComponentType, Screen[]][] = [
   ],
 ];
 for (const lang of ["en", "he"] as const) {
-  test(`render approved empty screens and unavailable details in ${lang}`, () => {
+  test(`render approved empty screens and unavailable details in English with ${lang} saved`, () => {
     const { client, account } = practice();
     const uid = account.user.id;
     for (const [Component, keys] of groups) {
@@ -134,8 +134,6 @@ for (const lang of ["en", "he"] as const) {
         const noop = () => {};
         const view: View = {
           screen,
-          lang,
-          t: (a, b) => (lang === "en" ? a : b),
           uid,
           id,
           account,
@@ -145,7 +143,7 @@ for (const lang of ["en", "he"] as const) {
           cal: calendar("Asia/Jerusalem"),
           day: "2026-12-15",
           device: { plainMode: false, reducedMotion: true, largeText: false, readingMode: false },
-          prefs: {},
+          prefs: { locale: lang },
           answers: {},
           setFocus: noop,
           memoryReview: [],
@@ -169,8 +167,8 @@ for (const lang of ["en", "he"] as const) {
           </Context.Provider>
         );
         expect(html.length).toBeGreaterThan(10);
-        if (screen === "command") expect(html).not.toContain(routes.approvals[lang]);
-        if (screen === "coach") expect(html).toContain(lang === "he" ? "מענה חי" : "Live replies");
+        if (screen === "command") expect(html).not.toContain(routes.approvals.en);
+        if (screen === "coach") expect(html).toContain("Live replies");
         if (screen === "page") {
           const broken = renderToStaticMarkup(
             <Context.Provider value={view}>

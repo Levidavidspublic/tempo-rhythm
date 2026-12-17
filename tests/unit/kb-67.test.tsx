@@ -79,14 +79,14 @@ import { createRoot } from "react-dom/client";
 import { LocaleProvider, useLocale } from "@/components/providers/LocaleProvider";
 import { TpIconSprite } from "@/components/tempo/TpIcon";
 import { NagsScreen, Kb67Gallery } from "@/app/(tempo)/settings/nags/NagsScreen";
-function Screen() { const { lang } = useLocale(); return <><TpIconSprite/><main id="main" lang={lang} dir={lang === "he" ? "rtl" : "ltr"}><NagsScreen /></main></>; }
+function Screen() { const { lang } = useLocale(); return <><TpIconSprite/><main id="main" lang={lang} dir="ltr"><NagsScreen /></main></>; }
 const params = new URLSearchParams(location.search);
 createRoot(document.getElementById("app")).render(<LocaleProvider>{params.get("mode") === "gallery" ? <Kb67Gallery /> : <Screen />}</LocaleProvider>);
 `;
 
 function html(mode: string, lang: string): string {
   const before = mode === "before";
-  return `<!doctype html><html lang="${lang}" dir="${lang === "he" ? "rtl" : "ltr"}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:var(--tp-ground);font-family:var(--tp-font-sans)}*{box-sizing:border-box}</style><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/${before ? "before" : "bundle"}.css"></head><body><div id="app"></div><script>window.process={env:{NODE_ENV:"test"}}</script><script type="module" src="/${before ? "before" : "bundle"}.js"></script></body></html>`;
+  return `<!doctype html><html lang="${lang}" dir="ltr"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:var(--tp-ground);font-family:var(--tp-font-sans)}*{box-sizing:border-box}</style><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/${before ? "before" : "bundle"}.css"></head><body><div id="app"></div><script>window.process={env:{NODE_ENV:"test"}}</script><script type="module" src="/${before ? "before" : "bundle"}.js"></script></body></html>`;
 }
 async function buildFixture() {
   await mkdir(temp, { recursive: true });
@@ -154,7 +154,7 @@ async function buildFixture() {
       import {LocaleProvider,useLocale} from "@/components/providers/LocaleProvider";
       import {TpIconSprite} from "@/components/tempo/TpIcon";
       import {NagsScreen} from ${JSON.stringify(snapshot)};
-      function Screen(){const {lang}=useLocale();return <><TpIconSprite/><main id="main" lang={lang} dir={lang==="he"?"rtl":"ltr"}><NagsScreen/></main></>}
+      function Screen(){const {lang}=useLocale();return <><TpIconSprite/><main id="main" lang={lang} dir="ltr"><NagsScreen/></main></>}
       createRoot(document.getElementById("app")).render(<LocaleProvider><Screen/></LocaleProvider>);`
     );
     const before = await buildEntry(join(temp, "before-entry.tsx"));
@@ -631,7 +631,7 @@ describe.serial("KB-67 selected-nag phrase editing", () => {
 
   test("Hebrew form and email-free labels are RTL without horizontal overflow", async () => {
     const page = await pageFor("screen", "he");
-    await pwExpect(page.locator("main")).toHaveAttribute("dir", "rtl");
+    await pwExpect(page.locator("main")).toHaveAttribute("dir", "ltr");
     await pwExpect(page.locator('[data-component="SelectedNagPhraseForm"]')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
@@ -675,8 +675,8 @@ describe.serial("KB-67 selected-nag phrase editing", () => {
     await pwExpect(page.getByRole("button", { name: "Add phrase" })).toBeDisabled();
     await select(page).selectOption("gallery-maya");
     await pwExpect(phrase(page)).toHaveValue("Maya gallery words");
-    await page.getByRole("button", { name: "עברית" }).click();
-    await pwExpect(page.locator("main")).toHaveAttribute("dir", "rtl");
+    expect(await page.getByRole("button", { name: "עברית" }).count()).toBe(0);
+    await pwExpect(page.locator("main")).toHaveAttribute("dir", "ltr");
     expect(await page.locator("h1").count()).toBe(1);
     await page.close();
   });

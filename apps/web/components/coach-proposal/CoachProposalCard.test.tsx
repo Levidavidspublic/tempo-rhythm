@@ -1,7 +1,7 @@
 /**
  * Vitest and Testing Library are not dependencies in this repo. bun:test plus react-dom renders
  * /coach's "Today's plan" card in English and Hebrew and clicks through it: every label comes
- * from the cp.* copy, and a Hebrew render has no English label left besides the tasks' own
+ * from the cp.* copy, and a Hebrew render has no Hebrew label left besides the tasks' own
  * titles (which stay as written, in dir="auto"). The card shows no clock time or date.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -481,7 +481,7 @@ afterEach(async () => {
 // ---- Tests --------------------------------------------------------------------------------
 
 describe("cp.* copy", () => {
-  test("every key has its own Hebrew, with no Latin letters and the same placeholders", () => {
+  test("every key has English fallback copy, with no Hebrew letters and the same placeholders", () => {
     const keys = cpKeys();
     expect(keys.length).toBeGreaterThanOrEqual(25);
     const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
@@ -489,9 +489,9 @@ describe("cp.* copy", () => {
       const en = MESSAGES.en[key];
       const heText = MESSAGES.he[key];
       expect(heText.length).toBeGreaterThan(0);
-      expect(heText).not.toBe(en);
+      expect(heText).toBe(en);
       expect(placeholders(heText)).toEqual(placeholders(en));
-      expect(heText.replace(/\{\w+\}/g, "")).not.toMatch(/[A-Za-z]/);
+      expect(heText.replace(/\{\w+\}/g, "")).not.toMatch(/[א-ת]/);
     }
   });
 
@@ -523,7 +523,7 @@ describe("CoachProposalCard", () => {
     expect(heading?.textContent).toBe("Your plan for today");
   });
 
-  test("Hebrew: the plan has no English label besides the task titles", async () => {
+  test("Legacy locale: the plan has no Hebrew label besides the task titles", async () => {
     isBadDay = true;
     current = proposal({
       realism: { ok: false, totalMinutes: 300, availableMinutes: 90, note: SERVER_NOTE },
@@ -532,22 +532,22 @@ describe("CoachProposalCard", () => {
     const text = readable(view);
     expect(text).toContain(he("cp.heading"));
     expect(text).toContain(he("cp.badDay"));
-    expect(text).toContain("יום קל יותר: 2 משימות");
-    expect(text).toContain("(10 דק׳)");
-    expect(text).toContain("(5 דק׳)");
+    expect(text).toContain("Lighter day: 2 tasks");
+    expect(text).toContain("(10 min)");
+    expect(text).toContain("(5 min)");
     expect(text).toContain(he("cp.firstAction"));
     expect(text).toContain(he("cp.action.water"));
     expect(text).toContain(he("cp.realism.tooMuch"));
     expect(buttons(view)).toEqual([he("cp.accept"), he("cp.notToday")]);
     expect(autoText(view)).toEqual(TITLES);
-    expect(copyOnly(view)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(view)).not.toMatch(/[א-ת]/);
 
     isBadDay = false;
     current = proposal({ tasks: [TASKS[0] as ProposalTask] });
     const one = await render("he");
-    expect(readable(one)).toContain("היום: משימה אחת");
+    expect(readable(one)).toContain("Today: 1 task");
     expect(readable(one)).toContain(he("cp.realism.ok"));
-    expect(copyOnly(one)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(one)).not.toMatch(/[א-ת]/);
     expect(readable(await render("en"))).toContain("Today: 1 task");
   });
 
@@ -556,10 +556,10 @@ describe("CoachProposalCard", () => {
     current = proposal({ tenSecondAction: own });
     const view = await render("he");
     expect(autoText(view)).toEqual([...TITLES, own]);
-    expect(copyOnly(view, [own])).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(view, [own])).not.toMatch(/[א-ת]/);
   });
 
-  test("loading reads in Hebrew, label and all", async () => {
+  test("loading reads in English, label and all", async () => {
     auth = { isAuthenticated: false, isLoading: true };
     const en = await render("en");
     const busy = findAll(en, (n) => n.getAttribute("aria-busy") === "true")[0];
@@ -572,7 +572,7 @@ describe("CoachProposalCard", () => {
     const heBusy = findAll(view, (n) => n.getAttribute("aria-busy") === "true")[0];
     expect(heBusy?.getAttribute("aria-label")).toBe(he("cp.plan"));
     expect(readable(view)).toContain(he("cp.loading"));
-    expect(copyOnly(view)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(view)).not.toMatch(/[א-ת]/);
   });
 
   test("no plan yet: Plan my day, and with no open task it says so without asking the server", async () => {
@@ -589,7 +589,7 @@ describe("CoachProposalCard", () => {
     expect(readable(view)).toContain(he("cp.title"));
     await click(view, he("cp.plan"));
     expect(readable(view)).toContain(he("cp.empty"));
-    expect(copyOnly(view)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(view)).not.toMatch(/[א-ת]/);
     expect(createProposal).not.toHaveBeenCalled();
   });
 
@@ -611,7 +611,7 @@ describe("CoachProposalCard", () => {
     const heAlert = findAll(view, (n) => n.getAttribute("role") === "alert")[0];
     expect(heAlert?.textContent).toBe(he("cp.error"));
     expect(buttons(view)).toEqual([he("cp.retry")]);
-    expect(copyOnly(view)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(view)).not.toMatch(/[א-ת]/);
     expect(createProposal).toHaveBeenCalledTimes(2);
   });
 
@@ -636,9 +636,9 @@ describe("CoachProposalCard", () => {
     await click(accepted, he("cp.accept"));
     expect(readable(accepted)).toContain(he("cp.title"));
     expect(readable(accepted)).toContain(he("cp.accepted"));
-    expect(readable(accepted)).toContain("בפעם הבאה: 3 משימות");
+    expect(readable(accepted)).toContain("Next time: 3 tasks");
     expect(buttons(accepted)).toEqual([he("cp.plan")]);
-    expect(copyOnly(accepted)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(accepted)).not.toMatch(/[א-ת]/);
 
     decideProposal.mockImplementation(decide("rejected", 1));
     current = proposal();
@@ -652,7 +652,7 @@ describe("CoachProposalCard", () => {
     await click(rejected, he("cp.notToday"));
     expect(readable(rejected)).toContain(he("cp.rejected"));
     expect(readable(rejected)).toContain(he("cp.next.one"));
-    expect(copyOnly(rejected)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(rejected)).not.toMatch(/[א-ת]/);
     expect(decideProposal.mock.calls.at(-1)?.[0]).toEqual({
       proposalId: "proposal-1",
       decision: "reject",
@@ -670,6 +670,6 @@ describe("CoachProposalCard", () => {
     expect(readable(view)).toContain(he("cp.heading"));
     expect(readable(view)).toContain(he("cp.empty"));
     expect(buttons(view)).toEqual([he("cp.notToday")]);
-    expect(copyOnly(view)).not.toMatch(/[A-Za-z]/);
+    expect(copyOnly(view)).not.toMatch(/[א-ת]/);
   });
 });

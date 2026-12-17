@@ -43,7 +43,7 @@ const SHAME_EN = [
 const SHAME_HE = ["נכשל", "באיחור", "עצלן", "בפיגור", "שכחת"];
 
 describe("landing copy", () => {
-  test("Hebrew has the same shape as English", () => {
+  test("the legacy locale keeps the English shape", () => {
     expect(shape(he)).toEqual(shape(en));
   });
 
@@ -58,9 +58,9 @@ describe("landing copy", () => {
     }
   });
 
-  test("every Hebrew string has Hebrew in it", () => {
+  test("legacy locale strings contain no Hebrew", () => {
     for (const [path, value] of strings(he)) {
-      expect(value, path).toMatch(HEBREW);
+      expect(value, path).not.toMatch(HEBREW);
     }
   });
 
@@ -87,7 +87,7 @@ describe("landing copy", () => {
   test("every sample coach line and sample card is labelled as an example", () => {
     for (const [copy, word] of [
       [en, "example"],
-      [he, "דוגמה"],
+      [he, "example"],
     ] as const) {
       const labels = [
         ...copy.coach.examples.map((example) => example.caption),
@@ -124,6 +124,6 @@ describe("landing copy", () => {
 
   test("the approval gate is said plainly in both languages", () => {
     expect(en.pricing.lede).toContain("by hand");
-    expect(he.pricing.lede).toContain("ידנית");
+    expect(he.pricing.lede).toContain("by hand");
   });
 });

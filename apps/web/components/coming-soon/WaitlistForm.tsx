@@ -1,7 +1,7 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
-import { dirFor, type Lang, resolveLang } from "@/lib/i18n";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { dirFor, type Lang } from "@/lib/i18n";
 
 type Status = "idle" | "sending" | "joined" | "error" | "limited";
 
@@ -15,16 +15,6 @@ const copy = {
     joined: "You're on the list. We'll send one email when your spot opens.",
     limited: "Too many attempts. Please try again in a few minutes.",
     error: "That didn't go through. Try again in a moment.",
-  },
-  he: {
-    email: "כתובת האימייל שלכם",
-    company: "חברה",
-    join: "הצטרפו לרשימת ההמתנה",
-    consent:
-      "בהצטרפות לרשימה אתם מסכימים ש־Tempo Flow תשמור את כתובת האימייל שלכם ותשלח לכם הודעה אחת כשיתפנה מקום. אנחנו משתמשים בעוגייה בדפדפן כדי להגביל ניסיונות חוזרים.",
-    joined: "אתם ברשימה. נשלח לכם מייל אחד כשיתפנה מקום.",
-    limited: "היו יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.",
-    error: "הבקשה לא עברה. נסו שוב בעוד רגע.",
   },
 };
 
@@ -43,15 +33,6 @@ const SANS = "'Source Sans 3',sans-serif";
 export function WaitlistForm({ note }: { note: ReactNode }) {
   const [status, setStatus] = useState<Status>("idle");
 
-  // The public surface has no LocaleProvider. The app also updates <html lang> after hydration.
-  const [lang, setLang] = useState<Lang>("en");
-  useEffect(() => {
-    const root = document.documentElement;
-    setLang(resolveLang(new URLSearchParams(window.location.search).get("lang"), root.lang));
-    const observer = new MutationObserver(() => setLang(resolveLang(root.lang, null)));
-    observer.observe(root, { attributes: true, attributeFilter: ["lang"] });
-    return () => observer.disconnect();
-  }, []);
 
   /** Posts the email to /api/waitlist and sets the joined or error state. Ignores a second submit while one is sending. */
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -75,7 +56,7 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
     }
   }
 
-  return <WaitlistView lang={lang} note={note} status={status} onSubmit={onSubmit} />;
+  return <WaitlistView lang="en" note={note} status={status} onSubmit={onSubmit} />;
 }
 
 export function WaitlistView({
@@ -89,9 +70,9 @@ export function WaitlistView({
   status: Status;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
-  const text = copy[lang];
+  const text = copy.en;
   return (
-    <div lang={lang} dir={dirFor(lang)}>
+    <div lang="en" dir={dirFor("en")}>
       <form
         data-join=""
         onSubmit={onSubmit}
@@ -197,7 +178,7 @@ export function WaitlistView({
           color: "var(--tp-ink-muted)",
         }}
       >
-        {lang === "he" && note === "No spam, ever." ? "בלי ספאם, אף פעם." : note}
+        {note}
       </p>
     </div>
   );

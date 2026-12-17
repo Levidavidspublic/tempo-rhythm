@@ -156,7 +156,7 @@ export function Kb04Gallery({ lang = "en" }: Readonly<{ lang?: JournalLang }>) {
   const rows = state === "overflow"
     ? [{ ...galleryRows[0], title: "Maya and Dana wrote a very long title about a thoughtful day with many small things worth remembering ".repeat(3), tags: ["A very long tag with many letters that should wrap without breaking the page width"] }]
     : galleryRows;
-  return <main className="kb04-gallery kb04-journal" dir={lang === "he" ? "rtl" : "ltr"} lang={lang}>
+  return <main className="kb04-gallery kb04-journal" dir="ltr" lang={lang}>
     <h1 className="tp-pagehead__title">{kb04t(lang, "kb04.galleryTitle")}</h1>
     <nav className="kb04-gallery-controls" aria-label={kb04t(lang, "kb04.galleryTitle")}>
       {galleryStates.map((item) => <button key={item} type="button" aria-pressed={state === item}

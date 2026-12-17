@@ -626,7 +626,6 @@ export function CoachConversation({
           online={online}
           micOn={voice.micOn}
           lines={voice.lines}
-          callLang="en"
           minutesLeft={voice.minutesLeft}
           onMicToggle={voice.toggleMic}
           onInterrupt={voice.interrupt}

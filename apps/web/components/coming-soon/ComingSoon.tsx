@@ -42,12 +42,6 @@ function BetaSignIn({ enabled, magicLink = false }: { enabled: boolean; magicLin
   );
 }
 
-const languageLink = (
-  <a href="/?lang=he" lang="he">
-    עברית
-  </a>
-);
-
 export function ComingSoon({ trialHref }: { trialHref: string | null }) {
   const surface = requestSurface(new Headers());
   if (surface === "launch-only" || surface === "invite-beta") {
@@ -66,7 +60,6 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
   const nav = launch ? (
     <nav aria-label="Main">
       <a href="#demo">See it work</a>
-      {languageLink}
       <BetaSignIn enabled={beta} />
     </nav>
   ) : trialHref ? (
@@ -168,7 +161,6 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
               {beta ? <a href="/privacy">Privacy</a> : <span>Privacy</span>}
               {beta ? <a href="/terms">Terms</a> : <span>Terms</span>}
               <span>Contact</span>
-              {languageLink}
             </nav>
           )}
         </Footer>

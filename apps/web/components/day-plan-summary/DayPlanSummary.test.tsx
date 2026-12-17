@@ -1,7 +1,7 @@
 /**
  * Vitest and Testing Library are not dependencies in this repo. bun:test plus react-dom/server
  * renders Today's day plan (the panel and the "Your day" summary) with long unbroken user text,
- * in English and Hebrew: that text carries the wrap classes, and Hebrew has no English label left.
+ * in English and Hebrew: that text carries the wrap classes, and Hebrew has no Hebrew label left.
  * Effects do not run in a static render, so the panel's intention field stays empty here; a value
  * in an <input> scrolls inside the field and cannot widen the page.
  */
@@ -156,7 +156,7 @@ function expectWraps(html: string, text: string) {
 }
 
 describe("DayPlanPanel", () => {
-  test("a long task title wraps inside the card, in English and Hebrew", () => {
+  test("a long task title wraps inside the card, with either locale value", () => {
     plan = { localDate: "2026-10-16", intention: INTENTION, status: "draft" };
     for (const next of ["en", "he"] as const) {
       const html = render(DayPlanPanel, next);
@@ -176,11 +176,11 @@ describe("DayPlanPanel", () => {
     expect(html).toContain("Pick up to 3");
   });
 
-  test("Hebrew has no English label left, while drafting, when set, and with no tasks", () => {
+  test("Legacy locale shows English labels, while drafting, when set, and with no tasks", () => {
     plan = { localDate: "2026-10-16", intention: INTENTION, status: "draft" };
     const draft = render(DayPlanPanel, "he");
     for (const key of PANEL_KEYS) expect(draft).toContain(translate("he", key));
-    expect(draft).toContain("אפשר לבחור עד 3");
+    expect(draft).toContain("Pick up to 3");
 
     plan = { localDate: "2026-10-16", intention: INTENTION, status: "committed", energy: "low" };
     const set = render(DayPlanPanel, "he");
@@ -194,7 +194,7 @@ describe("DayPlanPanel", () => {
     expect(empty).toContain(translate("he", "dp.noTasks"));
 
     for (const html of [draft, set, empty]) {
-      expect(copyOnly(html)).not.toMatch(/[A-Za-z]/);
+      expect(copyOnly(html)).not.toMatch(/[א-ת]/);
     }
   });
 });
@@ -208,7 +208,7 @@ describe("DayPlanSummary", () => {
     status: "committed",
   };
 
-  test("a 500-character intention and long titles wrap inside the card, in English and Hebrew", () => {
+  test("a 500-character intention and long titles wrap inside the card, with either locale value", () => {
     plan = committed;
     for (const next of ["en", "he"] as const) {
       const html = render(DayPlanSummary, next);
@@ -233,14 +233,14 @@ describe("DayPlanSummary", () => {
     expect(html).toContain(`aria-label="Let ${BLOCK_TITLE} go"`);
   });
 
-  test("Hebrew has no English label left", () => {
+  test("Legacy locale shows English labels", () => {
     plan = committed;
     const html = render(DayPlanSummary, "he");
     for (const key of SUMMARY_KEYS) expect(html).toContain(translate("he", key));
-    expect(html).toContain("1 מתוך 2 בוצעו");
-    expect(html).toContain("23:59 – 00:59");
-    expect(html).toContain(`aria-label="לסמן את ${TASK_TITLE} כבוצע"`);
-    expect(copyOnly(html)).not.toMatch(/[A-Za-z]/);
+    expect(html).toContain("1 of 2 done");
+    expect(html).toContain("11:59 PM – 12:59 AM");
+    expect(html).toContain(`aria-label="Mark ${TASK_TITLE} done"`);
+    expect(copyOnly(html)).not.toMatch(/[א-ת]/);
   });
 
   test("nothing shows until the day is set", () => {

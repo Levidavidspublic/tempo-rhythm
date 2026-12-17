@@ -2,16 +2,9 @@
 
 import { BrandMark, Wordmark } from "@tempo/ui/brand";
 import Link from "next/link";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import type { Lang } from "@/lib/i18n";
 
-/**
- * The shared view for /privacy and /terms: plain first drafts, in English and Hebrew.
- * Each page passes both languages as data; this picks the visitor's language from LocaleProvider
- * (the ?lang= parameter, then the choice saved on this device, then English), like /about and
- * /changelog, and sets dir from it. The draft banner always shows both languages.
- */
 
 /** A paragraph, or a bulleted list when it is an array. */
 export type LegalBlock = string | readonly string[];
@@ -34,19 +27,15 @@ type Kind = "privacy" | "terms";
 
 const CONTACT_EMAIL = "amit@tempoflow.app";
 
-const BANNER: Record<Lang, { title: string; body: string }> = {
+const BANNER: Record<"en", { title: string; body: string }> = {
   en: {
     title: "Draft — to be reviewed.",
     body: "This is a plain first draft, not final legal text, and not legal advice. Amit reviews it before release.",
   },
-  he: {
-    title: "טיוטה — לבדיקה.",
-    body: "זו טיוטה ראשונה בשפה פשוטה, לא נוסח משפטי סופי ולא ייעוץ משפטי. עמית בודק אותה לפני ההשקה.",
-  },
 };
 
 const CHROME: Record<
-  Lang,
+  "en",
   { home: string; back: string; also: string; privacy: string; terms: string }
 > = {
   en: {
@@ -56,18 +45,10 @@ const CHROME: Record<
     privacy: "Privacy",
     terms: "Terms of use",
   },
-  he: {
-    home: "Tempo Flow — דף הבית",
-    back: "→ חזרה לדף הבית",
-    also: "כדאי לקרוא גם:",
-    privacy: "פרטיות",
-    terms: "תנאי שימוש",
-  },
 };
 
-const OTHER_LANG: Record<Lang, Lang> = { en: "he", he: "en" };
 
-/** The text with the contact address as a mail link, kept left to right inside Hebrew. */
+/** The text with the contact address as a mail link, kept left to right. */
 function withEmail(text: string): ReactNode {
   const at = text.indexOf(CONTACT_EMAIL);
   if (at < 0) return text;
@@ -86,28 +67,23 @@ function withEmail(text: string): ReactNode {
   );
 }
 
-function BannerLine({ lang }: { lang: Lang }) {
+function BannerLine({ lang }: { lang: "en" }) {
   const copy = BANNER[lang];
   return (
-    <p lang={lang} dir={lang === "he" ? "rtl" : "ltr"}>
+    <p lang={lang} dir="ltr">
       <span className="tp-notice__title">{copy.title}</span> <span>{copy.body}</span>
     </p>
   );
 }
 
-export function LegalDraft({ kind, docs }: { kind: Kind; docs: Record<Lang, LegalDoc> }) {
-  const { lang, dir, setLang, t } = useLocale();
+export function LegalDraft({ kind, docs }: { kind: Kind; docs: Record<"en", LegalDoc> }) {
+  const { lang, dir } = useLocale();
   const doc = docs[lang];
   const chrome = CHROME[lang];
   const other: { href: string; label: string } =
     kind === "privacy"
       ? { href: "/terms", label: chrome.terms }
       : { href: "/privacy", label: chrome.privacy };
-
-  const pick = (next: Lang) => (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    setLang(next);
-  };
 
   return (
     <div
@@ -121,38 +97,11 @@ export function LegalDraft({ kind, docs }: { kind: Kind; docs: Record<Lang, Lega
             <BrandMark size={28} />
             <Wordmark size={20} />
           </Link>
-          {/* biome-ignore lint/a11y/useSemanticElements: same labelled group of two links as the marketing LanguageSwitch */}
-          <div
-            className="tp-lang-switch"
-            data-component="LanguageSwitch"
-            role="group"
-            aria-label={t("mk.lang")}
-          >
-            <a
-              href="?lang=en"
-              hrefLang="en"
-              lang="en"
-              aria-current={lang === "en" ? "true" : undefined}
-              onClick={pick("en")}
-            >
-              English
-            </a>
-            <a
-              href="?lang=he"
-              hrefLang="he"
-              lang="he"
-              aria-current={lang === "he" ? "true" : undefined}
-              onClick={pick("he")}
-            >
-              עברית
-            </a>
-          </div>
         </nav>
 
         <div className="tp-notice mb-10" data-tone="caution" data-component="Notice" role="note">
           <div className="tp-notice__text">
             <BannerLine lang={lang} />
-            <BannerLine lang={OTHER_LANG[lang]} />
           </div>
         </div>
 

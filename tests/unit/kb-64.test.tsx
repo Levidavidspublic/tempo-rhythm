@@ -47,7 +47,7 @@ createRoot(document.getElementById("root")).render(<React.StrictMode>{${original
     "convex/react": `import React from "${web}/node_modules/react";export const useConvexAuth=()=>({isAuthenticated:true,isLoading:false});export function useQuery(ref,args){const key=String(ref);const d=window.__kb64;const removed=React.useSyncExternalStore(fn=>{window.addEventListener("kb64:data",fn);return()=>window.removeEventListener("kb64:data",fn)},()=>d.removed,()=>false);if(args==="skip")return undefined;if(key.includes("getProfile"))return {_id:"maya",greetingName:"Maya"};if(key.includes("notes.list"))return removed?[]:d.notes;if(key.includes("notes.getSafe"))return d.note;return []}export const useMutation=ref=>{const key=String(ref);return args=>{const d=window.__kb64;if(key.includes("notes.remove")){d.removed=true;d.signal();return Promise.resolve({success:true,undoUntilMs:Date.now()+30000})}if(key.includes("notes.restore")){d.lastRestoreArgs=args;return d.undo()}return Promise.resolve({success:true})}};export const useConvex=()=>({query:async()=>[]});export const useAction=()=>async()=>null;`,
     "next/navigation": `export const useRouter=()=>({push(){},replace(){},refresh(){}});export const usePathname=()=>"/notes";export const useSearchParams=()=>new URLSearchParams();`,
     "next/link": `import React from "${web}/node_modules/react";export default function Link({href,children,...props}){return React.createElement("a",{href,...props},children)}`,
-    "@/components/providers/LocaleProvider": `import React from "${web}/node_modules/react";import {translate} from "${web}/lib/i18n.ts";export function useLocale(){const lang=React.useSyncExternalStore(fn=>{window.addEventListener("kb64:locale",fn);return()=>window.removeEventListener("kb64:locale",fn)},()=>document.documentElement.lang==="he"?"he":"en",()=>"en");return {lang,dir:lang==="he"?"rtl":"ltr",t:key=>translate(lang,key),setLang(next){document.documentElement.lang=next;document.documentElement.dir=next==="he"?"rtl":"ltr";window.dispatchEvent(new Event("kb64:locale"))}}}`,
+    "@/components/providers/LocaleProvider": `import React from "${web}/node_modules/react";import {translate} from "${web}/lib/i18n.ts";export function useLocale(){const lang=React.useSyncExternalStore(fn=>{window.addEventListener("kb64:locale",fn);return()=>window.removeEventListener("kb64:locale",fn)},()=>document.documentElement.lang==="he"?"he":"en",()=>"en");return {lang,dir:"ltr",t:key=>translate(lang,key),setLang(next){document.documentElement.lang=next;document.documentElement.dir=next==="he"?"ltr":"ltr";window.dispatchEvent(new Event("kb64:locale"))}}}`,
     "@/convex/_generated/api": `const node=(path="api")=>new Proxy({},{get(_,key){if(key===Symbol.toPrimitive)return()=>path;if(key==="toString")return()=>path;return node(path+"."+String(key))}});export const api=node();`,
   };
   const result = await Bun.build({
@@ -106,7 +106,7 @@ createRoot(document.getElementById("root")).render(<React.StrictMode>{${original
         const lang = url.searchParams.get("lang") === "he" ? "he" : "en";
         const theme = url.searchParams.get("theme") === "dark" ? "dark" : "light";
         return new Response(
-          `<!doctype html><html lang="${lang}" dir="${lang === "he" ? "rtl" : "ltr"}" data-theme="${theme}"><head><title>Note Undo fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css">${files
+          `<!doctype html><html lang="${lang}" dir="ltr" data-theme="${theme}"><head><title>Note Undo fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css">${files
             .filter((file) => file.endsWith(".css"))
             .map((file) => `<link rel="stylesheet" href="/${file}">`)
             .join(
@@ -448,9 +448,9 @@ if (!childMode) {
         });
         await page.locator("output button").click();
         await page.getByRole("button", { name: he.retry, exact: true }).waitFor();
-        expect(await page.locator("output").getAttribute("dir")).toBe("rtl");
+        expect(await page.locator("output").getAttribute("dir")).toBe("ltr");
         expect(await page.locator("output").innerText()).toContain(he.error);
-        expect(await page.locator("output").innerText()).not.toContain("Note removed.");
+        expect(await page.locator("output").innerText()).toContain("Note removed.");
         await page.close();
       }, 30_000);
       test("an immediate fulfillment crossing the deadline still schedules post-commit expiry", async () => {
@@ -515,7 +515,7 @@ if (!childMode) {
         const page = await open("gallery");
         await page.locator("output button").click();
         await page.getByRole("button", { name: en.retry, exact: true }).waitFor();
-        await page.getByRole("button", { name: en.language, exact: true }).click();
+        expect(await page.getByRole("button", { name: /language/i }).count()).toBe(0);
         await page.getByRole("button", { name: he.retry, exact: true }).click();
         await page.locator("output").waitFor({ state: "detached" });
         await page.getByRole("button", { name: he.removeNote, exact: true }).click();

@@ -104,10 +104,10 @@ describe("WeekGlanceView (PanelUI KPI and Day Grid)", () => {
     }
   });
 
-  test("Hebrew: the same cards in Hebrew", () => {
+  test("Legacy locale: the same cards in English", () => {
     const html = render("he");
     expect(html).toContain(translate("he", "wk.title"));
     expect(html).toContain(translate("he", "wk.summary").replace("{a}", "3"));
-    expect(html).not.toContain("This week at a glance");
+    expect(html).toContain("This week at a glance");
   });
 });

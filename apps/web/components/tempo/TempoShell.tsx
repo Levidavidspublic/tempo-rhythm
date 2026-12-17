@@ -1,12 +1,11 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, } from "next/navigation";
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CoachPageProvider } from "@/components/coach/CoachPage";
 import { CoachPanel } from "@/components/coach/CoachPanel";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { useTheme } from "@/components/providers/ThemeProvider";
-import { useAccountLanguage } from "@/components/providers/useAccountLanguage";
 import { kb74t } from "@/lib/i18n-groups/kb-74";
 import { CoachButton } from "./CoachButton";
 import { CommandPalette } from "./CommandPalette";
@@ -46,10 +45,8 @@ export function TempoShell({ children }: { children: ReactNode }) {
   const narrow = useMaxWidth(1023);
   const coachSheet = useMaxWidth(1279);
   const pathname = usePathname();
-  const router = useRouter();
+
   const { lang, t } = useLocale();
-  // A new device (nothing saved) shows every signed-in screen in the account's language.
-  useAccountLanguage();
   // The coach panel docks beside the page at 1280 px and up and is a sheet below that. On /coach
   // the coach is the page itself, so the panel and the button stay away.
   const onCoachRoute = pathname === "/coach" || Boolean(pathname?.startsWith("/coach/"));
@@ -339,7 +336,7 @@ export function TempoShell({ children }: { children: ReactNode }) {
 
 /** Fictional, interactive browser fixture around the same mounted shell and real controls. */
 export function Kb74Gallery() {
-  const { lang, setLang } = useLocale();
+  const { lang } = useLocale();
   const { resolvedTheme, setTheme } = useTheme();
   return (
     <TempoShell>
@@ -347,9 +344,6 @@ export function Kb74Gallery() {
         <h1>{kb74t(lang, "kb74.galleryTitle")}</h1>
         <p>{kb74t(lang, "kb74.galleryHint")}</p>
         <div className="kb74-gallery__controls">
-          <button className="tp-btn tp-btn--secondary" type="button" onClick={() => setLang(lang === "he" ? "en" : "he")}>
-            {kb74t(lang, "kb74.switchLanguage")}
-          </button>
           <button className="tp-btn tp-btn--secondary" type="button" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
             {kb74t(lang, "kb74.switchTheme")}
           </button>

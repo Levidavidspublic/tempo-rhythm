@@ -56,14 +56,14 @@ describe("KB-66 activity reading position", () => {
 
   test("Hebrew count and end message keep numbers isolated", () => {
     const html = render(createElement(ActivityEndStatus, { shown: 30, total: 30, lang: "he" }));
-    expect(html).toContain("מוצגים");
+    expect(html).toContain("Showing");
     expect(html).toContain('dir="ltr"');
-    expect(html).toContain("הזמינה כרגע");
+    expect(html).toContain("currently available");
   });
 
   test("Hebrew load-more control remains a real button", () => {
     const html = render(createElement(ActivityLoadMore, { shown: 20, total: 31, lang: "he", onLoad() {} }));
-    expect(html).toContain("הצגת ישנים יותר");
+    expect(html).toContain("Show older");
     expect(html).toContain('type="button"');
   });
 
@@ -144,7 +144,7 @@ describe("KB-66 hydrated activity gallery and mounted screen", () => {
     const css=await Promise.all(["docs/design/v3/tokens.css","apps/web/app/tempo.css","apps/web/app/globals.css","apps/web/app/v3/you.css","apps/web/app/v3/kb-66.css"].map((file)=>readFile(join(root,file),"utf8")));
     const generated=await Promise.all(bundle.outputs.filter((output)=>output.path.endsWith(".css")).map((output)=>output.text()));
     const html=`<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css.join("\n")}\n${generated.join("\n")}</style></head><body style="margin:0;background:var(--tp-ground);color:var(--tp-ink)"><div id="root" style="max-width:760px;margin:auto;padding:16px"></div><script>window.process={env:{NODE_ENV:"production"}};</script><script src="/bundle.js"></script></body></html>`;
-    server=Bun.serve({hostname:"127.0.0.1",port:0,fetch(request){const url=new URL(request.url);const page=url.searchParams.get("lang")==="he"?html.replace('<html lang="en" dir="ltr">','<html lang="he" dir="rtl">'):html;const isScript=url.pathname==="/bundle.js";return new Response(isScript?script:page,{headers:{"Content-Type":isScript?"text/javascript; charset=utf-8":"text/html; charset=utf-8"}})}});
+    server=Bun.serve({hostname:"127.0.0.1",port:0,fetch(request){const url=new URL(request.url);const page=url.searchParams.get("lang")==="he"?html.replace('<html lang="en" dir="ltr">','<html lang="he" dir="ltr">'):html;const isScript=url.pathname==="/bundle.js";return new Response(isScript?script:page,{headers:{"Content-Type":isScript?"text/javascript; charset=utf-8":"text/html; charset=utf-8"}})}});
     const bundledBrowser=chromium.executablePath();
     const systemBrowser=["/usr/bin/chromium","/usr/bin/google-chrome"].find(existsSync);
     if(!existsSync(bundledBrowser)&&!systemBrowser)throw new Error("No Chromium installed for KB-66 browser checks");
@@ -191,7 +191,7 @@ describe("KB-66 hydrated activity gallery and mounted screen", () => {
 
   test("Hebrew direction, time and counts remain readable", async () => {
     const page=await fixture(390,"he",true);
-    try { await pwExpect(page.locator("html")).toHaveAttribute("dir","rtl"); await pwExpect(page.locator("h2").first()).toContainText(/\d/); await pwExpect(page.locator(".kb66-load-more bdi").first()).toHaveAttribute("dir","ltr"); expect(await page.locator("time").first().evaluate((value)=>getComputedStyle(value).direction)).toBe("ltr"); }
+    try { await pwExpect(page.locator("html")).toHaveAttribute("dir","ltr"); await pwExpect(page.locator("h2").first()).toContainText(/\d/); await pwExpect(page.locator(".kb66-load-more bdi").first()).toHaveAttribute("dir","ltr"); expect(await page.locator("time").first().evaluate((value)=>getComputedStyle(value).direction)).toBe("ltr"); }
     finally { await page.close(); }
   },120_000);
 
@@ -211,7 +211,7 @@ describe("KB-66 hydrated activity gallery and mounted screen", () => {
     for (const lang of ["en", "he"] as const) {
       const page = await fixture(390, lang, true, true);
       try {
-        const button = page.getByRole("button", { name: lang === "he" ? "הצגת ישנים יותר" : "Show older" });
+        const button = page.getByRole("button", { name: "Show older" });
         await button.focus();
         // Change the query in the same click, before React commits the larger page.
         // The click handler still captures its original last-visible row (a19).
@@ -235,7 +235,7 @@ describe("KB-66 hydrated activity gallery and mounted screen", () => {
 
   test("gallery controls and retry callback remain operable", async () => {
     const page=await fixture();
-    try { await page.getByRole("button",{name:"Error example"}).click(); await pwExpect(page.getByRole("button",{name:"Retry"})).toBeVisible(); await page.getByRole("button",{name:"Retry"}).click(); await pwExpect(page.getByRole("button",{name:"Show older"})).toBeVisible(); await page.getByRole("button",{name:"0 items",exact:true}).click(); await pwExpect(page.getByText("No recent activity")).toBeVisible(); await page.getByRole("button",{name:"31 items",exact:true}).click(); await pwExpect(page.getByRole("button",{name:"Show older"})).toBeVisible(); await page.getByRole("button",{name:"New activity arrived"}).click(); await pwExpect(page.getByText("Dana's new activity")).toBeVisible(); await page.getByRole("button",{name:"עברית"}).click(); await pwExpect(page.locator("html")).toHaveAttribute("dir","rtl"); await page.getByRole("button",{name:"English"}).click(); await pwExpect(page.locator("html")).toHaveAttribute("dir","ltr"); }
+    try { await page.getByRole("button",{name:"Error example"}).click(); await pwExpect(page.getByRole("button",{name:"Retry"})).toBeVisible(); await page.getByRole("button",{name:"Retry"}).click(); await pwExpect(page.getByRole("button",{name:"Show older"})).toBeVisible(); await page.getByRole("button",{name:"0 items",exact:true}).click(); await pwExpect(page.getByText("No recent activity")).toBeVisible(); await page.getByRole("button",{name:"31 items",exact:true}).click(); await pwExpect(page.getByRole("button",{name:"Show older"})).toBeVisible(); await page.getByRole("button",{name:"New activity arrived"}).click(); await pwExpect(page.getByText("Dana's new activity")).toBeVisible(); await pwExpect(page.getByRole("button",{name:"עברית"})).toHaveCount(0); await pwExpect(page.locator("html")).toHaveAttribute("dir","ltr"); await pwExpect(page.getByRole("button",{name:"English"})).toHaveCount(0); await pwExpect(page.locator("html")).toHaveAttribute("dir","ltr"); }
     finally { await page.close(); }
   },120_000);
 
@@ -243,7 +243,7 @@ describe("KB-66 hydrated activity gallery and mounted screen", () => {
     for(const width of [390,1280])for(const lang of ["en","he"] as const){
       const page=await fixture(width,lang,true);
       try {
-        const button=page.getByRole("button",{name:lang==="he"?"הצגת ישנים יותר":"Show older"});
+        const button=page.getByRole("button",{name:"Show older"});
         await button.focus(); await page.keyboard.press("Enter"); await pwExpect(page.locator('[data-kb66-row-id="a20"]')).toBeFocused();
         await button.focus(); await page.keyboard.press("Enter"); await pwExpect(page.locator('[data-kb66-row-id="a30"]')).toBeFocused();
         await page.screenshot({path:join(directory,`kb66-mounted-final-${width}-${lang}-light.png`),fullPage:true});
@@ -262,7 +262,7 @@ describe("KB-66 hydrated activity gallery and mounted screen", () => {
         expect(metrics).toEqual({overflow:true,targets:true,motion:true,largeText:true,mains:1,headings:1});
       } finally { await page.close(); }
       const gallery=await fixture(width,lang);
-      try { await pwExpect(gallery.getByRole("button",{name:lang==="he"?"הצגת ישנים יותר":"Show older"})).toBeVisible(); expect(await gallery.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true); }
+      try { await pwExpect(gallery.getByRole("button",{name:"Show older"})).toBeVisible(); expect(await gallery.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true); }
       finally { await gallery.close(); }
     }
   },240_000);

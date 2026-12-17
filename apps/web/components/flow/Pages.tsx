@@ -32,24 +32,20 @@ export function Prose({
   change?: (body: string) => void;
   tick?: (id: string) => void;
 }) {
-  const { t } = useFlow();
   return (
     <div className="stack">
       {parseTempoBlocks(body).map((s, i) => {
         if (s.kind === "broken")
           return (
             <p key={i}>
-              {t(
-                "This block needs repair. Its original content will be kept.",
-                "המקטע דורש תיקון. התוכן המקורי יישמר."
-              )}
+              This block needs repair. Its original content will be kept.
             </p>
           );
         if (s.kind === "markdown")
           return change ? (
             <Area
               key={i}
-              label={t("Markdown", "טקסט Markdown")}
+              label="Markdown"
               value={s.source}
               onChange={(e) =>
                 change(
@@ -104,7 +100,7 @@ export function MarkdownEditor({
   period?: "daily" | "weekly";
   date?: string;
 }) {
-  const { update, t, create, run, go, remove, client, uid } = useFlow();
+  const { update, create, run, go, remove, client, uid } = useFlow();
   const [title, name] = useState(note?.title ?? date ?? "");
   const [body, set] = useState(() => {
     const source = note?.body ?? "";
@@ -119,10 +115,7 @@ export function MarkdownEditor({
     return (
       <>
         <p>
-          {t(
-            "A page already exists. Open it to review your draft.",
-            "כבר קיים דף. אפשר לפתוח אותו ולבדוק את הטיוטה."
-          )}
+          A page already exists. Open it to review your draft.
         </p>
         <To screen="page" id={winner._id} />
         <Prose body={body} />
@@ -152,14 +145,14 @@ export function MarkdownEditor({
     <>
       <div className="editor-head">
         <Field
-          label={t("Title", "כותרת")}
+          label="Title"
           required
           value={title}
           onChange={(e) => name(e.target.value)}
         />
         <div className="line">
           <Button aria-pressed={preview} onClick={() => show(!preview)}>
-            {preview ? t("Edit", "עריכה") : t("Preview", "תצוגה מקדימה")}
+            {preview ? "Edit" : "Preview"}
           </Button>
           <Button
             className="primary"
@@ -170,11 +163,11 @@ export function MarkdownEditor({
               )
             }
           >
-            {t("Save page", "שמירת דף")}
+            Save page
           </Button>
         </div>
       </div>
-      {body !== savedBody && <output>{t("Unsaved changes", "שינויים שלא נשמרו")}</output>}
+      {body !== savedBody && <output>Unsaved changes</output>}
       <Prose
         body={body}
         change={preview ? undefined : set}
@@ -190,7 +183,7 @@ export function MarkdownEditor({
       {!preview && (
         <div className="line">
           <Field
-            label={t("Inline task", "משימה בדף")}
+            label="Inline task"
             maxLength={500}
             value={inline}
             onChange={(e) => write(e.target.value)}
@@ -202,7 +195,7 @@ export function MarkdownEditor({
               write("");
             }}
           >
-            {t("Insert", "הוספה")}
+            Insert
           </Button>
         </div>
       )}
@@ -215,7 +208,7 @@ export function MarkdownEditor({
               )
             }
           >
-            {t("Save as template", "שמירה כתבנית")}
+            Save as template
           </Button>
           <Button
             className="remove"
@@ -226,7 +219,7 @@ export function MarkdownEditor({
               )
             }
           >
-            {t("Remove", "הסרה")}
+            Remove
           </Button>
         </div>
       )}
@@ -234,23 +227,23 @@ export function MarkdownEditor({
   );
 }
 function PeriodPage({ period }: { period: "daily" | "weekly" }) {
-  const { id, day, t, rows } = useFlow();
+  const { id, day, rows } = useFlow();
   const [date, set] = useState(period === "weekly" ? (isoMonday(id) ?? week(day)) : day);
   const diff = period === "weekly" ? 7 : 1;
   const note = rows.notes.find((n) => n.pageType === period && n.date === date);
   return (
     <>
       <div className="line period-nav">
-        <Button onClick={() => set(shift(date, -diff))}>{t("Previous", "הקודם")}</Button>
+        <Button onClick={() => set(shift(date, -diff))}>Previous</Button>
         <bdi>{date}</bdi>
-        <Button onClick={() => set(shift(date, diff))}>{t("Next", "הבא")}</Button>
+        <Button onClick={() => set(shift(date, diff))}>Next</Button>
       </div>
       <MarkdownEditor key={date} note={note} date={date} period={period} />
     </>
   );
 }
 export function Pages() {
-  const { screen, rows, id, t, remove, create, day, go, run, update } = useFlow();
+  const { screen, rows, id, remove, create, day, go, run, update } = useFlow();
   const [query, set] = useState("");
   if (screen === "daily" || screen === "weekly") return <PeriodPage period={screen} />;
   if (screen === "page") {
@@ -273,7 +266,7 @@ export function Pages() {
       {journal ? (
         <Form
           className="paper"
-          label={t("Add reflection", "הוספת מחשבה")}
+          label="Add reflection"
           submit={async (d) =>
             go(
               "page",
@@ -286,15 +279,15 @@ export function Pages() {
             )
           }
         >
-          <Field label={t("Title", "כותרת")} name="title" placeholder={day} />
-          <Area required name="body" label={t("Reflection", "מחשבות")} />
+          <Field label="Title" name="title" placeholder={day} />
+          <Area required name="body" label="Reflection" />
         </Form>
       ) : (
         <Links primary="newPage" to={["newPage", "daily", "weekly", "journal", "templates"]} />
       )}
       <Field
         type="search"
-        label={t("Search pages", "חיפוש בדפים")}
+        label="Search pages"
         value={query}
         onChange={(e) => set(e.target.value)}
       />
@@ -316,7 +309,7 @@ export function Pages() {
                 aria-pressed={!!n.pinned}
                 onClick={() => run(() => update("notes", n._id, { pinned: !n.pinned }))}
               >
-                {n.pinned ? t("Unpin", "ביטול נעיצה") : t("Pin", "נעיצה")}
+                {n.pinned ? "Unpin" : "Pin"}
               </Button>
               <Remove onClick={() => remove("notes", n._id)} />
             </>
@@ -327,14 +320,14 @@ export function Pages() {
   );
 }
 function Templates() {
-  const { screen, rows, t, id, draft, setDraft, go, lang, day, create, run } = useFlow();
+  const { screen, rows, id, draft, setDraft, go, day, create, run } = useFlow();
   const [title, name] = useState("");
   const [text, set] = useState("");
   if (screen === "sketch")
     return (
       <>
         <Area
-          label={t("One heading per line", "כותרת בכל שורה")}
+          label="One heading per line"
           value={text}
           onChange={(e) => set(e.target.value)}
         />
@@ -352,7 +345,7 @@ function Templates() {
             go("builder");
           }}
         >
-          {t("Open builder", "מעבר לבנייה")}
+          Open builder
         </Button>
       </>
     );
@@ -368,21 +361,18 @@ function Templates() {
   const library = [
     {
       _id: "daily",
-      name: t("Daily check-in", "סיכום יומי"),
-      body: t(
-        "## {{weekday}} · {{date}}\n\nOne small priority",
-        "## {{weekday}} · {{date}}\n\nדבר אחד שחשוב לי"
-      ),
+      name: "Daily check-in",
+      body: "## {{weekday}} · {{date}}\n\nOne small priority",
     },
     {
       _id: "weekly",
-      name: t("Weekly reset", "פתיחת שבוע"),
-      body: t("## Week {{week}}\n\nWhat can wait?", "## שבוע {{week}}\n\nמה יכול לחכות?"),
+      name: "Weekly reset",
+      body: "## Week {{week}}\n\nWhat can wait?",
     },
     {
       _id: "reflection",
-      name: t("Reflection", "מחשבה"),
-      body: t("## {{date}}\n\nWhat helped?", "## {{date}}\n\nמה עזר?"),
+      name: "Reflection",
+      body: "## {{date}}\n\nWhat helped?",
     },
     ...rows.flow_items.filter((m) => m.enabled).map((m) => ({ ...m, name: m.title })),
     ...rows.templates,
@@ -390,11 +380,11 @@ function Templates() {
   if (screen === "run") {
     const template = library.find((r) => r._id === id);
     if (!template) return <Missing back="templates" />;
-    const page = templatePageDraft(template, { title, lang, isoDate: day });
+    const page = templatePageDraft(template, { title, isoDate: day });
     return (
       <>
         <Field
-          label={t("Page title", "כותרת הדף")}
+          label="Page title"
           placeholder={page.title}
           value={title}
           onChange={(e) => name(e.target.value)}
@@ -415,7 +405,7 @@ function Templates() {
             )
           }
         >
-          {t("Create page", "יצירת דף")}
+          Create page
         </Button>
       </>
     );
@@ -425,7 +415,7 @@ function Templates() {
       {screen === "newPage" ? (
         <Form
           className="line"
-          label={t("Start blank", "יצירת דף ריק")}
+          label="Start blank"
           submit={async (d) =>
             go(
               "page",
@@ -437,12 +427,12 @@ function Templates() {
             )
           }
         >
-          <Field name="title" required label={t("Title", "כותרת")} />
+          <Field name="title" required label="Title" />
         </Form>
       ) : (
         <Links primary="builder" to={["builder", "sketch", "modules"]} />
       )}
-      <h2>{t("Preview a template", "תצוגה מקדימה של תבנית")}</h2>
+      <h2>Preview a template</h2>
       <div className="collection">
         {library.map((item) => (
           <section className="template-tile" key={item._id}>
@@ -461,7 +451,7 @@ function Templates() {
   );
 }
 function Builder({ draft, template }: { draft: string; template?: Row<"templates"> }) {
-  const { t, create, update, remove, go, setDraft, run, lang, day } = useFlow();
+  const { create, update, remove, go, setDraft, run, day } = useFlow();
   const [body, set] = useState(draft);
   const [name, title] = useState(template?.name ?? "");
   const [preview, show] = useState(false);
@@ -481,29 +471,29 @@ function Builder({ draft, template }: { draft: string; template?: Row<"templates
         }}
       >
         <Field
-          label={t("Name", "שם")}
+          label="Name"
           value={name}
           onChange={(e) => title(e.target.value)}
           required
         />
         <Select
-          label={t("Period", "תקופה")}
+          label="Period"
           name="period"
           defaultValue={template?.periodType}
           items={{
-            none: t("None", "ללא"),
-            daily: t("Daily", "יומי"),
-            weekly: t("Weekly", "שבועי"),
-            monthly: t("Monthly", "חודשי"),
+            none: "None",
+            daily: "Daily",
+            weekly: "Weekly",
+            monthly: "Monthly",
           }}
         />
         <Button onClick={() => show(!preview)}>
-          {preview ? t("Edit", "עריכה") : t("Preview", "תצוגה מקדימה")}
+          {preview ? "Edit" : "Preview"}
         </Button>
         <Prose
           body={
             preview
-              ? templatePageDraft({ name, body }, { title: name, isoDate: day, lang }).body
+              ? templatePageDraft({ name, body }, { title: name, isoDate: day }).body
               : body
           }
           change={preview ? undefined : set}
@@ -515,7 +505,7 @@ function Builder({ draft, template }: { draft: string; template?: Row<"templates
           className="remove"
           onClick={() => run(() => remove("templates", template._id), done)}
         >
-          {t("Remove", "הסרה")}
+          Remove
         </Button>
       )}
     </>
@@ -524,11 +514,10 @@ function Builder({ draft, template }: { draft: string; template?: Row<"templates
 
 // The builder works on the draft only. Preserve opaque or damaged fences verbatim.
 function BlockMenu({ body, set }: { body: string; set: (body: string) => void }) {
-  const { t } = useFlow();
   const parts = parseTempoBlocks(body).flatMap((segment) => {
     if (segment.kind !== "markdown") {
       const editable = segment.kind === "valid" && segment.block.type !== "page-meta";
-      return [{ source: segment.source, editable, label: t("Tempo block", "מקטע טמפו") }];
+      return [{ source: segment.source, editable, label: "Tempo block" }];
     }
     const chunks = /```|~~~/.test(segment.source)
       ? [segment.source]
@@ -546,7 +535,7 @@ function BlockMenu({ body, set }: { body: string; set: (body: string) => void })
     const here = indices[index],
       there = indices[index + delta];
     if (delta === 0) {
-      if (!confirm(t("Remove this block from the draft?", "להסיר את המקטע מהטיוטה?"))) return;
+      if (!confirm("Remove this block from the draft?")) return;
       sources[here] = "";
     } else {
       if (there === undefined) return;
@@ -559,18 +548,18 @@ function BlockMenu({ body, set }: { body: string; set: (body: string) => void })
   }
   return (
     <details className="block-menu">
-      <summary>{t("Arrange blocks", "סידור מקטעים")}</summary>
+      <summary>Arrange blocks</summary>
       {indices.map((i, index) => (
         <div className="row" key={i}>
           <bdi className="grow">{parts[i].label}</bdi>
           <Button disabled={!index} onClick={() => change(index, -1)}>
-            {t("Move up", "הזזה למעלה")}
+            Move up
           </Button>
           <Button disabled={index === indices.length - 1} onClick={() => change(index, 1)}>
-            {t("Move down", "הזזה למטה")}
+            Move down
           </Button>
           <Button className="remove" onClick={() => change(index, 0)}>
-            {t("Delete", "מחיקה")}
+            Delete
           </Button>
         </div>
       ))}

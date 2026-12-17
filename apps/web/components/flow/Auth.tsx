@@ -2,7 +2,6 @@
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
 import { useEffect, useState } from "react";
-import { useLocale } from "@/components/providers/LocaleProvider";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { Workspace } from "./App";
@@ -11,12 +10,11 @@ import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
 
 export function Onboarding() {
-  const { t, account, uid, client, preferences, lang, refreshAccount } = useFlow();
+  const { account, uid, client, refreshAccount } = useFlow();
   return (
     <Form
-      label={t("Start my day", "מתחילים")}
+      label="Start my day"
       submit={async (data) => {
-        await preferences({ locale: data.get("locale") === "he" ? "he" : "en" });
         await client.updateProfile(uid, {
           name: String(data.get("name")).trim(),
           onboardedAt: Date.now(),
@@ -25,19 +23,12 @@ export function Onboarding() {
       }}
     >
       <Field
-        label={t("What should we call you?", "איך לקרוא לך?")}
+        label="What should we call you?"
         name="name"
         defaultValue={account.profile?.name ?? ""}
         required
         pattern={".*\\S.*"}
       />
-      <label>
-        {t("Language", "שפה")}
-        <select name="locale" defaultValue={lang}>
-          <option value="en">English</option>
-          <option value="he">עברית</option>
-        </select>
-      </label>
     </Form>
   );
 }
@@ -51,8 +42,6 @@ export function LiveFlow({ path }: { path: string }) {
   const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const { lang } = useLocale();
-  const he = lang === "he";
 
   useEffect(() => {
     if (leaving) return;
@@ -106,11 +95,11 @@ export function LiveFlow({ path }: { path: string }) {
         <p role="alert">
           {leaving ? "Sign-out could not be confirmed." : "We couldn’t verify access."}
         </p>
-        <Button onClick={leaving ? leave : retry}>{he ? "ניסיון נוסף" : "Retry"}</Button>
-        {!leaving && <a href="/sign-in">{he ? "כניסה" : "Sign in"}</a>}
+        <Button onClick={leaving ? leave : retry}>Retry</Button>
+        {!leaving && <a href="/sign-in">Sign in</a>}
       </main>
     );
-  if (!session || leaving) return <output>{he ? "רק רגע…" : "One moment…"}</output>;
+  if (!session || leaving) return <output>One moment…</output>;
   return (
     <div hidden={checking}>
       <Workspace

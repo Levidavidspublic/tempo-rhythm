@@ -65,7 +65,7 @@ export function daysBefore(fromDayStart: number, ms: number): number {
   return Math.round((a - b) / 86_400_000);
 }
 
-/** Dates read "Monday 12 October" / "10:42" in English, and the Hebrew calendar words in he. */
+/** Dates read "Monday 12 October" / "10:42" in English. */
 export function intlLocale(lang: "en" | "he"): string {
-  return lang === "he" ? "he-IL" : "en-GB";
+  return "en-GB";
 }

@@ -44,7 +44,7 @@ function matches(task: Task, project: Note) {
     : task.projectName?.trim().toLowerCase() === titleOf(project);
 }
 export function Tasks() {
-  const { screen, rows, t, go, id, day, cal, create } = useFlow();
+  const { screen, rows, go, id, day, cal, create } = useFlow();
   const [selected, setSelected] = useState(screen === "tasks" ? id : "");
   if (screen === "dump") return <Capture />;
   const tasks = rows.tasks.slice().sort(ordered);
@@ -60,11 +60,11 @@ export function Tasks() {
         <section className="hero">
           <div className="hero-head">
             <div className="hero-body">
-              <h2 className="eyebrow">{t("Next up", "הבא בתור")}</h2>
+              <h2 className="eyebrow">Next up</h2>
               {next ? (
                 <TaskRow task={next} />
               ) : (
-                <p className="feature">{t("What’s one small step?", "מה הצעד הקטן הבא?")}</p>
+                <p className="feature">What’s one small step?</p>
               )}
               {next?.description && (
                 <p dir="auto" className="quiet">
@@ -73,22 +73,19 @@ export function Tasks() {
               )}
               {!next && (
                 <p className="quiet">
-                  {t(
-                    "Add one small thing, or empty your head first and sort it later.",
-                    "אפשר להוסיף דבר קטן, או לכתוב הכול ולעשות סדר אחר כך."
-                  )}
+                  Add one small thing, or empty your head first and sort it later.
                 </p>
               )}
               {next && (
                 <div className="line">
                   {next.timeEstimate != null && (
                     <span className="chip">
-                      <bdi>{next.timeEstimate}</bdi> {t("min", "דק׳")}
+                      <bdi>{next.timeEstimate}</bdi> min
                     </span>
                   )}
                   {next.energy && (
                     <span className="chip">
-                      {t("Energy", "אנרגיה")} · {levels(t)[next.energy]}
+                      Energy · {levels[next.energy]}
                     </span>
                   )}
                   {next.projectName && (
@@ -101,25 +98,25 @@ export function Tasks() {
             </div>
             <div className="hero-side">
               <Mascot pose={next ? "steady" : "resting"} />
-              <small>{next ? t("Steady", "יציב") : t("Resting", "במנוחה")}</small>
+              <small>{next ? "Steady" : "Resting"}</small>
             </div>
           </div>
           <Links to={["tracking", "plan", "dump"]} primary={next ? "tracking" : undefined} />
         </section>
         {plan?.intention && (
           <section>
-            <h2>{t("Intention", "כוונה")}</h2>
+            <h2>Intention</h2>
             <p dir="auto">{plan.intention}</p>
           </section>
         )}
         {plan?.energy && (
           <section>
-            <h2>{t("Energy", "אנרגיה")}</h2>
-            <p>{levels(t)[plan.energy]}</p>
+            <h2>Energy</h2>
+            <p>{levels[plan.energy]}</p>
           </section>
         )}
         <section>
-          <h2>{t("Tasks", "משימות")}</h2>
+          <h2>Tasks</h2>
           <QuickAdd primary={!next} />
           {current
             .filter((task) => task !== next)
@@ -129,7 +126,7 @@ export function Tasks() {
         </section>
         {!!earlier.length && (
           <section>
-            <h2>{t("From earlier", "מימים קודמים")}</h2>
+            <h2>From earlier</h2>
             {earlier.map((task) => (
               <TaskRow key={task._id} task={task} bring />
             ))}
@@ -137,12 +134,12 @@ export function Tasks() {
         )}
         <Reminders />
         <section>
-          <h2>{t("Agenda", "סדר היום")}</h2>
+          <h2>Agenda</h2>
           <Agenda day={day} />
           <Links to={["calendar", "daily", "weekly"]} />
         </section>
         <section>
-          <h2>{t("Habits", "הרגלים")}</h2>
+          <h2>Habits</h2>
           <HabitStrip />
           <To screen="habits" />
         </section>
@@ -157,7 +154,7 @@ export function Tasks() {
           <Form
             className="line"
             clear
-            label={t("Create project", "יצירת פרויקט")}
+            label="Create project"
             submit={async (data) =>
               go(
                 "project",
@@ -169,7 +166,7 @@ export function Tasks() {
               )
             }
           >
-            <Field name="title" label={t("Project name", "שם הפרויקט")} required />
+            <Field name="title" label="Project name" required />
           </Form>
           {!projects.length && <Empty />}
           <div className="collection">
@@ -181,7 +178,7 @@ export function Tasks() {
                 <To className="tile" screen="project" id={p._id} key={p._id}>
                   <bdi className="tile-title">{p.title}</bdi>
                   <small>
-                    {count} {t("open", "פתוחות")} · {done} {t("done", "הושלמו")}
+                    {count} open · {done} done
                   </small>
                   <progress
                     className="progress"
@@ -230,10 +227,10 @@ export function Tasks() {
               <section key={group}>
                 <h2>
                   {group === "open"
-                    ? t("Open", "פתוחות")
+                    ? "Open"
                     : group === "completed"
-                      ? t("Completed", "הושלמו")
-                      : t("Cancelled", "בוטלו")}{" "}
+                      ? "Completed"
+                      : "Cancelled"}{" "}
                   · {list.length}
                 </h2>
                 {!list.length && <Empty />}
@@ -268,7 +265,7 @@ function TaskRow({
   select?: (id: string) => void;
   bring?: boolean;
 }) {
-  const { t, run, tick, remove, update, cal, day } = useFlow();
+  const { run, tick, remove, update, cal, day } = useFlow();
   return (
     <div className="row" data-task={task._id}>
       <label className="check">
@@ -286,10 +283,10 @@ function TaskRow({
       >
         {task.title}
       </Button>
-      {task.flexibility === "fixed" && <small>{t("Fixed", "קבועה")}</small>}
+      {task.flexibility === "fixed" && <small>Fixed</small>}
       {bring && (
         <Button onClick={() => run(() => update("tasks", task._id, { dueAt: cal.at(day) }))}>
-          {t("Bring to today", "העברה להיום")}
+          Bring to today
         </Button>
       )}
       {removable && <Remove onClick={() => remove("tasks", task._id)} />}
@@ -297,13 +294,13 @@ function TaskRow({
   );
 }
 function QuickAdd({ project, primary = !project }: { project?: Note; primary?: boolean }) {
-  const { create, day, cal, t } = useFlow();
+  const { create, day, cal } = useFlow();
   return (
     <Form
       clear
       primary={primary}
       className="line"
-      label={t("Add task", "הוספת משימה")}
+      label="Add task"
       submit={(data) =>
         create("tasks", {
           title: value(data, "task"),
@@ -315,21 +312,21 @@ function QuickAdd({ project, primary = !project }: { project?: Note; primary?: b
       }
     >
       <Field
-        label={t("Quick add", "הוספה מהירה")}
+        label="Quick add"
         required
         maxLength={500}
         name="task"
-        placeholder={t("A small thing to do", "משימה קטנה לביצוע")}
+        placeholder="A small thing to do"
       />
     </Form>
   );
 }
 function TaskSheet({ task, close }: { task: Task; close: () => void }) {
-  const { rows, t, cal, update } = useFlow();
+  const { rows, cal, update } = useFlow();
   const projects = rows.notes.filter((n) => n.pageType === "project");
   const current = projects.find((p) => matches(task, p));
   return (
-    <Sheet close={close} label={t("Task details", "פרטי משימה")}>
+    <Sheet close={close} label="Task details">
       <Form
         after={close}
         submit={(d) => {
@@ -354,14 +351,14 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           });
         }}
       >
-        <Field required name="title" label={t("Title", "כותרת")} defaultValue={task.title} />
+        <Field required name="title" label="Title" defaultValue={task.title} />
         <Select
           name="project"
-          label={t("Project", "פרויקט")}
+          label="Project"
           items={{
-            "": t("None", "ללא"),
+            "": "None",
             ...(task.projectId && !current
-              ? { [task.projectId]: task.projectName || t("Previous project", "פרויקט קודם") }
+              ? { [task.projectId]: task.projectName || "Previous project" }
               : {}),
             ...Object.fromEntries(projects.map((n) => [n._id, n.title])),
           }}
@@ -369,45 +366,45 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
         />
         <Area
           name="description"
-          label={t("Description", "תיאור")}
+          label="Description"
           defaultValue={task.description ?? ""}
         />
         <div className="tiles">
           <Select
             name="priority"
-            label={t("Priority", "עדיפות")}
-            items={levels(t)}
+            label="Priority"
+            items={levels}
             defaultValue={task.priority}
           />
           <Select
             name="energy"
-            label={t("Energy", "אנרגיה")}
-            items={{ "": "—", ...levels(t) }}
+            label="Energy"
+            items={{ "": "—", ...levels }}
             defaultValue={task.energy ?? ""}
           />
           <Field
             name="due"
             type="date"
-            label={t("Due day", "תאריך יעד")}
+            label="Due day"
             defaultValue={task.dueAt == null ? "" : cal.date(task.dueAt)}
           />
           <Field
             name="duration"
             type="number"
             min={1}
-            label={t("Minutes", "דקות")}
+            label="Minutes"
             defaultValue={task.timeEstimate ?? ""}
           />
           <Select
             name="flex"
-            label={t("Flexibility", "גמישות")}
+            label="Flexibility"
             defaultValue={task.flexibility ?? ""}
-            items={{ "": "—", fixed: t("Fixed", "קבועה"), elastic: t("Flexible", "גמישה") }}
+            items={{ "": "—", fixed: "Fixed", elastic: "Flexible" }}
           />
           <Select
             name="status"
-            label={t("Status", "מצב")}
-            items={statuses(t)}
+            label="Status"
+            items={statuses}
             defaultValue={task.status}
           />
         </div>
@@ -416,14 +413,14 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   );
 }
 function Calibration({ tasks, field }: { tasks: Task[]; field: "energy" | "priority" }) {
-  const { t, run, update } = useFlow();
+  const { run, update } = useFlow();
   const [filter, setFilter] = useState("");
   const shown = tasks.filter((task) => !filter || task[field] === filter);
   return (
     <>
       <Select
-        label={t("Filter", "סינון")}
-        items={{ "": t("All", "הכול"), ...levels(t) }}
+        label="Filter"
+        items={{ "": "All", ...levels }}
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
@@ -433,10 +430,10 @@ function Calibration({ tasks, field }: { tasks: Task[]; field: "energy" | "prior
           <span className="grow" dir="auto">
             {task.title}
           </span>
-          {task.flexibility === "fixed" && <small>{t("Fixed", "קבועה")}</small>}
+          {task.flexibility === "fixed" && <small>Fixed</small>}
           <Select
-            label={field === "energy" ? t("Energy", "אנרגיה") : t("Priority", "עדיפות")}
-            items={field === "energy" ? { "": "—", ...levels(t) } : levels(t)}
+            label={field === "energy" ? "Energy" : "Priority"}
+            items={field === "energy" ? { "": "—", ...levels } : levels}
             value={task[field] ?? ""}
             onChange={(e) =>
               run(() => update("tasks", task._id, { [field]: e.target.value || null }))
@@ -448,7 +445,7 @@ function Calibration({ tasks, field }: { tasks: Task[]; field: "energy" | "prior
   );
 }
 function Steps({ task, primary }: { task: Task; primary: boolean }) {
-  const { t, update, run } = useFlow();
+  const { update, run } = useFlow();
   const steps = task.checklist ?? [];
   const save = (checklist: Task["checklist"]) => update("tasks", task._id, { checklist });
   return (
@@ -472,11 +469,11 @@ function Steps({ task, primary }: { task: Task; primary: boolean }) {
           </label>
           <Button
             onClick={() => {
-              if (confirm(t("Remove this step?", "להסיר את השלב?")))
+              if (confirm("Remove this step?"))
                 run(() => save(steps.filter((s) => s.id !== step.id)));
             }}
           >
-            {t("Remove", "הסרה")}
+            Remove
           </Button>
         </div>
       ))}
@@ -484,16 +481,16 @@ function Steps({ task, primary }: { task: Task; primary: boolean }) {
         clear
         primary={primary}
         className="line"
-        label={t("Add", "הוספה")}
+        label="Add"
         submit={(d) => save([...steps, { id: uuid(), text: value(d, "step"), completed: false }])}
       >
-        <Field name="step" required label={t("New step", "שלב חדש")} />
+        <Field name="step" required label="New step" />
       </Form>
     </section>
   );
 }
 function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
-  const { t, run, update } = useFlow();
+  const { run, update } = useFlow();
   const move = (id: string, status: Task["status"]) => {
     if (tasks.some((task) => task._id === id))
       run(() =>
@@ -506,9 +503,9 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
         {project.title}
       </To>
       <div className="tiles board">
-        {(Object.keys(statuses(t)) as Task["status"][]).map((status) => (
+        {(Object.keys(statuses) as Task["status"][]).map((status) => (
           <fieldset
-            aria-label={statuses(t)[status]}
+            aria-label={statuses[status]}
             key={status}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
@@ -516,7 +513,7 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
               move(e.dataTransfer.getData("application/tempo-task"), status);
             }}
           >
-            <h2>{statuses(t)[status]}</h2>
+            <h2>{statuses[status]}</h2>
             {tasks
               .filter((r) => r.status === status)
               .map((task) => (
@@ -529,8 +526,8 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
                     <bdi>{task.title}</bdi>
                   </Button>
                   <Select
-                    label={t("Move to", "העברה אל")}
-                    items={statuses(t)}
+                    label="Move to"
+                    items={statuses}
                     value={status}
                     onChange={(e) => move(task._id, e.target.value as Task["status"])}
                   />
@@ -543,7 +540,7 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
   );
 }
 export function Capture() {
-  const { t, day, create, client, uid, cal, run, go, screen } = useFlow();
+  const { day, create, client, uid, cal, run, go, screen } = useFlow();
   const [text, set] = useState("");
   const [rows, propose] = useState<
     { id: string; sourceLine: string; title: string; decision: "keep" | "drop" }[]
@@ -557,13 +554,10 @@ export function Capture() {
     return (
       <section className="capture">
         <p className="quiet">
-          {t(
-            "One thought per line. Review before adding anything.",
-            "מחשבה אחת בכל שורה. אפשר לעבור על הכול לפני ההוספה."
-          )}
+          One thought per line. Review before adding anything.
         </p>
         <Area
-          label={t("What’s on your mind?", "מה עובר לך בראש?")}
+          label="What’s on your mind?"
           rows={8}
           value={text}
           onChange={(e) => set(e.target.value)}
@@ -571,7 +565,7 @@ export function Capture() {
         {screen === "dump" && (
           <label>
             <input type="checkbox" checked={keep} onChange={(e) => toggle(e.target.checked)} />
-            {t("Also keep the original as a note", "שמירת המקור גם כדף")}
+            Also keep the original as a note
           </label>
         )}
         <Button
@@ -591,13 +585,13 @@ export function Capture() {
             )
           }
         >
-          {t("Review tasks", "בדיקת משימות")}
+          Review tasks
         </Button>
       </section>
     );
   return (
     <section>
-      <h2>{t("Review for today", "סקירה להיום")}</h2>
+      <h2>Review for today</h2>
       {rows.map((r, i) => (
         <div className="row proposal" key={r.id}>
           <Field
@@ -618,11 +612,11 @@ export function Capture() {
               )
             }
           >
-            {r.decision === "keep" ? t("Drop", "ויתור") : t("Restore", "שחזור")}
+            {r.decision === "keep" ? "Drop" : "Restore"}
           </Button>
         </div>
       ))}
-      {saved && <output>{t("Original note saved.", "דף המקור נשמר.")}</output>}
+      {saved && <output>Original note saved.</output>}
       <Button
         className="primary"
         disabled={
@@ -636,7 +630,7 @@ export function Capture() {
               if (keep && !saved) {
                 await create(
                   "notes",
-                  { title: t("Brain dump", "כל מה שבראש"), body: text, pageType: "brain-dump" },
+                  { title: "Brain dump", body: text, pageType: "brain-dump" },
                   noteId
                 );
                 setSaved(true);
@@ -655,7 +649,7 @@ export function Capture() {
           )
         }
       >
-        {t("Add to plan", "הוספה לתוכנית")} ({accepted.length})
+        Add to plan ({accepted.length})
       </Button>
       <Button
         onClick={() => {
@@ -664,7 +658,7 @@ export function Capture() {
           propose([]);
         }}
       >
-        {t("Start over", "התחלה מחדש")}
+        Start over
       </Button>
     </section>
   );

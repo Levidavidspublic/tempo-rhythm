@@ -61,7 +61,7 @@ function wordsBesidesTitle(html: string): string[] {
     readableText(html)
       .split(title)
       .join(" ")
-      .match(/[A-Za-z]+/g) ?? []
+      .match(/[א-ת]+/g) ?? []
   );
 }
 
@@ -91,14 +91,14 @@ describe("an idle event row", () => {
     expect(html).toContain(new Date(startsAtMs).toLocaleDateString("en-GB", dateFormat));
   });
 
-  test("Hebrew: no Latin besides the title, a Hebrew date, the title stays dir=auto", () => {
+  test("Legacy locale: English labels and date, the title stays dir=auto", () => {
     const html = renderRow(false);
     expect(wordsBesidesTitle(html)).toEqual([]);
-    expect(html).toContain(`aria-label="עריכת ${title}"`);
-    expect(html).toContain(`aria-label="מחיקת ${title}"`);
+    expect(html).toContain(`aria-label="Edit ${title}"`);
+    expect(html).toContain(`aria-label="Delete ${title}"`);
     expect(html).toContain(`>${he("cal.row.edit")}</button>`);
     expect(html).toContain(`>${he("cal.row.delete")}</button>`);
-    expect(html).toContain(new Date(startsAtMs).toLocaleDateString("he-IL", dateFormat));
+    expect(html).toContain(new Date(startsAtMs).toLocaleDateString("en-GB", dateFormat));
     expect(html).toContain(`<span class="tp-list-row__title" dir="auto">${title}</span>`);
   });
 
@@ -126,7 +126,7 @@ describe("an event row in its edit form", () => {
     expect(html).toContain(">Cancel</button>");
   });
 
-  test("Hebrew: no Latin besides the title, which keeps dir=auto", () => {
+  test("English labels beside the title, which keeps dir=auto", () => {
     const html = renderRow(true);
     expect(wordsBesidesTitle(html)).toEqual([]);
     expect(html).toContain(`<span class="tp-label">${he("cal.row.title")}</span>`);
@@ -145,9 +145,9 @@ describe("the undo toast", () => {
     expect(html).toContain(">Undo</button>");
   });
 
-  test("Hebrew: no Latin at all", () => {
+  test("Legacy locale: only English", () => {
     const html = renderToast();
-    expect(readableText(html).match(/[A-Za-z]+/g) ?? []).toEqual([]);
+    expect(readableText(html).match(/[א-ת]+/g) ?? []).toEqual([]);
     expect(html).toContain(`>${he("cal.row.removed")}</span>`);
     expect(html).toContain(`>${he("cal.row.undo")}</button>`);
   });
@@ -159,7 +159,7 @@ test("a failed save names the likely cause, never raw server text", () => {
   expect(saveErrorKey(title, "")).toBe("cal.err.date");
 });
 
-test("every cal.row string has its own Hebrew", () => {
+test("every cal.row string has English fallback copy", () => {
   const keys = (Object.keys(MESSAGES.en) as MessageKey[]).filter((key) =>
     key.startsWith("cal.row.")
   );
@@ -169,8 +169,8 @@ test("every cal.row string has its own Hebrew", () => {
     const words =
       he(key)
         .replace("{title}", " ")
-        .match(/[A-Za-z]+/g) ?? [];
+        .match(/[א-ת]+/g) ?? [];
     expect({ key, words }).toEqual({ key, words: [] });
-    expect({ key, same: he(key) === en(key) }).toEqual({ key, same: false });
+    expect({ key, same: he(key) === en(key) }).toEqual({ key, same: true });
   }
 });
