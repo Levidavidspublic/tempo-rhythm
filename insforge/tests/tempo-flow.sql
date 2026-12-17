@@ -1,4 +1,4 @@
--- Local only. Use insforge/migrations/tests as the scripts/insforge-local/run.sh
+-- Local only. Use insforge/tests as the scripts/insforge-local/run.sh
 -- fixture directory. Nothing in this directory is a migration.
 begin;
 select set_config('test.owner', :'owner_id',true),set_config('test.other', :'other_id',true);
