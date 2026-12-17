@@ -189,7 +189,11 @@ export function betaRoute(path: string) {
   const match = resolve(path);
   if (!match?.valid || !betaScreens.has(match.screen)) return null;
   const canonical = routes[match.screen].path.replace(":id", match.id);
-  if (path === canonical || (match.screen === "page" && path === `/p/${match.id}`) ||
-    (match.screen === "weekly" && path === `/week/${match.id}`)) return match;
+  if (
+    path === canonical ||
+    (match.screen === "page" && path === `/p/${match.id}`) ||
+    (match.screen === "weekly" && path === `/week/${match.id}`)
+  )
+    return match;
   return null;
 }

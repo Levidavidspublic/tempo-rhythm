@@ -1,6 +1,5 @@
 "use client";
 
-
 import { createContext, createElement, lazy, type ReactNode, useContext } from "react";
 
 // A server-side import alone still puts this eager Convex client in the layout's browser
@@ -27,5 +26,9 @@ const FlowEntry = lazy(async () => ({
 }));
 
 export function BetaEntry({ access, children }: { access: string; children: ReactNode }) {
-  return createElement(BetaAccess.Provider, { value: access }, createElement(FlowEntry, { children }));
+  return createElement(
+    BetaAccess.Provider,
+    { value: access },
+    createElement(FlowEntry, { children })
+  );
 }

@@ -53,9 +53,9 @@ export function FlowEntry({ children }: { children: ReactNode }) {
 type Approved = Extract<Session, { status: "approved" }>;
 
 export function LiveFlow({ path }: { path: string }) {
-  const [live] = useState(() => browserAdapter(createTempoBackend));
+  const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
   const [session, setSession] = useState<Approved>();
-  const [retry, setRetry] = useState(0);
+  const retry = () => setLive(browserAdapter(createTempoBackend));
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const { lang } = useLocale();
@@ -92,22 +92,28 @@ export function LiveFlow({ path }: { path: string }) {
       off?.();
       document.removeEventListener("visibilitychange", foreground);
     };
-  }, [live, retry, leaving]);
+  }, [live, leaving]);
 
   function leave() {
     setLeaving(true);
     setSession(undefined);
     setFailed(false);
-    void live.signOut().then(() => location.replace("/sign-in"), () => setFailed(true));
+    void live.signOut().then(
+      () => location.replace("/sign-in"),
+      () => setFailed(true)
+    );
   }
 
-  if (failed) return (
-    <main className="tp-auth">
-      <p role="alert">{leaving ? "Sign-out could not be confirmed." : "We couldn’t verify access."}</p>
-      <Button onClick={leaving ? leave : () => setRetry(v => v + 1)}>{he ? "ניסיון נוסף" : "Retry"}</Button>
-      {!leaving && <a href="/sign-in">{he ? "כניסה" : "Sign in"}</a>}
-    </main>
-  );
+  if (failed)
+    return (
+      <main className="tp-auth">
+        <p role="alert">
+          {leaving ? "Sign-out could not be confirmed." : "We couldn’t verify access."}
+        </p>
+        <Button onClick={leaving ? leave : retry}>{he ? "ניסיון נוסף" : "Retry"}</Button>
+        {!leaving && <a href="/sign-in">{he ? "כניסה" : "Sign in"}</a>}
+      </main>
+    );
   if (!session || leaving) return <output>{he ? "רק רגע…" : "One moment…"}</output>;
   return (
     <Workspace
@@ -118,7 +124,7 @@ export function LiveFlow({ path }: { path: string }) {
       exit={leave}
       invalidate={() => {
         setSession(undefined);
-        setRetry(v => v + 1);
+        retry();
       }}
     />
   );

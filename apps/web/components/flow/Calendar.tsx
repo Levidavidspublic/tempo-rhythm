@@ -34,7 +34,12 @@ export function Agenda({
         </Button>
       ))}
       {blocks.map((b) => (
-        <Button className="text" key={b._id} disabled={!mock && !block} onClick={() => (block ? block(b) : go("plan"))}>
+        <Button
+          className="text"
+          key={b._id}
+          disabled={!mock && !block}
+          onClick={() => (block ? block(b) : go("plan"))}
+        >
           <small dir="ltr">
             {cal.time(b.startsAtMs)} – {cal.time(b.endsAtMs)}
           </small>

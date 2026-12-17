@@ -500,9 +500,17 @@ function Coach() {
 export function Personal() {
   const { screen, rows, t, mock } = useFlow();
   const [id, set] = useState("");
-  if (screen === "coach") return mock ? <Coach /> : (
-    <p>{t("Live replies and voice are off during the beta.", "מענה חי ושיחה קולית אינם זמינים בגרסת הבטא.")}</p>
-  );
+  if (screen === "coach")
+    return mock ? (
+      <Coach />
+    ) : (
+      <p>
+        {t(
+          "Live replies and voice are off during the beta.",
+          "מענה חי ושיחה קולית אינם זמינים בגרסת הבטא."
+        )}
+      </p>
+    );
   if (screen === "nags") return <Nags />;
   if (screen !== "history") return <Memories />;
   const messages = rows.messages
