@@ -1,13 +1,8 @@
-"use client";
+import { headers } from "next/headers";
+import { notFound } from "next/navigation";
+import { requestSurface } from "@/lib/surface";
 
-import { useLocale } from "@/components/providers/LocaleProvider";
-
-// InsForge and practice render this route in FlowEntry. Keep legacy access gated.
-export default function Page() {
-  const { lang } = useLocale();
-  return (
-    <a className="tp-btn" href="/sign-in">
-      {lang === "he" ? "כניסה לטמפו" : "Open Tempo Flow"}
-    </a>
-  );
+export default async function Page() {
+  if (requestSurface(await headers()) !== "invite-beta") notFound();
+  return null;
 }

@@ -15,7 +15,7 @@ import { Explore } from "./Explore";
 import { Life } from "./Life";
 import { Pages } from "./Pages";
 import { Personal } from "./Personal";
-import { isAuth, resolve, routes, type Screen } from "./routes";
+import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { type Answer, Button, Context, type Device, Missing, To, type View } from "./ui";
@@ -67,11 +67,11 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const go = useCallback((s: Screen, id?: string) => {
     if (!active.current) return;
     const url = routes[s].path.replace(":id", id ?? "");
-    if (!resolve(url)?.valid) return;
+    if (!(mock ? resolve(url)?.valid : betaRoute(url))) return;
     select(id && !routes[s].path.includes(":") ? { screen: s, id } : undefined);
     history.pushState(null, "", url);
     window.scrollTo(0, 0);
-  }, []);
+  }, [mock]);
   const invalidateRef = useRef(invalidate);
   useEffect(() => {
     invalidateRef.current = invalidate;

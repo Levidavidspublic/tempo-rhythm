@@ -126,3 +126,70 @@ export function destination(path: string | null, admin = false) {
     ? path
     : "/today";
 }
+
+// Opt in by screen so future app routes stay closed until reviewed for beta.
+export const betaScreens = new Set<Screen>([
+  "onboarding",
+  "today",
+  "dump",
+  "daily",
+  "weekly",
+  "calendar",
+  "tasks",
+  "priority",
+  "energy",
+  "checklists",
+  "projects",
+  "project",
+  "board",
+  "notes",
+  "newPage",
+  "page",
+  "journal",
+  "templates",
+  "builder",
+  "sketch",
+  "editor",
+  "run",
+  "habits",
+  "habit",
+  "routines",
+  "routine",
+  "goals",
+  "goal",
+  "progress",
+  "tracking",
+  "movement",
+  "breathwork",
+  "insights",
+  "activity",
+  "coach",
+  "history",
+  "memory",
+  "importMemory",
+  "nags",
+  "modules",
+  "preview",
+  "marketplace",
+  "plugin",
+  "study",
+  "search",
+  "command",
+  "empty",
+  "notifications",
+  "settings",
+  "profile",
+  "preferences",
+  "integrations",
+  "privacy",
+  "founder",
+]);
+
+export function betaRoute(path: string) {
+  const match = resolve(path);
+  if (!match?.valid || !betaScreens.has(match.screen)) return null;
+  const canonical = routes[match.screen].path.replace(":id", match.id);
+  if (path === canonical || (match.screen === "page" && path === `/p/${match.id}`) ||
+    (match.screen === "weekly" && path === `/week/${match.id}`)) return match;
+  return null;
+}

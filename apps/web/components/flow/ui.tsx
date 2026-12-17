@@ -18,7 +18,7 @@ import type {
 } from "@/lib/insforge/flow/contract";
 import type { calendar } from "@/lib/insforge/flow/dates";
 import type { operations } from "@/lib/insforge/flow/operations";
-import { routes, type Screen } from "./routes";
+import { betaScreens, routes, type Screen } from "./routes";
 
 export type Translate = (en: string, he: string) => string;
 export type Device = {
@@ -71,7 +71,8 @@ export function To({
   children,
   ...props
 }: { screen: Screen; id?: string } & Omit<ComponentProps<"button">, "id">) {
-  const { go, lang } = useFlow();
+  const { go, lang, mock } = useFlow();
+  if (!mock && !betaScreens.has(screen)) return null;
   return (
     <Button {...props} onClick={() => go(screen, id)}>
       {children ?? routes[screen][lang]}

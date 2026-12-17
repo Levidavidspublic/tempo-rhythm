@@ -14,7 +14,7 @@ export function Agenda({
   edit?: (r: EventRow) => void;
   block?: (b: Block) => void;
 }) {
-  const { cal, rows, t, go } = useFlow();
+  const { cal, rows, t, go, mock } = useFlow();
   const events = rows.calendar_events
     .filter((e) => cal.intersects(e, day))
     .sort((a, b) => (a.startsAtMs ?? 0) - (b.startsAtMs ?? 0));
@@ -34,7 +34,7 @@ export function Agenda({
         </Button>
       ))}
       {blocks.map((b) => (
-        <Button className="text" key={b._id} onClick={() => (block ? block(b) : go("plan"))}>
+        <Button className="text" key={b._id} disabled={!mock && !block} onClick={() => (block ? block(b) : go("plan"))}>
           <small dir="ltr">
             {cal.time(b.startsAtMs)} – {cal.time(b.endsAtMs)}
           </small>

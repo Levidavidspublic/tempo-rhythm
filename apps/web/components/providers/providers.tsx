@@ -2,11 +2,7 @@
 
 import { ConvexAuthNextjsProvider } from "@convex-dev/auth/nextjs";
 import { ConvexReactClient, useConvexAuth } from "convex/react";
-import { usePathname } from "next/navigation";
 import type React from "react";
-import { useState } from "react";
-import { FlowEntry } from "@/components/flow/Auth";
-import { resolve } from "@/components/flow/routes";
 import { DATA_BACKEND, type DataBackend } from "@/lib/backend-flag";
 import { InsforgeSessionProvider } from "@/lib/insforge/session";
 import { useClearTabStateOnSignOut } from "@/lib/tab-state";
@@ -36,27 +32,12 @@ export function withInsforgeSession(backend: DataBackend, children: React.ReactN
 // מספק את הקונטקסט של Convex Auth לכל הרכיבים בתוך האפליקציה
 export function Providers({ children: app }: ProvidersProps) {
   const children = withInsforgeSession(DATA_BACKEND, app);
-  const path = usePathname();
-  const [practice, setPractice] = useState(false);
-  const match = resolve(path);
-  const legacy = (
+  return (
     <ConvexAuthNextjsProvider client={convex}>
       <ClearTabStateOnSignOut />
       {children}
     </ConvexAuthNextjsProvider>
   );
-  if (match && (DATA_BACKEND === "insforge" || practice || path === "/sign-in")) {
-    return (
-      <FlowEntry
-        path={path}
-        screen={match.screen}
-        legacy={DATA_BACKEND === "insforge" ? undefined : legacy}
-        onPractice={() => setPractice(true)}
-        onLeave={() => setPractice(false)}
-      />
-    );
-  }
-  return legacy;
 }
 
 /** Signing out clears this tab's kept brain dump and task draft (lib/tab-state.ts). Renders nothing. */
