@@ -294,6 +294,17 @@ See `docs/ENVIRONMENTS.md` for the full four-mode contract (dev / test / preview
 
 ---
 
+## 13.6 Who can use the live site
+
+**RULE (owner, 2026-12-17).** Testers use the live site. There is no separate tester site. Anyone can open sign-in. Only approved emails get in. The list of approved emails lives in the server settings, never in the repo.
+
+- The live site is `https://tempoflow.dev`. Never send a tester a preview link.
+- The list is the server setting `BETA_ALLOWLIST_EMAILS`. If it is empty or missing, nobody gets in.
+- This repo is public. Never put an approved email or a tester's name in code, tests, docs, tickets, PRs or logs. Use `example.com` addresses in tests.
+- How it works: `docs/RELEASE.md`, "Who gets in".
+
+---
+
 ## 14. Owner-tag discipline
 
 - **Only claim tasks whose owner tag matches your agent identity.** A `cursor-cloud-1` agent does not touch `cursor-cloud-2` work, and none of them touch `twin`, `pokee`, `zo`, or `human-amit` tasks.
