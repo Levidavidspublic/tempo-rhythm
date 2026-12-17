@@ -6,8 +6,12 @@ name: Security
 
 on:
   pull_request:
-    branches: [master, integration, 'batch/**']
-    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [master, integration, release, 'batch/**']
+    # edited: a PR whose base is changed (e.g. integration -> release) gets a full fresh run for the new
+    # base, like e2e-preview. Deliberately not filtered to base changes: a job skipped by an `if` reports
+    # "skipped", which GitHub counts as passing a required check, and this run's concurrency group would
+    # cancel a real run. So any edit re-runs everything.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   # Required check name is the job `secret-scan`. The queue must be able to run it.
   merge_group:
     branches: [master, integration]
@@ -69,12 +73,20 @@ jobs:
           gitleaks version
       - name: Run gitleaks on the new commits
         env:
+          # On a retarget (edited), pull_request.base.sha is already the NEW base's tip, so BASE..HEAD is
+          # every commit the PR brings into its new base. trufflehog reads the same field.
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.base_sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            range="-1 $HEAD"
+            # A PR whose base SHA is missing still scans everything it adds to its base branch.
+            if [ -n "$BASE_REF" ] && git rev-parse -q --verify "refs/remotes/origin/$BASE_REF" >/dev/null; then
+              range="origin/$BASE_REF..$HEAD"
+            else
+              range="-1 $HEAD"
+            fi
           else
             range="$BASE..$HEAD"
           fi

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { type NextFetchEvent, NextRequest } from "next/server";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { POST as whopWebhook } from "../app/api/whop/webhook/route";
 import { ComingSoon } from "../components/coming-soon/ComingSoon";
+import proxy from "../proxy";
+import { PUBLIC_ROUTE_PATTERNS } from "./rootEntry";
 import {
   appProxyApplies,
   decideComingSoon,
@@ -60,6 +64,7 @@ describe("launch-only public boundary", () => {
       }
     }
     expect(decideLaunchRequest("/api/waitlist", "POST", false)).toEqual({ action: "next" });
+    expect(decideLaunchRequest("/api/whop/webhook", "POST", false)).toEqual({ action: "next" });
   });
 
   test("rejects alternate methods, server actions and direct requests to other surfaces", () => {
@@ -70,7 +75,8 @@ describe("launch-only public boundary", () => {
       ["/api/waitlist", "OPTIONS"],
       ["/api/waitlist/", "POST"],
       ["/api/waitlist/admin", "POST"],
-      ["/api/whop/webhook", "POST"],
+      ["/api/whop/webhook/", "POST"],
+      ["/api/whop/webhook/extra", "POST"],
       ["/api/auth", "GET"],
       ["/api/insforge/session", "POST"],
       ["/coming-soon", "GET"],
@@ -120,11 +126,14 @@ describe("launch-only public boundary", () => {
       "/favicon.ico",
       "/_next/static/chunks/0~main.js",
       "/api/waitlist",
+      "/api/whop/webhook",
     ]) {
       for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
         expect(decideLaunchRequest(path, method, true)).toEqual({ action: "not-found" });
         const allowed =
-          path === "/api/waitlist" ? method === "POST" : method === "GET" || method === "HEAD";
+          path === "/api/waitlist" || path === "/api/whop/webhook"
+            ? method === "POST"
+            : method === "GET" || method === "HEAD";
         if (!allowed) {
           expect(decideLaunchRequest(path, method, false)).toEqual({ action: "not-found" });
         }
@@ -254,6 +263,142 @@ describe("app surface proxy paths (unchanged from the previous matcher)", () => 
       "/app.js",
     ]) {
       expect(appProxyApplies(path)).toBe(false);
+    }
+  });
+});
+
+describe("invite-beta surface", () => {
+  test("production hosts default to launch-only on any platform and ignore case and ports", () => {
+    for (const host of ["tempoflow.dev", "WWW.TEMPOFLOW.DEV:443", "beta.example.com."]) {
+      for (const TEMPO_SURFACE of [undefined, "", "unknown"]) {
+        expect(
+          getSurface({ TEMPO_SURFACE, TEMPO_PRODUCTION_HOSTS: " , Beta.example.com " }, host)
+        ).toBe("launch-only");
+      }
+      expect(getSurface({ TEMPO_SURFACE: "app" }, host)).toBe("app");
+    }
+    expect(getSurface({ VERCEL_ENV: "production" }, "tempoflow.dev")).toBe("launch-only");
+    expect(getSurface({}, "tempoflow.dev.example.com")).toBe("app");
+  });
+
+  test("requires a usable server allowlist, including on preview", () => {
+    for (const BETA_ALLOWLIST_EMAILS of [undefined, "", "  , , ", "invalid"]) {
+      expect(getSurface({ TEMPO_SURFACE: "invite-beta", BETA_ALLOWLIST_EMAILS })).toBe(
+        "launch-only"
+      );
+    }
+    expect(
+      getSurface(
+        {
+          TEMPO_SURFACE: " invite-beta ",
+          BETA_ALLOWLIST_EMAILS: " , Tester@Example.com ",
+        },
+        "tempoflow.dev"
+      )
+    ).toBe("invite-beta");
+  });
+
+  test("all three beta links lead to email sign-in, never to a trial", () => {
+    const keys = ["TEMPO_SURFACE", "BETA_ALLOWLIST_EMAILS", "NEXT_PUBLIC_DATA_BACKEND"];
+    const original = keys.map((key) => [key, process.env[key]] as const);
+    try {
+      process.env.TEMPO_SURFACE = "invite-beta";
+      process.env.BETA_ALLOWLIST_EMAILS = "tester@example.com";
+      process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
+      const html = renderToStaticMarkup(createElement(ComingSoon, { trialHref: "/checkout" }));
+      expect(html.match(/<a [^>]*href="\/sign-in"[^>]*>Beta tester\? Sign in<\/a>/g)).toHaveLength(
+        3
+      );
+      expect(html).not.toMatch(/magic link|checkout|\$1 trial|tester@example.com/i);
+    } finally {
+      for (const [key, value] of original) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+});
+
+describe("signed payment webhook on every surface", () => {
+  const keys = [
+    "TEMPO_SURFACE",
+    "BETA_ALLOWLIST_EMAILS",
+    "NEXT_PUBLIC_DATA_BACKEND",
+    "VERCEL_ENV",
+    "WHOP_WEBHOOK_SECRET",
+  ];
+  function webhookPost(path = "/api/whop/webhook", headers?: Record<string, string>) {
+    return new NextRequest(`https://tempoflow.dev${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: "{}",
+    });
+  }
+  async function withEnv(settings: Record<string, string | undefined>, run: () => Promise<void>) {
+    const original = keys.map((key) => [key, process.env[key]] as const);
+    try {
+      for (const key of keys) delete process.env[key];
+      for (const [key, value] of Object.entries(settings)) {
+        if (value !== undefined) process.env[key] = value;
+      }
+      await run();
+    } finally {
+      for (const [key, value] of original) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  }
+  const surfaces: [string, Record<string, string | undefined>][] = [
+    ["production host with no surface set (launch-only fallback)", {}],
+    ["launch-only", { TEMPO_SURFACE: "launch-only" }],
+    ["coming-soon", { TEMPO_SURFACE: "coming-soon" }],
+    [
+      "invite-beta",
+      {
+        TEMPO_SURFACE: "invite-beta",
+        BETA_ALLOWLIST_EMAILS: "tester@example.com",
+        NEXT_PUBLIC_DATA_BACKEND: "insforge",
+      },
+    ],
+  ];
+
+  test("the real proxy lets the webhook POST through, and only that method and path", async () => {
+    const event = {} as NextFetchEvent;
+    for (const [, settings] of surfaces) {
+      await withEnv(settings, async () => {
+        const passed = await proxy(webhookPost(), event);
+        expect(passed.headers.get("x-middleware-next")).toBe("1");
+        if (settings.TEMPO_SURFACE === "coming-soon") return; // coming-soon passes the exact path
+        const read = new NextRequest("https://tempoflow.dev/api/whop/webhook", { method: "GET" });
+        for (const blocked of [
+          await proxy(read, event),
+          await proxy(webhookPost("/api/whop/webhook/extra"), event),
+          await proxy(webhookPost("/api/whop/webhook", { "next-action": "x" }), event),
+        ]) {
+          expect(blocked.headers.get("x-middleware-next")).toBeNull();
+          expect([403, 404]).toContain(blocked.status);
+        }
+      });
+    }
+  });
+
+  test("the app surface treats the webhook as public: its signature, not a session, authenticates it", () => {
+    expect(appProxyApplies("/api/whop/webhook")).toBe(true);
+    expect(PUBLIC_ROUTE_PATTERNS).toContain("/api/whop/webhook");
+  });
+
+  test("the route still rejects an unsigned or wrongly signed delivery on any surface", async () => {
+    for (const [, settings] of [...surfaces, ["app", { TEMPO_SURFACE: "app" }] as const]) {
+      await withEnv({ ...settings, WHOP_WEBHOOK_SECRET: "test-only-webhook-key" }, async () => {
+        expect((await whopWebhook(webhookPost())).status).toBe(401);
+        const forged = webhookPost("/api/whop/webhook", {
+          "webhook-id": "msg_test",
+          "webhook-timestamp": String(Math.floor(Date.now() / 1000)),
+          "webhook-signature": "v1,AAAA",
+        });
+        expect((await whopWebhook(forged)).status).toBe(401);
+      });
     }
   });
 });

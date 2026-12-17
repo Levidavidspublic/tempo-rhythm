@@ -27,7 +27,9 @@ async function lookupPreview({ repo, number, head, expectedUrl, fallback }, api,
   const base = '/repos/' + repo;
   const pr = await api(base + '/pulls/' + number);
   if (pr.state !== 'open' || pr.head.sha !== head) throw new Error('PR closed or head changed');
-  // Hostinger builds integration on the stable site and posts no per-PR notice for promotion.
+  // Older flow only: integration -> master was served by the stable site, with no per-PR notice.
+  // Since 2026-12-15 that site builds `release` (the live site), so a release PR
+  // (integration -> release, docs/RELEASE.md) uses hostinger[bot]'s per-PR preview below.
   if (pr.head.ref === 'integration' && pr.base?.ref === 'master' &&
       pr.head.repo?.full_name === repo && pr.base.repo?.full_name === repo) {
     if (expectedUrl && expectedUrl !== origins.preview) throw new Error('Preview URL changed during tests');
@@ -148,7 +150,8 @@ export async function resolvePreview(env, { now = Date.now, pause = sleep, repor
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '') || !/^[1-9]\d*$/.test(number ?? '') ||
       !/^[a-f0-9]{40}$/.test(head ?? '')) throw new Error('Missing repository, PR number or full head SHA');
   // GitHub expressions compare strings case-insensitively. Check the raw switch here.
-  const fallback = env.E2E_PREVIEW_FALLBACK === 'on' && !expectedUrl;
+  // Release PRs (base release, docs/RELEASE.md) must pass on the real Hostinger preview: no local fallback.
+  const fallback = env.E2E_PREVIEW_FALLBACK === 'on' && !expectedUrl && env.GITHUB_BASE_REF !== 'release';
   const minutes = env.E2E_PREVIEW_HOSTINGER_WAIT_MINUTES;
   const readinessMinutes = fallback
     ? (/^(?:[1-9]|[1-5][0-9]|60)$/.test(minutes) ? Number(minutes) : 10)

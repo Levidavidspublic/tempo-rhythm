@@ -10,10 +10,14 @@
 //            integration, label batch:conflict + comment (rolls to the next loop).
 //   open     opens ONE PR batch/<loop-id> -> integration (body: "Closes #N" for every merged ticket, so the
 //            issues close when the batch lands; labels batch + factory).
-//   review   requests ONE CodeRabbit review on the batch PR ("@coderabbitai review") unless CodeRabbit already
-//            reviewed the head commit or a request is already pending (waits --wait-auto seconds first).
+//   review   OFF since 2026-12-16 (Amit; BATCH_REVIEW = false): logs a skip and posts nothing. CodeRabbit reviews
+//            only the integration -> release PR (docs/RELEASE.md); the batch PR merges on CI. When BATCH_REVIEW is
+//            true it requests ONE CodeRabbit review ("@coderabbitai review") unless CodeRabbit already reviewed the
+//            head commit or a request is already pending (waits --wait-auto seconds first).
 //   status   prints CI + CodeRabbit gate for the batch PR; after 3 review-fix rounds with findings -> blocked:amit.
-//   enqueue  CI green (5 required checks) + CodeRabbit clean + not blocked -> GraphQL enqueuePullRequest.
+//   enqueue  CI green (5 required checks) + no open CodeRabbit findings + not blocked -> GraphQL enqueuePullRequest.
+//            (2026-12-16: a CodeRabbit review is required only while BATCH_REVIEW is true. See enqueueGate().
+//            If someone asked for one by hand anyway, enqueue waits until it has finished.)
 //            (2026-11-24: the gate was Bugbot; Bugbot is off, CodeRabbit is the only reviewer. See enqueueGate().)
 //   finalize after the batch PR merged: comment on every component PR "landed via #B", label
 //            merged-via-batch; tickets -> status:done (GitHub closes them via the batch PR's Closes lines).
@@ -65,6 +69,9 @@ export const batchBranch = loop => {
 // POST /merges answers 409 for a merge conflict; other failures are not conflicts.
 export const isConflict = e => / -> 409 /.test(String(e?.message || ''));
 const REVIEW_REQ = /(^|\s)@?coderabbitai review\b/i;
+// Amit, 2026-12-16: CodeRabbit reviews only the integration -> release PR (docs/RELEASE.md). The batch PR merges
+// on CI, so `review` posts no "@coderabbitai review". Set to true only if Amit turns batch reviews back on.
+export const BATCH_REVIEW = false;
 
 // Latest check run per name on a commit -> { name: conclusion|status }.
 export function latestChecks(checkRuns) {
@@ -95,12 +102,35 @@ export function readiness({pr, labels, checkRuns}) {
   if (!ci.ok) return {ok: false, why: `CI not green: ${ci.bad.join(', ')}`};
   return {ok: true, why: 'CI green'};
 }
-// Enqueue gate for the batch PR: open, not blocked:amit, 5 required checks green, CodeRabbit clean.
+// Enqueue gate for the batch PR: open, not blocked:amit, 5 required checks green, no open CodeRabbit findings.
 // review = coderabbitState().state: clean | findings | blocked | pending.
-export function enqueueGate({prState = 'open', labels = [], ci, review}) {
+// reviewRequired (default BATCH_REVIEW): true = CodeRabbit must be clean. false (since 2026-12-16) = CodeRabbit
+// does not review batch PRs, so only a review someone asked for by hand can block: its unresolved findings, or
+// reviewRequested = that review was asked for on the head commit and has not finished yet (review pending).
+export function enqueueGate({
+  prState = 'open',
+  labels = [],
+  ci,
+  review,
+  reviewRequired = BATCH_REVIEW,
+  reviewRequested = false,
+}) {
   if (prState !== 'open') return {ok: false, why: `PR is ${prState}`};
   if (labels.includes('blocked:amit'))
     return {ok: false, why: 'blocked:amit: not enqueued'};
+  if (!reviewRequired) {
+    if (review === 'pending' && reviewRequested)
+      return {
+        ok: false,
+        why: 'not enqueued: a CodeRabbit review was requested by hand for the head commit and has not finished',
+      };
+    if (!ci?.ok || review === 'findings')
+      return {
+        ok: false,
+        why: `not enqueued: CI ${ci?.ok ? 'green' : 'not green'}, CodeRabbit ${review}`,
+      };
+    return {ok: true, why: 'CI green (no CodeRabbit review on batch PRs)'};
+  }
   if (!ci?.ok || review !== 'clean')
     return {
       ok: false,
@@ -122,7 +152,7 @@ export function mergeOrder(items) {
 }
 export function batchBody({loop, merged, skipped}) {
   return [
-    `Factory loop **${loop}**: ONE CodeRabbit review for the whole loop (factory/LOOP.md). Each component PR below passed CI on its own and was merged into \`batch/${loop}\`.`,
+    `Factory loop **${loop}** (factory/LOOP.md). Each component PR below passed CI on its own and was merged into \`batch/${loop}\`.`,
     '',
     '## Tickets (close when this PR lands on integration)',
     ...merged.map(
@@ -136,8 +166,8 @@ export function batchBody({loop, merged, skipped}) {
         ]
       : []),
     '',
-    'Review: CodeRabbit reviews this PR only (`@coderabbitai review`, once; max 3 fix rounds on this branch, then blocked:amit).',
-    'Merge: GitHub merge queue (squash) when CodeRabbit is clean and the 5 required checks are green.',
+    'Review: none on this PR. CodeRabbit reviews only the integration -> release PR (docs/RELEASE.md). Do not ask for a CodeRabbit review here.',
+    'Merge: GitHub merge queue (squash) when the 5 required checks are green.',
   ].join('\n');
 }
 // Is a CodeRabbit review already done / requested for the head commit?
@@ -160,6 +190,7 @@ export function reviewNeeded({headSha, headDate, reviews, comments}) {
   if (req.length)
     return {
       need: false,
+      requested: true,
       why: `review already requested at ${req[req.length - 1].created_at}`,
     };
   return {
@@ -409,6 +440,12 @@ async function open(owner, repo, loop, built) {
 }
 
 async function review(owner, repo, loop) {
+  if (!BATCH_REVIEW) {
+    say(
+      'review: skipped - CodeRabbit reviews only the integration -> release PR (docs/RELEASE.md); the batch PR merges on CI. No "@coderabbitai review" posted.',
+    );
+    return;
+  }
   const pr = await findBatchPR(owner, repo, loop);
   if (!pr || pr.state !== 'open') {
     say('no open batch PR');
@@ -483,11 +520,24 @@ async function status(owner, repo, loop) {
 async function enqueue(owner, repo, loop) {
   const s = await status(owner, repo, loop);
   if (!s || s.pr.state !== 'open') return;
+  // Batch reviews are off, but a review someone asked for by hand on the head commit is waited for.
+  let reviewRequested = false;
+  if (!BATCH_REVIEW && s.review === 'pending') {
+    const head = await gh(`/repos/${owner}/${repo}/commits/${s.pr.head.sha}`);
+    reviewRequested =
+      reviewNeeded({
+        headSha: s.pr.head.sha,
+        headDate: head.commit.committer.date,
+        reviews: await ghAll(`/repos/${owner}/${repo}/pulls/${s.pr.number}/reviews`),
+        comments: await ghAll(`/repos/${owner}/${repo}/issues/${s.pr.number}/comments`),
+      }).requested === true;
+  }
   const g = enqueueGate({
     prState: s.pr.state,
     labels: s.labels,
     ci: s.ci,
     review: s.review,
+    reviewRequested,
   });
   if (!g.ok) {
     say(g.why);

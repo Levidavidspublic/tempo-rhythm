@@ -7,8 +7,12 @@ name: CI
 
 on:
   pull_request:
-    branches: [master, integration, 'batch/**']
-    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [master, integration, release, 'batch/**']
+    # edited: a PR whose base is changed (e.g. integration -> release) gets a full fresh run for the new
+    # base, like e2e-preview. Deliberately not filtered to base changes: a job skipped by an `if` reports
+    # "skipped", which GitHub counts as passing a required check, and this run's concurrency group would
+    # cancel a real run. So any edit re-runs everything.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   # Merge queue on integration re-runs this required check against the queue commit.
   merge_group:
     branches: [master, integration]

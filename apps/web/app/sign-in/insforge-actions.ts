@@ -1,8 +1,12 @@
 "use server";
 
-import { clearAuthCookies, createAuthActions } from "@insforge/sdk/ssr";
+import { clearAuthCookies, createAuthActions, getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import { cookies } from "next/headers";
+import { NextRequest } from "next/server";
 import { DATA_BACKEND, parseDataBackend } from "../../lib/backend-flag";
+import { approveBetaTester } from "../../lib/insforge/beta-admission";
+import { readInsforgeEntryIdentity } from "../../lib/insforge/server-session";
+import { getSurface } from "../../lib/surface";
 import { makeInsforgeOtpActions } from "../../lib/insforge/otp";
 
 const UPSTREAM_TIMEOUT_MS = 8_000;
@@ -27,7 +31,17 @@ export async function requestInsforgeOtp(email: unknown) {
 }
 
 export async function verifyInsforgeOtp(email: unknown, code: unknown) {
-  return otpActions.verifyCode(email, code);
+  const result = await otpActions.verifyCode(email, code);
+  if (result.status === "verified" && getSurface() === "invite-beta") {
+    // Read back the session issued by the SDK. Never approve based on the submitted email.
+    const token = (await cookies()).get(getAccessTokenCookieName());
+    if (token) {
+      const session = new NextRequest(process.env.NEXT_PUBLIC_INSFORGE_URL!);
+      session.cookies.set(token);
+      await approveBetaTester(await readInsforgeEntryIdentity(session));
+    }
+  }
+  return result;
 }
 
 /**

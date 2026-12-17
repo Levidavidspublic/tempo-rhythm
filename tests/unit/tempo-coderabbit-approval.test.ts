@@ -24,9 +24,10 @@ test("only a fresh explicit bot approval on this head qualifies", () => {
   }
 });
 
-test("the real review and merge commands fail closed without invoking fallback", async () => {
+test("the real review command fails closed without invoking fallback; merge no longer needs CodeRabbit", async () => {
   let state = "COMMENTED";
   let changed = false;
+  let base = "integration";
   let reads = 0;
   let reviewReads = 0;
   const server = Bun.serve({
@@ -43,7 +44,7 @@ test("the real review and merge commands fail closed without invoking fallback",
       if (path.endsWith("/" + sha)) return Response.json({ commit: { committer: { date } } });
       if (path.endsWith("/pulls/1")) {
         const head = { sha: changed && reads++ > 0 ? "moved" : sha };
-        return Response.json({ state: "open", base: { ref: "integration" }, head });
+        return Response.json({ state: "open", base: { ref: base }, head });
       }
       return new Response(null, { status: 404 });
     },
@@ -66,17 +67,24 @@ test("the real review and merge commands fail closed without invoking fallback",
     return child.exited;
   };
   try {
-    for (const command of ["coderabbit", "merge"]) {
-      state = "COMMENTED";
-      changed = false;
-      expect(await run(command)).toBe(1);
-      state = "APPROVED";
-      expect(await run(command)).toBe(0);
-      expect(reviewReads).toBe(1);
-      reads = 0;
-      changed = true;
-      expect(await run(command)).toBe(1);
-    }
+    // Gate 5 (coderabbit) still fails closed and never asks for the fallback reviewer.
+    state = "COMMENTED";
+    changed = false;
+    expect(await run("coderabbit")).toBe(1);
+    state = "APPROVED";
+    expect(await run("coderabbit")).toBe(0);
+    expect(reviewReads).toBe(1);
+    reads = 0;
+    changed = true;
+    expect(await run("coderabbit")).toBe(1);
+    // Release flow (docs/RELEASE.md, Amit 2026-12-15): gate 6 (merge) no longer needs a CodeRabbit
+    // approval and never reads reviews. It still refuses any base other than integration.
+    state = "COMMENTED";
+    changed = false;
+    expect(await run("merge")).toBe(0);
+    expect(reviewReads).toBe(0);
+    base = "release";
+    expect(await run("merge")).toBe(1);
   } finally {
     server.stop(true);
   }

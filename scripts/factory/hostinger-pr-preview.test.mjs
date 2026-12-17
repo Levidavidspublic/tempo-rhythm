@@ -135,6 +135,31 @@ test('promotion health failures survive both phases and differ from a missing PR
   }), /URL changed/);
 });
 
+test('a release PR (integration -> release) uses the per-PR preview and never probes the live site', async () => {
+  const repo = 'owner/repo';
+  const input = { repo, number: '42', head };
+  const releasePr = {
+    state: 'open',
+    head: { sha: head, ref: 'integration', repo: { full_name: repo } },
+    base: { ref: 'release', repo: { full_name: repo } },
+  };
+  const api = async path => path.includes('/commits/') ? { sha: head } : releasePr;
+  const probed = [];
+  const probe = async (origin, sha) => {
+    assert.notEqual(origin, origins.preview, 'the live site was probed');
+    probed.push([origin, sha]);
+    return 'match';
+  };
+  const noLiveVerify = () => assert.fail('the live site was verified');
+  assert.deepEqual(await previewAttempt(input, { api, pages: async () => [notice], probe, verify: noLiveVerify }), {
+    url, result: 'match',
+  });
+  assert.deepEqual(probed, [[url, head]]);
+  assert.deepEqual(await previewAttempt(input, {
+    api, pages: async () => [], probe: () => assert.fail('probed without a notice'), verify: noLiveVerify,
+  }), { result: 'no-advertisement' });
+});
+
 const repo = 'owner/repo';
 const openPr = { state: 'open', head: { sha: head } };
 const api = async path => path.includes('/commits/') ? { sha: head } : openPr;

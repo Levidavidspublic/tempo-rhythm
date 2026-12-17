@@ -1,8 +1,37 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { dirFor, type Lang, resolveLang } from "@/lib/i18n";
 
-type Status = "idle" | "sending" | "joined" | "error";
+type Status = "idle" | "sending" | "joined" | "error" | "limited";
+
+const copy = {
+  en: {
+    email: "Your email",
+    company: "Company",
+    join: "Join the waitlist",
+    consent:
+      "By joining, you agree that Tempo Flow can save your email and use it to send one message when your spot opens. We use a browser cookie to limit repeat submissions.",
+    joined: "You're on the list. We'll send one email when your spot opens.",
+    limited: "Too many attempts. Please try again in a few minutes.",
+    error: "That didn't go through. Try again in a moment.",
+  },
+  he: {
+    email: "כתובת האימייל שלכם",
+    company: "חברה",
+    join: "הצטרפו לרשימת ההמתנה",
+    consent:
+      "בהצטרפות לרשימה אתם מסכימים ש־Tempo Flow תשמור את כתובת האימייל שלכם ותשלח לכם הודעה אחת כשיתפנה מקום. אנחנו משתמשים בעוגייה בדפדפן כדי להגביל ניסיונות חוזרים.",
+    joined: "אתם ברשימה. נשלח לכם מייל אחד כשיתפנה מקום.",
+    limited: "היו יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.",
+    error: "הבקשה לא עברה. נסו שוב בעוד רגע.",
+  },
+};
+
+export function waitlistResult(response: Pick<Response, "ok" | "status">): Status {
+  if (response.status === 429) return "limited";
+  return response.ok ? "joined" : "error";
+}
 
 const SANS = "'Source Sans 3',sans-serif";
 
@@ -14,6 +43,16 @@ const SANS = "'Source Sans 3',sans-serif";
 export function WaitlistForm({ note }: { note: ReactNode }) {
   const [status, setStatus] = useState<Status>("idle");
 
+  // The public surface has no LocaleProvider. The app also updates <html lang> after hydration.
+  const [lang, setLang] = useState<Lang>("en");
+  useEffect(() => {
+    const root = document.documentElement;
+    setLang(resolveLang(new URLSearchParams(window.location.search).get("lang"), root.lang));
+    const observer = new MutationObserver(() => setLang(resolveLang(root.lang, null)));
+    observer.observe(root, { attributes: true, attributeFilter: ["lang"] });
+    return () => observer.disconnect();
+  }, []);
+
   /** Posts the email to /api/waitlist and sets the joined or error state. Ignores a second submit while one is sending. */
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -23,19 +62,36 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
     const data = new FormData(event.currentTarget);
     setStatus("sending");
     try {
-      const response = await fetch("/api/waitlist", {
+      const request = {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: data.get("email"), company: data.get("company") }),
-      });
-      setStatus(response.ok ? "joined" : "error");
+      };
+      const first = await fetch("/api/waitlist", request);
+      const response = first.status === 428 ? await fetch("/api/waitlist", request) : first;
+      setStatus(waitlistResult(response));
     } catch {
       setStatus("error");
     }
   }
 
+  return <WaitlistView lang={lang} note={note} status={status} onSubmit={onSubmit} />;
+}
+
+export function WaitlistView({
+  lang,
+  note,
+  status,
+  onSubmit,
+}: {
+  lang: Lang;
+  note: ReactNode;
+  status: Status;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const text = copy[lang];
   return (
-    <>
+    <div lang={lang} dir={dirFor(lang)}>
       <form
         data-join=""
         onSubmit={onSubmit}
@@ -57,14 +113,16 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
               color: "var(--tp-ink)",
             }}
           >
-            Your email
+            {text.email}
           </label>
           <input
             id="tf-email-hero"
             className="tf-field"
             name="email"
             type="email"
+            dir="ltr"
             autoComplete="email"
+            aria-describedby="tf-waitlist-consent"
             placeholder="you@example.com"
             required
             maxLength={254}
@@ -83,7 +141,7 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
         </div>
         {/* Left empty by people; filled by form-filling scripts. Hidden from sight and from assistive tech. */}
         <div className="tf-trap" aria-hidden="true">
-          <label htmlFor="tf-company-hero">Company</label>
+          <label htmlFor="tf-company-hero">{text.company}</label>
           <input id="tf-company-hero" name="company" type="text" tabIndex={-1} autoComplete="off" />
         </div>
         <button
@@ -103,9 +161,12 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
             cursor: "pointer",
           }}
         >
-          Join the waitlist
+          {text.join}
         </button>
       </form>
+      <p id="tf-waitlist-consent" style={{ color: "var(--tp-ink-muted)" }}>
+        {text.consent}
+      </p>
       <div data-joined="" hidden={status !== "joined"}>
         {/* biome-ignore lint/a11y/useSemanticElements: the export's markup; a paragraph keeps its block layout */}
         <p
@@ -117,15 +178,15 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
             color: "var(--tp-done)",
           }}
         >
-          You're on the list. We'll send one email when your spot opens.
+          {text.joined}
         </p>
       </div>
-      <div hidden={status !== "error"}>
+      <div hidden={status !== "error" && status !== "limited"}>
         <p
           role="alert"
           style={{ margin: "12px 0 0", fontFamily: SANS, fontSize: "16px", color: "var(--tp-ink)" }}
         >
-          That didn't go through. Your email isn't saved yet. Try again in a moment.
+          {status === "limited" ? text.limited : text.error}
         </p>
       </div>
       <p
@@ -136,8 +197,8 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
           color: "var(--tp-ink-muted)",
         }}
       >
-        {note}
+        {lang === "he" && note === "No spam, ever." ? "בלי ספאם, אף פעם." : note}
       </p>
-    </>
+    </div>
   );
 }

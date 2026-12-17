@@ -1,9 +1,42 @@
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+
 /**
  * Waitlist rules shared by the API route and its tests. Pure: no network, no clock of its own.
  */
 export const WAITLIST_COLLECTION = "waitlist";
 export const MAX_EMAIL_LENGTH = 254;
 export const MAX_BODY_BYTES = 2048;
+export const WAITLIST_BROWSER_COOKIE = "tempo_waitlist_browser";
+const BROWSER_COOKIE_MAX_AGE_SECONDS = 24 * 60 * 60;
+
+/** The signed identifier expires after one day. Rotating the process invalidates old cookies. */
+export function createWaitlistBrowserTokens(signingKey = randomBytes(32)) {
+  function sign(value: string) {
+    return createHmac("sha256", signingKey).update(value).digest("hex");
+  }
+
+  return {
+    issue(now: number, secure: boolean) {
+      const value = `${randomUUID()}.${Math.floor(now / 1000) + BROWSER_COOKIE_MAX_AGE_SECONDS}`;
+      return `${WAITLIST_BROWSER_COOKIE}=${value}.${sign(value)}; Path=/api/waitlist; Max-Age=${BROWSER_COOKIE_MAX_AGE_SECONDS}; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
+    },
+    read(cookie: string | null, now: number) {
+      const prefix = `${WAITLIST_BROWSER_COOKIE}=`;
+      const matches = cookie
+        ?.split(";")
+        .map((part) => part.trim())
+        .filter((part) => part.startsWith(prefix));
+      if (matches?.length !== 1) return null;
+      const token = matches[0]?.slice(prefix.length) ?? "";
+      const match = /^([0-9a-f-]{36})\.(\d{10,12})\.([0-9a-f]{64})$/.exec(token);
+      if (!match || Number(match[2]) <= Math.floor(now / 1000)) return null;
+      const expected = sign(`${match[1]}.${match[2]}`);
+      return timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(match[3] ?? "", "hex"))
+        ? (match[1] ?? null)
+        : null;
+    },
+  };
+}
 
 // One "@", something on both sides, a dot in the domain, no spaces. The address is proven later
 // by the one email we send, not here.
@@ -58,20 +91,34 @@ export function isSameOrigin(origin: string | null, host: string | null): boolea
   }
 }
 
-/** Best-effort limiter kept in one function instance's memory. Not a guarantee across instances. */
-export function createRateLimiter(limit: number, windowMs: number) {
+/**
+ * Best-effort limiter kept in one function instance's memory. Not a guarantee across instances.
+ *
+ * It tracks at most `maxKeys` keys. Every call moves its key to the end of the map, so the map
+ * runs from least to most recently seen. When a new key arrives and the map is full, it first
+ * forgets keys whose window has passed, then the least recently seen keys, until there is room.
+ * A full map therefore never locks out a new visitor; the cost is that a forgotten key starts a
+ * fresh window. Keys that keep hitting the limit stay recent, so they are forgotten last.
+ */
+export function createRateLimiter(limit: number, windowMs: number, maxKeys = 5000) {
   const hits = new Map<string, number[]>();
   return function allow(key: string, now: number): boolean {
+    const known = hits.has(key);
     const recent = (hits.get(key) ?? []).filter((time) => now - time < windowMs);
+    hits.delete(key);
+    if (!known && hits.size >= maxKeys) {
+      for (const [trackedKey, times] of hits) {
+        const expired = times.every((time) => now - time >= windowMs);
+        if (!expired && hits.size < maxKeys) break;
+        hits.delete(trackedKey);
+      }
+    }
     if (recent.length >= limit) {
       hits.set(key, recent);
       return false;
     }
     recent.push(now);
     hits.set(key, recent);
-    if (hits.size > 5000) {
-      hits.clear();
-    }
     return true;
   };
 }
