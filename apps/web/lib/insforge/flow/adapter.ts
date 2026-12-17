@@ -1,8 +1,3 @@
-import {
-  requestInsforgeOtp,
-  signOutInsforge,
-  verifyInsforgeOtp,
-} from "@/app/sign-in/insforge-actions";
 import getInsforgeClient, { makeInsforgeSessionSource } from "../client";
 import {
   type Account,
@@ -65,12 +60,10 @@ export async function restoreAccount(facade: Facade, verifiedId: string): Promis
   };
 }
 
-// Supply createTempoBackend from @tempo/utils/src/tempo-backend here when published.
-// An unwired live session must never open a practice account automatically.
-export function browserAdapter(createTempoBackend?: Factory) {
+export function browserAdapter(createTempoBackend: Factory) {
   const source = makeInsforgeSessionSource();
   const sdk = getInsforgeClient();
-  let client = sdk && createTempoBackend?.(sdk);
+  const client = sdk && createTempoBackend(sdk);
   async function current() {
     if (!source || !client) return fail("unavailable");
     const { data } = await source.getCurrentUser();
@@ -90,26 +83,14 @@ export function browserAdapter(createTempoBackend?: Factory) {
     current,
     restore,
     subscribe: (fn: () => void) => source?.subscribe(fn),
-    async requestCode(email: string) {
-      if (!client) return fail("unavailable");
-      const result = await requestInsforgeOtp(email.trim().toLowerCase());
-      if (result.status !== "requested") fail(result.status);
-    },
-    async verifyCode(email: string, code: string) {
-      if (!client) return fail("unavailable");
-      const result = await verifyInsforgeOtp(email.trim().toLowerCase(), code);
-      if (result.status !== "verified") fail(result.status);
-      return (await current()) ?? fail("session");
-    },
     async signOut() {
-      const departing = client;
-      client = undefined;
-      try {
-        await departing?.signOut();
-      } finally {
-        await signOutInsforge();
-        client = sdk && createTempoBackend?.(sdk);
-      }
+      // The server revokes the session and clears both cookies even if revocation fails.
+      const response = await fetch("/api/auth/insforge/sign-out", {
+        method: "POST",
+        mode: "same-origin",
+        redirect: "error",
+      });
+      if (response.status !== 204) fail("unconfirmed");
     },
   };
 }
