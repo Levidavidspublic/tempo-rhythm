@@ -1,0 +1,266 @@
+-- Local only. Use insforge/migrations/tests as the scripts/insforge-local/run.sh
+-- fixture directory. Nothing in this directory is a migration.
+begin;
+select set_config('test.owner', :'owner_id',true),set_config('test.other', :'other_id',true);
+update public.account_gate set approval_status = 'approved' where user_id in (:'owner_id',:'other_id');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', :'owner_id',true);
+
+do $$
+begin
+  if public.account_is_active() or exists (select user_id from public.profiles)
+    or exists(select user_id from public.account_gate) then
+    raise exception 'unverified access';
+  end if;
+end $$;
+reset role;
+update auth.users set email_verified = true where id in (:'owner_id',:'other_id');
+set local role authenticated;
+do $$
+begin
+  if not public.account_is_active() or public.flow_ready() then raise exception 'onboarding gate'; end if;
+  begin
+    perform public.flow_add_plan('[]');
+    raise exception 'onboarding bypass';
+  exception when insufficient_privilege then null; end;
+  insert into public.user_preferences(user_id,time_zone) values (auth.uid(),'America/New_York');
+  update public.profiles set name = 'Owner', onboarded_at = 100 where user_id = auth.uid();
+  if not public.flow_ready() then raise exception 'onboarding did not unlock'; end if;
+end $$;
+
+do $$
+declare
+  resource text;
+  plan jsonb := '[{"id":"89100000-0000-4000-8000-000000000002","title":"שלום","due_at":1},
+    {"id":"89100000-0000-4000-8000-000000000001","title":"Next","due_at":2}]';
+  ids uuid[];
+  block_id uuid := gen_random_uuid();
+  version bigint;
+  nag uuid := gen_random_uuid();
+  habit uuid := gen_random_uuid();
+  start_ms bigint := extract(epoch from timestamptz '2026-03-08 07:30:00+00')*1000;
+begin
+  foreach resource in array array['tasks','notes','templates','habits','habit_check_ins','goals',
+    'calendar_events','day_plans','time_blocks','focus_blocks','user_preferences','coach_settings',
+    'conversations','messages','notifications','memories','nags','flow_items'] loop
+    if has_table_privilege('authenticated',resource,'DELETE') or
+       has_any_column_privilege('anon',resource,'SELECT,INSERT,UPDATE') or
+       has_column_privilege('authenticated',resource,'user_id','UPDATE') or
+       has_column_privilege('authenticated',resource,'deleted_at','INSERT,UPDATE') or
+       has_column_privilege('authenticated',resource,'id','UPDATE') then
+      raise exception 'unexpected grants on %',resource;
+    end if;
+  end loop;
+  if has_column_privilege('authenticated','flow_items','kind','UPDATE') or
+     has_any_column_privilege('authenticated','time_blocks','INSERT,UPDATE') or
+     has_any_column_privilege('authenticated','account_gate','INSERT,UPDATE') or
+     has_any_column_privilege('authenticated','connections','SELECT') or
+     has_any_column_privilege('authenticated','messages','INSERT,UPDATE') or
+     has_any_column_privilege('authenticated','focus_blocks','UPDATE') or
+     has_function_privilege('anon','public.flow_add_plan(jsonb)','EXECUTE')
+     then raise exception 'privileged write or credential access'; end if;
+  ids := public.flow_add_plan(plan);
+  if ids <> array[(plan->0->>'id')::uuid,(plan->1->>'id')::uuid] or ids <> public.flow_add_plan(plan)
+     or (select array_agg(id order by created_at,id) from public.tasks) is distinct from ids
+     or (select count(distinct created_at) from public.tasks) <> 2 then raise exception 'plan retry/order'; end if;
+  begin
+    perform public.flow_add_plan(jsonb_set(plan,'{1,title}','"changed"'));
+    raise exception 'different payload';
+  exception when unique_violation then null; end;
+  begin
+    perform public.flow_add_plan(jsonb_set(plan,'{0,id}',to_jsonb(gen_random_uuid())));
+    raise exception 'mixed retry';
+  exception when unique_violation then null; end;
+  if (select count(*) from public.tasks) <> 2 then raise exception 'partial write'; end if;
+  update public.tasks set status='done' where id = ids[1];
+  if (select completed_at from public.tasks where id=ids[1]) is null then raise exception 'completion'; end if;
+  update public.tasks set status='todo' where id = ids[1];
+  if (select completed_at from public.tasks where id=ids[1]) is not null then raise exception 'reopen'; end if;
+  begin
+    insert into public.day_plans(user_id,local_date,status,top_task_ids)
+      values(auth.uid(),date '2026-03-08','draft',array[ids[1],ids[1]]);
+    raise exception 'duplicate task';
+  exception when check_violation then null; end;
+  perform public.flow_archive('tasks',ids[1],false);
+  if exists(select id from public.tasks where id = ids[1]) then raise exception 'visible tombstone'; end if;
+  begin
+    insert into public.focus_blocks(user_id,task_id,started_at_ms,duration_ms)
+      values(auth.uid(),ids[1],1,5);
+    raise exception 'deleted link';
+  exception when no_data_found then null; end;
+  perform public.flow_archive('tasks',ids[1],true);
+  begin
+    perform public.flow_archive('profiles',ids[1],false);
+    raise exception 'unlisted archive';
+  exception when invalid_parameter_value then null; end;
+  insert into public.nags(id,user_id,label,enabled,phrases)
+    values(nag,auth.uid(),'Read',true,'[{"id":"phr_01JQ8Z3K4M5N6P7Q8R9S0T1V2W","text":"Read","source":"user","status":"accepted"}]');
+  perform public.flow_archive('nags',nag,false);
+  perform public.flow_archive('nags',nag,true);
+  if (select enabled from public.nags where id=nag) is distinct from false then raise exception 'nag resumed'; end if;
+  insert into public.habits(id,user_id,name,cadence) values(habit,auth.uid(),'Read','daily');
+  insert into public.habit_check_ins(user_id,habit_id,local_date,checked_at,source)
+    values(auth.uid(),habit,'2026-03-08',1,'today');
+  begin
+    insert into public.habit_check_ins(user_id,habit_id,local_date,checked_at,source)
+      values(auth.uid(),habit,'2026-03-08',2,'habits');
+    raise exception 'duplicate check';
+  exception when unique_violation then null; end;
+  begin
+    perform public.write_time_block('create',block_id,null,'2026-03-08','Spring',150,5,start_ms,start_ms+300000,'task');
+    raise exception 'nonexistent local time';
+  exception when invalid_parameter_value then null; end;
+  perform public.write_time_block('create',block_id,null,'2026-03-08','Spring',210,5,start_ms,start_ms+300000,'task',null,ids[1]);
+  select updated_at into strict version from public.time_blocks where id = block_id;
+  perform public.write_time_block('status',block_id,version,p_status=>'done');
+  begin
+    perform public.write_time_block('remove',block_id,version);
+    raise exception 'stale version';
+  exception when serialization_failure then null; end;
+  insert into public.flow_items(id,user_id,kind,title,body,enabled)
+    values(gen_random_uuid(),auth.uid(),'card','Q','A',true);
+  if public.flow_connection_status() is not null then raise exception 'phantom connection'; end if;
+  begin
+    perform public.flow_approvals();
+    raise exception 'nonadmin';
+  exception when insufficient_privilege then null; end;
+end $$;
+
+-- Exercise the actual INSERT/RETURNING and update grants, including the
+-- generated IDs, and check the named RPCs against nonempty owner data.
+do $$
+declare
+  goal uuid;
+  page uuid := gen_random_uuid();
+  project uuid := gen_random_uuid();
+  task uuid := gen_random_uuid();
+  event uuid := gen_random_uuid();
+begin
+  insert into public.goals(user_id,title,created_at,updated_at) values(auth.uid(),'Goal',1,1)
+    returning id into strict goal;
+  update public.goals set progress_percent=50,updated_at=2 where id=goal;
+  if (select progress_percent from public.goals where id=goal) <> 50 then raise exception 'goal update'; end if;
+  insert into public.notes(id,user_id,title,body,date,page_type) values
+    (page,auth.uid(),'Week','Week plan','2026-12-14','weekly'),
+    (project,auth.uid(),'Project','Project note',null,'project');
+  begin
+    insert into public.notes(id,user_id,title,body,date,page_type)
+      values(gen_random_uuid(),auth.uid(),'Week','Copy','2026-12-14','weekly');
+    raise exception 'duplicate weekly page';
+  exception when unique_violation then null; end;
+  insert into public.tasks(id,user_id,title,status,priority,project_id,checklist)
+    values(task,auth.uid(),'First','todo','medium',project::text,'[{"id":"step","text":"Step","completed":false}]');
+  insert into public.day_plans(id,user_id,local_date,status,top_task_ids)
+    values(gen_random_uuid(),auth.uid(),'2026-12-15','committed',array[task]);
+  insert into public.focus_blocks(id,user_id,task_id,label,started_at_ms,duration_ms)
+    values(gen_random_uuid(),auth.uid(),task,null,1000,60000);
+  insert into public.calendar_events(id,user_id,title,start_date,end_date)
+    values(event,auth.uid(),'Today','2026-12-15','2026-12-16');
+  update public.calendar_events set start_date=null,end_date=null,starts_at_ms=1000 where id=event;
+  begin
+    update public.calendar_events set ends_at_ms=1000 where id=event;
+    raise exception 'invalid end';
+  exception when check_violation then null; end;
+  insert into public.templates(id,user_id,name,body,period_type)
+    values(gen_random_uuid(),auth.uid(),'Outline','## Heading','none');
+  insert into public.coach_settings(id,user_id,dial) values(gen_random_uuid(),auth.uid(),4);
+  insert into public.memories(id,user_id,content,sector,salience,decay_rate,last_accessed,access_count,source,imported_at)
+    values(gen_random_uuid(),auth.uid(),'A line','general',1,0,1,0,'other',1);
+  perform public.flow_archive('goals',goal,false);
+  perform public.flow_archive('goals',goal,true);
+  if not exists(select id from public.goals where id=goal) then raise exception 'goal restore'; end if;
+  begin
+    update public.flow_items set kind='routine' where kind='card';
+    raise exception 'mutable kind';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+insert into public.notifications(user_id,title,body,kind,created_at,updated_at) values
+  (:'owner_id','One','A','system',1,1),(:'owner_id','Two','B','billing',1,1),
+  (:'other_id','Other','C','reminder',1,1);
+with provider as (
+  insert into public.oauth_clients(issuer,redirect_uri,client_id,key_version,token_endpoint_auth_method,
+    authorization_endpoint,token_endpoint,code_challenge_s256,created_at,updated_at)
+    values('issuer','redirect','client',1,'none','auth','token',true,1,1) returning id
+)
+insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
+  select :'owner_id','executor','needs_reauth','local','issuer',id,1,1,1 from provider;
+set local role authenticated;
+do $$
+declare
+  notice uuid := (select id from public.notifications where title='One');
+begin
+  if public.mark_notification_read(notice) <> 1 then raise exception 'read one'; end if;
+  if public.mark_notification_read(notice) <> 0 then raise exception 'read twice'; end if;
+  if public.mark_all_notifications_read() <> 1 then raise exception 'read all'; end if;
+  if public.flow_connection_status() is distinct from 'needs_reauth' then raise exception 'status'; end if;
+end $$;
+
+reset role;
+update public.profiles set onboarded_at=1 where user_id=:'other_id';
+update public.account_gate set role='admin' where user_id=:'other_id';
+update public.tasks set deleted_at=1 where user_id=:'owner_id' and due_at=2;
+set local role authenticated;
+do $$
+begin
+  begin
+    perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000001',true);
+    raise exception 'expired undo';
+  exception when sqlstate 'PT410' then null; end;
+end $$;
+
+select set_config('request.jwt.claim.sub', :'other_id',true);
+do $$
+declare
+  target uuid := current_setting('test.owner')::uuid;
+  task uuid := '89100000-0000-4000-8000-000000000002';
+begin
+  if public.flow_connection_status() is not null or not exists (
+    select id from public.notifications where read_at is null and title='Other'
+  ) then raise exception 'cross owner state'; end if;
+  if exists(select id from public.tasks) or exists(select id from public.flow_items)
+    or exists(select user_id from public.profiles where user_id=target) then raise exception 'admin read'; end if;
+  begin
+    perform public.flow_archive('tasks',task,false);
+    raise exception 'admin archive';
+  exception when no_data_found then null; end;
+  begin
+    insert into public.tasks(user_id,title,status,priority) values(target,'bad','todo','medium');
+    raise exception 'forged owner';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into public.day_plans(user_id,local_date,status,top_task_ids)
+      values(auth.uid(),date '2026-03-08','draft',array[task]);
+    raise exception 'foreign task';
+  exception when no_data_found then null; end;
+  if public.flow_approvals() is distinct from jsonb_build_array(jsonb_build_object(
+    'id',target,'email','tempo-owner@example.invalid','status','approved')) then raise exception 'approval shape'; end if;
+  begin
+    perform public.flow_decide_approval(auth.uid(),'revoked');
+    raise exception 'self approval';
+  exception when insufficient_privilege then null; end;
+  perform public.flow_decide_approval(target,'revoked');
+end $$;
+
+reset role;
+update public.account_gate set role='user' where user_id=:'other_id';
+set local role authenticated;
+do $$
+begin
+  begin
+    perform public.flow_decide_approval(current_setting('test.owner')::uuid,'approved');
+    raise exception 'stale admin';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
+  perform set_config('realtime.channel_name','tasks:'||auth.uid()::text,true);
+  if exists(select from realtime.channels) then raise exception 'revoked subscription'; end if;
+  if exists(select id from public.tasks) or exists(select user_id from public.profiles)
+    or not exists(select user_id from public.account_gate where approval_status='revoked') then
+    raise exception 'revoked access';
+  end if;
+  begin
+    perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000002',false);
+    raise exception 'revoked write';
+  exception when insufficient_privilege then null; end;
+end $$;
+rollback;
