@@ -173,12 +173,13 @@ export function practice() {
       table(key).set(id, next);
       return id;
     },
-    async archive(owner, key, id, restore) {
+    async archive(owner, key, id, restore, archivedAt) {
       guard(owner);
-      const at = Date.now(),
+      const at = now(),
         token = key + id;
       if (restore) {
         const when = deleted.get(token) ?? fail("missing");
+        if (when !== archivedAt) fail("stale");
         if (at >= when + undoWindow) fail("expired");
         const row = table(key).get(id) ?? fail("missing");
         check(key, row);

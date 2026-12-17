@@ -467,7 +467,8 @@ describe("RPCs", () => {
     state.rpc = () => denied("P0002");
     await failure(api.writeTimeBlock(uid, action), "missing");
     state.rpc = () => denied("PT410");
-    await failure(api.archive(uid, "notes", key, true), "expired");
+    await failure(api.archive(uid, "notes", key, true, 10), "expired");
+    expect(rpcs.at(-1)?.args).toMatchObject({ p_restore: true, p_archived_at: 10 });
     state.rpc = () => ok(12);
     expect(await api.archive(uid, "notes", key, false)).toBe(12);
     expect(rpcs.at(-1)).toEqual({
@@ -475,7 +476,7 @@ describe("RPCs", () => {
       args: { p_resource: "notes", p_id: key, p_restore: false },
     });
     expect(await api.markAllNotificationsRead(uid)).toBe(12);
-    await failure(api.markNotificationRead(uid, key), "validation");
+    await failure(api.markNotificationRead(uid, key), "unconfirmed");
     expect(rpcs.at(-1)).toEqual({ name: "mark_notification_read", args: { notification_id: key } });
   });
   test("connection projection, self decisions, role check on request and publication", async () => {
@@ -617,4 +618,75 @@ test("linked writes use the authenticated RPC and flow items list all kinds", as
     user_id: uid,
     deleted_at: null,
   });
+});
+
+test("malformed successful writes are unconfirmed but rejected input stays validation", async () => {
+  const { api, state } = fixture();
+  state.write = () => ok([{ ...profile, user_id: other }]);
+  await failure(api.updateProfile(uid, { name: "Ada" }), "unconfirmed");
+  state.rpc = () => ok("not a timestamp");
+  const error = await failure(api.archive(uid, "tasks", key, false), "unconfirmed");
+  expect(reconciliationIds(error, uid)).toEqual([key]);
+  expect(reconciliationIds(error, other)).toEqual([]);
+  await failure(api.markAllNotificationsRead(uid), "unconfirmed");
+  state.rpc = () => denied("22023");
+  await failure(api.markNotificationRead(uid, key), "validation");
+});
+
+test("an unreadable HTTP 200 retains the write ID", async () => {
+  const { api, client } = fixture();
+  const server = serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) => (req.method === "GET" ? Response.json({ user }) : new Response("broken")),
+  });
+  try {
+    client.getHttpClient = () => ({
+      baseUrl: server.url.origin,
+      getHeaders: () => ({ Authorization: "local fixture" }),
+    });
+    const err = await failure(api.markNotificationRead(uid, key), "unconfirmed");
+    expect(reconciliationIds(err, uid)).toEqual([key]);
+  } finally {
+    server.stop(true);
+  }
+});
+
+test("a missing SDK acknowledgement envelope is unconfirmed for writes only", async () => {
+  const { api, state } = fixture();
+  state.write = () => ({ error: null }) as Reply;
+  await failure(api.updateProfile(uid, { name: "Ada" }), "unconfirmed");
+  state.rpc = () => ({ error: null }) as Reply;
+  await failure(api.markNotificationRead(uid, key), "unconfirmed");
+  await failure(api.connectionStatus(uid), "validation");
+});
+
+test("a day plan keeps its original time zone when preferences change", async () => {
+  const { api, state } = fixture();
+  state.read = (q) =>
+    ok([
+      {
+        user_id: uid,
+        deleted_at: null,
+        ...(q.table === "day_plans" ? { timezone: "UTC" } : { time_zone: "America/New_York" }),
+      },
+    ]);
+  state.rpc = () => ok(key);
+  const start = Date.parse("2026-12-17T09:00Z");
+  const block = {
+    action: "create",
+    id: key,
+    localDate: "2026-12-17",
+    title: "Read",
+    kind: "focus",
+    startMinute: 540,
+    durationMinutes: 5,
+    startsAtMs: start,
+    endsAtMs: start + 300000,
+  } as const;
+  expect(await api.writeTimeBlock(uid, block)).toBe(key);
+  await failure(
+    api.writeTimeBlock(uid, { ...block, startsAtMs: start + 18000000, endsAtMs: start + 18300000 }),
+    "validation"
+  );
 });

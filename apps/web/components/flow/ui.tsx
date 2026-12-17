@@ -17,6 +17,8 @@ import type {
 } from "@/lib/insforge/flow/contract";
 import type { calendar } from "@/lib/insforge/flow/dates";
 import type { operations } from "@/lib/insforge/flow/operations";
+import type { Timer } from "./Life";
+import type { candidates } from "./Personal";
 import { betaScreens, routes, type Screen } from "./routes";
 
 export type Device = {
@@ -45,6 +47,10 @@ export type View = ReturnType<typeof operations> & {
   exit: () => void;
   preferences: (fields: Fields["user_preferences"]) => Promise<void>;
   refreshAccount: () => Promise<void>;
+  focus?: Timer;
+  setFocus: (timer?: Timer) => void;
+  memoryReview: ReturnType<typeof candidates>;
+  setMemoryReview: React.Dispatch<React.SetStateAction<View["memoryReview"]>>;
   draft: string;
   setDraft: (s: string) => void;
   answers: Record<string, Answer>;

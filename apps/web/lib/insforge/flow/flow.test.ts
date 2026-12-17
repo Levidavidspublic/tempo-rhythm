@@ -170,3 +170,26 @@ test("restored sessions reject account swaps and strip restricted projections", 
     account: { ...account, premium: false, profile: null },
   });
 });
+
+test("a committed toggle still succeeds when its Undo read fails", async () => {
+  const { uid, client, ops, undo } = setup();
+  await ops.create("tasks", { title: "Read", status: "todo", priority: "medium" });
+  const { list } = client;
+  const [task] = await list(uid, "tasks");
+  client.list = async () => fail("unavailable");
+  await ops.tick(task);
+  expect(undo).toHaveLength(0);
+  expect((await list(uid, "tasks"))[0].status).toBe("done");
+});
+
+test("an earlier Undo cannot restore the next deletion", async () => {
+  const { uid, client, ops, undo } = setup();
+  const id = await ops.create("tasks", { title: "Read", status: "todo", priority: "medium" });
+  await ops.remove("tasks", id);
+  await undo[0].restore();
+  await ops.remove("tasks", id);
+  await expect(undo[0].restore()).rejects.toMatchObject({ code: "stale" });
+  expect(await client.list(uid, "tasks")).toHaveLength(0);
+  await undo[1].restore();
+  expect(await client.list(uid, "tasks")).toHaveLength(1);
+});

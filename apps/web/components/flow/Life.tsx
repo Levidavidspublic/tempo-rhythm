@@ -354,7 +354,8 @@ function Goals() {
     </>
   );
 }
-type Timer = {
+export type Timer = {
+  stopped?: boolean;
   startedAt: number;
   pausedAt: number | null;
   pausedMs: number;
@@ -377,9 +378,7 @@ function useClock(active: boolean) {
 const display = (ms: number) =>
   `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 function Tracking() {
-  const { rows, cal, run, create, id } = useFlow();
-  const [timer, set] = useState<Timer>();
-  const [stopped, stop] = useState(false);
+  const { rows, cal, run, create, id, focus: timer, setFocus: set } = useFlow();
   const now = useClock(!!timer && !timer.pausedAt);
   const duration = timer ? elapsed(timer, now) : 0;
   const [label, name] = useState("");
@@ -388,7 +387,6 @@ function Tracking() {
   const history = rows.focus_blocks.slice().sort((a, b) => b.startedAtMs - a.startedAtMs);
   const reset = () => {
     set(undefined);
-    stop(false);
     name("");
     link("");
   };
@@ -405,21 +403,20 @@ function Tracking() {
               <p>Sessions can be up to eight hours.</p>
             )}
             <div className="line">
-              {stopped ? (
+              {timer.stopped ? (
                 <Button
                   className="primary"
                   disabled={duration < 1 || duration > 28800000}
                   onClick={() =>
-                    run(
-                      () =>
-                        create("focus_blocks", {
-                          startedAtMs: timer.startedAt,
-                          taskId: timer.taskId,
-                          label: timer.label,
-                          durationMs: duration,
-                        }),
-                      reset
-                    )
+                    run(async () => {
+                      await create("focus_blocks", {
+                        startedAtMs: timer.startedAt,
+                        taskId: timer.taskId,
+                        label: timer.label,
+                        durationMs: duration,
+                      });
+                      reset();
+                    })
                   }
                 >
                   Save elapsed time
@@ -443,8 +440,7 @@ function Tracking() {
                   </Button>
                   <Button
                     onClick={() => {
-                      set({ ...timer, pausedAt: timer.pausedAt ?? Date.now() });
-                      stop(true);
+                      set({ ...timer, pausedAt: timer.pausedAt ?? Date.now(), stopped: true });
                     }}
                   >
                     Stop

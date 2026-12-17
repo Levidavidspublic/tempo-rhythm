@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { type Details, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
-import { clock, minutes, shift, week } from "@/lib/insforge/flow/dates";
+import { calendar, clock, minutes, shift, week } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
 
 type EventRow = Row<"calendar_events">;
@@ -240,7 +240,8 @@ function EventEditor({
 function Plan({ day }: { day: string }) {
   const { rows, cal, create, update } = useFlow();
   const plan = rows.day_plans.find((p) => p.localDate === day);
-  const [ids, set] = useState(plan?.topTaskIds ?? []);
+  const [selected, set] = useState(plan?.topTaskIds ?? []);
+  const ids = selected.filter((id) => rows.tasks.some((task) => task._id === id));
   return (
     <section>
       <Form
@@ -248,7 +249,7 @@ function Plan({ day }: { day: string }) {
         submit={(d) => {
           const fields = {
             localDate: day,
-            timezone: cal.timeZone,
+            timezone: plan?.timezone ?? cal.timeZone,
             intention: value(d, "aim"),
             topTaskIds: ids,
             energy: value(d, "energy") as Level,
@@ -296,6 +297,8 @@ function BlockEditor({
   close: () => void;
 }) {
   const { client, uid, rows, cal, run } = useFlow();
+  const date = b?.localDate ?? day;
+  const zone = rows.day_plans.find((plan) => plan.localDate === date)?.timezone ?? cal.timeZone;
   const [kind, set] = useState<Details["kind"]>(b?.kind ?? "focus");
   const [id] = useState(uuid);
   return (
@@ -305,7 +308,7 @@ function BlockEditor({
         submit={(d) => {
           const time = value(d, "time"),
             durationMinutes = Number(value(d, "minutes")),
-            startsAtMs = cal.at(b?.localDate ?? day, time),
+            startsAtMs = calendar(zone).at(date, time),
             link = value(d, "link");
           const fields = {
             title: value(d, "title"),
@@ -333,7 +336,7 @@ function BlockEditor({
         <Field
           name="time"
           type="time"
-          label="Start"
+          label={`Start (${zone})`}
           required
           defaultValue={clock(b?.startMinute ?? 540)}
         />

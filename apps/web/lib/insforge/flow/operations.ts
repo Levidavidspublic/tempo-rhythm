@@ -16,7 +16,11 @@ export type Undo = { id: string; expiresAt: number; restore: () => Promise<unkno
 export function operations(client: Backend, uid: string, remember: (item: Undo) => void) {
   async function remove(key: Archivable, id: string) {
     const at = await client.archive(uid, key, id, false);
-    remember({ id, expiresAt: at + undoWindow, restore: () => client.archive(uid, key, id, true) });
+    remember({
+      id,
+      expiresAt: at + undoWindow,
+      restore: () => client.archive(uid, key, id, true, at),
+    });
   }
   async function create<K extends Creatable>(key: K, fields: Fields[K], id: string = uuid()) {
     const generated = key === "goals" || key === "user_preferences";
@@ -48,7 +52,13 @@ export function operations(client: Backend, uid: string, remember: (item: Undo) 
     const status = row.status === "done" ? "todo" : "done";
     const completedAt = status === "done" ? Date.now() : null;
     await update("tasks", row._id, { status, completedAt });
-    const current = (await client.list(uid, "tasks")).find((r) => r._id === row._id);
+    // The write committed. A failed confirmation only makes Undo unsafe.
+    let current: Row<"tasks"> | undefined;
+    try {
+      current = (await client.list(uid, "tasks")).find((r) => r._id === row._id);
+    } catch {
+      return;
+    }
     if (!current || current.status !== status || current.completedAt !== completedAt) return;
     remember({
       id: row._id,

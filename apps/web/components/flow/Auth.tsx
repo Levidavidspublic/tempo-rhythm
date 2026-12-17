@@ -1,12 +1,10 @@
 "use client";
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
-import { usePathname } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { Workspace } from "./App";
-import { betaRoute } from "./routes";
 import { Button, Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
@@ -33,12 +31,6 @@ export function Onboarding() {
       />
     </Form>
   );
-}
-
-// Public beta pages, including both OTP steps, keep their server-backed entry.
-export function FlowEntry({ children }: { children: ReactNode }) {
-  const path = usePathname();
-  return betaRoute(path) ? <LiveFlow path={path} /> : children;
 }
 
 type Approved = Extract<Session, { status: "approved" }>;

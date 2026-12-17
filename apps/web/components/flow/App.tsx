@@ -48,6 +48,8 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const [failure, setFailure] = useState<FailureCode>();
   const [undo, setUndo] = useState<Undo[]>([]);
   const [saved, setSaved] = useState(false);
+  const [focus, setFocus] = useState<View["focus"]>();
+  const [memoryReview, setMemoryReview] = useState<View["memoryReview"]>([]);
   const [draft, setDraft] = useState("");
   const [device, setDevice] = useState<Device>(initialDevice);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
@@ -201,6 +203,10 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     exit,
     client,
     prefs: pref ?? {},
+    focus,
+    setFocus,
+    memoryReview,
+    setMemoryReview,
     draft,
     setDraft,
     answers,
