@@ -9,7 +9,7 @@ Updated 2026-12-16 (ticket #2305). **The release flow is `docs/RELEASE.md`. Read
 | | Preview (internal testing) | Live |
 |---|---|---|
 | Branch | `integration` | `release` |
-| Front end | Hostinger integration site (repo variable `FACTORY_HOSTINGER_PREVIEW_URL`; pinned in `scripts/factory/hostinger-release.mjs`) | Hostinger, `https://tempoflow.dev` (health: `https://www.tempoflow.dev/api/health`) |
+| Front end | A Hostinger preview per PR. The address in `FACTORY_HOSTINGER_PREVIEW_URL` is the live site itself, not a preview (checked in Hostinger, 2026-12-17). Which site serves `integration`: UNKNOWN | Hostinger, `https://tempoflow.dev` (health: `https://www.tempoflow.dev/api/health`) |
 | Backend | InsForge preview project (repo variable `INSFORGE_PREVIEW_ORIGIN`) | InsForge `https://2idj6qn3.eu-central.insforge.app` |
 | Database changes | `insforge-deploy.yml` on a push to `integration` (when `INSFORGE_DEPLOY_ENABLED` is `true`) | `insforge-deploy-production.yml`, Amit only: `plan` must print `Pending: 0` before the release PR merges |
 | Who ships | agents merge ticket PRs when the five required checks pass | Amit merges the integration→release PR |
