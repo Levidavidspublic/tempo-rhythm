@@ -1,3 +1,4 @@
+import { betaSignOutPath } from "../../surface";
 import getInsforgeClient, { makeInsforgeSessionSource } from "../client";
 import {
   type Account,
@@ -85,7 +86,7 @@ export function browserAdapter(createTempoBackend: Factory) {
     subscribe: (fn: () => void) => source?.subscribe(fn),
     async signOut() {
       // The server revokes the session and clears both cookies even if revocation fails.
-      const response = await fetch("/api/auth/insforge/sign-out", {
+      const response = await fetch(betaSignOutPath, {
         method: "POST",
         mode: "same-origin",
         redirect: "error",

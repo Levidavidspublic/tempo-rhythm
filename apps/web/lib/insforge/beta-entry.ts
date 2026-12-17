@@ -1,6 +1,6 @@
 "use client";
 
-import { useSelectedLayoutSegments } from "next/navigation";
+
 import { createContext, createElement, lazy, type ReactNode, useContext } from "react";
 
 // A server-side import alone still puts this eager Convex client in the layout's browser
@@ -21,20 +21,11 @@ export function useBetaAccess() {
   return useContext(BetaAccess);
 }
 
-/**
- * The normal (tempo) layout calls Convex hooks even on migrated pages. Render the InsForge
- * screen directly and keep the public routes outside the authenticated session provider.
- */
-export function BetaEntry({
-  access,
-  today,
-  children,
-}: {
-  access: string;
-  today: ReactNode;
-  children: ReactNode;
-}) {
-  const segments = useSelectedLayoutSegments();
-  const isToday = segments[0] === "(tempo)" && segments[1] === "today";
-  return createElement(BetaAccess.Provider, { value: access }, isToday ? today : children);
+// Load Flow only on the beta surface. Public pages retain the OTP and admission UI.
+const FlowEntry = lazy(async () => ({
+  default: (await import("@/components/flow/Auth")).FlowEntry,
+}));
+
+export function BetaEntry({ access, children }: { access: string; children: ReactNode }) {
+  return createElement(BetaAccess.Provider, { value: access }, createElement(FlowEntry, { children }));
 }

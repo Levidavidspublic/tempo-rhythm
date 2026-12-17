@@ -5,10 +5,7 @@ import Script from "next/script";
 import "./globals.css";
 import { ComingSoonOnly } from "@/components/coming-soon/ComingSoonOnly";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
-import { ApprovalGate } from "@/components/approval/ApprovalGate";
-import { InsforgeToday } from "@/components/today/InsforgeToday";
 import { AppProviders, BetaEntry } from "@/lib/insforge/beta-entry";
-import { InsforgeSessionProvider } from "@/lib/insforge/session";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { requestSurface } from "@/lib/surface";
@@ -106,22 +103,7 @@ export default async function RootLayout({
 
   if (surface === "invite-beta") {
     return documentWithProviders(
-      <BetaEntry
-        access={requestHeaders.get("x-tempo-beta-access") ?? "signed-out"}
-        today={
-          <InsforgeSessionProvider>
-            <ApprovalGate>
-              {/* Today still links to the Convex-only Notes page. Keep it out of beta navigation. */}
-              <div className="tp-app__main [&_a[href='/notes']]:hidden">
-                <InsforgeToday />
-                <a className="tp-btn" href="/sign-in">
-                  Account
-                </a>
-              </div>
-            </ApprovalGate>
-          </InsforgeSessionProvider>
-        }
-      >
+      <BetaEntry access={requestHeaders.get("x-tempo-beta-access") ?? "signed-out"}>
         {children}
       </BetaEntry>
     );
