@@ -1,3 +1,4 @@
+import { SESSION_REQUEST_HEADER } from "./session-header";
 import { createServerClient, getAccessTokenCookieName } from "@insforge/sdk/ssr";
 
 type InsforgeEnv = {
@@ -32,7 +33,7 @@ const insforgeEnv = {
 
 const SESSION_CHANGED = "tempo:insforge-session-changed";
 const SESSION_TIMEOUT_MS = 10_000;
-export const SESSION_REQUEST_HEADER = "X-Tempo-Session";
+export { SESSION_REQUEST_HEADER };
 
 function readAccessCookie() {
   const prefix = `${getAccessTokenCookieName()}=`;
