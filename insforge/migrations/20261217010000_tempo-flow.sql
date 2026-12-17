@@ -108,6 +108,95 @@ begin
   return ids;
 end $$;
 
+-- Links must still be live when the write commits. Keep these locks local to
+-- Flow transactions, including restores, without triggers on legacy tables.
+create function public.flow_check_task_links(t public.tasks) returns void
+language plpgsql security invoker set search_path = pg_catalog, pg_temp as $$
+begin
+  if not public.flow_ready() or t.user_id is distinct from auth.uid() then raise insufficient_privilege; end if;
+  if t.parent_task_id is not null then
+    perform from public.tasks where user_id = auth.uid() and id = t.parent_task_id
+      and id <> t.id and deleted_at is null for share;
+    if not found then raise no_data_found; end if;
+  end if;
+  if t.project_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
+    perform from public.notes where user_id = auth.uid() and id = t.project_id::uuid
+      and page_type = 'project' and deleted_at is null for share;
+    if not found then raise no_data_found; end if;
+  end if;
+end $$;
+
+create function public.flow_save_linked(p_resource text,p_id uuid,p_patch boolean,p_fields jsonb)
+returns uuid language plpgsql security invoker set search_path = pg_catalog, pg_temp as $$
+declare
+  t public.tasks%rowtype;
+  d public.day_plans%rowtype;
+  linked uuid;
+  stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
+begin
+  if not public.flow_ready() then raise insufficient_privilege; end if;
+  if p_id is null or p_patch is null or jsonb_typeof(p_fields) is distinct from 'object'
+    then raise invalid_parameter_value; end if;
+  if p_resource = 'tasks' then
+    if p_fields - array['title','description','status','priority','energy','time_estimate','flexibility',
+      'due_at','completed_at','project_id','project_name','parent_task_id','checklist'] <> '{}'
+      then raise invalid_parameter_value; end if;
+    if p_patch then
+      select * into strict t from public.tasks where user_id=auth.uid() and id=p_id and deleted_at is null for update;
+    end if;
+    t := jsonb_populate_record(t,p_fields);
+    if t.status <> 'done' then t.completed_at := null;
+    elsif t.completed_at is null then t.completed_at := stamp;
+    end if;
+    t.id := p_id;
+    t.user_id := auth.uid();
+    if t.title !~ '[^[:space:]]' then raise check_violation; end if;
+    perform public.flow_check_task_links(t);
+    if p_patch then
+      update public.tasks set title=t.title,description=t.description,status=t.status,priority=t.priority,
+        energy=t.energy,time_estimate=t.time_estimate,flexibility=t.flexibility,due_at=t.due_at,
+        completed_at=t.completed_at,project_id=t.project_id,project_name=t.project_name,
+        parent_task_id=t.parent_task_id,checklist=t.checklist,updated_at=greatest(updated_at+1,stamp)
+        where user_id=auth.uid() and id=p_id;
+    else
+      insert into public.tasks(id,user_id,title,description,status,priority,energy,time_estimate,flexibility,
+        due_at,completed_at,project_id,project_name,parent_task_id,checklist,created_at,updated_at)
+        values(p_id,auth.uid(),t.title,t.description,t.status,t.priority,t.energy,t.time_estimate,t.flexibility,
+          t.due_at,t.completed_at,t.project_id,t.project_name,t.parent_task_id,t.checklist,stamp,stamp);
+    end if;
+  elsif p_resource = 'day_plans' then
+    if p_fields - array['local_date','timezone','intention','top_task_ids','energy','status','committed_at','reflection'] <> '{}'
+      then raise invalid_parameter_value; end if;
+    if p_patch then
+      select * into strict d from public.day_plans where user_id=auth.uid() and id=p_id and deleted_at is null for update;
+    end if;
+    d := jsonb_populate_record(d,p_fields);
+    if d.timezone is not null and not exists(select from pg_timezone_names where name=d.timezone)
+      then raise check_violation; end if;
+    if cardinality(d.top_task_ids) <> (select count(distinct x) from unnest(d.top_task_ids) x)
+      then raise check_violation; end if;
+    for linked in select unnest(d.top_task_ids) order by 1 loop
+      perform from public.tasks where user_id=auth.uid() and id=linked and deleted_at is null for share;
+      if not found then raise no_data_found; end if;
+    end loop;
+    if p_patch then
+      update public.day_plans set local_date=d.local_date,timezone=d.timezone,intention=d.intention,
+        top_task_ids=d.top_task_ids,energy=d.energy,status=d.status,committed_at=d.committed_at,
+        reflection=d.reflection,updated_at=greatest(updated_at+1,stamp) where user_id=auth.uid() and id=p_id;
+    else
+      insert into public.day_plans(id,user_id,local_date,timezone,intention,top_task_ids,energy,status,
+        committed_at,reflection,created_at,updated_at) values(p_id,auth.uid(),d.local_date,d.timezone,
+        d.intention,d.top_task_ids,d.energy,d.status,d.committed_at,d.reflection,stamp,stamp);
+    end if;
+  else raise invalid_parameter_value;
+  end if;
+  return p_id;
+end $$;
+revoke execute on function public.flow_check_task_links(public.tasks), public.flow_save_linked(text,uuid,boolean,jsonb)
+  from public,anon;
+grant execute on function public.flow_check_task_links(public.tasks), public.flow_save_linked(text,uuid,boolean,jsonb)
+  to authenticated;
+
 create function public.flow_archive(p_resource text,p_id uuid,p_restore boolean) returns bigint
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
@@ -127,6 +216,13 @@ begin
   stamp := floor(extract(epoch from clock_timestamp())*1000);
   if p_restore and stamp - tombstone >= 300000 then
     raise exception 'expired' using errcode = 'PT410';
+  end if;
+  if p_restore and p_resource = 'tasks' then
+    perform public.flow_check_task_links(t) from public.tasks t where user_id=owner_id and id=p_id;
+  elsif p_restore and p_resource = 'habit_check_ins' then
+    perform from public.habits h join public.habit_check_ins c on c.habit_id=h.id and c.user_id=h.user_id
+      where c.user_id=owner_id and c.id=p_id and h.deleted_at is null for share of h;
+    if not found then raise no_data_found; end if;
   end if;
   execute format('update public.%I set deleted_at = $1, updated_at = greatest(updated_at+1,$2) %s
     where id = $3 and user_id = $4',p_resource,

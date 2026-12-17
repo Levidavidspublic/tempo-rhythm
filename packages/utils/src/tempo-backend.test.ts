@@ -598,3 +598,23 @@ test("approved verified user without a profile can onboard and save a blank page
   expect(await api.create(uid, "notes", { id: key, title: "Page", body: "" })).toBe(key);
   expect((await api.list(uid, "notes"))[0]?.body).toBe("");
 });
+
+test("linked writes use the authenticated RPC and flow items list all kinds", async () => {
+  const { api, state, calls, rpcs } = fixture();
+  state.rpc = () => ok(key);
+  expect(await api.create(uid, "tasks", { id: key, ...task, parentTaskId: other })).toBe(key);
+  expect(rpcs[0]).toEqual({
+    name: "flow_save_linked",
+    args: {
+      p_resource: "tasks",
+      p_id: key,
+      p_patch: false,
+      p_fields: { ...task, parent_task_id: other },
+    },
+  });
+  await api.list(uid, "flow_items");
+  expect(calls.find((query) => query.table === "flow_items")?.filters).toEqual({
+    user_id: uid,
+    deleted_at: null,
+  });
+});

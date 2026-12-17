@@ -27,6 +27,27 @@ begin
     raise exception 'blank body changed';
   end if;
   perform public.flow_add_plan('[{"id":"89100000-0000-4000-8000-000000000003","title":"Start","due_at":1}]');
+  perform public.flow_save_linked('tasks', '89100000-0000-4000-8000-000000000004', false,
+    '{"title":"Child","priority":"medium","status":"todo","parent_task_id":"89100000-0000-4000-8000-000000000003"}');
+  perform public.flow_save_linked('tasks', '89100000-0000-4000-8000-000000000004', true,
+    '{"title":"Updated"}');
+  perform public.flow_save_linked('day_plans', '89100000-0000-4000-8000-000000000005', false,
+    '{"local_date":"2026-03-08","status":"draft","timezone":"UTC","top_task_ids":["89100000-0000-4000-8000-000000000003"]}');
+  insert into public.user_preferences(user_id,time_zone) values(auth.uid(),'America/New_York');
+  perform public.flow_write_time_block('create',gen_random_uuid(),null,'2026-03-08','Spring',450,5,
+    1772955000000,1772955300000,'task');
+  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',false);
+  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000003',false);
+  begin
+    perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',true);
+    raise exception 'restored with deleted parent';
+  exception when no_data_found then null; end;
+  begin
+    perform public.flow_save_linked('day_plans','89100000-0000-4000-8000-000000000005',true,'{"status":"committed"}');
+    raise exception 'committed with deleted task';
+  exception when no_data_found then null; end;
+  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000003',true);
+  perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000004',true);
   insert into public.flow_items(id,user_id,kind,title,body,enabled)
     values(gen_random_uuid(),auth.uid(),'card','Question','Answer',true);
 end $$;

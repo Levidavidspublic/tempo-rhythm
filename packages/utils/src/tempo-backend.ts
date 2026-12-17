@@ -610,6 +610,21 @@ export function createTempoBackend(client: TempoClient) {
     return write(uid, table, ids, ticket, async () => {
       let result: unknown;
       try {
+        if (
+          expected &&
+          (table === "day_plans" ||
+            (table === "tasks" && ("parent_task_id" in fields || "project_id" in fields)))
+        ) {
+          const invoke = await transport(uid, ticket);
+          const saved = await invoke("flow_save_linked", {
+            p_resource: table,
+            p_id: expected,
+            p_patch: patch,
+            p_fields: fields,
+          });
+          if (saved !== expected) unconfirmed(uid, table, ids);
+          return expected;
+        }
         result = await request(() => {
           const builder = from(table);
           const query =
@@ -733,7 +748,9 @@ export function createTempoBackend(client: TempoClient) {
     return rpc(
       uid,
       "time_blocks",
-      action.action === "create" || action.action === "edit" ? "flow_write_time_block" : "write_time_block",
+      action.action === "create" || action.action === "edit"
+        ? "flow_write_time_block"
+        : "write_time_block",
       args,
       (value) => {
         if (value !== action.id) unconfirmed(uid, "time_blocks", [action.id]);
