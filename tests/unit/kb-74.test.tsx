@@ -19,7 +19,7 @@ async function serveFixture() {
     "@convex-dev/auth/react": `export const useAuthActions=()=>({signOut:async()=>{}});`,
     "next/navigation": `import React from "${web}/node_modules/react";export const usePathname=()=>React.useSyncExternalStore(fn=>{window.addEventListener("kb74:path",fn);return()=>window.removeEventListener("kb74:path",fn)},()=>window.__kb74Path||"/today",()=>"/today");export const useRouter=()=>({push:path=>{window.__kb74Path=path;window.dispatchEvent(new Event("kb74:path"))},replace:path=>{window.__kb74Path=path;window.dispatchEvent(new Event("kb74:path"))}});`,
     "next/link": `import React from "${web}/node_modules/react";export default function Link({href,children,onClick,...rest}){const path=typeof href==="string"?href:href.pathname;return React.createElement("a",{href:path,onClick:event=>{event.preventDefault();onClick?.(event);window.__kb74Path=path;window.dispatchEvent(new Event("kb74:path"))},...rest},children)}`,
-    "@/components/providers/LocaleProvider": `import React from "${web}/node_modules/react";import {translate} from "${web}/lib/i18n.ts";export function useLocale(){const lang=React.useSyncExternalStore(fn=>{window.addEventListener("kb74:locale",fn);return()=>window.removeEventListener("kb74:locale",fn)},()=>document.documentElement.lang==="he"?"he":"en",()=>"en");return {lang,dir:lang==="he"?"rtl":"ltr",t:key=>translate(lang,key),setLang(next){document.documentElement.lang=next;document.documentElement.dir=next==="he"?"rtl":"ltr";window.dispatchEvent(new Event("kb74:locale"))}}};`,
+    "@/components/providers/LocaleProvider": `import React from "${web}/node_modules/react";import {translate} from "${web}/lib/i18n.ts";export function useLocale(){const lang=React.useSyncExternalStore(fn=>{window.addEventListener("kb74:locale",fn);return()=>window.removeEventListener("kb74:locale",fn)},()=>document.documentElement.lang==="he"?"he":"en",()=>"en");return {lang,dir:"ltr",t:key=>translate(lang,key),setLang(next){document.documentElement.lang=next;document.documentElement.dir=next==="he"?"ltr":"ltr";window.dispatchEvent(new Event("kb74:locale"))}}};`,
     "@/components/providers/ThemeProvider": `import React from "${web}/node_modules/react";export function useTheme(){const resolvedTheme=React.useSyncExternalStore(fn=>{window.addEventListener("kb74:theme",fn);return()=>window.removeEventListener("kb74:theme",fn)},()=>document.documentElement.dataset.theme||"light",()=>"light");return {resolvedTheme,setTheme(next){document.documentElement.dataset.theme=next;window.dispatchEvent(new Event("kb74:theme"))},dyslexia:false,setDyslexia(){}}};`,
     "@/components/providers/useAccountLanguage": `export function useAccountLanguage(){}`,
     "@/convex/_generated/api": `const node=(path="api")=>new Proxy({},{get(_,key){if(key===Symbol.toPrimitive)return()=>path;if(key==="toString")return()=>path;return node(path+"."+String(key))}});export const api=node();`,
@@ -56,7 +56,7 @@ async function serveFixture() {
     if (url.pathname === "/") {
       const lang = url.searchParams.get("lang") === "he" ? "he" : "en";
       const theme = url.searchParams.get("theme") === "dark" ? "dark" : "light";
-      return new Response(`<!doctype html><html lang="${lang}" dir="${lang === "he" ? "rtl" : "ltr"}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css">${css.map(file => `<link rel="stylesheet" href="/${file}">`).join("")}</head><body><div id="root"></div><script>window.process={env:{NODE_ENV:"production",NEXT_PUBLIC_VERCEL_ENV:"production"}};</script><script type="module" src="/entry.js"></script></body></html>`, { headers: { "content-type": "text/html" } });
+      return new Response(`<!doctype html><html lang="${lang}" dir="ltr" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css">${css.map(file => `<link rel="stylesheet" href="/${file}">`).join("")}</head><body><div id="root"></div><script>window.process={env:{NODE_ENV:"production",NEXT_PUBLIC_VERCEL_ENV:"production"}};</script><script type="module" src="/entry.js"></script></body></html>`, { headers: { "content-type": "text/html" } });
     }
     if (url.pathname === "/globals.css") return new Response(globalCss, { headers: { "content-type": "text/css" } });
     const name = url.pathname.slice(1);
@@ -317,7 +317,7 @@ if (!childMode) {
     });
     test("Hebrew RTL drawer opens on the leading edge and restores focus", async () => {
       const page = await open(390, "lang=he"); await openDrawer(page);
-      expect(await page.locator("html").getAttribute("dir")).toBe("rtl");
+      expect(await page.locator("html").getAttribute("dir")).toBe("ltr");
       expect(await page.locator('.tp-scrim').getAttribute("aria-label")).toBe(he["kb74.closeNavigation"]);
       await page.keyboard.press("Escape");
       expect(await page.locator('[data-component="Topbar"] .tp-topbar__menu:focus').count()).toBe(1);
@@ -325,8 +325,8 @@ if (!childMode) {
     });
     test("gallery language and theme controls update the real shell", async () => {
       const page = await open(390, "gallery&lang=en&theme=light");
-      await page.getByRole("button", { name: en["kb74.switchLanguage"] }).click();
-      expect(await page.locator("html").getAttribute("lang")).toBe("he");
+      expect(await page.getByRole("button", { name: en["kb74.switchLanguage"] }).count()).toBe(0);
+      expect(await page.locator("html").getAttribute("lang")).toBe("en");
       await page.getByRole("button", { name: he["kb74.switchTheme"] }).click();
       expect(await page.locator("html").getAttribute("data-theme")).toBe("dark");
       await openDrawer(page);

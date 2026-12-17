@@ -1,59 +1,7 @@
 "use client";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import { useEffect, useState } from "react";
-import { useLocale } from "@/components/providers/LocaleProvider";
 import "./pricing-design.css";
-type Words = {
-  he: boolean;
-  word: (english: string) => string;
-  setLang: (lang: "en" | "he") => void;
-};
-const hebrew: Record<string, string> = {
-  Main: "ניווט ראשי",
-  Footer: "ניווט בתחתית העמוד",
-  Pricing: "מחירים",
-  Contact: "יצירת קשר",
-  "Beta tester? Sign in": "בודקי בטא? כניסה",
-  "Clear prices.": "מחירים ברורים.",
-  "Always visible.": "תמיד גלויים.",
-  "Tempo Flow is free for invited testers. Sign in with your approved email to plan your day.":
-    "Tempo Flow זמין ללא תשלום למוזמנים. נכנסים עם כתובת הדוא״ל שאושרה כדי לתכנן את היום.",
-  "Tempo metronome — In flow — arm swings steadily": "מטרונום Tempo — בזרימה — היד נעה בקצב יציב",
-  "No hidden plans": "בלי תוכניות נסתרות",
-  "Every price on one page.": "כל מחיר בעמוד אחד.",
-  "Invited beta": "בטא בהזמנה",
-  "Use your approved email.": "נכנסים עם הדוא״ל שאושר.",
-  "No card required": "אין צורך בכרטיס",
-  "Free while in beta.": "ללא תשלום בבטא.",
-  FAQ: "שאלות נפוצות",
-  Questions: "שאלות",
-  "Who can sign in?": "מי יכול להיכנס?",
-  "Only invited testers with approved accounts have access.":
-    "הגישה פתוחה רק למוזמנים עם חשבון שאושר.",
-  "Is there a password?": "יש סיסמה?",
-  "Enter your approved email and follow the sign-in instructions in your inbox.":
-    "מזינים את כתובת הדוא״ל שאושרה ופועלים לפי הוראות הכניסה שבתיבת הדואר.",
-  "Does it work in Hebrew?": "זה עובד בעברית?",
-  "You can choose English or Hebrew. Some screens are still in English.":
-    "אפשר לבחור באנגלית או בעברית. חלק מהמסכים עדיין באנגלית.",
-  "Is there a trial timer?": "האם יש מגבלת זמן לניסיון?",
-  "The invited beta has no billing timer or checkout.":
-    "בבטא למוזמנים אין מונה לחיוב או שלב לתשלום.",
-  "Do I need to install an app?": "האם צריך להתקין אפליקציה?",
-  "Tempo runs in your browser.": "Tempo פועל בדפדפן.",
-  "Is Tempo therapy?": "Tempo זה טיפול?",
-  "No. Tempo is a coach for planning and doing. It is not a therapist or counselor.":
-    "לא. Tempo הוא מאמן לתכנון ולעשייה. הוא לא מטפל ולא יועץ.",
-  "Your brain deserves better than another to-do list.": "המוח שלכם מגיע ליותר מעוד רשימת מטלות.",
-  "Already invited? Sign in with your approved email.": "כבר הוזמנתם? נכנסים עם הדוא״ל שאושר.",
-  "Tempo metronome — On a break — arm at rest, tea in hand":
-    "מטרונום Tempo — בהפסקה — היד נחה, תה ביד",
-  "Tempo Flow · Find your rhythm.": "Tempo Flow · מוצאים את הקצב.",
-  "Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line.":
-    "Tempo הוא מאמן, לא מטפל. אם אתם במשבר, פנו לקו החירום המקומי.",
-  Privacy: "פרטיות",
-  Terms: "תנאים",
-};
 function ArtworkDefinitions() {
   return (
     <>
@@ -237,7 +185,7 @@ function ArtworkDefinitions() {
     </>
   );
 }
-function PricingNavigation({ he, word, setLang }: Words) {
+function PricingNavigation() {
   return (
     <header className="tf-navin pricingRule2" data-component="SiteHeader">
       <div className="tf-glass pricingRule3">
@@ -251,33 +199,25 @@ function PricingNavigation({ he, word, setLang }: Words) {
           </svg>
           <span className="pricingRule6">{"Tempo Flow"}</span>
         </a>
-        <nav className="pricingRule7" aria-label={word("Main")}>
+        <nav className="pricingRule7" aria-label={"Main"}>
           <a className="pricingRule8" aria-current="page" href="/pricing">
-            {word("Pricing")}
+            {"Pricing"}
           </a>
           <a className="pricingRule9" href="#pricing-questions">
-            {word("FAQ")}
+            {"FAQ"}
           </a>
           <a className="pricingRule9" href="/contact">
-            {word("Contact")}
+            {"Contact"}
           </a>
-          <button
-            className="pricingRule10"
-            lang={he ? "en" : "he"}
-            type="button"
-            onClick={() => setLang(he ? "en" : "he")}
-          >
-            {he ? "English" : "עברית"}
-          </button>
           <a className="tf-shine pricingRule11" href="/sign-in">
-            {word("Beta tester? Sign in")}
+            {"Beta tester? Sign in"}
           </a>
         </nav>
       </div>
     </header>
   );
 }
-function PricingHero({ word }: Words) {
+function PricingHero() {
   return (
     <section className="pricingRule12">
       <div className="tf-wc-layer tf-depth  pricingRule13" aria-hidden="true">
@@ -806,17 +746,15 @@ function PricingHero({ word }: Words) {
         <div className="tf-hero-exit pricingRule22">
           <p className="tf-glass tf-in pricingRule23">
             <span className="pricingRule24" aria-hidden="true" />
-            {word("Pricing")}
+            {"Pricing"}
           </p>
           <h1 className="tf-in tf-tex pricingRule25">
-            {word("Clear prices.")}
+            {"Clear prices."}
             <br />
-            <span className="pricingRule26">{word("Always visible.")}</span>
+            <span className="pricingRule26">{"Always visible."}</span>
           </h1>
           <p className="tf-in pricingRule27">
-            {word(
-              "Tempo Flow is free for invited testers. Sign in with your approved email to plan your day."
-            )}
+            {"Tempo Flow is free for invited testers. Sign in with your approved email to plan your day."}
           </p>
         </div>
         <div className="tf-depth pricingRule28">
@@ -842,10 +780,10 @@ function PricingHero({ word }: Words) {
                       className="tf-char"
                       viewBox="0 0 200 240"
                       role="img"
-                      aria-label={word("Tempo metronome — In flow — arm swings steadily")}
+                      aria-label={"Tempo metronome — In flow — arm swings steadily"}
                       data-state="steady"
                     >
-                      <title>{word("Tempo metronome — In flow — arm swings steadily")}</title>
+                      <title>{"Tempo metronome — In flow — arm swings steadily"}</title>
                       <g className="tf-body tf-body--steady" transform="rotate(0 100 222)">
                         <rect
                           x="52"
@@ -940,16 +878,16 @@ function PricingHero({ word }: Words) {
                 </div>
               </div>
               <div className="tf-glass tf-float pricingRule37">
-                <div className="pricingRule38">{word("No hidden plans")}</div>
-                <div className="pricingRule39">{word("Every price on one page.")}</div>
+                <div className="pricingRule38">{"No hidden plans"}</div>
+                <div className="pricingRule39">{"Every price on one page."}</div>
               </div>
               <div className="tf-glass tf-float f2 pricingRule40">
-                <div className="pricingRule38">{word("Invited beta")}</div>
-                <div className="pricingRule39">{word("Use your approved email.")}</div>
+                <div className="pricingRule38">{"Invited beta"}</div>
+                <div className="pricingRule39">{"Use your approved email."}</div>
               </div>
               <div className="tf-glass tf-float f3 pricingRule41">
-                <div className="pricingRule38">{word("No card required")}</div>
-                <div className="pricingRule39">{word("Free while in beta.")}</div>
+                <div className="pricingRule38">{"No card required"}</div>
+                <div className="pricingRule39">{"Free while in beta."}</div>
               </div>
             </div>
           </div>
@@ -1029,7 +967,7 @@ function PricingHero({ word }: Words) {
     </section>
   );
 }
-function PricingQuestions({ word }: Words) {
+function PricingQuestions() {
   return (
     <section className="pricingRule84" id="pricing-questions">
       <div className="tf-reveal pricingRule71">
@@ -1046,13 +984,13 @@ function PricingQuestions({ word }: Words) {
             filter="url(#tf-wb)"
           />
         </svg>
-        <p className="pricingRule73">{word("FAQ")}</p>
-        <h2 className="tf-tex pricingRule74">{word("Questions")}</h2>
+        <p className="pricingRule73">{"FAQ"}</p>
+        <h2 className="tf-tex pricingRule74">{"Questions"}</h2>
       </div>
       <div className="pricingRule85">
         <details className="tf-glass tp-faq tf-stag pricingRule48" data-component="FaqItem">
           <summary>
-            {word("Who can sign in?")}
+            {"Who can sign in?"}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1065,12 +1003,12 @@ function PricingQuestions({ word }: Words) {
             </span>
           </summary>
           <div className="tp-a">
-            {word("Only invited testers with approved accounts have access.")}
+            {"Only invited testers with approved accounts have access."}
           </div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule60" data-component="FaqItem">
           <summary>
-            {word("Is there a password?")}
+            {"Is there a password?"}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1083,30 +1021,12 @@ function PricingQuestions({ word }: Words) {
             </span>
           </summary>
           <div className="tp-a">
-            {word("Enter your approved email and follow the sign-in instructions in your inbox.")}
-          </div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule61" data-component="FaqItem">
-          <summary>
-            {word("Does it work in Hebrew?")}
-            <span className="tp-plus" aria-hidden="true">
-              <svg width="12" height="12" viewBox="0 0 12 12">
-                <path
-                  d="M6 1v10M1 6h10"
-                  stroke="var(--tp-ink)"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-          </summary>
-          <div className="tp-a">
-            {word("You can choose English or Hebrew. Some screens are still in English.")}
+            {"Enter your approved email and follow the sign-in instructions in your inbox."}
           </div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule62" data-component="FaqItem">
           <summary>
-            {word("Is there a trial timer?")}
+            {"Is there a trial timer?"}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1118,11 +1038,11 @@ function PricingQuestions({ word }: Words) {
               </svg>
             </span>
           </summary>
-          <div className="tp-a">{word("The invited beta has no billing timer or checkout.")}</div>
+          <div className="tp-a">{"The invited beta has no billing timer or checkout."}</div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule86" data-component="FaqItem">
           <summary>
-            {word("Do I need to install an app?")}
+            {"Do I need to install an app?"}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1134,11 +1054,11 @@ function PricingQuestions({ word }: Words) {
               </svg>
             </span>
           </summary>
-          <div className="tp-a">{word("Tempo runs in your browser.")}</div>
+          <div className="tp-a">{"Tempo runs in your browser."}</div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule87" data-component="FaqItem">
           <summary>
-            {word("Is Tempo therapy?")}
+            {"Is Tempo therapy?"}
             <span className="tp-plus" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12">
                 <path
@@ -1151,16 +1071,14 @@ function PricingQuestions({ word }: Words) {
             </span>
           </summary>
           <div className="tp-a">
-            {word(
-              "No. Tempo is a coach for planning and doing. It is not a therapist or counselor."
-            )}
+            {"No. Tempo is a coach for planning and doing. It is not a therapist or counselor."}
           </div>
         </details>
       </div>
     </section>
   );
 }
-function ClosingInvitation({ he, word }: Words) {
+function ClosingInvitation() {
   return (
     <section className="pricingRule88" id="signin">
       <svg
@@ -1276,17 +1194,17 @@ function ClosingInvitation({ he, word }: Words) {
       <div className="pricingRule93">
         <div className="pricingRule94">
           <h2 className="tf-tex tf-reveal pricingRule95">
-            {word("Your brain deserves better than another to-do list.")}
+            {"Your brain deserves better than another to-do list."}
           </h2>
           <p className="pricingRule96">
-            {word("Already invited? Sign in with your approved email.")}
+            {"Already invited? Sign in with your approved email."}
           </p>
           <div className="pricingRule97">
             <a className="tf-shine pricingRule98" href="/sign-in">
-              {he ? "כניסה למוזמנים" : "Invited tester sign-in"}
+              Invited tester sign-in
             </a>
             <a className="pricingRule99" href="/sign-in">
-              {word("Beta tester? Sign in")}
+              {"Beta tester? Sign in"}
             </a>
           </div>
         </div>
@@ -1298,10 +1216,10 @@ function ClosingInvitation({ he, word }: Words) {
                 className="tf-char"
                 viewBox="0 0 200 240"
                 role="img"
-                aria-label={word("Tempo metronome — On a break — arm at rest, tea in hand")}
+                aria-label={"Tempo metronome — On a break — arm at rest, tea in hand"}
                 data-state="resting"
               >
-                <title>{word("Tempo metronome — On a break — arm at rest, tea in hand")}</title>
+                <title>{"Tempo metronome — On a break — arm at rest, tea in hand"}</title>
                 <g className="tf-body tf-body--resting" transform="rotate(0 100 222)">
                   <rect
                     x="52"
@@ -1444,7 +1362,7 @@ function ClosingInvitation({ he, word }: Words) {
     </section>
   );
 }
-function PricingFooter({ he, word, setLang }: Words) {
+function PricingFooter() {
   return (
     <footer className="tf-reveal pricingRule104" data-component="SiteFooter">
       <div className="pricingRule105">
@@ -1455,49 +1373,40 @@ function PricingFooter({ he, word, setLang }: Words) {
           <path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="var(--tp-seal)" />
           <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-seal)" />
         </svg>
-        <span>{word("Tempo Flow · Find your rhythm.")}</span>
+        <span>{"Tempo Flow · Find your rhythm."}</span>
       </div>
       <p className="pricingRule106">
-        {word(
-          "Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line."
-        )}
+        {"Tempo is a coach, not a therapist. If you're in crisis, contact your local emergency line."}
       </p>
-      <nav className="pricingRule107" aria-label={word("Footer")}>
-        <a href="/pricing">{word("Pricing")}</a>
-        <a href="#pricing-questions">{word("FAQ")}</a>
-        <a href="/contact">{word("Contact")}</a>
-        <a href="/privacy">{word("Privacy")}</a>
-        <a href="/terms">{word("Terms")}</a>
-        <button lang={he ? "en" : "he"} type="button" onClick={() => setLang(he ? "en" : "he")}>
-          {he ? "English" : "עברית"}
-        </button>
+      <nav className="pricingRule107" aria-label={"Footer"}>
+        <a href="/pricing">{"Pricing"}</a>
+        <a href="#pricing-questions">{"FAQ"}</a>
+        <a href="/contact">{"Contact"}</a>
+        <a href="/privacy">{"Privacy"}</a>
+        <a href="/terms">{"Terms"}</a>
       </nav>
     </footer>
   );
 }
-function AvailablePlans({ he }: { he: boolean }) {
-  const tiers = he ? ["בטא חינמית", "ניסיון", "פרו", "מקס"] : ["Free beta", "Trial", "Pro", "Max"];
+function AvailablePlans() {
+  const tiers = ["Free beta", "Trial", "Pro", "Max"];
   return (
-    <section className="availablePricing" aria-label={he ? "מסלולים" : "Plans"}>
+    <section className="availablePricing" aria-label="Plans">
       {tiers.map((name, index) => (
         <article className="tp-tier tf-glass" data-component="TierCard" key={name}>
           <h2>{name}</h2>
-          <p className="tp-price">{index === 0 ? "$0" : he ? "לא זמין" : "Unavailable"}</p>
+          <p className="tp-price">{index === 0 ? "$0" : "Unavailable"}</p>
           <p>
             {index === 0
-              ? he
-                ? "למוזמנים בזמן הבטא. אין צורך בכרטיס אשראי."
-                : "For invited testers during the beta. No payment card required."
-              : he
-                ? "המסלול הזה אינו פתוח להרשמה."
-                : "This plan is closed to enrollment."}
+              ? "For invited testers during the beta. No payment card required."
+              : "This plan is closed to enrollment."}
           </p>
           {index === 0 ? (
             <a href="/sign-in" className="tp-btn tp-btn--primary">
-              {he ? "כניסה למוזמנים" : "Invited tester sign-in"}
+              Invited tester sign-in
             </a>
           ) : (
-            <span>{he ? "אין חיוב" : "No checkout"}</span>
+            <span>No checkout</span>
           )}
         </article>
       ))}
@@ -1506,7 +1415,6 @@ function AvailablePlans({ he }: { he: boolean }) {
 }
 
 export function PricingDesignPreview() {
-  const { lang, setLang } = useLocale();
   const [reduceTransparency, setReduceTransparency] = useState(false);
   useEffect(() => {
     const preference = matchMedia("(prefers-reduced-transparency: reduce)");
@@ -1515,27 +1423,25 @@ export function PricingDesignPreview() {
     preference.addEventListener("change", sync);
     return () => preference.removeEventListener("change", sync);
   }, []);
-  const he = lang === "he";
-  const words = { he, setLang, word: (en: string) => (he ? (hebrew[en] ?? en) : en) };
   return (
     <div
       data-tempo-flow=""
       className={`zenPricingPreview tf-root${reduceTransparency ? " reduceTransparency" : ""}`}
-      lang={lang}
-      dir={he ? "rtl" : "ltr"}
+      lang="en"
+      dir="ltr"
     >
       <ArtworkDefinitions />
       <a className="tp-skip" href="#main">
-        {he ? "דילוג לתוכן" : "Skip to content"}
+        Skip to content
       </a>
-      <PricingNavigation {...words} />
+      <PricingNavigation />
       <main id="main" tabIndex={-1}>
-        <PricingHero {...words} />
-        <AvailablePlans he={he} />
-        <PricingQuestions {...words} />
-        <ClosingInvitation {...words} />
+        <PricingHero />
+        <AvailablePlans />
+        <PricingQuestions />
+        <ClosingInvitation />
       </main>
-      <PricingFooter {...words} />
+      <PricingFooter />
     </div>
   );
 }

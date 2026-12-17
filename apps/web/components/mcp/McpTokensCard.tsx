@@ -14,7 +14,7 @@ import type { MessageKey } from "@/lib/i18n";
  * button keep their names for tests/e2e/mcp.spec.ts.
  */
 export function McpTokensCard() {
-  const { t, lang } = useLocale();
+  const { t } = useLocale();
   const { isAuthenticated } = useConvexAuth();
   const tokens = useQuery(api.mcp.listTokens, isAuthenticated ? {} : "skip");
   const createToken = useMutation(api.mcp.createToken);
@@ -29,7 +29,7 @@ export function McpTokensCard() {
   const endpoint = typeof window === "undefined" ? "/api/mcp" : `${window.location.origin}/api/mcp`;
   const active = (tokens ?? []).filter((token) => token.revokedAt === undefined);
   const formatDate = (ms: number | undefined) =>
-    ms === undefined ? t("set.mcp.never") : new Date(ms).toLocaleString(lang === "he" ? "he-IL" : "en-US");
+    ms === undefined ? t("set.mcp.never") : new Date(ms).toLocaleString("en-US");
 
   const handleCreate = async () => {
     if (busy) return;

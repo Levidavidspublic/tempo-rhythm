@@ -2,7 +2,7 @@
 
 import { useConvexAuth, useQuery } from "convex/react";
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider, useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon, type TpIconName } from "@/components/tempo/TpIcon";
 import {
@@ -316,12 +316,11 @@ function galleryItems(count: number): ActivityItemLike[] {
 }
 
 function GalleryBody({ initialLang }: { initialLang: Lang }) {
-  const { lang, setLang } = useLocale();
+  const { lang } = useLocale();
   const [count, setCount] = useState(31);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState(false);
   const [inserted, setInserted] = useState(false);
-  useEffect(() => { setLang(initialLang); }, [initialLang, setLang]);
   const bounds = useLocalDayBounds();
   const items = galleryItems(count + (inserted ? 1 : 0));
   if (inserted) {
@@ -332,7 +331,7 @@ function GalleryBody({ initialLang }: { initialLang: Lang }) {
   const copy = activityCopy[lang];
   const choose = (next: number) => { setCount(next); setInserted(false); setRevision((value) => value + 1); setError(false); };
   return (
-    <main className="tp-page kb66-gallery" dir={lang === "he" ? "rtl" : "ltr"}>
+    <main className="tp-page kb66-gallery" dir="ltr">
       <ActivityHead />
       <fieldset className="kb66-gallery__controls">
         <legend className="tp-sr-only">{copy.galleryControls}</legend>
@@ -343,7 +342,6 @@ function GalleryBody({ initialLang }: { initialLang: Lang }) {
         ))}
         <button className="tp-btn tp-btn--secondary" type="button" onClick={() => setInserted(true)}>{copy.galleryInsert}</button>
         <button className="tp-btn tp-btn--secondary" type="button" onClick={() => setError(true)}>{copy.galleryError}</button>
-        <button className="tp-btn tp-btn--secondary" type="button" onClick={() => setLang(lang === "en" ? "he" : "en")}>{copy.galleryLanguage}</button>
       </fieldset>
       {error ? <StateError title={copy.galleryError} body={copy.galleryErrorBody} onRetry={() => setError(false)} />
         : groups.length === 0 ? <StateEmpty icon="history" title={copy.galleryEmpty} body={copy.galleryEmptyBody} />

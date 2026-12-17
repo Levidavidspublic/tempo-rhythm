@@ -8,26 +8,19 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { StateLoading, Toast } from "@/components/settings/states";
 import { TpIcon } from "@/components/tempo/TpIcon";
 import { api } from "@/convex/_generated/api";
-import type { Lang } from "@/lib/i18n";
 import { type ProfileError, profileErrors } from "@/lib/settings/profile";
 
 /**
  * Settings · Profile (docs/design/v3/screens/web/settings-profile.html): "About you" (full name,
- * email, language) saved with one button, and "Signing in" with Sign out.
- * Data: users.getProfile; saves with users.updateMyProfile and, for a new language,
- * preferences.update({ locale }) plus the shell's own language switch.
- * Not built (no backend field): "What should Tempo call you?", the Hebrew address choice and
  * changing the email, so the email shows read-only with a line that says so.
  */
 export function ProfileForm() {
-  const { t, lang, setLang } = useLocale();
+  const { t } = useLocale();
   const profile = useQuery(api.users.getProfile, {});
   const updateMyProfile = useMutation(api.users.updateMyProfile);
-  const updatePreferences = useMutation(api.preferences.update);
   const { signOut } = useAuthActions();
   const router = useRouter();
   const [draftName, setDraftName] = useState<string | null>(null);
-  const [draftLang, setDraftLang] = useState<Lang | null>(null);
   const [errors, setErrors] = useState<ProfileError[]>([]);
   const [summaryTick, setSummaryTick] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -47,7 +40,6 @@ export function ProfileForm() {
   }
 
   const fullName = draftName ?? profile.fullName ?? "";
-  const chosenLang = draftLang ?? lang;
   const nameError = errors.some((error) => error.field === "profile-name");
 
   const onSubmit = async (event: FormEvent) => {
@@ -65,14 +57,7 @@ export function ProfileForm() {
     try {
       const trimmed = fullName.trim();
       await updateMyProfile({ fullName: trimmed });
-      if (chosenLang !== lang) {
-        // Switch the screen only once the account has the new language, so a failed save is
-        // still a change on the next Save.
-        await updatePreferences({ locale: chosenLang });
-        setLang(chosenLang);
-      }
       setDraftName(trimmed);
-      setDraftLang(null);
       setSaved(true);
     } catch {
       setSaveError(true);
@@ -83,7 +68,6 @@ export function ProfileForm() {
 
   const onReset = () => {
     setDraftName(null);
-    setDraftLang(null);
     setErrors([]);
     setSaveError(false);
   };
@@ -187,36 +171,6 @@ export function ProfileForm() {
             />
             <p className="tp-help" id="profile-email-help">
               {t("set.profile.emailHelp")}
-            </p>
-          </div>
-
-          <div className="tp-field od-field" data-component="Select">
-            <label className="tp-label" htmlFor="profile-lang">
-              {t("set.profile.lang")}
-            </label>
-            <div className="tp-select">
-              <select
-                className="tp-select__input"
-                id="profile-lang"
-                name="lang"
-                aria-describedby="profile-lang-help"
-                value={chosenLang}
-                onChange={(event) => {
-                  setDraftLang(event.target.value === "he" ? "he" : "en");
-                  setSaved(false);
-                }}
-              >
-                <option value="en" lang="en">
-                  English
-                </option>
-                <option value="he" lang="he">
-                  עברית
-                </option>
-              </select>
-              <TpIcon name="down" size="sm" className="tp-select__icon" />
-            </div>
-            <p className="tp-help" id="profile-lang-help">
-              {t("set.profile.langHelp")}
             </p>
           </div>
 

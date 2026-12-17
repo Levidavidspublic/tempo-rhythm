@@ -82,8 +82,8 @@ describe("KB-07 progress values", () => {
 
   test("Hebrew range includes dates and keeps direction in its parent", () => {
     const html = render(createElement(Kb07Gallery, { initialLang: "he" }));
-    expect(html).toContain('dir="rtl"');
-    expect(html).toContain("הצגת נתונים לפי שבוע");
+    expect(html).toContain('dir="ltr"');
+    expect(html).toContain("Show weekly values");
     expect(html).toContain("2026");
     expect(render(createElement(ProgressRangeCaption, { points: [point(1)], lang: "he" }))).toContain("–");
     expect(render(createElement(GoalProgressTable, { points: [point(1)], lang: "he" }))).toMatch(/2026-09-\d{2}/);
@@ -179,8 +179,8 @@ describe("KB-07 hydrated gallery", () => {
         await page.getByRole("button", { name: "4 weeks" }).click();
         expect(await page.locator("[data-kb07-count]").count()).toBe(4);
         await page.getByRole("button", { name: "Progress", exact: true }).click();
-        await page.getByRole("button", { name: /Language/ }).click();
-        await pwExpect(page.locator("main")).toHaveAttribute("dir", "rtl");
+        await pwExpect(page.getByRole("button", { name: /Language/ })).toHaveCount(0);
+        await pwExpect(page.locator("main")).toHaveAttribute("dir", "ltr");
         await page.screenshot({ path: join(root, "work", `gallery-${width}-he-light.png`), fullPage: true });
         await page.locator("summary").click();
         await page.screenshot({ path: join(root, "work", `gallery-${width}-he-open.png`), fullPage: true });
@@ -188,8 +188,8 @@ describe("KB-07 hydrated gallery", () => {
         await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
         await page.screenshot({ path: join(root, "work", `gallery-${width}-he-dark.png`), fullPage: true });
         await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
-        await page.getByRole("button", { name: "שגיאה" }).click();
-        await page.getByRole("button", { name: "לנסות שוב" }).focus();
+        await page.getByRole("button", { name: "Error" }).click();
+        await page.getByRole("button", { name: "Try again" }).focus();
         await page.keyboard.press("Enter");
         await pwExpect(page.locator(".kb07-progress")).toHaveCount(1);
         expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-pressed"))).toBe("true");

@@ -1,6 +1,5 @@
 /**
  * /templates: the built-in (starter) template cards (components/templates-library/TemplateCard.tsx).
- * English and Hebrew; i18n.ts merges both. Hebrew needs native review (OVERNIGHT-RUN.md).
  * Keyed by the starter's id (convex/lib/templateCatalog.ts, STARTER_TEMPLATES): "starter:daily-page"
  * has st.daily-page.name, st.daily-page.desc and one st.daily-page.h.* key per outline heading.
  * The English is word for word the catalog's, so English reads exactly as before.
@@ -90,86 +89,4 @@ export const en = {
   "st.project-review.h.next": "Next review",
 } as const;
 
-export const he: Record<keyof typeof en, string> = {
-  "st.daily-page.name": "דף יומי",
-  "st.daily-page.desc": "מתווה קצר ליום אחד.",
-  "st.daily-page.h.today": "היום",
-  "st.daily-page.h.intention": "כוונה",
-  "st.daily-page.h.schedule": "לוח זמנים",
-  "st.daily-page.h.notes": "הערות",
-
-  "st.weekly-page.name": "דף שבועי",
-  "st.weekly-page.desc": "כמה תוצאות חשובות ומקום לכל יום.",
-  "st.weekly-page.h.thisWeek": "השבוע",
-  "st.weekly-page.h.focus": "מיקוד",
-  "st.weekly-page.h.days": "ימים",
-  "st.weekly-page.h.mon": "יום שני",
-  "st.weekly-page.h.tue": "יום שלישי",
-  "st.weekly-page.h.wed": "יום רביעי",
-  "st.weekly-page.h.thu": "יום חמישי",
-  "st.weekly-page.h.fri": "יום שישי",
-  "st.weekly-page.h.sat": "שבת",
-  "st.weekly-page.h.sun": "יום ראשון",
-  "st.weekly-page.h.carry": "מה עובר הלאה",
-
-  "st.monthly-page.name": "דף חודשי",
-  "st.monthly-page.desc": "נושא, ארבעה שבועות ועניינים פתוחים.",
-  "st.monthly-page.h.thisMonth": "החודש",
-  "st.monthly-page.h.theme": "נושא",
-  "st.monthly-page.h.weeks": "שבועות",
-  "st.monthly-page.h.week1": "שבוע 1",
-  "st.monthly-page.h.week2": "שבוע 2",
-  "st.monthly-page.h.week3": "שבוע 3",
-  "st.monthly-page.h.week4": "שבוע 4",
-  "st.monthly-page.h.openLoops": "עניינים פתוחים",
-  "st.monthly-page.h.ahead": "מבט קדימה",
-
-  "st.meeting-notes.name": "סיכום פגישה",
-  "st.meeting-notes.desc": "משתתפים, מטרה, הערות והצעדים הבאים.",
-  "st.meeting-notes.h.meeting": "פגישה",
-  "st.meeting-notes.h.people": "משתתפים",
-  "st.meeting-notes.h.purpose": "מטרה",
-  "st.meeting-notes.h.notes": "הערות",
-  "st.meeting-notes.h.decisions": "החלטות",
-  "st.meeting-notes.h.nextSteps": "הצעדים הבאים",
-
-  "st.project-brief.name": "תקציר פרויקט",
-  "st.project-brief.desc": "תוצאה, מגבלות וצעד ראשון.",
-  "st.project-brief.h.title": "תקציר פרויקט",
-  "st.project-brief.h.outcome": "תוצאה",
-  "st.project-brief.h.why": "למה זה חשוב",
-  "st.project-brief.h.constraints": "מגבלות",
-  "st.project-brief.h.questions": "שאלות פתוחות",
-  "st.project-brief.h.firstSteps": "צעדים ראשונים",
-
-  "st.reading-notes.name": "הערות קריאה",
-  "st.reading-notes.desc": "מקור, רעיונות ומה לשמור.",
-  "st.reading-notes.h.title": "הערות קריאה",
-  "st.reading-notes.h.source": "מקור",
-  "st.reading-notes.h.ideas": "רעיונות מרכזיים",
-  "st.reading-notes.h.passages": "קטעים לשמור",
-  "st.reading-notes.h.remember": "מה אני רוצה לזכור",
-  "st.reading-notes.h.followUps": "להמשך",
-
-  "st.journal.name": "יומן",
-  "st.journal.desc": "מה קרה, למה שמת לב ומה רוצים שיקרה הלאה.",
-  "st.journal.h.title": "יומן",
-  "st.journal.h.happened": "מה קרה",
-  "st.journal.h.noticed": "למה שמתי לב",
-  "st.journal.h.tomorrow": "מה אני רוצה שמחר יביא",
-
-  "st.task-review.name": "סקירת משימות",
-  "st.task-review.desc": "מה בוצע, מה עוד פתוח וצעד אחד קדימה.",
-  "st.task-review.h.title": "סקירת משימות",
-  "st.task-review.h.done": "בוצע",
-  "st.task-review.h.open": "עוד פתוח",
-  "st.task-review.h.next": "הצעד הקטן הבא",
-
-  "st.project-review.name": "סקירת פרויקט",
-  "st.project-review.desc": "מה התקדם, מה מחכה ומתי להסתכל שוב.",
-  "st.project-review.h.title": "סקירת פרויקט",
-  "st.project-review.h.moved": "מה התקדם",
-  "st.project-review.h.waiting": "מה מחכה",
-  "st.project-review.h.change": "מה לשנות",
-  "st.project-review.h.next": "הסקירה הבאה",
-};
+export const he = en;

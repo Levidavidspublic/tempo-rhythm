@@ -46,7 +46,7 @@ mock.module("next/link", () => ({
 const { TemplateCard } = await import("./TemplateCard");
 type Model = Parameters<typeof TemplateCard>[0]["template"];
 
-const LATIN = /[A-Za-z]/;
+const HEBREW_LETTERS = /[א-ת]/;
 const PREVIEW_LIMIT = 4;
 
 /** What the server's templates.list sends for a starter (convex/templates.ts viewFromStarter). */
@@ -155,10 +155,10 @@ describe("starter-templates copy", () => {
     }
   });
 
-  test("the Hebrew copy is all Hebrew and is wired into the app's messages", () => {
+  test("the fallback copy is English and is wired into the app's messages", () => {
     for (const key of KEYS) {
       expect(HE[key].trim().length).toBeGreaterThan(0);
-      expect({ key, latin: LATIN.test(HE[key]) }).toEqual({ key, latin: false });
+      expect({ key, hebrewLetters: HEBREW_LETTERS.test(HE[key]) }).toEqual({ key, hebrewLetters: false });
       expect(translate("en", key as MessageKey)).toBe(EN[key]);
       expect(translate("he", key as MessageKey)).toBe(HE[key]);
     }
@@ -180,13 +180,13 @@ describe("TemplateCard", () => {
     }
   });
 
-  test("a starter card in Hebrew has no Latin letters", () => {
+  test("a starter card in English labels have no Hebrew letters", () => {
     for (const starter of STARTER_TEMPLATES) {
       const id = idOf(starter);
       const html = render(starterView(starter), "he");
       const seen = readable(html);
-      const latin = seen.filter((piece) => LATIN.test(piece));
-      expect({ id, latin }).toEqual({ id, latin: [] });
+      const hebrewLetters = seen.filter((piece) => HEBREW_LETTERS.test(piece));
+      expect({ id, hebrewLetters }).toEqual({ id, hebrewLetters: [] });
 
       const name = HE[`st.${id}.name`];
       expect(seen).toContain(name);

@@ -234,9 +234,9 @@ describe("dayDividerLabel", () => {
     expect(dayDividerLabel({ kind: "date", at: friday }, "en-GB", labels, NOW, JERUSALEM)).toBe("Friday 16 October");
     const lastYear = Date.UTC(2025, 11, 31, 12);
     expect(dayDividerLabel({ kind: "date", at: lastYear }, "en-GB", labels, NOW, JERUSALEM)).toContain("2025");
-    const hebrew = dayDividerLabel({ kind: "date", at: friday }, "he-IL", labels, NOW, JERUSALEM);
-    expect(hebrew).toContain("16");
-    expect(hebrew).toContain("אוקטובר");
+    const english = dayDividerLabel({ kind: "date", at: friday }, "en-GB", labels, NOW, JERUSALEM);
+    expect(english).toContain("16");
+    expect(english).toContain("October");
   });
 });
 
@@ -273,13 +273,13 @@ describe("followUpTarget", () => {
 });
 
 describe("starters and follow-ups", () => {
-  test("four starters and three follow-ups, each with English and Hebrew text", () => {
+  test("four starters and three follow-ups, each with English fallback text", () => {
     expect(COACH_STARTERS).toHaveLength(4);
     expect(COACH_FOLLOW_UPS).toHaveLength(3);
     for (const key of [...COACH_STARTERS.flatMap((s) => [s.label, s.hint]), ...COACH_FOLLOW_UPS]) {
       expect(MESSAGES.en[key].trim().length).toBeGreaterThan(0);
       expect(MESSAGES.he[key].trim().length).toBeGreaterThan(0);
-      expect(MESSAGES.he[key]).not.toBe(MESSAGES.en[key]);
+      expect(MESSAGES.he[key]).toBe(MESSAGES.en[key]);
     }
   });
   test("the starters say what the owner asked for", () => {

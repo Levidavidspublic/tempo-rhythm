@@ -404,7 +404,7 @@ if (process.env.TEMPO_EXECUTOR_HUB_FIXTURE_CHILD !== "1") {
   await mock.module("@/components/providers/LocaleProvider", () => ({
     useLocale: () => ({
       lang,
-      dir: lang === "he" ? "rtl" : "ltr",
+      dir: "ltr",
       t: (key: keyof typeof MESSAGES.en) => translate(lang, key),
     }),
   }));
@@ -460,7 +460,7 @@ if (process.env.TEMPO_EXECUTOR_HUB_FIXTURE_CHILD !== "1") {
       root!.render(
         createElement(
           "main",
-          { dir: lang === "he" ? "rtl" : "ltr" },
+          { dir: "ltr" },
           createElement("h1", null, translate(lang, "set.integ.title")),
           createElement(IntegrationsList)
         )
@@ -656,24 +656,24 @@ if (process.env.TEMPO_EXECUTOR_HUB_FIXTURE_CHILD !== "1") {
       expect(attr("data-phase", "paused")).toBeDefined();
       expect(button(translate("en", "exec.disconnect"))).toBeDefined();
     });
-    test("Hebrew inherits RTL and every new hub string has translated copy", async () => {
+    test("Legacy locale inherits LTR and every hub string is English", async () => {
       lang = "he";
       await render();
-      expect(elements("MAIN")[0]!.getAttribute("dir")).toBe("rtl");
+      expect(elements("MAIN")[0]!.getAttribute("dir")).toBe("ltr");
       expect(host.textContent).toContain(translate("he", "exec.hub.title"));
       for (const key of Object.keys(MESSAGES.en).filter((key) => key.startsWith("exec.hub."))) {
-        expect(MESSAGES.he[key as keyof typeof MESSAGES.he]).not.toBe(
+        expect(MESSAGES.he[key as keyof typeof MESSAGES.he]).toBe(
           MESSAGES.en[key as keyof typeof MESSAGES.en]
         );
-        expect(MESSAGES.he[key as keyof typeof MESSAGES.he]).toMatch(/[א-ת]/);
+        expect(MESSAGES.he[key as keyof typeof MESSAGES.he]).toMatch(/[a-zA-Z]/);
       }
       expect(button(translate("he", "exec.connect"))).toBeDefined();
     });
     test("mounted parent notice keys describe a hub in both languages", () => {
       expect(translate("en", "set.integ.nTitle")).toBe("One hub for your tools.");
       expect(translate("en", "set.integ.nBody")).not.toContain("coming later");
-      expect(translate("he", "set.integ.nTitle")).toContain("מרכז אחד");
-      expect(translate("he", "set.integ.nBody")).not.toContain("שאר האפליקציות למטה");
+      expect(translate("he", "set.integ.nTitle")).toContain("One hub");
+      expect(translate("he", "set.integ.nBody")).not.toContain("other apps below");
     });
   });
 }

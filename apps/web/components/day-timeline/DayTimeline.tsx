@@ -59,12 +59,10 @@ const kindClassName: Record<DayTimelineBlock["kind"], string> = {
   other: "border-accent/50 bg-accent/25",
 };
 
-/** English reads 9:30 AM; Hebrew reads the 24-hour 09:30, with no English suffix (as DayPlanSummary). */
 function formatMinute(minute: number, lang: Lang): string {
   const clamped = Math.max(0, Math.min(DAY_MINUTES, minute));
   const hours = Math.floor(clamped / 60) % 24;
   const mins = String(clamped % 60).padStart(2, "0");
-  if (lang === "he") return `${String(hours).padStart(2, "0")}:${mins}`;
   const suffix = hours >= 12 ? "PM" : "AM";
   return `${hours % 12 === 0 ? 12 : hours % 12}:${mins} ${suffix}`;
 }
@@ -443,7 +441,6 @@ function BlockCard({
 }) {
   const { t, lang } = useLocale();
   const range = formatRange(block.startMinute, block.durationMinutes, lang);
-  // An isolated LTR run, so a Hebrew page shows 09:00–10:00 and not 10:00–09:00.
   const rangeText = <span className="tp-num">{range}</span>;
   const skipped = block.status === "skipped";
   const tint = skipped ? "border-border bg-muted text-muted-foreground" : kindClassName[block.kind];

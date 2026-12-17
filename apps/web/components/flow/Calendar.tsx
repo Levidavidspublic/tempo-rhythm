@@ -14,7 +14,7 @@ export function Agenda({
   edit?: (r: EventRow) => void;
   block?: (b: Block) => void;
 }) {
-  const { cal, rows, t, go, mock } = useFlow();
+  const { cal, rows, go, mock } = useFlow();
   const events = rows.calendar_events
     .filter((e) => cal.intersects(e, day))
     .sort((a, b) => (a.startsAtMs ?? 0) - (b.startsAtMs ?? 0));
@@ -22,13 +22,13 @@ export function Agenda({
     .filter((b) => b.startsAtMs < cal.at(shift(day, 1)) && b.endsAtMs > cal.at(day))
     .sort((a, b) => a.startMinute - b.startMinute);
   if (!events.length && !blocks.length)
-    return <Empty>{t("No plans yet.", "עדיין אין תוכניות.")}</Empty>;
+    return <Empty>No plans yet.</Empty>;
   return (
     <>
       {events.map((e) => (
         <Button key={e._id} className="text" onClick={() => (edit ? edit(e) : go("calendar"))}>
           <small dir="auto">
-            {e.startsAtMs != null ? cal.time(e.startsAtMs) : t("All day", "כל היום")}
+            {e.startsAtMs != null ? cal.time(e.startsAtMs) : "All day"}
           </small>
           <bdi>{e.title}</bdi>
         </Button>
@@ -45,23 +45,23 @@ export function Agenda({
           </small>
           <bdi>{b.title}</bdi> ·{" "}
           {b.status === "done"
-            ? t("Done", "הושלם")
+            ? "Done"
             : b.status === "skipped"
-              ? t("Skipped", "דילוג")
-              : t("Planned", "בתכנון")}
+              ? "Skipped"
+              : "Planned"}
         </Button>
       ))}
     </>
   );
 }
 export function Calendar() {
-  const { screen, t, day: today, prefs, cal, rows } = useFlow();
+  const { screen, day: today, prefs, cal, rows } = useFlow();
   const [day, set] = useState(today);
   const [mode, view] = useState("day");
   const [event, edit] = useState<EventRow | null>();
   const [block, schedule] = useState<Block | null>();
   const plan = screen === "plan";
-  const localDate = new Intl.DateTimeFormat(t("en-GB", "he-IL"), {
+  const localDate = new Intl.DateTimeFormat("en-GB", {
     dateStyle: "full",
     timeZone: "UTC",
   });
@@ -80,9 +80,9 @@ export function Calendar() {
       {!plan && (
         <div className="segmented">
           {Object.entries({
-            day: t("Day", "יום"),
-            week: t("Week", "שבוע"),
-            month: t("Month", "חודש"),
+            day: "Day",
+            week: "Week",
+            month: "Month",
           }).map(([k, label]) => (
             <Button aria-pressed={mode === k} key={k} onClick={() => view(k)}>
               {label}
@@ -91,22 +91,22 @@ export function Calendar() {
         </div>
       )}
       <div className="line date-nav">
-        <Button onClick={() => move(-1)}>{t("Previous", "הקודם")}</Button>
+        <Button onClick={() => move(-1)}>Previous</Button>
         <Field
           type="date"
-          label={t("Date", "תאריך")}
+          label="Date"
           value={day}
           onChange={(e) => {
             if (e.target.value) set(e.target.value);
           }}
         />
-        <Button onClick={() => move(1)}>{t("Next", "הבא")}</Button>
+        <Button onClick={() => move(1)}>Next</Button>
       </div>
       {mode !== "day" && (
         <div className="grid7">
           {days.slice(0, 7).map((d) => (
             <small key={d}>
-              {new Intl.DateTimeFormat(t("en", "he"), { weekday: "short", timeZone: "UTC" }).format(
+              {new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(
                 new Date(d)
               )}
             </small>
@@ -139,10 +139,10 @@ export function Calendar() {
           <Agenda day={day} edit={plan ? undefined : edit} block={plan ? schedule : undefined} />
           <div className="line">
             {plan ? (
-              <Button onClick={() => schedule(null)}>{t("Schedule block", "תזמון מקטע")}</Button>
+              <Button onClick={() => schedule(null)}>Schedule block</Button>
             ) : (
               <Button className="primary" onClick={() => edit(null)}>
-                {t("Add event", "הוספת אירוע")}
+                Add event
               </Button>
             )}
             <To screen={plan ? "calendar" : "plan"} />
@@ -165,10 +165,10 @@ function EventEditor({
   day: string;
   close: () => void;
 }) {
-  const { t, cal, run, remove, create, update } = useFlow();
+  const { cal, run, remove, create, update } = useFlow();
   const [all, set] = useState(!!e?.startDate);
   return (
-    <Sheet close={close} label={t("Event", "אירוע")}>
+    <Sheet close={close} label="Event">
       <Form
         after={close}
         submit={(d) => {
@@ -185,17 +185,17 @@ function EventEditor({
           return e ? update("calendar_events", e._id, fields) : create("calendar_events", fields);
         }}
       >
-        <Field label={t("Title", "כותרת")} required name="title" defaultValue={e?.title} />
+        <Field label="Title" required name="title" defaultValue={e?.title} />
         <label>
           <input type="checkbox" checked={all} onChange={() => set(!all)} />
-          {t("All day", "כל היום")}
+          All day
         </label>
         <div className="tiles" key={String(all)}>
           <Field
             name="start"
             type="date"
             required
-            label={t("Starts", "התחלה")}
+            label="Starts"
             defaultValue={e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day)}
           />
           {!all && (
@@ -203,7 +203,7 @@ function EventEditor({
               name="startTime"
               type="time"
               required
-              label={t("Start time", "שעת התחלה")}
+              label="Start time"
               defaultValue={e?.startsAtMs != null ? cal.time(e.startsAtMs) : "09:00"}
             />
           )}
@@ -211,7 +211,7 @@ function EventEditor({
             name="end"
             type="date"
             required
-            label={all ? t("Ends before", "עד לתאריך (לא כולל)") : t("Ends", "סיום")}
+            label={all ? "Ends before" : "Ends"}
             defaultValue={
               e?.endDate ?? (e?.endsAtMs != null ? cal.date(e.endsAtMs) : all ? shift(day, 1) : day)
             }
@@ -220,7 +220,7 @@ function EventEditor({
             <Field
               name="endTime"
               type="time"
-              label={t("End time (optional)", "שעת סיום (רשות)")}
+              label="End time (optional)"
               defaultValue={e?.endsAtMs != null ? cal.time(e.endsAtMs) : ""}
             />
           )}
@@ -231,20 +231,20 @@ function EventEditor({
           className="remove"
           onClick={() => run(() => remove("calendar_events", e._id), close)}
         >
-          {t("Remove event", "הסרת אירוע")}
+          Remove event
         </Button>
       )}
     </Sheet>
   );
 }
 function Plan({ day }: { day: string }) {
-  const { rows, t, cal, create, update } = useFlow();
+  const { rows, cal, create, update } = useFlow();
   const plan = rows.day_plans.find((p) => p.localDate === day);
   const [ids, set] = useState(plan?.topTaskIds ?? []);
   return (
     <section>
       <Form
-        label={t("Commit plan", "אישור התוכנית")}
+        label="Commit plan"
         submit={(d) => {
           const fields = {
             localDate: day,
@@ -258,14 +258,14 @@ function Plan({ day }: { day: string }) {
           return plan ? update("day_plans", plan._id, fields) : create("day_plans", fields);
         }}
       >
-        <Field label={t("Intention", "כוונה")} name="aim" defaultValue={plan?.intention ?? ""} />
+        <Field label="Intention" name="aim" defaultValue={plan?.intention ?? ""} />
         <Select
           name="energy"
-          label={t("Energy", "אנרגיה")}
-          items={levels(t)}
+          label="Energy"
+          items={levels}
           defaultValue={plan?.energy ?? "medium"}
         />
-        <h3>{t("Top three", "שלוש המשימות החשובות")}</h3>
+        <h3>Top three</h3>
         {rows.tasks
           .filter((r) => r.status === "todo" || r.status === "in_progress" || ids.includes(r._id))
           .map((r) => (
@@ -295,11 +295,11 @@ function BlockEditor({
   block: Block | null;
   close: () => void;
 }) {
-  const { client, uid, t, rows, cal, run } = useFlow();
+  const { client, uid, rows, cal, run } = useFlow();
   const [kind, set] = useState<Details["kind"]>(b?.kind ?? "focus");
   const [id] = useState(uuid);
   return (
-    <Sheet close={close} label={t("Time block", "מקטע זמן")}>
+    <Sheet close={close} label="Time block">
       <Form
         after={close}
         submit={(d) => {
@@ -329,11 +329,11 @@ function BlockEditor({
           );
         }}
       >
-        <Field label={t("Title", "כותרת")} name="title" required defaultValue={b?.title} />
+        <Field label="Title" name="title" required defaultValue={b?.title} />
         <Field
           name="time"
           type="time"
-          label={t("Start", "התחלה")}
+          label="Start"
           required
           defaultValue={clock(b?.startMinute ?? 540)}
         />
@@ -343,25 +343,25 @@ function BlockEditor({
           min={5}
           max={720}
           required
-          label={t("Minutes", "דקות")}
+          label="Minutes"
           defaultValue={b?.durationMinutes ?? 25}
         />
         <Select
-          label={t("Kind", "סוג")}
+          label="Kind"
           disabled={!!(b?.habitId || b?.taskId)}
           items={{
-            focus: t("Focus", "מיקוד"),
-            task: t("Task", "משימה"),
-            habit: t("Habit", "הרגל"),
-            break: t("Break", "הפסקה"),
-            other: t("Other", "אחר"),
+            focus: "Focus",
+            task: "Task",
+            habit: "Habit",
+            break: "Break",
+            other: "Other",
           }}
           value={kind}
           onChange={(e) => set(e.target.value as Details["kind"])}
         />
         {!b && (kind === "task" || kind === "habit") && (
           <Select
-            label={t("Link", "קישור")}
+            label="Link"
             name="link"
             items={{
               "": "—",
@@ -393,16 +393,16 @@ function BlockEditor({
               }
             >
               {status === "done"
-                ? t("Finish", "סיום")
+                ? "Finish"
                 : status === "skipped"
-                  ? t("Skip", "דילוג")
-                  : t("Reopen", "פתיחה מחדש")}
+                  ? "Skip"
+                  : "Reopen"}
             </Button>
           ))}
           <Button
             className="remove"
             onClick={() => {
-              if (confirm(t("Remove this block permanently?", "להסיר את המקטע לצמיתות?")))
+              if (confirm("Remove this block permanently?"))
                 run(
                   () =>
                     client.writeTimeBlock(uid, {
@@ -414,7 +414,7 @@ function BlockEditor({
                 );
             }}
           >
-            {t("Remove", "הסרה")}
+            Remove
           </Button>
         </div>
       )}

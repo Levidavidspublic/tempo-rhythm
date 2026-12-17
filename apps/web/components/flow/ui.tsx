@@ -13,14 +13,12 @@ import type {
   Connection,
   FailureCode,
   Fields,
-  Lang,
   Tables,
 } from "@/lib/insforge/flow/contract";
 import type { calendar } from "@/lib/insforge/flow/dates";
 import type { operations } from "@/lib/insforge/flow/operations";
 import { betaScreens, routes, type Screen } from "./routes";
 
-export type Translate = (en: string, he: string) => string;
 export type Device = {
   largeText: boolean;
   readingMode: boolean;
@@ -29,9 +27,7 @@ export type Device = {
 };
 export type Answer = { answer: "now" | "snooze" | "notToday"; until: number | null };
 export type View = ReturnType<typeof operations> & {
-  t: Translate;
   failure?: FailureCode;
-  lang: Lang;
   screen: Screen;
   id: string;
   rows: Tables;
@@ -71,11 +67,11 @@ export function To({
   children,
   ...props
 }: { screen: Screen; id?: string } & Omit<ComponentProps<"button">, "id">) {
-  const { go, lang, mock } = useFlow();
+  const { go, mock } = useFlow();
   if (!mock && !betaScreens.has(screen)) return null;
   return (
     <Button {...props} onClick={() => go(screen, id)}>
-      {children ?? routes[screen][lang]}
+      {children ?? routes[screen].en}
     </Button>
   );
 }
@@ -103,15 +99,13 @@ export function Links({
   );
 }
 export function Empty({ children }: { children?: ReactNode }) {
-  const { t } = useFlow();
-  return <p className="quiet">{children ?? t("Nothing here yet.", "עדיין אין כאן פריטים.")}</p>;
+  return <p className="quiet">{children ?? "Nothing here yet."}</p>;
 }
 export function Missing({ back = "today" }: { back?: Screen }) {
-  const { t } = useFlow();
   return (
     <section>
-      <p>{t("This item is unavailable.", "הפריט אינו זמין.")}</p>
-      <To screen={back}>{t("Go back", "חזרה")}</To>
+      <p>This item is unavailable.</p>
+      <To screen={back}>Go back</To>
     </section>
   );
 }
@@ -170,7 +164,7 @@ export function Form({
   after?: () => void;
   className?: string;
 }) {
-  const { run, t, failure } = useFlow();
+  const { run, failure } = useFlow();
   return (
     <form
       aria-describedby={failure ? "flow-error" : undefined}
@@ -190,7 +184,7 @@ export function Form({
     >
       {children}
       <Button className={primary ? "primary" : undefined} type="submit">
-        {label ?? t("Save", "שמירה")}
+        {label ?? "Save"}
       </Button>
     </form>
   );
@@ -205,7 +199,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { t, failure } = useFlow();
+  const { failure } = useFlow();
   useEffect(() => {
     const d = ref.current;
     d?.showModal();
@@ -215,41 +209,35 @@ export function Sheet({
     <dialog aria-label={label} ref={ref} onCancel={close}>
       <div className="line">
         <h2>{label}</h2>
-        <Button onClick={close}>{t("Close", "סגירה")}</Button>
+        <Button onClick={close}>Close</Button>
       </div>
       {failure && (
         <p role="alert">
           {failure === "validation"
-            ? t(
-                "Check your input, including the local time range.",
-                "יש לבדוק את השדות ואת טווח השעות המקומיות."
-              )
-            : t(
-                "Couldn’t save. Close this panel to check the current record.",
-                "לא ניתן לשמור. אפשר לסגור את החלונית ולבדוק את הרשומה הנוכחית."
-              )}
+            ? "Check your input, including the local time range."
+            : "Couldn’t save. Close this panel to check the current record."}
         </p>
       )}
       {children}
     </dialog>
   );
 }
-export const levels = (t: Translate) => ({
-  high: t("High", "גבוהה"),
-  medium: t("Medium", "בינונית"),
-  low: t("Low", "נמוכה"),
+export const levels = ({
+  high: "High",
+  medium: "Medium",
+  low: "Low",
 });
-export const statuses = (t: Translate) => ({
-  todo: t("To do", "לביצוע"),
-  in_progress: t("In progress", "בתהליך"),
-  done: t("Done", "הושלם"),
-  cancelled: t("Cancelled", "בוטל"),
+export const statuses = ({
+  todo: "To do",
+  in_progress: "In progress",
+  done: "Done",
+  cancelled: "Cancelled",
 });
 export function Remove({ onClick }: { onClick: () => Promise<unknown> }) {
-  const { run, t } = useFlow();
+  const { run } = useFlow();
   return (
     <Button className="remove" onClick={() => run(onClick)}>
-      {t("Remove", "הסרה")}
+      Remove
     </Button>
   );
 }

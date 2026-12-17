@@ -33,8 +33,8 @@ describe("themeInitScript", () => {
     expect(run("?theme=", { [THEME_STORAGE_KEY]: "light" }).theme).toBe("light");
   });
 
-  test("an invalid ?lang= falls back to the stored language", () => {
-    expect(run("?lang=fr", { "tempo-lang": "he" })).toMatchObject({ lang: "he", dir: "rtl" });
+  test("query and storage cannot override English", () => {
+    expect(run("?lang=fr", { "tempo-lang": "he" })).toMatchObject({ lang: "en", dir: "ltr" });
     expect(run("?lang=en", { "tempo-lang": "he" })).toMatchObject({ lang: "en", dir: "ltr" });
   });
 

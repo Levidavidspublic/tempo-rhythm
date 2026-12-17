@@ -1,54 +1,12 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
-import type { MouseEvent, ReactNode } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
-import type { Lang } from "@/lib/i18n";
 import { useOnline } from "@/lib/useOnline";
 
 type Current = "about" | "changelog" | "pricing";
-
-/**
- * LanguageSwitch (tempo.css): links with hreflang + lang; the current one has
- * aria-current="true". A click switches in place (LocaleProvider keeps the choice on this device).
- * The marketing pages and the landing page (/) share it.
- */
-export function LanguageSwitch({ long, className }: { long: boolean; className?: string }) {
-  const { t, lang, setLang } = useLocale();
-  const pick = (next: Lang) => (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    setLang(next);
-  };
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: the v3 LanguageSwitch is a labelled group of two links, not a form field set
-    <div
-      className={className ? `tp-lang-switch ${className}` : "tp-lang-switch"}
-      data-component="LanguageSwitch"
-      role="group"
-      aria-label={t("mk.lang")}
-    >
-      <a
-        href="?lang=en"
-        hrefLang="en"
-        lang="en"
-        aria-current={lang === "en" ? "true" : undefined}
-        onClick={pick("en")}
-      >
-        {long ? "English" : "EN"}
-      </a>
-      <a
-        href="?lang=he"
-        hrefLang="he"
-        lang="he"
-        aria-current={lang === "he" ? "true" : undefined}
-        onClick={pick("he")}
-      >
-        {long ? "עברית" : "עב"}
-      </a>
-    </div>
-  );
-}
 
 /**
  * The marketing pages' header and footer (docs/design/v3/screens/web/about.html,
@@ -101,7 +59,6 @@ export function MarketingChrome({
             <Link className="tp-site-link" href="/sign-in">
               {t("mk.signin")}
             </Link>
-            <LanguageSwitch long={false} />
           </nav>
         </div>
       </header>
@@ -144,7 +101,6 @@ export function MarketingChrome({
               {t("mk.changelog")}
             </Link>
           </nav>
-          <LanguageSwitch long />
           <p className="tp-site-footer__small">{t("mk.small")}</p>
         </div>
       </footer>

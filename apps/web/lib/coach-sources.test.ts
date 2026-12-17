@@ -204,11 +204,11 @@ describe("the sources card", () => {
     expect(html).not.toContain("<a ");
   });
 
-  test("in Hebrew the card's words are Hebrew and the site stays left to right", () => {
+  test("the card uses English and the site stays left to right", () => {
     const html = renderOpenUi(sourcesProgram(sourceRows(SOURCES)), "he");
-    expect(html).toContain(">מקורות<");
-    expect(html).toContain(">רשת<");
-    expect(html).toContain("(נפתח בכרטיסייה חדשה)");
+    expect(html).toContain(">Sources<");
+    expect(html).toContain(">Web<");
+    expect(html).toContain("(opens in a new tab)");
     expect(html).toContain('<span dir="ltr">ims.gov.il</span>');
   });
 
@@ -251,11 +251,11 @@ describe("strings", () => {
     "coachSources.newTab",
   ];
 
-  test("every string has English and its own Hebrew", () => {
+  test("every string has English copy for both locale inputs", () => {
     for (const key of KEYS) {
       expect(MESSAGES.en[key].length).toBeGreaterThan(0);
       expect(MESSAGES.he[key].length).toBeGreaterThan(0);
-      expect(MESSAGES.he[key]).not.toBe(MESSAGES.en[key]);
+      expect(MESSAGES.he[key]).toBe(MESSAGES.en[key]);
     }
   });
 

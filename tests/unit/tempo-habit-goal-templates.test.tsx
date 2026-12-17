@@ -48,12 +48,12 @@ const entry = `
 import React from "react";
 import {createRoot} from "react-dom/client";
 import {TemplateBuilderScreen} from "@/components/template-builder/TemplateBuilder";
-import {LocaleProvider,useLocale} from "@/components/providers/LocaleProvider";
+import {LocaleProvider} from "@/components/providers/LocaleProvider";
 import {ThemeProvider} from "@/components/providers/ThemeProvider";
-function Harness(){const {setLang,lang}=useLocale();const mode=new URLSearchParams(location.search).get("mode");
+function Harness(){const mode=new URLSearchParams(location.search).get("mode");
  const props=mode==="copy"?{fromId:"fictional-source"}:mode==="edit"?{editId:"fictional-source"}:
  mode==="sketch"?{outline:"Project outline\\nNext section"}:mode==="invalid-sketch"?{outline:"   "}:{};
- return <><div aria-label="Fictional test controls"><button type="button" onClick={()=>setLang(lang==="en"?"he":"en")}>Switch fixture language</button></div><TemplateBuilderScreen {...props}/></>;}
+ return <TemplateBuilderScreen {...props}/>;}
 createRoot(document.getElementById("root")).render(<ThemeProvider><LocaleProvider><Harness/></LocaleProvider></ThemeProvider>);
 `;
 
@@ -161,9 +161,8 @@ async function prepareFixture() {
       return new Response(Bun.file(join(web, url.pathname.slice(1))));
     }
     if (url.pathname !== "/templates/builder") return new Response("Not found", { status: 404 });
-    const lang = url.searchParams.get("lang") === "he" ? "he" : "en";
     const theme = url.searchParams.get("theme") === "dark" ? "dark" : "light";
-    return new Response(`<!doctype html><html lang="${lang}" dir="${lang === "he" ? "rtl" : "ltr"}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`, { headers: { "content-type": "text/html" } });
+    return new Response(`<!doctype html><html lang="en" dir="ltr" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`, { headers: { "content-type": "text/html" } });
   } });
   const executablePath = ["/usr/bin/chromium", chromium.executablePath()].find(existsSync);
   if (!executablePath) throw new Error("Mounted template proof needs installed Chromium");
@@ -232,7 +231,7 @@ describe.serial("Habit/Goal personal template drafts", () => {
       expect(habitGoalText(lang, key).trim().length).toBeGreaterThan(0);
     }
   });
-  test("four distinct outlines are reusable ordinary Markdown with five sections and one checklist", () => {
+  test("two distinct English outlines are reusable ordinary Markdown with five sections and one checklist", () => {
     const bodies = [];
     for (const lang of ["en", "he"] as const) for (const outline of HABIT_GOAL_OUTLINES) {
       const draft = habitGoalDraft(lang, outline);
@@ -242,7 +241,8 @@ describe.serial("Habit/Goal personal template drafts", () => {
       expect(parseTempoBlocks(draft.body).every((segment) => segment.kind === "markdown")).toBe(true);
       bodies.push(draft.body);
     }
-    expect(new Set(bodies).size).toBe(4);
+    expect(bodies).toEqual([...HABIT_GOAL_OUTLINES, ...HABIT_GOAL_OUTLINES].map((outline) => habitGoalDraft("en", outline).body));
+    expect(new Set(bodies).size).toBe(2);
   });
   test("preview and close render real Markdown without writes or draft edits", async () => {
     const p = await open();
@@ -333,17 +333,17 @@ describe.serial("Habit/Goal personal template drafts", () => {
     await browserExpect(gallery(p)).toHaveCount(0);
     await expectNoWrites(p);
   });
-  test("locale change localizes controls while preserving selected and typed draft text", async () => {
+  test("legacy locale keeps English controls and preserves selected and typed draft text", async () => {
     const p = await open("lang=he");
     await choose(p, "goal", "he").click();
     await p.locator("#template-name").fill("מטרה אישית");
     await replaceBody(p, "## התקדמות\nצעד מותאם אישית");
     const content = await editor(p).innerText();
-    await p.getByRole("button", { name: "Switch fixture language" }).click();
+    await browserExpect(p.getByRole("button", { name: /language/i })).toHaveCount(0);
     await browserExpect(gallery(p).getByRole("heading", { name: en.title })).toBeVisible();
     await browserExpect(p.locator("html")).toHaveAttribute("dir", "ltr");
     await browserExpect(p.locator("#template-name")).toHaveValue("מטרה אישית");
-    await browserExpect(p.locator("#template-description")).toHaveValue(he["goal.description"]);
+    await browserExpect(p.locator("#template-description")).toHaveValue(en["goal.description"]);
     expect(await editor(p).innerText()).toBe(content);
     await expectNoWrites(p);
   });
@@ -412,7 +412,7 @@ describe.serial("Habit/Goal personal template drafts", () => {
     if (evidence) await mkdir(evidence, { recursive: true });
     for (const width of [390, 1280]) for (const lang of ["en", "he"] as const) for (const theme of ["light", "dark"]) {
       const p = await open(`lang=${lang}&theme=${theme}`, width);
-      await browserExpect(p.locator("html")).toHaveAttribute("dir", lang === "he" ? "rtl" : "ltr");
+      await browserExpect(p.locator("html")).toHaveAttribute("dir", "ltr");
       await preview(p, "habit", lang).click();
       for (const button of await gallery(p).getByRole("button").all()) {
         const box = await button.boundingBox();

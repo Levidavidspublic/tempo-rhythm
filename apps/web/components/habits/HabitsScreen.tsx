@@ -125,7 +125,7 @@ function useWeekCheckIns(days: readonly LocalDay[], ready: boolean): CheckInRow[
 }
 
 function HabitsContent({ todayMs }: { todayMs: number }) {
-  const { t, lang } = useLocale();
+  const { t } = useLocale();
   const online = useOnline();
   const profile = useProfileState();
   const ready = profile === "ready";
@@ -254,7 +254,7 @@ function HabitsContent({ todayMs }: { todayMs: number }) {
           ? "empty"
           : "default";
 
-  const locale = lang === "he" ? "he-IL" : "en-GB";
+  const locale = "en-GB";
   const newHabitButton = (
     <button
       className="tp-btn tp-btn--secondary"

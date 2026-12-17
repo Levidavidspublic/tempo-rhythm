@@ -732,7 +732,7 @@ type Kb67GalleryState =
   | "overflow";
 /** Fictional interactive states using the same form and notice as /settings/nags. */
 export function Kb67Gallery() {
-  const { lang, setLang } = useLocale();
+  const { lang } = useLocale();
   const [state, setState] = useState<Kb67GalleryState>("default");
   const [selectedId, setSelectedId] = useState<Id<"nags">>("gallery-maya" as Id<"nags">);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -799,19 +799,13 @@ export function Kb67Gallery() {
     <main
       className="kb67-gallery"
       lang={lang}
-      dir={lang === "he" ? "rtl" : "ltr"}
+      dir="ltr"
       data-component="Kb67Gallery"
     >
       <TpIconSprite />
       <h1>{kb67t(lang as Kb67Lang, "gallery.title")}</h1>
       <fieldset className="kb67-gallery__controls">
         <legend className="tp-sr-only">{kb67t(lang as Kb67Lang, "gallery.controls")}</legend>
-        <button type="button" lang="en" aria-pressed={lang === "en"} onClick={() => setLang("en")}>
-          English
-        </button>
-        <button type="button" lang="he" aria-pressed={lang === "he"} onClick={() => setLang("he")}>
-          עברית
-        </button>
         {choices.map((choice) => (
           <button
             key={choice}

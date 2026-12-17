@@ -61,9 +61,9 @@ describe("templatePageDraft", () => {
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(title)).toBe(false);
   });
 
-  test("Hebrew tokens", () => {
+  test("English tokens for legacy locale", () => {
     const draft = templatePageDraft({ name: "יומי", body: "{{weekday}}" }, { title: "", isoDate: "2026-10-13", lang: "he" });
-    expect(draft.body).toBe("יום שלישי");
+    expect(draft.body).toBe("Tuesday");
   });
 
   test("tokens inside a Tempo block are left alone", () => {

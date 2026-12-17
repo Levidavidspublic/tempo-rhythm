@@ -9,7 +9,6 @@ type Kb59Copy = {
   stored: string;
 };
 
-// Hebrew is machine-drafted for native review; wording stays plural/impersonal.
 export const kb59Copy: Record<"en" | "he", Kb59Copy> = {
   en: {
     saving: "Saving this choice… You can change it again.",
@@ -22,14 +21,5 @@ export const kb59Copy: Record<"en" | "he", Kb59Copy> = {
     showError: "Show save error",
     stored: "Stored choice:",
   },
-  he: {
-    saving: "הבחירה נשמרת… אפשר לשנות אותה שוב.",
-    error: "לא ניתן לשמור את הבחירה. מוצגת הבחירה השמורה. אפשר לשנות את המתג כדי לנסות שוב.",
-    galleryTitle: "חיפוש ברשת עם המלווה",
-    galleryBody: "אפשר לבחור כיצד השמירה הבאה תגיב, ואז לשנות את המתג.",
-    nextSave: "השמירה הבאה",
-    success: "שמירה מוצלחת",
-    showError: "הצגת שגיאת שמירה",
-    stored: "הבחירה השמורה:",
-  },
+  get he() { return this.en; },
 };

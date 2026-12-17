@@ -12,7 +12,7 @@ describe("journal", () => {
 
   test("dates read in the viewer's language", () => {
     expect(journalDate("2026-10-12", "en")).toBe("Monday 12 October 2026");
-    expect(journalDate("2026-10-12", "he")).toContain("אוקטובר");
+    expect(journalDate("2026-10-12", "he")).toContain("October");
     expect(journalDate("not a date", "en")).toBe("not a date");
   });
 });

@@ -134,7 +134,7 @@ export function lookupAllowed(phase: ExecutorPhase): boolean {
 /** A date for the times line, in the app language. Null when there is none. */
 export function formatDay(ms: number | undefined, lang: "en" | "he"): string | null {
   if (ms === undefined || !Number.isFinite(ms)) return null;
-  return new Date(ms).toLocaleDateString(lang === "he" ? "he-IL" : "en-US", {
+  return new Date(ms).toLocaleDateString("en-US", {
     day: "numeric",
     month: "short",
     year: "numeric",

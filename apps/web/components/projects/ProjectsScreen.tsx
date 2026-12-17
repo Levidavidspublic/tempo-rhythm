@@ -361,7 +361,7 @@ export function ProjectListState({
 
 /** Standalone interactive fixture; fictional data and callbacks, no backend subscription. */
 export function Kb08Gallery() {
-  const [lang, setLang] = useState<Kb08Lang>("en");
+  const lang = "en";
   const [state, setState] = useState<
     "default" | "empty" | "loading" | "error" | "disabled" | "overflow" | "offline"
   >("default");
@@ -417,30 +417,11 @@ export function Kb08Gallery() {
     <main
       className="kb08-gallery"
       lang={lang}
-      dir={lang === "he" ? "rtl" : "ltr"}
+      dir="ltr"
       data-component="Kb08Gallery"
     >
       <TpIconSprite />
       <h1 className="tp-pagehead__title">{translateKb08(lang, "gallery.title")}</h1>
-      <fieldset className="kb08-gallery__controls">
-        <legend className="tp-sr-only">{translateKb08(lang, "gallery.language")}</legend>
-        <button
-          type="button"
-          className="tp-btn tp-btn--secondary"
-          aria-pressed={lang === "en"}
-          onClick={() => setLang("en")}
-        >
-          English
-        </button>
-        <button
-          type="button"
-          className="tp-btn tp-btn--secondary"
-          aria-pressed={lang === "he"}
-          onClick={() => setLang("he")}
-        >
-          עברית
-        </button>
-      </fieldset>
       <fieldset className="kb08-gallery__controls">
         <legend className="tp-sr-only">{translateKb08(lang, "gallery.state")}</legend>
         {states.map((next) => (

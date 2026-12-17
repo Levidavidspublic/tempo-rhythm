@@ -220,12 +220,12 @@ export function formatCountdown(msLeft: number): string {
 
 export type DayLabel = { kind: "today" } | { kind: "day"; weekday: string; day: number };
 
-/** "Today", or a short weekday plus the day of the month ("Wed 14"; Hebrew "ד׳ 14"). */
+/** "Today", or a short weekday plus the day of the month ("Wed 14"). */
 export function dayLabel(ms: number, todayStartMs: number, todayEndMs: number, lang: "en" | "he"): DayLabel {
   if (ms >= todayStartMs && ms < todayEndMs) return { kind: "today" };
   const date = new Date(ms);
-  const weekday = new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", {
-    weekday: lang === "he" ? "narrow" : "short",
+  const weekday = new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
   }).format(date);
   return { kind: "day", weekday, day: date.getDate() };
 }

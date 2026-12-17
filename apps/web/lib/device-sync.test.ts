@@ -23,9 +23,9 @@ describe("deviceSettingChange", () => {
     expect(deviceSettingChange(TEXT_SIZE_STORAGE_KEY, null)).toEqual({ kind: "textSize", size: "m" });
   });
 
-  test("language: only en and he are followed", () => {
-    expect(deviceSettingChange(LANG_STORAGE_KEY, "he")).toEqual({ kind: "lang", lang: "he" });
-    expect(deviceSettingChange(LANG_STORAGE_KEY, "en")).toEqual({ kind: "lang", lang: "en" });
+  test("language: old storage changes are ignored", () => {
+    expect(deviceSettingChange(LANG_STORAGE_KEY, "he")).toBeNull();
+    expect(deviceSettingChange(LANG_STORAGE_KEY, "en")).toBeNull();
     expect(deviceSettingChange(LANG_STORAGE_KEY, "fr")).toBeNull();
     expect(deviceSettingChange(LANG_STORAGE_KEY, null)).toBeNull();
   });

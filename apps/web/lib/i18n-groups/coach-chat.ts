@@ -1,9 +1,8 @@
 /**
  * /coach chat polish (Kitchen, owner-approved): the chats column (new chat, search, delete), the
  * starter cards in an empty chat, Copy under a reply, the suggested follow-ups, the day dividers
- * and the waiting line. English and Hebrew; i18n.ts merges both.
+ * and the waiting line.
  *
- * Hebrew is machine-drafted and needs Amit's native read (OVERNIGHT-RUN.md hard limits).
  * A starter or follow-up is sent as the person's own message, in the language on screen.
  */
 export const en = {
@@ -53,48 +52,4 @@ export const en = {
   "cc.workingWeb": "Web search is on, so this can take a little longer.",
 } as const;
 
-export const he: Record<keyof typeof en, string> = {
-  "cc.chats": "שיחות",
-  "cc.closeChats": "סגירת השיחות",
-  "cc.newChat": "שיחה חדשה",
-  "cc.untitled": "שיחה חדשה",
-  "cc.loadingChats": "טוענים את השיחות.",
-  "cc.noChats": "עוד אין שיחות.",
-  "cc.search": "חיפוש בכל השיחות",
-  "cc.searchPh": "חיפוש בשיחות",
-  "cc.searchHint": "אפשר להקליד 2 אותיות או יותר כדי לחפש.",
-  "cc.searching": "מחפשים…",
-  "cc.clearSearch": "ניקוי החיפוש",
-  "cc.results.one": "שיחה אחת מתאימה",
-  "cc.results.many": "{n} שיחות מתאימות",
-  "cc.results.none": "אף שיחה לא מתאימה. אפשר לנסות מילים אחרות.",
-  "cc.delete": "מחיקת השיחה: {title} ({date})",
-  "cc.confirm": "למחוק את השיחה הזו? אי אפשר לבטל את זה.",
-  "cc.confirmYes": "מחיקה",
-  "cc.confirmNo": "להשאיר",
-  "cc.deleting": "מוחקים…",
-  "cc.deleted": "השיחה נמחקה.",
-  "cc.deleteError": "השיחה לא נמחקה. אפשר לנסות שוב בעוד רגע.",
-  "cc.newError": "שיחה חדשה לא נפתחה. אפשר לנסות שוב בעוד רגע.",
-  "cc.threadError": "השיחה הזו לא נטענה. אפשר לבחור שיחה אחרת, או לטעון את הדף מחדש.",
-  "cc.today": "היום",
-  "cc.yesterday": "אתמול",
-  "cc.startTitle": "מאיפה תרצו להתחיל?",
-  "cc.starter.plan": "לתכנן את היום שלי",
-  "cc.starter.planHint": "לבחור מה חשוב ולהתאים את זה לזמן שיש.",
-  "cc.starter.dump": "לעשות סדר בכל מה שבראש",
-  "cc.starter.dumpHint": "להפוך רשימה מבולגנת לכמה צעדים ברורים.",
-  "cc.starter.stuck": "קשה לי להתחיל",
-  "cc.starter.stuckHint": "למצוא יחד צעד ראשון קטן אחד.",
-  "cc.starter.vent": "רק לפרוק",
-  "cc.starter.ventHint": "להגיד איך זה. לא צריך תוכנית.",
-  "cc.followLabel": "תשובות מוצעות",
-  "cc.follow.smaller": "לפרק את זה לצעדים קטנים יותר",
-  "cc.follow.first": "מה כדאי לעשות קודם?",
-  "cc.follow.tomorrow": "להעביר את זה למחר",
-  "cc.copy": "העתקה",
-  "cc.copied": "הועתק",
-  "cc.copyError": "לא הצלחנו להעתיק. אפשר לסמן את הטקסט במקום.",
-  "cc.working": "עובדים על התשובה שלך…",
-  "cc.workingWeb": "החיפוש ברשת פועל, אז זה יכול לקחת קצת יותר זמן.",
-};
+export const he = en;
