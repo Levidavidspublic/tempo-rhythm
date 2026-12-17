@@ -1,4 +1,5 @@
 import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
+import { betaRoute } from "./components/flow/routes";
 import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
 import { betaAccess, type BetaIdentity } from "./lib/insforge/beta-admission";
@@ -16,6 +17,8 @@ import {
 } from "./lib/rootEntry";
 import {
   appProxyApplies,
+  betaSignOutPath,
+  sameOriginSignOut,
   type ComingSoonDecision,
   decideComingSoon,
   decideLaunchRequest,
@@ -171,7 +174,13 @@ export async function betaProxy(
   }
 
   const apiRequest = /^\/(?:api|trpc)(?:\/|$)/.test(pathname);
-  if (betaAccess(await read(request)) !== "approved") {
+  const access = betaAccess(await read(request));
+  // Even a revoked account can clear its own cookies. Never dispatch a server action here.
+  if (pathname === betaSignOutPath) {
+    if (method !== "POST") return closed();
+    return sameOriginSignOut(request) ? NextResponse.next() : new NextResponse(null, { status: 403 });
+  }
+  if (access !== "approved") {
     const response =
       reading && !apiRequest
         ? NextResponse.redirect(
@@ -184,10 +193,12 @@ export async function betaProxy(
 
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
-    (pathname === "/today" && reading) ||
+    (reading && betaRoute(pathname)) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
-    return NextResponse.next();
+    const response = NextResponse.next();
+    response.headers.set("cache-control", "private, no-store");
+    return response;
   }
   return closed();
 }
