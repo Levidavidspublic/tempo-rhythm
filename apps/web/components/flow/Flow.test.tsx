@@ -1,3 +1,4 @@
+import { spawnSync } from "bun";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { BetaEntry } from "@/lib/insforge/beta-entry";
 import { expect, test } from "bun:test";
@@ -196,3 +197,10 @@ test("public OTP pages render synchronously without loading Flow", () => {
     ).toBe("<form>OTP</form>");
   }
 });
+
+// The shared unit runner also owns other Playwright browsers and module mocks.
+// Give these workspace scenarios a separate browser lifecycle.
+test("Flow workspace browser regressions", () => {
+  const result = spawnSync([process.execPath, "test", import.meta.dir + "/review.browser.ts"]);
+  if (!result.success) throw new Error(result.stderr.toString());
+}, 120000);
