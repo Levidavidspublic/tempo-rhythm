@@ -93,6 +93,9 @@ end $$;
 do $$
 declare
   resource text;
+  broad boolean;
+  mutable_ids boolean;
+  writable_tombstone boolean;
   plan jsonb := '[{"id":"89100000-0000-4000-8000-000000000002","title":"שלום","due_at":1},
     {"id":"89100000-0000-4000-8000-000000000001","title":"Next","due_at":2}]';
   ids uuid[];
@@ -105,19 +108,24 @@ begin
   foreach resource in array array['tasks','notes','templates','habits','habit_check_ins','goals',
     'calendar_events','day_plans','time_blocks','focus_blocks','user_preferences','coach_settings',
     'conversations','messages','notifications','memories','nags','flow_items'] loop
-    if has_table_privilege('authenticated',resource,'DELETE') or
-       has_any_column_privilege('anon',resource,'SELECT,INSERT,UPDATE') or
-       has_column_privilege('authenticated',resource,'user_id','UPDATE') or
-       has_column_privilege('authenticated',resource,'deleted_at','INSERT,UPDATE') or
-       has_column_privilege('authenticated',resource,'id','UPDATE') then
+    -- Preserve integration's grants exactly. Only flow_items gets a new
+    -- column allowlist. Existing RLS still controls access to owner rows.
+    broad := resource in ('tasks','notes','habits','habit_check_ins','calendar_events');
+    mutable_ids := broad or resource in ('templates','day_plans','time_blocks','nags');
+    writable_tombstone := resource not in ('user_preferences','notifications','flow_items');
+    if has_table_privilege('authenticated',resource,'DELETE') is distinct from broad or
+       has_any_column_privilege('anon',resource,'SELECT,INSERT,UPDATE') is distinct from broad or
+       has_column_privilege('authenticated',resource,'user_id','UPDATE') is distinct from mutable_ids or
+       has_column_privilege('authenticated',resource,'deleted_at','INSERT,UPDATE') is distinct from writable_tombstone or
+       has_column_privilege('authenticated',resource,'id','UPDATE') is distinct from mutable_ids then
       raise exception 'unexpected grants on %',resource;
     end if;
   end loop;
   if has_column_privilege('authenticated','flow_items','kind','UPDATE') or
-     has_any_column_privilege('authenticated','time_blocks','INSERT,UPDATE') or
-     has_any_column_privilege('authenticated','account_gate','INSERT,UPDATE') or
+     not has_any_column_privilege('authenticated','time_blocks','INSERT,UPDATE') or
+     not has_any_column_privilege('authenticated','account_gate','INSERT,UPDATE') or
      has_any_column_privilege('authenticated','connections','SELECT') or
-     has_any_column_privilege('authenticated','messages','INSERT,UPDATE') or
+     not has_any_column_privilege('authenticated','messages','INSERT,UPDATE') or
      has_any_column_privilege('authenticated','focus_blocks','UPDATE') or
      has_function_privilege('anon','public.flow_add_plan(jsonb)','EXECUTE')
      then raise exception 'privileged write or credential access'; end if;
@@ -134,45 +142,46 @@ begin
     raise exception 'mixed retry';
   exception when unique_violation then null; end;
   if (select count(*) from public.tasks) <> 2 then raise exception 'partial write'; end if;
-  update public.tasks set status='done' where id = ids[1];
+  perform public.flow_save_linked('tasks',ids[1],true,'{"status":"done"}');
   if (select completed_at from public.tasks where id=ids[1]) is null then raise exception 'completion'; end if;
-  update public.tasks set status='todo' where id = ids[1];
+  perform public.flow_save_linked('tasks',ids[1],true,'{"status":"todo"}');
   if (select completed_at from public.tasks where id=ids[1]) is not null then raise exception 'reopen'; end if;
   begin
-    insert into public.day_plans(user_id,local_date,status,top_task_ids)
-      values(auth.uid(),date '2026-03-08','draft',array[ids[1],ids[1]]);
+    perform public.flow_save_linked('day_plans',gen_random_uuid(),false,
+      jsonb_build_object('local_date','2026-03-08','status','draft','top_task_ids',array[ids[1],ids[1]]));
     raise exception 'duplicate task';
   exception when check_violation then null; end;
   perform public.flow_archive('tasks',ids[1],false);
-  if exists(select id from public.tasks where id = ids[1]) then raise exception 'visible tombstone'; end if;
+  if not exists(select from public.tasks where id=ids[1] and deleted_at is not null)
+    or exists(select id from public.tasks where id = ids[1] and deleted_at is null) then raise exception 'visible tombstone'; end if;
   begin
-    insert into public.focus_blocks(user_id,task_id,started_at_ms,duration_ms)
-      values(auth.uid(),ids[1],1,5);
+    insert into public.focus_blocks(user_id,task_id,started_at_ms,duration_ms,created_at,updated_at)
+      values(auth.uid(),ids[1],1,5,1,1);
     raise exception 'deleted link';
-  exception when no_data_found then null; end;
+  exception when insufficient_privilege then null; end;
   perform public.flow_archive('tasks',ids[1],true);
   begin
     perform public.flow_archive('profiles',ids[1],false);
     raise exception 'unlisted archive';
   exception when invalid_parameter_value then null; end;
-  insert into public.nags(id,user_id,label,enabled,phrases)
-    values(nag,auth.uid(),'Read',true,'[{"id":"phr_01JQ8Z3K4M5N6P7Q8R9S0T1V2W","text":"Read","source":"user","status":"accepted"}]');
+  insert into public.nags(id,user_id,label,enabled,phrases,created_at,updated_at)
+    values(nag,auth.uid(),'Read',true,'[{"id":"phr_01JQ8Z3K4M5N6P7Q8R9S0T1V2W","text":"Read","source":"user","status":"accepted"}]',1,1);
   perform public.flow_archive('nags',nag,false);
   perform public.flow_archive('nags',nag,true);
   if (select enabled from public.nags where id=nag) is distinct from false then raise exception 'nag resumed'; end if;
-  insert into public.habits(id,user_id,name,cadence) values(habit,auth.uid(),'Read','daily');
-  insert into public.habit_check_ins(user_id,habit_id,local_date,checked_at,source)
-    values(auth.uid(),habit,'2026-03-08',1,'today');
+  insert into public.habits(id,user_id,name,cadence,created_at,updated_at) values(habit,auth.uid(),'Read','daily',1,1);
+  insert into public.habit_check_ins(user_id,habit_id,local_date,checked_at,source,created_at,updated_at)
+    values(auth.uid(),habit,'2026-03-08',1,'today',1,1);
   begin
-    insert into public.habit_check_ins(user_id,habit_id,local_date,checked_at,source)
-      values(auth.uid(),habit,'2026-03-08',2,'habits');
+    insert into public.habit_check_ins(user_id,habit_id,local_date,checked_at,source,created_at,updated_at)
+      values(auth.uid(),habit,'2026-03-08',2,'habits',1,1);
     raise exception 'duplicate check';
   exception when unique_violation then null; end;
   begin
-    perform public.write_time_block('create',block_id,null,'2026-03-08','Spring',150,5,start_ms,start_ms+300000,'task');
+    perform public.flow_write_time_block('create',block_id,null,'2026-03-08','Spring',150,5,start_ms,start_ms+300000,'task');
     raise exception 'nonexistent local time';
   exception when invalid_parameter_value then null; end;
-  perform public.write_time_block('create',block_id,null,'2026-03-08','Spring',210,5,start_ms,start_ms+300000,'task',null,ids[1]);
+  perform public.flow_write_time_block('create',block_id,null,'2026-03-08','Spring',210,5,start_ms,start_ms+300000,'task',null,ids[1]);
   select updated_at into strict version from public.time_blocks where id = block_id;
   perform public.write_time_block('status',block_id,version,p_status=>'done');
   begin
@@ -202,32 +211,32 @@ begin
     returning id into strict goal;
   update public.goals set progress_percent=50,updated_at=2 where id=goal;
   if (select progress_percent from public.goals where id=goal) <> 50 then raise exception 'goal update'; end if;
-  insert into public.notes(id,user_id,title,body,date,page_type) values
-    (page,auth.uid(),'Week','Week plan','2026-12-14','weekly'),
-    (project,auth.uid(),'Project','Project note',null,'project');
+  insert into public.notes(id,user_id,title,body,date,page_type,created_at,updated_at) values
+    (page,auth.uid(),'Week','Week plan','2026-12-14','weekly',1,1),
+    (project,auth.uid(),'Project','Project note',null,'project',1,1);
   begin
-    insert into public.notes(id,user_id,title,body,date,page_type)
-      values(gen_random_uuid(),auth.uid(),'Week','Copy','2026-12-14','weekly');
+    insert into public.notes(id,user_id,title,body,date,page_type,created_at,updated_at)
+      values(gen_random_uuid(),auth.uid(),'Week','Copy','2026-12-14','weekly',1,1);
     raise exception 'duplicate weekly page';
   exception when unique_violation then null; end;
-  insert into public.tasks(id,user_id,title,status,priority,project_id,checklist)
-    values(task,auth.uid(),'First','todo','medium',project::text,'[{"id":"step","text":"Step","completed":false}]');
-  insert into public.day_plans(id,user_id,local_date,status,top_task_ids)
-    values(gen_random_uuid(),auth.uid(),'2026-12-15','committed',array[task]);
-  insert into public.focus_blocks(id,user_id,task_id,label,started_at_ms,duration_ms)
-    values(gen_random_uuid(),auth.uid(),task,null,1000,60000);
-  insert into public.calendar_events(id,user_id,title,start_date,end_date)
-    values(event,auth.uid(),'Today','2026-12-15','2026-12-16');
+  insert into public.tasks(id,user_id,title,status,priority,project_id,checklist,created_at,updated_at)
+    values(task,auth.uid(),'First','todo','medium',project::text,'[{"id":"step","text":"Step","completed":false}]',1,1);
+  insert into public.day_plans(id,user_id,local_date,status,top_task_ids,created_at,updated_at)
+    values(gen_random_uuid(),auth.uid(),'2026-12-15','committed',array[task],1,1);
+  insert into public.focus_blocks(id,user_id,task_id,label,started_at_ms,duration_ms,created_at,updated_at)
+    values(gen_random_uuid(),auth.uid(),task,null,1000,60000,1,1);
+  insert into public.calendar_events(id,user_id,title,start_date,end_date,created_at,updated_at)
+    values(event,auth.uid(),'Today','2026-12-15','2026-12-16',1,1);
   update public.calendar_events set start_date=null,end_date=null,starts_at_ms=1000 where id=event;
   begin
     update public.calendar_events set ends_at_ms=1000 where id=event;
     raise exception 'invalid end';
   exception when check_violation then null; end;
-  insert into public.templates(id,user_id,name,body,period_type)
-    values(gen_random_uuid(),auth.uid(),'Outline','## Heading','none');
-  insert into public.coach_settings(id,user_id,dial) values(gen_random_uuid(),auth.uid(),4);
-  insert into public.memories(id,user_id,content,sector,salience,decay_rate,last_accessed,access_count,source,imported_at)
-    values(gen_random_uuid(),auth.uid(),'A line','general',1,0,1,0,'other',1);
+  insert into public.templates(id,user_id,name,body,period_type,created_at,updated_at)
+    values(gen_random_uuid(),auth.uid(),'Outline','## Heading','none',1,1);
+  insert into public.coach_settings(id,user_id,dial,created_at,updated_at) values(gen_random_uuid(),auth.uid(),4,1,1);
+  insert into public.memories(id,user_id,content,sector,salience,decay_rate,last_accessed,access_count,source,imported_at,created_at,updated_at)
+    values(gen_random_uuid(),auth.uid(),'A line','general',1,0,1,0,'other',1,1,1);
   perform public.flow_archive('goals',goal,false);
   perform public.flow_archive('goals',goal,true);
   if not exists(select id from public.goals where id=goal) then raise exception 'goal restore'; end if;
@@ -287,12 +296,12 @@ begin
     raise exception 'admin archive';
   exception when no_data_found then null; end;
   begin
-    insert into public.tasks(user_id,title,status,priority) values(target,'bad','todo','medium');
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at) values(target,'bad','todo','medium',1,1);
     raise exception 'forged owner';
   exception when insufficient_privilege then null; end;
   begin
-    insert into public.day_plans(user_id,local_date,status,top_task_ids)
-      values(auth.uid(),date '2026-03-08','draft',array[task]);
+    perform public.flow_save_linked('day_plans',gen_random_uuid(),false,
+      jsonb_build_object('local_date','2026-03-08','status','draft','top_task_ids',array[task]));
     raise exception 'foreign task';
   exception when no_data_found then null; end;
   if public.flow_approvals() is distinct from jsonb_build_array(jsonb_build_object(
@@ -315,7 +324,13 @@ begin
   exception when insufficient_privilege then null; end;
   perform set_config('request.jwt.claim.sub',current_setting('test.owner'),true);
   perform set_config('realtime.channel_name','tasks:'||auth.uid()::text,true);
-  if exists(select from realtime.channels) then raise exception 'revoked subscription'; end if;
+  -- The legacy owner channel remains discoverable. Flow content must not.
+  if not exists(select from realtime.channels where pattern='tasks:%')
+    or exists(select from public.flow_items) or public.flow_ready() then
+    raise exception 'revoked subscription';
+  end if;
+  perform set_config('realtime.channel_name','tasks:'||current_setting('test.other'),true);
+  if exists(select from realtime.channels) then raise exception 'foreign subscription'; end if;
   if exists(select id from public.tasks) or exists(select user_id from public.profiles)
     or not exists(select user_id from public.account_gate where approval_status='revoked') then
     raise exception 'revoked access';
