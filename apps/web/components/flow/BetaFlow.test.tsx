@@ -71,7 +71,9 @@ test("switching accounts discards the previous workspace and ignores late restor
       content: "window.process={env:{}};" + (await result.outputs[0].text()),
     });
     await page.getByText("Alice@example.com").waitFor();
-    await page.evaluate("window.switchOwner(); window.switchOwner()");
+    await page.evaluate("void window.switchOwner()");
+    await page.getByText("Alice@example.com").waitFor({ state: "hidden" });
+    await page.evaluate("void window.switchOwner()");
     await page.getByText("Bea@example.com").waitFor();
     await page.evaluate("window.late()");
     await page.evaluate(

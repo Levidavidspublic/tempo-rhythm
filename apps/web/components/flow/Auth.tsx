@@ -56,6 +56,7 @@ export function LiveFlow({ path }: { path: string }) {
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
   const [session, setSession] = useState<Approved>();
   const retry = () => setLive(browserAdapter(createTempoBackend));
+  const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const { lang } = useLocale();
@@ -66,6 +67,7 @@ export function LiveFlow({ path }: { path: string }) {
     let epoch = 0;
     async function check() {
       const token = ++epoch;
+      setChecking(true);
       setFailed(false);
       try {
         const next = await live.restore();
@@ -79,6 +81,8 @@ export function LiveFlow({ path }: { path: string }) {
         if (token !== epoch) return;
         setSession(undefined);
         setFailed(true);
+      } finally {
+        if (token === epoch) setChecking(false);
       }
     }
     void check();
@@ -116,16 +120,18 @@ export function LiveFlow({ path }: { path: string }) {
     );
   if (!session || leaving) return <output>{he ? "רק רגע…" : "One moment…"}</output>;
   return (
-    <Workspace
-      key={session.account.user.id}
-      session={session}
-      path={path}
-      mock={false}
-      exit={leave}
-      invalidate={() => {
-        setSession(undefined);
-        retry();
-      }}
-    />
+    <div hidden={checking}>
+      <Workspace
+        key={session.account.user.id}
+        session={session}
+        path={path}
+        mock={false}
+        exit={leave}
+        invalidate={() => {
+          setSession(undefined);
+          retry();
+        }}
+      />
+    </div>
   );
 }
