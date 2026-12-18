@@ -1,3 +1,4 @@
+import { getRefreshTokenCookieName } from "@insforge/sdk/ssr";
 import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
 import { testLock, testSite, TEST_HOST } from "./lib/test-site";
 import { betaRoute } from "./components/flow/routes";
@@ -181,6 +182,11 @@ export async function betaProxy(
     if (method !== "POST") return closed();
     return sameOriginSignOut(request) ? NextResponse.next() : new NextResponse(null, { status: 403 });
   }
+  // An expired access token cannot prove admission. Only the refresh handler can
+  // exchange its cookie and it checks the returned identity before sending cookies.
+  if (access === "signed-out" && testSite(headers) &&
+      isInsforgeRefreshRequest(pathname, method, "insforge") &&
+      request.cookies.has(getRefreshTokenCookieName())) return NextResponse.next();
   if (access !== "approved") {
     const response =
       reading && !apiRequest

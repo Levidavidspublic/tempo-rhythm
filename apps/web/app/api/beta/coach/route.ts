@@ -14,8 +14,15 @@ export async function POST(request: NextRequest) {
     return new Response(null, { status: 415 });
   const input = await request.json().catch(() => null);
   const dial = input?.dial ?? 5;
-  if (typeof input?.message !== "string" || !input.message.trim() || input.message.length > 3000 ||
-    !Number.isInteger(dial) || dial < 0 || dial > 10) return new Response(null, { status: 400 });
+  if (
+    typeof input?.message !== "string" ||
+    !input.message.trim() ||
+    input.message.length > 3000 ||
+    !Number.isInteger(dial) ||
+    dial < 0 ||
+    dial > 10
+  )
+    return new Response(null, { status: 400 });
   try {
     const text = await coachReply(input.message, dial, cappedFetch);
     return Response.json({ text }, { headers: { "cache-control": "no-store" } });

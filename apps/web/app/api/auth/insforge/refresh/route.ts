@@ -43,13 +43,11 @@ export async function POST(request: NextRequest): Promise<Response> {
       { preconnect: fetch.preconnect }
     );
     const options = { ...config, cookies: request.cookies, retryCount: 0, fetch: fetchUpstream };
-    if (inviteRequired()) {
-      const current = await readInsforgeEntryIdentity(request);
-      if (current) return betaAccess(current) === "approved" ? sessionResponse(200, current.user) : sessionResponse(403);
-      if (!request.cookies.has(getRefreshTokenCookieName())) return sessionResponse(401);
-    }
     const { data, error } = await createServerClient(options).auth.getCurrentUser();
-    if (inviteRequired() && data?.user) return sessionResponse(403);
+    if (inviteRequired() && data?.user) {
+      const current = await readInsforgeEntryIdentity(request);
+      if (current?.user.id !== data.user.id || betaAccess(current) !== "approved") return sessionResponse(403);
+    }
     if (!error && data?.user) return sessionResponse(200, data.user);
     if (error && error.statusCode !== 401) return sessionResponse(503);
     if (!request.cookies.has(getRefreshTokenCookieName())) return sessionResponse(401);
