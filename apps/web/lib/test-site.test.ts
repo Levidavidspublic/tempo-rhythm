@@ -121,9 +121,10 @@ test("the public nonce proof cannot open a closed site or survive a database swi
     const closed = { ...settings, TEST_SITE_OPEN_REVISION: "" };
     const calls = installTransport(project);
     const res = await testLock(req, closed, build);
-    assert.equal(res?.status, 200);
+    assert.ok(res);
+    assert.equal(res.status, 200);
     assert.equal(res?.headers.get("cache-control"), "no-store");
-    const proof = (await res?.json()).previewProof;
+    const proof = (await res.json()).previewProof;
     for (const role of ["client", "auth", "data", "admin"]) {
       assert.equal(proof[role + "Probe"], sha([project, role, nonce].join("|")));
       assert.equal(proof[role + "OriginSha256"], sha(baseUrl));
