@@ -204,3 +204,37 @@ scenario("title edits are dirty until Save page or an inline toggle succeeds", "
   await dirty.waitFor({ state: "hidden" });
   expect((await page.evaluate(() => window.reviewFixture.notes()))[0].title).toBe("Second edit");
 });
+
+scenario("Santiago's skipped midnight keeps the month and block counts usable", "/settings/preferences", async (page) => {
+  const zone = page.locator("[name=zone]");
+  await zone.fill("America/Santiago");
+  await zone.locator("xpath=ancestor::form").getByRole("button", { name: "Save" }).click();
+  await page.locator(".saved").waitFor();
+  await page.locator("fieldset:not([disabled])").first().waitFor();
+  const date = page.locator('input[type="date"]');
+  const month = async () => {
+    await page.evaluate(() => window.reviewFixture.open("/calendar"));
+    await date.fill("2026-09-01");
+    await page.getByRole("button", { name: "Month", exact: true }).click();
+    await page.locator(".grid7 button").first().waitFor();
+    expect(await page.locator(".grid7 button").count()).toBe(42);
+  };
+  await month();
+  await page.getByRole("button", { name: /Sunday, 6 September 2026 · 0$/ }).click();
+  await page.getByText("No plans yet.").waitFor();
+
+  // The clock jumps from 23:59 to 01:00. Schedule at the first instant of the new day.
+  await page.evaluate(() => window.reviewFixture.open("/plan"));
+  await page.getByText("Schedule block").waitFor();
+  await date.fill("2026-09-06");
+  await page.getByText("Schedule block").click();
+  await page.getByLabel("Title", { exact: true }).fill("First hour");
+  await page.getByLabel("Start (America/Santiago)").fill("01:00");
+  await page.getByRole("dialog").getByText("Save", { exact: true }).click();
+  await page.getByText("First hour", { exact: true }).waitFor();
+  await month();
+  await page.getByRole("button", { name: /Saturday, 5 September 2026 · 0$/ }).click();
+  await page.getByText("No plans yet.").waitFor();
+  await page.getByRole("button", { name: /Sunday, 6 September 2026 · 1$/ }).click();
+  await page.getByText("First hour", { exact: true }).waitFor();
+});
