@@ -164,6 +164,7 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
   const [localEvents, setLocalEvents] = useState<StoredCalendarEvent[]>([]);
   // A key, not text, so a message already on screen follows a language switch.
   const [error, setError] = useState<MessageKey | null>(null);
+  const [hydrated, setHydrated] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
   const createConvexEvent = useMutation(api.calendar_events.create);
@@ -176,6 +177,8 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
     if (eventSourceMode === "local") {
       setLocalEvents(loadCalendarEvents());
     }
+    // Before React owns the form, a native submit would put the title in the URL.
+    setHydrated(true);
   }, [eventSourceMode]);
 
   const selectedDate = useMemo(() => parseDateInputValue(selectedDateValue), [selectedDateValue]);
@@ -315,6 +318,7 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
             <input
               className="tp-input"
               dir="auto"
+              disabled={!hydrated}
               name="title"
               onChange={(event) => setTitle(event.target.value)}
               placeholder={t("cal.eventTitlePh")}
@@ -326,6 +330,7 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
             <span className="tp-label">{t("cal.eventDate")}</span>
             <input
               className="tp-input tp-num"
+              disabled={!hydrated}
               name="date"
               onChange={(event) => setSelectedDateValue(event.target.value)}
               type="date"
@@ -335,7 +340,7 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
 
           <button
             className="tp-btn tp-btn--primary"
-            disabled={isSubmitting || isAuthWaiting}
+            disabled={!hydrated || isSubmitting || isAuthWaiting}
             type="submit"
           >
             <TpIcon name="plus" size="sm" />

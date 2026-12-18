@@ -155,3 +155,52 @@ scenario(
     expect(new Set(ids).size).toBe(3);
   }
 );
+
+scenario("a deleted task cannot strand a stopped session", "/tracking", async (page) => {
+  const started = Date.now();
+  await page.clock.setFixedTime(started);
+  await page.getByLabel("Link task").selectOption({ label: "One" });
+  await page.getByLabel("Focus on").fill("Reading");
+  await page.getByText("Start focus").click();
+  await page.clock.setFixedTime(started + 75432);
+  await page.getByText("Stop", { exact: true }).click();
+  await page.evaluate(() => window.reviewFixture.deleteOne());
+  await page.getByText("Save elapsed time").click();
+  await page.getByRole("alert").waitFor();
+  await page.getByText("Reload", { exact: true }).click();
+  const detached = page.getByText("Save without the task", { exact: true });
+  await detached.waitFor();
+  await page.evaluate(() => window.reviewFixture.rejectNextFocus());
+  await detached.click();
+  await page.getByRole("alert").waitFor();
+  await page.clock.setFixedTime(started + 140000);
+  expect(await page.locator(".hero .feature").innerText()).toBe("1:15");
+  expect(await page.evaluate(() => window.reviewFixture.sessions())).toHaveLength(0);
+  await detached.click();
+  await page.getByText("Start focus").waitFor();
+  const sessions = await page.evaluate(() => window.reviewFixture.sessions());
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0]).toMatchObject({
+    startedAtMs: started,
+    durationMs: 75432,
+    label: "Reading",
+    taskId: null,
+  });
+});
+
+scenario("title edits are dirty until Save page or an inline toggle succeeds", "/note", async (page) => {
+  const title = page.getByLabel("Title", { exact: true });
+  const dirty = page.getByText("Unsaved changes");
+  await title.fill("First edit");
+  await dirty.waitFor();
+  await page.getByText("Save page").click();
+  expect(await dirty.isVisible()).toBe(true);
+  await page.evaluate(() => window.reviewFixture.release());
+  await dirty.waitFor({ state: "hidden" });
+  expect((await page.evaluate(() => window.reviewFixture.notes()))[0].title).toBe("First edit");
+  await title.fill("Second edit");
+  await dirty.waitFor();
+  await page.getByLabel("Toggle").click();
+  await dirty.waitFor({ state: "hidden" });
+  expect((await page.evaluate(() => window.reviewFixture.notes()))[0].title).toBe("Second edit");
+});
