@@ -19,11 +19,11 @@ function request(path: string, method = "GET", headers?: Record<string, string>)
   return new NextRequest(origin + path, { method, headers });
 }
 
-test("the same Flow URL checks signed-out, pending, approved and revoked access on each read", async () => {
+test.each(["/notes", "/plan"])("%s checks signed-out, pending, approved and revoked access on each read", async (path) => {
   const decisions = [null, identity("pending"), identity(), identity("revoked")];
   const read = async () => decisions.shift() ?? null;
   for (const status of [307, 307, 200, 307]) {
-    const response = await betaProxy(request("/notes"), read);
+    const response = await betaProxy(request(path), read);
     expect(response.status).toBe(status);
     expect(response.headers.get("cache-control")).toContain("no-store");
     if (status === 307)
@@ -46,13 +46,12 @@ test("every enabled Flow destination accepts only approved GET and HEAD, never s
   }
 });
 
-test("approved sessions cannot open paid, admin, unverified Plan or unknown destinations", async () => {
+test("approved sessions cannot open paid, admin or unknown destinations", async () => {
   for (const path of [
     "/billing",
     "/checkout",
     "/trial",
     "/billing/trial-end",
-    "/plan",
     "/admin/approvals",
     "/api/mcp",
     "/sign-up",
