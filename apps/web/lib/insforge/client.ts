@@ -89,9 +89,32 @@ export function makeInsforgeDataFetch(
 }
 
 const readBrowserSession = makeInsforgeSessionReader();
-const getCookieClient = makeInsforgeClientGetter(insforgeEnv, (config) =>
-  createServerClient({ ...config, fetch: makeInsforgeDataFetch(readBrowserSession) })
-);
+const getCookieClient = makeInsforgeClientGetter(insforgeEnv, (config) => {
+  if (!process.env.NEXT_PUBLIC_TEST_SITE)
+    return createServerClient({ ...config, fetch: makeInsforgeDataFetch(readBrowserSession) });
+
+  // Use the session-bound adapter contract. Never give Flow a direct HTTP transport
+  // or a browser-readable test token, including for its pinned RPC path.
+  const relay = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.origin !== config.baseUrl) throw new Error("Unrecognized database");
+    const headers = new Headers(init?.headers);
+    return fetch("/api/beta/data", {
+      method: "POST", mode: "same-origin", redirect: "error", cache: "no-store",
+      headers: { "content-type": "application/json" },
+      signal: init?.signal,
+      body: JSON.stringify({ path: url.pathname + url.search, method: init?.method ?? "GET",
+        body: init?.body, prefer: headers.get("prefer"), accept: headers.get("accept") }),
+    });
+  }, { preconnect: fetch.preconnect });
+  const client = createServerClient({ ...config, retryCount: 0, fetch: relay });
+  const http = client.getHttpClient();
+  client.auth.getCurrentUser = async () => ({
+    data: await http.get("/api/auth/sessions/current"), error: null,
+  });
+  Object.defineProperty(client, "getHttpClient", { value: undefined });
+  return client;
+});
 
 /** The app route handles refresh; the SDK data client consumes the access cookie only. */
 export default function getInsforgeClient() {
@@ -99,6 +122,7 @@ export default function getInsforgeClient() {
   const client = getCookieClient();
   if (!client) return null;
 
+  if (process.env.NEXT_PUBLIC_TEST_SITE) return client;
   const token = readAccessCookie();
   client.setAccessToken(isCurrentAccessToken(token) ? token : null);
   return client;
