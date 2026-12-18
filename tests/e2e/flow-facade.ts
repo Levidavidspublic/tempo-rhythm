@@ -40,8 +40,8 @@ export async function checkFacade(server: Awaited<ReturnType<typeof fixture>>) {
 		body: "",
 	});
 	assert.equal((await api.list(uid, "notes"))[0]?.body, "");
-	await api.archive(uid, "notes", note, false);
-	await api.archive(uid, "notes", note, true);
+	const archivedAt = await api.archive(uid, "notes", note, false);
+	await api.archive(uid, "notes", note, true, archivedAt);
 	await api.create(uid, "user_preferences", { locale: "en", timeZone: "UTC" });
 	await api.create(uid, "goals", { title: "Goal" });
 	await api.create(uid, "templates", {

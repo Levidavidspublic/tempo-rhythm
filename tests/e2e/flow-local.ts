@@ -4,6 +4,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
 import { fixture } from "./flow-insforge";
+import { exercisePlan } from "./flow-plan";
 import { checkFacade } from "./flow-facade";
 
 const cert = process.env.NODE_EXTRA_CA_CERTS!;
@@ -83,6 +84,7 @@ const screens = [
 	"/week",
 	"/projects",
 	"/calendar",
+	"/plan",
 	"/habits",
 	"/routines",
 	"/goals",
@@ -100,6 +102,7 @@ try {
 	await page.locator("input[name=task]").fill("Private task");
 	await button("Add task").click();
 	await page.getByText("Private task", { exact: true }).first().waitFor();
+	const plannedDay = await exercisePlan(page, open);
 	await open("/notes/new");
 	await page.locator("input[name=title]").fill("Private note");
 	await button("Start blank").click();
@@ -136,6 +139,11 @@ try {
 	);
 	await page.setViewportSize({ width: 375, height: 812 });
 	await login("b", "he");
+	await open("/plan");
+	await page.locator('input[type="date"]').fill(plannedDay);
+	await expect(page.locator("[name=aim]")).toHaveValue("");
+	await expect(page.locator(".plan-layout input[type=checkbox]")).toHaveCount(0);
+	await expect(page.getByText("No plans yet.")).toBeVisible();
 	for (const path of screens) {
 		await open(path);
 		await expect(page.locator(".tf")).toHaveAttribute("dir", "ltr");
@@ -145,7 +153,7 @@ try {
 	await logout();
 	assert.deepEqual(errors, []);
 	console.log(
-		"PASS account isolation, 14 screens in English 1366px and English 375px, no overflow, console errors or Convex requests",
+		"PASS account isolation, 15 screens in English 1366px and English 375px, no overflow, console errors or Convex requests",
 	);
 } catch (error) {
 	console.error(

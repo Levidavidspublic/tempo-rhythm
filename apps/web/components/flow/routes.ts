@@ -134,6 +134,7 @@ export const betaScreens = new Set<Screen>([
   "dump",
   "daily",
   "weekly",
+  "plan",
   "calendar",
   "tasks",
   "priority",
