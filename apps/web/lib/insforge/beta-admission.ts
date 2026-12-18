@@ -7,13 +7,26 @@ export type BetaIdentity = {
   gate: Record<string, unknown> | null;
 } | null;
 
-export function betaAccess(identity: BetaIdentity) {
+export function invited(email: string, env: Record<string,string | undefined> = process.env) {
+  const normalized = normalizeSignInEmail(email);
+  return !!normalized && betaAllowlist(env).has(normalized);
+}
+
+export function inviteRequired(env: Record<string,string | undefined> = process.env) {
+  return env.TEMPO_SURFACE?.trim() === "invite-beta" || env.BETA_ALLOWLIST_EMAILS !== undefined ||
+    !!process.env.NEXT_PUBLIC_TEST_SITE;
+}
+
+export function betaAccess(identity: BetaIdentity, env: Record<string,string | undefined> = process.env) {
   if (!identity) return "signed-out";
   const { user, gate } = identity;
   if (
     user.emailVerified !== true ||
     typeof user.email !== "string" ||
     !normalizeSignInEmail(user.email) ||
+    (inviteRequired(env) && !invited(user.email, env)) ||
+    (process.env.NEXT_PUBLIC_TEST_SITE && (gate?.role !== "user" || gate.is_active !== true ||
+      typeof gate.email !== "string" || normalizeSignInEmail(gate.email) !== normalizeSignInEmail(user.email))) ||
     !user.id.trim() ||
     !gate ||
     gate.user_id !== user.id ||
@@ -33,7 +46,7 @@ export async function approveBetaTester(
   env: Record<string, string | undefined> = process.env,
   fetchUpstream = fetch
 ): Promise<void> {
-  if (!identity || betaAccess(identity) !== "pending") return;
+  if (!identity || betaAccess(identity, env) !== "pending") return;
   const email = normalizeSignInEmail(identity.user.email);
   if (!email || !betaAllowlist(env).has(email)) return;
   const baseUrl = env.NEXT_PUBLIC_INSFORGE_URL?.trim();
