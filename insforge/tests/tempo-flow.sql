@@ -23,6 +23,7 @@ declare
     $q$flow_check_task_links(jsonb_populate_record(null::public.tasks,jsonb_build_object('user_id',auth.uid())))$q$,
     $q$flow_save_linked('tasks',gen_random_uuid(),false,'{"title":"Denied","priority":"low","status":"todo"}')$q$,
     $q$flow_archive('flow_items','89100000-0000-4000-8000-000000000099',false)$q$,
+    $q$flow_archive('flow_items','89100000-0000-4000-8000-000000000099',true,1)$q$,
     'flow_connection_status()',
     'flow_approvals()',
     $q$flow_decide_approval(current_setting('test.other')::uuid,'revoked')$q$,
@@ -101,6 +102,8 @@ declare
   ids uuid[];
   block_id uuid := gen_random_uuid();
   version bigint;
+  first_archive bigint;
+  next_archive bigint;
   nag uuid := gen_random_uuid();
   habit uuid := gen_random_uuid();
   start_ms bigint := extract(epoch from timestamptz '2026-03-08 07:30:00+00')*1000;
@@ -151,7 +154,7 @@ begin
       jsonb_build_object('local_date','2026-03-08','status','draft','top_task_ids',array[ids[1],ids[1]]));
     raise exception 'duplicate task';
   exception when check_violation then null; end;
-  perform public.flow_archive('tasks',ids[1],false);
+  first_archive := public.flow_archive('tasks',ids[1],false);
   if not exists(select from public.tasks where id=ids[1] and deleted_at is not null)
     or exists(select id from public.tasks where id = ids[1] and deleted_at is null) then raise exception 'visible tombstone'; end if;
   begin
@@ -159,15 +162,31 @@ begin
       values(auth.uid(),ids[1],1,5,1,1);
     raise exception 'deleted link';
   exception when insufficient_privilege then null; end;
-  perform public.flow_archive('tasks',ids[1],true);
+  begin
+    perform public.flow_archive('tasks',ids[1],true);
+    raise exception 'unversioned Undo restored a deletion';
+  exception when serialization_failure then null; end;
+  perform public.flow_archive('tasks',ids[1],true,first_archive);
+  next_archive := public.flow_archive('tasks',ids[1],false);
+  begin
+    perform public.flow_archive('tasks',ids[1],true,first_archive);
+    raise exception 'stale Undo restored a newer deletion';
+  exception when serialization_failure then null; end;
+  perform public.flow_archive('tasks',ids[1],true,next_archive);
   begin
     perform public.flow_archive('profiles',ids[1],false);
     raise exception 'unlisted archive';
   exception when invalid_parameter_value then null; end;
   insert into public.nags(id,user_id,label,enabled,phrases,created_at,updated_at)
     values(nag,auth.uid(),'Read',true,'[{"id":"phr_01JQ8Z3K4M5N6P7Q8R9S0T1V2W","text":"Read","source":"user","status":"accepted"}]',1,1);
-  perform public.flow_archive('nags',nag,false);
-  perform public.flow_archive('nags',nag,true);
+  -- A fast client clock must not extend the server's five-minute Undo window.
+  update public.nags set updated_at = floor(extract(epoch from clock_timestamp())*1000) + 3600000
+    where id = nag;
+  version := public.flow_archive('nags',nag,false);
+  if version > floor(extract(epoch from clock_timestamp())*1000) then
+    raise exception 'client clock extended Undo window';
+  end if;
+  perform public.flow_archive('nags',nag,true,version);
   if (select enabled from public.nags where id=nag) is distinct from false then raise exception 'nag resumed'; end if;
   insert into public.habits(id,user_id,name,cadence,created_at,updated_at) values(habit,auth.uid(),'Read','daily',1,1);
   insert into public.habit_check_ins(user_id,habit_id,local_date,checked_at,source,created_at,updated_at)
@@ -202,6 +221,7 @@ end $$;
 do $$
 declare
   goal uuid;
+  archived_at bigint;
   page uuid := gen_random_uuid();
   project uuid := gen_random_uuid();
   task uuid := gen_random_uuid();
@@ -237,8 +257,8 @@ begin
   insert into public.coach_settings(id,user_id,dial,created_at,updated_at) values(gen_random_uuid(),auth.uid(),4,1,1);
   insert into public.memories(id,user_id,content,sector,salience,decay_rate,last_accessed,access_count,source,imported_at,created_at,updated_at)
     values(gen_random_uuid(),auth.uid(),'A line','general',1,0,1,0,'other',1,1,1);
-  perform public.flow_archive('goals',goal,false);
-  perform public.flow_archive('goals',goal,true);
+  archived_at := public.flow_archive('goals',goal,false);
+  perform public.flow_archive('goals',goal,true,archived_at);
   if not exists(select id from public.goals where id=goal) then raise exception 'goal restore'; end if;
   begin
     update public.flow_items set kind='routine' where kind='card';
@@ -275,7 +295,7 @@ set local role authenticated;
 do $$
 begin
   begin
-    perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000001',true);
+    perform public.flow_archive('tasks','89100000-0000-4000-8000-000000000001',true,1);
     raise exception 'expired undo';
   exception when sqlstate 'PT410' then null; end;
 end $$;

@@ -1,0 +1,157 @@
+import { spawnSync } from "bun";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chromium, type Browser, type Page } from "@playwright/test";
+import { existsSync } from "node:fs";
+
+let browser: Browser;
+let bundle: string;
+beforeAll(async () => {
+  const result = spawnSync([
+    process.execPath,
+    "build",
+    import.meta.dir + "/review.fixture.tsx",
+    "--target",
+    "browser",
+    "--define",
+    'process.env={"NODE_ENV":"production"}',
+    "--loader",
+    ".css:text",
+  ]);
+  if (!result.success) throw new Error(result.stderr.toString());
+  bundle = result.stdout.toString();
+  const executablePath = [
+    chromium.executablePath(),
+    "/usr/bin/chromium",
+    "/usr/bin/google-chrome",
+  ].find(existsSync);
+  browser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });
+}, 60000);
+afterAll(async () => {
+  await browser?.close();
+});
+
+function scenario(name: string, path: string, check: (page: Page) => Promise<void>) {
+  test(name, async () => {
+    const page = await browser.newPage();
+    try {
+      page.setDefaultTimeout(5000);
+      page.on("pageerror", (e) => console.error(e.message));
+      await page.route("http://localhost/", (route) =>
+        route.fulfill({ contentType: "text/html", body: "<body></body>" })
+      );
+      await page.goto("http://localhost/");
+      await page.addScriptTag({ content: bundle });
+      await page.waitForFunction(() => window.reviewFixture);
+      await page.evaluate((path) => window.reviewFixture.open(path), path);
+      await page.locator("fieldset").first().waitFor();
+      await check(page);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+}
+scenario("inline save preserves newer Markdown", "/note", async (page) => {
+  await page.getByLabel("Toggle").click();
+  const field = page.locator("textarea").first();
+  // Deliver an input already queued when the workspace disabled its fieldset.
+  await field.evaluate((el) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      el,
+      "Newer\n"
+    );
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(await field.inputValue()).toContain("Newer");
+  await page.evaluate(() => window.reviewFixture.release());
+  await page.locator("fieldset:not([disabled])").first().waitFor();
+  expect(await field.inputValue()).toContain("Newer");
+  await page.getByText("Unsaved changes").waitFor();
+});
+scenario("running and stopped focus survive navigation", "/tracking", async (page) => {
+  const back = async () => {
+    await page.evaluate(() => window.reviewFixture.open("/calendar"));
+    await page.getByText("Add event", { exact: true }).waitFor();
+    await page.evaluate(() => window.reviewFixture.open("/tracking"));
+    await page.locator("[data-screen=tracking] fieldset").waitFor();
+  };
+  await page.getByText("Start focus").click();
+  await back();
+  expect(await page.getByText("Pause", { exact: true }).count()).toBe(1);
+  await page.getByText("Stop", { exact: true }).click();
+  await back();
+  await page.getByText("Save elapsed time").click();
+  await page.getByText("Start focus").waitFor();
+});
+scenario(
+  "Start over writes a distinct original after a failed capture",
+  "/brain-dump",
+  async (page) => {
+    await page.getByLabel("Also keep the original as a note").check();
+    for (const text of ["First", "Second"]) {
+      await page.locator("textarea").fill(text);
+      await page.getByText("Review tasks").click();
+      await page.getByText("Add to plan (1)").click();
+      if (text === "First") {
+        await page.getByRole("alert").waitFor();
+        await page.getByText("Start over").click();
+      }
+    }
+    await page.locator("fieldset:not([disabled])").first().waitFor();
+    const notes = await page.evaluate(() => window.reviewFixture.notes());
+    expect(notes.filter((n) => n.pageType === "brain-dump").map((n) => n.body)).toEqual([
+      "First",
+      "Second",
+    ]);
+  }
+);
+scenario(
+  "partial memory import retries only unfinished IDs",
+  "/settings/memory/import",
+  async (page) => {
+    await page.locator("textarea").fill("First\nSecond\nThird");
+    await page.getByText("Review", { exact: true }).click();
+    await page.getByText("Keep selected").click();
+    await page.getByRole("alert").waitFor();
+    expect(await page.locator("fieldset bdi").allTextContents()).toEqual(["Second", "Third"]);
+    await page.getByText("Keep selected").click();
+    await page.locator("textarea").waitFor();
+    const ids = await page.evaluate(() => window.reviewFixture.attempts);
+    expect(ids).toHaveLength(4);
+    expect(ids[2]).toBe(ids[1]);
+  }
+);
+scenario("a deleted top task frees a Plan slot and is omitted on save", "/plan", async (page) => {
+  const third = page.getByLabel("Three", { exact: true });
+  expect(await third.isEnabled()).toBe(true);
+  await third.check();
+  await page.getByText("Commit plan").click();
+  await page.locator(".saved").waitFor();
+  expect((await page.evaluate(() => window.reviewFixture.plans()))[0].topTaskIds).toHaveLength(3);
+});
+scenario("the block editor uses the plan zone after a preference change", "/plan", async (page) => {
+  await page.getByText("Schedule block").click();
+  await page.getByText("Start (UTC)").waitFor();
+  await page.locator("input[name=title]").fill("Block");
+  await page.getByText("Save", { exact: true }).click();
+  await page.locator(".saved").waitFor();
+  const [block] = await page.evaluate(() => window.reviewFixture.blocks());
+  expect(block.startsAtMs).toBe(Date.parse(block.localDate + "T09:00Z"));
+});
+
+scenario(
+  "a committed memory with a lost reply is reconciled before retry",
+  "/settings/memory/import",
+  async (page) => {
+    await page.evaluate(() => window.reviewFixture.loseReply());
+    await page.locator("textarea").fill("First\nSecond\nThird");
+    await page.getByText("Review", { exact: true }).click();
+    await page.getByText("Keep selected").click();
+    await page.getByText("Reload", { exact: true }).click();
+    await page.locator("fieldset:not([disabled])").first().waitFor();
+    await page.getByText("Keep selected").click();
+    await page.locator("textarea").waitFor();
+    const ids = await page.evaluate(() => window.reviewFixture.attempts);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+  }
+);

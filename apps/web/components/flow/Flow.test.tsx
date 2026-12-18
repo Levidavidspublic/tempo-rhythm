@@ -1,3 +1,6 @@
+import { spawnSync } from "bun";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { BetaEntry } from "@/lib/insforge/beta-entry";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type Tables, uuid } from "@/lib/insforge/flow/contract";
@@ -142,6 +145,9 @@ for (const lang of ["en", "he"] as const) {
           device: { plainMode: false, reducedMotion: true, largeText: false, readingMode: false },
           prefs: { locale: lang },
           answers: {},
+          setFocus: noop,
+          memoryReview: [],
+          setMemoryReview: noop,
           draft: "",
           connection: null,
           queue: [],
@@ -175,3 +181,24 @@ for (const lang of ["en", "he"] as const) {
     }
   });
 }
+
+test("public OTP pages render synchronously without loading Flow", () => {
+  for (const path of ["/sign-in", "/sign-in/verify"]) {
+    expect(
+      renderToStaticMarkup(
+        <PathnameContext.Provider value={path}>
+          <BetaEntry access="signed-out">
+            <form>OTP</form>
+          </BetaEntry>
+        </PathnameContext.Provider>
+      )
+    ).toBe("<form>OTP</form>");
+  }
+});
+
+// The shared unit runner also owns other Playwright browsers and module mocks.
+// Give these workspace scenarios a separate browser lifecycle.
+test("Flow workspace browser regressions", () => {
+  const result = spawnSync([process.execPath, "test", import.meta.dir + "/review.browser.ts"]);
+  if (!result.success) throw new Error(result.stderr.toString());
+}, 120000);
