@@ -107,7 +107,7 @@ export function MarkdownEditor({
     const last = parseTempoBlocks(source).at(-1);
     return last?.kind === "valid" ? source + "\n" : source;
   });
-  const [savedBody, markSaved] = useState(body);
+  const [saved, markSaved] = useState({ title, body });
   const [preview, show] = useState(false);
   const [inline, write] = useState("");
   const [winner, found] = useState<Note>();
@@ -159,7 +159,7 @@ export function MarkdownEditor({
             onClick={() =>
               run(
                 () => save(body),
-                () => markSaved(body)
+                () => markSaved({ title, body })
               )
             }
           >
@@ -167,7 +167,7 @@ export function MarkdownEditor({
           </Button>
         </div>
       </div>
-      {body !== savedBody && <output>Unsaved changes</output>}
+      {(title !== saved.title || body !== saved.body) && <output>Unsaved changes</output>}
       <Prose
         body={body}
         change={preview ? undefined : set}
@@ -175,7 +175,7 @@ export function MarkdownEditor({
           run(async () => {
             const next = toggleBlock(body, id);
             await save(next);
-            markSaved(next);
+            markSaved({ title, body: next });
             set((current) => (current === body ? next : current));
           })
         }

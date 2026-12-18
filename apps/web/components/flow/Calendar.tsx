@@ -6,8 +6,8 @@ import { Button, Empty, Field, Form, levels, Select, Sheet, To, useFlow, value }
 type EventRow = Row<"calendar_events">;
 type Block = Row<"time_blocks">;
 function duringDay(cal: ReturnType<typeof calendar>, day: string) {
-  const start = cal.at(day);
-  const end = cal.at(shift(day, 1));
+  const start = cal.startOfDay(day);
+  const end = cal.startOfDay(shift(day, 1));
   return (b: Block) => b.startsAtMs < end && b.endsAtMs > start;
 }
 
