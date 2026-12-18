@@ -1,10 +1,16 @@
 import { useState } from "react";
 import { type Details, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
-import { calendar, clock, minutes, shift, week } from "@/lib/insforge/flow/dates";
+import { calendar, clock, minutes, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
 
 type EventRow = Row<"calendar_events">;
 type Block = Row<"time_blocks">;
+function duringDay(cal: ReturnType<typeof calendar>, day: string) {
+  const start = cal.at(day);
+  const end = cal.at(shift(day, 1));
+  return (b: Block) => b.startsAtMs < end && b.endsAtMs > start;
+}
+
 export function Agenda({
   day,
   edit,
@@ -14,13 +20,16 @@ export function Agenda({
   edit?: (r: EventRow) => void;
   block?: (b: Block) => void;
 }) {
-  const { cal, rows, go, mock } = useFlow();
+  const { cal: current, rows, go } = useFlow();
+  // A saved plan keeps its original day and wall times after a preference change.
+  const zone = block && rows.day_plans.find((plan) => plan.localDate === day)?.timezone;
+  const cal = zone ? calendar(zone) : current;
   const events = rows.calendar_events
     .filter((e) => cal.intersects(e, day))
     .sort((a, b) => (a.startsAtMs ?? 0) - (b.startsAtMs ?? 0));
   const blocks = rows.time_blocks
-    .filter((b) => b.startsAtMs < cal.at(shift(day, 1)) && b.endsAtMs > cal.at(day))
-    .sort((a, b) => a.startMinute - b.startMinute);
+    .filter(block ? (b) => b.localDate === day : duringDay(cal, day))
+    .sort((a, b) => a.startsAtMs - b.startsAtMs);
   if (!events.length && !blocks.length)
     return <Empty>No plans yet.</Empty>;
   return (
@@ -37,8 +46,7 @@ export function Agenda({
         <Button
           className="text"
           key={b._id}
-          disabled={!mock && !block}
-          onClick={() => (block ? block(b) : go("plan"))}
+          onClick={() => (block ? block(b) : go("plan", b.localDate))}
         >
           <small dir="ltr">
             {cal.time(b.startsAtMs)} – {cal.time(b.endsAtMs)}
@@ -55,8 +63,8 @@ export function Agenda({
   );
 }
 export function Calendar() {
-  const { screen, day: today, prefs, cal, rows } = useFlow();
-  const [day, set] = useState(today);
+  const { screen, day: today, id, prefs, cal, rows } = useFlow();
+  const [day, set] = useState(id && validDay(id) ? id : today);
   const [mode, view] = useState("day");
   const [event, edit] = useState<EventRow | null>();
   const [block, schedule] = useState<Block | null>();
@@ -114,7 +122,7 @@ export function Calendar() {
           {days.map((d) => {
             const count =
               rows.calendar_events.filter((e) => cal.intersects(e, d)).length +
-              rows.time_blocks.filter((b) => b.localDate === d).length;
+              rows.time_blocks.filter(duringDay(cal, d)).length;
             return (
               <Button
                 key={d}
@@ -145,7 +153,7 @@ export function Calendar() {
                 Add event
               </Button>
             )}
-            <To screen={plan ? "calendar" : "plan"} />
+            <To screen={plan ? "calendar" : "plan"} id={day} />
           </div>
         </section>
       </div>
