@@ -1,6 +1,6 @@
 "use client";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import "./pricing-design.css";
 function ArtworkDefinitions() {
   return (
@@ -967,6 +967,26 @@ function PricingHero() {
     </section>
   );
 }
+function PricingAnswer({ className, children }: { className: string; children: ReactNode }) {
+  const id = useId();
+  // Native disclosures work before scripts load. Keep the reader's choice during hydration.
+  const [open, setOpen] = useState(() => {
+    const current = typeof document === "undefined" ? null : document.getElementById(id);
+    return current?.hasAttribute("open") ?? false;
+  });
+  return (
+    <details
+      id={id}
+      className={className}
+      data-component="FaqItem"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      {children}
+    </details>
+  );
+}
+
 function PricingQuestions() {
   return (
     <section className="pricingRule84" id="pricing-questions">
@@ -988,7 +1008,7 @@ function PricingQuestions() {
         <h2 className="tf-tex pricingRule74">{"Questions"}</h2>
       </div>
       <div className="pricingRule85">
-        <details className="tf-glass tp-faq tf-stag pricingRule48" data-component="FaqItem">
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule48">
           <summary>
             {"Who can sign in?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1005,8 +1025,8 @@ function PricingQuestions() {
           <div className="tp-a">
             {"Only invited testers with approved accounts have access."}
           </div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule60" data-component="FaqItem">
+        </PricingAnswer>
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule60">
           <summary>
             {"Is there a password?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1023,8 +1043,8 @@ function PricingQuestions() {
           <div className="tp-a">
             {"Enter your approved email and follow the sign-in instructions in your inbox."}
           </div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule62" data-component="FaqItem">
+        </PricingAnswer>
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule62">
           <summary>
             {"Is there a trial timer?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1039,8 +1059,8 @@ function PricingQuestions() {
             </span>
           </summary>
           <div className="tp-a">{"The invited beta has no billing timer or checkout."}</div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule86" data-component="FaqItem">
+        </PricingAnswer>
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule86">
           <summary>
             {"Do I need to install an app?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1055,8 +1075,8 @@ function PricingQuestions() {
             </span>
           </summary>
           <div className="tp-a">{"Tempo runs in your browser."}</div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule87" data-component="FaqItem">
+        </PricingAnswer>
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule87">
           <summary>
             {"Is Tempo therapy?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1073,7 +1093,7 @@ function PricingQuestions() {
           <div className="tp-a">
             {"No. Tempo is a coach for planning and doing. It is not a therapist or counselor."}
           </div>
-        </details>
+        </PricingAnswer>
       </div>
     </section>
   );

@@ -323,7 +323,12 @@ export function TaskViewsScreen({ view, projectSlug: slug }: TaskViewsScreenProp
     () => localIndex ? summarizeProjects(allTasks).filter((p) => p.total > 0) : [],
     [allTasks, localIndex]
   );
-  const projectSlug = localIndex ? (projects.length === 1 ? projects[0].id : undefined) : slug;
+  // Unassigned tasks make this a mixed list, even with just one named project.
+  const onlyProject =
+    projects.length === 1 && allTasks.every((task) =>
+      task.status === "cancelled" || task.projectId === projects[0].id
+    ) ? projects[0].id : undefined;
+  const projectSlug = localIndex ? onlyProject : slug;
   const projectId = view === "project" && projectSlug ? slugifyProjectName(projectSlug) : undefined;
 
   const visibleTasks = useMemo(() => {

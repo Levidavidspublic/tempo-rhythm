@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 import { fail, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { Agenda } from "./Calendar";
 import { HabitStrip } from "./Life";
-import { MarkdownEditor } from "./Pages";
+import { Drafts, MarkdownEditor, usePlannerText } from "./Pages";
 import { Reminders } from "./Personal";
 import {
   Area,
@@ -44,7 +44,7 @@ function matches(task: Task, project: Note) {
     : task.projectName?.trim().toLowerCase() === titleOf(project);
 }
 export function Tasks() {
-  const { screen, rows, go, id, day, cal, create } = useFlow();
+  const { screen, rows, id, day, cal } = useFlow();
   const [selected, setSelected] = useState(screen === "tasks" ? id : "");
   if (screen === "dump") return <Capture />;
   const tasks = rows.tasks.slice().sort(ordered);
@@ -151,23 +151,7 @@ export function Tasks() {
     if (screen === "projects")
       return (
         <>
-          <Form
-            className="line"
-            clear
-            label="Create project"
-            submit={async (data) =>
-              go(
-                "project",
-                await create("notes", {
-                  title: value(data, "title"),
-                  body: emptyPage("project"),
-                  pageType: "project",
-                })
-              )
-            }
-          >
-            <Field name="title" label="Project name" required />
-          </Form>
+          <NewProject />
           {!projects.length && <Empty />}
           <div className="collection">
             {projects.map((p) => {
@@ -295,8 +279,10 @@ function TaskRow({
 }
 function QuickAdd({ project, primary = !project }: { project?: Note; primary?: boolean }) {
   const { create, day, cal } = useFlow();
+  const text = usePlannerText("add:" + (project?._id ?? "inbox"));
   return (
     <Form
+      after={text.clear}
       clear
       primary={primary}
       className="line"
@@ -316,8 +302,10 @@ function QuickAdd({ project, primary = !project }: { project?: Note; primary?: b
         required
         maxLength={500}
         name="task"
+        {...text.title}
         placeholder="A small thing to do"
       />
+      {text.notice}
     </Form>
   );
 }
@@ -325,10 +313,20 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   const { rows, cal, update } = useFlow();
   const projects = rows.notes.filter((n) => n.pageType === "project");
   const current = projects.find((p) => matches(task, p));
+  const text = usePlannerText("task:" + task._id, task.title, task.description ?? "", {
+    due: task.dueAt == null ? "" : cal.date(task.dueAt),
+    duration: String(task.timeEstimate ?? ""),
+    priority: task.priority,
+    energy: task.energy ?? "",
+    flex: task.flexibility ?? "",
+    status: task.status,
+    project: current?._id ?? task.projectId ?? "",
+  });
+  if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Task details">
       <Form
-        after={close}
+        after={() => { text.clear(); close(); }}
         submit={(d) => {
           const status = value(d, "status") as Task["status"],
             due = value(d, "due"),
@@ -351,7 +349,8 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           });
         }}
       >
-        <Field required name="title" label="Title" defaultValue={task.title} />
+        {text.notice}
+        <Field required name="title" label="Title" {...text.title} />
         <Select
           name="project"
           label="Project"
@@ -362,50 +361,50 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
               : {}),
             ...Object.fromEntries(projects.map((n) => [n._id, n.title])),
           }}
-          defaultValue={current?._id ?? task.projectId ?? ""}
+          {...text.field("project")}
         />
         <Area
           name="description"
           label="Description"
-          defaultValue={task.description ?? ""}
+          {...text.description}
         />
         <div className="tiles">
           <Select
             name="priority"
             label="Priority"
             items={levels}
-            defaultValue={task.priority}
+            {...text.field("priority")}
           />
           <Select
             name="energy"
             label="Energy"
             items={{ "": "—", ...levels }}
-            defaultValue={task.energy ?? ""}
+            {...text.field("energy")}
           />
           <Field
             name="due"
             type="date"
             label="Due day"
-            defaultValue={task.dueAt == null ? "" : cal.date(task.dueAt)}
+            {...text.field("due")}
           />
           <Field
             name="duration"
             type="number"
             min={1}
             label="Minutes"
-            defaultValue={task.timeEstimate ?? ""}
+            {...text.field("duration")}
           />
           <Select
             name="flex"
             label="Flexibility"
-            defaultValue={task.flexibility ?? ""}
+            {...text.field("flex")}
             items={{ "": "—", fixed: "Fixed", elastic: "Flexible" }}
           />
           <Select
             name="status"
             label="Status"
             items={statuses}
-            defaultValue={task.status}
+            {...text.field("status")}
           />
         </div>
       </Form>
@@ -447,6 +446,7 @@ function Calibration({ tasks, field }: { tasks: Task[]; field: "energy" | "prior
 function Steps({ task, primary }: { task: Task; primary: boolean }) {
   const { update, run } = useFlow();
   const steps = task.checklist ?? [];
+  const draft = usePlannerText("step:" + task._id);
   const save = (checklist: Task["checklist"]) => update("tasks", task._id, { checklist });
   return (
     <section>
@@ -482,9 +482,11 @@ function Steps({ task, primary }: { task: Task; primary: boolean }) {
         primary={primary}
         className="line"
         label="Add"
+        after={draft.clear}
         submit={(d) => save([...steps, { id: uuid(), text: value(d, "step"), completed: false }])}
       >
-        <Field name="step" required label="New step" />
+        <Field name="step" required label="New step" {...draft.title} />
+        {draft.notice}
       </Form>
     </section>
   );
@@ -539,16 +541,34 @@ function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
     </>
   );
 }
+export type CaptureDraft = {
+  text: string;
+  rows: { id: string; sourceLine: string; title: string; decision: "keep" | "drop" }[];
+  keep: boolean;
+  noteId: string;
+  saved: boolean;
+  planDay: string;
+};
+
 export function Capture() {
   const { day, create, client, uid, cal, run, go, screen } = useFlow();
-  const [text, set] = useState("");
-  const [rows, propose] = useState<
-    { id: string; sourceLine: string; title: string; decision: "keep" | "drop" }[]
-  >([]);
-  const [keep, toggle] = useState(false);
-  const [noteId, setNoteId] = useState(uuid);
-  const [planDay] = useState(day);
-  const [saved, setSaved] = useState(false);
+  const drafts = useContext(Drafts);
+  const [initial] = useState(() => drafts?.capture);
+  const [text, set] = useState(initial?.text ?? "");
+  const [rows, propose] = useState<CaptureDraft["rows"]>(initial?.rows ?? []);
+  const [keep, toggle] = useState(initial?.keep ?? false);
+  const [noteId, setNoteId] = useState(() => initial?.noteId ?? uuid());
+  const [planDay] = useState(initial?.planDay ?? day);
+  const [saved, setSaved] = useState(initial?.saved ?? false);
+  useLayoutEffect(() => {
+    if (!drafts) return;
+    if (text || rows.length) {
+      drafts.capture = { text, rows, keep, noteId, planDay, saved };
+    } else {
+      drafts.capture = undefined;
+    }
+    drafts.flush();
+  }, [drafts, text, rows, keep, noteId, planDay, saved]);
   const accepted = rows.filter((r) => r.decision === "keep");
   if (!rows.length)
     return (
@@ -591,7 +611,7 @@ export function Capture() {
     );
   return (
     <section>
-      <h2>Review for today</h2>
+      <h2>{planDay === day ? "Review for today" : `Review for ${planDay}`}</h2>
       {rows.map((r, i) => (
         <div className="row proposal" key={r.id}>
           <Field
@@ -645,7 +665,13 @@ export function Capture() {
               )
                 fail("unconfirmed");
             },
-            () => go("tasks")
+            () => {
+              if (drafts) {
+                drafts.capture = undefined;
+                drafts.flush();
+              }
+              go("tasks");
+            }
           )
         }
       >
@@ -661,5 +687,31 @@ export function Capture() {
         Start over
       </Button>
     </section>
+  );
+}
+
+function NewProject() {
+  const { go, create } = useFlow();
+  const draft = usePlannerText("new-project");
+  return (
+    <Form
+      after={draft.clear}
+      className="line"
+      clear
+      label="Create project"
+      submit={async (data) =>
+        go(
+          "project",
+          await create("notes", {
+            title: value(data, "title"),
+            body: emptyPage("project"),
+            pageType: "project",
+          })
+        )
+      }
+    >
+      <Field name="title" label="Project name" required {...draft.title} />
+      {draft.notice}
+    </Form>
   );
 }

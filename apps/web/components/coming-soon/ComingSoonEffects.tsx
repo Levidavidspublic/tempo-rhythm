@@ -18,6 +18,12 @@ export function ComingSoonEffects() {
     if (!root) {
       return;
     }
+    // During startup the router can replace the URL after a native jump.
+    // The browser keeps :target. Restore only this page's known destination,
+    // preserving the click's history entry so Back still takes one step.
+    if (!window.location.hash && root.querySelector("#top:target")) {
+      window.history.replaceState(null, "", "#top");
+    }
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const cleanups: Array<() => void> = [];
 

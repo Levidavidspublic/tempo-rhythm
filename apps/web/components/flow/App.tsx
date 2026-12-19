@@ -12,7 +12,7 @@ import { Onboarding } from "./Auth";
 import { Calendar } from "./Calendar";
 import { Explore } from "./Explore";
 import { Life } from "./Life";
-import { Pages } from "./Pages";
+import { Drafts, openDrafts, Pages } from "./Pages";
 import { Personal } from "./Personal";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { Settings } from "./Settings";
@@ -37,6 +37,23 @@ const initialDevice = {
 };
 export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const { client } = session;
+  // This workspace is keyed by account. Drafts never leave the session.
+  const [drafts] = useState(() => openDrafts(mock ? null : session.account.user.id));
+  const leave = () => {
+    if ((drafts.focus || drafts.capture || drafts.pages.size) &&
+      !window.confirm("Leave and discard your unsaved changes?")) return;
+    drafts.clear();
+    exit();
+  };
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!drafts.focus && !drafts.capture && !drafts.pages.size) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [drafts]);
   const [profile, setProfile] = useState(session.account.profile);
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
@@ -48,7 +65,12 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const [failure, setFailure] = useState<FailureCode>();
   const [undo, setUndo] = useState<Undo[]>([]);
   const [saved, setSaved] = useState(false);
-  const [focus, setFocus] = useState<View["focus"]>();
+  const [focus, showFocus] = useState<View["focus"]>(drafts.focus);
+  const setFocus: View["setFocus"] = (timer) => {
+    drafts.focus = timer;
+    drafts.flush();
+    showFocus(timer);
+  };
   const [memoryReview, setMemoryReview] = useState<View["memoryReview"]>([]);
   const [draft, setDraft] = useState("");
   const [device, setDevice] = useState<Device>(initialDevice);
@@ -104,11 +126,12 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     if (!active.current) return;
     const code = reason(err);
     if (["session", "approval", "forbidden"].includes(code)) {
+      drafts.clear();
       invalidateRef.current();
       return;
     }
     setFailure(code);
-  }, []);
+  }, [drafts]);
   const load = useCallback(async () => {
     const seq = ++gen.current;
     const rows = {} as Tables;
@@ -200,7 +223,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     cal,
     account,
     mock,
-    exit,
+    exit: leave,
     client,
     prefs: pref ?? {},
     focus,
@@ -269,9 +292,10 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
           intro={needsIntro}
           mock={mock}
           go={go}
-          exit={exit}
+          exit={leave}
         />
         <div
+          key={path}
           className="content"
           tabIndex={-1}
           id="flow-content"
@@ -302,9 +326,11 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
           {saved && !last && <output className="saved">Saved</output>}
           {view ? (
             <Context.Provider value={view}>
-              <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={busy}>
-                {!valid ? <Missing /> : needsIntro ? <Onboarding /> : <Content screen={screen} />}
-              </fieldset>
+              <Drafts.Provider value={drafts}>
+                <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={busy}>
+                  {!valid ? <Missing /> : needsIntro ? <Onboarding /> : <Content screen={screen} />}
+                </fieldset>
+              </Drafts.Provider>
             </Context.Provider>
           ) : (
             !failure && <output>Loading…</output>
