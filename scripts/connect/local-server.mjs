@@ -12,7 +12,7 @@ const key=execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-
 const admin=randomBytes(32).toString('hex')
 const signer=randomBytes(32)
 const app=spawn(process.execPath,['apps/web/.next/standalone/apps/web/server.js'],{
-  env:{...process.env,HOSTNAME:ip,PORT:'4619',NODE_EXTRA_CA_CERTS:pem,INSFORGE_API_KEY:admin},
+  env:{...process.env,HOSTNAME:'localhost',NODE_OPTIONS:'--dns-result-order=ipv4first',PORT:'4619',NODE_EXTRA_CA_CERTS:pem,INSFORGE_API_KEY:admin},
   stdio:['ignore','ignore','pipe']
 })
 app.stderr.on('data',chunk=>console.error('Next stderr',chunk.toString().match(/Error: [a-zA-Z ]{1,40}/)?.[0]??'check response'))
