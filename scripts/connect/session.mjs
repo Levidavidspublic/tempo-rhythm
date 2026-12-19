@@ -36,7 +36,7 @@ export async function visit(p,path){
  assert.equal(new URL(p.url()).pathname,path)
 }
 export async function diagnose(p,e){
- console.log(e.name,e.stack?.split('\n').filter(l=>l.includes('file:///')).map(l=>l.split('/').pop()))
+ console.log(e.name,e.message.split('\n')[0].replace(/[0-9]{6,}/g,'…'),e.stack?.split('\n').filter(l=>l.includes('file:///')).map(l=>l.split('/').pop()))
  if(!p||p.isClosed())return
  console.log(new URL(p.url()).pathname,(await p.locator('body').innerText()).replace(/\d{6,}|[A-Za-z0-9._-]{30,}/g,'…').slice(-650))
 }

@@ -37,7 +37,7 @@ for(const width of [390,1280]){
    await p.locator('.saved').waitFor()
    await click('Schedule block')
    await p.locator('dialog input[name=title]').fill(title)
-   await p.getByLabel('Kind',{exact:true}).selectOption('task')
+   await p.getByRole('combobox',{name:'Kind'}).selectOption('task')
    await p.locator('dialog [name=link]').selectOption({label:task})
    await p.locator('dialog button[type=submit]').click()
    await expect(content()).toContainText(title,{timeout:12000})
