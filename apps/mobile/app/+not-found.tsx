@@ -1,18 +1,13 @@
-import { Link, Stack } from 'expo-router';
-import { Text, View } from 'react-native';
-
-// מסך 404 - מוצג כאשר המשתמש מנסה לגשת לנתיב שאינו קיים
-export default function NotFoundScreen() {
+import { useFlow } from '@/components/flow/App';
+import { Go, Page } from '@/components/flow/UI';
+export default function NotFound() {
+  const { t, gate } = useFlow();
   return (
-    <>
-      <Stack.Screen options={{ title: 'אופס!' }} />
-      <View className="flex-1 items-center justify-center p-5">
-        <Text className="text-xl font-bold">המסך הזה לא קיים.</Text>
-
-        <Link href="/" className="mt-4 py-4">
-          <Text className="text-sm text-blue-500">חזור למסך הבית</Text>
-        </Link>
-      </View>
-    </>
+    <Page publicPage title={t('Page unavailable', 'הדף לא זמין')}>
+      <Go
+        href={gate === 'ready' ? '/today' : '/sign-in'}
+        label={t('Return home', 'חזרה הביתה')}
+      />
+    </Page>
   );
 }
