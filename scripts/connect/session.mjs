@@ -2,12 +2,12 @@ import {chromium,expect} from '@playwright/test'
 import assert from 'node:assert/strict'
 export const origin='https://127.0.0.1:4618'
 export {expect,assert}
-export const launch=()=>chromium.launch({executablePath:'/usr/bin/chromium',args:['--disable-background-networking']})
+export const launch=()=>chromium.launch({executablePath:'/usr/bin/chromium',args:['--disable-background-networking','--proxy-server=http://127.0.0.1:1','--proxy-bypass-list=127.0.0.1']})
 export const pane='.content > fieldset:not([disabled])'
 export const button=(p,name)=>p.getByRole('button',{name,exact:true}).filter({visible:true}).first()
 export async function page(browser,width){
  const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:width===390?844:900},timezoneId:'UTC',baseURL:origin})
- await p.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort('blockedbyclient'))
+
  p.on('dialog',d=>d.accept())
  p.on('pageerror',e=>console.log('JS error',e.name))
  p.on('response',r=>{if(r.status()>=400)console.log(r.status(),new URL(r.url()).pathname)})
@@ -26,7 +26,15 @@ export async function signIn(p,name='ada',beforeVerify){
  assert.equal(mail.status(),200)
  await field.fill((await mail.json()).otp)
  await button(p,'Verify code').click()
- if(['ada','ben'].includes(name))await p.locator(pane).waitFor()
+ if(['ada','ben'].includes(name)){
+   await p.locator(pane).waitFor()
+   if(await p.locator('[data-screen=onboarding]').isVisible()){
+     await p.locator('input[name=name]').fill(name)
+     await button(p,'Start my day').click()
+     await p.locator('[data-screen=today] '+pane).waitFor()
+     console.log('PASS profile onboarding',p.viewportSize().width)
+   }
+ }
  else await p.getByRole('heading',{name:name==='pending'?'Waiting for approval':'Your access is paused'}).waitFor()
 }
 export async function visit(p,path){

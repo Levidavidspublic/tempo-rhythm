@@ -22,7 +22,7 @@ for (const name of ['ada','ben','pending','outsider']) {
   await db.query('update account_gate set approval_status=$2 where user_id=$1',[id,status])
   people.set(email,{email,id,emailVerified:true})
   if (status!=='approved') continue
-  await db.query('update profiles set name=$2,onboarded_at=1 where user_id=$1',[id,name])
+  await db.query('update profiles set name=$2,onboarded_at=null where user_id=$1',[id,name])
   const fixtures = {
     note:["notes(title,body,page_type)","'Field notes','Collect the prints','plain'"],
     project:["notes(title,body,page_type)","'Studio','Shoot list','project'"],
@@ -63,7 +63,7 @@ export async function query(url, method, input, subject, admin, single){
     const fields = Object.keys(input)
     if(kind==='rpc'){
       assert.equal(method,'POST')
-      assert.ok(admin || table.startsWith('flow_') || table==='has_complimentary_premium')
+      assert.ok(admin || table.startsWith('flow_') || table==='has_complimentary_premium' || table==='write_time_block')
       const args=fields.map(k=>safe(k)+' => '+bind(input[k])).join(',')
       return (await tx.query('select public.'+safe(table)+'('+args+') as data',values)).rows[0].data
     }
