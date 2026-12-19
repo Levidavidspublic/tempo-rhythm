@@ -40,7 +40,7 @@ const server=https.createServer({key,cert:readFileSync(pem)}, async (req,res)=>{
   if(!/^\/(?:api\/(?:auth\/(?!insforge\/)|database\/)|__local\/)/.test(path)){
     const proxy=http.request({hostname:ip,port:4619,path:req.url,method:req.method,
       headers:{...req.headers,'x-forwarded-host':host,'x-forwarded-proto':'http'}},upstream=>{
-        if(upstream.headers.location) upstream.headers.location=upstream.headers.location.replace(/^http://127.0.0.1:46(18|19)//,origin+'/')
+        if(upstream.headers.location) upstream.headers.location=upstream.headers.location.replace('http://'+host+'/',origin+'/').replace('http://127.0.0.1:4619/',origin+'/')
         res.writeHead(upstream.statusCode,upstream.headers)
         upstream.pipe(res)
       })
