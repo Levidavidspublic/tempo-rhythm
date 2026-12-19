@@ -11,7 +11,8 @@ const pem=process.env.TMPDIR+'/localhost-'+process.pid+'-'+Date.now()+'.crt'
 const key=execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout','-','-out',pem,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:['ignore','pipe','ignore']})
 const admin=randomBytes(32).toString('hex')
 const signer=randomBytes(32)
-const app=spawn(process.execPath,['apps/web/.next/standalone/apps/web/server.js'],{
+const project=process.env.LOCAL_REVIEW==='1'?'../runtime/review/':''
+const app=spawn(process.execPath,[project+'apps/web/.next/standalone/apps/web/server.js'],{
   env:{...process.env,HOSTNAME:'localhost',NODE_OPTIONS:'--dns-result-order=ipv4first',PORT:'4619',NODE_EXTRA_CA_CERTS:pem,INSFORGE_API_KEY:admin},
   stdio:['ignore','ignore','pipe']
 })
@@ -37,6 +38,10 @@ const server=https.createServer({key,cert:readFileSync(pem)}, async (req,res)=>{
   if(req.headers.host!==host || (req.headers.origin && req.headers.origin!==origin) || req.headers['sec-fetch-site']==='cross-site') return reply(403)
   const url=new URL(req.url,origin), path=url.pathname
   if(url.origin!==origin) return reply(403)
+  if(path==='/__local/start' && req.method==='GET'){
+    res.writeHead(200,{'content-type':'text/html;charset=utf-8','cache-control':'no-store','x-frame-options':'DENY'})
+    return res.end(readFileSync('scripts/connect/local-start.html'))
+  }
   if(!/^\/(?:api\/(?:auth\/(?!insforge\/)|database\/)|__local\/)/.test(path)){
     const proxy=http.request({hostname:ip,port:4619,path:req.url,method:req.method,
       headers:{...req.headers,'x-forwarded-host':host,'x-forwarded-proto':'http'}},upstream=>{
@@ -93,4 +98,4 @@ const server=https.createServer({key,cert:readFileSync(pem)}, async (req,res)=>{
     return reply(400,{message:'Request rejected',code:e.code})
   }
 })
-server.listen(port,ip,()=>console.log('Loopback only',origin+'/sign-in'))
+server.listen(port,ip,()=>console.log('Loopback only',origin+'/__local/start'))

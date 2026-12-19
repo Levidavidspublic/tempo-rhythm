@@ -14,6 +14,7 @@ for (const name of files) {
   console.log('applied',name)
 }
 const people = new Map()
+const seedTime=Date.now()-60000
 const ids = {}
 for (const name of ['ada','ben','pending','outsider']) {
   const email = name+'@example.invalid', id = randomUUID()
@@ -22,6 +23,7 @@ for (const name of ['ada','ben','pending','outsider']) {
   await db.query('update account_gate set approval_status=$2 where user_id=$1',[id,status])
   people.set(email,{email,id,emailVerified:true})
   if (status!=='approved') continue
+  if(name==='ada' && process.env.LOCAL_REVIEW==='1') await db.query("update account_gate set role='admin' where user_id=$1",[id])
   await db.query('update profiles set name=$2,onboarded_at=null where user_id=$1',[id,name])
   const fixtures = {
     note:["notes(title,body,page_type)","'Field notes','Collect the prints','plain'"],
@@ -35,7 +37,7 @@ for (const name of ['ada','ben','pending','outsider']) {
   ids[name]={}
   for (const [type,[table,values]] of Object.entries(fixtures)){
     const row=randomUUID()
-    await db.query('insert into '+table.slice(0,-1)+',user_id,id,created_at,updated_at) values ('+values+',$1,$2,1,1)',[id,row])
+    await db.query('insert into '+table.slice(0,-1)+',user_id,id,created_at,updated_at) values ('+values+',$1,$2,$3,$3)',[id,row,seedTime])
     ids[name][type]=row
   }
 }
@@ -63,7 +65,7 @@ export async function query(url, method, input, subject, admin, single){
     const fields = Object.keys(input)
     if(kind==='rpc'){
       assert.equal(method,'POST')
-      assert.ok(admin || table.startsWith('flow_') || table==='has_complimentary_premium' || table==='write_time_block')
+      assert.ok(admin || table.startsWith('flow_') || table==='has_complimentary_premium' || ['write_time_block','mark_notification_read','mark_all_notifications_read'].includes(table))
       const args=fields.map(k=>safe(k)+' => '+bind(input[k])).join(',')
       return (await tx.query('select public.'+safe(table)+'('+args+') as data',values)).rows[0].data
     }
