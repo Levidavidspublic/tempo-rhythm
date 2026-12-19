@@ -73,6 +73,18 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
 - A failed Hostinger build keeps serving the previous build, so the live site stays up.
 - `master` is the older promotion branch. It is left as it was and is not used by this flow.
 
+## Who gets in
+
+**RULE (owner, 2026-12-17).** Testers use the live site. There is no separate tester site. Anyone can open sign-in. Only approved emails get in. The list of approved emails lives in the server settings, never in the repo.
+
+The live site is `https://tempoflow.dev`. Previews are for checking a release, not for testers.
+
+- **The switch.** Sign-in is open only while `TEMPO_SURFACE` is `invite-beta`, `NEXT_PUBLIC_DATA_BACKEND` is `insforge` and `BETA_ALLOWLIST_EMAILS` holds at least one valid email. Otherwise the live site shows the launch page and `/sign-in` answers 404 (`apps/web/lib/surface.ts`).
+- **Approval.** A person signs in with an emailed code. If that verified email is on the list, the server approves the account (`apps/web/lib/insforge/beta-admission.ts`). This needs `INSFORGE_API_KEY`: without it, people on the list stay on "waiting". Anyone else can sign in but stays pending and cannot open the app.
+- **Taking someone off.** Removing an email from the list does not close an account that is already approved. Also set that account's `account_gate.approval_status` to `revoked`.
+- **Payments.** Checkout is closed on this surface. The signed Whop webhook `POST /api/whop/webhook` still gets through on every surface. It needs `WHOP_WEBHOOK_SECRET`, or it answers 503.
+- **Changing a setting** needs a rebuild of `release`, because `NEXT_PUBLIC_*` values are fixed at build time.
+
 ## Recover the live site
 
 1. In Hostinger's Deployments panel, roll back to the last good build. Check that the public health
