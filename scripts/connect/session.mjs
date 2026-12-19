@@ -48,3 +48,13 @@ export async function diagnose(p,e){
  if(!p||p.isClosed())return
  console.log(new URL(p.url()).pathname,(await p.locator('body').innerText()).replace(/\d{6,}|[A-Za-z0-9._-]{30,}/g,'…').slice(-650))
 }
+
+export async function records(p,path){
+ return p.evaluate(async url=>{
+   const access=document.cookie.split('; ').find(s=>s.startsWith('insforge_access_token='))?.split('=')[1]
+   if(!access)throw Error('Missing local session')
+   const response=await fetch(url,{headers:{authorization:'Bearer '+access},redirect:'error'})
+   if(!response.ok)throw Error('Local read failed '+response.status)
+   return response.json()
+ },path)
+}

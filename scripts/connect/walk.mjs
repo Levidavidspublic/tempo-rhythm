@@ -1,4 +1,4 @@
-import {launch,page,signIn,diagnose,expect,pane,assert} from './session.mjs'
+import {launch,page,records,signIn,diagnose,expect,pane,assert} from './session.mjs'
 import {inspect,observe,routes,result,status,slug} from './inspect.mjs'
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs'
 const part=Number(process.argv[2])
@@ -18,7 +18,7 @@ try{
   let r
   observe(p,()=>r)
   await signIn(p,part===1?'ada':'ben')
-  const ids=await (await p.request.get('/__local/ids')).json()
+  const ids=await records(p,'/__local/ids')
   assert.ok(ids.project)
   for(const {path,source} of patterns){
    const param=path.includes('/week/')?'2026-W51':path.includes('/marketplace/')?'reading-list':ids[path.startsWith('/p/')?'note':path.includes('/preview/')?'preview':path.split('/')[1].slice(0,-1)]
