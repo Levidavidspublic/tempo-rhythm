@@ -5,6 +5,7 @@
 > Items in the April master document that none of these carry forward count as superseded.
 > **Precedence:** HARD_RULES > ticket > PRD > chat prompt.
 > **Amendment (8 Oct 2026):** see §13. It records the owner's clarified daily-life-support direction and a bounded weekend target, and it marks which earlier statements it supersedes. Everything else in this file is unchanged history.
+> **Amendment (16 Dec 2026):** see §16. Current stack: InsForge backend, Hostinger front ends, release-branch PR flow, Bun. The Convex/Vercel stack lines in §4 F-120, §6 and §9 are history.
 > **Amendment (28 Nov 2026):** see §15. Coach presence: body doubling, screen-share tutoring, animated coach avatar, reflection, daily journal, tools over MCP.
 > **Tags:** every feature carries one horizon: **[NW]** next week · **[MVP]** · **[END]** end product. `[EXTRAPOLATED]` = filled in by Claude, for Amit to confirm. `UNKNOWN` = not verifiable from the sources or official docs.
 
@@ -201,7 +202,7 @@ The full model is in §5.
 | ID | Feature | Horizon | Source |
 |---|---|---|---|
 | F-110 | Billing visible, never hidden. Polar on web, RevenueCat on mobile, no Stripe. Trial $1 / 3 weeks → Basic $10 → Pro $20 → Max $40; annual = two months free; notices at 3 days, 1 day and 1 hour before conversion. | MVP (web); END (mobile) | 16 Sep §8; 5 Oct |
-| F-120 | Web PWA on Vercel (`tempo-web`). | NW | Known facts |
+| F-120 | Web PWA, hosted on Hostinger (§16). *History (5 Oct): Vercel project `tempo-web`.* | NW | Known facts |
 | F-121 | One-to-one Expo native shell (not a WebView), Android APK, iOS TestFlight. | END (Gen 1) | 16 Sep §3 |
 | F-122 | Store-grade native: push notifications, camera; App Store + Google Play. | END (V1.5) | 16 Sep §3 |
 | F-123 | Rust desktop (Tauri 2) + VPS spawning the real `claude` binary. | END (V2) | 16 Sep §3 |
@@ -247,15 +248,15 @@ Tempo does the same for a daily planner, with one deliberate difference: **data 
 
 ## 6. Rules (locks)
 
-- Stack: Convex + Next.js 16 PWA on Vercel + Expo, on Bun + Turborepo. pnpm is not adopted.
+- Stack **(16 Dec, §16)**: InsForge backend + Next.js 16 PWA on Hostinger + Expo, on Bun + Turborepo. pnpm is not adopted. *History (5 Oct): Convex + Next.js 16 PWA on Vercel.*
 - Markdown with JSON blocks, rendered with json-render.
-- Sign-in by magic link only.
+- Sign-in by magic link only. *(5 Oct. Whether the InsForge email code (OTP) replaces it is an open question, §16.)*
 - Tailwind v4 on web; shadcn primitives; native `fetch` only.
 - Executor, never Composio. Details: `docs/TRD.md`.
 - **Never:** OpenRouter or any gateway · Anthropic keys in third-party code · Electron · Supabase · Auth0, Clerk, NextAuth, BetterAuth · Stripe · Redux, Zustand, Jotai, Recoil, MobX · axios, ky, got · Tailwind v3 on web · Notion, Linear, Airtable as product integrations · code from Memos or Joplin · image generation · stock nag copy or emoji in nags · JSON shown to the user · code running outside a sandbox.
 - **The Vercel AI SDK is permitted (Amit 5 Oct)**, together with Convex's official components (Agent, RAG). Single-vendor AI SDKs stay banned.
 - Runtime models (what Tempo runs) and code models (what writes Tempo) are different. Every ticket says which it means.
-- Agents merge into `integration` when every machine check passes. **Only Amit deploys to live.**
+- Agents merge into `integration` when every machine check passes. **Only Amit deploys to live**: he merges the integration→release PR (`docs/RELEASE.md`).
 - "Preview" = internal testing; "deploy" = live to end users.
 
 ## 7. Runtime models and voice
@@ -284,12 +285,16 @@ Channels: web PWA first (MVP), then APK + TestFlight (Gen 1), then the stores (V
 
 ## 9. Environments
 
+**Now (16 Dec, §16):**
+
 | | Preview (internal testing) | Live |
 |---|---|---|
-| URL | `preview.tempoflow.dev` | `www.tempoflow.dev` |
-| Branch | `integration` | `master` |
-| Convex | test `ceaseless-dog-617` | live `precious-wildcat-890` |
-| Who ships | agents merge when checks pass | only Amit |
+| URL | Hostinger integration site (`FACTORY_HOSTINGER_PREVIEW_URL`) | `https://tempoflow.dev` |
+| Branch | `integration` | `release` (Hostinger Git auto-deploy) |
+| Backend | InsForge preview project | InsForge `https://2idj6qn3.eu-central.insforge.app` |
+| Who ships | agents merge when checks pass | only Amit, by merging the integration→release PR |
+
+*History (5 Oct), not in use:* preview `preview.tempoflow.dev` on Vercel with Convex test `ceaseless-dog-617`; live `www.tempoflow.dev` from `master` with Convex live `precious-wildcat-890`.
 
 ## 10. Open questions (UNKNOWN)
 
@@ -444,3 +449,24 @@ These are dated targets. They are not delivered work and not a promise that all 
 - Animates store listings: Apple App Store (`apps.apple.com/us/app/animates-life-companions/id6758621319`) and Google Play (`inc.animation.animate`), read 28 Nov 2026. Review-only items are labelled user-reported in the research note.
 - OpenAmika repository README and its MekaHime product page, read 28 Nov 2026.
 - Owner request, 28 Nov 2026.
+
+## 16. Amendment — 16 December 2026: current stack
+
+**Verdict.** Tempo's backend is InsForge and its front ends run on Hostinger. Production changes only through the integration→release PR. The package manager is Bun. Product scope is unchanged by this amendment; only the stack and environment lines change. Details and sources: `docs/TRD.md` §0.
+
+- **Backend:** InsForge (Postgres + RLS, auth, `@insforge/sdk`). Production project `https://2idj6qn3.eu-central.insforge.app`. The move is planned in `docs/backlog/INSFORGE-MIGRATION-PLAN.md`.
+- **Front ends:** Hostinger Node.js hosting. `integration` → the preview site; `release` → the live site `https://tempoflow.dev` (Hostinger Git auto-deploy, since 2026-12-15).
+- **Release:** ticket PRs merge into `integration` on the required checks. Amit opens and merges the integration→release PR after CodeRabbit's review (`docs/RELEASE.md`).
+- **Package manager:** Bun (Amit, 16 Dec: "Bun: it's always Bun").
+- **Feature rows that name Convex** (for example F-20, F-50 and R-03 name the Convex Agent component or "memory on Convex") describe the Convex-era design. The feature itself stands; the InsForge mapping is in the migration plan.
+- **Code state (16 Dec):** `convex/` is still on `integration` and still a dependency. Amit says the InsForge code is written; where it lives is UNKNOWN.
+
+### 16.1 Open questions for Amit
+
+1. Where does the finished InsForge code live (on `integration`, another branch, or open PRs)?
+2. Sign-in: does the InsForge email code (OTP) replace "magic link only" (F-01, §6)? The release checklist already tests an OTP sign-in.
+3. The updated roadmap is not in this repo. Where is it, and should it replace `docs/ROADMAP.md`?
+
+### 16.2 Sources
+
+`docs/TRD.md` §0; `docs/RELEASE.md`; `docs/operations/hostinger-insforge-release.md`; `scripts/factory/hostinger-release.mjs`; Convex/Vercel documentation sweep of 16 Dec 2026; ticket #2305.

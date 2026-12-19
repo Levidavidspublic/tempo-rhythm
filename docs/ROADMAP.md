@@ -1,5 +1,6 @@
 # Tempo Flow: Roadmap
 
+> **Amended 2026-12-16:** §0 states the current stack (InsForge backend, Hostinger front ends, release-branch PR flow, Bun). §2 to §4 are October history. The newest roadmap is not in this repo: see §9. Ticket #2305.
 > **Last updated 2026-10-03** (IDT) · Written by Grok Bot from the sources below · Decisions are Amit's.
 > **Sources:** factory-v2 product docs v2 (20 Sep 2026): `06-ROADMAP.md` with its 30 Sep decision update · Basic Memory notes `Factory Decisions — 2026-09-18`, `Factory merge and deploy policy` (30 Sep), `Weekend factory plan 2026-10-02`, `Weekend goals 2026-10-02`, `Next week — factory decisions and research 2026-10-03` (updates 15:25, 15:32, 15:38) · plan-v4 `PLAN-FINAL.md` (3 Oct 15:44 IDT) · plan-v3 `WEEKEND-PLAN.md` · umbrella [#546](https://github.com/Division6066/tempo-rhythm/issues/546) and the 3 Oct run log.
 > **Markers:** UNKNOWN = not known or not decided. (EXTRAPOLATED) = Grok Bot's own fill, not a decision. Newer Amit decisions win over older sources; conflicts are listed in §7.
@@ -7,17 +8,25 @@
 
 A roadmap of phases, not a ticket list. Calendar dates are not set (UNKNOWN), except where a date is stated.
 
+## 0. Current stack (16 Dec 2026)
+
+- **Backend:** InsForge (Postgres + RLS, auth, `@insforge/sdk`); production project `https://2idj6qn3.eu-central.insforge.app`. The move off Convex follows `docs/backlog/INSFORGE-MIGRATION-PLAN.md` (Stages 0 to 7).
+- **Front ends:** Hostinger. `integration` → preview site; `release` → live site `https://tempoflow.dev`.
+- **Release:** ticket PRs → `integration` on the required checks → Amit's integration→release PR, reviewed by CodeRabbit → Amit merges, which deploys (`docs/RELEASE.md`).
+- **Package manager:** Bun.
+- Details and sources: `docs/TRD.md` §0. Where §2 to §8 below name Convex, Vercel or `master` as current, that text is history.
+
 ## 1. Ground rules for every phase
 
 - Stages inside each phase: **isolate → build → prove → ship**.
 - Tickets: 11 fields (FOR, WHEN, WHY, GOAL, SCOPE, MUTATES, STEPS, DONE, EVIDENCE, DO NOT, REPORT); scope 3 files + 1 test; DONE is a command with its expected output. From PLAN-FINAL step 4, STEPS start with a Graphify query of the MUTATES files and their dependents.
 - Lanes: **Cursor** (front end, most building) · **Claude Code** (backend, sign-in, tests) · **Codex** (CI, docs, refactors) · Grok Bot (settings and CI via config-lane PRs; never product code) · **Amit** (decisions, secrets, spend, logins, deletions, live releases).
-- PRs go into `integration`. Merge only when every machine check passes, including the merge-blocking reviewer (see [TRD](./TRD.md) §8.3). Only Amit merges to `master` and runs live Convex deploys.
+- PRs go into `integration`. Merge only when every machine check passes, including the merge-blocking reviewer (see [TRD](./TRD.md) §8.3). Only Amit merges the integration→release PR, and that merge deploys the live site (`docs/RELEASE.md`). Production InsForge migrations run only through Amit's `insforge-deploy-production.yml`. *History (3 Oct): only Amit merged to `master` and ran live Convex deploys.*
 - Cadence ("Shabbat light", 3 Oct): autonomous build work runs 7 days a week; no configuration, patching or Grok Bot config runs Friday–Saturday. If something major breaks, work pauses until Sunday.
 - A ticket that fails more than 3 times stops (`blocked:amit` with reason and run links); its dependents pause; everything else continues.
 - Tooling is Bun + Turborepo. A ticket isn't done until its diagrams in `docs/diagrams/` are true.
 
-## 2. Now: weekend of 2–4 Oct 2026
+## 2. History: weekend of 2–4 Oct 2026
 
 ### 2.1 State at 3 Oct ~16:00 IDT
 - **Ticket releases and automations are paused** (Amit, 3 Oct 14:40 / PLAN-FINAL). No `ready` labels are being added.
@@ -37,7 +46,7 @@ A roadmap of phases, not a ticket list. Calendar dates are not set (UNKNOWN), ex
 ### 2.3 Tempo weekend goals (Amit, 2 Oct)
 A1 magic link only on www · A2 sign-up cap 30 with a cap test · A3 legal pages EN + HE · A4 every signed-in control works · A5 greeting shows the name · A6 AI actions answer · A7 live release by Amit (#327 + live Convex deploy). Status on Sunday: filled in by evidence (Weekend goals note).
 
-## 3. Sunday daily planner (#546), order when releases resume
+## 3. History (Oct 2026): Sunday daily planner (#546), order when releases resume
 
 | Step | Issue | Ticket |
 |---|---|---|
@@ -55,10 +64,10 @@ A1 magic link only on www · A2 sign-up cap 30 with a cap test · A3 legal pages
 | 14–16 | [#539](https://github.com/Division6066/tempo-rhythm/issues/539), [#540](https://github.com/Division6066/tempo-rhythm/issues/540), [#541](https://github.com/Division6066/tempo-rhythm/issues/541) | Tasks edit/delete; habits by local day; habit detail grid |
 | 17–20 | [#542](https://github.com/Division6066/tempo-rhythm/issues/542), [#543](https://github.com/Division6066/tempo-rhythm/issues/543), [#544](https://github.com/Division6066/tempo-rhythm/issues/544), [#545](https://github.com/Division6066/tempo-rhythm/issues/545) | Plan day view; calendar times; tracking saved; brain dump |
 
-Steps 1–3 and 4–5 can run in parallel. Steps that touch the schema (#529 on) wait for Amit's answers to #546 questions 1–5 where they apply. Each step that adds Convex functions is deployed to `ceaseless-dog-617` after merge.
+Steps 1–3 and 4–5 can run in parallel. Steps that touch the schema (#529 on) wait for Amit's answers to #546 questions 1–5 where they apply. *(History, 3 Oct: each step that added Convex functions was deployed to `ceaseless-dog-617` after merge. Convex deploys are no longer part of the flow; new backend work is InsForge, §0.)*
 Whether the Sunday-morning target still holds after the pause: UNKNOWN.
 
-## 4. Next week (from Sun 4 Oct)
+## 4. History: next week (from Sun 4 Oct)
 
 | Area | Items |
 |---|---|
@@ -119,3 +128,9 @@ Serves [PRD](./PRD.md) §15 and [TRD](./TRD.md) §5e. Every placement below is *
 | R-17 Telegram / Discord bridges | Parked (Gen 2+, §6) | — | — |
 
 Gates before these phases run: the avatar runtime licence (Live2D vs VRM, UNKNOWN), a G-1-cleared vision service for screen view (UNKNOWN), and the InsForge backend migration (`docs/backlog/INSFORGE-MIGRATION-PLAN.md`).
+
+## 9. Open questions for Amit (16 Dec 2026)
+
+1. **Roadmap location.** The updated roadmap is not in this repo. Where does it live, and should it replace this file? Until then, this file holds the October phases plus §0.
+2. **InsForge code.** Amit says the InsForge code is written. Where does it live: on `integration`, another branch, or open PRs? `convex/` is still on `integration`.
+3. **Hosting end state.** The migration plan's Stage 7 says hosting moves to InsForge deployments; the release flow uses Hostinger. Which is the end state?

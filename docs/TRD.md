@@ -4,10 +4,12 @@
 > **Base:** `02-TRD.md` (20 Sep) with its 30 Sep decision update folded in. **Changed only where the 5 Oct PRD forces it.** Each forced change is marked **(5 Oct)**.
 > `[EXTRAPOLATED]` = filled in by Claude, for Amit to confirm. `UNKNOWN` = not verifiable.
 > **Added 28 Nov 2026:** §5e Coach presence (PRD §15).
+> **Amended 16 Dec 2026:** §0 Current stack. InsForge backend, Hostinger front ends, release-branch PR flow, Bun. Convex and Vercel deploy and environment text below is marked as history. Ticket #2305.
 
 **Verdict.**
 
-- Tempo stays on Convex + Next.js + Expo, on Bun + Turborepo.
+- **(16 Dec)** Backend: InsForge. Front ends: Hostinger. Production changes only through the integration→release PR. Bun + Turborepo. See §0.
+- *(History, 5 Oct: "Tempo stays on Convex + Next.js + Expo". Superseded by §0.)*
 - Pages are markdown with JSON blocks, drawn by json-render through its plain React path.
 - Memory is one adapter on Convex over the existing `memories` table.
 - **(5 Oct)** Ticket one is now the DeepSeek V4.1 Flash seam.
@@ -15,12 +17,38 @@
 - **(5 Oct)** Modules are validated data.
 - **(5 Oct)** Language direction comes from the user's locale.
 
+## 0. Current stack (16 Dec 2026)
+
+**Verdict.** The backend is InsForge and the front ends run on Hostinger. Production changes only through the integration→release PR (`docs/RELEASE.md`). The package manager is Bun. Convex and Vercel are the previous stack: where this file still names them, that text is history.
+
+| Layer | Now | Source |
+|---|---|---|
+| Backend | InsForge: Postgres + RLS, auth, `@insforge/sdk`. Production project: `https://2idj6qn3.eu-central.insforge.app`. Preview project: repo variable `INSFORGE_PREVIEW_ORIGIN` (its project id is UNKNOWN in this doc). | `scripts/factory/hostinger-release.mjs`, `.github/workflows/insforge-deploy.yml`, `docs/backlog/INSFORGE-MIGRATION-PLAN.md` |
+| Database changes | SQL migrations in `insforge/migrations/` (29 files on 16 Dec), tests in `insforge/tests/`. Preview: `insforge-deploy.yml` applies them on a push to `integration` when `INSFORGE_DEPLOY_ENABLED` is `true`. Production: `insforge-deploy-production.yml`, run by Amit only (`plan` = read-only ledger check, `apply` = owner decision). | the two workflows; `docs/RELEASE.md` step 4 |
+| Web front end | Next.js on Hostinger Node.js hosting. Live: `https://tempoflow.dev` (health: `https://www.tempoflow.dev/api/health`). Testers use this live site; there is no separate tester site (owner, 2026-12-17). Release PRs get their own Hostinger preview. Known mismatch: `FACTORY_HOSTINGER_PREVIEW_URL` and `scripts/factory/hostinger-release.mjs` still name `https://protective-lightgoldenrodyellow-pelican-30.hostingersite.com` as the integration preview, but that address is the live site itself: `tempoflow.dev` is attached to it and it builds `release` (checked in Hostinger, 2026-12-17). Which site serves `integration`: UNKNOWN. | `scripts/factory/hostinger-release.mjs`, `docs/operations/hostinger-insforge-release.md` |
+| Branches | `integration` → preview. `release` → live site: Hostinger's Git auto-deploy builds `release` (switched 2026-12-15). `master` is the older promotion branch; it no longer changes the live site. | `docs/RELEASE.md` |
+| Release flow | Ticket PRs merge into `integration` on the five required checks (`ci`, `e2e-preview`, `secret-scan`, `config-guard`, `scope-guard`). Amit opens one integration→release PR. CodeRabbit reviews it, it needs Amit's `release-approved` label on its current head and an InsForge `plan` run printing `Pending: 0`, and Amit merges it. That merge is the deploy. | `docs/RELEASE.md` |
+| Sign-in | InsForge auth. The release checklist tests an invited-user email-code (OTP) sign-in. Whether the 5 Oct "magic link only" rule (§7.9) is retired: UNKNOWN (open question 13). | `docs/operations/hostinger-insforge-release.md` |
+| Package manager | Bun 1.3.9, `bun.lock`. Amit, 16 Dec: "Bun: it's always Bun". | `factory/SLOTS.md` |
+| Mobile | Expo shell. It still uses the Convex client and moves at plan Stage 6. `@insforge/sdk` in React Native: UNKNOWN (plan). | `docs/backlog/INSFORGE-MIGRATION-PLAN.md` |
+
+### 0.1 Where the code stands (`integration` @ 9241d71, 16 Dec)
+
+- `convex/` still exists (151 files), and the root, web and mobile `package.json` files still depend on `convex`. `convex/**` stays read-only until plan Stage 5 (AGENTS.md rule 4).
+- InsForge code on `integration`: `insforge/migrations/`, `insforge/tests/`, and 12 files under `apps/web` that import `@insforge/sdk`.
+- Amit, 16 Dec: "The Convex check only changes documentation. The code is already written." Where that InsForge code lives (on `integration`, another branch, or open PRs) is UNKNOWN (open question 11). This doc does not claim the Convex code is gone.
+
+### 0.2 What §0 supersedes
+
+- §1 rows "Back end" and "Web", §2 (environments) and §7.9–7.10 (Convex Auth sign-in) are history. They are kept below with a marker.
+- §3 to §5e and parts of §7 name Convex functions, actions and components. They are the Convex-era design (5 Oct, 28 Nov). The product behaviour they describe still stands. The InsForge equivalents are mapped in `docs/backlog/INSFORGE-MIGRATION-PLAN.md` ("Convex to InsForge mapping"). Rewriting each section for InsForge is open question 9.
+
 ## 1. Stack
 
 | Layer | Choice | Note |
 |---|---|---|
-| Back end | Convex + Convex Auth | **(5 Oct)** Magic link only, through the Auth.js Resend provider (repo `convex/auth.ts`). No Password provider, no passkeys. |
-| Web | Next.js 16 App Router PWA on Vercel | **(5 Oct)** Vercel project `tempo-web`. |
+| Back end | **Now: InsForge (§0).** *History (5 Oct): Convex + Convex Auth.* | **(5 Oct, history)** Magic link only, through the Auth.js Resend provider (repo `convex/auth.ts`). No Password provider, no passkeys. |
+| Web | Next.js 16 App Router PWA. **Now hosted on Hostinger (§0).** | *History (5 Oct): Vercel project `tempo-web`.* |
 | Mobile | Expo + NativeWind, one-to-one native shell | Newest stable Expo SDK when the shell phase starts, pinned in that ticket. The repo has `~54.0.9` today. Not in next week's batch. |
 | Styling | Tailwind v4, shadcn primitives | Anthropic palette (`04-UI-BRIEF.md`). |
 | Block rendering | `@json-render/core`, `@json-render/react`, `@json-render/react-native` | Apache-2.0. Pre-1.0: pin the exact version. **(5 Oct)** Not installed in the repo yet; the next-week batch installs it. Zod validates. |
@@ -34,21 +62,36 @@
 
 **Paths.**
 
-- **(5 Oct)** Convex code stays in `convex/`. The repo has no `packages/core` (`factory/SLOTS.md`).
+- **(5 Oct)** Convex code stays in `convex/` (read-only until plan Stage 5; new backend code is InsForge, §0). The repo has no `packages/core` (`factory/SLOTS.md`).
 - Next week's components live in their own folders under `apps/web/components/<feature>/`, per the factory component template.
 - Moving to the template layout is still UNKNOWN.
 
 ## 2. Services and environments
 
-| | dev | test / preview | live |
-|---|---|---|---|
-| Convex | `tremendous-bass-443` | `ceaseless-dog-617` | `precious-wildcat-890` |
-| Vercel | — | `preview.tempoflow.dev` | `www.tempoflow.dev` |
-| Branch | — | `integration` | `master` |
+**Now (16 Dec):** see the table in §0. In short:
 
-- **(5 Oct)** The PREVIEW target is closed: `preview.tempoflow.dev` follows `integration`. `convex-deploy-test` deploys `integration`'s `convex/` to `ceaseless-dog-617` and refuses any other key.
-- Agents merge into `integration` when every machine check passes. **Only Amit deploys to live.**
-- Values are set by interactive prompt only. RULE: a bare `npx convex env list` prints values; use the names-only form.
+| | preview | live |
+|---|---|---|
+| Branch | `integration` | `release` (Hostinger Git auto-deploy) |
+| Front end | Hostinger integration site (`FACTORY_HOSTINGER_PREVIEW_URL`) | Hostinger, `https://tempoflow.dev` |
+| Backend | InsForge preview project (`INSFORGE_PREVIEW_ORIGIN`) | InsForge `https://2idj6qn3.eu-central.insforge.app` |
+
+- Agents merge into `integration` when every required check passes. Production changes only when Amit merges the integration→release PR (`docs/RELEASE.md`).
+- Secret values are never printed or written down; names only.
+
+### 2.1 History (5 Oct): Convex + Vercel environments. Do not use.
+
+The table and notes below describe the retired Convex + Vercel setup. They are kept as a record only.
+
+> | | dev | test / preview | live |
+> |---|---|---|---|
+> | Convex | `tremendous-bass-443` | `ceaseless-dog-617` | `precious-wildcat-890` |
+> | Vercel | — | `preview.tempoflow.dev` | `www.tempoflow.dev` |
+> | Branch | — | `integration` | `master` |
+>
+> - **(5 Oct)** The PREVIEW target is closed: `preview.tempoflow.dev` follows `integration`. `convex-deploy-test` deploys `integration`'s `convex/` to `ceaseless-dog-617` and refuses any other key.
+> - Agents merge into `integration` when every machine check passes. **Only Amit deploys to live.**
+> - Values are set by interactive prompt only. RULE: a bare `npx convex env list` prints values; use the names-only form.
 
 ## 3. Provider routing (names only)
 
@@ -111,7 +154,7 @@ These are RUNTIME models. They never write Tempo's code.
 - json-render also has an "inline mode" (`catalog.prompt({ mode: "inline" })` + `pipeJsonRender`) that streams UI inside a chat reply. Whether it works with the Convex Agent's delta streaming is UNKNOWN, so the tool approach is the default.
 - **Dev skills for the factory's coding agents:** install json-render's own skills with `npx skills add vercel-labs/json-render --skill core` and `--skill react` now, and `--skill react-native` at the Expo phase. Not the `shadcn` skill (Tempo draws blocks with its own components), and never the `redux` / `zustand` / `jotai` skills (banned).
 
-## 5. Memory — the Convex adapter, kept as written
+## 5. Memory — the Convex adapter, kept as written (Convex-era design; see §0.2)
 
 | Call | On Convex |
 |---|---|
@@ -211,9 +254,9 @@ Executor (executor.sh) behind an adapter: reads plus light writes, heavy writes 
 6. BYOK keys are encrypted per user and never returned to the client. No Anthropic key in third-party code, ever.
 7. Crisis card text is fixed content, never written by a model.
 8. **(5 Oct, revised)** Data modules use only catalog components and actions and are validated before going live. Code written into a page runs only in a sandbox (an iframe without same-origin, or a Vercel Sandbox micro-VM). It never runs in the app's own process, never gets environment variables or user keys, and never runs before the user approves it.
-9. **(5 Oct)** Magic link only. Remove the passkeys flag (`NEXT_PUBLIC_ENABLE_PASSKEYS`) and the `/settings/passkeys` page.
+9. **(5 Oct, history: Convex Auth. Current sign-in: §0 and open question 13.)** Magic link only. Remove the passkeys flag (`NEXT_PUBLIC_ENABLE_PASSKEYS`) and the `/settings/passkeys` page.
 
-10. **(5 Oct)** Approval-gated sign-up: `createOrUpdateUser` in `convex/auth.ts` (Convex Auth's documented hook for refusing a sign-in) refuses any email without an approved `signupRequests` row. The magic link is sent only after approval. Approved users get the premium tier. This replaces today's open signup.
+10. **(5 Oct; the approval gate stands, the Convex Auth mechanism is history, §0.2)** Approval-gated sign-up: `createOrUpdateUser` in `convex/auth.ts` (Convex Auth's documented hook for refusing a sign-in) refuses any email without an approved `signupRequests` row. The magic link is sent only after approval. Approved users get the premium tier. This replaces today's open signup.
 
 ## 8. CI
 
@@ -259,6 +302,10 @@ Diagrams and Graphify: Graphify 0.9.74 runs on push to `integration`.
 8. **(28 Nov)** Avatar runtime: Live2D (licence fit with HARD_RULES §3 UNKNOWN) or VRM?
 9. **(28 Nov)** Which TRD sections are rewritten for InsForge, and when (§1, §5, §5a still say Convex)?
 10. **(28 Nov)** Screen-frame sample rate and cost per minute of body doubling.
+11. **(16 Dec)** Amit says the InsForge code is already written. Where does it live: on `integration` (only `insforge/` and 12 web files use `@insforge/sdk` there today), on another branch, or in open PRs? `convex/` is still on `integration` with 151 files.
+12. **(16 Dec)** Hosting target conflict: `docs/backlog/INSFORGE-MIGRATION-PLAN.md` Stage 7 and AGENTS.md (Layout) say hosting moves from Vercel to **InsForge deployments**; `docs/RELEASE.md` and this §0 say the front ends are on **Hostinger**. Which is the end state? (AGENTS.md is a guarded file, so it was not changed here.)
+13. **(16 Dec)** Sign-in: is "magic link only" (§7.9, PRD F-01) retired in favour of the InsForge email code (OTP) that the release checklist tests?
+14. **(16 Dec)** Server code: AGENTS.md names op modules under `apps/web/lib/server/ops/`, but that folder does not exist on `integration` @ 9241d71. Where do server ops live now?
 
 ## Sources
 
@@ -270,6 +317,7 @@ Diagrams and Graphify: Graphify 0.9.74 runs on push to `integration`.
 - Claude Code docs: Mods overview, Create a mod (read 5 Oct 2026)
 - Via Context7, 5 Oct: `/get-convex/agent` (agent usage, context, streaming, tool approval, RAG); Convex vector search docs; `/websites/ai-sdk_dev` DeepInfra provider; `/vercel-labs/json-render` (catalog prompt, generation modes, skills)
 - DeepInfra embeddings catalogue; Graphify, Understand Anything and Hindsight READMEs (read 5 Oct)
+- **(16 Dec)** `docs/RELEASE.md`, `docs/operations/hostinger-insforge-release.md`, `scripts/factory/hostinger-release.mjs`, `.github/workflows/insforge-deploy.yml`, `.github/workflows/insforge-deploy-production.yml`, `factory/SLOTS.md`, repo `integration` @ 9241d71; Convex/Vercel documentation sweep of 16 Dec 2026.
 - **(28 Nov)** OpenAmika README (github.com/zeekk0/OpenAmika); Animates store listings; `docs/research/companion-presence-2026-11-28.md`
 
 

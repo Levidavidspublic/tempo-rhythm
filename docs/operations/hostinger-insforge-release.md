@@ -1,6 +1,6 @@
 # Tempo production release and recovery
 
-The production release starts from the protected integration-to-master PR. GitHub's Production environment owns the backend and recovery checks. Hostinger serves the approved Git revision. The release succeeds only when the public health endpoint identifies the merged commit.
+The production release starts from the protected integration-to-release PR (`docs/RELEASE.md`; the integration-to-master PR is the older flow and no longer changes the live site). GitHub's Production environment owns the backend and recovery checks. Hostinger serves the approved Git revision. The release succeeds only when the public health endpoint identifies the merged commit.
 
 ## Before promotion
 

@@ -1,9 +1,36 @@
-# DEPLOY: release integration to production (one click)
+# DEPLOY: how Tempo reaches preview and the live site
 
-For Amit. Workflow: `.github/workflows/release.yml` ("Release to production"). Script: `scripts/factory/release-gate.mjs`.
-Times are Israel time (IDT).
+Updated 2026-12-16 (ticket #2305). **The release flow is `docs/RELEASE.md`. Read that file to ship.** This page says where things run and keeps the older flows as marked history.
 
-## The button
+## Now (16 Dec 2026)
+
+**Verdict.** Production changes only when Amit merges the integration→release PR. Hostinger's Git auto-deploy builds `release` and serves the live site. The backend is InsForge. Nothing here uses Vercel or Convex.
+
+| | Preview (internal testing) | Live |
+|---|---|---|
+| Branch | `integration` | `release` |
+| Front end | A Hostinger preview per PR. The address in `FACTORY_HOSTINGER_PREVIEW_URL` is the live site itself, not a preview (checked in Hostinger, 2026-12-17). Which site serves `integration`: UNKNOWN | Hostinger, `https://tempoflow.dev` (health: `https://www.tempoflow.dev/api/health`) |
+| Backend | InsForge preview project (repo variable `INSFORGE_PREVIEW_ORIGIN`) | InsForge `https://2idj6qn3.eu-central.insforge.app` |
+| Database changes | `insforge-deploy.yml` on a push to `integration` (when `INSFORGE_DEPLOY_ENABLED` is `true`) | `insforge-deploy-production.yml`, Amit only: `plan` must print `Pending: 0` before the release PR merges |
+| Who ships | agents merge ticket PRs when the five required checks pass | Amit merges the integration→release PR |
+
+Steps, in order (full detail in `docs/RELEASE.md`):
+
+1. Ticket PRs merge into `integration` on `ci`, `e2e-preview`, `secret-scan`, `config-guard` and `scope-guard`.
+2. Amit opens one PR from `integration` into `release`. Hostinger builds its preview; CodeRabbit reviews it.
+3. Amit checks the head, adds `release-approved` on that head, and runs the InsForge production `plan` with `reviewed_sha` = the PR head.
+4. Amit merges. Hostinger builds `release`. The health endpoint must report the full merge commit SHA.
+5. Recovery: roll back in Hostinger's Deployments panel, or open a recovery PR into `release` (`docs/RELEASE.md`, "Recover the live site"; `docs/operations/hostinger-insforge-release.md`).
+
+Package manager: Bun 1.3.9 (Amit, 16 Dec: "Bun: it's always Bun").
+
+UNKNOWN: how Hostinger's Git auto-deploy installs and builds this Bun repo. The bundle section below (27 Nov) says Hostinger cannot install with Bun and must not be pointed at a git branch; `docs/RELEASE.md` (15 Dec) says Hostinger's Git auto-deploy builds `release`. See "Open questions for Amit".
+
+## Legacy: one-click release to `master` (Vercel + Convex). History, do not use
+
+The sections below describe the older promotion flow: `.github/workflows/release.yml` ("Release to production"), `release-go.yml` and `scripts/factory/release-gate.mjs`, which open and merge an integration→`master` PR and deploy through Vercel and Convex. **The live site no longer builds from `master`** (`docs/RELEASE.md`), so nothing here changes production. Kept as a record until those workflows are retired by a config PR.
+
+### The button
 
 1. GitHub → **Levidavidspublic/tempo-rhythm** → **Actions**.
 2. Left list: **Release to production**.
@@ -12,7 +39,7 @@ Times are Israel time (IDT).
 That is the only click. Only your account (Division6066) can run it. Anyone else's run stops in the first step.
 Tick **Dry run** to run the whole gate without merging. Nothing goes live in a dry run.
 
-## Release by comment (`go`)
+### Release by comment (`go`)
 
 A second way to start the same release. The gate below does not change. Workflow: `.github/workflows/release-go.yml`. Script: `scripts/factory/release-go.mjs`.
 
@@ -30,7 +57,7 @@ Good to know:
 - Each check sends one coach message on preview (a little provider credit).
 - One-time setup: the `FACTORY_BATCH_TOKEN` token also needs **Actions: Read and write**. It starts the release and the preview acceptance as you.
 
-## What it checks (the second gate)
+### What it checks (the second gate)
 
 All checks run on the exact integration commit you released (the "gate SHA").
 
@@ -43,7 +70,7 @@ All checks run on the exact integration commit you released (the "gate SHA").
 
 Any red check or any review finding stops the release. The PR gets `blocked:amit` and a comment that lists what failed. There is no auto-fix on a release. Fix it on integration, then click again.
 
-## Then it ships (real run only)
+### Then it ships (real run only)
 
 7. Waits until GitHub says the release PR can merge (the master ruleset's required checks are green).
 8. **Convex prod** (precious-wildcat-890) deploys only if `convex/` changed since master. It deploys before the web, so the new web never calls missing functions.
@@ -53,7 +80,7 @@ Any red check or any review finding stops the release. The PR gets `blocked:amit
 12. Calls https://www.tempoflow.dev/api/health and checks it reports the new master commit.
 13. Writes the result in the run summary and as a comment on the release PR.
 
-## How long
+### How long
 
 Usually about 20 to 35 minutes:
 - preflight and the PR: 1 to 2 min
@@ -64,14 +91,14 @@ Usually about 20 to 35 minutes:
 
 Hard limits: 35 min for Bugbot, 45 min for CodeRabbit, 60 min for the PR checks, 30 min for the Vercel deployment.
 
-## What you'll see
+### What you'll see
 
 - The run page shows each job: preflight, release PR, gate CI, gate secret scans, gate E2E on preview, gate code review, gate verdict, release PR mergeable, Convex prod deploy, merge + verify production.
 - Green run = live. The summary shows the merged master commit, the Vercel deployment link, and "commit … matches" from /api/health.
 - Red run = stopped. The summary and the PR comment say where and why. If it stopped before the merge, nothing changed in production.
 - Dry run = it stops after "gate verdict" with "Dry run: release gate GREEN" (or red), and a PR comment.
 
-## Roll back (manual, never automatic)
+### Roll back (manual, never automatic)
 
 **Web (Vercel, seconds):**
 1. vercel.com → team **amit-levins-projects** → project **tempo-web**.
@@ -85,7 +112,7 @@ Hard limits: 35 min for Bugbot, 45 min for CodeRabbit, 60 min for the PR checks,
 
 **The code:** the bad change is still on master and integration. Revert it on integration with a normal PR, then click Release again.
 
-## One-time setup before the first real release (Amit, in GitHub settings)
+### One-time setup before the first real release (Amit, in GitHub settings)
 
 Status 6 Oct 2026, ~12:50 IDT. Steps 2 to 6 are **done** (approved by Amit 12:44 IDT; JSON backups of every setting before the change are kept outside the repo). Only step 1, the token, is still open.
 The workflow checks all of these in preflight and names any that are missing. A dry run works before they are done. It just reports them.
@@ -108,11 +135,11 @@ The workflow checks all of these in preflight and names any that are missing. A 
 
 Why not squash into master? A squash commit is never in integration's history. So every later release conflicts again and needs step 5 again. If you still want squash, set repo variable `RELEASE_MERGE_METHOD=squash` and redo step 5 after each release.
 
-## Optional: a second click (off by default)
+### Optional: a second click (off by default)
 
 You asked for one click, so the merge needs no approval. If you ever want a confirm button, create a GitHub environment named `release-approval` with required reviewer Division6066. Then add `environment: release-approval` to the `pr-ready` job in release.yml (one line, config PR). GitHub then shows **Review deployments → Approve** after the gate is green. Don't put the reviewer on **Production**: Vercel also writes that environment, and the Convex job uses it.
 
-## Settings it reads (names only)
+### Settings it reads (names only)
 
 | Name | Kind | Needed for | Exists (6 Oct 2026) |
 |---|---|---|---|
@@ -129,7 +156,10 @@ You asked for one click, so the merge needs no approval. If you ever want a conf
 
 `deploy-live.yml` skips master pushes made by this workflow (commit trailer `Release-Workflow: release.yml`). That way one release never deploys twice.
 
-## Hostinger bundle (not a deploy)
+## Hostinger standalone bundle (27 Nov, manual upload path)
+
+> **Status (16 Dec):** written before Hostinger's Git auto-deploy of `release` (2026-12-15). Whether this manual bundle is still needed, and whether its "never point Hostinger at a git branch" rule still holds, is UNKNOWN (see "Open questions for Amit"). `NEXT_PUBLIC_CONVEX_URL` is still listed because `scripts/build-standalone.ts` requires it today; that is a code fact, not a Convex deploy step.
+
 
 This does not deploy Tempo, and it does not change tempoflow.dev DNS. Scout or Grok Bot cut over only after a site is live. Do not push the tarball or `dist/hostinger` to any branch, and do not create a deploy branch.
 
@@ -213,3 +243,9 @@ Never set on the bundle or on Hostinger:
 ### Not done
 
 No Hostinger upload. No DNS change for tempoflow.dev. No production env values in this repo. Whether Hostinger's install step deletes a prebuilt `node_modules` when the build command is empty: UNKNOWN. The root `package.json` does not list those packages, so an install cannot restore them. Confirm that on the first real upload before relying on this bundle.
+
+## Open questions for Amit (16 Dec 2026)
+
+1. **Hostinger build path.** `docs/RELEASE.md` says Hostinger's Git auto-deploy builds `release`. The bundle section says Hostinger cannot install with Bun (npm, yarn and pnpm only, docs checked 2026-11-27) and must not be pointed at a git branch. How does the live build install this Bun repo today, and is the manual bundle retired?
+2. **Legacy workflows.** `release.yml` and `release-go.yml` still open and merge an integration→`master` PR, and `deploy-live.yml` still carries a `legacy-vercel-convex` provider path next to `hostinger-insforge`. Retire them in a config PR, or keep them as a recovery path?
+3. **Build-time names.** `scripts/build-standalone.ts` still requires `NEXT_PUBLIC_CONVEX_URL` and the Firebase public names. Drop them once the InsForge port is the only backend?
