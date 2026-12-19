@@ -95,7 +95,8 @@ export async function query(url, method, input, subject, admin, single){
       assert.ok(method==='PATCH' && where)
       sql='update '+source+' set '+fields.map(k=>safe(k)+'='+bind(input[k])).join(',')+where+' returning '+columns
     }
-    const rows=(await tx.query(sql,values)).rows
+    // PostgreSQL JSON preserves date-only columns and array values as PostgREST does.
+    const rows=(await tx.query('with result as ('+sql+') select row_to_json(result) as data from result',values)).rows.map(r=>r.data)
     if(single){assert.equal(rows.length,1);return rows[0]}
     return rows
   })
