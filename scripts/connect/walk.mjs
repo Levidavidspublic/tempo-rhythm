@@ -38,7 +38,7 @@ try{
       assert.equal(r.http,200)
       if(!publicPages.includes(path)){
         const key=path==='/onboarding'?'/today':path.startsWith('/p/')?'/notes/:id':path.startsWith('/week/')?'/week':path.replace(/\[\w+\]/,':id')
-        const [,screen,title]=defs.find(m=>m[2]===key)
+        const [,screen,,title]=defs.find(m=>m[2]===key)
         await p.locator('[data-screen="'+screen+'"] '+pane).waitFor({timeout:22000})
         await expect(p.locator('h1')).toHaveText(title)
         await expect(p.locator('.content')).not.toContainText('This item is unavailable.')
@@ -52,7 +52,7 @@ try{
       assert.equal(new URL(p.url()).pathname,path==='/onboarding'?'/today':target)
       await p.evaluate(()=>document.fonts.ready)
       await p.waitForTimeout(330)
-      assert.equal(await p.locator('[role=alert]:visible').count(),0)
+      assert.equal(await p.locator('[role=alert]:visible:not(#__next-route-announcer__)').count(),0)
     }
     await inspect(p,r,dir+'/screens')
     r.status??=status(r)
