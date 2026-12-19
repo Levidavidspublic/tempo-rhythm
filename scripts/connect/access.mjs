@@ -1,4 +1,4 @@
-import {launch,page,signIn,diagnose,visit,button,expect,pane,assert,records} from './session.mjs'
+import {origin,launch,page,signIn,diagnose,visit,button,expect,pane,assert,records} from './session.mjs'
 import {mkdirSync} from 'node:fs'
 const dir='../evidence/access-'+Date.now()
 mkdirSync(dir,{recursive:true})
@@ -10,7 +10,7 @@ const tokens=async status=>assert.equal((await p.request.post('/api/connect/toke
 const denied=async()=>{
  const r=await p.request.get('/today',{maxRedirects:0})
  assert.equal(r.status(),307)
- assert.equal(new URL(r.headers().location).searchParams.get('next'),'/today')
+ assert.equal(new URL(r.headers().location,origin).searchParams.get('next'),'/today')
  await tokens(403)
 }
 try{
