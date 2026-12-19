@@ -1,4 +1,5 @@
 import { useContext, useLayoutEffect, useState } from "react";
+import { Agents } from "./Agents";
 import { fail, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { Agenda } from "./Calendar";
@@ -310,6 +311,7 @@ function QuickAdd({ project, primary = !project }: { project?: Note; primary?: b
   );
 }
 function TaskSheet({ task, close }: { task: Task; close: () => void }) {
+  const {mock}=useFlow();
   const { rows, cal, update } = useFlow();
   const projects = rows.notes.filter((n) => n.pageType === "project");
   const current = projects.find((p) => matches(task, p));
@@ -325,6 +327,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Task details">
+      {!mock && <Agents key={task._id} task={task._id} />}
       <Form
         after={() => { text.clear(); close(); }}
         submit={(d) => {
