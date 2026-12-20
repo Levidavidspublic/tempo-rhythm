@@ -46,3 +46,4 @@ Test it in 3 steps:
 Not done yet: P07 onward (uploads).
 Needs Amit: apply the `tempo-chat-history` migration (your step). Add a "Chat" link to the nav when you want it (open `/chat` by address for now).
 - END 2026-12-20 21:41 (Claude scheduled run 4)
+- START 2026-12-20 22:26 (Claude scheduled run 5)
