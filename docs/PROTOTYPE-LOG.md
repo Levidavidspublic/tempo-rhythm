@@ -13,3 +13,4 @@ Test it in 3 steps:
 Not done yet: P04 onward. No screen changed yet, so nothing to click.
 Needs Amit: P18 licence call (OmniAgent is AGPL-3.0, Tempo is MIT; contract says copy OmniAgent's skill files unchanged). Branch name (contract vs schedule). GLM 5.3 Flash model id and price on DeepInfra. Chromium on the VPS fails to launch, so browser tests and C6 screenshots cannot run here.
 - END 2026-12-20 18:44 (Claude scheduled run 1)
+- START 2026-12-20 19:26 (Claude scheduled run 2)
