@@ -47,3 +47,13 @@ Not done yet: P07 onward (uploads).
 Needs Amit: apply the `tempo-chat-history` migration (your step). Add a "Chat" link to the nav when you want it (open `/chat` by address for now).
 - END 2026-12-20 21:41 (Claude scheduled run 4)
 - START 2026-12-20 22:26 (Claude scheduled run 5)
+
+## Run 5 — 2026-12-20 (Claude)
+Done: P07 uploads on `/chat`. "Add a file" takes a .txt or .md file, cuts it into parts and saves them. Pictures are kept as "not read yet". PDF and Word say "not supported yet". Files over 10 MB and other types are refused with a plain line. The raw file is never stored.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-sources.test.tsx` → 15 pass.
+3. On the preview (after the `tempo-sources` migration), open `/chat`, press "Add a file" and pick a short .md file. A chip shows its name and "ready". Try a .pdf: a plain "not supported yet" line shows.
+Not done yet: P08 onward (link fetching). Answers do not read the files yet (P09).
+Needs Amit: apply the `tempo-sources` migration (your step). Say if you want a PDF / Word reader added (it needs a new library; I will check its licence first).
+- END 2026-12-20 22:44 (Claude scheduled run 5)
