@@ -25,3 +25,13 @@ Not done yet: P05 onward.
 Needs Amit: set `BYOK_ENCRYPTION_KEY` (32 random bytes, base64) on the preview host, by name. Apply the `ai_keys` migration (your step). Browser tests: `/usr/bin/chromium` crashes on the VPS, but Playwright's headless shell in `~/.cache/ms-playwright` works; the test config could point there.
 - END 2026-12-20 19:48 (Claude scheduled run 2)
 - START 2026-12-20 20:26 (Claude scheduled run 3)
+
+## Run 3 — 2026-12-20 (Claude)
+Done: P05 model menu and Fast / Think / Super thinking switch, on a new Chat screen (`/chat`). PARTIAL: the old Coach screen runs on Convex, which is frozen, so it is unchanged.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-universal-chat.test.tsx` → 14 pass.
+3. On the preview (after the migration), sign in and open `/chat`. Pick a model and Think, send a message. The answer ends with "Tempo AI · Think". UNKNOWN: not clicked through in a real browser in this run.
+Not done yet: P06 onward (saving chats, history).
+Needs Amit: apply the `tempo-chat-meta` migration (your step). Say if the Coach screen should move to the new chat later (it needs the Convex freeze lifted or an InsForge port).
+- END 2026-12-20 20:43 (Claude scheduled run 3)
