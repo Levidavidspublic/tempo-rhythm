@@ -70,3 +70,4 @@ Test it in 3 steps:
 Not done yet: P09 onward (answers use your files and links).
 Needs Amit: apply the `tempo-source-links` migration after `tempo-sources` (your step). UNKNOWN: DNS rebinding is not fully closed; say if you want a pinned connection before links go live.
 - END 2026-12-21 01:05 (Claude scheduled run 7)
+- START 2026-12-21 01:27 (Claude scheduled run 8)
