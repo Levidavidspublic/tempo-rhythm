@@ -60,3 +60,13 @@ Needs Amit: apply the `tempo-sources` migration (your step). Say if you want a P
 - START 2026-12-20 23:26 (Claude scheduled run 6)
 - NOTE run 6 has no END line and left no changes (it stopped early).
 - START 2026-12-21 00:27 (Claude scheduled run 7)
+
+## Run 7 — 2026-12-21 (Claude)
+Done: P08 link fetching (server side). `POST /api/sources/link` reads a web page and saves its text as a source. Unsafe links are refused: not https, private or local addresses, cloud metadata, redirects to private addresses, more than 3 redirects, over 2 MB, over 10 seconds, files that are not pages or text. A refused link is saved as "failed" with the reason.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-source-links.test.tsx` → 32 pass.
+3. `bun run typecheck && bun run lint` → pass. There is no "Add a link" box on `/chat` yet, so the screen does not change.
+Not done yet: P09 onward (answers use your files and links).
+Needs Amit: apply the `tempo-source-links` migration after `tempo-sources` (your step). UNKNOWN: DNS rebinding is not fully closed; say if you want a pinned connection before links go live.
+- END 2026-12-21 01:05 (Claude scheduled run 7)
