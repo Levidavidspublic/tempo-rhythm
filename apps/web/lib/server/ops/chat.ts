@@ -2,6 +2,8 @@
 // Built-in calls go through the budget guard (P03). The user's own key answers when it lists the model (P04).
 // P06: every answer is saved with `chat_thread` (insforge/migrations/20261221035000_tempo-chat-history.sql).
 // A saved chat's history comes from the database, not the browser. Chats are archived, never deleted.
+// P09: each question searches the user's files, links and past chats (top 8). The hits go in as data,
+// not instructions, and the answer carries chips only for the sources it cites.
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
@@ -22,6 +24,13 @@ import {
   parseThreadSummaries,
   type SavedTurn,
 } from "../../conversationHistory";
+import {
+  contextMessage,
+  EMPTY_CONTEXT,
+  finishAnswer,
+  type SourceChip,
+  searchContext,
+} from "../../sources/search";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
 
@@ -38,7 +47,12 @@ export type ChatDeps = {
   provider?: ProviderDeps;
 };
 
-export type SavedChat = { id: string; title: string; archivedAt: number | null; turns: SavedTurn[] };
+export type SavedChat = {
+  id: string;
+  title: string;
+  archivedAt: number | null;
+  turns: SavedTurn[];
+};
 
 export type ChatReply =
   | { models: ModelOption[] }
@@ -51,6 +65,7 @@ export type ChatReply =
       intensityApplied: boolean;
       chatId: string | null;
       saved: boolean;
+      sources: SourceChip[];
     }
   | { error: string; code: "bad_input" | "bad_model" | "budget" | "provider" | "unavailable" };
 
@@ -181,8 +196,12 @@ export async function chatOp(
     history = parseHistory(saved.turns.map(({ role, content }) => ({ role, content })));
   }
 
+  // P09: sources that match the question. A failed search just means no sources.
+  const found = await searchContext(u, text, chatId, { db: deps.db }).catch(() => EMPTY_CONTEXT);
+  const context = contextMessage(found);
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM },
+    ...(context ? [{ role: "system" as const, content: context }] : []),
     ...history,
     { role: "user", content: text },
   ];
@@ -197,6 +216,8 @@ export async function chatOp(
     return { error: plainError(e), code: "provider" };
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
+  const answer = finishAnswer(out.text, found);
+  const answerText = answer.text || out.text;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
@@ -208,7 +229,7 @@ export async function chatOp(
         id: chatId,
         title: chatTitleFrom(text),
         user: text,
-        assistant: out.text,
+        assistant: answerText,
         model,
         intensity,
         provider: out.provider,
@@ -223,11 +244,12 @@ export async function chatOp(
     saved = false;
   }
   return {
-    text: out.text,
+    text: answerText,
     meta: { model, intensity, byok: out.byok },
     intensityApplied: out.intensityApplied,
     chatId,
     saved,
+    sources: answer.sources,
   };
 }
 

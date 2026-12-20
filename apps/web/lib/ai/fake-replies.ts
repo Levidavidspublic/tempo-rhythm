@@ -38,3 +38,16 @@ export function fakeReplyFor(tag: string | null): string {
   if (!tag) return FAKE_DEFAULT_REPLY;
   return FAKE_REPLIES[tag] ?? FAKE_DEFAULT_REPLY;
 }
+
+/** P09: when the prompt has a SOURCES block, the fake answer cites its first two tags. */
+export function fakeCitedReply(
+  messages: readonly { role: string; content: string }[]
+): string | null {
+  for (const m of messages) {
+    if (m.role !== "system" || !m.content.includes("<<<SOURCES")) continue;
+    const refs = [...m.content.matchAll(/^\[(S\d{1,2})\] /gm)].map((hit) => hit[1]).slice(0, 2);
+    if (refs.length)
+      return `From your notes: start with one small step. ${refs.map((r) => `[${r}]`).join(" ")}`;
+  }
+  return null;
+}

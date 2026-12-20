@@ -51,6 +51,11 @@ export const en = {
     "PDF and Word files are not supported yet. Save it as .txt or .md, or paste the text.",
   "uc.fileBadText": "This file is not plain text we can read. Try a .txt or .md file.",
   "uc.fileError": "That file didn't upload. Try again in a moment.",
+  "uc.sources": "Sources for this answer",
+  "uc.sourceFile": "file",
+  "uc.sourceLink": "link",
+  "uc.sourceChat": "past chat",
+  "uc.sourceNoName": "Untitled",
 };
 
 export const he: typeof en = en;

@@ -3,6 +3,7 @@
 // small label under each answer (model · intensity · "your key"). Layout follows the chat
 // references in the universal chat spec; the look is Tempo's own classes.
 // P07: "Add a file" uploads one .txt or .md file (images kept, not read yet) and shows a chip.
+// P09: an answer shows chips for the sources it cites (files, links, past chats).
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -23,7 +24,9 @@ import {
   splitArchived,
 } from "@/lib/conversationHistory";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
+import { parseChips, type SourceChip } from "@/lib/sources/search";
 import { ChatHistory } from "./ChatHistory";
+import { SourceChips } from "./SourceChips";
 
 const WORD = { fast: "uc.fast", think: "uc.think", super: "uc.super" } as const;
 
@@ -38,7 +41,14 @@ const UPLOAD_ERROR: Record<
   bad_text: "uc.fileBadText",
 };
 
-export type Turn = { id: string; role: "user" | "assistant"; content: string; meta?: AnswerMeta };
+export type Turn = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  meta?: AnswerMeta;
+  /** P09: the sources this answer cites. */
+  sources?: SourceChip[];
+};
 
 type Translate = ReturnType<typeof useLocale>["t"];
 
@@ -237,6 +247,9 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
               {turn.content}
             </p>
+            {turn.role === "assistant" && turn.sources?.length ? (
+              <SourceChips sources={turn.sources} />
+            ) : null}
             {turn.role === "assistant" && turn.meta ? <AnswerLabel meta={turn.meta} /> : null}
           </div>
         ))}
@@ -537,7 +550,13 @@ export function UniversalChat() {
         const meta = out.meta as AnswerMeta;
         setTurns((all) => [
           ...all,
-          { id: newId(), role: "assistant", content: String(out.text), meta },
+          {
+            id: newId(),
+            role: "assistant",
+            content: String(out.text),
+            meta,
+            sources: parseChips(out.sources),
+          },
         ]);
         if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
