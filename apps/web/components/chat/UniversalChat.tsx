@@ -2,6 +2,7 @@
 // Universal chat (contract P05, P06): saved chats with history, a model menu, a Fast / Think / Super thinking switch, and a
 // small label under each answer (model · intensity · "your key"). Layout follows the chat
 // references in the universal chat spec; the look is Tempo's own classes.
+// P07: "Add a file" uploads one .txt or .md file (images kept, not read yet) and shows a chip.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -21,9 +22,21 @@ import {
   parseThreadSummaries,
   splitArchived,
 } from "@/lib/conversationHistory";
+import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { ChatHistory } from "./ChatHistory";
 
 const WORD = { fast: "uc.fast", think: "uc.think", super: "uc.super" } as const;
+
+const UPLOAD_ERROR: Record<
+  UploadErrorCode,
+  "uc.fileTooBig" | "uc.fileEmpty" | "uc.fileBadType" | "uc.fileNotSupported" | "uc.fileBadText"
+> = {
+  too_big: "uc.fileTooBig",
+  empty: "uc.fileEmpty",
+  bad_type: "uc.fileBadType",
+  not_supported: "uc.fileNotSupported",
+  bad_text: "uc.fileBadText",
+};
 
 export type Turn = { id: string; role: "user" | "assistant"; content: string; meta?: AnswerMeta };
 
@@ -156,12 +169,57 @@ export type UniversalChatViewProps = {
   onIntensity: (value: Intensity) => void;
   onInput: (text: string) => void;
   onSend: () => void;
+  /** P07: files added to this chat. */
+  uploads?: readonly UploadChip[];
+  uploading?: boolean;
+  onUpload?: (file: File) => void;
 };
+
+export type UploadChip = { id: string; name: string; status: SourceStatus; chunks: number };
+
+/** The chips for files added to this chat: name, then "ready" or "not read yet". */
+export function UploadChips({ uploads }: { uploads: readonly UploadChip[] }) {
+  const { t } = useLocale();
+  if (uploads.length === 0) return null;
+  return (
+    <ul
+      className="tp-upload-chips"
+      data-component="UploadChips"
+      aria-label={t("uc.files")}
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "var(--tp-space-2, 8px)",
+        listStyle: "none",
+        margin: 0,
+        padding: 0,
+      }}
+    >
+      {uploads.map((file) => (
+        <li
+          key={file.id}
+          className="tp-chip"
+          data-status={file.status}
+          style={{ maxWidth: "100%", minWidth: 0, whiteSpace: "normal" }}
+        >
+          <span dir="auto" style={{ overflowWrap: "anywhere" }}>
+            {file.name}
+          </span>
+          <span className="tp-muted">
+            {" "}
+            · {file.status === "ready" ? t("uc.fileReady") : t("uc.fileNotRead")}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function UniversalChatView(props: UniversalChatViewProps) {
   const { t } = useLocale();
   const inputId = useId();
   const { turns, busy, error, notice, input } = props;
+  const fileRef = useRef<HTMLInputElement>(null);
   return (
     <section
       className="tp-universal-chat"
@@ -197,6 +255,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
         }}
       >
         <div className="tp-composer__box">
+          <UploadChips uploads={props.uploads ?? []} />
           <label className="tp-sr-only" htmlFor={inputId}>
             {t("uc.message")}
           </label>
@@ -217,6 +276,32 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             }}
           />
           <div className="tp-composer__bar" style={{ flexWrap: "wrap" }}>
+            {props.onUpload ? (
+              <>
+                <input
+                  ref={fileRef}
+                  id={`${inputId}-file`}
+                  type="file"
+                  hidden
+                  accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp,.pdf,.docx"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) props.onUpload?.(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="tp-btn tp-btn--secondary tp-btn--sm"
+                  data-component="AddFile"
+                  title={t("uc.fileHint")}
+                  disabled={busy || props.uploading}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  {props.uploading ? t("uc.uploading") : t("uc.addFile")}
+                </button>
+              </>
+            ) : null}
             <ModelPicker
               models={props.models}
               model={props.model}
@@ -292,6 +377,48 @@ export function UniversalChat() {
   const [listError, setListError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const listRun = useRef(0);
+  // P07: files added to this chat.
+  const [uploads, setUploads] = useState<UploadChip[]>([]);
+  const [uploading, setUploading] = useState(false);
+
+  const upload = useCallback(
+    async (file: File) => {
+      setError(null);
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setError(t("uc.fileTooBig"));
+        return;
+      }
+      setUploading(true);
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        if (chatId) form.append("chatId", chatId);
+        const res = await fetch("/api/sources/upload", {
+          method: "POST",
+          headers: { "x-tempo-session": "1" },
+          body: form,
+        });
+        const out = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        const source = out.source as Record<string, unknown> | undefined;
+        if (res.ok && source && typeof source.id === "string") {
+          const chip: UploadChip = {
+            id: source.id,
+            name: String(source.name ?? file.name),
+            status: source.status === "ready" ? "ready" : "not_read",
+            chunks: Number(source.chunks ?? 0),
+          };
+          setUploads((list) => [...list, chip]);
+        } else {
+          setError(t(UPLOAD_ERROR[out.code as UploadErrorCode] ?? "uc.fileError"));
+        }
+      } catch {
+        setError(t("uc.fileError"));
+      } finally {
+        setUploading(false);
+      }
+    },
+    [chatId, t]
+  );
 
   useEffect(() => {
     let live = true;
@@ -359,6 +486,7 @@ export function UniversalChat() {
         if (chat && typeof chat === "object") {
           setChatId(id);
           setTurns(toTurns(chat.turns));
+          setUploads([]);
           setNotice(null);
         } else {
           setError(typeof out.error === "string" ? out.error : t("uc.chatGone"));
@@ -390,6 +518,7 @@ export function UniversalChat() {
     if (busy) return;
     setChatId(null);
     setTurns([]);
+    setUploads([]);
     setError(null);
     setNotice(null);
   }, [busy]);
@@ -467,6 +596,9 @@ export function UniversalChat() {
             if (error) setError(null);
           }}
           onSend={() => void send()}
+          uploads={uploads}
+          uploading={uploading}
+          onUpload={(file) => void upload(file)}
         />
       </div>
     </div>

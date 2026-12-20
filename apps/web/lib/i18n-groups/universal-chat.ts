@@ -38,6 +38,19 @@ export const en = {
   "uc.historyError": "Your chats didn't load. Try again in a moment.",
   "uc.chatGone": "That chat is not there anymore.",
   "uc.notSaved": "This answer is not saved yet. It stays on screen.",
+  "uc.addFile": "Add a file",
+  "uc.fileHint": "Text or Markdown, up to 10 MB. Pictures are kept for later.",
+  "uc.uploading": "Adding…",
+  "uc.files": "Files in this chat",
+  "uc.fileReady": "ready",
+  "uc.fileNotRead": "not read yet",
+  "uc.fileTooBig": "This file is too big. The limit is 10 MB.",
+  "uc.fileEmpty": "This file is empty.",
+  "uc.fileBadType": "This file type is not supported. Try a .txt or .md file.",
+  "uc.fileNotSupported":
+    "PDF and Word files are not supported yet. Save it as .txt or .md, or paste the text.",
+  "uc.fileBadText": "This file is not plain text we can read. Try a .txt or .md file.",
+  "uc.fileError": "That file didn't upload. Try again in a moment.",
 };
 
 export const he: typeof en = en;
