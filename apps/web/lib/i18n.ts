@@ -6,6 +6,7 @@ import * as habitsCopy from "./i18n-groups/habits";
 import * as settingsCopy from "./i18n-groups/settings";
 import * as starterTemplatesCopy from "./i18n-groups/starter-templates";
 import * as youCopy from "./i18n-groups/you";
+import * as aiKeysCopy from "./i18n-groups/ai-keys";
 
 export const LANG_STORAGE_KEY = "tempo-lang";
 
@@ -563,6 +564,7 @@ const en = {
   ...coachChatCopy.en,
   ...settingsCopy.en,
   ...extrasCopy.en,
+  ...aiKeysCopy.en,
   // Executor: Settings · Connections and the coach's "Look in my apps" (TEMPO-B07-08).
   // Placed after the groups on purpose: Executor can be connected now, so the Integrations
   // notice (set.integ.n*, first written in i18n-groups/settings.ts) no longer says nothing is.

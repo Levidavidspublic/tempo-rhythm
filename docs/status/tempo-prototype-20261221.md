@@ -11,7 +11,7 @@ Results: PASS, PARTIAL, BLOCKED or TODO. Every check runs on Amit's VPS with Bun
 | P01 | Status file and env names | PASS |
 | P02 | Provider module and fake provider | PASS |
 | P03 | Budget guard and usage ledger | PASS |
-| P04 | Bring-your-own keys | TODO |
+| P04 | Bring-your-own keys | PASS (C6 partial) |
 | P05 | Model picker and intensity switch | TODO |
 | P06 | Chat history | TODO |
 | P07 | Uploads | TODO |
@@ -64,3 +64,17 @@ Results: PASS, PARTIAL, BLOCKED or TODO. Every check runs on Amit's VPS with Bun
   `cd <scratch> && bun add @electric-sql/pglite@0.2.17 && bun test ./migration-proof.test.ts` → 1 pass. The test applies `scripts/insforge-local/stub.sql` and every migration as `project_admin`, records 3 rows, checks `spent_today('tempo') = 0.25` (BYOK and other apps excluded), runs the undo, and checks the table is renamed to `_to_delete_ai_usage` with all 3 rows kept.
 - C2 typecheck, C3 lint, C5 four scans: pass.
 - Not applied to any InsForge project (Amit's step).
+
+### P04 Bring-your-own keys — PASS (C6 partial, see below)
+- Files: `insforge/migrations/20261221020000_tempo-ai-keys.sql`, `insforge/undo/tempo_ai_keys.sql`, `apps/web/lib/ai/byok.ts`, `apps/web/lib/server/ops/ai-keys.ts`, `apps/web/app/api/ai-keys/route.ts`, `apps/web/components/settings/AiKeys.tsx`, `tests/unit/tempo-ai-keys.test.tsx`.
+- Small extras, needed to reach the screen and for rule 11 (i18n): `apps/web/app/(tempo)/settings/ai-keys/page.tsx` (new page), `apps/web/lib/i18n-groups/ai-keys.ts` (new copy, Hebrew falls back to English), 2 lines in `apps/web/lib/i18n.ts`, 1 line in `apps/web/components/settings/SettingsIndex.tsx` (Settings → AI keys row).
+- `ai_keys` table (row security on, `revoke all`) and `ai_key(u, op, a)` with `add / list / remove / get / resolve`, service role only. Up to 20 keys. Remove is a soft delete and clears the sealed key.
+- The sealed key is base64 text, not `bytea` as TRD §3.1 says, so it passes through the JSON rpc as is. Notes for ticket sync.
+- AES-256-GCM with `BYOK_ENCRYPTION_KEY` (32 bytes, base64). The user id and key id are bound in (AAD), so a copied ciphertext opens nowhere else. A missing or wrong-size server key fails closed.
+- Presets: DeepInfra, Together, OpenAI, Anthropic (its OpenAI-compatible endpoint), Google, Mistral, Groq, custom https URL. No gateways: openrouter.ai is refused. Custom URLs: https only, no IP literal, no localhost / `.local` / `.internal`. DNS checks after resolution: UNKNOWN until P08.
+- `bun test tests/unit/tempo-ai-keys.test.tsx`: 14 pass, 0 fail. Proves: the API response (add and list) never holds the key or the sealed text; user B cannot list, test, remove or use user A's key; no `BYOK_ENCRYPTION_KEY` → add fails with a clear message and stores nothing; Test sends one 1-token request; `provider.chat` uses the user's key for a listed model and marks `byok=true`, cost 0; another user goes to the built-in provider; the screen shows only `…abcd`.
+- Migration proof on local PGlite (same scratch folder as P03): `bun test ./ai-keys-proof.test.ts` → 1 pass. Applies stub + all migrations, adds a key through the real op, checks user isolation and `resolve`, checks the `authenticated` role cannot call `ai_key`, runs the undo, and checks the table is renamed to `_to_delete_ai_keys` with its row kept.
+- C1 install: pass (no new dependency). C2 typecheck: pass. C3 lint: pass. C5 four scans: pass.
+- C4 `bun scripts/test-suites.ts unit`: 4,849 pass, 3 fail. The 3 are the same browser tests that failed before this branch (see P02). An i18n test caught the word "must" in my copy; fixed, `apps/web/lib/i18n.test.ts` passes.
+- C6: Chromium from `/usr/bin/chromium` crashes on the VPS, but Playwright's own headless shell (`~/.cache/ms-playwright/chromium_headless_shell-1243`) works. Screens rendered from the real component with the app CSS (no Tailwind build) and shot at 390×844 and 1280×900: `/tmp/tempo-proto/P04-390.png`, `/tmp/tempo-proto/P04-1280.png`. Automatic checks at both widths: no sideways scroll, no clipped text, no overlapping text. Tab reaches the buttons and `:focus-visible` matches. UNKNOWN: the focus ring colour and the final look, because the preview has no Tailwind build; the builder could not view the images from the cloud run.
+- Not wired yet: the chat op does not call `userEndpointResolver` (P05 does that). Not applied to any InsForge project (Amit's step).
