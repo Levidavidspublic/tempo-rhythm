@@ -1,0 +1,341 @@
+import { build } from "bun";
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { chromium } from "@playwright/test";
+import { practice } from "../../lib/insforge/flow/practice";
+
+test("Flow only restores unsaved work in the same account and tab", async () => {
+  const built = await build({
+    entrypoints: [`${import.meta.dir}/tab-fixture.tsx`],
+    target: "browser",
+    define: { "process.env": '{"NODE_ENV":"production"}' },
+    loader: { ".css": "text" },
+    plugins: [
+      {
+        name: "tab-fixture",
+        setup(build) {
+          build.onResolve({ filter: /tab-fixture\.tsx$/ }, ({ path }) => ({
+            path,
+            namespace: "test",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "test" }, () => ({
+            loader: "tsx",
+            resolveDir: import.meta.dir,
+            contents: `
+            import {createRoot} from "react-dom/client";
+            import {LocaleProvider} from "../providers/LocaleProvider";
+            import {ThemeProvider} from "../providers/ThemeProvider";
+            import {Workspace} from "./App";
+            const client=new Proxy({}, {get:(_,key)=>(...args)=>window.invoke(window.fixtureOwner,key,args)});
+            const root=createRoot(document.body);
+            const exit=()=>root.render(null);
+            const account=await client.account();
+            if(account.user.id!==window.fixtureOwner)throw new Error("Wrong fixture account");
+            window.mountedOwner=account.user.id;
+            root.render(<LocaleProvider><ThemeProvider>
+              <Workspace session={{client,account,status:"approved"}} path={location.pathname}
+                mock={false} exit={exit} invalidate={exit} />
+            </ThemeProvider></LocaleProvider>);
+          `,
+          }));
+        },
+      },
+    ],
+  });
+  const js = await built.outputs[0].text();
+  const browser = await chromium.launch({
+    executablePath: [chromium.executablePath(), "/usr/bin/chromium"].find(existsSync),
+  });
+  try {
+    for (const width of [390, 1280]) {
+      const account = async () => {
+        const { client, account } = practice();
+        const uid = account.user.id;
+        await client.updateProfile(uid, { onboardedAt: 1 });
+        return { client, uid };
+      };
+      const first = await account();
+      // Bind each loaded document to its own client. A late call from the
+      // previous document cannot read data for a different account.
+      const accounts = new Map([[first.uid, first.client]]);
+      let active = first;
+      const note = await first.client.create(first.uid, "notes", {
+        id: crypto.randomUUID(),
+        title: "Original",
+        body: "Saved",
+        pageType: "plain",
+      });
+      const page = await browser.newPage({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      });
+      const origin = "http://127.0.0.1";
+      await page.route("**/*", (route) =>
+        new URL(route.request().url()).origin === origin
+          ? route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" })
+          : route.abort()
+      );
+      await page.exposeFunction("invoke", (owner: string, name: string, args: unknown[]) => {
+        const client = accounts.get(owner);
+        if (!client || !Object.hasOwn(client, name)) throw Error("Unknown operation");
+        return Reflect.apply(client[name as keyof typeof client], client, args);
+      });
+      let discard = false;
+      page.on("dialog", (dialog) =>
+        dialog.type() === "confirm" && !discard ? dialog.dismiss() : dialog.accept()
+      );
+      const open = async (path?: string) => {
+        if (path) await page.goto(origin + path);
+        else await page.reload();
+        await page.evaluate((id) => {
+          Object.defineProperty(window, "fixtureOwner", { value: id });
+        }, active.uid);
+        await page.addScriptTag({ type: "module", content: js });
+        await page.locator(".content>fieldset").waitFor();
+        expect(await page.evaluate(() => Reflect.get(window, "mountedOwner"))).toBe(active.uid);
+      };
+      const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
+      const quick = page.locator("input[name=task]");
+      const field = page.locator("dialog input[name=title]");
+      const description = page.locator("dialog textarea[name=description]");
+      const submit = page.locator("dialog button[type=submit]");
+      await open("/tasks");
+      await quick.fill("Buy camera bag");
+      await open();
+      expect(await quick.inputValue()).toBe("Buy camera bag");
+      await button("Add task").click();
+      await button("Buy camera bag").click();
+      await field.fill("Buy lens case");
+      await description.fill("Check the dimensions");
+      const due = page.locator("dialog input[name=due]");
+      const duration = page.locator("dialog input[name=duration]");
+      await due.fill("2027-01-21");
+      await duration.fill("35");
+      const choices = { priority: "high", energy: "low", flex: "fixed", status: "in_progress" };
+      const option = (name: string) => page.locator(`dialog select[name=${name}]`);
+      for (const [name, value] of Object.entries(choices)) await option(name).selectOption(value);
+      await open();
+      expect(await quick.inputValue()).toBe("");
+      await button("Buy camera bag").click();
+      expect(await field.inputValue()).toBe("Buy lens case");
+      expect(await description.inputValue()).toBe("Check the dimensions");
+      expect(await due.inputValue()).toBe("2027-01-21");
+      expect(await duration.inputValue()).toBe("35");
+      for (const [name, value] of Object.entries(choices)) expect(await option(name).inputValue()).toBe(value);
+      await button("Close").click();
+      await button("Buy camera bag").click();
+      expect(await field.inputValue()).toBe("Buy lens case");
+      await submit.click();
+      await button("Buy lens case").waitFor();
+      await open();
+      await button("Buy lens case").click();
+      expect(await page.locator("dialog").getByText("Discard draft").count()).toBe(0);
+      await field.fill("Lens size");
+      const [task] = await first.client.list(first.uid, "tasks");
+      await first.client.update(first.uid, "tasks", task._id, { title: "Newer saved task" });
+      await open();
+      await button("Newer saved task").click();
+      await button("Keep my draft").click();
+      expect(await field.inputValue()).toBe("Lens size");
+      await open();
+      await button("Newer saved task").click();
+      await button("Discard draft").click();
+      expect(await field.inputValue()).toBe("Newer saved task");
+      await open("/tasks");
+      await quick.fill("Unsaved task");
+      await open("/today");
+      expect(await quick.inputValue()).toBe("Unsaved task");
+      await quick.fill("");
+      await open("/tasks");
+      expect(await quick.inputValue()).toBe("");
+      await open("/plan");
+      const intention = page.locator("input[name=aim]");
+      const energy = page.locator("select[name=energy]");
+      const firstTask = page.getByRole("checkbox", { name: "Newer saved task" });
+      await energy.selectOption("high");
+      await firstTask.check();
+      await intention.fill("Print the first proof");
+      await button("Next").click();
+      expect(await intention.inputValue()).toBe("");
+      await button("Previous").click();
+      expect(await intention.inputValue()).toBe("Print the first proof");
+      expect(await energy.inputValue()).toBe("high");
+      expect(await firstTask.isChecked()).toBe(true);
+      await open();
+      expect(await intention.inputValue()).toBe("Print the first proof");
+      expect(await energy.inputValue()).toBe("high");
+      expect(await firstTask.isChecked()).toBe(true);
+      await button("Discard draft").click();
+      expect(await intention.inputValue()).toBe("");
+      expect(await firstTask.isChecked()).toBe(false);
+      expect(await energy.inputValue()).toBe("medium");
+      for (const [path, action] of [["/calendar", "Add event"], ["/plan", "Schedule block"]]) {
+        await open(path);
+        await button(action).click();
+        await field.fill("Collect prints");
+        const start = page.locator("dialog input[type=time]").first();
+        const extra = page.locator(path === "/calendar" ? "input[name=endTime]" : "input[name=minutes]");
+        const end = path === "/calendar" ? "13:45" : "45";
+        await start.fill("13:00");
+        await extra.fill(end);
+        const kind = page.locator("dialog select").first();
+        if (path === "/plan") {
+          await kind.selectOption("task");
+          await option("link").selectOption(task._id);
+        }
+        if (path === "/calendar") {
+          await page.locator("input[name=start]").fill("2027-01-21");
+          await page.locator("input[name=end]").fill("2027-01-21");
+          await page.getByLabel("All day").check();
+        }
+        await open();
+        await button(action).click();
+        expect(await field.inputValue()).toBe("Collect prints");
+        if (path === "/plan") {
+          expect(await kind.inputValue()).toBe("task");
+          expect(await option("link").inputValue()).toBe(task._id);
+        }
+        if (path === "/calendar") {
+          expect(await page.getByLabel("All day").isChecked()).toBe(true);
+          expect(await page.locator("input[name=end]").inputValue()).toBe("2027-01-22");
+          await page.getByLabel("All day").uncheck();
+          expect(await page.locator("input[name=start]").inputValue()).toBe("2027-01-21");
+          expect(await page.locator("input[name=end]").inputValue()).toBe("2027-01-21");
+        }
+        expect(await start.inputValue()).toBe("13:00");
+        expect(await extra.inputValue()).toBe(end);
+        await submit.click();
+        await page.locator("dialog").waitFor({ state: "hidden" });
+        await open();
+        await button(action).click();
+        expect(await field.inputValue()).toBe("");
+        expect(await start.inputValue()).toBe("09:00");
+        if (path === "/plan") expect(await kind.inputValue()).toBe("focus");
+        await start.fill("17:30");
+        await field.fill("Discard this");
+        await button("Close").click();
+        await button(action).click();
+        await button("Discard draft").click();
+        expect(await field.inputValue()).toBe("");
+        expect(await start.inputValue()).toBe("09:00");
+        if (path === "/plan") expect(await kind.inputValue()).toBe("focus");
+      }
+      const text = page.locator("textarea").first();
+      await open("/brain-dump");
+      await text.fill("Pack camera\nPrint photos");
+      await open();
+      expect(await text.inputValue()).toBe("Pack camera\nPrint photos");
+      await page.getByText("Review tasks", { exact: true }).click();
+      const proposal = page.locator(".proposal input").first();
+      await proposal.fill("Pack lenses");
+      await open();
+      expect(await proposal.inputValue()).toBe("Pack lenses");
+      await open(`/notes/${note}`);
+      const title = page.getByLabel("Title", { exact: true });
+      const inline = page.getByLabel("Inline task", { exact: true });
+      await title.fill("Studio");
+      await text.fill("Bring the prints");
+      await inline.fill("Pack bag");
+      await open();
+      expect(await title.inputValue()).toBe("Studio");
+      expect(await text.inputValue()).toBe("Bring the prints");
+      expect(await inline.inputValue()).toBe("Pack bag");
+      await first.client.update(first.uid, "notes", note, { body: "Edited elsewhere" });
+      await open();
+      await page.getByText("Edited elsewhere", { exact: true }).waitFor();
+      await page.getByText("Continue editing my draft").click();
+      expect(await text.inputValue()).toBe("Bring the prints");
+      await inline.fill("");
+      await page.getByText("Save page", { exact: true }).click();
+      await page.getByText("Unsaved changes").waitFor({ state: "hidden" });
+      await first.client.update(first.uid, "notes", note, { body: "Newer saved text" });
+      await open();
+      expect(await text.inputValue()).toBe("Newer saved text");
+      await open("/tracking");
+      const focus = page.getByLabel("Focus on", { exact: true });
+      const link = page.getByRole("combobox", { name: "Link task", exact: true });
+      const minutes = page.getByLabel("Minutes", { exact: true });
+      await focus.fill("Select the cover");
+      await link.selectOption(task._id);
+      await minutes.fill("18");
+      await open("/today");
+      await open("/tracking");
+      expect(await focus.inputValue()).toBe("Select the cover");
+      expect(await link.inputValue()).toBe(task._id);
+      expect(await minutes.inputValue()).toBe("18");
+      await button("Log minutes").click();
+      await page.getByText("18 minutes total").waitFor();
+      await open();
+      expect(await focus.inputValue()).toBe("");
+      expect(await link.inputValue()).toBe("");
+      expect(await minutes.inputValue()).toBe("");
+      await focus.fill("Review the cover");
+      await link.selectOption(task._id);
+      await button("Start focus").click();
+      await button("Pause").waitFor();
+      await open();
+      await button("Pause").click();
+      const elapsed = page.locator("strong.feature");
+      const paused = await elapsed.innerText();
+      await open("/tasks");
+      await open("/tracking");
+      expect(await elapsed.innerText()).toBe(paused);
+      await button("Resume").click();
+      await button("Stop").click();
+      await open();
+      await button("Save elapsed time").waitFor();
+      expect(await page.getByRole("heading", { name: "Review the cover" }).count()).toBe(1);
+      await button("Save elapsed time").click();
+      await button("Start focus").waitFor();
+      await open();
+      expect(await focus.inputValue()).toBe("");
+      const logs = await first.client.list(first.uid, "focus_blocks");
+      expect(logs.length).toBe(2);
+      expect(logs.every((block) => block.taskId === task._id)).toBe(true);
+      await button("Start focus").click();
+      await button("Pause").waitFor();
+      await open();
+      discard = true;
+      await button("Discard").click();
+      discard = false;
+      await open();
+      expect(await button("Start focus").count()).toBe(1);
+      expect((await first.client.list(first.uid, "focus_blocks")).length).toBe(2);
+      await open("/brain-dump");
+      expect(await proposal.inputValue()).toBe("Pack lenses");
+      await page.locator("header .exit").click();
+      expect(await proposal.inputValue()).toBe("Pack lenses");
+      discard = true;
+      await page.locator("header .exit").click();
+      await page.locator(".tf").waitFor({ state: "hidden" });
+      await open();
+      expect(await text.inputValue()).toBe("");
+      await text.fill("Private");
+      const previous = active.uid;
+      active = await account();
+      expect(active.uid).not.toBe(previous);
+      accounts.set(active.uid, active.client);
+      await open();
+      expect(await text.inputValue()).toBe("");
+      expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1") === null)).toBe(true);
+      await text.fill("Expired");
+      await page.clock.install();
+      await page.clock.fastForward(2 * 60 * 60 * 1000 + 1000);
+      await open();
+      expect(await text.inputValue()).toBe("");
+      await page.addInitScript(() =>
+        Object.defineProperty(window, "sessionStorage", {
+          get() {
+            throw new Error("Blocked");
+          },
+        })
+      );
+      await open();
+      await text.fill("Available in memory");
+      await page.getByText("Review tasks", { exact: true }).click();
+      expect(await proposal.inputValue()).toBe("Available in memory");
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 120000);

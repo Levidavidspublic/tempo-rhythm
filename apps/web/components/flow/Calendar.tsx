@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePlannerText } from "./Pages";
 import { type Details, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { calendar, clock, minutes, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
@@ -6,8 +7,8 @@ import { Button, Empty, Field, Form, levels, Select, Sheet, To, useFlow, value }
 type EventRow = Row<"calendar_events">;
 type Block = Row<"time_blocks">;
 function duringDay(cal: ReturnType<typeof calendar>, day: string) {
-  const start = cal.at(day);
-  const end = cal.at(shift(day, 1));
+  const start = cal.startOfDay(day);
+  const end = cal.startOfDay(shift(day, 1));
   return (b: Block) => b.startsAtMs < end && b.endsAtMs > start;
 }
 
@@ -174,11 +175,21 @@ function EventEditor({
   close: () => void;
 }) {
   const { cal, run, remove, create, update } = useFlow();
-  const [all, set] = useState(!!e?.startDate);
+  const start = e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day);
+  const text = usePlannerText("event:" + (e?._id ?? day), e?.title, "", {
+    mode: e?.startDate ? "All day" : "Timed",
+    start,
+    startTime: e?.startsAtMs != null ? cal.time(e.startsAtMs) : "09:00",
+    end: e?.endDate ?? (e?.endsAtMs != null ? cal.date(e.endsAtMs) : start),
+    endTime: e?.endsAtMs != null ? cal.time(e.endsAtMs) : "",
+  });
+  const all = text.fields.mode === "All day";
+  const finish = () => { text.clear(); close(); };
+  if (text.review) return <Sheet close={close} label="Event">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Event">
       <Form
-        after={close}
+        after={finish}
         submit={(d) => {
           const start = value(d, "start"),
             end = value(d, "end"),
@@ -193,9 +204,15 @@ function EventEditor({
           return e ? update("calendar_events", e._id, fields) : create("calendar_events", fields);
         }}
       >
-        <Field label="Title" required name="title" defaultValue={e?.title} />
+        {text.notice}
+        <Field label="Title" required name="title" {...text.title} />
         <label>
-          <input type="checkbox" checked={all} onChange={() => set(!all)} />
+          <input type="checkbox" checked={all} onChange={() => {
+            const { start, end } = text.fields;
+            // All-day dates have an exclusive end. Preserve the same days on a toggle.
+            const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
+            text.change({ mode: all ? "Timed" : "All day", end: nextEnd < start ? start : nextEnd });
+          }} />
           All day
         </label>
         <div className="tiles" key={String(all)}>
@@ -204,7 +221,7 @@ function EventEditor({
             type="date"
             required
             label="Starts"
-            defaultValue={e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day)}
+            {...text.field("start")}
           />
           {!all && (
             <Field
@@ -212,7 +229,7 @@ function EventEditor({
               type="time"
               required
               label="Start time"
-              defaultValue={e?.startsAtMs != null ? cal.time(e.startsAtMs) : "09:00"}
+              {...text.field("startTime")}
             />
           )}
           <Field
@@ -220,16 +237,14 @@ function EventEditor({
             type="date"
             required
             label={all ? "Ends before" : "Ends"}
-            defaultValue={
-              e?.endDate ?? (e?.endsAtMs != null ? cal.date(e.endsAtMs) : all ? shift(day, 1) : day)
-            }
+            {...text.field("end")}
           />
           {!all && (
             <Field
               name="endTime"
               type="time"
               label="End time (optional)"
-              defaultValue={e?.endsAtMs != null ? cal.time(e.endsAtMs) : ""}
+              {...text.field("endTime")}
             />
           )}
         </div>
@@ -237,7 +252,7 @@ function EventEditor({
       {e && (
         <Button
           className="remove"
-          onClick={() => run(() => remove("calendar_events", e._id), close)}
+          onClick={() => run(() => remove("calendar_events", e._id), finish)}
         >
           Remove event
         </Button>
@@ -248,12 +263,18 @@ function EventEditor({
 function Plan({ day }: { day: string }) {
   const { rows, cal, create, update } = useFlow();
   const plan = rows.day_plans.find((p) => p.localDate === day);
-  const [selected, set] = useState(plan?.topTaskIds ?? []);
+  const intention = usePlannerText("plan:" + day, plan?.intention ?? "", "", {
+    energy: plan?.energy ?? "medium",
+    top: (plan?.topTaskIds ?? []).join(","),
+  });
+  const selected = intention.fields.top.split(",").filter(Boolean);
+  if (intention.review) return intention.review;
   const ids = selected.filter((id) => rows.tasks.some((task) => task._id === id));
   return (
     <section>
       <Form
         label="Commit plan"
+        after={intention.clear}
         submit={(d) => {
           const fields = {
             localDate: day,
@@ -267,12 +288,13 @@ function Plan({ day }: { day: string }) {
           return plan ? update("day_plans", plan._id, fields) : create("day_plans", fields);
         }}
       >
-        <Field label="Intention" name="aim" defaultValue={plan?.intention ?? ""} />
+        {intention.notice}
+        <Field label="Intention" name="aim" {...intention.title} />
         <Select
           name="energy"
           label="Energy"
           items={levels}
-          defaultValue={plan?.energy ?? "medium"}
+          {...intention.field("energy")}
         />
         <h3>Top three</h3>
         {rows.tasks
@@ -284,7 +306,9 @@ function Plan({ day }: { day: string }) {
                 checked={ids.includes(r._id)}
                 disabled={!ids.includes(r._id) && ids.length >= 3}
                 onChange={(e) =>
-                  set(e.target.checked ? [...ids, r._id] : ids.filter((id) => id !== r._id))
+                  intention.change({
+                    top: (e.target.checked ? [...ids, r._id] : ids.filter((id) => id !== r._id)).join(","),
+                  })
                 }
               />
               {r.title}
@@ -307,12 +331,20 @@ function BlockEditor({
   const { client, uid, rows, cal, run } = useFlow();
   const date = b?.localDate ?? day;
   const zone = rows.day_plans.find((plan) => plan.localDate === date)?.timezone ?? cal.timeZone;
-  const [kind, set] = useState<Details["kind"]>(b?.kind ?? "focus");
   const [id] = useState(uuid);
+  const text = usePlannerText("block:" + (b?._id ?? day), b?.title, "", {
+    time: clock(b?.startMinute ?? 540),
+    minutes: String(b?.durationMinutes ?? 25),
+    kind: b?.kind ?? "focus",
+    link: b?.taskId ?? b?.habitId ?? "",
+  });
+  const kind = text.fields.kind as Details["kind"];
+  const finish = () => { text.clear(); close(); };
+  if (text.review) return <Sheet close={close} label="Time block">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Time block">
       <Form
-        after={close}
+        after={finish}
         submit={(d) => {
           const time = value(d, "time"),
             durationMinutes = Number(value(d, "minutes")),
@@ -340,13 +372,14 @@ function BlockEditor({
           );
         }}
       >
-        <Field label="Title" name="title" required defaultValue={b?.title} />
+        {text.notice}
+        <Field label="Title" required name="title" {...text.title} />
         <Field
           name="time"
           type="time"
           label={`Start (${zone})`}
           required
-          defaultValue={clock(b?.startMinute ?? 540)}
+          {...text.field("time")}
         />
         <Field
           name="minutes"
@@ -355,7 +388,7 @@ function BlockEditor({
           max={720}
           required
           label="Minutes"
-          defaultValue={b?.durationMinutes ?? 25}
+          {...text.field("minutes")}
         />
         <Select
           label="Kind"
@@ -368,12 +401,13 @@ function BlockEditor({
             other: "Other",
           }}
           value={kind}
-          onChange={(e) => set(e.target.value as Details["kind"])}
+          onChange={(e) => text.change({ kind: e.target.value, link: "" })}
         />
         {!b && (kind === "task" || kind === "habit") && (
           <Select
             label="Link"
             name="link"
+            {...text.field("link")}
             items={{
               "": "—",
               ...Object.fromEntries(
@@ -421,7 +455,7 @@ function BlockEditor({
                       id: b._id,
                       version: b.updatedAt,
                     }),
-                  close
+                  finish
                 );
             }}
           >

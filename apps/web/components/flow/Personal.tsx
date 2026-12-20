@@ -1,3 +1,5 @@
+import {SkillCoach} from "./Skills";
+import { Nowledge } from "./Nowledge";
 import { useState } from "react";
 import { type Fields, fail, type Row, reason, ulid, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -332,6 +334,7 @@ export function crisis(input: string) {
   );
 }
 function Coach() {
+  const {mock}=useFlow();
   const { rows, run, create, update, day, cal, client, uid } = useFlow();
   const settings = rows.coach_settings[0];
   const [dial, set] = useState(settings?.dial ?? 5);
@@ -403,6 +406,7 @@ function Coach() {
               review("");
             }}
           />
+          {!mock && !proposal && <SkillCoach text={text} apply={write} />}
           {!proposal ? (
             <div className="line">
               {Object.entries({
@@ -477,6 +481,7 @@ function Coach() {
         </div>
       </div>{" "}
       <section className="coach-panel">
+        {!mock && <Nowledge />}
         <h2>Coach intensity</h2>
         <Mascot pose={dial < 4 ? "leaning" : "steady"} />
         <Field
@@ -508,16 +513,9 @@ function Coach() {
   );
 }
 export function Personal() {
-  const { screen, rows, mock } = useFlow();
+  const { screen, rows } = useFlow();
   const [id, set] = useState("");
-  if (screen === "coach")
-    return mock ? (
-      <Coach />
-    ) : (
-      <p>
-        Live replies and voice are off during the beta.
-      </p>
-    );
+  if (screen === "coach") return <Coach />;
   if (screen === "nags") return <Nags />;
   if (screen !== "history") return <Memories />;
   const messages = rows.messages

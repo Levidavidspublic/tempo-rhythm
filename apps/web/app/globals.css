@@ -706,3 +706,35 @@
   .tk-row { grid-template-columns: auto minmax(0, 1fr); }
   .tk-row__actions { grid-column: 2; justify-content: flex-start; }
 }
+
+/* Use a readable minimum for compact type on phones. Keep large mode. */
+@media (max-width: 640px) {
+  :root {
+    --text-caption: 1rem;
+    --text-small: 1rem;
+    --text-xs: 1rem;
+    --text-sm: 1rem;
+    --tp-text-xs: 1rem;
+  }
+  :root:not([data-text-size="l"]) {
+    --tp-text-sm: 1rem;
+  }
+  .font-eyebrow, .tp-mono, .text-\[10px\], .text-\[11px\], .text-\[12px\],
+  .text-\[13px\], .text-\[14px\], .text-\[15px\], .tf-page .tf-beta, .tf-page .tf-root .tf-tab {
+    font-size: 1rem;
+  }
+  /* The design export uses inline pixel sizes for its captions. */
+  .zenPricingPreview :is(
+    .tp-skip, .tp-per, .tp-badge, .tp-open, .tp-open b, .tp-label, .tp-help, .tp-err,
+    .tp-state-strip, .tp-offline, .tf-tab, .previewNotice, .pricingRule7, .pricingRule23,
+    .pricingRule38, .pricingRule53, .pricingRule73, .pricingRule104
+  ) {
+    font-size: 1rem;
+  }
+  .tf-page :is(
+    [style*="font-size:13px"], [style*="font-size:14px"], [style*="font-size:15px"],
+    [style*="font-size: 13px"], [style*="font-size: 14px"], [style*="font-size: 15px"]
+  ) {
+    font-size: 1rem !important;
+  }
+}
