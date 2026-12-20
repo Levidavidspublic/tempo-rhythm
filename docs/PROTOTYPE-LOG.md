@@ -71,3 +71,13 @@ Not done yet: P09 onward (answers use your files and links).
 Needs Amit: apply the `tempo-source-links` migration after `tempo-sources` (your step). UNKNOWN: DNS rebinding is not fully closed; say if you want a pinned connection before links go live.
 - END 2026-12-21 01:05 (Claude scheduled run 7)
 - START 2026-12-21 01:27 (Claude scheduled run 8)
+
+## Run 8 — 2026-12-21 (Claude)
+Done: P09 search and sources in answers. Each question on `/chat` now searches your files, links and past chats (top 8). Answers show small chips for the sources they use. A link that could not be read gets a plain "I could not read this link" line. The sources go to the AI as data, not instructions.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-source-search.test.tsx` → 15 pass.
+3. On the preview (after the `tempo-sources`, `tempo-source-links` and `tempo-vectors` migrations), add a .md file on `/chat`, then ask about it. The answer shows chips like "1 · plan.md · file".
+Not done yet: P10 onward (read aloud). Chips are not saved with the chat yet.
+Needs Amit: apply the `tempo-vectors` migration after `tempo-source-links` (your step). pgvector on InsForge: UNKNOWN (the migration works with or without it).
+- END 2026-12-21 01:44 (Claude scheduled run 8)
