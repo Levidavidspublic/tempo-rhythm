@@ -14,3 +14,13 @@ Not done yet: P04 onward. No screen changed yet, so nothing to click.
 Needs Amit: P18 licence call (OmniAgent is AGPL-3.0, Tempo is MIT; contract says copy OmniAgent's skill files unchanged). Branch name (contract vs schedule). GLM 5.3 Flash model id and price on DeepInfra. Chromium on the VPS fails to launch, so browser tests and C6 screenshots cannot run here.
 - END 2026-12-20 18:44 (Claude scheduled run 1)
 - START 2026-12-20 19:26 (Claude scheduled run 2)
+
+## Run 2 — 2026-12-20 (Claude)
+Done: P04 bring-your-own AI keys (Settings → AI keys).
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-ai-keys.test.tsx` → 14 pass.
+3. `bun run typecheck && bun run lint` → pass. Then open `/settings/ai-keys` in the dev server.
+Not done yet: P05 onward.
+Needs Amit: set `BYOK_ENCRYPTION_KEY` (32 random bytes, base64) on the preview host, by name. Apply the `ai_keys` migration (your step). Browser tests: `/usr/bin/chromium` crashes on the VPS, but Playwright's headless shell in `~/.cache/ms-playwright` works; the test config could point there.
+- END 2026-12-20 19:48 (Claude scheduled run 2)
