@@ -57,3 +57,4 @@ Test it in 3 steps:
 Not done yet: P08 onward (link fetching). Answers do not read the files yet (P09).
 Needs Amit: apply the `tempo-sources` migration (your step). Say if you want a PDF / Word reader added (it needs a new library; I will check its licence first).
 - END 2026-12-20 22:44 (Claude scheduled run 5)
+- START 2026-12-20 23:26 (Claude scheduled run 6)
