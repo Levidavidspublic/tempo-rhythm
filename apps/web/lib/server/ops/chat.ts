@@ -1,6 +1,7 @@
-// Universal chat (contract P05; TRD §2 "chat.ts"): the model menu and one answer.
+// Universal chat (contract P05, P06; TRD §2 "chat.ts"): the model menu, one answer, and saved chats.
 // Built-in calls go through the budget guard (P03). The user's own key answers when it lists the model (P04).
-// History is sent by the browser for now; saving chats on InsForge is P06.
+// P06: every answer is saved with `chat_thread` (insforge/migrations/20261221035000_tempo-chat-history.sql).
+// A saved chat's history comes from the database, not the browser. Chats are archived, never deleted.
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
@@ -12,6 +13,15 @@ import {
   modelOptions,
 } from "../../ai/models";
 import { type ChatMessage, type ProviderDeps, plainError } from "../../ai/provider";
+import { searchQueryOf } from "../../coach-threads";
+import {
+  type ChatThreadSummary,
+  chatTitleFrom,
+  isChatId,
+  parseSavedTurns,
+  parseThreadSummaries,
+  type SavedTurn,
+} from "../../conversationHistory";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
 
@@ -28,10 +38,21 @@ export type ChatDeps = {
   provider?: ProviderDeps;
 };
 
+export type SavedChat = { id: string; title: string; archivedAt: number | null; turns: SavedTurn[] };
+
 export type ChatReply =
   | { models: ModelOption[] }
-  | { text: string; meta: AnswerMeta; intensityApplied: boolean }
-  | { error: string; code: "bad_input" | "bad_model" | "budget" | "provider" };
+  | { chats: ChatThreadSummary[] }
+  | { chat: SavedChat | null }
+  | { ok: boolean }
+  | {
+      text: string;
+      meta: AnswerMeta;
+      intensityApplied: boolean;
+      chatId: string | null;
+      saved: boolean;
+    }
+  | { error: string; code: "bad_input" | "bad_model" | "budget" | "provider" | "unavailable" };
 
 /** Built-in model first, then the models on the user's own keys. A failed key lookup keeps the built-in. */
 export async function listModels(u: string, deps: ChatDeps): Promise<ModelOption[]> {
@@ -74,6 +95,54 @@ function liveProvider(deps: ChatDeps): ProviderDeps {
   };
 }
 
+const UNAVAILABLE = {
+  error: "Saved chats are not ready yet. Try again later.",
+  code: "unavailable",
+} as const;
+const GONE = {
+  error: "That chat is not there anymore. Start a new one.",
+  code: "bad_input",
+} as const;
+
+/** One saved chat of this user, or null. */
+async function openChat(u: string, id: string, deps: ChatDeps): Promise<SavedChat | null> {
+  const out = await deps.db("chat_thread", { u, op: "open", a: { id } });
+  const chat = out.chat as Record<string, unknown> | null | undefined;
+  if (!chat || typeof chat !== "object") return null;
+  const archived = chat.archived_at;
+  return {
+    id,
+    title: typeof chat.title === "string" ? chat.title : "",
+    archivedAt: archived === null || archived === undefined ? null : Number(archived),
+    turns: parseSavedTurns(chat.messages),
+  };
+}
+
+/** List, search, open, archive and unarchive saved chats. Never deletes. */
+async function historyOp(
+  u: string,
+  a: Record<string, unknown>,
+  deps: ChatDeps
+): Promise<ChatReply> {
+  try {
+    if (a.op === "threads") {
+      const q = typeof a.q === "string" ? searchQueryOf(a.q) : null;
+      const out = await deps.db("chat_thread", {
+        u,
+        op: q ? "search" : "list",
+        a: { archived: a.archived === true, q },
+      });
+      return { chats: parseThreadSummaries(out.chats) };
+    }
+    if (!isChatId(a.id)) return { error: "Pick a chat first.", code: "bad_input" };
+    if (a.op === "open") return { chat: await openChat(u, a.id, deps) };
+    const out = await deps.db("chat_thread", { u, op: a.op as string, a: { id: a.id } });
+    return { ok: out.ok === true };
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
 /** One op for one signed-in user. Never returns a key value. */
 export async function chatOp(
   u: string,
@@ -81,6 +150,8 @@ export async function chatOp(
   deps: ChatDeps
 ): Promise<ChatReply> {
   if (a.op === "models") return { models: await listModels(u, deps) };
+  if (a.op === "threads" || a.op === "open" || a.op === "archive" || a.op === "unarchive")
+    return historyOp(u, a, deps);
   if (a.op !== "ask") return { error: "Unknown request.", code: "bad_input" };
 
   const text = typeof a.text === "string" ? a.text.trim() : "";
@@ -94,26 +165,70 @@ export async function chatOp(
   if (!pick)
     return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
 
+  // A saved chat continues from what is stored, so the browser cannot rewrite its past.
+  let chatId: string | null = null;
+  let history = parseHistory(a.history);
+  if (a.chatId !== undefined && a.chatId !== null) {
+    if (!isChatId(a.chatId)) return GONE;
+    let saved: SavedChat | null;
+    try {
+      saved = await openChat(u, a.chatId, deps);
+    } catch {
+      return UNAVAILABLE;
+    }
+    if (!saved) return GONE;
+    chatId = saved.id;
+    history = parseHistory(saved.turns.map(({ role, content }) => ({ role, content })));
+  }
+
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM },
-    ...parseHistory(a.history),
+    ...history,
     { role: "user", content: text },
   ];
+  let out: Awaited<ReturnType<typeof chatWithBudget>>;
   try {
-    const out = await chatWithBudget(
+    out = await chatWithBudget(
       { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, messages },
       { ledger: deps.ledger ?? rpcLedger(deps.db), deps: deps.provider ?? liveProvider(deps) }
     );
-    const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
-    return {
-      text: out.text,
-      meta: { model, intensity, byok: out.byok },
-      intensityApplied: out.intensityApplied,
-    };
   } catch (e) {
     if (e instanceof BudgetError) return { error: e.message, code: "budget" };
     return { error: plainError(e), code: "provider" };
   }
+  const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
+
+  // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
+  let saved = false;
+  try {
+    const row = await deps.db("chat_thread", {
+      u,
+      op: "save",
+      a: {
+        id: chatId,
+        title: chatTitleFrom(text),
+        user: text,
+        assistant: out.text,
+        model,
+        intensity,
+        provider: out.provider,
+        byok: out.byok,
+      },
+    });
+    if (isChatId(row.id)) {
+      chatId = row.id;
+      saved = true;
+    }
+  } catch {
+    saved = false;
+  }
+  return {
+    text: out.text,
+    meta: { model, intensity, byok: out.byok },
+    intensityApplied: out.intensityApplied,
+    chatId,
+    saved,
+  };
 }
 
 const STATUS: Record<string, number> = {
@@ -121,6 +236,7 @@ const STATUS: Record<string, number> = {
   bad_model: 400,
   budget: 429,
   provider: 502,
+  unavailable: 503,
 };
 
 /** POST /api/chat. Same guards as /api/ai-keys: Tempo session header, same site, JSON, signed in. */

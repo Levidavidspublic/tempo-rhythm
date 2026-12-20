@@ -22,6 +22,22 @@ export const en = {
   "uc.tempo": "Tempo",
   "uc.loadError": "Your model list didn't load. Tempo AI answers for now.",
   "uc.sendError": "That didn't send. Try again.",
+  "uc.history": "Your chats",
+  "uc.newChat": "New chat",
+  "uc.search": "Search chats",
+  "uc.searchHint": "Search titles and messages",
+  "uc.noChats": "No saved chats yet. Your next message starts one.",
+  "uc.noMatches": "No chats match that.",
+  "uc.loadingChats": "Loading chats…",
+  "uc.archive": "Archive",
+  "uc.unarchive": "Bring back",
+  "uc.archived": "Archived",
+  "uc.archivedEmpty": "Nothing archived.",
+  "uc.untitled": "New chat",
+  "uc.yesterday": "Yesterday",
+  "uc.historyError": "Your chats didn't load. Try again in a moment.",
+  "uc.chatGone": "That chat is not there anymore.",
+  "uc.notSaved": "This answer is not saved yet. It stays on screen.",
 };
 
 export const he: typeof en = en;

@@ -1,8 +1,8 @@
 "use client";
-// Universal chat (contract P05): a model menu, a Fast / Think / Super thinking switch, and a
+// Universal chat (contract P05, P06): saved chats with history, a model menu, a Fast / Think / Super thinking switch, and a
 // small label under each answer (model · intensity · "your key"). Layout follows the chat
 // references in the universal chat spec; the look is Tempo's own classes.
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -10,9 +10,18 @@ import {
   DEFAULT_MODEL_ID,
   INTENSITY_ORDER,
   type Intensity,
+  isIntensity,
   type LabelWords,
   type ModelOption,
 } from "@/lib/ai/models";
+import { SEARCH_DEBOUNCE_MS } from "@/lib/coach-threads";
+import {
+  type ChatThreadSummary,
+  parseSavedTurns,
+  parseThreadSummaries,
+  splitArchived,
+} from "@/lib/conversationHistory";
+import { ChatHistory } from "./ChatHistory";
 
 const WORD = { fast: "uc.fast", think: "uc.think", super: "uc.super" } as const;
 
@@ -250,6 +259,18 @@ async function call(input: Record<string, unknown>): Promise<Record<string, unkn
 let nextId = 0;
 const newId = () => `t${Date.now().toString(36)}${(nextId++).toString(36)}`;
 
+function toTurns(raw: unknown): Turn[] {
+  return parseSavedTurns(raw).map((turn) => ({
+    id: turn.id,
+    role: turn.role,
+    content: turn.content,
+    meta:
+      turn.role === "assistant" && isIntensity(turn.intensity)
+        ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok }
+        : undefined,
+  }));
+}
+
 export function UniversalChat() {
   const { t } = useLocale();
   const [models, setModels] = useState<ModelOption[]>([
@@ -262,6 +283,15 @@ export function UniversalChat() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // P06: saved chats.
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [chats, setChats] = useState<ChatThreadSummary[]>([]);
+  const [archived, setArchived] = useState<ChatThreadSummary[]>([]);
+  const [query, setQuery] = useState("");
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const listRun = useRef(0);
 
   useEffect(() => {
     let live = true;
@@ -282,6 +312,88 @@ export function UniversalChat() {
     };
   }, [t]);
 
+  const loadChats = useCallback(
+    async (q: string) => {
+      const run = ++listRun.current;
+      setListLoading(true);
+      try {
+        const [main, old] = await Promise.all([
+          call({ op: "threads", q }),
+          call({ op: "threads", q, archived: true }),
+        ]);
+        if (run !== listRun.current) return;
+        if (!Array.isArray(main.chats) || !Array.isArray(old.chats)) {
+          setListError(t("uc.historyError"));
+          return;
+        }
+        const all = splitArchived([
+          ...parseThreadSummaries(main.chats),
+          ...parseThreadSummaries(old.chats),
+        ]);
+        setChats(all.live);
+        setArchived(all.archived);
+        setListError(null);
+        setNow(Date.now());
+      } catch {
+        if (run === listRun.current) setListError(t("uc.historyError"));
+      } finally {
+        if (run === listRun.current) setListLoading(false);
+      }
+    },
+    [t]
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => void loadChats(query), query ? SEARCH_DEBOUNCE_MS : 0);
+    return () => clearTimeout(timer);
+  }, [loadChats, query]);
+
+  const openChat = useCallback(
+    async (id: string) => {
+      if (busy) return;
+      setError(null);
+      setBusy(true);
+      try {
+        const out = await call({ op: "open", id });
+        const chat = out.chat as Record<string, unknown> | null | undefined;
+        if (chat && typeof chat === "object") {
+          setChatId(id);
+          setTurns(toTurns(chat.turns));
+          setNotice(null);
+        } else {
+          setError(typeof out.error === "string" ? out.error : t("uc.chatGone"));
+          void loadChats(query);
+        }
+      } catch {
+        setError(t("uc.historyError"));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, loadChats, query, t]
+  );
+
+  const setArchivedState = useCallback(
+    async (id: string, op: "archive" | "unarchive") => {
+      try {
+        const out = await call({ op, id });
+        if (out.ok !== true) setListError(t("uc.historyError"));
+      } catch {
+        setListError(t("uc.historyError"));
+      }
+      void loadChats(query);
+    },
+    [loadChats, query, t]
+  );
+
+  const newChat = useCallback(() => {
+    if (busy) return;
+    setChatId(null);
+    setTurns([]);
+    setError(null);
+    setNotice(null);
+  }, [busy]);
+
   const send = useCallback(async () => {
     const text = input.trim();
     if (!text || busy) return;
@@ -291,13 +403,16 @@ export function UniversalChat() {
     setError(null);
     setBusy(true);
     try {
-      const out = await call({ op: "ask", text, model, intensity, history });
+      const out = await call({ op: "ask", text, model, intensity, history, chatId });
       if (typeof out.text === "string" && out.meta) {
         const meta = out.meta as AnswerMeta;
         setTurns((all) => [
           ...all,
           { id: newId(), role: "assistant", content: String(out.text), meta },
         ]);
+        if (typeof out.chatId === "string") setChatId(out.chatId);
+        setNotice(out.saved === false ? t("uc.notSaved") : null);
+        void loadChats(query);
       } else {
         setError(typeof out.error === "string" ? out.error : t("uc.sendError"));
       }
@@ -306,25 +421,54 @@ export function UniversalChat() {
     } finally {
       setBusy(false);
     }
-  }, [busy, input, intensity, model, t, turns]);
+  }, [busy, chatId, input, intensity, loadChats, model, query, t, turns]);
 
   return (
-    <UniversalChatView
-      models={models}
-      model={model}
-      intensity={intensity}
-      turns={turns}
-      input={input}
-      busy={busy}
-      error={error}
-      notice={notice}
-      onModel={setModel}
-      onIntensity={setIntensity}
-      onInput={(text) => {
-        setInput(text);
-        if (error) setError(null);
+    <div
+      className="tp-universal-chat-layout"
+      data-component="UniversalChatLayout"
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "flex-start",
+        gap: "var(--tp-space-4, 16px)",
       }}
-      onSend={() => void send()}
-    />
+    >
+      <div style={{ flex: "1 1 240px", maxWidth: "100%", minWidth: 0 }}>
+        <ChatHistory
+          chats={chats}
+          archived={archived}
+          query={query}
+          activeId={chatId}
+          now={now}
+          loading={listLoading}
+          error={listError}
+          onQuery={setQuery}
+          onOpen={(id) => void openChat(id)}
+          onArchive={(id) => void setArchivedState(id, "archive")}
+          onUnarchive={(id) => void setArchivedState(id, "unarchive")}
+          onNew={newChat}
+        />
+      </div>
+      <div style={{ flex: "3 1 340px", maxWidth: "100%", minWidth: 0 }}>
+        <UniversalChatView
+          models={models}
+          model={model}
+          intensity={intensity}
+          turns={turns}
+          input={input}
+          busy={busy}
+          error={error}
+          notice={notice}
+          onModel={setModel}
+          onIntensity={setIntensity}
+          onInput={(text) => {
+            setInput(text);
+            if (error) setError(null);
+          }}
+          onSend={() => void send()}
+        />
+      </div>
+    </div>
   );
 }
