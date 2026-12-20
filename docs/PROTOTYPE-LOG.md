@@ -24,3 +24,4 @@ Test it in 3 steps:
 Not done yet: P05 onward.
 Needs Amit: set `BYOK_ENCRYPTION_KEY` (32 random bytes, base64) on the preview host, by name. Apply the `ai_keys` migration (your step). Browser tests: `/usr/bin/chromium` crashes on the VPS, but Playwright's headless shell in `~/.cache/ms-playwright` works; the test config could point there.
 - END 2026-12-20 19:48 (Claude scheduled run 2)
+- START 2026-12-20 20:26 (Claude scheduled run 3)
