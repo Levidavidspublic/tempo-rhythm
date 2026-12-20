@@ -36,3 +36,13 @@ Not done yet: P06 onward (saving chats, history).
 Needs Amit: apply the `tempo-chat-meta` migration (your step). Say if the Coach screen should move to the new chat later (it needs the Convex freeze lifted or an InsForge port).
 - END 2026-12-20 20:43 (Claude scheduled run 3)
 - START 2026-12-20 21:26 (Claude scheduled run 4)
+
+## Run 4 — 2026-12-20 (Claude)
+Done: P06 chat history on `/chat`. Every answer is saved. "Your chats" lists them newest first. Search, reopen, continue, Archive and Bring back. Nothing is deleted.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-chat-history.test.tsx` → 14 pass.
+3. On the preview (after the `tempo-chat-meta` and `tempo-chat-history` migrations), open `/chat`. Send two messages, reload, pick the chat under "Your chats", then Archive it and find it under "Archived".
+Not done yet: P07 onward (uploads).
+Needs Amit: apply the `tempo-chat-history` migration (your step). Add a "Chat" link to the nav when you want it (open `/chat` by address for now).
+- END 2026-12-20 21:41 (Claude scheduled run 4)
