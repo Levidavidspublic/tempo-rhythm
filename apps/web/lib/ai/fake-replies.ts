@@ -1,0 +1,40 @@
+// Canned replies for the fake AI provider (TRD §4.1).
+// A system prompt picks a reply with a tag such as `[[skill:plan-job]]` or
+// `[[tool:breakdown]]`. Tests and Playwright runs stay repeatable and cost $0.
+
+export const FAKE_DEFAULT_REPLY = "This is a test answer from the fake provider.";
+
+export const FAKE_REPLIES: Readonly<Record<string, string>> = {
+  "tool:echo": "Echo from the fake provider.",
+  "tool:breakdown": JSON.stringify({
+    steps: [
+      { text: "Open the document", minutes_low: 1, minutes_high: 2 },
+      { text: "Write the first heading", minutes_low: 3, minutes_high: 5 },
+      { text: "Fill in one paragraph", minutes_low: 10, minutes_high: 15 },
+    ],
+    first_tiny_step: "Open the document",
+  }),
+  "tool:tone": JSON.stringify({
+    tone_words: ["direct", "busy"],
+    may_read_as: "A little short.",
+    softer_version: "Thanks for this. Could we talk about it tomorrow?",
+  }),
+  "tool:rewrite": JSON.stringify({ text: "Here is a clearer version." }),
+};
+
+const TAG = /\[\[((?:skill|tool):[a-z0-9][a-z0-9-]*)\]\]/;
+
+/** Finds the first fake tag in the system messages, e.g. `skill:plan-job`. */
+export function findFakeTag(messages: readonly { role: string; content: string }[]): string | null {
+  for (const m of messages) {
+    if (m.role !== "system") continue;
+    const hit = TAG.exec(m.content);
+    if (hit?.[1]) return hit[1];
+  }
+  return null;
+}
+
+export function fakeReplyFor(tag: string | null): string {
+  if (!tag) return FAKE_DEFAULT_REPLY;
+  return FAKE_REPLIES[tag] ?? FAKE_DEFAULT_REPLY;
+}
