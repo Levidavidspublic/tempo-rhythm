@@ -35,3 +35,4 @@ Test it in 3 steps:
 Not done yet: P06 onward (saving chats, history).
 Needs Amit: apply the `tempo-chat-meta` migration (your step). Say if the Coach screen should move to the new chat later (it needs the Convex freeze lifted or an InsForge port).
 - END 2026-12-20 20:43 (Claude scheduled run 3)
+- START 2026-12-20 21:26 (Claude scheduled run 4)
