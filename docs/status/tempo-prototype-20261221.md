@@ -8,9 +8,9 @@ Results: PASS, PARTIAL, BLOCKED or TODO. Every check runs on Amit's VPS with Bun
 
 | Item | Title | Result |
 |---|---|---|
-| P01 | Status file and env names | see below |
-| P02 | Provider module and fake provider | see below |
-| P03 | Budget guard and usage ledger | TODO |
+| P01 | Status file and env names | PASS |
+| P02 | Provider module and fake provider | PASS |
+| P03 | Budget guard and usage ledger | PASS |
 | P04 | Bring-your-own keys | TODO |
 | P05 | Model picker and intensity switch | TODO |
 | P06 | Chat history | TODO |
@@ -25,7 +25,7 @@ Results: PASS, PARTIAL, BLOCKED or TODO. Every check runs on Amit's VPS with Bun
 | P15 | Needs-you cards and inbox | TODO |
 | P16 | Room brief | TODO |
 | P17 | Write-back to memory | TODO |
-| P18 | Harness schemas, dialects and skill pack | TODO |
+| P18 | Harness schemas, dialects and skill pack | TODO (needs Amit: licence) |
 | P19 | Harness engine | TODO |
 | P20 | Harness screens | TODO |
 | P21 | Brain dump split and Hub workers | TODO |
@@ -54,3 +54,13 @@ Results: PASS, PARTIAL, BLOCKED or TODO. Every check runs on Amit's VPS with Bun
 - C2 typecheck: pass. C3 lint: pass, 0 diagnostics in `lib/ai`. C5: all four pass.
 - C4 `bun scripts/test-suites.ts unit`: 4,836 tests, 3 fail. All 3 are browser tests (`components/flow/review.browser.ts`, `tests/unit/tempo-pages-checkbox.test.tsx`, one unnamed browser child). The browser suites (`kb-*`) also fail at Chromium launch ("Target page, context or browser has been closed"), also before any change on this branch. UNKNOWN: Chromium on the VPS. Not caused by this item (no UI touched).
 - UNKNOWN: DeepInfra model id for GLM 5.3 Flash and real prices; `prices.ts` holds no guessed prices, so every real model uses the flagged fallback until Amit adds them. UNKNOWN: Infron base URL, so Infron is not wired.
+
+### P03 Budget guard and usage ledger — PASS
+- Files: `insforge/migrations/20261221010000_tempo-ai-usage.sql`, `insforge/undo/tempo_ai_usage.sql`, `apps/web/lib/ai/budget.ts`, `apps/web/lib/ai/budget.test.ts`.
+- `ai_usage` table (row security on, `revoke all`) and `ai_budget(op, a)` with `record` and `spent_today`. Extra nullable-safe columns `byok` and `price_known` (additive). BYOK rows always cost 0. The day is the UTC day.
+- Every op should call `chatWithBudget` (not `chat`): it checks the cap before a built-in call and records every call. Over the cap: no fetch, message "Today's built-in AI budget is used up. Add your own key or try tomorrow."
+- `bun test apps/web/lib/ai`: 20 pass, 0 fail (6 new). Proves: over-cap built-in call makes no fetch and gives the plain message; BYOK is recorded at cost 0 and not blocked; unknown price uses the fallback and sets `price_known=false`; fake mode costs 0; cap defaults to 5.
+- Migration proof on local PGlite (`@electric-sql/pglite@0.2.17`, installed in a scratch folder outside the repo; 0.3.15 fails on `stub.sql` with "tuple concurrently deleted"):
+  `cd <scratch> && bun add @electric-sql/pglite@0.2.17 && bun test ./migration-proof.test.ts` → 1 pass. The test applies `scripts/insforge-local/stub.sql` and every migration as `project_admin`, records 3 rows, checks `spent_today('tempo') = 0.25` (BYOK and other apps excluded), runs the undo, and checks the table is renamed to `_to_delete_ai_usage` with all 3 rows kept.
+- C2 typecheck, C3 lint, C5 four scans: pass.
+- Not applied to any InsForge project (Amit's step).
