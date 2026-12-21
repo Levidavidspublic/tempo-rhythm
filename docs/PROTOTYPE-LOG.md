@@ -114,3 +114,4 @@ Test it in 3 steps:
 Not done yet: P13 onward (room engine, then the Rooms screens).
 Needs Amit: apply the `tempo-rooms` migration after `tempo-chat-extras` (your step). Say if the reserved names (all, everyone, here, you, me, human, system) are right.
 - END 2026-12-21 04:40 (Claude scheduled run 11)
+- START 2026-12-21 05:26 (Claude scheduled run 12)
