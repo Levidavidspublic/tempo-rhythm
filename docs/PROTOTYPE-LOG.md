@@ -82,3 +82,13 @@ Not done yet: P10 onward (read aloud). Chips are not saved with the chat yet.
 Needs Amit: apply the `tempo-vectors` migration after `tempo-source-links` (your step). pgvector on InsForge: UNKNOWN (the migration works with or without it).
 - END 2026-12-21 01:44 (Claude scheduled run 8)
 - START 2026-12-21 02:27 (Claude scheduled run 9)
+
+## Run 9 — 2026-12-21 (Claude)
+Done: P10 read aloud. Every answer on `/chat` has a "Read aloud" button. Press it to hear the answer; press "Stop reading" to stop. Hebrew answers are read in Hebrew. Settings → Preferences has "Read answers aloud": when on, new answers are read by themselves. The button hides if the browser cannot speak.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-read-aloud.test.tsx` → 15 pass.
+3. On the preview, open `/chat`, ask something, press "Read aloud" under the answer. Then turn on Settings → Preferences → "Read answers aloud" and ask again: the answer is read by itself.
+Not done yet: P11 onward (OpenUI saved with the chat, seed knowledge).
+Needs Amit: nothing new to apply (no migration). The setting is per device for now; say if it should follow your account (needs an InsForge preferences table). UNKNOWN: not heard on a real phone.
+- END 2026-12-21 02:37 (Claude scheduled run 9)
