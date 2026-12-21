@@ -81,3 +81,4 @@ Test it in 3 steps:
 Not done yet: P10 onward (read aloud). Chips are not saved with the chat yet.
 Needs Amit: apply the `tempo-vectors` migration after `tempo-source-links` (your step). pgvector on InsForge: UNKNOWN (the migration works with or without it).
 - END 2026-12-21 01:44 (Claude scheduled run 8)
+- START 2026-12-21 02:27 (Claude scheduled run 9)
