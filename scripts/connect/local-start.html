@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tempo local sign-in</title>
+<style>body{background:#f8f6f1;color:#182b31;font:18px/1.5 system-ui;max-width:38rem;margin:10vh auto;padding:1rem}h1{font-family:Georgia,serif;font-weight:400;line-height:1.15}button{background:#164f4c;color:white;border:0;border-radius:12px;padding:1rem;margin:0 .5rem .5rem 0;font:inherit;cursor:pointer}button:disabled{opacity:.6}a{color:#164f4c}</style>
+<p>Tempo Flow · Local test</p><h1>Try a day with sample data</h1>
+<p>Choose a planner. The sign-in page opens in a new tab. This local inbox fills in the one-time code. Keep both tabs open until Today loads.</p>
+<button data-person="ada">Ada</button><button data-person="ben">Ben</button>
+<p>Each browser profile shares a session. Sign out before switching people. Stopping this server resets the database.</p>
+<p role="status"></p>
+<script>
+const statusLine=document.querySelector('[role=status]')
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function find(win,selector){
+ for(let i=0;i<200;i++){
+  const el=win.document.querySelector(selector)
+  if(el&&!el.disabled){await sleep(450);return el}
+  await sleep(100)
+ }
+ throw Error()
+}
+function fill(win,el,value){
+ Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value').set.call(el,value)
+ el.dispatchEvent(new win.Event('input',{bubbles:true}))
+}
+for(const button of document.querySelectorAll('button'))button.onclick=async()=>{
+ const email=button.dataset.person+'@example.invalid'
+ const win=window.open('/sign-in','_blank')
+ if(!win){statusLine.textContent='Allow the local sign-in tab to open.';return}
+ statusLine.textContent='Waiting for the local sign-in page…'
+ try{
+  const field=await find(win,'input[type=email],a[href="/today"]')
+  if(field.tagName==='A'){field.click();statusLine.textContent='An account is already signed in.';return}
+  fill(win,field,email)
+  await sleep(100)
+  field.form.querySelector('button[type=submit]').click()
+  const otp=await find(win,'#otp-code')
+  const mail=await fetch('/__local/mail',{method:'POST',headers:{'x-local-inbox':'1'},body:JSON.stringify({email})})
+  if(!mail.ok)throw Error()
+  fill(win,otp,(await mail.json()).otp)
+  await sleep(100)
+  otp.form.querySelector('button[type=submit]').click()
+  await find(win,'.content fieldset')
+  statusLine.textContent='Signed in. Continue in the planner tab.'
+ }catch{statusLine.textContent='Could not finish sign-in. Check the planner tab and try again.'}
+}
+</script></html>

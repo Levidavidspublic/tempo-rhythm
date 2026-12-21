@@ -1,0 +1,321 @@
+// Room brief (contract P16, TRD §6.3): the shared memory of a room.
+// Pure and client-safe: the screens and the server both use it. Nothing here calls a model.
+//
+// Every list item says who wrote it: `by: "user"` or `by: "auto"` (the model).
+// User edits win: an auto patch never changes or removes a user item, and it only fills
+// the purpose when the purpose is empty.
+import { z } from "zod";
+
+export type BriefBy = "user" | "auto";
+export type BriefRole = { handle: string; duty: string; by: BriefBy };
+export type BriefItem = { text: string; by: BriefBy };
+export type Brief = {
+  room_id: string;
+  purpose: string | null;
+  roles: BriefRole[];
+  decisions: BriefItem[];
+  open_questions: BriefItem[];
+  version: number;
+  updated_at?: string;
+};
+
+/** Limits, kept under the table's checks (50 roles, 100 decisions, 50 questions, 64 KB). */
+export const BRIEF_LIMITS = {
+  purpose: 2000,
+  roles: 50,
+  decisions: 100,
+  questions: 50,
+  text: 280,
+  duty: 160,
+  perPatch: 10,
+} as const;
+
+const HANDLE = /^[a-z][a-z0-9-]{1,30}$/;
+const RESERVED = new Set(["all", "everyone", "here", "you", "me", "human", "system"]);
+export const isBriefHandle = (v: unknown): v is string =>
+  typeof v === "string" && HANDLE.test(v) && !RESERVED.has(v);
+
+const clip = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
+/** Two texts are the same item when they match without case and extra spaces. */
+export const sameText = (a: string, b: string) =>
+  clip(a, 10_000).toLowerCase() === clip(b, 10_000).toLowerCase();
+const asBy = (v: unknown, fallback: BriefBy): BriefBy =>
+  v === "user" || v === "auto" ? v : fallback;
+
+function itemOf(v: unknown, fallback: BriefBy): BriefItem | null {
+  if (typeof v === "string") {
+    const text = clip(v, BRIEF_LIMITS.text);
+    return text ? { text, by: fallback } : null;
+  }
+  if (v && typeof v === "object" && typeof (v as { text?: unknown }).text === "string") {
+    const text = clip((v as { text: string }).text, BRIEF_LIMITS.text);
+    return text ? { text, by: asBy((v as { by?: unknown }).by, fallback) } : null;
+  }
+  return null;
+}
+
+function roleOf(v: unknown, fallback: BriefBy): BriefRole | null {
+  if (!v || typeof v !== "object") return null;
+  const r = v as { handle?: unknown; duty?: unknown; by?: unknown };
+  const handle = typeof r.handle === "string" ? r.handle.replace(/^@/, "") : "";
+  const duty = typeof r.duty === "string" ? clip(r.duty, BRIEF_LIMITS.duty) : "";
+  if (!isBriefHandle(handle) || !duty) return null;
+  return { handle, duty, by: asBy(r.by, fallback) };
+}
+
+function uniqueItems(items: (BriefItem | null)[], max: number): BriefItem[] {
+  const out: BriefItem[] = [];
+  for (const it of items) {
+    if (!it || out.some((o) => sameText(o.text, it.text))) continue;
+    if (out.length >= max) break;
+    out.push(it);
+  }
+  return out;
+}
+
+function uniqueRoles(roles: (BriefRole | null)[]): BriefRole[] {
+  const out: BriefRole[] = [];
+  for (const r of roles) {
+    if (!r || out.some((o) => o.handle === r.handle)) continue;
+    if (out.length >= BRIEF_LIMITS.roles) break;
+    out.push(r);
+  }
+  return out;
+}
+
+/** Reads a stored brief. Items with no `by` count as the person's own, so nothing old is overwritten. */
+export function normalizeBrief(raw: unknown): Brief | null {
+  if (!raw || typeof raw !== "object") return null;
+  const b = raw as Record<string, unknown>;
+  if (typeof b.room_id !== "string") return null;
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const purpose = typeof b.purpose === "string" ? clip(b.purpose, BRIEF_LIMITS.purpose) : "";
+  return {
+    room_id: b.room_id,
+    purpose: purpose || null,
+    roles: uniqueRoles(list(b.roles).map((r) => roleOf(r, "user"))),
+    decisions: uniqueItems(
+      list(b.decisions).map((d) => itemOf(d, "user")),
+      BRIEF_LIMITS.decisions
+    ),
+    open_questions: uniqueItems(
+      list(b.open_questions).map((q) => itemOf(q, "user")),
+      BRIEF_LIMITS.questions
+    ),
+    version: Number.isInteger(b.version) && (b.version as number) >= 1 ? (b.version as number) : 1,
+    updated_at: typeof b.updated_at === "string" ? b.updated_at : undefined,
+  };
+}
+
+// ---------- the model's patch ----------
+
+const line = (max: number) => z.string().trim().min(1).max(max);
+const lines = z.array(line(BRIEF_LIMITS.text)).max(BRIEF_LIMITS.perPatch);
+
+/** TRD §6.3: `{purpose?, roles?: {handle: duty}, decisions_add?, questions_add?, questions_done?}`. */
+export const BriefPatchSchema = z.object({
+  purpose: line(BRIEF_LIMITS.purpose).optional(),
+  roles: z.record(z.string(), line(BRIEF_LIMITS.duty)).optional(),
+  decisions_add: lines.optional(),
+  questions_add: lines.optional(),
+  questions_done: lines.optional(),
+});
+export type BriefPatch = z.infer<typeof BriefPatchSchema>;
+
+/** The patch in a model reply, or null when it is not valid JSON of the right shape. */
+export function parseBriefPatch(text: string): BriefPatch | null {
+  if (typeof text !== "string") return null;
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  const out = BriefPatchSchema.safeParse(raw);
+  return out.success ? out.data : null;
+}
+
+/** Applies a model patch. User items and a filled purpose are never changed. */
+export function applyAutoPatch(
+  brief: Brief,
+  patch: BriefPatch
+): { brief: Brief; changed: boolean } {
+  let changed = false;
+  let purpose = brief.purpose;
+  if (!purpose?.trim() && patch.purpose) {
+    purpose = clip(patch.purpose, BRIEF_LIMITS.purpose) || null;
+    changed = purpose !== brief.purpose;
+  }
+
+  const roles = brief.roles.map((r) => ({ ...r }));
+  for (const [key, rawDuty] of Object.entries(patch.roles ?? {})) {
+    const handle = key.replace(/^@/, "");
+    const duty = clip(rawDuty, BRIEF_LIMITS.duty);
+    if (!isBriefHandle(handle) || !duty) continue;
+    const at = roles.findIndex((r) => r.handle === handle);
+    if (at >= 0) {
+      if (roles[at].by === "user" || roles[at].duty === duty) continue;
+      roles[at] = { handle, duty, by: "auto" };
+      changed = true;
+    } else if (roles.length < BRIEF_LIMITS.roles) {
+      roles.push({ handle, duty, by: "auto" });
+      changed = true;
+    }
+  }
+
+  const decisions = [...brief.decisions];
+  for (const d of patch.decisions_add ?? []) {
+    const text = clip(d, BRIEF_LIMITS.text);
+    if (!text || decisions.length >= BRIEF_LIMITS.decisions) continue;
+    if (decisions.some((x) => sameText(x.text, text))) continue;
+    decisions.push({ text, by: "auto" });
+    changed = true;
+  }
+
+  let open_questions = brief.open_questions.filter(
+    (q) => q.by === "user" || !(patch.questions_done ?? []).some((done) => sameText(done, q.text))
+  );
+  if (open_questions.length !== brief.open_questions.length) changed = true;
+  for (const q of patch.questions_add ?? []) {
+    const text = clip(q, BRIEF_LIMITS.text);
+    if (!text || open_questions.length >= BRIEF_LIMITS.questions) continue;
+    if (open_questions.some((x) => sameText(x.text, text))) continue;
+    open_questions = [...open_questions, { text, by: "auto" }];
+    changed = true;
+  }
+
+  return { brief: { ...brief, purpose, roles, decisions, open_questions }, changed };
+}
+
+// ---------- the person's edit ----------
+
+export type BriefEdit = {
+  purpose?: string | null;
+  roles?: { handle: string; duty: string }[];
+  decisions?: string[];
+  open_questions?: string[];
+};
+
+/** Reads an edit sent by the screen. Null when its shape is wrong. */
+export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
+  const edit: BriefEdit = {};
+  if ("purpose" in a) {
+    if (
+      a.purpose != null &&
+      (typeof a.purpose !== "string" || a.purpose.length > BRIEF_LIMITS.purpose)
+    )
+      return null;
+    edit.purpose = (a.purpose as string | null) ?? null;
+  }
+  const texts = (v: unknown, max: number) =>
+    Array.isArray(v) &&
+    v.length <= max &&
+    v.every((s) => typeof s === "string" && s.length <= 2000);
+  if (a.decisions != null) {
+    if (!texts(a.decisions, BRIEF_LIMITS.decisions)) return null;
+    edit.decisions = a.decisions as string[];
+  }
+  if (a.open_questions != null) {
+    if (!texts(a.open_questions, BRIEF_LIMITS.questions)) return null;
+    edit.open_questions = a.open_questions as string[];
+  }
+  if (a.roles != null) {
+    if (!Array.isArray(a.roles) || a.roles.length > BRIEF_LIMITS.roles) return null;
+    const roles: { handle: string; duty: string }[] = [];
+    for (const r of a.roles) {
+      const x = r as { handle?: unknown; duty?: unknown } | null;
+      if (!x || typeof x.handle !== "string" || typeof x.duty !== "string") return null;
+      if (!isBriefHandle(x.handle.replace(/^@/, "")) || x.duty.length > 2000) return null;
+      roles.push({ handle: x.handle.replace(/^@/, ""), duty: x.duty });
+    }
+    edit.roles = roles;
+  }
+  return edit;
+}
+
+/** Applies the person's edit on top of `current`. A line kept as it was keeps its `by`;
+ *  a new or changed line becomes the person's own. Lists that are sent replace the old list. */
+export function applyUserEdit(current: Brief, edit: BriefEdit): Brief {
+  const next: Brief = { ...current };
+  if ("purpose" in edit) next.purpose = clip(edit.purpose ?? "", BRIEF_LIMITS.purpose) || null;
+  const keepBy = (old: BriefItem[], text: string): BriefItem => ({
+    text: clip(text, BRIEF_LIMITS.text),
+    by: old.find((o) => sameText(o.text, text))?.by ?? "user",
+  });
+  if (edit.decisions)
+    next.decisions = uniqueItems(
+      edit.decisions
+        .filter((d) => clip(d, BRIEF_LIMITS.text))
+        .map((d) => keepBy(current.decisions, d)),
+      BRIEF_LIMITS.decisions
+    );
+  if (edit.open_questions)
+    next.open_questions = uniqueItems(
+      edit.open_questions
+        .filter((q) => clip(q, BRIEF_LIMITS.text))
+        .map((q) => keepBy(current.open_questions, q)),
+      BRIEF_LIMITS.questions
+    );
+  if (edit.roles)
+    next.roles = uniqueRoles(
+      edit.roles.map((r) => {
+        const duty = clip(r.duty, BRIEF_LIMITS.duty);
+        const old = current.roles.find((o) => o.handle === r.handle);
+        return roleOf(
+          { handle: r.handle, duty, by: old && old.duty === duty ? old.by : "user" },
+          "user"
+        );
+      })
+    );
+  return next;
+}
+
+/** What the database stores for a brief (the `brief_put` fields). */
+export const briefFields = (b: Brief) => ({
+  purpose: b.purpose ?? "",
+  roles: b.roles,
+  decisions: b.decisions,
+  open_questions: b.open_questions,
+});
+
+// ---------- the edit form (screen helpers) ----------
+
+export type BriefDraft = { purpose: string; roles: string; decisions: string; questions: string };
+
+export function briefToDraft(b: Brief | null): BriefDraft {
+  return {
+    purpose: b?.purpose ?? "",
+    roles: (b?.roles ?? []).map((r) => `@${r.handle}: ${r.duty}`).join("\n"),
+    decisions: (b?.decisions ?? []).map((d) => d.text).join("\n"),
+    questions: (b?.open_questions ?? []).map((q) => q.text).join("\n"),
+  };
+}
+
+const ROLE_LINE = /^@?([a-z][a-z0-9-]{1,30})\s*[:\-–—]\s*(.+)$/;
+const nonEmptyLines = (s: string) =>
+  s
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/** The form's text as an edit, or the first role line that cannot be read (1-based). */
+export function draftToEdit(d: BriefDraft): { edit: BriefEdit } | { badRoleLine: number } {
+  const roles: { handle: string; duty: string }[] = [];
+  const roleLines = nonEmptyLines(d.roles);
+  for (let i = 0; i < roleLines.length; i++) {
+    const m = ROLE_LINE.exec(roleLines[i]);
+    if (!m || !isBriefHandle(m[1])) return { badRoleLine: i + 1 };
+    roles.push({ handle: m[1], duty: m[2].trim() });
+  }
+  return {
+    edit: {
+      purpose: d.purpose.trim() || null,
+      roles,
+      decisions: nonEmptyLines(d.decisions),
+      open_questions: nonEmptyLines(d.questions),
+    },
+  };
+}

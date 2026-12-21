@@ -1,0 +1,675 @@
+"use client";
+// Universal chat (contract P05, P06): saved chats with history, a model menu, a Fast / Think / Super thinking switch, and a
+// small label under each answer (model · intensity · "your key"). Layout follows the chat
+// references in the universal chat spec; the look is Tempo's own classes.
+// P07: "Add a file" uploads one .txt or .md file (images kept, not read yet) and shows a chip.
+// P09: an answer shows chips for the sources it cites (files, links, past chats).
+// P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
+// P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import {
+  type AnswerMeta,
+  answerLabel,
+  DEFAULT_MODEL_ID,
+  INTENSITY_ORDER,
+  type Intensity,
+  isIntensity,
+  type LabelWords,
+  type ModelOption,
+} from "@/lib/ai/models";
+import { SEARCH_DEBOUNCE_MS } from "@/lib/coach-threads";
+import {
+  type ChatThreadSummary,
+  parseSavedTurns,
+  parseThreadSummaries,
+  splitArchived,
+} from "@/lib/conversationHistory";
+import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
+import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
+import { parseChips, type SourceChip } from "@/lib/sources/search";
+import { ChatArtifactView } from "./ChatArtifact";
+import { ChatHistory } from "./ChatHistory";
+import {
+  maybeAutoRead,
+  ReadAloudButton,
+  stopSpeaking,
+  useReadAloudPref,
+  useSpeechLang,
+  useStopReadingOnLeave,
+} from "./ReadAloudButton";
+import { SourceChips } from "./SourceChips";
+
+const WORD = { fast: "uc.fast", think: "uc.think", super: "uc.super" } as const;
+
+const UPLOAD_ERROR: Record<
+  UploadErrorCode,
+  "uc.fileTooBig" | "uc.fileEmpty" | "uc.fileBadType" | "uc.fileNotSupported" | "uc.fileBadText"
+> = {
+  too_big: "uc.fileTooBig",
+  empty: "uc.fileEmpty",
+  bad_type: "uc.fileBadType",
+  not_supported: "uc.fileNotSupported",
+  bad_text: "uc.fileBadText",
+};
+
+export type Turn = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  meta?: AnswerMeta;
+  /** P09: the sources this answer cites. */
+  sources?: SourceChip[];
+  /** P11: the answer's OpenUI card. */
+  artifact?: ChatArtifact;
+};
+
+type Translate = ReturnType<typeof useLocale>["t"];
+
+function labelWords(t: Translate): LabelWords {
+  return {
+    fast: t("uc.fast"),
+    think: t("uc.think"),
+    super: t("uc.super"),
+    yourKey: t("uc.yourKey"),
+    defaultModel: t("uc.defaultModel"),
+  };
+}
+
+export type ModelPickerProps = {
+  models: readonly ModelOption[];
+  model: string;
+  intensity: Intensity;
+  disabled?: boolean;
+  onModel: (id: string) => void;
+  onIntensity: (value: Intensity) => void;
+};
+
+/** The model menu and the three-way intensity switch. Native controls, so Tab and arrow keys work. */
+export function ModelPicker({
+  models,
+  model,
+  intensity,
+  disabled,
+  onModel,
+  onIntensity,
+}: ModelPickerProps) {
+  const { t } = useLocale();
+  const id = useId();
+  return (
+    <div
+      className="tp-model-picker"
+      data-component="ModelPicker"
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "var(--tp-space-2, 8px)",
+      }}
+    >
+      <label className="tp-small" htmlFor={`${id}-model`}>
+        {t("uc.model")}
+      </label>
+      <select
+        id={`${id}-model`}
+        className="tp-input tp-small"
+        value={model}
+        disabled={disabled || models.length === 0}
+        onChange={(event) => onModel(event.target.value)}
+        style={{ maxWidth: "100%", minWidth: 0 }}
+      >
+        {models.map((m) => (
+          <option key={m.id} value={m.id}>
+            {(m.id === DEFAULT_MODEL_ID ? t("uc.defaultModel") : m.label) +
+              (m.byok ? ` · ${t("uc.yourKey")}` : "")}
+          </option>
+        ))}
+      </select>
+      <fieldset
+        className="tp-model-picker__intensity"
+        disabled={disabled}
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "var(--tp-space-2, 8px)",
+          border: 0,
+          margin: 0,
+          padding: 0,
+        }}
+      >
+        <legend
+          className="tp-small"
+          style={{ float: "inline-start", marginInlineEnd: "var(--tp-space-2, 8px)" }}
+        >
+          {t("uc.intensity")}
+        </legend>
+        {INTENSITY_ORDER.map((value) => (
+          <label
+            key={value}
+            className="tp-small"
+            style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+          >
+            <input
+              type="radio"
+              name={`${id}-intensity`}
+              value={value}
+              checked={value === intensity}
+              onChange={() => onIntensity(value)}
+            />
+            <span>{t(WORD[value])}</span>
+          </label>
+        ))}
+      </fieldset>
+    </div>
+  );
+}
+
+/** The small line under an answer. */
+export function AnswerLabel({ meta }: { meta: AnswerMeta }) {
+  const { t } = useLocale();
+  return (
+    <p
+      className="tp-xs tp-muted"
+      data-component="AnswerLabel"
+      data-intensity={meta.intensity}
+      data-byok={meta.byok}
+    >
+      <span className="tp-sr-only">{t("uc.answeredBy")} </span>
+      {answerLabel(meta, labelWords(t))}
+    </p>
+  );
+}
+
+export type UniversalChatViewProps = {
+  models: readonly ModelOption[];
+  model: string;
+  intensity: Intensity;
+  turns: readonly Turn[];
+  input: string;
+  busy: boolean;
+  error: string | null;
+  notice?: string | null;
+  onModel: (id: string) => void;
+  onIntensity: (value: Intensity) => void;
+  onInput: (text: string) => void;
+  onSend: () => void;
+  /** P07: files added to this chat. */
+  uploads?: readonly UploadChip[];
+  uploading?: boolean;
+  onUpload?: (file: File) => void;
+};
+
+export type UploadChip = { id: string; name: string; status: SourceStatus; chunks: number };
+
+/** The chips for files added to this chat: name, then "ready" or "not read yet". */
+export function UploadChips({ uploads }: { uploads: readonly UploadChip[] }) {
+  const { t } = useLocale();
+  if (uploads.length === 0) return null;
+  return (
+    <ul
+      className="tp-upload-chips"
+      data-component="UploadChips"
+      aria-label={t("uc.files")}
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "var(--tp-space-2, 8px)",
+        listStyle: "none",
+        margin: 0,
+        padding: 0,
+      }}
+    >
+      {uploads.map((file) => (
+        <li
+          key={file.id}
+          className="tp-chip"
+          data-status={file.status}
+          style={{ maxWidth: "100%", minWidth: 0, whiteSpace: "normal" }}
+        >
+          <span dir="auto" style={{ overflowWrap: "anywhere" }}>
+            {file.name}
+          </span>
+          <span className="tp-muted">
+            {" "}
+            · {file.status === "ready" ? t("uc.fileReady") : t("uc.fileNotRead")}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function UniversalChatView(props: UniversalChatViewProps) {
+  const { t } = useLocale();
+  const inputId = useId();
+  const { turns, busy, error, notice, input } = props;
+  const fileRef = useRef<HTMLInputElement>(null);
+  return (
+    <section
+      className="tp-universal-chat"
+      data-component="UniversalChat"
+      aria-labelledby={`${inputId}-title`}
+    >
+      <h1 id={`${inputId}-title`}>{t("uc.title")}</h1>
+      <p className="tp-muted tp-small">{t("uc.sub")}</p>
+      {notice ? <p className="tp-small tp-muted">{notice}</p> : null}
+      <div className="tp-coach-thread" data-component="UniversalThread" aria-live="polite">
+        {turns.length === 0 ? <p className="tp-muted">{t("uc.empty")}</p> : null}
+        {turns.map((turn) => (
+          <div key={turn.id} className="tp-msg" data-role={turn.role}>
+            <p className="tp-xs tp-muted">{turn.role === "user" ? t("uc.you") : t("uc.tempo")}</p>
+            <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
+              {turn.content}
+            </p>
+            {turn.role === "assistant" && turn.artifact ? (
+              <ChatArtifactView artifact={turn.artifact} />
+            ) : null}
+            {turn.role === "assistant" && turn.sources?.length ? (
+              <SourceChips sources={turn.sources} />
+            ) : null}
+            {turn.role === "assistant" && turn.meta ? <AnswerLabel meta={turn.meta} /> : null}
+            {turn.role === "assistant" ? (
+              <div
+                data-component="AnswerActions"
+                style={{ display: "flex", flexWrap: "wrap", gap: "var(--tp-space-2, 8px)" }}
+              >
+                <ReadAloudButton id={turn.id} text={turn.content} />
+              </div>
+            ) : null}
+          </div>
+        ))}
+        {busy ? (
+          <output className="tp-msg tp-muted" aria-label={t("uc.working")}>
+            {t("uc.working")}
+          </output>
+        ) : null}
+      </div>
+      <form
+        className="tp-composer"
+        data-component="Composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          props.onSend();
+        }}
+      >
+        <div className="tp-composer__box">
+          <UploadChips uploads={props.uploads ?? []} />
+          <label className="tp-sr-only" htmlFor={inputId}>
+            {t("uc.message")}
+          </label>
+          <textarea
+            id={inputId}
+            className="tp-composer__input"
+            dir="auto"
+            rows={2}
+            value={input}
+            placeholder={t("uc.placeholder")}
+            disabled={busy}
+            onChange={(event) => props.onInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                props.onSend();
+              }
+            }}
+          />
+          <div className="tp-composer__bar" style={{ flexWrap: "wrap" }}>
+            {props.onUpload ? (
+              <>
+                <input
+                  ref={fileRef}
+                  id={`${inputId}-file`}
+                  type="file"
+                  hidden
+                  accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp,.pdf,.docx"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) props.onUpload?.(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="tp-btn tp-btn--secondary tp-btn--sm"
+                  data-component="AddFile"
+                  title={t("uc.fileHint")}
+                  disabled={busy || props.uploading}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  {props.uploading ? t("uc.uploading") : t("uc.addFile")}
+                </button>
+              </>
+            ) : null}
+            <ModelPicker
+              models={props.models}
+              model={props.model}
+              intensity={props.intensity}
+              disabled={busy}
+              onModel={props.onModel}
+              onIntensity={props.onIntensity}
+            />
+            <button
+              className="tp-btn tp-btn--primary tp-btn--sm"
+              type="submit"
+              style={{ marginInlineStart: "auto" }}
+              disabled={busy || !input.trim()}
+            >
+              {t("uc.send")}
+            </button>
+          </div>
+        </div>
+        {error ? (
+          <p role="alert" className="tp-small" style={{ color: "var(--tp-danger)" }}>
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </section>
+  );
+}
+
+async function call(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    body: JSON.stringify(input),
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok && typeof data.error !== "string") throw new Error(String(res.status));
+  return data;
+}
+
+let nextId = 0;
+const newId = () => `t${Date.now().toString(36)}${(nextId++).toString(36)}`;
+
+/** Saved turns from the server, with each answer's card and chips (P11), checked again here. */
+export function toTurns(raw: unknown): Turn[] {
+  const extras = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(raw)) {
+    for (const row of raw) {
+      if (row && typeof row === "object" && typeof (row as Record<string, unknown>).id === "string")
+        extras.set(String((row as Record<string, unknown>).id), row as Record<string, unknown>);
+    }
+  }
+  return parseSavedTurns(raw).map((turn) => {
+    const extra = turn.role === "assistant" ? extras.get(turn.id) : undefined;
+    const sources = parseChips(extra?.sources);
+    return {
+      id: turn.id,
+      role: turn.role,
+      content: turn.content,
+      meta:
+        turn.role === "assistant" && isIntensity(turn.intensity)
+          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok }
+          : undefined,
+      ...(sources.length ? { sources } : {}),
+      ...(extra && parseArtifact(extra.artifact)
+        ? { artifact: parseArtifact(extra.artifact) ?? undefined }
+        : {}),
+    };
+  });
+}
+
+export function UniversalChat() {
+  const { t } = useLocale();
+  const [models, setModels] = useState<ModelOption[]>([
+    { id: DEFAULT_MODEL_ID, label: "", byok: false },
+  ]);
+  const [model, setModel] = useState(DEFAULT_MODEL_ID);
+  const [intensity, setIntensity] = useState<Intensity>("fast");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // P06: saved chats.
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [chats, setChats] = useState<ChatThreadSummary[]>([]);
+  const [archived, setArchived] = useState<ChatThreadSummary[]>([]);
+  const [query, setQuery] = useState("");
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const listRun = useRef(0);
+  // P07: files added to this chat.
+  const [uploads, setUploads] = useState<UploadChip[]>([]);
+  const [uploading, setUploading] = useState(false);
+  // P10: read aloud.
+  const [readAloud] = useReadAloudPref();
+  const speechLang = useSpeechLang();
+  useStopReadingOnLeave();
+
+  const upload = useCallback(
+    async (file: File) => {
+      setError(null);
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setError(t("uc.fileTooBig"));
+        return;
+      }
+      setUploading(true);
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        if (chatId) form.append("chatId", chatId);
+        const res = await fetch("/api/sources/upload", {
+          method: "POST",
+          headers: { "x-tempo-session": "1" },
+          body: form,
+        });
+        const out = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        const source = out.source as Record<string, unknown> | undefined;
+        if (res.ok && source && typeof source.id === "string") {
+          const chip: UploadChip = {
+            id: source.id,
+            name: String(source.name ?? file.name),
+            status: source.status === "ready" ? "ready" : "not_read",
+            chunks: Number(source.chunks ?? 0),
+          };
+          setUploads((list) => [...list, chip]);
+        } else {
+          setError(t(UPLOAD_ERROR[out.code as UploadErrorCode] ?? "uc.fileError"));
+        }
+      } catch {
+        setError(t("uc.fileError"));
+      } finally {
+        setUploading(false);
+      }
+    },
+    [chatId, t]
+  );
+
+  useEffect(() => {
+    let live = true;
+    call({ op: "models" })
+      .then((out) => {
+        if (!live) return;
+        const list = Array.isArray(out.models) ? (out.models as ModelOption[]) : [];
+        if (list.length) {
+          setModels(list);
+          setModel(list[0].id);
+        }
+      })
+      .catch(() => {
+        if (live) setNotice(t("uc.loadError"));
+      });
+    return () => {
+      live = false;
+    };
+  }, [t]);
+
+  const loadChats = useCallback(
+    async (q: string) => {
+      const run = ++listRun.current;
+      setListLoading(true);
+      try {
+        const [main, old] = await Promise.all([
+          call({ op: "threads", q }),
+          call({ op: "threads", q, archived: true }),
+        ]);
+        if (run !== listRun.current) return;
+        if (!Array.isArray(main.chats) || !Array.isArray(old.chats)) {
+          setListError(t("uc.historyError"));
+          return;
+        }
+        const all = splitArchived([
+          ...parseThreadSummaries(main.chats),
+          ...parseThreadSummaries(old.chats),
+        ]);
+        setChats(all.live);
+        setArchived(all.archived);
+        setListError(null);
+        setNow(Date.now());
+      } catch {
+        if (run === listRun.current) setListError(t("uc.historyError"));
+      } finally {
+        if (run === listRun.current) setListLoading(false);
+      }
+    },
+    [t]
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => void loadChats(query), query ? SEARCH_DEBOUNCE_MS : 0);
+    return () => clearTimeout(timer);
+  }, [loadChats, query]);
+
+  const openChat = useCallback(
+    async (id: string) => {
+      if (busy) return;
+      setError(null);
+      setBusy(true);
+      try {
+        const out = await call({ op: "open", id });
+        const chat = out.chat as Record<string, unknown> | null | undefined;
+        if (chat && typeof chat === "object") {
+          stopSpeaking();
+          setChatId(id);
+          setTurns(toTurns(chat.turns));
+          setUploads([]);
+          setNotice(null);
+        } else {
+          setError(typeof out.error === "string" ? out.error : t("uc.chatGone"));
+          void loadChats(query);
+        }
+      } catch {
+        setError(t("uc.historyError"));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, loadChats, query, t]
+  );
+
+  const setArchivedState = useCallback(
+    async (id: string, op: "archive" | "unarchive") => {
+      try {
+        const out = await call({ op, id });
+        if (out.ok !== true) setListError(t("uc.historyError"));
+      } catch {
+        setListError(t("uc.historyError"));
+      }
+      void loadChats(query);
+    },
+    [loadChats, query, t]
+  );
+
+  const newChat = useCallback(() => {
+    if (busy) return;
+    stopSpeaking();
+    setChatId(null);
+    setTurns([]);
+    setUploads([]);
+    setError(null);
+    setNotice(null);
+  }, [busy]);
+
+  const send = useCallback(async () => {
+    const text = input.trim();
+    if (!text || busy) return;
+    const history = turns.slice(-20).map(({ role, content }) => ({ role, content }));
+    setTurns((all) => [...all, { id: newId(), role: "user", content: text }]);
+    setInput("");
+    setError(null);
+    setBusy(true);
+    try {
+      const out = await call({ op: "ask", text, model, intensity, history, chatId });
+      if (typeof out.text === "string" && out.meta) {
+        const meta = out.meta as AnswerMeta;
+        const answerId = newId();
+        setTurns((all) => [
+          ...all,
+          {
+            id: answerId,
+            role: "assistant",
+            content: String(out.text),
+            meta,
+            sources: parseChips(out.sources),
+            artifact: parseArtifact(out.artifact) ?? undefined,
+          },
+        ]);
+        maybeAutoRead(readAloud, answerId, String(out.text), speechLang);
+        if (typeof out.chatId === "string") setChatId(out.chatId);
+        setNotice(out.saved === false ? t("uc.notSaved") : null);
+        void loadChats(query);
+      } else {
+        setError(typeof out.error === "string" ? out.error : t("uc.sendError"));
+      }
+    } catch {
+      setError(t("uc.sendError"));
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, chatId, input, intensity, loadChats, model, query, readAloud, speechLang, t, turns]);
+
+  return (
+    <div
+      className="tp-universal-chat-layout"
+      data-component="UniversalChatLayout"
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "flex-start",
+        gap: "var(--tp-space-4, 16px)",
+      }}
+    >
+      <div style={{ flex: "1 1 240px", maxWidth: "100%", minWidth: 0 }}>
+        <ChatHistory
+          chats={chats}
+          archived={archived}
+          query={query}
+          activeId={chatId}
+          now={now}
+          loading={listLoading}
+          error={listError}
+          onQuery={setQuery}
+          onOpen={(id) => void openChat(id)}
+          onArchive={(id) => void setArchivedState(id, "archive")}
+          onUnarchive={(id) => void setArchivedState(id, "unarchive")}
+          onNew={newChat}
+        />
+      </div>
+      <div style={{ flex: "3 1 340px", maxWidth: "100%", minWidth: 0 }}>
+        <UniversalChatView
+          models={models}
+          model={model}
+          intensity={intensity}
+          turns={turns}
+          input={input}
+          busy={busy}
+          error={error}
+          notice={notice}
+          onModel={setModel}
+          onIntensity={setIntensity}
+          onInput={(text) => {
+            setInput(text);
+            if (error) setError(null);
+          }}
+          onSend={() => void send()}
+          uploads={uploads}
+          uploading={uploading}
+          onUpload={(file) => void upload(file)}
+        />
+      </div>
+    </div>
+  );
+}
