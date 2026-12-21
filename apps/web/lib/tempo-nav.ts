@@ -36,6 +36,7 @@ export const TEMPO_SCREENS: readonly TempoScreen[] = [
   { slug: "daily-note", title: "Daily note", label: "crumb.dailyNote", route: "/daily-note", category: "Flow", bare: true, icon: "Notebook" },
   { slug: "brain-dump", title: "Brain dump", label: "nav.inbox", route: "/brain-dump", category: "Flow", icon: "Sparkles" },
   { slug: "coach", title: "Coach", label: "nav.coach", route: "/coach", category: "Flow", icon: "Heart" },
+  { slug: "rooms", title: "Rooms", label: "nav.rooms", route: "/rooms", category: "Flow", icon: "Sparkles" },
   { slug: "plan", title: "Planning", label: "nav.plan", route: "/plan", category: "Flow", icon: "Layout" },
 
   // ---- Library -------------------------------------------------------------

@@ -8,9 +8,11 @@ import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
 import type { ChatInput } from "../../ai/provider";
 import { readBodyLimited } from "../read-body";
+import { tools as agentTools } from "./agents";
 import { type Input, reply as json, owner, type Rpc, rpc } from "./connect";
 import { builtinAdapter } from "./room-adapters/builtin";
 import { executorAdapter } from "./room-adapters/executor";
+import { fakeAdapter } from "./room-adapters/fake";
 import {
   parseReply,
   SIGNATURE_HEADER,
@@ -21,6 +23,7 @@ import {
   type AgentKind,
   APPROVAL_REASONS,
   type ApprovalReason,
+  isRoomHandle,
   ROOM_VERBS,
   type RoomAgent,
   type RoomBrief,
@@ -155,23 +158,32 @@ const asReason = (v: unknown, fallback: ApprovalReason): ApprovalReason =>
 
 // ---------- in-flight calls, so Stop can abort them ----------
 
-const inFlight = new Map<string, Set<AbortController>>();
+type Running = { control: AbortController; handle: string };
+const inFlight = new Map<string, Set<Running>>();
 
-function track(roomId: string, c: AbortController) {
+function track(roomId: string, control: AbortController, handle: string) {
   let set = inFlight.get(roomId);
   if (!set) {
     set = new Set();
     inFlight.set(roomId, set);
   }
-  set.add(c);
+  const entry = { control, handle };
+  set.add(entry);
   return () => {
-    set.delete(c);
+    set.delete(entry);
     if (set.size === 0) inFlight.delete(roomId);
   };
 }
 
-/** Number of agent calls still running in a room (tests and the screen's "working" dot). */
-export const runningIn = (roomId: string) => inFlight.get(roomId)?.size ?? 0;
+/** Number of agent calls still running in a room, or for one agent in it (tests and the screens). */
+export const runningIn = (roomId: string, handle?: string) => {
+  const set = inFlight.get(roomId);
+  if (!set) return 0;
+  if (!handle) return set.size;
+  let n = 0;
+  for (const r of set) if (r.handle === handle) n++;
+  return n;
+};
 
 // ---------- the engine ----------
 
@@ -325,7 +337,7 @@ async function dispatch(
     // 6. Working; call with the brief and the last 20 messages.
     await setStatus(handle, "working");
     const control = new AbortController();
-    const untrack = track(room, control);
+    const untrack = track(room, control, handle);
     const limit = deps.timeoutMs ? deps.timeoutMs(agent) : agent.timeout_s * 1000;
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -443,26 +455,49 @@ async function dispatch(
   return { ok: true, message, ignored: unknown, results, followUps };
 }
 
-/** Stop: aborts every running agent call in the room and asks each adapter to stop. */
+/** Stop: aborts every running agent call in the room and asks each adapter to stop.
+ *  With `handle` (P14's Stop button per agent), only that agent's calls stop; the others keep going. */
 export async function stopRoom(
   u: string,
   room: string,
-  deps: Pick<EngineDeps, "db" | "adapters">
+  deps: Pick<EngineDeps, "db" | "adapters">,
+  handle?: string
 ): Promise<{ stopped: number }> {
-  const set = inFlight.get(room);
-  const n = set?.size ?? 0;
-  for (const c of set ?? []) c.abort(new DOMException("Stopped", "AbortError"));
-  await Promise.all(
-    Object.values(deps.adapters).map((a) => a?.stop?.(room).catch(() => undefined))
-  );
-  if (n > 0)
+  const running = [...(inFlight.get(room) ?? [])].filter((r) => !handle || r.handle === handle);
+  for (const r of running) r.control.abort(new DOMException("Stopped", "AbortError"));
+  if (!handle)
+    await Promise.all(
+      Object.values(deps.adapters).map((a) => a?.stop?.(room).catch(() => undefined))
+    );
+  if (running.length > 0)
     await roomCall(
       u,
       "post",
-      { room, sender_kind: "system", verb: "report", body: "Stopped." },
+      {
+        room,
+        sender_kind: "system",
+        verb: "report",
+        body: handle ? `Stopped @${handle}.` : "Stopped.",
+      },
       deps.db
     );
-  return { stopped: n };
+  return { stopped: running.length };
+}
+
+/** The test agent (`connection_ref` "fake") answers only on a local e2e server, never in production. */
+export const FAKE_REF = "fake";
+export const e2eAgents = (env: Record<string, string | undefined> = process.env) =>
+  env.NODE_ENV !== "production" && env.TEMPO_E2E_AUTH_BYPASS === "1";
+
+/** What the "New room" form can offer: the reviewed Executor tools, and the test agent in e2e mode. */
+export function roomOptions(env: Record<string, string | undefined> = process.env): Input {
+  let tools: { path: string; read: boolean }[] = [];
+  try {
+    tools = agentTools(env.TEMPO_AGENT_TOOLS).map((t) => ({ path: t.path, read: t.read }));
+  } catch {
+    tools = [];
+  }
+  return { tools, fake: e2eAgents(env) };
 }
 
 // ---------- HTTP: /api/rooms and /api/rooms/agent-reply ----------
@@ -504,6 +539,22 @@ export function liveAdapters(
   } satisfies EngineDeps["adapters"];
 }
 
+/** Live engine deps. On a local e2e server, the test agent (`connection_ref` "fake") gets canned replies. */
+export function liveDeps(
+  u: string,
+  db: Rpc,
+  env: Record<string, string | undefined> = process.env
+): EngineDeps {
+  const adapters = liveAdapters(u, db, env);
+  if (!e2eAgents(env)) return { db, adapters };
+  const fake = fakeAdapter({ delayMs: 1500 });
+  return {
+    db,
+    adapters: { ...adapters, fake },
+    adapterFor: (agent) => (agent.connection_ref === FAKE_REF ? fake : adapters[agent.kind as keyof typeof adapters]),
+  };
+}
+
 /** One op for the signed-in person. `post` runs the engine; `stop` aborts running agents. */
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
   const op = a.op;
@@ -532,8 +583,10 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   }
   if (op === "stop") {
     if (typeof a.room !== "string") throw new RoomInputError("bad_room");
-    return stopRoom(u, a.room, deps);
+    if (a.handle != null && !isRoomHandle(a.handle)) throw new RoomInputError("bad_handle");
+    return stopRoom(u, a.room, deps, (a.handle as string | undefined) ?? undefined);
   }
+  if (op === "options") return roomOptions();
   throw new RoomInputError("bad_op");
 }
 
@@ -556,9 +609,7 @@ export async function roomsRoute(
     if (!raw) return json({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return json({}, 400);
-    return json(
-      await roomsOp(u, a, { db, adapters: adapters ? adapters(u) : liveAdapters(u, db) })
-    );
+    return json(await roomsOp(u, a, adapters ? { db, adapters: adapters(u) } : liveDeps(u, db)));
   } catch (e) {
     if (e instanceof RoomInputError) return json({ error: e.code }, 400);
     return json({}, 503);

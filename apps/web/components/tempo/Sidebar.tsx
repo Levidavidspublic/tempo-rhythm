@@ -20,6 +20,7 @@ const PRIMARY: readonly NavItem[] = [
   { href: "/today", label: "nav.today", icon: "today" },
   { href: "/brain-dump", label: "nav.inbox", icon: "inbox" },
   { href: "/coach", label: "nav.coach", icon: "coach" },
+  { href: "/rooms", label: "nav.rooms", icon: "user" },
   { href: "/plan", label: "nav.plan", icon: "calendar-grid" },
 ];
 

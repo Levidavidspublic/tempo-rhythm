@@ -249,6 +249,25 @@ describe("P13 engine", () => {
     expect(w.agents.every((a) => a.status === "idle")).toBe(true);
   });
 
+  test("P14: Stop with a handle stops only that agent", async () => {
+    const w = world();
+    const fake = fakeAdapter({ hang: ["coach"], delayMs: 60, replies: { writer: "Done." } });
+    const deps: EngineDeps = { db: w.db, adapters: { fake }, adapterFor: () => fake };
+    const pending = postMessage(U, { room: ROOM, sender: human, body: "@coach @writer go" }, deps);
+    for (let i = 0; i < 50 && runningIn(ROOM) < 2; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(runningIn(ROOM, "coach")).toBe(1);
+    expect(runningIn(ROOM, "writer")).toBe(1);
+    const stopped = await stopRoom(U, ROOM, deps, "coach");
+    expect(stopped.stopped).toBe(1);
+    const out = await pending;
+    expect(out.ok && out.results.map((r) => [r.handle, r.outcome])).toEqual([
+      ["coach", "stopped"],
+      ["writer", "reply"],
+    ]);
+    expect(fake.stopped).toEqual([]);
+    expect(w.messages.some((m) => m.sender_kind === "system" && m.body === "Stopped @coach.")).toBe(true);
+  });
+
   test("an adapter error marks the agent failed with a plain message; a missing adapter too", async () => {
     const w = world();
     const broken: RoomAdapter = { kind: "builtin", send: async () => { throw new Error("boom"); } };

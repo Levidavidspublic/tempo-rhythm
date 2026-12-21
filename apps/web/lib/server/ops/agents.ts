@@ -4,7 +4,7 @@ import { executor, type Provider } from "./executor";
 import type { Input, Rpc } from "./connect";
 
 // Trust only operator-reviewed paths. Executor search doesn't consistently expose write effects.
-function tools(raw: string | undefined) {
+export function tools(raw: string | undefined) {
   const values: unknown = JSON.parse(raw || "[]");
   if (!Array.isArray(values)) return [];
   return values.flatMap((item) => {
