@@ -92,3 +92,4 @@ Test it in 3 steps:
 Not done yet: P11 onward (OpenUI saved with the chat, seed knowledge).
 Needs Amit: nothing new to apply (no migration). The setting is per device for now; say if it should follow your account (needs an InsForge preferences table). UNKNOWN: not heard on a real phone.
 - END 2026-12-21 02:37 (Claude scheduled run 9)
+- START 2026-12-21 03:26 (Claude scheduled run 10)
