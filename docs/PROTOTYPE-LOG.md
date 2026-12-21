@@ -148,3 +148,13 @@ Not done yet: P16 onward (room brief, write-back, harness). Database proof: `cd 
 Needs Amit: apply the new `tempo-needs-you` migration after `tempo-rooms` (one read-only function, nothing changes in tables). Check the card words.
 - END 2026-12-21 07:49 (Claude scheduled run 14)
 - START 2026-12-21 08:27 (Claude scheduled run 15)
+
+## Run 15 — 2026-12-21 (Claude)
+Done: P16 Room brief. A "Room brief" card sits at the top of every room: purpose, who does what, decisions, open questions. After each round Tempo updates it with one cheap call. Lines Tempo added say "added by Tempo". Press "Edit brief" to change it. Your edits always stay: Tempo never changes or removes your lines. Every agent reads the brief with each message.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-room-brief.test.tsx` → 26 pass.
+3. On the preview (after the `tempo-rooms` migration), open a room and send "Let's ship the beta on Friday." The brief shows the decision. Press "Edit brief", change Coach's line, save. Send again: your line stays.
+Not done yet: P17 onward (write-back to memory, harness).
+Needs Amit: nothing new to apply (no migration). Check the brief words. Say if Tempo may close a question you wrote (now it may not).
+- END 2026-12-21 08:48 (Claude scheduled run 15)
