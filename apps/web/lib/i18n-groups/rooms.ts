@@ -1,6 +1,6 @@
 /**
  * Agent Hub rooms (Tempo prototype P14): room list, new room, room view.
- * Needs-you cards and inbox (P15).
+ * Needs-you cards and inbox (P15). Room brief (P16).
  * Hebrew falls back to English for now (contract rule 11).
  */
 export const en = {
@@ -101,6 +101,22 @@ export const en = {
   "needs.reason.hop_limit": "Agents passed this on {hop} times. Let @{to} go on?",
   "needs.reason.plan": "A plan waits for your yes",
   "needs.reason.job": "Run {tool}?",
+  "brief.title": "Room brief",
+  "brief.sub": "Every agent reads this first. Tempo keeps it up to date. Your edits always stay.",
+  "brief.purpose": "Purpose",
+  "brief.roles": "Who does what",
+  "brief.decisions": "Decisions",
+  "brief.questions": "Open questions",
+  "brief.empty": "Nothing yet.",
+  "brief.fromTempo": "added by Tempo",
+  "brief.edit": "Edit brief",
+  "brief.save": "Save brief",
+  "brief.saving": "Saving…",
+  "brief.cancel": "Cancel",
+  "brief.rolesHint": "One line each, like @coach: keeps me on track.",
+  "brief.linesHint": "One per line.",
+  "brief.badRole": "Line {n} needs a name and a job, like @coach: keeps me on track.",
+  "brief.saveError": "The brief wasn't saved. Try again.",
 } as const;
 
 export const he: typeof en = { ...en };

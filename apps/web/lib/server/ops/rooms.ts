@@ -7,6 +7,7 @@ import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
 import type { ChatInput } from "../../ai/provider";
+import { editFromInput } from "../../rooms/brief";
 import {
   type ApprovalRow,
   mergeNeedsYou,
@@ -25,6 +26,7 @@ import {
   verifySignature,
   webhookAdapter,
 } from "./room-adapters/webhook";
+import { autoPatchBrief, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
 import {
   type AgentKind,
   APPROVAL_REASONS,
@@ -204,6 +206,8 @@ export type EngineDeps = {
   timeoutMs?: (agent: RoomAgent) => number;
   /** Executor jobs waiting for a yes (P15). Missing: the Needs-you list shows room cards only. */
   jobs?: JobsPort;
+  /** The Fast model that patches the room brief after each round (P16). Missing: no auto patch. */
+  briefChat?: BriefChat;
 };
 
 export type PostInput = {
@@ -470,6 +474,19 @@ async function dispatch(
   const results = await Promise.all(pickTargets(snap, known, sender).map((a) => runAgent(ctx, a)));
   const followUps = await passOn(u, snap, results, deps);
   return { ok: true, message, ignored: unknown, results, followUps };
+}
+
+/** Every message of one round, oldest first: what the brief patch reads (P16). */
+export function roundMessages(result: PostResult): RoundMessage[] {
+  if (!result.ok) return [];
+  const from = (m: RoomMessage) =>
+    m.sender_kind === "human" ? HUMAN : (m.sender_handle ?? m.sender_kind);
+  const out: RoundMessage[] = [{ from: from(result.message), text: result.message.body }];
+  for (const r of result.results)
+    if (r.outcome === "reply" && r.message)
+      out.push({ from: from(r.message), text: r.message.body });
+  for (const f of result.followUps) out.push(...roundMessages(f).slice(1));
+  return out;
 }
 
 /** A reply that @mentions other agents is an agent-to-agent message: its hop is one more. */
@@ -824,13 +841,12 @@ const PASS_THROUGH = new Set([
   "unarchive",
 ]);
 
-/** The live adapters for one person. Webhook secrets have no store yet, so webhook agents say "not set up". */
-export function liveAdapters(
-  u: string,
+/** The budgeted model call for one person (built-in agents and the brief patch). */
+export function liveChat(
   db: Rpc,
   env: Record<string, string | undefined> = process.env
-) {
-  const chat = (input: ChatInput) =>
+): BriefChat {
+  return (input: ChatInput) =>
     chatWithBudget(input, {
       ledger: rpcLedger(db),
       deps: {
@@ -840,6 +856,15 @@ export function liveAdapters(
         resolveUserEndpoint: userEndpointResolver(db, env),
       },
     });
+}
+
+/** The live adapters for one person. Webhook secrets have no store yet, so webhook agents say "not set up". */
+export function liveAdapters(
+  u: string,
+  db: Rpc,
+  env: Record<string, string | undefined> = process.env
+) {
+  const chat = liveChat(db, env);
   return {
     builtin: builtinAdapter({ userId: u, chat }),
     executor: executorAdapter({ userId: u, db }),
@@ -855,11 +880,13 @@ export function liveDeps(
 ): EngineDeps {
   const adapters = liveAdapters(u, db, env);
   const jobs = liveJobs(db);
-  if (!e2eAgents(env)) return { db, adapters, jobs };
+  const briefChat = liveChat(db, env);
+  if (!e2eAgents(env)) return { db, adapters, jobs, briefChat };
   const fake = fakeAdapter({ delayMs: 1500 });
   return {
     db,
     jobs,
+    briefChat,
     adapters: { ...adapters, fake },
     adapterFor: (agent) =>
       agent.connection_ref === FAKE_REF ? fake : adapters[agent.kind as keyof typeof adapters],
@@ -891,7 +918,21 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
       },
       deps
     );
+    // P16: after the round, one Fast call patches the room brief. It never blocks a failed post.
+    if (out.ok && deps.briefChat) {
+      const patched = await autoPatchBrief(u, a.room, roundMessages(out), {
+        db: deps.db,
+        chat: deps.briefChat,
+      });
+      return { ...out, brief: patched.brief } as unknown as Input;
+    }
     return out as unknown as Input;
+  }
+  if (op === "brief_save") {
+    if (!isUuid(a.room)) throw new RoomInputError("bad_room");
+    const edit = editFromInput(rest);
+    if (!edit) throw new RoomInputError("bad_brief");
+    return (await saveUserBrief(u, a.room, edit, deps.db)) as unknown as Input;
   }
   if (op === "stop") {
     if (typeof a.room !== "string") throw new RoomInputError("bad_room");

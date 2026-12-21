@@ -1,16 +1,18 @@
 "use client";
 // Room screens (contract P14): one room. Messages, the agents with their status, and the message box.
 // While a message or a yes / no is out, the screen checks the room every 2 seconds so "Working" and replies show up.
-// Cards that wait for a yes (P15) show under the agents.
+// Cards that wait for a yes (P15) show under the agents. The room brief (P16) is at the top.
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { type Brief, type BriefEdit, normalizeBrief } from "@/lib/rooms/brief";
 import { type ApprovalRow, itemFromApproval, type NeedsYouItem } from "@/lib/rooms/needs-you";
 import type { RoomAgent, RoomMessage } from "@/lib/server/ops/rooms-db";
 import { AgentStrip } from "./AgentStrip";
 import { ApprovalCard, type CardOutcome, type Decision, useDecisions } from "./ApprovalCard";
 import { roomsApi } from "./api";
 import { statusOf } from "./mention";
+import { RoomBrief } from "./RoomBrief";
 import { RoomComposer } from "./RoomComposer";
 
 export const POLL_MS = 2000;
@@ -37,6 +39,9 @@ export type RoomViewBodyProps = {
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
   onDecide?: (item: NeedsYouItem, decision: Decision) => void;
+  /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
+  brief?: Brief | null;
+  onSaveBrief?: (edit: BriefEdit) => Promise<boolean>;
 };
 
 function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
@@ -75,6 +80,9 @@ export function RoomViewBody(props: RoomViewBodyProps) {
           ) : null}
         </div>
       </header>
+      {props.onSaveBrief ? (
+        <RoomBrief brief={props.brief ?? null} onSave={props.onSaveBrief} />
+      ) : null}
       <AgentStrip agents={agents} stopping={props.stopping} onStop={props.onStop} />
       {props.approvals && props.approvals.length > 0 && props.onDecide ? (
         <section
@@ -164,6 +172,7 @@ type Loaded = {
   agents: RoomAgent[];
   messages: RoomMessage[];
   approvals: NeedsYouItem[];
+  brief: Brief | null;
 };
 
 export function RoomScreen({ id }: { id: string }) {
@@ -191,6 +200,7 @@ export function RoomScreen({ id }: { id: string }) {
         room,
         agents: Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [],
         messages: Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [],
+        brief: normalizeBrief(out.brief),
         approvals: (Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : []).map((a) =>
           itemFromApproval(a, room.title)
         ),
@@ -231,6 +241,17 @@ export function RoomScreen({ id }: { id: string }) {
       return false;
     } finally {
       setBusy(false);
+      void load();
+    }
+  };
+
+  const saveBrief = async (edit: BriefEdit) => {
+    try {
+      const out = await roomsApi({ op: "brief_save", room: id, ...edit });
+      return out.ok === true;
+    } catch {
+      return false;
+    } finally {
       void load();
     }
   };
@@ -278,6 +299,8 @@ export function RoomScreen({ id }: { id: string }) {
       busyOf={busyOf}
       outcomeOf={outcomeOf}
       onDecide={(item, decision) => void decide(item, decision)}
+      brief={data.brief}
+      onSaveBrief={saveBrief}
     />
   );
 }

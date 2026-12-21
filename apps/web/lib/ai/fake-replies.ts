@@ -20,6 +20,12 @@ export const FAKE_REPLIES: Readonly<Record<string, string>> = {
     softer_version: "Thanks for this. Could we talk about it tomorrow?",
   }),
   "tool:rewrite": JSON.stringify({ text: "Here is a clearer version." }),
+  // P16: one room-brief patch (TRD §6.3).
+  "tool:room-brief": JSON.stringify({
+    roles: { conductor: "Keeps the group on track" },
+    decisions_add: ["Ship the beta on Friday"],
+    questions_add: ["Who tests it on a phone?"],
+  }),
 };
 
 const TAG = /\[\[((?:skill|tool):[a-z0-9][a-z0-9-]*)\]\]/;
