@@ -115,3 +115,13 @@ Not done yet: P13 onward (room engine, then the Rooms screens).
 Needs Amit: apply the `tempo-rooms` migration after `tempo-chat-extras` (your step). Say if the reserved names (all, everyone, here, you, me, human, system) are right.
 - END 2026-12-21 04:40 (Claude scheduled run 11)
 - START 2026-12-21 05:26 (Claude scheduled run 12)
+
+## Run 12 — 2026-12-21 (Claude)
+Done: P13 room engine. Post a message in a room: Tempo reads the @names, picks who answers, checks the room rules, and calls each agent at the same time. A message that tells an agent to act ("instruct") waits for your yes. Agents passing work to each other stop after 6 hops and ask you. An agent that does not answer in time shows "No reply from @x in 2 minutes. Retry?". Stop ends every running agent.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-room-engine.test.ts` → 19 pass.
+3. `bun run typecheck && bun run lint` → pass. There is no Rooms screen yet, so the app does not change.
+Not done yet: P14 onward (Rooms screens).
+Needs Amit: nothing new to apply (no migration). Webhook agents need a place to keep their secret: say if a new sealed-secret table is OK (additive).
+- END 2026-12-21 05:37 (Claude scheduled run 12)
