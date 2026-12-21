@@ -103,3 +103,4 @@ Test it in 3 steps:
 Not done yet: P12 onward (Agent Hub). Ticks on a checklist are not saved.
 Needs Amit: apply the `tempo-chat-extras` migration after `tempo-chat-history` (your step). Read the 8 guides in `apps/web/lib/knowledge/seed/` and say if the words are right for Tempo.
 - END 2026-12-21 03:44 (Claude scheduled run 10)
+- START 2026-12-21 04:27 (Claude scheduled run 11)
