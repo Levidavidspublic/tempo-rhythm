@@ -4,6 +4,7 @@
 // references in the universal chat spec; the look is Tempo's own classes.
 // P07: "Add a file" uploads one .txt or .md file (images kept, not read yet) and shows a chip.
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
+// P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -26,6 +27,14 @@ import {
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { parseChips, type SourceChip } from "@/lib/sources/search";
 import { ChatHistory } from "./ChatHistory";
+import {
+  maybeAutoRead,
+  ReadAloudButton,
+  stopSpeaking,
+  useReadAloudPref,
+  useSpeechLang,
+  useStopReadingOnLeave,
+} from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 
 const WORD = { fast: "uc.fast", think: "uc.think", super: "uc.super" } as const;
@@ -251,6 +260,14 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               <SourceChips sources={turn.sources} />
             ) : null}
             {turn.role === "assistant" && turn.meta ? <AnswerLabel meta={turn.meta} /> : null}
+            {turn.role === "assistant" ? (
+              <div
+                data-component="AnswerActions"
+                style={{ display: "flex", flexWrap: "wrap", gap: "var(--tp-space-2, 8px)" }}
+              >
+                <ReadAloudButton id={turn.id} text={turn.content} />
+              </div>
+            ) : null}
           </div>
         ))}
         {busy ? (
@@ -393,6 +410,10 @@ export function UniversalChat() {
   // P07: files added to this chat.
   const [uploads, setUploads] = useState<UploadChip[]>([]);
   const [uploading, setUploading] = useState(false);
+  // P10: read aloud.
+  const [readAloud] = useReadAloudPref();
+  const speechLang = useSpeechLang();
+  useStopReadingOnLeave();
 
   const upload = useCallback(
     async (file: File) => {
@@ -497,6 +518,7 @@ export function UniversalChat() {
         const out = await call({ op: "open", id });
         const chat = out.chat as Record<string, unknown> | null | undefined;
         if (chat && typeof chat === "object") {
+          stopSpeaking();
           setChatId(id);
           setTurns(toTurns(chat.turns));
           setUploads([]);
@@ -529,6 +551,7 @@ export function UniversalChat() {
 
   const newChat = useCallback(() => {
     if (busy) return;
+    stopSpeaking();
     setChatId(null);
     setTurns([]);
     setUploads([]);
@@ -548,16 +571,18 @@ export function UniversalChat() {
       const out = await call({ op: "ask", text, model, intensity, history, chatId });
       if (typeof out.text === "string" && out.meta) {
         const meta = out.meta as AnswerMeta;
+        const answerId = newId();
         setTurns((all) => [
           ...all,
           {
-            id: newId(),
+            id: answerId,
             role: "assistant",
             content: String(out.text),
             meta,
             sources: parseChips(out.sources),
           },
         ]);
+        maybeAutoRead(readAloud, answerId, String(out.text), speechLang);
         if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         void loadChats(query);
@@ -569,7 +594,7 @@ export function UniversalChat() {
     } finally {
       setBusy(false);
     }
-  }, [busy, chatId, input, intensity, loadChats, model, query, t, turns]);
+  }, [busy, chatId, input, intensity, loadChats, model, query, readAloud, speechLang, t, turns]);
 
   return (
     <div

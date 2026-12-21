@@ -56,6 +56,19 @@ export const en = {
   "uc.sourceLink": "link",
   "uc.sourceChat": "past chat",
   "uc.sourceNoName": "Untitled",
+  "uc.readAloud": "Read aloud",
+  "uc.stopReading": "Stop reading",
+  "uc.readAloudSetting": "Read answers aloud",
+  "uc.readAloudHint": "New chat answers are read out loud. Saved on this device.",
+  "uc.readAloudNone": "This browser can't read aloud.",
 };
 
-export const he: typeof en = en;
+// Hebrew: the read-aloud words (P10) are translated; everything else falls back to English.
+export const he: typeof en = {
+  ...en,
+  "uc.readAloud": "הקראה בקול",
+  "uc.stopReading": "עצירת ההקראה",
+  "uc.readAloudSetting": "הקראת תשובות בקול",
+  "uc.readAloudHint": "תשובות חדשות בצ'אט מוקראות בקול. נשמר במכשיר הזה.",
+  "uc.readAloudNone": "הדפדפן הזה לא יכול להקריא.",
+};
