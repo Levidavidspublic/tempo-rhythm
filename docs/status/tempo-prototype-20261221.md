@@ -13,13 +13,13 @@ Results: PASS, PARTIAL, BLOCKED or TODO. Every check runs on Amit's VPS with Bun
 | P03 | Budget guard and usage ledger | PASS |
 | P04 | Bring-your-own keys | PASS (C6 partial) |
 | P05 | Model picker and intensity switch | PARTIAL (new /chat screen; Coach is Convex) |
-| P06 | Chat history | TODO |
-| P07 | Uploads | TODO |
-| P08 | Link fetching | TODO |
-| P09 | Search and sources in answers | TODO |
-| P10 | Read aloud | TODO |
-| P11 | OpenUI saved with the chat, seed knowledge | TODO |
-| P12 | Hub tables | TODO |
+| P06 | Chat history | PASS |
+| P07 | Uploads | PASS (PDF and Word not supported yet) |
+| P08 | Link fetching | PASS (server side) |
+| P09 | Search and sources in answers | PASS (pgvector UNKNOWN) |
+| P10 | Read aloud | PASS |
+| P11 | OpenUI saved with the chat, seed knowledge | PASS |
+| P12 | Hub tables | PASS |
 | P13 | Room engine and adapters | TODO |
 | P14 | Rooms screens | TODO |
 | P15 | Needs-you cards and inbox | TODO |
@@ -169,3 +169,18 @@ Results: PASS, PARTIAL, BLOCKED or TODO. Every check runs on Amit's VPS with Bun
 - C6: shots from the real component with the app CSS (no Tailwind build): a checklist with a "Tempo guide" chip, a table with a long cell, and a broken card showing its fallback. `/tmp/tempo-proto/P11-390.png`, `/tmp/tempo-proto/P11-1280.png`. Automatic checks at both widths: no sideways scroll, no clipped text, no overlapping text. Tab reaches an input and `:focus-visible` matches. UNKNOWN: focus ring shows `outline-style: none` in this preview (same as P04 to P10). UNKNOWN: final look; the builder did not view the images in this run.
 - UNKNOWN: how often a real model writes a valid block (tests use the fake provider only). Two quick answers in the same chat at the same moment could put a card on the wrong answer (the save picks the newest answer); not seen in tests.
 - Not yet: ticks are not saved. No "open in a side panel / copy / download" for cards (the Mobbin canvas idea). Not applied to any InsForge project (Amit's step).
+
+### P12 Hub tables — PASS (database and server wrapper only; no screen yet)
+- Files: `insforge/migrations/20261221080000_tempo-rooms.sql`, `insforge/undo/tempo_rooms.sql`, `apps/web/lib/server/ops/rooms-db.ts`, `tests/unit/tempo-rooms-db.test.ts`.
+- File name: the contract says `20261221060000_tempo-rooms.sql`, but 060000 is already `tempo-vectors` (P09) and 070000 is `tempo-chat-extras` (P11). So this file is 080000 and runs after them (notes for ticket sync). P17's planned `20261221070000_tempo-memory-agents.sql` will also need a new time.
+- Tables (TRD 3.3): `rooms`, `room_agents`, `room_messages`, `room_rules`, `room_briefs`, `room_approvals`. PR #2331 style: `timestamptz` with `clock_timestamp()`, `user_id` on every row, row security on, `revoke all` from public, anon and authenticated. Nothing is hard-deleted: agents and rules get `deleted_at`, rooms get `archived_at`. `room_approvals.connect_job_id` links an Executor "needs you" job instead of copying it.
+- Function `room(u, op, a)`, service role only, checks `connect_allowed(u)` like PR #2331. Ops: `create, list, get, add_agent, remove_agent, post, set_status, rule_add, rule_remove, brief_get, brief_put, approval_add, approvals, decide, archive, unarchive`. TRD lists 12 ops; `rule_add`, `rule_remove`, `approval_add` and `unarchive` are extra so P13 and P15 can write rules and approvals (notes for ticket sync).
+- Handles: `^[a-z][a-z0-9-]{1,30}$`, unique per room among active agents (a removed handle can be used again). Reserved, never an agent handle: `all, everyone, here, you, me, human, system` (my choice, for `@all` later; say if you want a different list).
+- Brief: made with the room at version 1. `brief_put` writes only when `version` is the stored one; a stale write changes nothing and returns `{ok:false, conflict:true, brief:<current>}`. `decide` changes a pending approval once; a second decide does nothing.
+- `rooms-db.ts`: checks every input before the database (handle, verb, kind, status, reason, ids, sizes) and refuses any `a` that names a user (`u`, `user_id`, `userId`, `owner`); the owner only comes from the session. Helpers: `roomCall`, `putBrief`, `addRoomAgent`.
+- `AI_PROVIDER=fake bun test tests/unit/tempo-rooms-db.test.ts`: 18 pass, 0 fail. Proves: handle format (good and bad cases, a bad handle never reaches the database, the SQL has the same pattern and reserved words); user B gets nothing for A's room, messages, brief and approvals; an input naming a user is refused; a brief write with an old version is refused and returns the current brief; unknown ops refused here and in the SQL; RLS and revokes on all 6 tables; the undo renames and never drops a table; the migration has no drop, rename or type change.
+- Migration proof on local PGlite (`@electric-sql/pglite@0.2.17` in `/home/amit-agent/work/proto-20261220/pglite-proof`, outside the repo). Apply + undo command: `cd /home/amit-agent/work/proto-20261220/pglite-proof && bun p12-proof.ts ../tempo-rhythm` → 55 PASS, 0 FAIL. It applies the stub and every migration, then checks: defaults; brief version 1; 9 bad handles refused and a 31-letter one allowed; same handle twice refused; bad kind, verb, status, reason and rule verb refused; an agent post from a stranger refused; brief write with the right version (2) and with an old version refused, brief unchanged; user B cannot list, get, read the brief, read approvals, post, add an agent, write the brief, decide, archive or link A's message; a not-approved user is refused; decide once only; a removed handle can be reused; an archived room refuses writes; unknown op `delete` refused; the `authenticated` role cannot call `room()` or read `room_messages`; RLS on all 6 tables; the undo removes the function and keeps every row; the migration applies again after the undo.
+- C1 install: pass (no new dependency). C2 typecheck: pass. C3 lint: pass (Biome check applied on the 2 new TS files). C5 four scans: pass.
+- C4 `AI_PROVIDER=fake bun scripts/test-suites.ts unit`: 4,994 pass, 3 fail. The 3 are the same browser tests that failed before this branch (Chromium on the VPS, see P02).
+- C6: not needed (no screen in P12).
+- Not applied to any InsForge project (Amit's step: apply `tempo-rooms` after `tempo-chat-extras`). Not yet: the room engine (P13) and the Rooms screens (P14).
