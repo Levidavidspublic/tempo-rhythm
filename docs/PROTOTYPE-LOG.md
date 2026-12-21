@@ -126,3 +126,13 @@ Not done yet: P14 onward (Rooms screens).
 Needs Amit: nothing new to apply (no migration). Webhook agents need a place to keep their secret: say if a new sealed-secret table is OK (additive).
 - END 2026-12-21 05:37 (Claude scheduled run 12)
 - START 2026-12-21 06:26 (Claude scheduled run 13)
+
+## Run 13 — 2026-12-21 (Claude)
+Done: P14 Rooms screens. "Rooms" is in the side menu. Make a room, pick agents (Conductor, Coach, your Executor tools, your own webhook agent). In a room, type `@` to pick an agent. Each agent shows a word and a dot: Ready, Working, Waiting for you. A Stop button shows next to an agent only while it works, and stops only that agent.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-rooms-ui.test.tsx tests/unit/tempo-room-engine.test.ts` → 39 pass.
+3. On the preview (after the `tempo-rooms` migration), open `/rooms`, press "New room", name it, keep Conductor and Coach, create. In the room type "@co": pick Coach with the arrow keys and Enter, then send. Coach shows "Working", then answers.
+Not done yet: P15 onward (Needs-you cards, room brief). Executor agents need a task linked to the message; the box cannot link one yet.
+Needs Amit: apply the `tempo-rooms` migration (from run 11) if not done. Check the words on the Rooms screens.
+- END 2026-12-21 06:47 (Claude scheduled run 13)
