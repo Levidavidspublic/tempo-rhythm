@@ -104,3 +104,13 @@ Not done yet: P12 onward (Agent Hub). Ticks on a checklist are not saved.
 Needs Amit: apply the `tempo-chat-extras` migration after `tempo-chat-history` (your step). Read the 8 guides in `apps/web/lib/knowledge/seed/` and say if the words are right for Tempo.
 - END 2026-12-21 03:44 (Claude scheduled run 10)
 - START 2026-12-21 04:27 (Claude scheduled run 11)
+
+## Run 11 — 2026-12-21 (Claude)
+Done: P12 Agent Hub tables. Six new tables for rooms (rooms, agents, messages, rules, brief, approvals) and one database function. Each person sees only their own rooms. Agent names must look like `coach` or `code-bot` (small letters, 2 to 31). A brief saved from an old copy is refused, so two edits cannot overwrite each other. Nothing is ever deleted.
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-rooms-db.test.ts` → 18 pass.
+3. Database proof (on the VPS): `cd /home/amit-agent/work/proto-20261220/pglite-proof && bun p12-proof.ts ../tempo-rhythm` → 55 PASS, 0 FAIL. There is no Rooms screen yet, so the app does not change.
+Not done yet: P13 onward (room engine, then the Rooms screens).
+Needs Amit: apply the `tempo-rooms` migration after `tempo-chat-extras` (your step). Say if the reserved names (all, everyone, here, you, me, human, system) are right.
+- END 2026-12-21 04:40 (Claude scheduled run 11)
