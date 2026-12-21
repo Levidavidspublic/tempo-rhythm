@@ -125,3 +125,4 @@ Test it in 3 steps:
 Not done yet: P14 onward (Rooms screens).
 Needs Amit: nothing new to apply (no migration). Webhook agents need a place to keep their secret: say if a new sealed-secret table is OK (additive).
 - END 2026-12-21 05:37 (Claude scheduled run 12)
+- START 2026-12-21 06:26 (Claude scheduled run 13)
