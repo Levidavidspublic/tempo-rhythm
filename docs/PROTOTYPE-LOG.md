@@ -93,3 +93,13 @@ Not done yet: P11 onward (OpenUI saved with the chat, seed knowledge).
 Needs Amit: nothing new to apply (no migration). The setting is per device for now; say if it should follow your account (needs an InsForge preferences table). UNKNOWN: not heard on a real phone.
 - END 2026-12-21 02:37 (Claude scheduled run 9)
 - START 2026-12-21 03:26 (Claude scheduled run 10)
+
+## Run 10 — 2026-12-21 (Claude)
+Done: P11 cards saved with the chat, and Tempo's own guides. Ask on `/chat` for a checklist: the answer shows a checklist card. Reopen the chat later: the card is still there. A broken card shows its text instead. 8 short Tempo guides (time blindness, bad day, body doubling and more) are now searched with every question; the chip says "Tempo guide".
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-chat-artifacts.test.tsx` → 21 pass.
+3. On the preview (after the `tempo-chat-extras` migration), open `/chat` and ask "Make me a checklist for the morning". Reload, pick the chat under "Your chats": the checklist shows again. Then ask "I always lose track of time": the answer cites "Time blindness · Tempo guide".
+Not done yet: P12 onward (Agent Hub). Ticks on a checklist are not saved.
+Needs Amit: apply the `tempo-chat-extras` migration after `tempo-chat-history` (your step). Read the 8 guides in `apps/web/lib/knowledge/seed/` and say if the words are right for Tempo.
+- END 2026-12-21 03:44 (Claude scheduled run 10)
