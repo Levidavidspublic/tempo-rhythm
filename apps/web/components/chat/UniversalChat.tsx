@@ -5,6 +5,7 @@
 // P07: "Add a file" uploads one .txt or .md file (images kept, not read yet) and shows a chip.
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
+// P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -24,8 +25,10 @@ import {
   parseThreadSummaries,
   splitArchived,
 } from "@/lib/conversationHistory";
+import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { parseChips, type SourceChip } from "@/lib/sources/search";
+import { ChatArtifactView } from "./ChatArtifact";
 import { ChatHistory } from "./ChatHistory";
 import {
   maybeAutoRead,
@@ -57,6 +60,8 @@ export type Turn = {
   meta?: AnswerMeta;
   /** P09: the sources this answer cites. */
   sources?: SourceChip[];
+  /** P11: the answer's OpenUI card. */
+  artifact?: ChatArtifact;
 };
 
 type Translate = ReturnType<typeof useLocale>["t"];
@@ -256,6 +261,9 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
               {turn.content}
             </p>
+            {turn.role === "assistant" && turn.artifact ? (
+              <ChatArtifactView artifact={turn.artifact} />
+            ) : null}
             {turn.role === "assistant" && turn.sources?.length ? (
               <SourceChips sources={turn.sources} />
             ) : null}
@@ -374,16 +382,32 @@ async function call(input: Record<string, unknown>): Promise<Record<string, unkn
 let nextId = 0;
 const newId = () => `t${Date.now().toString(36)}${(nextId++).toString(36)}`;
 
-function toTurns(raw: unknown): Turn[] {
-  return parseSavedTurns(raw).map((turn) => ({
-    id: turn.id,
-    role: turn.role,
-    content: turn.content,
-    meta:
-      turn.role === "assistant" && isIntensity(turn.intensity)
-        ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok }
-        : undefined,
-  }));
+/** Saved turns from the server, with each answer's card and chips (P11), checked again here. */
+export function toTurns(raw: unknown): Turn[] {
+  const extras = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(raw)) {
+    for (const row of raw) {
+      if (row && typeof row === "object" && typeof (row as Record<string, unknown>).id === "string")
+        extras.set(String((row as Record<string, unknown>).id), row as Record<string, unknown>);
+    }
+  }
+  return parseSavedTurns(raw).map((turn) => {
+    const extra = turn.role === "assistant" ? extras.get(turn.id) : undefined;
+    const sources = parseChips(extra?.sources);
+    return {
+      id: turn.id,
+      role: turn.role,
+      content: turn.content,
+      meta:
+        turn.role === "assistant" && isIntensity(turn.intensity)
+          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok }
+          : undefined,
+      ...(sources.length ? { sources } : {}),
+      ...(extra && parseArtifact(extra.artifact)
+        ? { artifact: parseArtifact(extra.artifact) ?? undefined }
+        : {}),
+    };
+  });
 }
 
 export function UniversalChat() {
@@ -580,6 +604,7 @@ export function UniversalChat() {
             content: String(out.text),
             meta,
             sources: parseChips(out.sources),
+            artifact: parseArtifact(out.artifact) ?? undefined,
           },
         ]);
         maybeAutoRead(readAloud, answerId, String(out.text), speechLang);

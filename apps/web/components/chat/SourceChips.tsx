@@ -4,10 +4,14 @@
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { SourceChip, SourceItemKind } from "@/lib/sources/search";
 
-const KIND_KEY: Record<SourceItemKind, "uc.sourceFile" | "uc.sourceLink" | "uc.sourceChat"> = {
+const KIND_KEY: Record<
+  SourceItemKind,
+  "uc.sourceFile" | "uc.sourceLink" | "uc.sourceChat" | "uc.sourceKnowledge"
+> = {
   file: "uc.sourceFile",
   link: "uc.sourceLink",
   chat: "uc.sourceChat",
+  knowledge: "uc.sourceKnowledge",
 };
 
 export function SourceChips({ sources }: { sources: readonly SourceChip[] }) {

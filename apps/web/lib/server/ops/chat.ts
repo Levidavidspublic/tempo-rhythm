@@ -4,6 +4,9 @@
 // A saved chat's history comes from the database, not the browser. Chats are archived, never deleted.
 // P09: each question searches the user's files, links and past chats (top 8). The hits go in as data,
 // not instructions, and the answer carries chips only for the sources it cites.
+// P11: an answer may end with one OpenUI block. It leaves the text and is saved, with the chips, on the
+// answer (`chat_extras`, insforge/migrations/20261221070000_tempo-chat-extras.sql); a reopened chat
+// gets both back. Tempo's own guides join the search (lib/knowledge/seed.ts).
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
@@ -25,9 +28,16 @@ import {
   type SavedTurn,
 } from "../../conversationHistory";
 import {
+  ARTIFACT_PROMPT,
+  type ChatArtifact,
+  parseArtifact,
+  splitArtifact,
+} from "../../openui/chat-artifact";
+import {
   contextMessage,
   EMPTY_CONTEXT,
   finishAnswer,
+  parseChips,
   type SourceChip,
   searchContext,
 } from "../../sources/search";
@@ -47,11 +57,14 @@ export type ChatDeps = {
   provider?: ProviderDeps;
 };
 
+/** A saved turn, with its OpenUI card and source chips when the answer has them (P11). */
+export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
+
 export type SavedChat = {
   id: string;
   title: string;
   archivedAt: number | null;
-  turns: SavedTurn[];
+  turns: SavedChatTurn[];
 };
 
 export type ChatReply =
@@ -66,6 +79,7 @@ export type ChatReply =
       chatId: string | null;
       saved: boolean;
       sources: SourceChip[];
+      artifact: ChatArtifact | null;
     }
   | { error: string; code: "bad_input" | "bad_model" | "budget" | "provider" | "unavailable" };
 
@@ -119,17 +133,55 @@ const GONE = {
   code: "bad_input",
 } as const;
 
+/** P11: puts each answer's saved card and chips back on its turn. No extras: the text still opens. */
+async function addExtras(
+  u: string,
+  id: string,
+  turns: SavedChatTurn[],
+  deps: ChatDeps
+): Promise<void> {
+  if (!turns.some((turn) => turn.role === "assistant")) return;
+  let rows: unknown[] = [];
+  try {
+    const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
+    rows = Array.isArray(out.extras) ? out.extras : [];
+  } catch {
+    return;
+  }
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    if (typeof r.id === "string") byId.set(r.id, r);
+  }
+  for (const turn of turns) {
+    const extra = turn.role === "assistant" ? byId.get(turn.id) : undefined;
+    if (!extra) continue;
+    const artifact = parseArtifact(extra.artifact);
+    if (artifact) turn.artifact = artifact;
+    const sources = parseChips(extra.sources);
+    if (sources.length) turn.sources = sources;
+  }
+}
+
 /** One saved chat of this user, or null. */
-async function openChat(u: string, id: string, deps: ChatDeps): Promise<SavedChat | null> {
+async function openChat(
+  u: string,
+  id: string,
+  deps: ChatDeps,
+  withExtras = true
+): Promise<SavedChat | null> {
   const out = await deps.db("chat_thread", { u, op: "open", a: { id } });
   const chat = out.chat as Record<string, unknown> | null | undefined;
   if (!chat || typeof chat !== "object") return null;
   const archived = chat.archived_at;
+  const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
+  if (withExtras) await addExtras(u, id, turns, deps);
   return {
     id,
     title: typeof chat.title === "string" ? chat.title : "",
     archivedAt: archived === null || archived === undefined ? null : Number(archived),
-    turns: parseSavedTurns(chat.messages),
+    turns,
   };
 }
 
@@ -187,7 +239,7 @@ export async function chatOp(
     if (!isChatId(a.chatId)) return GONE;
     let saved: SavedChat | null;
     try {
-      saved = await openChat(u, a.chatId, deps);
+      saved = await openChat(u, a.chatId, deps, false);
     } catch {
       return UNAVAILABLE;
     }
@@ -201,6 +253,7 @@ export async function chatOp(
   const context = contextMessage(found);
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM },
+    { role: "system", content: ARTIFACT_PROMPT },
     ...(context ? [{ role: "system" as const, content: context }] : []),
     ...history,
     { role: "user", content: text },
@@ -216,8 +269,10 @@ export async function chatOp(
     return { error: plainError(e), code: "provider" };
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
-  const answer = finishAnswer(out.text, found);
-  const answerText = answer.text || out.text;
+  // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
+  const split = splitArtifact(out.text);
+  const answer = finishAnswer(split.text, found);
+  const answerText = answer.text || split.artifact?.fallback.split("\n")[0] || out.text;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
@@ -243,6 +298,22 @@ export async function chatOp(
   } catch {
     saved = false;
   }
+  // P11: the card and chips go on the saved answer. If that fails, they still show now.
+  if (saved && chatId && (split.artifact || answer.sources.length > 0)) {
+    try {
+      await deps.db("chat_extras", {
+        u,
+        op: "set",
+        a: {
+          id: chatId,
+          artifact: split.artifact,
+          sources: answer.sources.length > 0 ? answer.sources : null,
+        },
+      });
+    } catch {
+      // Not migrated yet, or the database is busy: the answer text is saved either way.
+    }
+  }
   return {
     text: answerText,
     meta: { model, intensity, byok: out.byok },
@@ -250,6 +321,7 @@ export async function chatOp(
     chatId,
     saved,
     sources: answer.sources,
+    artifact: split.artifact,
   };
 }
 

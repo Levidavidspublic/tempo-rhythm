@@ -56,6 +56,9 @@ export const en = {
   "uc.sourceLink": "link",
   "uc.sourceChat": "past chat",
   "uc.sourceNoName": "Untitled",
+  "uc.sourceKnowledge": "Tempo guide",
+  "uc.artifact": "Card in this answer",
+  "uc.artifactFallback": "This card could not be shown. Here is its text.",
   "uc.readAloud": "Read aloud",
   "uc.stopReading": "Stop reading",
   "uc.readAloudSetting": "Read answers aloud",
@@ -63,7 +66,7 @@ export const en = {
   "uc.readAloudNone": "This browser can't read aloud.",
 };
 
-// Hebrew: the read-aloud words (P10) are translated; everything else falls back to English.
+// Hebrew: the read-aloud words (P10) and the P11 card and guide words are translated; everything else falls back to English.
 export const he: typeof en = {
   ...en,
   "uc.readAloud": "הקראה בקול",
@@ -71,4 +74,7 @@ export const he: typeof en = {
   "uc.readAloudSetting": "הקראת תשובות בקול",
   "uc.readAloudHint": "תשובות חדשות בצ'אט מוקראות בקול. נשמר במכשיר הזה.",
   "uc.readAloudNone": "הדפדפן הזה לא יכול להקריא.",
+  "uc.sourceKnowledge": "מדריך של Tempo",
+  "uc.artifact": "כרטיס בתשובה הזאת",
+  "uc.artifactFallback": "לא הצלחנו להציג את הכרטיס. הנה הטקסט שלו.",
 };

@@ -1,6 +1,12 @@
 // Fake AI provider (TRD §4.1). Deterministic, never calls the network, costs $0.
 // Chosen when AI_PROVIDER=fake or NODE_ENV=test.
-import { FAKE_DEFAULT_REPLY, fakeCitedReply, fakeReplyFor, findFakeTag } from "./fake-replies";
+import {
+  FAKE_DEFAULT_REPLY,
+  fakeCitedReply,
+  fakeReplyFor,
+  findFakeTag,
+  withFakeArtifact,
+} from "./fake-replies";
 import type { ChatInput, ChatOutput } from "./provider";
 
 export const EMBED_DIM = 1024;
@@ -12,7 +18,9 @@ function roughTokens(text: string): number {
 export function fakeChat(input: ChatInput): ChatOutput {
   if (input.signal?.aborted) throw new DOMException("Stopped", "AbortError");
   const tag = findFakeTag(input.messages);
-  const text = tag ? fakeReplyFor(tag) : (fakeCitedReply(input.messages) ?? FAKE_DEFAULT_REPLY);
+  const text = tag
+    ? fakeReplyFor(tag)
+    : withFakeArtifact(fakeCitedReply(input.messages) ?? FAKE_DEFAULT_REPLY, input.messages);
   const prompt = input.messages.map((m) => m.content).join("\n");
   return {
     text,

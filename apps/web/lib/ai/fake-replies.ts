@@ -39,6 +39,21 @@ export function fakeReplyFor(tag: string | null): string {
   return FAKE_REPLIES[tag] ?? FAKE_DEFAULT_REPLY;
 }
 
+/** P11: one OpenUI checklist block, added when the question asks for a checklist. */
+export const FAKE_CHECKLIST_BLOCK =
+  '```openui\nroot = Checklist("Your first steps", ["Pick one small task", "Set a 10-minute timer", "Take a short break"])\n```';
+
+/** P11: the fake answer ends with a checklist block when the newest question asks for one. */
+export function withFakeArtifact(
+  text: string,
+  messages: readonly { role: string; content: string }[]
+): string {
+  let last = "";
+  for (const m of messages) if (m.role === "user") last = m.content;
+  if (!/\bchecklist\b|צ'קליסט|רשימת משימות/i.test(last)) return text;
+  return `${text}\n\n${FAKE_CHECKLIST_BLOCK}`;
+}
+
 /** P09: when the prompt has a SOURCES block, the fake answer cites its first two tags. */
 export function fakeCitedReply(
   messages: readonly { role: string; content: string }[]
