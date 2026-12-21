@@ -137,3 +137,13 @@ Not done yet: P15 onward (Needs-you cards, room brief). Executor agents need a t
 Needs Amit: apply the `tempo-rooms` migration (from run 11) if not done. Check the words on the Rooms screens.
 - END 2026-12-21 06:47 (Claude scheduled run 13)
 - START 2026-12-21 07:26 (Claude scheduled run 14)
+
+## Run 14 — 2026-12-21 (Claude)
+Done: P15 Needs-you cards. When an agent waits for your yes, a card shows in the room, under the agents. "Needs you" in the side menu shows every card from every room, plus Executor jobs that wait for a yes. Approve runs the waiting step once, even if you tap twice. Decline runs nothing and tells the agent "declined by you".
+Test it in 3 steps:
+1. `bun install --frozen-lockfile` (Bun 1.3.9).
+2. `AI_PROVIDER=fake bun test tests/unit/tempo-needs-you.test.tsx` → 24 pass.
+3. On the preview (after the `tempo-rooms` and `tempo-needs-you` migrations), open a room and type "@coach send the summary". A card says "Let @coach act on this?". Open "Needs you" in the side menu: the same card is there. Press Approve: Coach answers in the room.
+Not done yet: P16 onward (room brief, write-back, harness). Database proof: `cd /home/amit-agent/work/proto-20261220/pglite-proof && bun p15-proof.ts ../tempo-rhythm` → 13 PASS.
+Needs Amit: apply the new `tempo-needs-you` migration after `tempo-rooms` (one read-only function, nothing changes in tables). Check the card words.
+- END 2026-12-21 07:49 (Claude scheduled run 14)
