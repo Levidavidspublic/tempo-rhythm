@@ -97,6 +97,8 @@ export type RoomApproval = {
   reason: ApprovalReason;
   payload: Record<string, unknown>;
   status: "pending" | "approved" | "declined";
+  created_at?: string;
+  decided_at?: string | null;
 };
 
 /** A refused input. `code` is a short machine word; the screens map it to plain words. */

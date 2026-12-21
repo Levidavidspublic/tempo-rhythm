@@ -1,5 +1,6 @@
 /**
  * Agent Hub rooms (Tempo prototype P14): room list, new room, room view.
+ * Needs-you cards and inbox (P15).
  * Hebrew falls back to English for now (contract rule 11).
  */
 export const en = {
@@ -69,6 +70,37 @@ export const en = {
   "rooms.mentionNone": "No agent with that name.",
   "rooms.notFound": "This room isn't here. It may belong to another account.",
   "rooms.roomLoadError": "This room didn't load. Try again.",
+  "nav.needsYou": "Needs you",
+  "needs.title": "Needs you",
+  "needs.sub": "Agents wait here for your yes. Nothing runs until you say so.",
+  "needs.loading": "Loading what needs you…",
+  "needs.loadError": "This list didn't load. Try again.",
+  "needs.retry": "Try again",
+  "needs.empty": "Nothing needs you right now.",
+  "needs.jobsError": "Executor jobs didn't load. Room cards are still here.",
+  "needs.inRoom": "In {room}",
+  "needs.onTask": "Task: {task}",
+  "needs.unnamedRoom": "a room",
+  "needs.unnamedTask": "a task",
+  "needs.someone": "An agent",
+  "needs.roomCards": "Needs you in this room",
+  "needs.approve": "Approve",
+  "needs.decline": "Decline",
+  "needs.approving": "Approving…",
+  "needs.declining": "Declining…",
+  "needs.approved": "Approved.",
+  "needs.declined": "Declined. The agent was told.",
+  "needs.already": "This was already decided.",
+  "needs.error": "That didn't go through. Try again.",
+  "needs.reason.instruct": "Let @{to} act on this?",
+  "needs.reason.sendTo": "Send this to @{to}?",
+  "needs.reason.send": "{who} wants to send something",
+  "needs.reason.buy": "{who} wants to buy something",
+  "needs.reason.post": "{who} wants to post something",
+  "needs.reason.delete": "{who} wants to delete something",
+  "needs.reason.hop_limit": "Agents passed this on {hop} times. Let @{to} go on?",
+  "needs.reason.plan": "A plan waits for your yes",
+  "needs.reason.job": "Run {tool}?",
 } as const;
 
 export const he: typeof en = { ...en };

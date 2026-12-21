@@ -1,11 +1,14 @@
 "use client";
 // Room screens (contract P14): one room. Messages, the agents with their status, and the message box.
-// While a message is out, the screen checks the room every 2 seconds so "Working" and replies show up.
+// While a message or a yes / no is out, the screen checks the room every 2 seconds so "Working" and replies show up.
+// Cards that wait for a yes (P15) show under the agents.
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { type ApprovalRow, itemFromApproval, type NeedsYouItem } from "@/lib/rooms/needs-you";
 import type { RoomAgent, RoomMessage } from "@/lib/server/ops/rooms-db";
 import { AgentStrip } from "./AgentStrip";
+import { ApprovalCard, type CardOutcome, type Decision, useDecisions } from "./ApprovalCard";
 import { roomsApi } from "./api";
 import { statusOf } from "./mention";
 import { RoomComposer } from "./RoomComposer";
@@ -29,6 +32,11 @@ export type RoomViewBodyProps = {
   initialDraft?: string;
   onStop: (handle: string) => void;
   onSend: (text: string) => Promise<boolean> | boolean;
+  /** Cards in this room that wait for a yes (P15). */
+  approvals?: readonly NeedsYouItem[];
+  busyOf?: (item: NeedsYouItem) => Decision | null;
+  outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
+  onDecide?: (item: NeedsYouItem, decision: Decision) => void;
 };
 
 function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
@@ -57,13 +65,37 @@ export function RoomViewBody(props: RoomViewBodyProps) {
             {room.title}
           </h1>
           {room.purpose ? (
-            <p className="tp-pagehead__sub" dir="auto" style={{ margin: 0, overflowWrap: "anywhere" }}>
+            <p
+              className="tp-pagehead__sub"
+              dir="auto"
+              style={{ margin: 0, overflowWrap: "anywhere" }}
+            >
               {room.purpose}
             </p>
           ) : null}
         </div>
       </header>
       <AgentStrip agents={agents} stopping={props.stopping} onStop={props.onStop} />
+      {props.approvals && props.approvals.length > 0 && props.onDecide ? (
+        <section
+          aria-labelledby={`${id}-needs`}
+          data-component="RoomApprovals"
+          style={{ display: "grid", gap: 8, minWidth: 0 }}
+        >
+          <h2 id={`${id}-needs`} className="tp-small" style={{ margin: 0 }}>
+            {t("needs.roomCards")}
+          </h2>
+          {props.approvals.map((item) => (
+            <ApprovalCard
+              key={item.id}
+              item={item}
+              busy={props.busyOf?.(item) ?? null}
+              outcome={props.outcomeOf?.(item) ?? null}
+              onDecide={props.onDecide as (item: NeedsYouItem, decision: Decision) => void}
+            />
+          ))}
+        </section>
+      ) : null}
       <section aria-labelledby={`${id}-msgs`} style={{ display: "grid", gap: 8, minWidth: 0 }}>
         <h2 id={`${id}-msgs`} className="tp-small" style={{ margin: 0 }}>
           {t("rooms.messages")}
@@ -127,7 +159,12 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   );
 }
 
-type Loaded = { room: RoomInfo; agents: RoomAgent[]; messages: RoomMessage[] };
+type Loaded = {
+  room: RoomInfo;
+  agents: RoomAgent[];
+  messages: RoomMessage[];
+  approvals: NeedsYouItem[];
+};
 
 export function RoomScreen({ id }: { id: string }) {
   const { t } = useLocale();
@@ -140,16 +177,23 @@ export function RoomScreen({ id }: { id: string }) {
 
   const load = useCallback(async () => {
     try {
-      const out = await roomsApi({ op: "get", room: id });
+      const [out, aps] = await Promise.all([
+        roomsApi({ op: "get", room: id }),
+        roomsApi({ op: "approvals", room: id }).catch(() => ({ approvals: [] })),
+      ]);
       if (!alive.current) return;
       if (!out.room) {
         setState("missing");
         return;
       }
+      const room = out.room as RoomInfo;
       setData({
-        room: out.room as RoomInfo,
+        room,
         agents: Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [],
         messages: Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [],
+        approvals: (Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : []).map((a) =>
+          itemFromApproval(a, room.title)
+        ),
       });
       setState("ready");
     } catch {
@@ -165,12 +209,13 @@ export function RoomScreen({ id }: { id: string }) {
     };
   }, [load]);
 
+  const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
   const working = data?.agents.some((a) => statusOf(a.status) === "working") ?? false;
   useEffect(() => {
-    if (!busy && !working) return;
+    if (!busy && !working && !anyBusy) return;
     const timer = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(timer);
-  }, [busy, working, load]);
+  }, [busy, working, anyBusy, load]);
 
   const send = async (text: string) => {
     setBusy(true);
@@ -229,6 +274,10 @@ export function RoomScreen({ id }: { id: string }) {
       error={error}
       onStop={(h) => void stop(h)}
       onSend={send}
+      approvals={data.approvals}
+      busyOf={busyOf}
+      outcomeOf={outcomeOf}
+      onDecide={(item, decision) => void decide(item, decision)}
     />
   );
 }

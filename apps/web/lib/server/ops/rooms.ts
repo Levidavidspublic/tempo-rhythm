@@ -7,11 +7,17 @@ import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
 import type { ChatInput } from "../../ai/provider";
+import {
+  type ApprovalRow,
+  mergeNeedsYou,
+  type NeedsYouItem,
+  type NeedsYouJob,
+} from "../../rooms/needs-you";
 import { readBodyLimited } from "../read-body";
-import { tools as agentTools } from "./agents";
+import { agents as agentsOp, tools as agentTools } from "./agents";
 import { type Input, reply as json, owner, type Rpc, rpc } from "./connect";
 import { builtinAdapter } from "./room-adapters/builtin";
-import { executorAdapter } from "./room-adapters/executor";
+import { type AgentsFn, executorAdapter } from "./room-adapters/executor";
 import { fakeAdapter } from "./room-adapters/fake";
 import {
   parseReply,
@@ -24,8 +30,10 @@ import {
   APPROVAL_REASONS,
   type ApprovalReason,
   isRoomHandle,
+  isUuid,
   ROOM_VERBS,
   type RoomAgent,
+  type RoomApproval,
   type RoomBrief,
   RoomInputError,
   type RoomMessage,
@@ -194,6 +202,8 @@ export type EngineDeps = {
   adapterFor?: (agent: RoomAgent) => RoomAdapter | undefined;
   /** Milliseconds before an agent counts as offline. Default: `timeout_s` × 1000. */
   timeoutMs?: (agent: RoomAgent) => number;
+  /** Executor jobs waiting for a yes (P15). Missing: the Needs-you list shows room cards only. */
+  jobs?: JobsPort;
 };
 
 export type PostInput = {
@@ -273,168 +283,202 @@ export async function postMessage(
   return dispatch(u, snap, message, input.sender, known, unknown, hop, deps);
 }
 
+type Sender = { kind: "human" | "agent"; handle: string };
+
+/** One saved message on its way to agents: what `runAgent` needs. */
+type RunCtx = {
+  u: string;
+  snap: RoomSnapshot;
+  message: RoomMessage;
+  sender: Sender;
+  hop: number;
+  deps: EngineDeps;
+};
+
+function roomTools(ctx: RunCtx) {
+  const { u, snap, message, deps } = ctx;
+  const room = snap.room.id;
+  return {
+    setStatus: (handle: string, status: string) =>
+      roomCall(u, "set_status", { room, handle, status }, deps.db),
+    system: (body: string) =>
+      roomCall(u, "post", { room, sender_kind: "system", verb: "report", body }, deps.db),
+    approval: async (reason: ApprovalReason, payload: Input, jobId?: string | null) => {
+      const out = await roomCall(
+        u,
+        "approval_add",
+        { room, message_id: message.id, reason, payload, connect_job_id: jobId ?? null },
+        deps.db
+      );
+      return ((out.approval as Input | null)?.id as string) ?? null;
+    },
+  };
+}
+
+/** What a person already said yes to: skip that gate when the card's call runs (P15). */
+export type Skip = { rules?: boolean; hops?: boolean };
+
+/** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
+async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise<TargetOutcome> {
+  const { u, snap, message, sender, hop, deps } = ctx;
+  const { db } = deps;
+  const room = snap.room.id;
+  const verb = message.verb;
+  const from = sender.kind === "agent" ? sender.handle : HUMAN;
+  const { setStatus, system, approval } = roomTools(ctx);
+  const handle = agent.handle;
+  // 4. Rule table: needs approval → a card, no adapter call.
+  if (!skip.rules && needsApproval(snap.rules, from, handle, verb)) {
+    const reason = asReason(verb, "send");
+    const approvalId = await approval(reason, {
+      from,
+      to: handle,
+      verb,
+      text: message.body.slice(0, 2000),
+    });
+    return { handle, outcome: "approval", reason, approvalId };
+  }
+  // 5. Hops: above max_hops → a hop_limit card.
+  if (!skip.hops && hop > snap.room.max_hops) {
+    const approvalId = await approval("hop_limit", {
+      from,
+      to: handle,
+      hop,
+      max_hops: snap.room.max_hops,
+      verb,
+      text: message.body.slice(0, 2000),
+    });
+    return { handle, outcome: "approval", reason: "hop_limit", approvalId };
+  }
+  const adapter = deps.adapterFor ? deps.adapterFor(agent) : deps.adapters[agent.kind];
+  if (!adapter) {
+    await setStatus(handle, "failed");
+    const text = `@${handle} cannot be reached from here yet.`;
+    await system(text);
+    return { handle, outcome: "failed", text };
+  }
+  // 6. Working; call with the brief and the last 20 messages.
+  await setStatus(handle, "working");
+  const control = new AbortController();
+  const untrack = track(room, control, handle);
+  const limit = deps.timeoutMs ? deps.timeoutMs(agent) : agent.timeout_s * 1000;
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    control.abort(new DOMException("Timed out", "TimeoutError"));
+  }, limit);
+  const aborted = new Promise<never>((_, reject) => {
+    control.signal.addEventListener("abort", () => reject(control.signal.reason), { once: true });
+  });
+  aborted.catch(() => undefined);
+  const env: Envelope = {
+    contract: "tempo-room/v1",
+    roomId: room,
+    to: handle,
+    from: { kind: sender.kind, handle: from },
+    verb,
+    text: message.body,
+    brief: snap.brief,
+    history: historyOf(snap.messages),
+    hop,
+    taskId: message.task_id,
+  };
+  try {
+    const reply = await Promise.race([
+      adapter.send(env, { signal: control.signal, agent }),
+      aborted,
+    ]);
+    clearTimeout(timer);
+    // 7. Save the reply.
+    if (reply.kind === "needs_you") {
+      await setStatus(handle, "waiting");
+      const reason = asReason(reply.approval?.reason, "send");
+      const approvalId = await approval(
+        reason,
+        {
+          from: handle,
+          message: (reply.approval?.message ?? reply.text).slice(0, 2000),
+          request_id: reply.approval?.requestId ?? null,
+        },
+        reply.approval?.jobId
+      );
+      return { handle, outcome: "approval", reason, approvalId };
+    }
+    if (reply.kind === "progress") {
+      // The agent took it and will answer later (webhook 202). Status stays "working".
+      return { handle, outcome: "reply", message: null, reply };
+    }
+    if (reply.kind === "error") {
+      await setStatus(handle, "failed");
+      const text = (reply.text || `@${handle} hit a problem.`).slice(0, 2000);
+      await system(text);
+      return { handle, outcome: "failed", text };
+    }
+    const body = (reply.text || "(empty reply)").slice(0, 20000);
+    const onward = parseMentions(body, snap.agents).known.filter((h) => h !== handle);
+    const posted = await roomCall(
+      u,
+      "post",
+      {
+        room,
+        sender_kind: "agent",
+        sender_handle: handle,
+        verb: "report",
+        body,
+        mentions: onward,
+        hop: Math.min(hop + 1, 100),
+        task_id: message.task_id,
+      },
+      db
+    );
+    await setStatus(handle, "idle");
+    return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply };
+  } catch {
+    clearTimeout(timer);
+    if (timedOut) {
+      await setStatus(handle, "offline");
+      const text = noReplyText(handle, agent.timeout_s);
+      await system(text);
+      return { handle, outcome: "offline", text };
+    }
+    if (control.signal.aborted) {
+      await setStatus(handle, "idle");
+      return { handle, outcome: "stopped", text: "Stopped." };
+    }
+    await setStatus(handle, "failed");
+    const text = `@${handle} hit a problem and stopped. Try again.`;
+    await system(text);
+    return { handle, outcome: "failed", text };
+  } finally {
+    untrack();
+  }
+}
+
 // Steps 2–7 for one saved message, then onward for replies that @mention other agents.
 async function dispatch(
   u: string,
   snap: RoomSnapshot,
   message: RoomMessage,
-  sender: { kind: "human" | "agent"; handle: string },
+  sender: Sender,
   known: string[],
   unknown: string[],
   hop: number,
   deps: EngineDeps
 ): Promise<PostResult> {
-  const { db } = deps;
-  const room = snap.room.id;
-  const verb = message.verb;
-  const targets = pickTargets(snap, known, sender);
-  const from = sender.kind === "agent" ? sender.handle : HUMAN;
-  const history = historyOf(snap.messages);
-  const setStatus = (handle: string, status: string) =>
-    roomCall(u, "set_status", { room, handle, status }, db);
-  const system = (body: string) =>
-    roomCall(u, "post", { room, sender_kind: "system", verb: "report", body }, db);
-  const approval = async (reason: ApprovalReason, payload: Input, jobId?: string | null) => {
-    const out = await roomCall(
-      u,
-      "approval_add",
-      { room, message_id: message.id, reason, payload, connect_job_id: jobId ?? null },
-      db
-    );
-    return ((out.approval as Input | null)?.id as string) ?? null;
-  };
-
-  const run = async (agent: RoomAgent): Promise<TargetOutcome> => {
-    const handle = agent.handle;
-    // 4. Rule table: needs approval → a card, no adapter call.
-    if (needsApproval(snap.rules, from, handle, verb)) {
-      const reason = asReason(verb, "send");
-      const approvalId = await approval(reason, {
-        from,
-        to: handle,
-        verb,
-        text: message.body.slice(0, 2000),
-      });
-      return { handle, outcome: "approval", reason, approvalId };
-    }
-    // 5. Hops: above max_hops → a hop_limit card.
-    if (hop > snap.room.max_hops) {
-      const approvalId = await approval("hop_limit", {
-        from,
-        to: handle,
-        hop,
-        max_hops: snap.room.max_hops,
-      });
-      return { handle, outcome: "approval", reason: "hop_limit", approvalId };
-    }
-    const adapter = deps.adapterFor ? deps.adapterFor(agent) : deps.adapters[agent.kind];
-    if (!adapter) {
-      await setStatus(handle, "failed");
-      const text = `@${handle} cannot be reached from here yet.`;
-      await system(text);
-      return { handle, outcome: "failed", text };
-    }
-    // 6. Working; call with the brief and the last 20 messages.
-    await setStatus(handle, "working");
-    const control = new AbortController();
-    const untrack = track(room, control, handle);
-    const limit = deps.timeoutMs ? deps.timeoutMs(agent) : agent.timeout_s * 1000;
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      control.abort(new DOMException("Timed out", "TimeoutError"));
-    }, limit);
-    const aborted = new Promise<never>((_, reject) => {
-      control.signal.addEventListener("abort", () => reject(control.signal.reason), { once: true });
-    });
-    aborted.catch(() => undefined);
-    const env: Envelope = {
-      contract: "tempo-room/v1",
-      roomId: room,
-      to: handle,
-      from: { kind: sender.kind, handle: from },
-      verb,
-      text: message.body,
-      brief: snap.brief,
-      history,
-      hop,
-      taskId: message.task_id,
-    };
-    try {
-      const reply = await Promise.race([
-        adapter.send(env, { signal: control.signal, agent }),
-        aborted,
-      ]);
-      clearTimeout(timer);
-      // 7. Save the reply.
-      if (reply.kind === "needs_you") {
-        await setStatus(handle, "waiting");
-        const reason = asReason(reply.approval?.reason, "send");
-        const approvalId = await approval(
-          reason,
-          {
-            from: handle,
-            message: (reply.approval?.message ?? reply.text).slice(0, 2000),
-            request_id: reply.approval?.requestId ?? null,
-          },
-          reply.approval?.jobId
-        );
-        return { handle, outcome: "approval", reason, approvalId };
-      }
-      if (reply.kind === "progress") {
-        // The agent took it and will answer later (webhook 202). Status stays "working".
-        return { handle, outcome: "reply", message: null, reply };
-      }
-      if (reply.kind === "error") {
-        await setStatus(handle, "failed");
-        const text = (reply.text || `@${handle} hit a problem.`).slice(0, 2000);
-        await system(text);
-        return { handle, outcome: "failed", text };
-      }
-      const body = (reply.text || "(empty reply)").slice(0, 20000);
-      const onward = parseMentions(body, snap.agents).known.filter((h) => h !== handle);
-      const posted = await roomCall(
-        u,
-        "post",
-        {
-          room,
-          sender_kind: "agent",
-          sender_handle: handle,
-          verb: "report",
-          body,
-          mentions: onward,
-          hop: Math.min(hop + 1, 100),
-          task_id: message.task_id,
-        },
-        db
-      );
-      await setStatus(handle, "idle");
-      return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply };
-    } catch {
-      clearTimeout(timer);
-      if (timedOut) {
-        await setStatus(handle, "offline");
-        const text = noReplyText(handle, agent.timeout_s);
-        await system(text);
-        return { handle, outcome: "offline", text };
-      }
-      if (control.signal.aborted) {
-        await setStatus(handle, "idle");
-        return { handle, outcome: "stopped", text: "Stopped." };
-      }
-      await setStatus(handle, "failed");
-      const text = `@${handle} hit a problem and stopped. Try again.`;
-      await system(text);
-      return { handle, outcome: "failed", text };
-    } finally {
-      untrack();
-    }
-  };
-
+  const ctx: RunCtx = { u, snap, message, sender, hop, deps };
   // Mentioned agents run in parallel.
-  const results = await Promise.all(targets.map(run));
+  const results = await Promise.all(pickTargets(snap, known, sender).map((a) => runAgent(ctx, a)));
+  const followUps = await passOn(u, snap, results, deps);
+  return { ok: true, message, ignored: unknown, results, followUps };
+}
 
-  // A reply that @mentions other agents is an agent-to-agent message: its hop is one more.
+/** A reply that @mentions other agents is an agent-to-agent message: its hop is one more. */
+async function passOn(
+  u: string,
+  snap: RoomSnapshot,
+  results: readonly TargetOutcome[],
+  deps: EngineDeps
+): Promise<PostResult[]> {
   const followUps: PostResult[] = [];
   for (const r of results) {
     if (r.outcome !== "reply" || !r.message || r.message.mentions.length === 0) continue;
@@ -452,7 +496,7 @@ async function dispatch(
       )
     );
   }
-  return { ok: true, message, ignored: unknown, results, followUps };
+  return followUps;
 }
 
 /** Stop: aborts every running agent call in the room and asks each adapter to stop.
@@ -483,6 +527,270 @@ export async function stopRoom(
     );
   return { stopped: running.length };
 }
+
+// ---------- Needs you: approve or decline a card (contract P15) ----------
+
+/** Executor jobs (PR #2331 `connect_jobs`) that wait for a yes, and the two answers. */
+export type JobsPort = {
+  needsYou(u: string): Promise<NeedsYouJob[]>;
+  /** Runs the job with the person's yes. Null when it could not run (for example, already decided). */
+  run(u: string, job: NeedsYouJob): Promise<{ state: string; result: string | null } | null>;
+  decline(u: string, job: NeedsYouJob): Promise<boolean>;
+};
+
+export type Decision = "approved" | "declined";
+
+export type DecideResult =
+  | { ok: false; error: "already_decided" | "no_room" | "no_jobs" }
+  | {
+      ok: true;
+      decision: Decision;
+      results: TargetOutcome[];
+      followUps: PostResult[];
+      job?: { state: string; result: string | null } | null;
+    };
+
+const declinedText = (handle: string | null) =>
+  handle ? `@${handle}: declined by you.` : "Declined by you.";
+
+/** Approve or decline one room card. The database changes a pending card once, so the waiting call
+ *  runs at most once even if Approve is pressed twice. Decline makes no call: it records the answer
+ *  and tells the agent "declined by you" in the room. */
+export async function decideApproval(
+  u: string,
+  input: { id: string; decision: Decision },
+  deps: EngineDeps
+): Promise<DecideResult> {
+  const out = await roomCall(u, "decide", { id: input.id, decision: input.decision }, deps.db);
+  const ap = out.approval as RoomApproval | null;
+  if (out.ok !== true || !ap) return { ok: false, error: "already_decided" };
+  const p = (ap.payload ?? {}) as Input;
+  const to = typeof p.to === "string" ? p.to : null;
+  const from = typeof p.from === "string" ? p.from : null;
+  // The agent the card is about: the one that would act, else the agent that asked.
+  const handle = to ?? (from && from !== HUMAN ? from : null);
+  const snap = await snapshot(u, ap.room_id, deps.db);
+  if (!snap) return { ok: false, error: "no_room" };
+  const agent = handle ? snap.agents.find((a) => a.handle === handle) : undefined;
+  const message: RoomMessage = snap.messages.find((m) => m.id === ap.message_id) ?? {
+    id: ap.message_id ?? "",
+    room_id: ap.room_id,
+    sender_kind: from && from !== HUMAN ? "agent" : "human",
+    sender_handle: from && from !== HUMAN ? from : null,
+    verb: (ROOM_VERBS as readonly unknown[]).includes(p.verb) ? (p.verb as RoomVerb) : "instruct",
+    body: typeof p.text === "string" ? p.text : "",
+    mentions: [],
+    hop: typeof p.hop === "number" ? p.hop : 0,
+    task_id: null,
+    artifact: null,
+    created_at: "",
+  };
+  const sender: Sender =
+    from && from !== HUMAN && to
+      ? { kind: "agent", handle: from }
+      : { kind: "human", handle: HUMAN };
+  const ctx: RunCtx = {
+    u,
+    snap,
+    message,
+    sender,
+    hop: typeof p.hop === "number" ? p.hop : message.hop,
+    deps,
+  };
+  const { setStatus, system } = roomTools(ctx);
+  const done = (results: TargetOutcome[] = [], followUps: PostResult[] = []): DecideResult => ({
+    ok: true,
+    decision: input.decision,
+    results,
+    followUps,
+  });
+
+  if (input.decision === "declined") {
+    if (ap.connect_job_id && deps.jobs) {
+      const job = (await deps.jobs.needsYou(u).catch(() => [])).find(
+        (j) => j.id === ap.connect_job_id
+      );
+      if (job) await deps.jobs.decline(u, job).catch(() => false);
+    }
+    if (agent && agent.status === "waiting") await setStatus(agent.handle, "idle");
+    await system(declinedText(handle));
+    return done();
+  }
+
+  // Approved. An Executor job: run it with the yes, and post what came back.
+  if (ap.connect_job_id) {
+    const jobs = deps.jobs;
+    const job = jobs
+      ? (await jobs.needsYou(u).catch(() => [])).find((j) => j.id === ap.connect_job_id)
+      : undefined;
+    if (!jobs || !job) {
+      await system("This Executor job is no longer waiting. Check Executor before trying again.");
+      return done();
+    }
+    if (agent) await setStatus(agent.handle, "working");
+    const after = await jobs.run(u, job).catch(() => null);
+    const who = agent?.handle ?? null;
+    if (after?.state === "done") {
+      if (who)
+        await roomCall(
+          u,
+          "post",
+          {
+            room: ap.room_id,
+            sender_kind: "agent",
+            sender_handle: who,
+            verb: "report",
+            body: (after.result ?? "Done.").slice(0, 20000),
+            hop: Math.min(message.hop + 1, 100),
+          },
+          deps.db
+        );
+      else await system((after.result ?? "Done.").slice(0, 2000));
+      if (who) await setStatus(who, "idle");
+    } else if (after?.state === "needs you") {
+      await roomTools(ctx).approval(
+        "send",
+        {
+          from: who ?? job.path,
+          message: (after.result ?? "Executor needs a yes.").slice(0, 2000),
+        },
+        job.id
+      );
+      if (who) await setStatus(who, "waiting");
+    } else {
+      if (who) await setStatus(who, "failed");
+      await system(
+        (after?.result ?? "No confirmed result. Check Executor before trying again.").slice(0, 2000)
+      );
+    }
+    return { ok: true, decision: "approved", results: [], followUps: [], job: after };
+  }
+
+  if (!handle) {
+    await system("Approved.");
+    return done();
+  }
+  if (!agent) {
+    await system(`@${handle} is not in this room any more. Nothing was sent.`);
+    return done();
+  }
+  // A rule or hop card: run the call that was waiting, past the gate the person just opened.
+  if (to) {
+    const result = await runAgent(ctx, agent, { rules: true, hops: true });
+    const followUps = await passOn(u, snap, [result], deps);
+    return done([result], followUps);
+  }
+  // The agent itself asked (needs_you with no job): tell it yes and let it go on.
+  const yes: RoomMessage = {
+    ...message,
+    sender_kind: "human",
+    sender_handle: null,
+    verb: "chat",
+    body: `Approved by you.${typeof p.message === "string" && p.message ? ` ${p.message}` : ""}`.slice(
+      0,
+      2000
+    ),
+  };
+  const result = await runAgent(
+    { ...ctx, message: yes, sender: { kind: "human", handle: HUMAN }, hop: 0 },
+    agent,
+    {
+      rules: true,
+      hops: true,
+    }
+  );
+  const followUps = await passOn(u, snap, [result], deps);
+  return done([result], followUps);
+}
+
+/** One Needs-you list across rooms: pending room cards plus Executor jobs in "needs you". */
+export async function needsYouList(
+  u: string,
+  deps: Pick<EngineDeps, "db" | "jobs">
+): Promise<{ items: NeedsYouItem[]; jobsError: boolean }> {
+  const [aps, rooms] = await Promise.all([
+    roomCall(u, "approvals", {}, deps.db),
+    roomCall(u, "list", {}, deps.db),
+  ]);
+  const approvals = Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : [];
+  const titles: Record<string, string> = {};
+  for (const r of Array.isArray(rooms.rooms) ? (rooms.rooms as Input[]) : [])
+    if (typeof r.id === "string" && typeof r.title === "string") titles[r.id] = r.title;
+  let jobs: NeedsYouJob[] = [];
+  let jobsError = false;
+  if (deps.jobs) {
+    try {
+      jobs = await deps.jobs.needsYou(u);
+    } catch {
+      jobsError = true;
+    }
+  }
+  return { items: mergeNeedsYou(approvals, jobs, titles), jobsError };
+}
+
+/** Approve or decline an Executor job from the Needs-you list. A job with a room card is decided as that card. */
+export async function decideJob(
+  u: string,
+  input: { id: string; decision: Decision },
+  deps: EngineDeps
+): Promise<DecideResult> {
+  const aps = await roomCall(u, "approvals", {}, deps.db);
+  const linked = (Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : []).find(
+    (a) => a.connect_job_id === input.id
+  );
+  if (linked) return decideApproval(u, { id: linked.id, decision: input.decision }, deps);
+  if (!deps.jobs) return { ok: false, error: "no_jobs" };
+  const job = (await deps.jobs.needsYou(u)).find((j) => j.id === input.id);
+  if (!job) return { ok: false, error: "already_decided" };
+  if (input.decision === "declined") {
+    const ok = await deps.jobs.decline(u, job).catch(() => false);
+    return ok
+      ? { ok: true, decision: "declined", results: [], followUps: [] }
+      : { ok: false, error: "already_decided" };
+  }
+  const after = await deps.jobs.run(u, job).catch(() => null);
+  if (!after) return { ok: false, error: "already_decided" };
+  return { ok: true, decision: "approved", results: [], followUps: [], job: after };
+}
+
+type JobRow = { id: string; state: string; result: string | null };
+
+/** The live Executor jobs: `connect_needs_you(u)` lists them; PR #2331 `agents` runs or declines them. */
+export function liveJobs(db: Rpc, run: AgentsFn = (u, a, d) => agentsOp(u, a, d)): JobsPort {
+  const rows = (out: Input): JobRow[] => (Array.isArray(out.jobs) ? (out.jobs as JobRow[]) : []);
+  return {
+    async needsYou(u) {
+      const out = await db("connect_needs_you", { u, a: {} });
+      return Array.isArray(out.jobs) ? (out.jobs as NeedsYouJob[]) : [];
+    },
+    async run(u, job) {
+      try {
+        const out = await run(
+          u,
+          { op: "run", task: job.task, id: job.id, version: job.version, decision: "yes" },
+          db
+        );
+        const after = rows(out).find((j) => j.id === job.id);
+        return after ? { state: after.state, result: after.result ?? null } : null;
+      } catch {
+        return null;
+      }
+    },
+    async decline(u, job) {
+      try {
+        await run(u, { op: "decline", task: job.task, id: job.id, version: job.version }, db);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+const decisionOf = (v: unknown): Decision => {
+  if (v === "approved" || v === "declined") return v;
+  throw new RoomInputError("bad_decision");
+};
 
 /** The test agent (`connection_ref` "fake") answers only on a local e2e server, never in production. */
 export const FAKE_REF = "fake";
@@ -546,16 +854,20 @@ export function liveDeps(
   env: Record<string, string | undefined> = process.env
 ): EngineDeps {
   const adapters = liveAdapters(u, db, env);
-  if (!e2eAgents(env)) return { db, adapters };
+  const jobs = liveJobs(db);
+  if (!e2eAgents(env)) return { db, adapters, jobs };
   const fake = fakeAdapter({ delayMs: 1500 });
   return {
     db,
+    jobs,
     adapters: { ...adapters, fake },
-    adapterFor: (agent) => (agent.connection_ref === FAKE_REF ? fake : adapters[agent.kind as keyof typeof adapters]),
+    adapterFor: (agent) =>
+      agent.connection_ref === FAKE_REF ? fake : adapters[agent.kind as keyof typeof adapters],
   };
 }
 
-/** One op for the signed-in person. `post` runs the engine; `stop` aborts running agents. */
+/** One op for the signed-in person. `post` runs the engine; `stop` aborts running agents;
+ *  `needs_you`, `decide` and `decide_job` are the Needs-you cards (P15). */
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
   const op = a.op;
   if (typeof op !== "string") throw new RoomInputError("bad_op");
@@ -587,6 +899,14 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
     return stopRoom(u, a.room, deps, (a.handle as string | undefined) ?? undefined);
   }
   if (op === "options") return roomOptions();
+  if (op === "needs_you") return needsYouList(u, deps);
+  if (op === "decide" || op === "decide_job") {
+    if (!isUuid(a.id)) throw new RoomInputError("bad_id");
+    const input = { id: a.id, decision: decisionOf(a.decision) };
+    const out =
+      op === "decide" ? await decideApproval(u, input, deps) : await decideJob(u, input, deps);
+    return out as unknown as Input;
+  }
   throw new RoomInputError("bad_op");
 }
 
