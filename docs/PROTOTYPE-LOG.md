@@ -147,3 +147,4 @@ Test it in 3 steps:
 Not done yet: P16 onward (room brief, write-back, harness). Database proof: `cd /home/amit-agent/work/proto-20261220/pglite-proof && bun p15-proof.ts ../tempo-rhythm` → 13 PASS.
 Needs Amit: apply the new `tempo-needs-you` migration after `tempo-rooms` (one read-only function, nothing changes in tables). Check the card words.
 - END 2026-12-21 07:49 (Claude scheduled run 14)
+- START 2026-12-21 08:27 (Claude scheduled run 15)
