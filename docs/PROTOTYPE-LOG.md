@@ -136,3 +136,4 @@ Test it in 3 steps:
 Not done yet: P15 onward (Needs-you cards, room brief). Executor agents need a task linked to the message; the box cannot link one yet.
 Needs Amit: apply the `tempo-rooms` migration (from run 11) if not done. Check the words on the Rooms screens.
 - END 2026-12-21 06:47 (Claude scheduled run 13)
+- START 2026-12-21 07:26 (Claude scheduled run 14)
