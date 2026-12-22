@@ -52,7 +52,9 @@ async function login(name: string, lang = "en") {
 	await page.goto(app + "/sign-in?lang=" + lang);
 	await page.locator("input[type=email]").fill(server.users.get(name)!.email);
 	await button("Request sign-in code").click();
-	await page.locator("#otp-code").fill("012345");
+	const code = page.locator("#otp-code");
+	await code.waitFor();
+	await code.fill(server.inbox.get(server.users.get(name)!.email)!);
 	await page.locator("form button[type=submit]").click();
 	if (name === "pending") {
 		await page.getByText(/not on the list yet/).waitFor();
