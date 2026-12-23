@@ -1549,3 +1549,22 @@
   background: var(--tp-sunken);
   white-space: pre-wrap;
 }
+
+/* The chat's Fast / Think / Super thinking switch. Radios are not text fields. */
+.tf input[type="radio"] {
+  flex: none;
+  width: 20px;
+  min-width: 0;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  accent-color: var(--tp-accent);
+}
+.tf label:has(> input[type="radio"]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  white-space: nowrap;
+}
