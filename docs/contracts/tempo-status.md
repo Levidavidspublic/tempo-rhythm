@@ -3,14 +3,25 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-23 22:45 UTC  WAVE 0  STATE building
+UPDATED 2026-12-23 23:18 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
-BRANCHES wave0/tempo-base fixing 450927a (Opus 5.6 builder; Astra review FAIL 6 must-fix, fix round 1 of 3 running)
+BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
+  wave1/tempo-today building b472e7f (Astra; review Opus)
+  wave1/tempo-capture building b472e7f (Opus; review Astra)
+  wave1/tempo-pages building b472e7f (Astra; review Opus)
+  wave1/tempo-coach building b472e7f (Opus; review Astra)
+  wave1/tempo-reach building b472e7f (Opus; review Astra)
+  wave1/tempo-jobs building b472e7f (Astra; review Opus)
+  wave0/tempo-card-times queued for the next free slot (ProposalCard: show UTC offset when a time repeats at a clock change, keep fractional seconds, pre-1970 minute bug)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
 TEST LINK none
 NEEDS AMIT none
 UNKNOWN DEEPINFRA_API_KEY on boat: not checked yet, the test link runs on the fake model until it is
 LOG
+23:17 wave 1 started: six builders from b472e7f, one tree, port set and database each (tmux -L tempo ls on boat)
+23:14 state lines set to GO with the wave 0 merge 8182f8c (b472e7f)
+23:12 wave 0 merged into proto/tempo-wave-20261223 as 8182f8c. Lead's call: Astra re-review FAIL 2 left only edge cases in ProposalCard event display (clock-change hour, pre-1970), no data path; all Q1 checks green (~/w/reports/rereview-wave0-tempo-base.md)
+22:50 wave 0 fix round 1 done at b577606: env -u CLAUDECODE bun run test 14 browser suites 261 pass, 5,143 unit pass; walk 184 PASS, 4 known FAIL (OTP alone, diagnostics)
 22:45 wave 0 fix round 1 started: card must show what Accept saves, keep event instants on edit, null-safe source filter, example settings names, real-browser card test (~/w/routes/fix1-wave0-tempo-base.md)
 22:40 Astra review of wave 0: FAIL, 6 must-fix; all Q1 checks green incl. full bun run test, migrations and undo OK, account B 0 rows (~/w/reports/review-wave0-tempo-base.md)
 22:20 lead installed Playwright Chromium in the worker home; full test needs env -u CLAUDECODE (machine setup, not code)
