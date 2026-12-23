@@ -24,9 +24,7 @@ export function Press({
         setPressed(false);
         onPressOut?.(event);
       }}
-      style={
-        typeof style === 'function' ? style({ pressed, hovered: false }) : style
-      }
+      style={typeof style === 'function' ? style({ pressed }) : style}
     />
   );
 }
