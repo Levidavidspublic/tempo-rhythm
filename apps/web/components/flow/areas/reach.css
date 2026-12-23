@@ -9,7 +9,7 @@
 .tf[data-tempo-flow] .reach-card > .line:first-child {
   justify-content: space-between;
 }
-.tf[data-tempo-flow] .reach-card > button.text {
+.tf[data-tempo-flow] .reach-pause {
   align-self: flex-start;
 }
 .tf[data-tempo-flow] .reach-said {

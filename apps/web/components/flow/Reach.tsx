@@ -80,7 +80,7 @@ function Pause({ settings, done }: { settings: ReachSettings; done: () => void }
       <Button onClick={() => set(null)}>Resume</Button>
     </div>
   ) : (
-    <Button className="text" onClick={() => set(cal.startOfDay(shift(day, 1)))}>
+    <Button className="reach-pause" onClick={() => set(cal.startOfDay(shift(day, 1)))}>
       Pause for today
     </Button>
   );
