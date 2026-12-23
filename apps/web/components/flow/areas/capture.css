@@ -1,2 +1,26 @@
 /* Styles of the capture area only. flow.css loads after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] .capture-lines {
+  display: grid;
+  gap: var(--tp-space-3);
+  justify-items: start;
+  padding-top: var(--tp-space-4);
+  border-top: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .capture-lines p {
+  margin: 0;
+}
+.tf[data-tempo-flow] .capture-cards > ul {
+  display: grid;
+  gap: var(--tp-space-6);
+  margin: 0 0 var(--tp-space-4);
+  padding: 0;
+  list-style: none;
+}
+.tf[data-tempo-flow] .capture-cards li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .break-down ol {
+  padding-inline-start: var(--tp-space-6);
+}

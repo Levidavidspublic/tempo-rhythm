@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Agents } from "./Agents";
-import { type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
+import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { emptyPage } from "@/lib/insforge/flow/markdown";
+import { callFlow } from "@/lib/insforge/flow/operations";
 import { Capture } from "./Capture";
 import { MarkdownEditor, usePlannerText } from "./Pages";
+import { ProposalCard } from "./ProposalCard";
 import { Today } from "./Today";
 import {
   Area,
@@ -312,7 +314,66 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           />
         </div>
       </Form>
+      {!mock && open(task) && <BreakDown key={task._id} task={task} />}
     </Sheet>
+  );
+}
+const sizes = { 1: "A few big steps", 2: "Big steps", 3: "Medium steps", 4: "Small steps", 5: "Tiny steps" };
+type Broken = {
+  steps: { text: string; minutesLow: number; minutesHigh: number }[];
+  firstStep: string;
+};
+function BreakDown({ task }: { task: Task }) {
+  const { run } = useFlow();
+  const [level, setLevel] = useState("3");
+  const [busy, setBusy] = useState(false);
+  const [broken, show] = useState<Broken>();
+  const [card, setCard] = useState<Proposal>();
+  // Not through run(): it would say "Saved", and this saves nothing.
+  async function start() {
+    setBusy(true);
+    try {
+      const out = await callFlow<Broken>("capture", "break_down", { taskId: task._id, level: Number(level) });
+      const from = { area: "capture", id: task._id };
+      const { proposals } = await callFlow<{ proposals: Proposal[] }>("capture", "proposals.list", { status: "pending", from });
+      show(out);
+      setCard(proposals.at(-1));
+    } catch (error) {
+      run(() => Promise.reject(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="break-down">
+      <h3>Break it down</h3>
+      <div className="line">
+        <Select label="Size of the steps" items={sizes} value={level} disabled={busy} onChange={(e) => setLevel(e.target.value)} />
+        <Button disabled={busy} onClick={start}>
+          {busy ? "Thinking…" : "Show me steps"}
+        </Button>
+      </div>
+      <div role="status">
+        {broken && (
+          <p dir="auto">
+            <strong>Start here:</strong> {broken.firstStep}
+          </p>
+        )}
+      </div>
+      {broken && (
+        <ol>
+          {broken.steps.map((step, i) => (
+            <li key={`${i} ${step.text}`} dir="auto">
+              {step.text}{" "}
+              <small>
+                {step.minutesLow === step.minutesHigh ? step.minutesLow : `${step.minutesLow} to ${step.minutesHigh}`} min
+              </small>
+            </li>
+          ))}
+        </ol>
+      )}
+      {card && <ProposalCard proposal={card} area="capture" onChange={setCard} />}
+    </section>
   );
 }
 function Calibration({ tasks, field }: { tasks: Task[]; field: "energy" | "priority" }) {
