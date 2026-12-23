@@ -49,9 +49,11 @@ declare
  next_status text;
  proposal jsonb;
 begin
+ if u is null then raise insufficient_privilege; end if;
  -- The scheduler takes short row locks, then works outside the transaction.
  -- Lease expiry uses wall time, independently of the scheduler's supplied clock.
  if op='_claim' then
+   if u <> '00000000-0000-0000-0000-000000000000'::uuid then raise insufficient_privilege; end if;
    moment := public.flow_proposal_int(a,'now');
    if moment is null or moment <= 0 then raise invalid_parameter_value; end if;
    for r in
@@ -70,7 +72,6 @@ begin
    end loop;
    return jsonb_build_object('work',work);
  end if;
- if u is null then raise insufficient_privilege; end if;
  if op='start' then
    if jsonb_typeof(a->'plan') is distinct from 'array' or exists(
      select from jsonb_array_elements(a->'plan') x where jsonb_typeof(x)<>'string'

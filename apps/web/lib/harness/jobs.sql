@@ -7,6 +7,7 @@ insert into public.account_gate(user_id,approval_status,created_at,updated_at)
 
 do $$
 declare
+ scheduler uuid := '00000000-0000-0000-0000-000000000000';
  owner_a uuid := '00000000-0000-4000-8000-00000000000a';
  owner_b uuid := '00000000-0000-4000-8000-00000000000b';
  r jsonb;
@@ -16,22 +17,31 @@ begin
  assert public.flow_jobs(owner_a,'start','{"goal":"test","plan":[]}')->>'error' = 'validation';
  r := public.flow_jobs(owner_a,'start','{"goal":"Draft a page","plan":["Read","Write"]}')->'run';
  assert r->>'status' = 'waiting';
- assert public.flow_jobs(null,'_claim','{"now":1}')->'work' = '[]'::jsonb;
+ assert jsonb_array_length(public.flow_jobs(owner_a,'get',r)->'steps') = 2;
+ assert public.flow_jobs(owner_a,'start','{"goal":"test","plan":["1","2","3","4","5","6"]}')->>'error' = 'validation';
+ assert public.flow_jobs(scheduler,'_claim','{"now":1}')->'work' = '[]'::jsonb;
  assert public.flow_jobs(owner_a,'resume',r)->>'error' = 'conflict';
  assert public.flow_jobs(owner_b,'get',r)->>'error' = 'missing';
  assert public.flow_jobs(owner_b,'approve',r)->>'error' = 'missing';
  old := r;
  r := public.flow_jobs(owner_a,'approve',r)->'run';
  assert public.flow_jobs(owner_a,'stop',old)->>'error' = 'stale';
- w := public.flow_jobs(null,'_claim','{"now":2}')#>'{work,0}';
- assert public.flow_jobs(null,'_claim','{"now":2}')->'work' = '[]'::jsonb;
+ w := public.flow_jobs(scheduler,'_claim','{"now":2}')#>'{work,0}';
+ assert public.flow_jobs(scheduler,'_claim','{"now":2}')->'work' = '[]'::jsonb;
  r := public.flow_jobs(owner_a,'_save',w || '{"result":"Outline"}')->'run';
  assert r->>'completed' = '1';
- old := public.flow_jobs(null,'_claim','{"now":3}')#>'{work,0}';
+ old := public.flow_jobs(scheduler,'_claim','{"now":3}')#>'{work,0}';
  r := public.flow_jobs(owner_a,'stop',r)->'run';
- assert public.flow_jobs(null,'_claim','{"now":4}')->'work' = '[]'::jsonb;
+ assert public.flow_jobs(scheduler,'_claim','{"now":4}')->'work' = '[]'::jsonb;
  r := public.flow_jobs(owner_a,'resume',r)->'run';
- w := public.flow_jobs(null,'_claim','{"now":5}')#>'{work,0}';
+ w := public.flow_jobs(scheduler,'_claim','{"now":5}')#>'{work,0}';
+ assert w->'results' = '["Outline"]'::jsonb;
+ -- Expired work can be reclaimed after a worker crash. The old response no longer owns the step.
+ update public.harness_runs set lease_until=clock_timestamp()-interval '1 second' where id=(r->>'id')::uuid;
+ assert public.flow_jobs(scheduler,'_claim','{"now":5}')->'work' = '[]'::jsonb;
+ assert public.flow_jobs(owner_a,'_save',old)->>'error' = 'stale';
+ old := w;
+ w := public.flow_jobs(scheduler,'_claim','{"now":6}')#>'{work,0}';
  assert w->'results' = '["Outline"]'::jsonb;
  assert public.flow_jobs(owner_a,'_save',old)->>'error' = 'stale';
  w := w || '{"result":"Draft","body":"Checked draft"}';
