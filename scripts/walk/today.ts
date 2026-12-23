@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, type Page } from "@playwright/test";
+import { calendar, clock } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
 const cards = "[data-component=ProposalCard][data-status=pending]";
@@ -22,17 +23,25 @@ export const steps: AreaStep[] = [
   {
     name: "three times",
     async run({ rows, user, other, width, page, flow, button, api }) {
-      const date = await page.evaluate(() => new Date().toLocaleDateString("sv-SE"));
-      const midnight = Date.parse(date + "T00:00Z");
+      const [pref] =
+        await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
+      const zone =
+        pref?.time_zone ??
+        (await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+      const cal = calendar(zone);
+      const date = cal.date(await page.evaluate(() => Date.now()));
+      const midnight = cal.startOfDay(date);
+      const meeting = cal.at(date, "09:00");
+      const end = cal.at(date, "10:00");
       for (const [i, title] of ["Sketch", "Read", "Write", "Garden", "Earlier"].entries()) {
         await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
           values(${user.id},${title + width},'todo','high',${midnight + (i === 4 ? -3 : 0) * 86400000},${i},${i})`;
       }
       const [hidden] =
         await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
-        values(${other.id},${"Private" + width},${date},540,25,${midnight + 32400000},${midnight + 33900000},'focus','planned','user',1,1) returning id`;
+        values(${other.id},${"Private" + width},${date},540,25,${meeting},${meeting + 1500000},'focus','planned','user',1,1) returning id`;
       await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
-        values(${user.id},${"Meeting" + width},${midnight + 32400000},${midnight + 36000000},1,1)`;
+        values(${user.id},${"Meeting" + width},${meeting},${end},1,1)`;
       await flow("today");
       const day = await api("today", "open_day", { date, u: other.id });
       assert.equal(day.status, 200);
@@ -66,7 +75,7 @@ export const steps: AreaStep[] = [
       assert.equal(before.n, 0);
       const [scheduled] = await rows`select min((payload->>'startsAtMs')::bigint) as first_start
         from flow_proposals where user_id=${user.id} and from_id=${"today:" + date} and status='pending'`;
-      assert(Number(scheduled.first_start) >= midnight + 36000000);
+      assert(Number(scheduled.first_start) >= end);
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         true,
@@ -100,7 +109,7 @@ export const steps: AreaStep[] = [
       const saved = await find();
       assert.equal(saved.start_minute, first.start_minute + 30);
       assert.equal(Number(saved.starts_at_ms) - Number(first.starts_at_ms), 1800000);
-      const time = new Date(Number(saved.starts_at_ms)).toISOString().slice(11, 16);
+      const time = clock(saved.start_minute);
       await page.locator(cards).first().waitFor();
       await page
         .getByRole("button", { name: "Move " + title })
