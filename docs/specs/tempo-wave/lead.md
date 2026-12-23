@@ -22,7 +22,7 @@ The review is `review-wave0-tempo-base.md`, at 450927a. This section is the curr
 | S3 | 199f397, b22276c | English in both name slots of Chat and Jobs | `tempo-wave-base.test.tsx`, "their names are English in every slot" |
 | S4 | 116810f | A failed step now names the call, the element and the line. It never prints an assertion's values | `tempo-wave-base.test.tsx`, "the walk names what failed" |
 
-The M1, M2 and M3 tests failed on the old code before the fix. For S4 I also ran the walk with two throwaway steps that must fail (not committed). It printed: `timed out in waitFor on getByRole('button', { name: 'No such button' }) to be visible at walk/today.ts:6 < tempo-walk.ts:720`.
+The M1 tests and the M2 unit test failed on the old code before the fix. The M3 test failed when I put only the old filter back, in a scratch copy: it returned both proposals. The M2 SQL check passes on the old code too, because that fault was in the card. For S4 I also ran the walk with two throwaway steps that must fail (not committed). It printed: `timed out in waitFor on getByRole('button', { name: 'No such button' }) to be visible at walk/today.ts:6 < tempo-walk.ts:720`.
 
 | Q | Command (through the lock) | Exit | Result |
 |---|---|---|---|
