@@ -3,7 +3,7 @@ insert into auth.users(id,email,email_verified) values
  ('00000000-0000-4000-8000-00000000000a','a-jobs@example.invalid',true),
  ('00000000-0000-4000-8000-00000000000b','b-jobs@example.invalid',true);
 insert into public.account_gate(user_id,approval_status,created_at,updated_at)
- select id,'approved',1,1 from auth.users where email like '%-jobs@example.invalid';
+ select id,'approved',1,1 from auth.users where email like '%-jobs@example.invalid' on conflict(user_id) do update set approval_status='approved';
 
 do $$
 declare
