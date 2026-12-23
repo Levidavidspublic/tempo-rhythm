@@ -1,6 +1,6 @@
 # Tempo wave contract
 
-> **Status: Amit said go on 23 December 2026, 23:27. Wave 0 may start. No wave 1 builder may start from this version.**
+> **Status: GO. Amit said go on 23 December 2026, 23:27. Wave 0 is merged at `8182f8c` (23 December, 23:12 UTC). Wave 1 builders start from the commit that carries this line.**
 > Lines marked **DECISION** are the lead's choice, for Amit to correct. `[ASK]` waits for his answer.
 > The version that builders use will say **GO** here and name its commit.
 > The goals, days, machines and proofs are in [tempo-weekend-loop.md](tempo-weekend-loop.md).

@@ -1,6 +1,6 @@
 # Tempo Flow weekend loop
 
-> **State: Amit said go on 23 December 2026, 23:27.** Wave 0 may start. Wave 1 starts when this line names the wave 0 commit.
+> **State: GO.** Amit said go on 23 December 2026, 23:27. Wave 0 is merged at `8182f8c`. Wave 1 is running from the commit that carries this line.
 > Machines and workers: [tempo-run.md](tempo-run.md). It wins on those.
 > Read with [tempo-wave.md](tempo-wave.md): it holds the tables, server operations, file ownership and migration numbers.
 > **AMIT** = his words or decision. **DECISION** = the lead's choice, for him to correct. **UNKNOWN** = not checked.
