@@ -55,4 +55,3 @@ export function moveBlock(blocks: string[], from: number, to: number) {
 export function pageLink(id: string, title: string) {
   return "[" + title.replace(/[\\[\]]/g, "\\$&").replace(/[\r\n]/g, " ") + "](/notes/" + id + ")";
 }
-

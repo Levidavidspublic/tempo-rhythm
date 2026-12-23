@@ -86,4 +86,3 @@ begin
   return '{"error":"validation"}';
 exception when data_exception then return '{"error":"validation"}';
 end $$;
-

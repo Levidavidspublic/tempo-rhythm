@@ -219,7 +219,9 @@ export function Prose({
   body,
   change,
   tick,
+  blocks,
 }: {
+  blocks?: boolean;
   body: string;
   change?: (body: string) => void;
   tick?: (id: string) => void;
@@ -233,6 +235,12 @@ export function Prose({
               This block needs repair. Its original content will be kept.
             </p>
           );
+        if (s.kind === "markdown" && blocks && change) {
+          return <Blocks key={i} body={s.source} change={text =>
+            change(body.slice(0, s.start) + text +
+              (s.end < body.length && !text.endsWith("\n") ? "\n" : "") + body.slice(s.end))
+          } />;
+        }
         if (s.kind === "markdown")
           return change ? (
             <Area
@@ -400,7 +408,7 @@ export function MarkdownEditor({
         </div>
       </div>
       {(title !== saved.title || body !== saved.body) && <output>Unsaved changes</output>}
-      {plain && !preview ? <Blocks body={body} change={set} /> : <Prose
+      <Prose blocks
         body={body}
         change={preview ? undefined : set}
         tick={(id) =>
@@ -411,7 +419,7 @@ export function MarkdownEditor({
             set((current) => (current === body ? next : current));
           })
         }
-      />}
+      />
       {note && <PageLinks id={note._id} body={body} change={preview ? undefined : set} />}
       {note && plain && <PageCoach noteId={note._id}
         dirty={body !== saved.body || title !== saved.title || !!inline}

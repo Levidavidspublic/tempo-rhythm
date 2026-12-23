@@ -8,17 +8,28 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   if (op !== "draft") return context;
   const note = context.note as { id: string; title: string; body: string } | null;
   if (note && note.id !== input.noteId) return fail("missing");
-  const response = await chatWithBudget({
-    userId: u,
-    intensity: "think",
-    messages: [
-      { role: "system", content: "[[tool:pages-draft]] Write a short Markdown addition for the request. Return only the addition." },
-      { role: "user", content: JSON.stringify({ ask: input.ask, page: note?.body }) },
-    ],
-  }, { ledger: rpcLedger(db) });
+  const response = await chatWithBudget(
+    {
+      userId: u,
+      intensity: "think",
+      messages: [
+        {
+          role: "system",
+          content:
+            "[[tool:pages-draft]] Write a short Markdown addition for the request. Return only the addition.",
+        },
+        { role: "user", content: JSON.stringify({ ask: input.ask, page: note?.body }) },
+      ],
+    },
+    { ledger: rpcLedger(db) }
+  );
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const payload = note
-    ? { noteId: note.id, before: note.body, after: [note.body, response.text].filter(Boolean).join("\n\n") }
+    ? {
+        noteId: note.id,
+        before: note.body,
+        after: [note.body, response.text].filter(Boolean).join("\n\n"),
+      }
     : { title, body: response.text, pageType: "plain" };
   const { proposals } = await propose(db, u, {
     from: { area: "coach", id: note?.id ?? null },
@@ -26,4 +37,3 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   });
   return { proposal: proposals[0] };
 };
-

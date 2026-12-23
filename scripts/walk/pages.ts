@@ -3,92 +3,161 @@ import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 // Also run against a fresh, rolled-back and reapplied schema.
 export async function checkPages(rows: AreaWalk["rows"], a: string, b: string) {
-  const daily = async () => (await rows`select public.flow_pages(${a},'open_daily','{"date":"2032-02-29"}') as r`)[0].r;
-  const first = await daily();
-  expect(first.created).toBe(true);
-  const again = await daily();
-  expect(again.created).toBe(false);
-  expect(again.note.id).toBe(first.note.id);
-  const id = first.note.id;
-  const [target] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+	const daily = async () =>
+		(
+			await rows`select public.flow_pages(${a},'open_daily','{"date":"2032-02-29"}') as r`
+		)[0].r;
+	const first = await daily();
+	expect(first.created).toBe(true);
+	const again = await daily();
+	expect(again.created).toBe(false);
+	expect(again.note.id).toBe(first.note.id);
+	const id = first.note.id;
+	const [target] =
+		await rows`insert into notes(user_id,title,body,created_at,updated_at)
     values(${a},'Orchard','Trees',1,1) returning id`;
-  await rows`update notes set body=${"[Orchard](/notes/" + target.id + ")"} where id=${id}`;
-  const links = async (owner: string) => (await rows`select public.flow_pages(${owner},'links',jsonb_build_object('noteId',${target.id}::text)) as r`)[0].r;
-  expect((await links(a)).back[0].id).toBe(id);
-  expect((await links(b)).error).toBe("missing");
-  const visible = await rows`select * from notes where user_id=${a} and id=${id}`;
-  expect(visible).toHaveLength(1);
-  const foreign = await rows`select * from jsonb_array_elements(public.flow_pages(${b},'find','{"text":"Orchard"}')->'notes')`;
-  expect(foreign).toHaveLength(0);
-  console.log("Daily readback", visible.length, "Other account results", foreign.length);
-  await rows`update notes set body='Trees' where id=${id}`;
-  expect((await links(a)).back).toEqual([]);
+	await rows`update notes set body=${"[Orchard](/notes/" + target.id + ")"} where id=${id}`;
+	const links = async (owner: string) =>
+		(
+			await rows`select public.flow_pages(${owner},'links',jsonb_build_object('noteId',${target.id}::text)) as r`
+		)[0].r;
+	expect((await links(a)).back[0].id).toBe(id);
+	expect((await links(b)).error).toBe("missing");
+	const visible =
+		await rows`select * from notes where user_id=${a} and id=${id}`;
+	expect(visible).toHaveLength(1);
+	const foreign =
+		await rows`select * from jsonb_array_elements(public.flow_pages(${b},'find','{"text":"Orchard"}')->'notes')`;
+	expect(foreign).toHaveLength(0);
+	console.log(
+		"Daily readback",
+		visible.length,
+		"Other account results",
+		foreign.length,
+	);
+	await rows`update notes set body='Trees' where id=${id}`;
+	expect((await links(a)).back).toEqual([]);
 }
 
 export const steps: AreaStep[] = [
-  { name: "daily", async run({ flow, page, rows, user, api }) {
-    await flow("daily-note");
-    await expect(page.getByRole("button", { name: "Save page" })).toBeEnabled();
-    const date = await page.locator(".period-nav bdi").innerText();
-    expect((await api("pages","open_daily",{ date })).data.created).toBe(false);
-    expect(await rows`select id from notes where user_id=${user.id} and date=${date} and page_type='daily' and deleted_at is null`).toHaveLength(1);
-  }},
-  { name: "blocks", async run({ flow, page, button, width, user, rows }) {
-    for (const title of ["Garden", "Planting"]) {
-      await flow("notes/new");
-      await page.locator("input[name=title]").fill(title + " " + width);
-      await button("Start blank").click();
-      await button("Save page").waitFor();
-    }
-    await page.getByLabel("Markdown").first().fill("Pick seeds");
-    await button("Checklist").click();
-    await page.getByLabel("Checklist item").fill("Water herbs");
-    await page.getByRole("checkbox", {name:"Water herbs"}).check();
-    await button("Move block 2").dragTo(button("Move block 1"));
-    await page.getByLabel("Link a page").selectOption({label:"Garden " + width});
-    await button("Save page").click();
-    await expect(page.getByText("Unsaved changes")).toHaveCount(0);
-    await page.reload();
-    await expect(page.getByRole("checkbox", { name:"Water herbs" })).toBeChecked();
-    await expect(page.locator(".page-block").first().getByLabel("Checklist item")).toHaveValue("Water herbs");
-    const [saved] = await rows`select body from notes where user_id=${user.id} and title=${"Planting " + width}`;
-    expect(saved.body).toMatch(/- \[x\] Water herbs\s+Pick seeds\s+\[Garden \d+\]\(\/notes\//);
-  }},
-  { name:"backlinks", needs:["blocks"], async run({ page, button, width }) {
-    await button("Garden " + width).click();
-    await page.getByText("Backlinks",{exact:true}).waitFor();
-    await button("Planting " + width).waitFor();
-  }},
-  { name:"proposal", needs:["backlinks"], async run({ page, button, width, rows, user }) {
-    await button("Planting " + width).click();
-    await page.getByLabel("Ask the coach").fill("Add a step to label the pots");
-    await button("Draft change").click();
-    await page.getByText("Before",{exact:true}).waitFor();
-    await page.getByText("After",{exact:true}).waitFor();
-    const [p] = await rows`select payload,body from flow_proposals p join notes n on n.id=(p.payload->>'noteId')::uuid
+	{
+		name: "daily",
+		async run({ flow, page, rows, user, api }) {
+			await flow("daily-note");
+			await expect(
+				page.getByRole("button", { name: "Save page" }),
+			).toBeEnabled();
+			const date = await page.locator(".period-nav bdi").innerText();
+			expect((await api("pages", "open_daily", { date })).data.created).toBe(
+				false,
+			);
+			expect(
+				await rows`select id from notes where user_id=${user.id} and date=${date} and page_type='daily' and deleted_at is null`,
+			).toHaveLength(1);
+		},
+	},
+	{
+		name: "blocks",
+		async run({ flow, page, button, width, user, rows }) {
+			for (const title of ["Garden", "Planting"]) {
+				await flow("notes/new");
+				await page.locator("input[name=title]").fill(title + " " + width);
+				await button("Start blank").click();
+				await button("Save page").waitFor();
+			}
+			await page.getByLabel("Markdown").first().fill("Pick seeds");
+			await button("Checklist").click();
+			await page.getByLabel("Checklist item").fill("Water herbs");
+			await page.getByRole("checkbox", { name: "Water herbs" }).check();
+			await button("Move block 2").dragTo(button("Move block 1"));
+			await page
+				.getByLabel("Link a page")
+				.selectOption({ label: "Garden " + width });
+			await button("Save page").click();
+			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await page.reload();
+			await expect(
+				page.getByRole("checkbox", { name: "Water herbs" }),
+			).toBeChecked();
+			await expect(
+				page.locator(".page-block").first().getByLabel("Checklist item"),
+			).toHaveValue("Water herbs");
+			const [saved] =
+				await rows`select body from notes where user_id=${user.id} and title=${"Planting " + width}`;
+			expect(saved.body).toMatch(
+				/- \[x\] Water herbs\s+Pick seeds\s+\[Garden \d+\]\(\/notes\//,
+			);
+		},
+	},
+	{
+		name: "backlinks",
+		needs: ["blocks"],
+		async run({ page, button, width, api }) {
+			await button("Garden " + width).click();
+			await page.getByText("Backlinks", { exact: true }).waitFor();
+			await button("Planting " + width).waitFor();
+			const noteId = new URL(page.url()).pathname.split("/").at(-1);
+			const result = await api("pages", "links", { noteId });
+			expect(result.data.back).toEqual([
+				expect.objectContaining({ title: "Planting " + width }),
+			]);
+		},
+	},
+	{
+		name: "proposal",
+		needs: ["backlinks"],
+		async run({ page, button, width, rows, user }) {
+			await button("Planting " + width).click();
+			await page
+				.getByLabel("Ask the coach")
+				.fill("Add a step to label the pots");
+			await button("Draft change").click();
+			await page.getByText("Before", { exact: true }).waitFor();
+			await page.getByText("After", { exact: true }).waitFor();
+			await page.locator(".proposal-card").scrollIntoViewIfNeeded();
+			await expect(page.locator(".proposal-card")).toHaveAttribute(
+				"data-kind",
+				"page",
+			);
+			const [p] =
+				await rows`select payload,body from flow_proposals p join notes n on n.id=(p.payload->>'noteId')::uuid
       where p.user_id=${user.id} and p.kind='page' and p.status='pending' and n.title=${"Planting " + width}`;
-    expect(p.payload.before).toBe(p.body);
-    expect(p.payload.after).toContain("Label the pots");
-  }},
-  { name:"accept", needs:["proposal"], async run({ button, rows, user, width }) {
-    await button("Accept").click();
-    await button("Undo").waitFor();
-    const [n] = await rows`select body from notes where user_id=${user.id} and title=${"Planting " + width}`;
-    expect(n.body).toContain("Label the pots");
-  }},
-  { name:"privacy", async run({ page, flow, api, rows, other, width }) {
-    const title = "Planting " + (width === 390 ? 1280 : 390);
-    const [n] = await rows`select id from notes where user_id=${other.id} and title=${title}`;
-    if (width === 390) expect(n).toBeDefined();
-    await flow("notes");
-    await page.getByLabel("Search pages").fill(title);
-    await expect(page.locator(".note-row")).toHaveCount(0);
-    expect((await api("pages","find",{text:title})).data.notes).toEqual([]);
-    if (n) {
-      for (const op of ["links","draft"]) expect((await api("pages",op,{noteId:n.id,ask:"Change"})).status).toBe(404);
-      await flow("notes/"+n.id);
-      await page.getByText("This item is unavailable.").waitFor();
-    }
-  }},
+			expect(p.payload.before).toBe(p.body);
+			expect(p.payload.after).toContain("Label the pots");
+		},
+	},
+	{
+		name: "accept",
+		needs: ["proposal"],
+		async run({ button, rows, user, width }) {
+			await button("Accept").click();
+			await button("Undo").waitFor();
+			const [n] =
+				await rows`select body from notes where user_id=${user.id} and title=${"Planting " + width}`;
+			expect(n.body).toContain("Label the pots");
+		},
+	},
+	{
+		name: "privacy",
+		async run({ page, flow, api, rows, other, width }) {
+			const title = "Planting " + (width === 390 ? 1280 : 390);
+			const [n] =
+				await rows`select id from notes where user_id=${other.id} and title=${title}`;
+			if (width === 390) expect(n).toBeDefined();
+			await flow("notes");
+			await page.getByLabel("Search pages").fill(title);
+			await expect(page.locator(".note-row")).toHaveCount(0);
+			expect((await api("pages", "find", { text: title })).data.notes).toEqual(
+				[],
+			);
+			if (n) {
+				for (const op of ["links", "draft"])
+					expect(
+						(await api("pages", op, { noteId: n.id, ask: "Change" })).status,
+					).toBe(404);
+				await flow("notes/" + n.id);
+				await page.getByText("This item is unavailable.").waitFor();
+			}
+		},
+	},
 ];
-
