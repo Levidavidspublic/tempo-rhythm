@@ -75,4 +75,3 @@ test("tick reads context as the claimed owner and discards a stopped worker's re
   });
   expect(calls).toEqual(["_claim", "source_context", "ai_budget", "_save"]);
 });
-

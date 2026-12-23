@@ -55,4 +55,3 @@ begin
  assert not has_function_privilege('authenticated','public.flow_jobs(uuid,text,jsonb)','execute');
  assert not has_table_privilege('authenticated','public.harness_steps','select');
 end $$;
-
