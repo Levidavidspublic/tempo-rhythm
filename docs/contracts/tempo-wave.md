@@ -1,8 +1,9 @@
 # Tempo wave contract
 
-> **Status: DRAFT 1, 23 December 2026. Not agreed. No builder may start from this version.**
-> The owner's interview is open. Lines marked `[ASK]` wait for an answer. Lines marked `[PROPOSED]` are the lead's suggestion.
-> The version that builders use will say **AGREED** here and name its commit.
+> **Status: DRAFT 2, 23 December 2026. Goals and days agreed. No builder may start from this version.**
+> Lines marked **DECISION** are the lead's choice, for Amit to correct. `[ASK]` waits for his answer.
+> The version that builders use will say **GO** here and name its commit.
+> The goals, days, machines and proofs are in [tempo-weekend-loop.md](tempo-weekend-loop.md).
 
 Base: `t/2333-tempo-walk` at `21114116`. Wave branch: `proto/tempo-wave-20261223`.
 Rule chain: `docs/HARD_RULES.md`, then this contract, then the area spec, then the PRD and TRD.
@@ -10,7 +11,7 @@ Only the lead edits this file. A builder that needs a change stops and asks the 
 
 ## 1. What the waves produce
 
-One app. The planner comes first. The coach and the agent rooms work inside it.
+One app: Notion and Muse combined, as a proactive executive function coach. The coach is the centre. The planner and the pages are what it works on. The eight goals are in section 1 of the loop file.
 
 Today there are two shells in the same build:
 
@@ -19,7 +20,7 @@ Today there are two shells in the same build:
 | Workspace, `apps/web/components/flow/**` | InsForge | Approved testers |
 | Older routes, `apps/web/app/(tempo)/**` | Mostly Convex, plus the new chat, rooms, needs-you and AI-key screens | Only a paired older login. Testers get 404 |
 
-**D1 [PROPOSED].** The Workspace is Tempo. Chat, rooms, needs-you and AI keys become Workspace screens. Nobody adds features to the older routes, and nobody deletes them.
+**D1 (DECISION).** The Workspace is Tempo. Chat, rooms, needs-you and AI keys become Workspace screens. Nobody adds features to the older routes, and nobody deletes them.
 
 ## 2. Words with one meaning
 
@@ -30,11 +31,13 @@ Today there are two shells in the same build:
 | Block | Time set aside for a task, habit or break. Row in `time_blocks` |
 | Page | A Markdown document. Row in `notes`. A daily note is a page with `page_type = 'daily'` and a date |
 | Proposal | Something the AI wants to save. It waits for the person. Row in `flow_proposals` |
+| Reach-out | A message the coach sends first. Row in `coach_outreach` |
+| Job | Work the coach does in the background. Row in `harness_runs`, with steps in `harness_steps` |
 | Later | Unfinished tasks from past days, folded into one list. No overdue count |
 
 ## 3. Wave 0, the shared base (lead only)
 
-Built by the lead after the owner's go, before any wave 1 branch. Every wave 1 branch starts from this one commit.
+Built by the lead after Amit's go, before any wave 1 branch. Every wave 1 branch starts from this one commit.
 
 1. **Split shared files** with no change in behaviour, so that each area owns whole files.
 
@@ -45,14 +48,18 @@ Built by the lead after the owner's go, before any wave 1 branch. Every wave 1 b
    | `Plan` and `BlockEditor` in `flow/Calendar.tsx` | `flow/Plan.tsx` |
    | `Memories` in `flow/Personal.tsx` | `flow/Memory.tsx` |
    | `Coach` in `flow/Personal.tsx` | `flow/Coach.tsx` |
+   | `Reminders` and `Nags` in `flow/Personal.tsx`, `Notifications` in `flow/Settings.tsx` | `flow/Reach.tsx` |
    | The `switch` in `flow/App.tsx` | `flow/registry.tsx` |
 
-2. **Open the new screens to approved testers.** Add `chat`, `rooms`, `room`, `needsYou` and `aiKeys` to `flow/routes.ts`. Let the beta proxy pass the exact API paths in section 6 for an approved session. Every other path stays closed.
-3. **Add `flow_proposals`** and its operations (section 5).
-4. **Add an empty handler, SQL function, stylesheet and test file per area**, so that no two branches create the same file.
-5. **Extend `scripts/tempo-walk.ts`** to load one step file per area from `scripts/walk/<area>.ts`.
+2. **Open the coach chat and a new Jobs screen to approved testers.** Add `chat` and `jobs` to `flow/routes.ts`. Let the beta proxy pass the exact API paths in section 6 for an approved session. Every other path stays closed. `rooms`, `room`, `needsYou` and `aiKeys` are opened the same way in the wave 3 base.
+3. **Add `flow_proposals`** and its operations (section 5), and the shared `ProposalCard`.
+4. **Add one wake-up address**, `POST /api/flow/tick`. It checks a secret header (`TEMPO_CRON_SECRET`), then calls `reachTick(now)` and `jobsTick(now)`. On a test machine a small script calls it every minute. On a hosted site an InsForge schedule can do it; their shortest interval is one minute, and a failed run is not repeated, so a tick must be safe to run twice.
+5. **Add the packages** the areas need: Milkdown (MIT) for pages and `web-push` (MPL-2.0) for notifications. Their notices go in `THIRD-PARTY-NOTICES.md`.
+6. **Add an empty handler, SQL function, stylesheet, canned AI reply file and test file per area**, so that no two branches create the same file.
+7. **Extend `scripts/tempo-walk.ts`** to load one step file per area from `scripts/walk/<area>.ts`.
+8. **Add the machine setup script**: Bun 1.3.9, Postgres 16, one folder, port and database per tree, and the queue for heavy jobs.
 
-Frozen after wave 0: `flow/App.tsx`, `flow/registry.tsx`, `flow/routes.ts`, `flow/ui.tsx`, `flow/Zen.tsx`, `flow/flow.css`, `lib/insforge/flow/contract.ts`, `operations.ts`, `adapter.ts`, `proxy.ts`, `lib/surface.ts`, `package.json`, `bun.lock`, `scripts/tempo-walk.ts`, everything under `.github/`, `convex/` and `apps/mobile/`.
+Frozen after wave 0: `flow/App.tsx`, `flow/registry.tsx`, `flow/routes.ts`, `flow/ui.tsx`, `flow/Zen.tsx`, `flow/Personal.tsx`, `flow/Settings.tsx`, `flow/flow.css`, `lib/insforge/flow/contract.ts`, `operations.ts`, `adapter.ts`, `proxy.ts`, `lib/surface.ts`, `app/api/flow/tick/`, `package.json`, `bun.lock`, `scripts/tempo-walk.ts`, everything under `.github/`, `convex/` and `apps/mobile/`.
 
 ## 4. Data and owners
 
@@ -60,17 +67,20 @@ Additive only. Each migration has an undo file. New tables use row security, no 
 
 | Table | Owner | Change |
 |---|---|---|
-| `tasks` | tasks | `[ASK]` whether a task needs its own "do on this day" date as well as a due date |
-| `day_plans` | today | `mood smallint` 1 to 5, `mode text` (`normal`, `small`) `[PROPOSED]` |
-| `calendar_events`, `time_blocks` | calendar | `time_blocks.buffer_minutes`, `first_step` `[PROPOSED]` |
-| `notes`, `note_blocks`, `templates` | notes | new `note_links(from_note, to_note, heading)` for links and backlinks `[PROPOSED]` |
+| `tasks` | capture | `do_on date`, the day to do it, separate from `due_at` (DECISION) |
+| `day_plans` | today | `mood smallint` 1 to 5, `mode text` (`normal`, `small`) |
+| `calendar_events`, `time_blocks` | today | `time_blocks.buffer_minutes`, `first_step` |
+| `notes`, `note_blocks`, `templates` | pages | new `note_links(from_note, to_note, heading)` for links and backlinks |
 | `conversations`, `messages`, `sources`, `source_chunks` | coach | none known |
 | `memories` | coach | `superseded_by`, `valid_from`, `valid_to`, `agent_handle`, `room_id` |
-| `rooms`, `room_*` | rooms | none known |
-| `connect_jobs`, `connect_skills` | rooms | none known |
-| `habits`, `habit_check_ins`, `goals`, `flow_items` | habits (wave 2) | `[ASK]` |
-| `harness_runs`, `harness_steps` | helpers (wave 2) | new, as in the 20 December TRD section 3.4 |
+| `nags`, `notifications` | reach | none known |
+| `outreach_settings` | reach | new: `user_id`, `timezone`, `morning_at`, `evening_at`, `quiet_from`, `quiet_to`, `max_per_day`, `browser_on`, `paused_until` |
+| `coach_outreach` | reach | new: `id`, `user_id`, `kind` (`morning`, `start`, `evening`, `job`), `due_at`, `sent_at`, `body`, `target_id`, `state` (`waiting`, `sent`, `opened`, `snoozed`, `skipped`), `once_key` unique per person |
+| `push_subscriptions` | reach | new: `id`, `user_id`, `endpoint`, `keys`, `created_at`, `deleted_at` |
+| `harness_runs`, `harness_steps` | jobs | new, as in the 20 December TRD section 3.4 |
 | `flow_proposals` | lead | new, section 5 |
+| `habits`, `habit_check_ins`, `goals`, `flow_items` | nobody in wave 1 | exists, untouched |
+| `rooms`, `room_*`, `ai_keys`, `connect_jobs`, `connect_skills` | nobody in wave 1. Wave 3: rooms, updates, keys | exists |
 
 ### Migration numbers
 
@@ -80,13 +90,13 @@ A branch uses only its own block. File name: `<number>_<area>-<words>.sql`. Undo
 |---|---|
 | `20261223100000` to `100900` | wave 0, lead |
 | `20261223110000` to `110900` | today |
-| `20261223120000` to `120900` | calendar |
-| `20261223130000` to `130900` | notes |
-| `20261223140000` to `140900` | tasks |
-| `20261223150000` to `150900` | coach |
-| `20261223160000` to `160900` | rooms |
+| `20261223120000` to `120900` | capture |
+| `20261223130000` to `130900` | pages |
+| `20261223140000` to `140900` | coach |
+| `20261223150000` to `150900` | reach |
+| `20261223160000` to `160900` | jobs |
 | `20261224100000` to `160900`, same order | wave 2 |
-| `20261225100000` to `160900`, same order | wave 3 |
+| `20261225100000` to `160900`: lead, then rooms, updates, keys | wave 3 |
 
 ## 5. The proposal, shared by every area
 
@@ -101,7 +111,7 @@ type Proposal = {
   payload: Record<string, unknown>;  // exact fields for that kind, checked in SQL
   confidence: number;                // 0 to 1
   why: string | null;                // one short sentence
-  from: { area: "coach" | "capture" | "rooms" | "helpers"; id: string | null };
+  from: { area: "coach" | "capture" | "jobs" | "rooms"; id: string | null };
   status: "pending" | "accepted" | "rejected" | "undone";
   createdAt: number;
   undoUntil: number | null;          // 5 minutes after accept
@@ -118,7 +128,7 @@ type Proposal = {
 
 Rules:
 - `accept` writes the real row and the proposal in one transaction. A second tap returns the same `savedId`.
-- `propose` never writes a real row, whatever the confidence. `[ASK]` HARD_RULES 6.3 allows an automatic save with undo at 0.8 and above. Asking every time is the safer default.
+- `propose` never writes a real row, whatever the confidence. **DECISION:** the AI always asks this weekend. HARD_RULES 6.3 also allows an automatic save with undo at 0.8 and above; that can be switched on later.
 - An event always waits for a yes.
 
 ## 6. Server operations
@@ -130,38 +140,81 @@ Existing routes keep their shape: `/api/chat`, `/api/rooms`, `/api/sources/uploa
 | Area | Operation | Input | Output |
 |---|---|---|---|
 | today | `open_day` | `{ date }` | `{ plan, tasks, later, events, blocks, load: { minutes, limit } }` |
-| today | `set_mood` | `{ date, mood }` | `{ plan }` |
+| today | `suggest_day` | `{ date }` | `{ proposals }`: three main things, each with a time |
+| today | `set_mood` | `{ date, mood }` | `{ plan }`. Mood 1 or 2 sets `small` mode |
 | today | `start_fresh` | `{ date }` | `{ moved }`. Undates old tasks. Undo for 5 minutes |
-| calendar | `range` | `{ from, to }`, 42 days at most | `{ events, blocks }` |
-| calendar | `move` | `{ kind: "event" \| "block", id, version, startsAtMs, endsAtMs }` | `{ item }`, or `stale` |
-| calendar | `block_from_task` | `{ taskId, date, startMinute, durationMinutes }` | `{ block }` |
-| notes | `open_daily` | `{ date }` | `{ note, created }`. One page per date, always |
-| notes | `links` | `{ noteId }` | `{ out: NoteRef[], back: NoteRef[] }` |
-| notes | `find` | `{ text, limit? }` | `{ notes: NoteRef[] }` |
-| tasks | `split` | `{ text }`, 1 to 20,000 characters | `{ proposals, later: string[] }` |
-| tasks | `break_down` | `{ taskId, level }`, level 1 to 5 | `{ steps: { text, minutesLow, minutesHigh }[], firstStep }` |
+| today | `range` | `{ from, to }`, 42 days at most | `{ events, blocks }` |
+| today | `move` | `{ kind: "event" \| "block", id, version, startsAtMs, endsAtMs }` | `{ item }`, or `stale` |
+| today | `block_from_task` | `{ taskId, date, startMinute, durationMinutes }` | `{ block }` |
+| capture | `split` | `{ text }`, 1 to 20,000 characters | `{ proposals, later: string[] }` |
+| capture | `break_down` | `{ taskId, level }`, level 1 to 5 | `{ steps: { text, minutesLow, minutesHigh }[], firstStep }` |
+| pages | `open_daily` | `{ date }` | `{ note, created }`. One page per date, always |
+| pages | `links` | `{ noteId }` | `{ out: NoteRef[], back: NoteRef[] }` |
+| pages | `find` | `{ text, limit? }` | `{ notes: NoteRef[] }` |
+| pages | `draft` | `{ ask, noteId? }` | `{ proposal }` with kind `page`: a new page, or a changed one with before and after |
+| coach | `stuck` | `{ taskId?, text? }` | `{ firstStep, minutes, askNext }`. Two minutes or less |
 | coach | `context` | `{ text }` | `{ memories, tasks, notes }`, each with its id |
 | coach | `remember` | `{ content, replaces? }` | `{ memory }`. The old one keeps its history |
-| rooms | `write_back` | `{ roomId, taskId }` | `{ proposal }` with kind `memory` |
+| reach | `settings` | `{ change? }` | `{ settings }` |
+| reach | `inbox` | `{ }` | `{ items }`, newest first |
+| reach | `answer` | `{ id, action: "open" \| "snooze" \| "skip", minutes? }` | `{ item }` |
+| reach | `subscribe`, `unsubscribe` | the browser's push details | `{ on }` |
+| jobs | `start` | `{ goal, doneWhen? }` | `{ run }` with a plan of 1 to 5 steps, waiting for a yes |
+| jobs | `approve`, `stop`, `resume` | `{ id, version }` | `{ run }` |
+| jobs | `list`, `get` | `{ id? }` | `{ runs }` or `{ run, steps }` |
 
 `NoteRef = { id, title, pageType, date }`. Times are milliseconds. Dates are `YYYY-MM-DD` in the person's time zone.
 
-## 7. Wave 1 branches and the files each may touch
+**How the coach speaks first (DECISION, for Amit to correct)**
 
-No file appears twice. Paths are under `apps/web/` unless they start with another folder.
+- Three moments: morning plan, "time to start", evening wrap-up. Also when a job is done or needs a yes.
+- It arrives inside the app and as a browser notification, on a computer or a phone. No email. On iPhone, browser notifications need the site saved to the home screen first.
+- It uses the person's own words from `nags`, or sounds like a friend. Never "Reminder:" and never guilt.
+- At most five in a day. After two in a row are skipped, it sends half as many until the person answers one. Quiet at night. One tap pauses it for the day.
+- `once_key` makes sure one moment never sends twice, even if the tick runs twice.
 
-| Branch | Builder | Reviewer | May touch |
-|---|---|---|---|
-| `wave1/tempo-today` | Opus | Astra | `components/flow/Today.tsx`, `components/flow/Plan.tsx` |
-| `wave1/tempo-calendar` | Astra | Opus | `components/flow/Calendar.tsx` |
-| `wave1/tempo-notes` | Astra | Opus | `components/flow/Pages.tsx`, `lib/insforge/flow/markdown.ts` |
-| `wave1/tempo-brain-dump` | Opus | Astra | `components/flow/Tasks.tsx`, `components/flow/Capture.tsx` |
-| `wave1/tempo-coach-memory` | Opus | Astra | `components/flow/Coach.tsx`, `components/flow/Memory.tsx`, `components/chat/**`, `lib/server/ops/chat.ts`, `lib/ai/**` |
-| `wave1/tempo-rooms` | Astra | Opus | `components/rooms/**`, `lib/rooms/**`, `lib/server/ops/room*.ts`, `lib/server/ops/room-adapters/**` |
+**How a job runs (DECISION)**
 
-Every branch also owns, for its own area name only: `lib/server/ops/flow/<area>.ts`, `components/flow/areas/<area>.css`, `tests/unit/wave-<area>.test.tsx`, `scripts/walk/<area>.ts`, its migration block, its undo files, and `docs/specs/tempo-wave/<area>.md` for its results.
+- The engine for this weekend is the small one already designed in the 20 December TRD, section 7: plan, yes, steps, check, merge, with every step saved. It needs no extra server.
+- DeerFlow stays the plan for later. It needs its own server, and keeping testers apart in it has not been tested.
+- A job may read the person's Tempo data. Everything it wants to save becomes a proposal.
 
-No new dependency without the lead. Area names: `today`, `calendar`, `notes`, `tasks`, `coach`, `rooms`.
+## 7. Branches and the files each may touch
+
+No file appears twice inside one wave. Paths are under `apps/web/` unless they start with another folder.
+
+### Wave 1, the first night
+
+| Branch | Goals | Builder | Reviewer | May touch |
+|---|---|---|---|---|
+| `wave1/tempo-today` | 2, 5 | Astra | Opus | `components/flow/Today.tsx`, `components/flow/Plan.tsx`, `components/flow/Calendar.tsx` |
+| `wave1/tempo-capture` | 1 | Opus | Astra | `components/flow/Tasks.tsx`, `components/flow/Capture.tsx` |
+| `wave1/tempo-pages` | 6 | Astra | Opus | `components/flow/Pages.tsx`, `components/flow/editor/**`, `lib/insforge/flow/markdown.ts` |
+| `wave1/tempo-coach` | 4, 7 | Opus | Astra | `components/flow/Coach.tsx`, `components/flow/Memory.tsx`, `components/chat/**`, `lib/server/ops/chat.ts`, `lib/ai/**` except other areas' canned replies |
+| `wave1/tempo-reach` | 3 | Opus | Astra | `components/flow/Reach.tsx`, `lib/reach/**`, `public/sw.js` |
+| `wave1/tempo-jobs` | 8 | Astra | Opus | `components/flow/Jobs.tsx`, `lib/harness/**` |
+
+### Wave 2, Thursday
+
+Fixes from wave 1 first, in the same areas and files. Then depth in this order: the coach can use every area's proposals from one chat, search across everything, connected calendar through Executor (read only), phone polish.
+
+### Wave 3, Friday and Saturday
+
+| Branch | Goals | Builder | Reviewer | May touch |
+|---|---|---|---|---|
+| `wave3/tempo-rooms` | 9 | Astra | Opus | `components/rooms/**`, `lib/rooms/**`, `lib/server/ops/room*.ts`, `lib/server/ops/room-adapters/**` |
+| `wave3/tempo-updates` | 10 | Opus | Astra | `components/flow/AgentMap.tsx`, `lib/updates/**` |
+| `wave3/tempo-keys` | 11 | Opus | Astra | `components/flow/AiKeys.tsx`, `lib/ai/byok.ts`, `lib/server/ops/ai-keys.ts` |
+
+The other three trees go to fixes and to the look: depth, calm motion, phone.
+
+- **Rooms:** an agent sees only the rooms it is in. Each one has a role, instructions and its own allowed apps, with reading and writing kept apart. The card shows the exact change before a yes.
+- **Progress updates:** when it starts, every 15 minutes while it works, when it needs a yes, and when it is done. One or two plain sentences. The person can change how often. One screen shows who is doing what.
+- **Bring your own key:** much of this is built but testers cannot reach it. Open it, test it with a second account, and show on each answer whose key was used.
+
+Every branch also owns, for its own area name only: `lib/server/ops/flow/<area>.ts`, `lib/ai/fakes/<area>.ts`, `components/flow/areas/<area>.css`, `tests/unit/wave-<area>.test.tsx`, `scripts/walk/<area>.ts`, its migration block, its undo files, and `docs/specs/tempo-wave/<area>.md` for its results.
+
+No new dependency without the lead.
 
 ## 8. Shared parts and look
 
@@ -183,44 +236,40 @@ All local, all invented, on a throwaway database.
 | `pending-<run>@example.invalid` | Not approved. Must stay out |
 | `admin-<run>@example.invalid` | Approves accounts |
 
-The sign-in code comes from the local fake mail. AI answers come from `AI_PROVIDER=fake`. A missing key is listed by name in the wave report.
+The sign-in code comes from the local fake mail. In tests, AI answers come from `AI_PROVIDER=fake`. A missing key is listed by name in the wave report.
 
-## 10. What proves each item
+## 10. What proves each goal
 
 A builder never marks its own work as passed. **PASS** means a tester signed in, did it on the screen, and the saved row was read back from the database.
 
-| Item | Check at both widths |
+| Goal | Check at both widths |
 |---|---|
-| Access | An approved tester opens chat, rooms, needs-you and AI keys from the menu. A pending account cannot |
-| Today | An unfinished task from three days ago shows only under Later. Mood 1 shows three items, and mood 4 brings the rest back |
-| Calendar | Drag a task onto a time, reload, and the block is there. Two tabs moving one block: the second gets a clear message |
-| Notes | Open the daily note twice: one row. Link page A to page B: B lists A |
-| Brain dump | A messy text with three projects gives cards. Nothing is saved before Accept. One Accept puts a task on Today |
-| Coach | Tell it a fact, start a new chat, and it uses the fact. Correct the fact, and it uses the new one |
-| Rooms | Ask an agent to act: a card waits. Accept runs it once. The result is offered to memory |
-| Together | Brain dump, accept, see it on Today, give it a time, see it in the calendar, ask the coach about it |
+| Access | An approved tester opens the coach and Jobs from the menu. A pending account cannot |
+| 1 Empty their head | A messy text with three projects gives cards. Nothing is saved before Accept. One Accept puts a task on Today |
+| 2 A day that fits | Tempo suggests three things with times. Drag one to a new time, reload, and it is still there. Two tabs moving one block: the second gets a clear message |
+| 3 Coach speaks first | Set the clock to the morning, the start of a block and the evening: one message each, never two. Skip two and it slows down. Pause stops it |
+| 4 Stuck | Say "I'm stuck" on a task: one step of two minutes or less, then "done" offers the next |
+| 5 Bad day | Mood 1 shows three small things. Mood 4 brings the rest back. A task from three days ago shows only under Later |
+| 6 Pages | Drag a block, tick a checklist, link page A to page B, reload: all kept, and B lists A. The saved text is Markdown. The coach changes a page: before and after are shown first |
+| 7 Remembered | Tell it a fact, start a new chat, and it uses it. Correct the fact, and it uses the new one. Forget it, and it is gone from answers |
+| 8 Jobs | Give a job, approve the plan, close the tab, come back: it went on. Stop and resume keeps finished steps. Its result waits for a yes |
+| 9 Rooms | Two agents in one room. Mention one, and only that one answers. An agent outside the room sees nothing |
+| 10 Updates | A working agent posts at the start, on time, and at the end, without being asked |
+| 11 Own key | Add, test and remove a key. It is never shown again. The answer says it was used |
+| Together | Brain dump, accept, see it on Today, get the nudge, say "I'm stuck", finish, evening wrap-up mentions it |
 | Privacy | Account B sees none of the above through the screen or the API |
 
-After each merge the lead runs install, lint, typecheck, tests, scans, build, every migration and its undo on a real local Postgres, then the walk, and looks at the screenshots. Each failure becomes work in the next wave.
+After each merge the lead runs install, lint, typecheck, tests, scans, build, every migration and its undo on a real local Postgres, then the walk, and looks at the screenshots. Each failure becomes work in the next loop.
 
-## 11. Later waves [PROPOSED]
+## 11. Later
 
-- **Wave 2:** habits, routines and small-day mode; helpers that split big jobs; break it down, tone check and rewrite; reminders in the person's own words; search and links across everything; first-day setup for testers.
-- **Wave 3:** failures from waves 1 and 2; look, depth and motion; phone polish; speed; the full perfect-day walk.
+Habits and routines, tone check and rewrite, reminders with more personality, Notion-style databases and tables, DeerFlow as the job engine.
 
-## 12. Not in these waves
+## 12. Not this weekend
 
-Live voice calls, payments, deploys, store builds, `apps/mobile`, changes to `convex/`, new Hebrew screens, body doubling and screen sharing, full study tools, phone calls on the person's behalf. `[ASK]` for anything to add or remove.
+Payments, live voice, study tools, screen sharing, deploys, store builds, `apps/mobile`, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
 
-## 13. Open questions for the interview
+## 13. Open for Amit
 
-1. The perfect day, from morning to night.
-2. Is D1 right: one app with the planner first?
-3. Daily note and Today: one screen or two?
-4. Outside calendars: read them now, or only Tempo's own calendar for now?
-5. Should the AI ever save by itself with an undo, or always ask?
-6. Coach and chat: one place or two?
-7. What must a room agent really do by Sunday?
-8. What does a bad day look like on the screen?
-9. What must testers be able to do on Sunday 27 December?
-10. What must not be built?
+1. Where testers open it on Monday, and who they are. Does not block the first night.
+2. Any DECISION line above that is wrong.
