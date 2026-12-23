@@ -1,5 +1,6 @@
 import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
+import { flowAreas } from "./insforge/flow/contract";
 
 /**
  * Which surface this deployment serves.
@@ -178,4 +179,29 @@ export function sameOriginSignOut(request: Request) {
     request.headers.get(SESSION_REQUEST_HEADER) === "1" &&
     request.headers.get("sec-fetch-site") !== "cross-site" &&
     !request.headers.has("next-action");
+}
+
+/**
+ * The API paths an approved beta session may POST to. Exact paths only. Each route checks the
+ * session again itself. Everything else stays closed (docs/contracts/tempo-wave.md section 3).
+ */
+export const BETA_API_POSTS: ReadonlySet<string> = new Set([
+  ...flowAreas.map((area) => `/api/flow/${area}`),
+  "/api/chat",
+  "/api/sources/upload",
+  "/api/sources/link",
+]);
+
+/** The wake-up address. A scheduler calls it, so it has a secret header and no session. */
+export const TICK_PATH = "/api/flow/tick";
+export const CRON_HEADER = "x-tempo-cron-secret";
+
+/** True only when a secret is set and the header matches it. Compares every character. */
+export function cronAllowed(given: string | null, secret = process.env.TEMPO_CRON_SECRET) {
+  const expected = secret?.trim();
+  if (!expected || !given || given.length !== expected.length) return false;
+  let different = 0;
+  for (let i = 0; i < expected.length; i++)
+    different |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+  return different === 0;
 }

@@ -28,7 +28,25 @@ declare
     'flow_approvals()',
     $q$flow_decide_approval(current_setting('test.other')::uuid,'revoked')$q$,
     $q$flow_write_time_block('create',gen_random_uuid(),null,'2026-03-08','Denied',0,5,0,300000,'task')$q$,
-    'flow_stamp()'
+    'flow_stamp()',
+    -- Wave base: server-only functions. No signed-in or anonymous caller may run them.
+    $q$flow_today(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_capture(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_pages(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_coach(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_reach(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_jobs(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_proposal(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_proposal_kind('task',gen_random_uuid(),'save',gen_random_uuid(),'{"title":"Denied"}')$q$,
+    $q$flow_proposal_task(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_event(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_block(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_page(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_memory(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_text('{}','title',1)$q$,
+    $q$flow_proposal_int('{}','dueAt')$q$,
+    $q$flow_proposal_day('{}','date')$q$,
+    'flow_proposal_json(null)'
   ];
 begin
   -- Require a denial case for every new overload, including trigger helpers.

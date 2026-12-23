@@ -1,3 +1,9 @@
+@import "./areas/today.css";
+@import "./areas/capture.css";
+@import "./areas/pages.css";
+@import "./areas/coach.css";
+@import "./areas/reach.css";
+@import "./areas/jobs.css";
 /* The web edition uses a paper reading column on a wider workspace.
    All declarations are local to the Flow entry or signed-in shell. */
 .tf[data-tempo-flow] {
@@ -1525,4 +1531,21 @@
   .tf[data-tempo-flow] .grid7 button small {
     font-size: 1em;
   }
+}
+
+/* ProposalCard: something the AI wants to save. The state is written in words. */
+.tf .proposal-card {
+  display: grid;
+  gap: var(--tp-space-3);
+}
+.tf .proposal-card h3 {
+  margin: 0;
+}
+.tf .proposal-card .proposal-text {
+  max-height: 18rem;
+  overflow: auto;
+  padding: var(--tp-space-3);
+  border: 1px solid var(--tp-line);
+  background: var(--tp-sunken);
+  white-space: pre-wrap;
 }

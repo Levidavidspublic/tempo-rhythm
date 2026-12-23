@@ -237,6 +237,47 @@ export type FailureCode =
   | "rate-limit"
   | "unavailable"
   | "unconfirmed";
+export const failureCodes: readonly FailureCode[] = [
+  "validation",
+  "invalid-email",
+  "invalid-code",
+  "session",
+  "approval",
+  "forbidden",
+  "missing",
+  "conflict",
+  "stale",
+  "expired",
+  "rate-limit",
+  "unavailable",
+  "unconfirmed",
+];
+
+/** The areas with their own route, POST /api/flow/<area> (docs/contracts/tempo-wave.md section 6). */
+export const flowAreas = ["today", "capture", "pages", "coach", "reach", "jobs"] as const;
+export type FlowArea = (typeof flowAreas)[number];
+
+/** Something the AI wants to save. It waits for the person (section 5). */
+export type ProposalKind = "task" | "event" | "block" | "page" | "memory";
+export type ProposalSource = {
+  area: "coach" | "capture" | "jobs" | "rooms";
+  id: string | null;
+};
+export type Proposal = {
+  id: string;
+  kind: ProposalKind;
+  title: string;
+  /** Exact fields for the kind. insforge/migrations/20261223100000_lead-proposals.sql checks them. */
+  payload: Record<string, unknown>;
+  confidence: number;
+  why: string | null;
+  from: ProposalSource;
+  status: "pending" | "accepted" | "rejected" | "undone";
+  createdAt: number;
+  undoUntil: number | null;
+};
+export type ProposalItem = Pick<Proposal, "kind" | "title" | "payload" | "confidence" | "why">;
+
 export function fail(code: FailureCode): never {
   throw { code, retryable: code === "unavailable" || code === "rate-limit" };
 }

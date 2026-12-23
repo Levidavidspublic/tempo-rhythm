@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { UniversalChat } from "@/components/chat/UniversalChat";
 import { fail, uuid } from "@/lib/insforge/flow/contract";
 import { normalize } from "./Memory";
 import { Nowledge } from "./Nowledge";
 import { SkillCoach } from "./Skills";
-import { Area, Button, Field, To, useFlow } from "./ui";
+import { Area, Button, Empty, Field, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
 export function crisis(input: string) {
@@ -189,4 +190,10 @@ export function Coach() {
       </section>
     </div>
   );
+}
+
+/** The coach chat. It talks to /api/chat, so it has nothing to show in practice. */
+export function Chat() {
+  const { mock } = useFlow();
+  return mock ? <Empty>Chat is off in practice.</Empty> : <UniversalChat />;
 }

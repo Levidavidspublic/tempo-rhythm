@@ -2,8 +2,11 @@ import {
   type Archivable,
   type Backend,
   type Creatable,
+  type FailureCode,
   type Fields,
+  type FlowArea,
   fail,
+  failureCodes,
   type Input,
   type Row,
   reason,
@@ -11,6 +14,24 @@ import {
   type Writable,
 } from "./contract";
 import { undoWindow } from "./practice";
+
+/** One call to POST /api/flow/<area>. Throws a FailureCode, so `run` in ui.tsx can show it. */
+export async function callFlow<T = Record<string, unknown>>(
+  area: FlowArea,
+  op: string,
+  input: Record<string, unknown> = {},
+  send: typeof fetch = fetch
+): Promise<T> {
+  const response = await send(`/api/flow/${area}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    body: JSON.stringify({ ...input, op }),
+  }).catch(() => fail("unavailable"));
+  const data: unknown = await response.json().catch(() => null);
+  if (response.ok && data && typeof data === "object") return data as T;
+  const code = data && typeof data === "object" && "error" in data ? data.error : null;
+  return fail(failureCodes.find((known) => known === (code as FailureCode)) ?? "unavailable");
+}
 
 export type Undo = { id: string; expiresAt: number; restore: () => Promise<unknown> };
 export function operations(client: Backend, uid: string, remember: (item: Undo) => void) {

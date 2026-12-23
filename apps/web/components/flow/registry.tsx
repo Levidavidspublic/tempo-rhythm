@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { Calendar } from "./Calendar";
 import { Capture } from "./Capture";
-import { Coach } from "./Coach";
+import { Chat, Coach } from "./Coach";
 import { Explore } from "./Explore";
+import { Jobs } from "./Jobs";
 import { Life } from "./Life";
 import { Memories } from "./Memory";
 import { Pages } from "./Pages";
@@ -57,6 +58,10 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
       return <Life />;
     case "coach":
       return <Coach />;
+    case "chat":
+      return <Chat />;
+    case "jobs":
+      return <Jobs />;
     case "memory":
     case "importMemory":
       return <Memories />;

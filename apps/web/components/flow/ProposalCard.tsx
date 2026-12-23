@@ -1,0 +1,236 @@
+import { useEffect, useState } from "react";
+import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
+import { clock, minutes, type calendar } from "@/lib/insforge/flow/dates";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { Area, Button, Field, Form, useFlow } from "./ui";
+
+type Cal = ReturnType<typeof calendar>;
+type EditField = {
+  name: string;
+  label: string;
+  value: string;
+  type?: "text" | "date" | "time" | "number" | "area";
+  required?: boolean;
+};
+const kinds = {
+  task: "Task",
+  event: "Event",
+  block: "Time block",
+  page: "Page",
+  memory: "Memory",
+} as const;
+const states = {
+  pending: "Not saved yet. It waits for your yes.",
+  accepted: "Saved",
+  rejected: "Not saved",
+  undone: "Undone. It is not saved.",
+} as const;
+const text = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+
+/** What Edit offers for each kind. Everything else in the payload stays as it was. */
+export function editFields({ kind, payload: p }: Proposal, cal: Cal): EditField[] {
+  const title: EditField = { name: "title", label: "Title", value: text(p.title), required: true };
+  if (kind === "memory")
+    return [{ name: "content", label: "Memory", value: text(p.content), type: "area", required: true }];
+  if (kind === "page")
+    return p.noteId
+      ? [{ name: "after", label: "New text", value: text(p.after), type: "area" }]
+      : [title, { name: "body", label: "Text", value: text(p.body), type: "area" }];
+  if (kind === "block")
+    return [
+      title,
+      { name: "day", label: "Day", value: text(p.localDate), type: "date", required: true },
+      { name: "time", label: "Start", value: clock(Number(p.startMinute)), type: "time", required: true },
+      { name: "minutes", label: "Minutes", value: text(p.durationMinutes), type: "number", required: true },
+    ];
+  if (kind === "event") {
+    if (typeof p.startsAtMs !== "number")
+      return [
+        title,
+        { name: "startDate", label: "Starts", value: text(p.startDate), type: "date", required: true },
+        { name: "endDate", label: "Ends before", value: text(p.endDate), type: "date", required: true },
+      ];
+    const ends = typeof p.endsAtMs === "number" ? p.endsAtMs : null;
+    return [
+      title,
+      { name: "day", label: "Day", value: cal.date(p.startsAtMs), type: "date", required: true },
+      { name: "time", label: "Start", value: cal.time(p.startsAtMs), type: "time", required: true },
+      { name: "endDay", label: "End day", value: ends === null ? "" : cal.date(ends), type: "date" },
+      { name: "endTime", label: "End time (optional)", value: ends === null ? "" : cal.time(ends), type: "time" },
+    ];
+  }
+  return [
+    title,
+    { name: "description", label: "Description", value: text(p.description), type: "area" },
+    { name: "timeEstimate", label: "Minutes", value: text(p.timeEstimate), type: "number" },
+  ];
+}
+
+/** The payload with the person's changes. The database checks it again. */
+export function editedPayload(
+  { kind, payload }: Proposal,
+  values: Record<string, string>,
+  cal: Cal
+): Record<string, unknown> {
+  const next = { ...payload };
+  for (const key of ["title", "content", "body", "after", "startDate", "endDate"])
+    if (values[key] !== undefined && key in next) next[key] = values[key];
+  if (kind === "task") {
+    if (values.description || payload.description) next.description = values.description || null;
+    if (values.timeEstimate || payload.timeEstimate != null)
+      next.timeEstimate = values.timeEstimate ? Number(values.timeEstimate) : null;
+  }
+  if (kind === "block") {
+    const startsAtMs = cal.at(values.day, values.time);
+    const durationMinutes = Number(values.minutes);
+    Object.assign(next, {
+      localDate: values.day,
+      startMinute: minutes(values.time),
+      durationMinutes,
+      startsAtMs,
+      endsAtMs: startsAtMs + durationMinutes * 60000,
+    });
+  }
+  if (kind === "event" && typeof payload.startsAtMs === "number") {
+    next.startsAtMs = cal.at(values.day, values.time);
+    if (values.endTime) next.endsAtMs = cal.at(values.endDay || values.day, values.endTime);
+    else if ("endsAtMs" in payload) next.endsAtMs = null;
+  }
+  return next;
+}
+
+/** One line about when, how long, or what kind of page. */
+function details({ kind, payload: p }: Proposal, cal: Cal) {
+  if (kind === "block")
+    return `${text(p.localDate)}, ${clock(Number(p.startMinute))}, ${text(p.durationMinutes)} min`;
+  if (kind === "event") {
+    if (typeof p.startsAtMs !== "number") return `${text(p.startDate)}, all day`;
+    const end = typeof p.endsAtMs === "number" ? ` – ${cal.time(p.endsAtMs)}` : "";
+    return `${cal.date(p.startsAtMs)}, ${cal.time(p.startsAtMs)}${end}`;
+  }
+  if (kind === "task") {
+    const day = typeof p.dueAt === "number" ? cal.date(p.dueAt) : "";
+    const time = typeof p.timeEstimate === "number" ? `${p.timeEstimate} min` : "";
+    return [day, time].filter(Boolean).join(", ");
+  }
+  return "";
+}
+
+function Words({ label, children }: { label: string; children: string }) {
+  return (
+    <div>
+      <h4>{label}</h4>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: long text scrolls, so the keyboard must reach it */}
+      <p className="proposal-text" dir="auto" tabIndex={0}>
+        {children}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Something the AI wants to save, with Accept, Edit, Reject and Undo. `area` picks the address it
+ * calls, POST /api/flow/<area>. `onChange` gets the new proposal, and the saved row's id after Accept.
+ */
+export function ProposalCard({
+  proposal: given,
+  area,
+  onChange,
+}: {
+  proposal: Proposal;
+  area: FlowArea;
+  onChange?: (proposal: Proposal, savedId?: string) => void;
+}) {
+  const { run, cal } = useFlow();
+  const [proposal, setProposal] = useState(given);
+  const [editing, edit] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => setProposal(given), [given]);
+  const { status, undoUntil, payload } = proposal;
+  useEffect(() => {
+    if (status !== "accepted" || !undoUntil) return;
+    setNow(Date.now());
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, undoUntil - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [status, undoUntil]);
+
+  async function decide(op: "accept" | "reject" | "undo", input: Record<string, unknown> = {}) {
+    const out = await callFlow<{ proposal: Proposal; savedId?: string }>(area, `proposals.${op}`, {
+      ...input,
+      id: proposal.id,
+    });
+    setProposal(out.proposal);
+    edit(false);
+    onChange?.(out.proposal, out.savedId);
+  }
+  const line = details(proposal, cal);
+  const changed = proposal.kind === "page" && !!payload.noteId;
+  return (
+    <section
+      className="proposal-card"
+      aria-label={proposal.title}
+      data-component="ProposalCard"
+      data-kind={proposal.kind}
+      data-status={status}
+    >
+      <div>
+        <small>{changed ? "Change to a page" : kinds[proposal.kind]}</small>
+        <h3 dir="auto">{proposal.title}</h3>
+        {line && <p>{line}</p>}
+        {proposal.why && (
+          <p className="quiet" dir="auto">
+            {proposal.why}
+          </p>
+        )}
+      </div>
+      {editing && status === "pending" ? (
+        <Form
+          label="Save and accept"
+          submit={(data) =>
+            decide("accept", {
+              payload: editedPayload(
+                proposal,
+                // Page text keeps its spaces and line ends.
+                Object.fromEntries([...data].map(([key, v]) => [key, String(v).replace(/\r\n/g, "\n")])),
+                cal
+              ),
+            })
+          }
+        >
+          {editFields(proposal, cal).map(({ type, value, ...field }) =>
+            type === "area" ? (
+              <Area key={field.name} {...field} defaultValue={value} />
+            ) : (
+              <Field key={field.name} {...field} type={type ?? "text"} defaultValue={value} />
+            )
+          )}
+          <Button onClick={() => edit(false)}>Cancel</Button>
+        </Form>
+      ) : (
+        <>
+          {changed && <Words label="Before">{text(payload.before)}</Words>}
+          {changed && <Words label="After">{text(payload.after)}</Words>}
+          {proposal.kind === "page" && !changed && <Words label="Text">{text(payload.body)}</Words>}
+          {proposal.kind === "memory" && text(payload.content) !== proposal.title && (
+            <p dir="auto">{text(payload.content)}</p>
+          )}
+        </>
+      )}
+      <output>{states[status]}</output>
+      {status === "pending" && !editing && (
+        <div className="line">
+          <Button className="primary" onClick={() => run(() => decide("accept"))}>
+            Accept
+          </Button>
+          <Button onClick={() => edit(true)}>Edit</Button>
+          <Button onClick={() => run(() => decide("reject"))}>Reject</Button>
+        </div>
+      )}
+      {status === "accepted" && undoUntil !== null && undoUntil > now && (
+        <div className="line">
+          <Button onClick={() => run(() => decide("undo"))}>Undo</Button>
+        </div>
+      )}
+    </section>
+  );
+}
