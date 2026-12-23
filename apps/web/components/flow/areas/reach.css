@@ -1,2 +1,47 @@
 /* Styles of the reach area only. flow.css loads after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] .reach:empty {
+  display: none;
+}
+.tf[data-tempo-flow] .reach-card {
+  border-inline-start: 3px solid var(--tp-seal);
+}
+.tf[data-tempo-flow] .reach-card > .line:first-child {
+  justify-content: space-between;
+}
+.tf[data-tempo-flow] .reach-card > button.text {
+  align-self: flex-start;
+}
+.tf[data-tempo-flow] .reach-said {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .reach-card .reach-said {
+  font: 400 1.18em / 1.5 var(--tp-font-serif);
+}
+.tf[data-tempo-flow] .reach-times {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.tf[data-tempo-flow] .reach-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+.tf[data-tempo-flow] .reach-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tf[data-tempo-flow] .reach-list li {
+  padding-block-end: 12px;
+  border-block-end: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .reach-list li:last-child {
+  padding-block-end: 0;
+  border: 0;
+}

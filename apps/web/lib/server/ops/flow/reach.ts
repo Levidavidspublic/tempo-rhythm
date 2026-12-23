@@ -1,9 +1,55 @@
-// Operations of the reach area (docs/contracts/tempo-wave.md section 6). Empty until its wave 1 branch.
+// Operations of the reach area (docs/contracts/tempo-wave.md section 6): how the coach speaks first.
+// The rules live in SQL: insforge/migrations/20261223150100_reach-functions.sql.
 import "../../../ai/fakes/reach";
+import { fail } from "../../../insforge/flow/contract";
+import { pushService, pushTo, vapid } from "../../../reach/push";
+import type { PushTarget, ReachItem } from "../../../reach/types";
 import { type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
 
-export const reach: AreaHandler = ({ u, op, input, db }) => flowSql(db, "flow_reach", u, op, input);
+export const reach: AreaHandler = async ({ u, op, input, db }) => {
+  if (op === "subscribe" && !pushService(input.endpoint)) fail("validation");
+  const out = await flowSql(db, "flow_reach", u, op, input);
+  if (op !== "settings") return out;
+  return { settings: { ...(out.settings as object), pushKey: vapid()?.publicKey ?? null } };
+};
 
-/** Called by POST /api/flow/tick, about once a minute. Running twice for one moment must change nothing. */
-export async function reachTick(_now: number, _db: Rpc = rpc): Promise<void> {}
+/** The server's own work has no owner, so no signed-in person can ask for it. */
+async function work(db: Rpc, op: "tick" | "job" | "gone", a: Record<string, unknown>) {
+  const out = await db("flow_reach", { u: null, op, a });
+  if ("error" in out) throw Error(`reach ${op}`);
+  return out;
+}
+
+/**
+ * Called by POST /api/flow/tick, about once a minute. Running twice for one moment changes nothing:
+ * SQL saves a message as sent before it is handed over here, so a crash loses a browser message and never doubles it.
+ */
+export async function reachTick(now: number, db: Rpc = rpc, push = pushTo): Promise<void> {
+  const out = await work(db, "tick", { now });
+  const sent = out.sent as (ReachItem & { subscriptions: PushTarget[] })[];
+  const gone: string[] = [];
+  await Promise.all(
+    sent.flatMap((item) =>
+      item.subscriptions.map(async (target) => {
+        if ((await push(target, item)) === "gone") gone.push(target.id);
+      })
+    )
+  );
+  if (gone.length) await work(db, "gone", { ids: gone });
+  // Everyone else got their messages. The tick still says that something is wrong.
+  if (out.failed) throw Error("reach tick");
+}
+
+/**
+ * For the jobs area: a job is done, or needs a yes. The coach says it at the next fitting moment.
+ * `key` names the moment, for example `<run id>:done`. The same key is never said twice.
+ */
+export async function announceJob(
+  db: Rpc,
+  u: string,
+  job: { key: string; body: string; targetId?: string | null }
+): Promise<{ queued: boolean }> {
+  const out = await work(db, "job", { userId: u, key: job.key, body: job.body, targetId: job.targetId ?? null });
+  return { queued: out.queued === true };
+}
