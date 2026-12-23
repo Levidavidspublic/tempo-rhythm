@@ -20,6 +20,9 @@ const TEST_FILE = /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i;
 const TEST_LIKE = /(?:\.test|\.spec|_test|_spec)\.[^/.]+$/i;
 const BROWSER_SUITE = /^tests\/unit\/(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx$/;
 
+// Browser suites that live beside their component. Bun does not discover the .browser.ts name, so list them.
+const COMPONENT_BROWSER_SUITES = ["./apps/web/components/flow/ProposalCard.browser.ts"];
+
 const mode = process.argv[2] ?? "all";
 // Optional: name browser suites to run (debugging one suite serially).
 const only = process.argv.slice(3).map((path) => path.replaceAll("\\", "/"));
@@ -41,7 +44,10 @@ if (missed.length > 0) {
   console.error(`test-like files TEST_FILE does not match, so they would not run:\n${missed.join("\n")}`);
   process.exit(2);
 }
-const browserSuites = unitTestFiles.filter((path) => BROWSER_SUITE.test(path));
+const browserSuites = [
+  ...unitTestFiles.filter((path) => BROWSER_SUITE.test(path)),
+  ...COMPONENT_BROWSER_SUITES,
+];
 const unitFiles = unitTestFiles.filter((path) => !BROWSER_SUITE.test(path));
 
 if (browserSuites.length === 0) {

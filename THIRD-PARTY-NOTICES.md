@@ -129,6 +129,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/vercel-labs/json-render
 - Used by: packages/ui/package.json
 
+### @milkdown/kit
+
+- Version: 7.26.1
+- License: MIT
+- Source: https://github.com/Milkdown/milkdown
+- Used by: apps/web/package.json
+- Notes: Copyright (c) 2020-present Mirone. The page editor (docs/contracts/tempo-wave.md). Used unmodified.
+
 ### @openuidev/react-lang
 
 - Version: 1.0.1
@@ -512,6 +520,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - License: MIT
 - Source: https://github.com/heroui-inc/tailwind-variants
 - Used by: apps/web/package.json (PanelUI's KPI and Day Grid, apps/web/components/panelui)
+
+### web-push
+
+- Version: 4.0.0
+- License: MPL-2.0
+- Source: https://github.com/web-push-libs/web-push
+- Used by: apps/web/package.json
+- Notes: Copyright 2015 Marco Castelluccio. Browser notifications, on the server only. Used unmodified. MPL-2.0: a change to one of its own files must be published under MPL-2.0. Source at the link above.
 
 ### zod
 

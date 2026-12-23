@@ -17,13 +17,17 @@ import {
 } from "./lib/rootEntry";
 import {
   appProxyApplies,
+  BETA_API_POSTS,
   betaSignOutPath,
   sameOriginSignOut,
   type ComingSoonDecision,
+  CRON_HEADER,
+  cronAllowed,
   decideComingSoon,
   decideLaunchRequest,
   isBetaStaticAsset,
   requestSurface,
+  TICK_PATH,
 } from "./lib/surface";
 
 // Do not even initialize Convex auth or its route matchers on another surface.
@@ -157,6 +161,12 @@ export async function betaProxy(
     return closed();
   if (action) return signIn && method === "POST" ? NextResponse.next() : closed();
 
+  // No session here. The route checks the same secret again.
+  if (pathname === TICK_PATH)
+    return method === "POST" && cronAllowed(headers.get(CRON_HEADER))
+      ? NextResponse.next()
+      : closed();
+
   const launch = decideLaunchRequest(pathname, method, false);
   if (launch.action !== "not-found") return publicSurfaceResponse(request, launch);
   if (pathname.startsWith("/_next")) {
@@ -181,6 +191,8 @@ export async function betaProxy(
     return sameOriginSignOut(request) ? NextResponse.next() : new NextResponse(null, { status: 403 });
   }
   if (access !== "approved") {
+    // Someone who is signed in but not approved is not told that these screens exist.
+    if (access !== "signed-out" && (pathname === "/chat" || pathname === "/jobs")) return closed();
     const response =
       reading && !apiRequest
         ? NextResponse.redirect(
@@ -194,6 +206,7 @@ export async function betaProxy(
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && betaRoute(pathname)) ||
+    (method === "POST" && BETA_API_POSTS.has(pathname)) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
     const response = NextResponse.next();

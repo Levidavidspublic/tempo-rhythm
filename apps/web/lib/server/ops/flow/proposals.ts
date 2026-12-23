@@ -1,0 +1,101 @@
+// The shared door for POST /api/flow/<area>, and the proposal operations every area can use
+// (docs/contracts/tempo-wave.md sections 5 and 6).
+// SQL: insforge/migrations/20261223100000_lead-proposals.sql. It checks payloads and saves in one transaction.
+import type { NextRequest } from "next/server";
+import {
+  type FailureCode,
+  fail,
+  failureCodes,
+  type Proposal,
+  type ProposalItem,
+  type ProposalSource,
+  reason,
+} from "../../../insforge/flow/contract";
+import { readBodyLimited } from "../../read-body";
+import { type Input, owner, type Rpc, reply, rpc } from "../connect";
+
+/** `u` is the owner from the session. Never read an owner from `input`. */
+export type AreaCall = { u: string; op: string; input: Input; db: Rpc };
+export type AreaHandler = (call: AreaCall) => Promise<unknown>;
+
+/** Runs one SQL function. A refusal, {error: FailureCode}, is thrown as that failure. */
+export async function flowSql(db: Rpc, name: string, u: string, op: string, a: Input) {
+  const out = await db(name, { u, op, a });
+  if ("error" in out)
+    fail(failureCodes.find((code) => code === (out.error as FailureCode)) ?? "unavailable");
+  return out;
+}
+
+/**
+ * Puts 1 to 20 things the AI wants to save in front of the person. Writes no real row.
+ * Server only: a browser can decide on a proposal, and only our own code can make one.
+ */
+export async function propose(
+  db: Rpc,
+  u: string,
+  input: { items: ProposalItem[]; from: ProposalSource }
+): Promise<{ proposals: Proposal[] }> {
+  const out = await flowSql(db, "flow_proposal", u, "propose", {
+    items: input.items,
+    from: input.from,
+  });
+  return out as { proposals: Proposal[] };
+}
+
+const DECISIONS = new Set(["list", "accept", "reject", "undo"]);
+
+const STATUS: Partial<Record<FailureCode, number>> = {
+  validation: 400,
+  session: 403,
+  approval: 403,
+  forbidden: 403,
+  missing: 404,
+  conflict: 409,
+  stale: 409,
+  expired: 409,
+  "rate-limit": 429,
+};
+const refuse = (code: FailureCode, status = STATUS[code] ?? 503) => reply({ error: code }, status);
+
+/**
+ * Every area route goes through here: Tempo session header, same site, JSON, approved session.
+ * `proposals.list|accept|reject|undo` work on every area's address. Any other op goes to the area.
+ */
+export async function flowRoute(
+  request: NextRequest,
+  area: AreaHandler,
+  db: Rpc = rpc,
+  identity = owner
+) {
+  if (
+    request.headers.get("x-tempo-session") !== "1" ||
+    request.headers.get("sec-fetch-site") === "cross-site" ||
+    !request.headers.get("content-type")?.startsWith("application/json")
+  )
+    return refuse("forbidden");
+  try {
+    const u = await identity(request);
+    if (!u) return refuse("session");
+    const raw = await readBodyLimited(request, 512 * 1024);
+    if (raw === null) return refuse("validation", 413);
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return refuse("validation");
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return refuse("validation");
+    const { op, ...input } = body as Input;
+    if (typeof op !== "string") return refuse("validation");
+    if (op.startsWith("proposals.")) {
+      const decision = op.slice("proposals.".length);
+      if (!DECISIONS.has(decision)) return refuse("validation");
+      return reply(await flowSql(db, "flow_proposal", u, decision, input));
+    }
+    return reply(await area({ u, op, input, db }));
+  } catch (error) {
+    // Only our own codes leave the server, never a message.
+    const code = reason(error);
+    return refuse(failureCodes.includes(code) ? code : "unavailable");
+  }
+}
