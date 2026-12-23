@@ -54,7 +54,10 @@
       "autolinkingModuleResolution": true
     },
     "extra": {
-      "router": {}
+      "router": {},
+      "eas": {
+        "projectId": "5735bf18-c02e-47f9-9825-57a632c9b72f"
+      }
     },
     "owner": "amitlevin"
   }

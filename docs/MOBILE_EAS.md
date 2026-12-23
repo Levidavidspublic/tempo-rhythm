@@ -11,7 +11,7 @@ Configured in `apps/mobile/app.json`:
 |---|---|
 | **Owner** | `amitlevin` |
 | **Slug** | `tempi` |
-| **Project ID** | `90dfac90-0baa-461b-946c-351d2306e607` |
+| **Project ID** | `5735bf18-c02e-47f9-9825-57a632c9b72f` |
 | **iOS bundle ID** | `com.temporhythm.app` |
 | **Android package** | `com.temporhythm.app` |
 | **Scheme** | `tempo-rhythm` |

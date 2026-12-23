@@ -45,6 +45,9 @@ test('Expo configuration keeps its identifiers, one owner and an English left-to
   const { expo } = JSON.parse(readFileSync(resolve(app, 'app.json'), 'utf8'));
   expect(expo.owner).toBe('amitlevin');
   expect(expo.slug).toBe('tempi');
+  expect(expo.extra.eas.projectId).toBe(
+    '5735bf18-c02e-47f9-9825-57a632c9b72f'
+  );
   expect(expo.updates?.url).toBeUndefined();
   expect(expo.ios.bundleIdentifier).toBe('com.temporhythm.app');
   expect(expo.android.package).toBe('com.temporhythm.app');
