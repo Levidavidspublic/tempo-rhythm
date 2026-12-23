@@ -68,6 +68,7 @@ export const steps: AreaStep[] = [
       await expect(page.getByText(previous, { exact: true })).toHaveCount(0);
       await button("Suggest my day").click();
       await expect(page.locator(cards)).toHaveCount(3);
+      await page.locator(".tf output.saved").waitFor({ state: "hidden" });
       for (const card of await page.locator(cards).all())
         await expect(card).toContainText(/\d\d:\d\d/);
       const [before] =

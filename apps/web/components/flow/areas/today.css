@@ -47,3 +47,17 @@
   color: var(--tp-seal);
   font-family: var(--tp-font-mono);
 }
+
+/* Keep the time together above the title in a narrow agenda or split plan. */
+.tf[data-tempo-flow] .day-item {
+  container-type: inline-size;
+}
+@container (max-width: 28rem) {
+  .tf[data-tempo-flow] .day-item button.text {
+    display: block;
+  }
+  .tf[data-tempo-flow] .day-item button.text small {
+    display: block;
+    margin-block-end: var(--tp-space-1);
+  }
+}
