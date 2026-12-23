@@ -305,6 +305,25 @@ describe("ProposalCard", () => {
     expect(editedPayload(page, { after: "z" }, cal)).toEqual({ noteId: A, before: "x", after: "z" });
     expect(editedPayload(base, { title: "Call", timeEstimate: "", description: "" }, cal)).toEqual({ title: "Call", timeEstimate: null });
   });
+  test("a title-only edit keeps every instant, to the millisecond", () => {
+    const edit = (proposal: Proposal, change: Record<string, string>) =>
+      editedPayload(proposal, { ...Object.fromEntries(editFields(proposal, cal).map((f) => [f.name, f.value])), ...change }, cal);
+    const at = cal.at("2027-01-02", "10:00");
+    const event: Proposal = { ...base, kind: "event", payload: { title: "Meeting", startsAtMs: at + 5123, endsAtMs: at + 50456 } };
+    expect(edit(event, { title: "Stand-up" })).toEqual({ title: "Stand-up", startsAtMs: at + 5123, endsAtMs: at + 50456 });
+    // Only the changed end moves. The same clock time on another day keeps its seconds.
+    expect(edit(event, { endTime: "11:00" })).toEqual({ title: "Meeting", startsAtMs: at + 5123, endsAtMs: at + 3600000 });
+    expect(edit(event, { day: "2027-01-01" })).toEqual({ title: "Meeting", startsAtMs: at - 86400000 + 5123, endsAtMs: at + 50456 });
+    // 01:30 happens twice when the clocks go back. The first one stays the first one.
+    const first = cal.at("2027-10-31", "01:30") - 3600000;
+    expect(cal.time(first)).toBe("01:30");
+    const night: Proposal = { ...base, kind: "block", payload: { title: "Rest", localDate: "2027-10-31", startMinute: 90, durationMinutes: 30, startsAtMs: first, endsAtMs: first + 1800000 } };
+    expect(edit(night, { title: "Sleep" })).toEqual({ ...night.payload, title: "Sleep" });
+    expect(edit(night, { minutes: "25" })).toEqual({ ...night.payload, durationMinutes: 25, endsAtMs: first + 1500000 });
+    // A form field changes line ends by itself. That is not an edit.
+    const page: Proposal = { ...base, kind: "page", payload: { title: "Plan", body: "One\r\nTwo" } };
+    expect(edit(page, { title: "Plan B", body: "One\nTwo" })).toEqual({ title: "Plan B", body: "One\r\nTwo" });
+  });
   test("uses tokens and the shared parts only", () => {
     const source = readFileSync(join(ROOT, "apps/web/components/flow/ProposalCard.tsx"), "utf8");
     expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|<button|<input|<textarea/);

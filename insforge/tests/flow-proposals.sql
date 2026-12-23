@@ -153,6 +153,16 @@ begin
   perform pg_temp.ok(pg_temp.p('a','undo',jsonb_build_object('id',k)) = '{"error":"stale"}', 'typed words stay');
 end $$;
 
+-- An event keeps its instants to the millisecond, and a range keeps both days.
+do $$
+declare k text; r jsonb;
+begin
+  k := pg_temp.one('event','{"title":"Meeting","startsAtMs":1798797605123,"endsAtMs":1798797650456}');
+  r := pg_temp.p('a','accept',jsonb_build_object('id',k,'payload','{"title":"Title edit","startsAtMs":1798797605123,"endsAtMs":1798797650456}'::jsonb));
+  perform pg_temp.ok(exists(select from public.calendar_events where id=(r->>'savedId')::uuid and title='Title edit'
+    and starts_at_ms=1798797605123 and ends_at_ms=1798797650456), 'title edit: ' || r::text);
+end $$;
+
 -- A source without an id is its own source. Leaving the id or the whole source out means no filter.
 do $$
 declare item jsonb := '[{"kind":"task","title":"From","payload":{"title":"From"},"confidence":1}]';

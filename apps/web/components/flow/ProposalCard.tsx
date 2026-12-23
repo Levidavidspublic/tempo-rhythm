@@ -66,23 +66,37 @@ export function editFields({ kind, payload: p }: Proposal, cal: Cal): EditField[
   ];
 }
 
-/** The payload with the person's changes. The database checks it again. */
+/** What a form field makes of a text by itself: one kind of line end, and none in a one-line field. */
+const inField = (v: string, type?: EditField["type"]) =>
+  type === "area" ? v.replace(/\r\n?/g, "\n") : v.replace(/[\r\n]/g, "");
+
+/** The payload with only the fields the person changed. The database checks it again. */
 export function editedPayload(
-  { kind, payload }: Proposal,
+  proposal: Proposal,
   values: Record<string, string>,
   cal: Cal
 ): Record<string, unknown> {
+  const { kind, payload } = proposal;
   const next = { ...payload };
+  const shown = new Map(
+    editFields(proposal, cal).map((f) => [f.name, inField(f.value, f.type)] as const)
+  );
+  const changed = (...names: string[]) =>
+    names.some((name) => values[name] !== undefined && values[name] !== shown.get(name));
+
   for (const key of ["title", "content", "body", "after", "startDate", "endDate"])
-    if (values[key] !== undefined && key in next) next[key] = values[key];
+    if (shown.has(key) && changed(key)) next[key] = values[key];
   if (kind === "task") {
-    if (values.description || payload.description) next.description = values.description || null;
-    if (values.timeEstimate || payload.timeEstimate != null)
+    if (changed("description")) next.description = values.description || null;
+    if (changed("timeEstimate"))
       next.timeEstimate = values.timeEstimate ? Number(values.timeEstimate) : null;
   }
-  if (kind === "block") {
-    const startsAtMs = cal.at(values.day, values.time);
+  if (kind === "block" && changed("day", "time", "minutes")) {
     const durationMinutes = Number(values.minutes);
+    // The same clock time can happen twice in one night, so an unchanged start keeps its instant.
+    const startsAtMs = changed("day", "time")
+      ? cal.at(values.day, values.time)
+      : Number(payload.startsAtMs);
     Object.assign(next, {
       localDate: values.day,
       startMinute: minutes(values.time),
@@ -92,9 +106,17 @@ export function editedPayload(
     });
   }
   if (kind === "event" && typeof payload.startsAtMs === "number") {
-    next.startsAtMs = cal.at(values.day, values.time);
-    if (values.endTime) next.endsAtMs = cal.at(values.endDay || values.day, values.endTime);
-    else if ("endsAtMs" in payload) next.endsAtMs = null;
+    // The form shows minutes. On another day, an unchanged clock time keeps its seconds too.
+    const rest = (time: string, ms: unknown) =>
+      typeof ms === "number" && !changed(time) ? ms % 60000 : 0;
+    if (changed("day", "time"))
+      next.startsAtMs = cal.at(values.day, values.time) + rest("time", payload.startsAtMs);
+    if (changed("endDay", "endTime")) {
+      if (values.endTime)
+        next.endsAtMs =
+          cal.at(values.endDay || values.day, values.endTime) + rest("endTime", payload.endsAtMs);
+      else if ("endsAtMs" in payload) next.endsAtMs = null;
+    }
   }
   return next;
 }
