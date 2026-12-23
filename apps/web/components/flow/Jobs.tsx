@@ -22,7 +22,12 @@ type Job = {
 };
 
 export function Jobs() {
-  const { run, uid } = useFlow();
+  const { uid } = useFlow();
+  return <JobList key={uid} />;
+}
+
+function JobList() {
+  const { run } = useFlow();
   const [jobs, setJobs] = useState<Job[]>();
   const [cards, setCards] = useState<Proposal[]>([]);
   const [offline, setOffline] = useState(false);
@@ -32,7 +37,9 @@ export function Jobs() {
     try {
       const { runs } = await callFlow<{ runs: Job[] }>("jobs", "list");
       const { proposals } = runs.some((item) => item.status === "done")
-        ? await callFlow<{ proposals: Proposal[] }>("jobs", "proposals.list", { from: { area: "jobs" } })
+        ? await callFlow<{ proposals: Proposal[] }>("jobs", "proposals.list", {
+            from: { area: "jobs" },
+          })
         : { proposals: [] };
       if (current !== generation.current) return;
       setJobs(runs);
@@ -44,15 +51,13 @@ export function Jobs() {
   }, []);
 
   useEffect(() => {
-    setJobs(undefined);
-    setCards([]);
     void refresh();
     window.addEventListener("focus", refresh);
     return () => {
       generation.current++;
       window.removeEventListener("focus", refresh);
     };
-  }, [refresh, uid]);
+  }, [refresh]);
 
   const working = jobs?.some((item) => item.status === "running");
   useEffect(() => {
@@ -74,16 +79,37 @@ export function Jobs() {
   return (
     <>
       <section>
-        <Form clear label="Plan this job" submit={(data) => change("start", {
-          goal: data.get("goal"), doneWhen: data.get("doneWhen") || undefined,
-        })}>
-          <Area label="What can I work on?" rows={2} name="goal" required maxLength={500}
-            placeholder="Draft a checklist for the garden" />
+        <Form
+          clear
+          label="Plan this job"
+          submit={(data) =>
+            change("start", {
+              goal: data.get("goal"),
+              doneWhen: data.get("doneWhen") || undefined,
+            })
+          }
+        >
+          <Area
+            label="What can I work on?"
+            rows={2}
+            name="goal"
+            required
+            maxLength={500}
+            placeholder="Draft a checklist for the garden"
+          />
           <Field label="What would feel complete? (optional)" name="doneWhen" maxLength={1000} />
-          <p className="quiet">Check the plan first. Once you approve, I can use your chats and sources to draft a page, even with this tab closed.</p>
+          <p className="quiet">
+            Check the plan first. Once you approve, I can use your chats and sources to draft a
+            page, even with this tab closed.
+          </p>
         </Form>
       </section>
-      {offline && <section><p role="alert">I couldn’t refresh your jobs.</p><Button onClick={refresh}>Try again</Button></section>}
+      {offline && (
+        <section>
+          <p role="alert">I couldn’t refresh your jobs.</p>
+          <Button onClick={refresh}>Try again</Button>
+        </section>
+      )}
       {!offline && !jobs && <Empty>Looking for your jobs…</Empty>}
       {jobs?.length === 0 && <Empty>Your plans will appear here.</Empty>}
       {jobs?.map((job) => {
@@ -92,7 +118,7 @@ export function Jobs() {
         return (
           <section className="job" key={id} aria-label={job.goal}>
             <div>
-              <strong className="job-state" role="status">{labels[status]}</strong>
+              <output className="job-state">{labels[status]}</output>
               <h2 dir="auto">{job.goal}</h2>
               {job.doneWhen && <p dir="auto">{job.doneWhen}</p>}
             </div>
@@ -104,13 +130,30 @@ export function Jobs() {
                 </li>
               ))}
             </ol>
-            {status !== "waiting" && <p className="quiet">{completed} of {plan.length} {plan.length === 1 ? "step" : "steps"} finished</p>}
-            {status === "waiting" && <Button className="primary" onClick={() => act("approve")}>Approve plan</Button>}
+            {status !== "waiting" && (
+              <p className="quiet">
+                {completed} of {plan.length} {plan.length === 1 ? "step" : "steps"} finished
+              </p>
+            )}
+            {status === "waiting" && (
+              <Button className="primary" onClick={() => act("approve")}>
+                Approve plan
+              </Button>
+            )}
             {status === "running" && <Button onClick={() => act("stop")}>Stop</Button>}
-            {(status === "stopped" || status === "paused") && <Button onClick={() => act("resume")}>Resume</Button>}
-            {cards.filter((card) => card.from.id === id).map((card) => (
-              <ProposalCard key={card.id} proposal={card} area="jobs" onChange={() => void refresh()} />
-            ))}
+            {(status === "stopped" || status === "paused") && (
+              <Button onClick={() => act("resume")}>Resume</Button>
+            )}
+            {cards
+              .filter((card) => card.from.id === id)
+              .map((card) => (
+                <ProposalCard
+                  key={card.id}
+                  proposal={card}
+                  area="jobs"
+                  onChange={() => void refresh()}
+                />
+              ))}
           </section>
         );
       })}

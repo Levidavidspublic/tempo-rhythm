@@ -11,7 +11,7 @@ export const steps: AreaStep[] = [
       await page.getByLabel("What can I work on?").fill(goal(width));
       await page.getByLabel("What would feel complete?").fill("Two small actions");
       await page.getByRole("button", { name: "Plan this job" }).click();
-      await page.getByRole("button", { name: "Approve plan" }).first().waitFor();
+      await page.getByRole("region", { name: goal(width) }).getByRole("button", { name: "Approve plan" }).waitFor();
       expect((await tick(clock)).status).toBe(200);
       const [row] = await rows`select status, plan, completed from harness_runs
         where user_id=${user.id} and goal=${goal(width)}`;
@@ -28,7 +28,7 @@ export const steps: AreaStep[] = [
       await flow("today");
       const tab = await page.context().newPage();
       await tab.goto(beta + "/jobs");
-      await tab.getByRole("button", { name: "Approve plan" }).first().click();
+      await tab.getByRole("region", { name: goal(width) }).getByRole("button", { name: "Approve plan" }).click();
       await tab.getByRole("button", { name: "Stop", exact: true }).waitFor();
       await tab.close();
       for (const answer of await Promise.all([tick(clock + 60000), tick(clock + 60000)]))
