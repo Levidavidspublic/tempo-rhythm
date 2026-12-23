@@ -299,7 +299,8 @@ begin
       select * from public.flow_proposals f where f.user_id=u
         and (not a ? 'status' or f.status='pending')
         and (a #>> '{from,area}' is null or f.from_area=a #>> '{from,area}')
-        and (a #>> '{from,id}' is null or f.from_id=a #>> '{from,id}')
+        -- An id left out means no filter. "id": null means only the proposals without an id.
+        and (a #> '{from,id}' is null or f.from_id is not distinct from a #>> '{from,id}')
         order by f.created_at desc,f.id limit 200) x;
     return jsonb_build_object('proposals',made);
   end if;

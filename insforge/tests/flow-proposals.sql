@@ -153,6 +153,23 @@ begin
   perform pg_temp.ok(pg_temp.p('a','undo',jsonb_build_object('id',k)) = '{"error":"stale"}', 'typed words stay');
 end $$;
 
+-- A source without an id is its own source. Leaving the id or the whole source out means no filter.
+do $$
+declare item jsonb := '[{"kind":"task","title":"From","payload":{"title":"From"},"confidence":1}]';
+  named text; bare text; ids text[]; f jsonb;
+begin
+  named := pg_temp.p('a','propose',jsonb_build_object('items',item,'from','{"area":"rooms","id":"room-1"}'::jsonb)) #>> '{proposals,0,id}';
+  bare := pg_temp.p('a','propose',jsonb_build_object('items',item,'from','{"area":"rooms","id":null}'::jsonb)) #>> '{proposals,0,id}';
+  select array_agg(x->>'id') into ids from jsonb_array_elements(pg_temp.p('a','list','{"from":{"area":"rooms","id":null}}')->'proposals') x;
+  perform pg_temp.ok(ids = array[bare], 'null id: ' || ids::text);
+  select array_agg(x->>'id') into ids from jsonb_array_elements(pg_temp.p('a','list','{"from":{"area":"rooms","id":"room-1"}}')->'proposals') x;
+  perform pg_temp.ok(ids = array[named], 'named id');
+  foreach f in array array['{}','{"from":null}','{"from":{}}','{"from":{"area":"rooms"}}']::jsonb[] loop
+    select array_agg(x->>'id') into ids from jsonb_array_elements(pg_temp.p('a','list',f)->'proposals') x;
+    perform pg_temp.ok(ids @> array[named,bare], 'no id filter: ' || f::text);
+  end loop;
+end $$;
+
 -- Account B sees nothing and can change nothing. An owner in the input is ignored.
 do $$
 declare k text := pg_temp.one('task', '{"title":"Private"}'); op text; r jsonb;
