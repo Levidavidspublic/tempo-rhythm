@@ -1,11 +1,119 @@
-import { Empty } from "./ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Proposal } from "@/lib/insforge/flow/contract";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { ProposalCard } from "./ProposalCard";
+import { Area, Button, Empty, Field, Form, useFlow } from "./ui";
 
-/** Work the coach does in the background. The jobs branch fills this screen. */
+const labels = {
+  waiting: "Waiting for your yes",
+  running: "Working in the background",
+  stopped: "Stopped",
+  paused: "I paused here. You can try this step again.",
+  done: "Draft complete",
+};
+type Job = {
+  id: string;
+  goal: string;
+  doneWhen: string | null;
+  status: keyof typeof labels;
+  version: number;
+  plan: string[];
+  completed: number;
+};
+
 export function Jobs() {
+  const { run, uid } = useFlow();
+  const [jobs, setJobs] = useState<Job[]>();
+  const [cards, setCards] = useState<Proposal[]>([]);
+  const [offline, setOffline] = useState(false);
+  const generation = useRef(0);
+  const refresh = useCallback(async () => {
+    const current = ++generation.current;
+    try {
+      const { runs } = await callFlow<{ runs: Job[] }>("jobs", "list");
+      const { proposals } = runs.some((item) => item.status === "done")
+        ? await callFlow<{ proposals: Proposal[] }>("jobs", "proposals.list", { from: { area: "jobs" } })
+        : { proposals: [] };
+      if (current !== generation.current) return;
+      setJobs(runs);
+      setCards(proposals);
+      setOffline(false);
+    } catch {
+      if (current === generation.current) setOffline(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    setJobs(undefined);
+    setCards([]);
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      generation.current++;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refresh, uid]);
+
+  const working = jobs?.some((item) => item.status === "running");
+  useEffect(() => {
+    if (!working) return;
+    const timer = window.setInterval(refresh, 10000);
+    return () => window.clearInterval(timer);
+  }, [working, refresh]);
+
+  async function change(op: string, input: Record<string, unknown>) {
+    try {
+      const { run: updated } = await callFlow<{ run: Job }>("jobs", op, input);
+      generation.current++;
+      setJobs((items) => [updated, ...(items ?? []).filter((j) => j.id !== updated.id)]);
+    } finally {
+      await refresh();
+    }
+  }
+
   return (
-    <section>
-      <h2>Your jobs</h2>
-      <Empty>No jobs yet. A job is work your coach does in the background.</Empty>
-    </section>
+    <>
+      <section>
+        <Form clear label="Plan this job" submit={(data) => change("start", {
+          goal: data.get("goal"), doneWhen: data.get("doneWhen") || undefined,
+        })}>
+          <Area label="What can I work on?" rows={2} name="goal" required maxLength={500}
+            placeholder="Draft a checklist for the garden" />
+          <Field label="What would feel complete? (optional)" name="doneWhen" maxLength={1000} />
+          <p className="quiet">Check the plan first. Once you approve, I can use your chats and sources to draft a page, even with this tab closed.</p>
+        </Form>
+      </section>
+      {offline && <section><p role="alert">I couldn’t refresh your jobs.</p><Button onClick={refresh}>Try again</Button></section>}
+      {!offline && !jobs && <Empty>Looking for your jobs…</Empty>}
+      {jobs?.length === 0 && <Empty>Your plans will appear here.</Empty>}
+      {jobs?.map((job) => {
+        const { id, version, status, plan, completed } = job;
+        const act = (op: string) => run(() => change(op, { id, version }));
+        return (
+          <section className="job" key={id} aria-label={job.goal}>
+            <div>
+              <strong className="job-state" role="status">{labels[status]}</strong>
+              <h2 dir="auto">{job.goal}</h2>
+              {job.doneWhen && <p dir="auto">{job.doneWhen}</p>}
+            </div>
+            <ol>
+              {plan.map((step, i) => (
+                <li key={step + i}>
+                  <bdi>{step}</bdi>
+                  {i < completed && <strong> · Finished</strong>}
+                </li>
+              ))}
+            </ol>
+            {status !== "waiting" && <p className="quiet">{completed} of {plan.length} {plan.length === 1 ? "step" : "steps"} finished</p>}
+            {status === "waiting" && <Button className="primary" onClick={() => act("approve")}>Approve plan</Button>}
+            {status === "running" && <Button onClick={() => act("stop")}>Stop</Button>}
+            {(status === "stopped" || status === "paused") && <Button onClick={() => act("resume")}>Resume</Button>}
+            {cards.filter((card) => card.from.id === id).map((card) => (
+              <ProposalCard key={card.id} proposal={card} area="jobs" onChange={() => void refresh()} />
+            ))}
+          </section>
+        );
+      })}
+    </>
   );
 }

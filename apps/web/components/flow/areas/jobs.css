@@ -1,2 +1,28 @@
-/* Styles of the jobs area only. flow.css loads after this file, so start each selector with
-   .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] .job-state {
+  color: var(--tp-on-sakura-chip);
+  background: var(--tp-sakura-chip);
+  border-radius: 1em;
+  padding: 0.2em 0.75em;
+  display: inline-block;
+  margin-block-end: 0.5em;
+}
+.tf[data-tempo-flow] .job ol {
+  margin: 0;
+  padding-inline-start: 1.6em;
+  list-style: decimal;
+}
+.tf[data-tempo-flow] .job li {
+  padding-block: 0.4em;
+  border-bottom: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .job li::marker {
+  color: var(--tp-seal);
+  font-family: var(--tp-font-mono);
+}
+.tf[data-tempo-flow] .job li strong {
+  color: var(--tp-done);
+}
+.tf[data-tempo-flow] .job button:focus-visible {
+  outline: 2px solid var(--tp-ink);
+  outline-offset: 3px;
+}
