@@ -14,9 +14,10 @@ export const reach: AreaHandler = async ({ u, op, input, db }) => {
   return { settings: { ...(out.settings as object), pushKey: vapid()?.publicKey ?? null } };
 };
 
-/** The server's own work has no owner, so no signed-in person can ask for it. */
+/** Stands for the server itself. No account has this id, so no signed-in person can ask for its work. */
+export const SERVER = "00000000-0000-0000-0000-000000000000";
 async function work(db: Rpc, op: "tick" | "job" | "gone", a: Record<string, unknown>) {
-  const out = await db("flow_reach", { u: null, op, a });
+  const out = await db("flow_reach", { u: SERVER, op, a });
   if ("error" in out) throw Error(`reach ${op}`);
   return out;
 }

@@ -18,7 +18,7 @@ import { pushService, pushTo, vapid } from "../../apps/web/lib/reach/push";
 import { type ReachItem, type ReachKind, reachPaths } from "../../apps/web/lib/reach/types";
 import type { Input } from "../../apps/web/lib/server/ops/connect";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
-import { announceJob, reach, reachTick } from "../../apps/web/lib/server/ops/flow/reach";
+import { announceJob, reach, reachTick, SERVER } from "../../apps/web/lib/server/ops/flow/reach";
 
 // What a browser does with the message. It comes with web-push.
 const ece = createRequire(
@@ -148,8 +148,8 @@ describe("the tick", () => {
     await reachTick(1234, rpc, async (to) => (told.push(to.id), to === other ? "gone" : "sent"));
     expect(told).toEqual([target.id, other.id]);
     expect(calls).toEqual([
-      { u: null, op: "tick", a: { now: 1234 } },
-      { u: null, op: "gone", a: { ids: [other.id] } },
+      { u: SERVER, op: "tick", a: { now: 1234 } },
+      { u: SERVER, op: "gone", a: { ids: [other.id] } },
     ]);
   });
   test("a browser that fails is not tried again and does not fail the tick", async () => {
@@ -169,7 +169,7 @@ describe("the tick", () => {
     const { calls, db: rpc } = db({ job: { queued: true } });
     expect(await announceJob(rpc, A, { key: "run:done", body: "Your job is done." })).toEqual({ queued: true });
     expect(calls[0]).toEqual({
-      u: null,
+      u: SERVER,
       op: "job",
       a: { userId: A, key: "run:done", body: "Your job is done.", targetId: null },
     });

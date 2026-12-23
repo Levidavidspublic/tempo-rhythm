@@ -28,8 +28,8 @@ $$;
 create function pg_temp.tick(wall text) returns jsonb language plpgsql as $$
 declare first jsonb; again jsonb;
 begin
-  first := public.flow_reach(null, 'tick', jsonb_build_object('now', pg_temp.at(wall)));
-  again := public.flow_reach(null, 'tick', jsonb_build_object('now', pg_temp.at(wall)));
+  first := public.flow_reach('00000000-0000-0000-0000-000000000000', 'tick', jsonb_build_object('now', pg_temp.at(wall)));
+  again := public.flow_reach('00000000-0000-0000-0000-000000000000', 'tick', jsonb_build_object('now', pg_temp.at(wall)));
   perform pg_temp.ok(first->>'failed' = '0' and again->>'failed' = '0', 'no person failed at ' || wall);
   perform pg_temp.ok(again->'sent' = '[]', 'the second tick sends nothing at ' || wall);
   return first->'sent';
@@ -218,7 +218,7 @@ do $$
 declare job jsonb; sent jsonb;
 begin
   job := jsonb_build_object('userId', pg_temp.who('a'), 'key', 'run-1:done', 'body', 'Your job is done.', 'targetId', gen_random_uuid());
-  perform pg_temp.ok(public.flow_reach(null, 'job', job) = '{"queued":true}' and public.flow_reach(null, 'job', job) = '{"queued":false}', 'queued once');
+  perform pg_temp.ok(public.flow_reach('00000000-0000-0000-0000-000000000000', 'job', job) = '{"queued":true}' and public.flow_reach('00000000-0000-0000-0000-000000000000', 'job', job) = '{"queued":false}', 'queued once');
   perform pg_temp.ok(pg_temp.r('a', 'job', job) = '{"error":"validation"}', 'a person cannot queue one');
   perform pg_temp.ok(pg_temp.tick('2027-03-30 02:00') = '[]', 'not at night');
   sent := pg_temp.tick('2027-03-30 07:00');
@@ -250,7 +250,7 @@ begin
   -- A browser that is gone.
   select s.id into id from public.push_subscriptions s where s.user_id = pg_temp.who('b') and s.deleted_at is null;
   perform pg_temp.ok(pg_temp.r('b', 'gone', jsonb_build_object('ids', jsonb_build_array(id))) = '{"error":"validation"}', 'server only');
-  perform pg_temp.ok(public.flow_reach(null, 'gone', jsonb_build_object('ids', jsonb_build_array(id))) = '{"gone":1}', 'gone');
+  perform pg_temp.ok(public.flow_reach('00000000-0000-0000-0000-000000000000', 'gone', jsonb_build_object('ids', jsonb_build_array(id))) = '{"gone":1}', 'gone');
 end $$;
 
 -- Who is never written to: not approved, switched off, or refused at the door.
@@ -266,6 +266,7 @@ begin
     perform public.flow_reach(null, 'inbox', '{}');
   exception when insufficient_privilege then refused := true; end;
   perform pg_temp.ok(refused, 'no owner, no inbox');
+  perform pg_temp.ok(public.flow_reach('00000000-0000-0000-0000-000000000000', 'inbox', '{}') = '{"error":"validation"}', 'the server has no inbox');
   perform pg_temp.ok(pg_temp.r('a', 'nothing') = '{"error":"validation"}', 'unknown operation');
 end $$;
 

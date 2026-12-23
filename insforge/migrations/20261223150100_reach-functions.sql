@@ -1,7 +1,7 @@
 -- Reach: how the coach speaks first (docs/contracts/tempo-wave.md section 6). Additive only.
 -- Undo: insforge/undo/reach_functions.sql
--- Server only. With an owner (u) flow_reach does that person's operations. Without one it does the server's
--- own work: tick, job and gone. The route never calls it without an owner.
+-- Server only. With an owner (u) flow_reach does that person's operations. With the all-zero id, which no account
+-- has, it does the server's own work: tick, job and gone. The route only ever passes the owner of the session.
 -- Helpers are named reach_*: insforge/tests/tempo-flow.sql counts the functions named flow_*.
 
 create function public.reach_ms(t timestamptz) returns bigint
@@ -252,10 +252,11 @@ declare
   n integer := 0;
   k text;
 begin
+  if u is null then raise insufficient_privilege; end if;
   if jsonb_typeof(a) is distinct from 'object' then return jsonb_build_object('error','validation'); end if;
 
   -- The server's own work.
-  if u is null then
+  if u = '00000000-0000-0000-0000-000000000000' then
     if op = 'tick' then
       stamp := (a->>'now')::bigint;
       if stamp is null or stamp <= 0 then raise invalid_parameter_value; end if;
@@ -281,7 +282,7 @@ begin
       get diagnostics n = row_count;
       return jsonb_build_object('gone',n);
     end if;
-    raise insufficient_privilege;
+    raise invalid_parameter_value;
   end if;
 
   if op = 'inbox' then
