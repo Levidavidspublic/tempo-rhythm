@@ -3,6 +3,7 @@ import { Executor } from "./Executor";
 import { TokensCard } from "./Connections";
 import { useState } from "react";
 import { type Fields, fail } from "@/lib/insforge/flow/contract";
+import { Notifications } from "./Reach";
 import { routes, type Screen } from "./routes";
 import { Area, Button, Empty, Field, Form, Missing, Select, To, useFlow, value } from "./ui";
 
@@ -93,52 +94,6 @@ function Founder() {
           Open mail app
         </a>
       )}
-    </>
-  );
-}
-function Notifications() {
-  const { rows, run, uid, client, prefs, preferences } = useFlow();
-  return (
-    <>
-      <Button
-        disabled={!rows.notifications.some((n) => !n.readAt)}
-        onClick={() => run(() => client.markAllNotificationsRead(uid))}
-      >
-        Mark all as read
-      </Button>
-      {!rows.notifications.length && <Empty />}
-      {rows.notifications.map((n) => (
-        <section key={n._id}>
-          <h3 dir="auto">{n.title}</h3>
-          <p dir="auto">{n.body}</p>
-          {n.readAt ? (
-            <small>Read</small>
-          ) : (
-            <Button onClick={() => run(() => client.markNotificationRead(uid, n._id))}>
-              Unread · Mark read
-            </Button>
-          )}
-        </section>
-      ))}
-      <section>
-        <h2>Alert preferences</h2>
-        <p>Delivery is off in the prototype.</p>
-        <Form
-          className="set-card"
-          submit={(d) =>
-            preferences({ emailReminders: d.has("email"), inAppNotifications: d.has("app") })
-          }
-        >
-          <label>
-            <input type="checkbox" name="email" defaultChecked={prefs.emailReminders} />
-            Email reminders
-          </label>
-          <label>
-            <input type="checkbox" name="app" defaultChecked={prefs.inAppNotifications} />
-            In-app notifications
-          </label>
-        </Form>
-      </section>
     </>
   );
 }

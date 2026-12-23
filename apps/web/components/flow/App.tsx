@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type FailureCode,
   fail,
@@ -9,15 +9,10 @@ import {
 import { calendar } from "@/lib/insforge/flow/dates";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
-import { Calendar } from "./Calendar";
-import { Explore } from "./Explore";
-import { Life } from "./Life";
-import { Drafts, openDrafts, Pages } from "./Pages";
-import { Personal } from "./Personal";
+import { Drafts, openDrafts } from "./Pages";
+import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
-import { Settings } from "./Settings";
-import { Tasks } from "./Tasks";
-import { type Answer, Button, Context, type Device, Missing, To, type View } from "./ui";
+import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
 
 import { Dock, Mascot, PageTitle, Rail, TopBar, useZenTheme } from "./Zen";
 
@@ -340,68 +335,4 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       {!needsIntro && <Dock screen={screen} go={go} />}
     </div>
   );
-}
-function Content({ screen }: { screen: Screen }): ReactNode {
-  switch (screen) {
-    case "today":
-    case "dump":
-    case "tasks":
-    case "priority":
-    case "energy":
-    case "checklists":
-    case "projects":
-    case "project":
-    case "board":
-      return <Tasks />;
-    case "plan":
-    case "calendar":
-      return <Calendar />;
-    case "daily":
-    case "weekly":
-    case "journal":
-    case "notes":
-    case "page":
-    case "newPage":
-    case "templates":
-    case "builder":
-    case "editor":
-    case "sketch":
-    case "run":
-      return <Pages />;
-    case "routines":
-    case "routine":
-    case "habits":
-    case "habit":
-    case "goals":
-    case "goal":
-    case "progress":
-    case "tracking":
-    case "movement":
-    case "breathwork":
-      return <Life />;
-    case "memory":
-    case "importMemory":
-    case "nags":
-    case "coach":
-    case "history":
-      return <Personal />;
-    case "activity":
-    case "insights":
-    case "search":
-    case "marketplace":
-    case "plugin":
-    case "modules":
-    case "preview":
-    case "study":
-    case "command":
-    case "empty":
-      return <Explore />;
-    case "onboarding":
-    case "signIn":
-    case "signUp":
-    case "verify":
-      return <To screen="today" />;
-    default:
-      return <Settings />;
-  }
 }

@@ -18,7 +18,7 @@ import type {
 import type { calendar } from "@/lib/insforge/flow/dates";
 import type { operations } from "@/lib/insforge/flow/operations";
 import type { Timer } from "./Life";
-import type { candidates } from "./Personal";
+import type { candidates } from "./Memory";
 import { betaScreens, routes, type Screen } from "./routes";
 
 export type Device = {

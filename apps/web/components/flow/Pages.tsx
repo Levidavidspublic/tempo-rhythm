@@ -2,7 +2,7 @@ import { parseTempoBlocks, projectPageText } from "@tempo/utils";
 import { FileText, LayoutTemplate } from "lucide-react";
 import { createContext, useContext, useLayoutEffect, useState } from "react";
 import type { Timer } from "./Life";
-import type { CaptureDraft } from "./Tasks";
+import type { CaptureDraft } from "./Capture";
 import Markdown from "react-markdown";
 import { newTaskBlock, tempoFence } from "@/lib/editor/markdown-model";
 import { fail, type Period, type Row, reason, validId } from "@/lib/insforge/flow/contract";
