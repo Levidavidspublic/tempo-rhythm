@@ -15,7 +15,9 @@ create table public.flow_proposals (
   undo_until bigint,
   created_at bigint not null,
   updated_at bigint not null,
-  check ((status in ('accepted','undone')) = (saved_id is not null and undo_until is not null))
+  check ((status in ('accepted','undone')) = (saved_id is not null and undo_until is not null)),
+  -- The title on the card is the title that is saved.
+  check (payload->>'title' is null or title = btrim(payload->>'title'))
 );
 create index flow_proposals_owner on public.flow_proposals(user_id, status, created_at desc);
 alter table public.flow_proposals enable row level security;
@@ -267,6 +269,7 @@ declare
   p public.flow_proposals%rowtype;
   item jsonb;
   made jsonb := '[]';
+  given text;
   stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
 begin
   if u is null then raise insufficient_privilege; end if;
@@ -282,9 +285,16 @@ begin
         then raise invalid_parameter_value; end if;
       p := null;
       p.id := gen_random_uuid();
+      given := public.flow_proposal_text(item,'title',500,true);
       perform public.flow_proposal_kind(item->>'kind',u,'check',p.id,item->'payload');
+      -- The stored title is the one that will be saved, not the one the AI wrote beside it.
+      -- A changed page has no title in its payload, so it is named after the page itself.
+      p.title := coalesce(btrim(item #>> '{payload,title}'),nullif(btrim(left(item #>> '{payload,content}',200)),''),
+        (select nullif(btrim(left(title,500)),'') from public.notes
+          where user_id=u and id=(item #>> '{payload,noteId}')::uuid and deleted_at is null),
+        given);
       insert into public.flow_proposals(id,user_id,kind,title,payload,confidence,why,from_area,from_id,created_at,updated_at)
-        values(p.id,u,item->>'kind',public.flow_proposal_text(item,'title',500,true),item->'payload',
+        values(p.id,u,item->>'kind',p.title,item->'payload',
           (item->>'confidence')::double precision,public.flow_proposal_text(item,'why',500),
           a #>> '{from,area}',a #>> '{from,id}',stamp,stamp) returning * into p;
       made := made || jsonb_build_array(public.flow_proposal_json(p));

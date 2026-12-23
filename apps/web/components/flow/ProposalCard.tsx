@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
-import { clock, minutes, type calendar } from "@/lib/insforge/flow/dates";
+import { clock, minutes, shift, type calendar } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Area, Button, Field, Form, useFlow } from "./ui";
 
@@ -121,21 +121,51 @@ export function editedPayload(
   return next;
 }
 
-/** One line about when, how long, or what kind of page. */
+/** The title that Accept saves. A changed page is only named, because its title does not change. */
+function heading({ kind, title, payload: p }: Proposal) {
+  return (kind === "memory" ? text(p.content).slice(0, 200) : text(p.title)).trim() || title;
+}
+
+/** A day and a time, with the seconds when there are any. */
+function moment(ms: number, cal: Cal) {
+  const seconds = Math.floor(ms / 1000) % 60;
+  return `${cal.date(ms)} ${cal.time(ms)}${seconds ? `:${String(seconds).padStart(2, "0")}` : ""}`;
+}
+
+/** One line with the rest of what Accept saves: when, how long, and the small fields. */
 function details({ kind, payload: p }: Proposal, cal: Cal) {
-  if (kind === "block")
-    return `${text(p.localDate)}, ${clock(Number(p.startMinute))}, ${text(p.durationMinutes)} min`;
   if (kind === "event") {
-    if (typeof p.startsAtMs !== "number") return `${text(p.startDate)}, all day`;
-    const end = typeof p.endsAtMs === "number" ? ` – ${cal.time(p.endsAtMs)}` : "";
-    return `${cal.date(p.startsAtMs)}, ${cal.time(p.startsAtMs)}${end}`;
+    if (typeof p.startsAtMs !== "number") {
+      // The stored end day is the first day after the event.
+      const first = text(p.startDate);
+      const last = shift(text(p.endDate), -1);
+      return `${first === last ? first : `${first} – ${last}`}, all day`;
+    }
+    const end = typeof p.endsAtMs === "number" ? ` – ${moment(p.endsAtMs, cal)}` : ", no end time";
+    return moment(p.startsAtMs, cal) + end;
   }
-  if (kind === "task") {
-    const day = typeof p.dueAt === "number" ? cal.date(p.dueAt) : "";
-    const time = typeof p.timeEstimate === "number" ? `${p.timeEstimate} min` : "";
-    return [day, time].filter(Boolean).join(", ");
-  }
-  return "";
+  const facts =
+    kind === "block"
+      ? [
+          `${text(p.localDate)} ${clock(Number(p.startMinute))}`,
+          `${text(p.durationMinutes)} min`,
+          text(p.kind),
+          p.taskId && "linked to a task",
+        ]
+      : kind === "page"
+        ? [text(p.pageType) && `${text(p.pageType)} page`, text(p.date)]
+        : kind === "memory"
+          ? [text(p.sector)]
+          : [
+              typeof p.dueAt === "number" && `due ${moment(p.dueAt, cal)}`,
+              typeof p.timeEstimate === "number" && `${p.timeEstimate} min`,
+              p.priority && `${text(p.priority)} priority`,
+              p.energy && `${text(p.energy)} energy`,
+              text(p.flexibility),
+              text(p.projectName) || (p.projectId && "in a project"),
+              p.parentTaskId && "part of another task",
+            ];
+  return facts.filter(Boolean).join(", ");
 }
 
 function Words({ label, children }: { label: string; children: string }) {
@@ -186,18 +216,20 @@ export function ProposalCard({
     onChange?.(out.proposal, out.savedId);
   }
   const line = details(proposal, cal);
+  const title = heading(proposal);
+  const steps = Array.isArray(payload.checklist) ? payload.checklist : [];
   const changed = proposal.kind === "page" && !!payload.noteId;
   return (
     <section
       className="proposal-card"
-      aria-label={proposal.title}
+      aria-label={title}
       data-component="ProposalCard"
       data-kind={proposal.kind}
       data-status={status}
     >
       <div>
         <small>{changed ? "Change to a page" : kinds[proposal.kind]}</small>
-        <h3 dir="auto">{proposal.title}</h3>
+        <h3 dir="auto">{title}</h3>
         {line && <p>{line}</p>}
         {proposal.why && (
           <p className="quiet" dir="auto">
@@ -233,8 +265,16 @@ export function ProposalCard({
           {changed && <Words label="Before">{text(payload.before)}</Words>}
           {changed && <Words label="After">{text(payload.after)}</Words>}
           {proposal.kind === "page" && !changed && <Words label="Text">{text(payload.body)}</Words>}
-          {proposal.kind === "memory" && text(payload.content) !== proposal.title && (
+          {proposal.kind === "memory" && text(payload.content).trim() !== title && (
             <p dir="auto">{text(payload.content)}</p>
+          )}
+          {proposal.kind === "task" && text(payload.description) && (
+            <Words label="Description">{text(payload.description)}</Words>
+          )}
+          {proposal.kind === "task" && steps.length > 0 && (
+            <Words label="Checklist">
+              {steps.map((s) => `${s.completed ? "Done: " : ""}${text(s.text)}`).join("\n")}
+            </Words>
           )}
         </>
       )}

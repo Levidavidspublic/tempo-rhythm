@@ -153,6 +153,41 @@ begin
   perform pg_temp.ok(pg_temp.p('a','undo',jsonb_build_object('id',k)) = '{"error":"stale"}', 'typed words stay');
 end $$;
 
+-- The card's title is always the title that Accept saves, whatever title came with the proposal.
+do $$
+declare r jsonb; k text; note uuid; long text := repeat('w', 300);
+begin
+  r := pg_temp.p('a','propose',jsonb_build_object('from','{"area":"jobs","id":"titles"}'::jsonb,'items',jsonb_build_array(
+    '{"kind":"task","title":"Preview","payload":{"title":" Different title "},"confidence":1}'::jsonb,
+    '{"kind":"memory","title":"Likes tea","payload":{"content":"Likes coffee"},"confidence":1}'::jsonb,
+    jsonb_build_object('kind','memory','title','x','payload',jsonb_build_object('content',long),'confidence',1))));
+  perform pg_temp.ok(r #>> '{proposals,0,title}' = 'Different title', 'task title: ' || r::text);
+  perform pg_temp.ok(r #>> '{proposals,1,title}' = 'Likes coffee', 'memory title');
+  perform pg_temp.ok(r #>> '{proposals,2,title}' = left(long,200), 'long memory title');
+  k := r #>> '{proposals,0,id}';
+  r := pg_temp.p('a','accept',jsonb_build_object('id',k));
+  perform pg_temp.ok((select t.title = f.title and t.title = 'Different title' from public.tasks t
+    join public.flow_proposals f on f.saved_id = t.id where f.id = k::uuid), 'saved title is the shown title');
+  perform pg_temp.ok(not exists(select from public.flow_proposals where title in ('Preview','Likes tea')), 'the other title is gone');
+  -- The table refuses a row whose two titles disagree, so no other writer can make one.
+  begin
+    insert into public.flow_proposals(user_id,kind,title,payload,confidence,from_area,created_at,updated_at)
+      values(current_setting('test.a')::uuid,'task','Preview','{"title":"Different title"}',1,'coach',1,1);
+    raise exception 'FAILED: two titles were stored';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.flow_proposals set title='Preview' where id=k::uuid;
+    raise exception 'FAILED: the title moved away from the payload';
+  exception when check_violation then null;
+  end;
+  -- A changed page is named after the page that will change.
+  k := pg_temp.one('page','{"title":"Diary","body":"One"}');
+  note := (pg_temp.p('a','accept',jsonb_build_object('id',k))->>'savedId')::uuid;
+  k := pg_temp.one('page',jsonb_build_object('noteId',note,'before','One','after','Two'));
+  perform pg_temp.ok((select title from public.flow_proposals where id=k::uuid) = 'Diary', 'page name');
+end $$;
+
 -- An event keeps its instants to the millisecond, and a range keeps both days.
 do $$
 declare k text; r jsonb;
