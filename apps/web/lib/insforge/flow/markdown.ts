@@ -37,3 +37,22 @@ export function emptyPage(pageType: "plain" | "project" | "daily" | "weekly", da
     }) + "\n"
   );
 }
+
+// Keep fenced code as one block even when it contains examples of checklist syntax.
+export function markdownBlocks(body: string) {
+  if (/^`{3}|^~{3}/m.test(body)) return [body];
+  return body.split(/\n\n|\n(?=- \[[ xX]\] )/);
+}
+
+export function moveBlock(blocks: string[], from: number, to: number) {
+  const next = [...blocks];
+  if (from >= 0 && from < next.length && to >= 0 && to < next.length) {
+    next.splice(to, 0, ...next.splice(from, 1));
+  }
+  return next;
+}
+
+export function pageLink(id: string, title: string) {
+  return "[" + title.replace(/[\\[\]]/g, "\\$&").replace(/[\r\n]/g, " ") + "](/notes/" + id + ")";
+}
+

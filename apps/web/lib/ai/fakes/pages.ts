@@ -2,6 +2,6 @@
 // Key: `tool:pages-<name>`. Put `[[tool:pages-<name>]]` in the system message to get that reply.
 import { FAKE_REPLIES } from "../fake-replies";
 
-export const pagesReplies: Readonly<Record<string, string>> = {};
+export const pagesReplies: Readonly<Record<string, string>> = { "tool:pages-draft": "- [ ] Label the pots" };
 
 Object.assign(FAKE_REPLIES, pagesReplies);
