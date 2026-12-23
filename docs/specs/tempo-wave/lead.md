@@ -1,11 +1,51 @@
 # Wave 0 base: results
 
-status: stuck (one check: `bun run test` stops in its browser half on this machine. Everything else is finished)
-branch: wave0/tempo-base  head: fcea684958a2ec280008364e21bdc962d87d75d0 (code; the commit that adds this file follows it)
+status: done, waiting for review (fix round 1, attempt 2 of 3). The walk still exits 1, on the same four older failures
+branch: wave0/tempo-base  head: 116810f27e872ac25f3b12f08c9b2238a296469e (code; the commit that updates this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
-## P1 to P5
+## Fix round 1
+
+The review is `review-wave0-tempo-base.md`, at 450927a. This section is the current state. The sections below it are the first round, kept as they were, except the fixture count (S2).
+
+| Item | Commit | What changed | Test |
+|---|---|---|---|
+| M1 | cfea1bb | I chose to derive the title. `propose` stores the title from the payload, for a memory the start of its content, and for a changed page the page's own name. The table refuses a row whose two titles disagree. The card shows the title and every other field from the payload, with both dates and times of an event | `insforge/tests/flow-proposals.sql`, "The card's title is always..."; `tempo-wave-base.test.tsx`, "shows the title and the times that Accept saves" and "shows every other field that Accept saves"; the browser suite |
+| M2 | d7ba944 | An edit changes only the fields the person changed. Start and end keep their milliseconds | `tempo-wave-base.test.tsx`, "a title-only edit keeps every instant"; SQL, "An event keeps its instants"; the browser suite |
+| M3 | 9b0172d | `from.id: null` gives only proposals without a source id. No `from`, or no `id`, means no filter | SQL, "A source without an id is its own source" |
+| M4 | none | Allowed by the lead. `Pages.tsx` was not touched in this round | |
+| M5 | 8e7b1f9 | Commented names with placeholders: all six in `.env.example`, and `TEMPO_CRON_SECRET` in `apps/web/.env.example`. I added lines at the end without reading the files, because this repo's rules deny reading them | none |
+| M6 | bc763fa | `ProposalCard.browser.ts`: Accept, Undo, Edit then save, Cancel, Reject and a refused Accept, at 390 and 1280. It uses the real card, form, `callFlow` and stylesheet, with invented server answers. `scripts/test-suites.ts` lists it, because Bun does not find `.browser.ts` files | 8 tests |
+| S1 | none | Left as it is | |
+| S2 | this commit | 27 SQL fixture files, not 29. Two runs were repeats | |
+| S3 | 199f397, b22276c | English in both name slots of Chat and Jobs | `tempo-wave-base.test.tsx`, "their names are English in every slot" |
+| S4 | 116810f | A failed step now names the call, the element and the line. It never prints an assertion's values | `tempo-wave-base.test.tsx`, "the walk names what failed" |
+
+The M1, M2 and M3 tests failed on the old code before the fix. For S4 I also ran the walk with two throwaway steps that must fail (not committed). It printed: `timed out in waitFor on getByRole('button', { name: 'No such button' }) to be visible at walk/today.ts:6 < tempo-walk.ts:720`.
+
+| Q | Command (through the lock) | Exit | Result |
+|---|---|---|---|
+| Q1 | `bun install --frozen-lockfile` | 0 | |
+| Q1 | `bun run lint` | 0 | |
+| Q1 | `bun run typecheck` | 0 | |
+| Q1 | the three scans and `check:notices` | 0 | |
+| Q1 | `env -u CLAUDECODE bun run test` | 0 | 14 browser suites, 261 tests, 0 failures. Unit: 5,146 tests in 447 files, 5,143 pass, 3 todo that were there before, 0 failures |
+| Q1 | `NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build` | 0 | |
+| Q2 | the unit half of the same run | | S0 was 5,100 tests. No test was removed or skipped |
+| Q3 | a script with `initdb`, `pg_ctl` and `psql` on port 55500, socket in a temp folder | 0 | 47 migrations, 27 fixtures, both new undo files and their migrations twice, all 16 undo files and their migrations |
+| Q4 | the same script, second connection | 0 | 1 row. Four accepts at once gave one `savedId` and one task |
+| Q5 | the same script | 0 | B gets `{"proposals": []}`. A direct read: `permission denied for table flow_proposals` |
+| Q6 | `git diff --stat e14b6ce..HEAD` | 0 | New since the review: the two example files, `ProposalCard.browser.ts` and `scripts/test-suites.ts`, all allowed by the lead. `convex/`, `apps/mobile/` and `.github/` are untouched |
+| Q7 | `env -u CLAUDECODE TEMPO_WALK_...=(3100, 55500, 47200, 47201) PG_BIN=/usr/lib/postgresql/16/bin bun scripts/tempo-walk.ts` | **1** | 184 PASS, 4 FAIL, 0 NOT RUN, 180 screenshots in `playwright-report/tempo-walk-8gohoj/`. All chat, Jobs, pending, tick and proposal steps pass at 1280 and 390, for example `390-menu-jobs.jpg` and `1280-menu-chat.jpg`. The four failures are the known `OTP alone` and `diagnostics` at each width |
+
+Notes for wave 1 builders:
+- The title you give to `propose` is replaced by the payload's title. Give the same one.
+- `list` with `from: { area, id: null }` no longer means "everything from this area". Leave `id` out for that.
+- The suite needs `env -u CLAUDECODE bun run test` when Claude runs it.
+- Put a new `.browser.ts` suite in the list in `scripts/test-suites.ts`, or it never runs. That file belongs to no wave 1 area, so ask the lead. I left alone `drafts`, `phone`, `planner-forms`, `practice` and `reload.browser.ts`: no runner names them today.
+
+## P1 to P5 (first round)
 
 | | Command | Output |
 |---|---|---|
@@ -15,7 +55,7 @@ The builder does not mark this work as passed. A reviewer does.
 | P4 | names only | `TEMPO_CRON_SECRET` is the one new setting. Tests and the walk set an invented value |
 | P5 | the loop in the route | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY`, `GITHUB_TOKEN`: all UNSET |
 
-## Q1 to Q7
+## Q1 to Q7 (first round)
 
 **Q1: FAIL (one of the commands).** Bun 1.3.9, through the lock.
 
@@ -54,7 +94,7 @@ Likely fix, not tried: install Playwright's Chromium for the worker home (`bunx 
 
 No test file was removed. No existing unit test was edited. No skip was added.
 
-**Q3: exit 0.** A fresh Postgres 16 on port 55500, socket in a temp folder. All 47 migrations. All 29 SQL fixtures. The two new undo files and their migrations, twice. Then all 16 undo files in the repo, newest first, and their migrations again. The older migrations have no undo file.
+**Q3: exit 0.** A fresh Postgres 16 on port 55500, socket in a temp folder. All 47 migrations. All 27 SQL fixtures. The two new undo files and their migrations, twice. Then all 16 undo files in the repo, newest first, and their migrations again. The older migrations have no undo file.
 
 **Q4: 1 row.** A proposal accepted through `flow_proposal`, read back by a second connection. The walk does the same through the API. Four accepts at the same moment gave one `savedId` and one task.
 
@@ -176,8 +216,6 @@ Please judge these. They follow from section 3 but P2 does not name them one by 
 
 ## unknowns
 
-- UNKNOWN: whether `bun run test` is green once the browser is installed. See Q1.
-- UNKNOWN: `TEMPO_CRON_SECRET` in `.env.example`. HARD_RULES section 13 asks for a line there. The file is outside P2, and reading it was denied here. The lead needs to add it.
 - UNKNOWN: hosted InsForge. Nothing was run against it.
 - `bun run test` leaves an untracked `work/` folder in the tree. Do not commit it. I moved mine to the scratch folder.
 
