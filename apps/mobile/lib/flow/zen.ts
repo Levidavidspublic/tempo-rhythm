@@ -1,0 +1,135 @@
+// Theme A from docs/design/zen/assets/tokens.json, bundled locally for Expo.
+// The seal is reserved for the logo. Destructive controls use ink and a verb.
+import { Platform } from 'react-native';
+export const paper = {
+  ground: '#F7F3EA',
+  paper: '#FBF9F4',
+  input: '#FFFDF8',
+  sunken: '#EFE8DA',
+  hover: '#EDE6DA',
+  ink: '#1C1B19',
+  inkMuted: '#57514A',
+  inkSubtle: '#6B645C',
+  line: '#D9D0C1',
+  lineStrong: '#B9AE9C',
+  lineControl: '#877C6B',
+  accent: '#1F3A5F',
+  onAccent: '#FFFFFF',
+  accentWash: '#E0E7EE',
+  seal: '#B3362B',
+  onSeal: '#FFFFFF',
+  sakura: '#B4436A',
+  sakuraChip: '#F7E1E8',
+  onSakuraChip: '#8E2F52',
+  sakuraWash: '#F2C6CF',
+  waveWash: '#5B7FA6',
+  done: '#3B6948',
+  doneWash: '#E3EBDF',
+  wood: '#E9D3AE',
+  woodDark: '#D2B183',
+  glass: 'rgba(251, 249, 244, 0.82)',
+  glassSolid: '#FBF9F4',
+  scrim: 'rgba(28, 27, 25, 0.28)',
+};
+export const night = {
+  ground: '#12161D',
+  paper: '#1A202A',
+  input: '#1E2531',
+  sunken: '#0E1218',
+  hover: '#232B37',
+  ink: '#F2ECE2',
+  inkMuted: '#B5AC9F',
+  inkSubtle: '#9E9588',
+  line: '#38332D',
+  lineStrong: '#5C554C',
+  lineControl: '#7F7669',
+  accent: '#9DB7D8',
+  onAccent: '#12161D',
+  accentWash: '#22314A',
+  seal: '#E8806F',
+  onSeal: '#12161D',
+  sakura: '#E7A3B8',
+  sakuraChip: '#3A2730',
+  onSakuraChip: '#F2C6CF',
+  sakuraWash: '#3A2730',
+  waveWash: '#2A3A50',
+  done: '#8FC09C',
+  doneWash: '#1F2D23',
+  wood: '#C9B08A',
+  woodDark: '#A88C62',
+  glass: 'rgba(26, 32, 42, 0.86)',
+  glassSolid: '#1A202A',
+  scrim: 'rgba(0, 0, 0, 0.48)',
+};
+export const space = {
+  '1': 4,
+  '2': 8,
+  '3': 12,
+  '4': 16,
+  '5': 20,
+  '6': 24,
+  '8': 32,
+  '10': 40,
+  '12': 48,
+  '16': 64,
+  '20': 80,
+};
+export const size = {
+  xs: 13,
+  sm: 15,
+  md: 17,
+  lg: 20,
+  xl: 26,
+  '2xl': 32,
+  '3xl': 42,
+  '4xl': 56,
+};
+export const radius = {
+  sm: 6,
+  md: 10,
+  lg: 14,
+  xl: 20,
+  pill: 999,
+};
+export const frame = {
+  width: 480,
+  bar: 56,
+  tabs: 64,
+  target: 44,
+  button: 48,
+  focus: 2,
+  offset: 2,
+  logo: 30,
+};
+export const motion = {
+  fast: 120,
+  base: 180,
+  easing: [0.2, 0.8, 0.2, 1] as const,
+};
+export const type = {
+  body: 1.6,
+  heading: 1.15,
+  display: -0.02,
+  eyebrow: 0.08,
+  // The five Zen faces are not included in this app. Use local system
+  // fallbacks for both scripts. Never fetch fonts during a private session.
+  serif: Platform.select({
+    ios: 'Georgia',
+    web: 'Georgia, serif',
+    default: 'serif',
+  }),
+  sans: Platform.select({
+    ios: 'System',
+    web: 'system-ui, sans-serif',
+    default: 'sans-serif',
+  }),
+  mono: Platform.select({
+    ios: 'Menlo',
+    web: 'ui-monospace, monospace',
+    default: 'monospace',
+  }),
+};
+export const shadow = {
+  card: '0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16)',
+  lift: '0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24)',
+};
