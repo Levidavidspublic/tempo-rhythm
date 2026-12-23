@@ -88,6 +88,25 @@ const env = {
 	AI_PROVIDER: "fake",
 	NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
 };
+/** Which check failed, and where. Never the values: an assertion can hold saved text or a code. */
+function failure(error: unknown) {
+	if (!(error instanceof Error)) return "UI assertion failed";
+	const message = error.message.replaceAll(/\x1b\[[0-9;]*m/g, "");
+	if (/^(HTTP |redirect |diagnostics |missing |overflow )/.test(message)) return message;
+	// "waitFor: Timeout 30000ms exceeded" or "expect(locator).toHaveCount(expected) failed".
+	const call = /^([a-zA-Z.]+): Timeout/.exec(message)?.[1] ?? /\)\.((?:not\.)?to[A-Z][a-zA-Z]+)\(/.exec(message)?.[1];
+	const target = /^\s*(?:-\s*waiting for|Locator:)\s*(.+)$/m.exec(message)?.[1].slice(0, 160);
+	const lines = [...(error.stack ?? "").matchAll(/scripts\/((?:walk\/)?[a-z-]+\.ts):(\d+)/g)].map((m) => `${m[1]}:${m[2]}`);
+	return [
+		/time(?:d )?out/i.test(message) ? "timed out" : "UI assertion failed",
+		call && "in " + call,
+		target && "on " + target,
+		// The line that failed first, then the lines of the step that led to it.
+		lines.length && "at " + [...new Set(lines)].slice(0, 3).join(" < "),
+	]
+		.filter(Boolean)
+		.join(" ");
+}
 function run(...cmd: string[]) {
 	const result = Bun.spawnSync(cmd, { env, stdout: "pipe", stderr: "pipe" });
 	if (!result.success)
@@ -638,14 +657,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		try {
 			await action();
 		} catch (e) {
-			const message = e instanceof Error ? e.message : "";
-			result =
-				"FAIL | " +
-				(/^(HTTP |redirect |diagnostics |missing |overflow )/.test(message)
-					? message
-					: message.includes("Timeout")
-						? "timed out waiting for UI"
-						: "UI assertion failed");
+			result = "FAIL | " + failure(e);
 		}
 		const shot = label === "used code" || label === "replay form" ? replay : page;
 		try {
@@ -1202,7 +1214,7 @@ try {
 		stage,
 		(missing ? "NOT RUN" : "FAIL") +
 			" | " +
-			(stage.endsWith("walk") ? "browser interrupted" : message.slice(0, 130)),
+			(stage.endsWith("walk") ? "browser interrupted: " + failure(e) : message.slice(0, 130)),
 	);
 } finally {
 	for (const key of [

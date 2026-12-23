@@ -395,3 +395,38 @@ describe("one set of files per area", () => {
     );
   });
 });
+
+// The walk starts servers as soon as it is imported, so this reads the one function out of the file.
+describe("the walk names what failed", () => {
+  const source = readFileSync(join(ROOT, "scripts/tempo-walk.ts"), "utf8");
+  const text = /^function failure\([\s\S]*?^}/m.exec(source)?.[0] ?? "";
+  const failure = new Function(
+    `${new Bun.Transpiler({ loader: "ts" }).transformSync(text)}; return failure;`
+  )() as (error: unknown) => string;
+  const thrown = (message: string, ...lines: string[]) =>
+    Object.assign(new Error(message), {
+      stack: `${message}\n${lines.map((line) => `    at step (/tree/scripts/${line}:9)`).join("\n")}`,
+    });
+  test("a timeout keeps the call, the element and the line", () => {
+    expect(
+      failure(
+        thrown(
+          "waitFor: Timeout 30000ms exceeded.\nCall log:\n\x1b[2m  - waiting for getByRole('button', { name: 'Undo' }) to be visible\x1b[22m\n",
+          "tempo-walk.ts:700",
+          "walk/today.ts:12"
+        )
+      )
+    ).toBe(
+      "timed out in waitFor on getByRole('button', { name: 'Undo' }) to be visible at tempo-walk.ts:700 < walk/today.ts:12"
+    );
+    expect(
+      failure(thrown("expect(locator).toHaveCount(expected) failed\n\nLocator:  getByText('Tea')\nExpected: 0\nReceived: 1\nTimeout:  5000ms", "tempo-walk.ts:931"))
+    ).toBe("timed out in toHaveCount on getByText('Tea') at tempo-walk.ts:931");
+  });
+  test("an assertion keeps its line and never its values", () => {
+    const out = failure(thrown("Expected values to be strictly equal:\n\n'123456' !== 'private words'", "tempo-walk.ts:897"));
+    expect(out).toBe("UI assertion failed at tempo-walk.ts:897");
+    expect(failure(thrown("HTTP 404", "tempo-walk.ts:1"))).toBe("HTTP 404");
+    expect(failure("private words")).toBe("UI assertion failed");
+  });
+});
