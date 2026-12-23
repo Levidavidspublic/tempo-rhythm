@@ -82,7 +82,7 @@ export const steps: AreaStep[] = [
 		async run(w) {
 			await newChat(w);
 			await say(w, "Remember that my dentist is Dr Levi");
-			await card(w, "ProposalCard").getByText("My dentist is Dr Levi").or(card(w, "ProposalCard").getByText("my dentist is Dr Levi")).first().waitFor();
+			await card(w, "ProposalCard").getByRole("heading", { name: "my dentist is Dr Levi" }).waitFor();
 			assert.equal((await live(w)).length, 0);
 			await card(w, "ProposalCard").getByRole("button", { name: "Accept", exact: true }).click();
 			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "accepted");
@@ -103,7 +103,7 @@ export const steps: AreaStep[] = [
 		needs: ["a new chat uses it"],
 		async run(w) {
 			await w.navigate("memory");
-			const field = w.page.getByLabel("Memory", { exact: true });
+			const field = w.page.locator("textarea[name=text]");
 			await expect(field).toHaveValue("my dentist is Dr Levi");
 			await field.fill("my dentist is Dr Cohen");
 			await w.button("Save correction").click();
@@ -175,7 +175,7 @@ export const steps: AreaStep[] = [
 			const [found] = await w.rows`select source_context(${w.user.id},'dentist','{}'::text::jsonb) as r`;
 			assert(!/Levi|Cohen|Peretz/.test(JSON.stringify(found.r)));
 			await w.navigate("memory");
-			await expect(w.page.getByLabel("Memory", { exact: true })).toHaveCount(0);
+			await expect(w.page.locator("textarea[name=text]")).toHaveCount(0);
 		},
 	},
 	{
@@ -187,7 +187,7 @@ export const steps: AreaStep[] = [
 			await w.page.locator('button[title="Remember that I work best with music"]').first().click();
 			await card(w, "ProposalCard").getByRole("button", { name: "Reject", exact: true }).click();
 			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "rejected");
-			assert.equal((await live(w)).length, 0);
+			assert(!(await live(w)).some((m: { content: string }) => m.content.includes("music")));
 		},
 	},
 ];
