@@ -18,8 +18,9 @@ test("today sends its operations to its own SQL function, for the owner it was g
   for (const key of Object.keys(todayReplies)) expect(key).toStartWith("tool:today-");
 });
 
-import { renderToStaticMarkup } from "react-dom/server";
-import { SmallSteps } from "../../apps/web/components/flow/Today";
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { SmallSteps } from "../../apps/web/components/flow/Plan";
 import { dragMinutes } from "../../apps/web/components/flow/Calendar";
 
 test("drag snaps to quarter hours and a tap leaves the time alone", () => {
@@ -30,7 +31,7 @@ test("drag snaps to quarter hours and a tap leaves the time alone", () => {
 
 test("small mode offers three gentle starts even with an empty list", () => {
   for (const titles of [[], ["First", "Second", "Third", "Fourth"]]) {
-    const html = renderToStaticMarkup(<SmallSteps titles={titles} />);
+    const html = renderToStaticMarkup(createElement(SmallSteps, { titles }));
     expect(html.match(/<li>/g)).toHaveLength(3);
     expect(html).not.toMatch(/Fourth|overdue|behind/i);
     if (titles.length) expect(html).toContain("First");
@@ -38,13 +39,15 @@ test("small mode offers three gentle starts even with an empty list", () => {
 });
 
 test("a stale move keeps its failure code and uses the session owner", async () => {
-  await expect(today({
-    u: "owner",
-    op: "move",
-    input: { u: "other" },
-    db: async (_, args) => {
-      expect(args.u).toBe("owner");
-      return { error: "stale" };
-    },
-  })).rejects.toMatchObject({ code: "stale" });
+  await expect(
+    today({
+      u: "owner",
+      op: "move",
+      input: { u: "other" },
+      db: async (_, args) => {
+        expect(args.u).toBe("owner");
+        return { error: "stale" };
+      },
+    }),
+  ).rejects.toMatchObject({ code: "stale" });
 });

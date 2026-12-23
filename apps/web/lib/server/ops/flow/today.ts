@@ -1,4 +1,4 @@
-// Operations of the today area (docs/contracts/tempo-wave.md section 6). Empty until its wave 1 branch.
+// Planning is deterministic. SQL routes suggestions through flow_proposal before any block is saved.
 import "../../../ai/fakes/today";
 import { type AreaHandler, flowSql } from "./proposals";
 

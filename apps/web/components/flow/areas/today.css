@@ -1,2 +1,49 @@
 /* Styles of the today area only. flow.css loads after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+
+.tf[data-tempo-flow] .day-scale {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .day-scale button {
+  padding-inline: 0;
+  font-family: var(--tp-font-mono);
+}
+.tf[data-tempo-flow] .day-scale [aria-pressed="true"] {
+  background: var(--tp-sakura-chip);
+  color: var(--tp-on-sakura-chip);
+  border-color: var(--tp-seal);
+  text-decoration: underline;
+}
+.tf[data-tempo-flow] .day-item {
+  border-block-start: 1px solid var(--tp-line);
+  padding-block: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .day-handle {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.tf[data-tempo-flow] .day-handle:active {
+  cursor: grabbing;
+  background: var(--tp-sakura-wash);
+}
+.tf[data-tempo-flow] .day-later summary {
+  cursor: pointer;
+  font-family: var(--tp-font-serif);
+  font-size: var(--tp-text-xl);
+}
+.tf[data-tempo-flow] .day-later summary:focus-visible,
+.tf[data-tempo-flow] .day-handle:focus-visible {
+  outline: 2px solid var(--tp-accent);
+}
+.tf[data-tempo-flow] .small-steps li {
+  padding-block: var(--tp-space-3);
+  border-block-start: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .small-steps li::marker {
+  color: var(--tp-seal);
+  font-family: var(--tp-font-mono);
+}
