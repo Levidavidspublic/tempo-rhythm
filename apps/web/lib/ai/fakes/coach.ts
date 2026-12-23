@@ -30,7 +30,7 @@ export function fakeMemoryReply(messages: readonly { role: string; content: stri
   if (cards) {
     const fact = askedToRemember(last);
     if (fact) return `I can keep that.${block({ remember: [{ content: fact, confidence: 0.9 }] })}`;
-    const change = /^actually,?\s+(.+)$/is.exec(last)?.[1];
+    const change = /^actually,?\s+([\s\S]+)$/i.exec(last)?.[1];
     if (change)
       return `Thanks for telling me.${block({ remember: [{ content: change, replaces: closestFact(change, facts)?.tag, confidence: 0.9 }] })}`;
     const old = askedToForget(last);
