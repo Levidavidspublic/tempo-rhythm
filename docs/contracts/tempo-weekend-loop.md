@@ -134,7 +134,7 @@ Q9  break it: empty input, very long input, double taps, closed tab,
 ## 7. Real AI
 
 - Tests always use the fake model.
-- The test link uses DeepSeek V4.1 Flash through DeepInfra (AMIT, 15 and 16 December). The name the app reads is `DEEPINFRA_API_KEY`. The exact model id is UNKNOWN and is checked first.
+- The test link uses DeepSeek V4.1 Flash through DeepInfra (AMIT, 15 and 16 December). The name the app reads is `DEEPINFRA_API_KEY`. CHECKED on 23 December: DeepInfra lists it as `deepseek-ai/DeepSeek-V4.1-Flash-1214`, at $0.20 per million tokens in and $0.60 out.
 - Daily limit: `TEMPO_AI_DAILY_BUDGET_USD=5`. The app stops calling the model at that amount. **Waits for Amit's yes.**
 - Without that yes, or without the key, the run goes on with the fake model and the report says so.
 
