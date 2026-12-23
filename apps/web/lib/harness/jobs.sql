@@ -1,0 +1,48 @@
+-- Run on a disposable database after the migrations. Keep rows for a separate readback.
+insert into auth.users(id,email,email_verified) values
+ ('00000000-0000-4000-8000-00000000000a','a-jobs@example.invalid',true),
+ ('00000000-0000-4000-8000-00000000000b','b-jobs@example.invalid',true);
+insert into public.account_gate(user_id,approval_status,created_at,updated_at)
+ select id,'approved',1,1 from auth.users where email like '%-jobs@example.invalid';
+
+do $$
+declare
+ owner_a uuid := '00000000-0000-4000-8000-00000000000a';
+ owner_b uuid := '00000000-0000-4000-8000-00000000000b';
+ r jsonb;
+ w jsonb;
+ old jsonb;
+begin
+ assert public.flow_jobs(owner_a,'start','{"goal":"test","plan":[]}')->>'error' = 'validation';
+ r := public.flow_jobs(owner_a,'start','{"goal":"Draft a page","plan":["Read","Write"]}')->'run';
+ assert r->>'status' = 'waiting';
+ assert public.flow_jobs(null,'_claim','{"now":1}')->'work' = '[]'::jsonb;
+ assert public.flow_jobs(owner_a,'resume',r)->>'error' = 'conflict';
+ assert public.flow_jobs(owner_b,'get',r)->>'error' = 'missing';
+ assert public.flow_jobs(owner_b,'approve',r)->>'error' = 'missing';
+ old := r;
+ r := public.flow_jobs(owner_a,'approve',r)->'run';
+ assert public.flow_jobs(owner_a,'stop',old)->>'error' = 'stale';
+ w := public.flow_jobs(null,'_claim','{"now":2}')#>'{work,0}';
+ assert public.flow_jobs(null,'_claim','{"now":2}')->'work' = '[]'::jsonb;
+ r := public.flow_jobs(owner_a,'_save',w || '{"result":"Outline"}')->'run';
+ assert r->>'completed' = '1';
+ old := public.flow_jobs(null,'_claim','{"now":3}')#>'{work,0}';
+ r := public.flow_jobs(owner_a,'stop',r)->'run';
+ assert public.flow_jobs(null,'_claim','{"now":4}')->'work' = '[]'::jsonb;
+ r := public.flow_jobs(owner_a,'resume',r)->'run';
+ w := public.flow_jobs(null,'_claim','{"now":5}')#>'{work,0}';
+ assert w->'results' = '["Outline"]'::jsonb;
+ assert public.flow_jobs(owner_a,'_save',old)->>'error' = 'stale';
+ w := w || '{"result":"Draft","body":"Checked draft"}';
+ r := public.flow_jobs(owner_a,'_save',w)->'run';
+ assert r->>'status' = 'done';
+ assert public.flow_jobs(owner_a,'_save',w)->>'error' = 'stale';
+ assert jsonb_array_length(public.flow_jobs(owner_a,'get',r)->'steps') = 2;
+ assert (select count(*) from public.flow_proposals where user_id=owner_a and status='pending') = 1;
+ assert not exists(select from public.notes where user_id=owner_a);
+ assert public.flow_jobs(owner_b,'list','{}')->'runs' = '[]'::jsonb;
+ assert not has_function_privilege('authenticated','public.flow_jobs(uuid,text,jsonb)','execute');
+ assert not has_table_privilege('authenticated','public.harness_steps','select');
+end $$;
+
