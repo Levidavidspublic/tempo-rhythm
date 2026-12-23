@@ -57,6 +57,9 @@ describe("chat and jobs in the Workspace", () => {
       expect((await betaProxy(request(path), session(status))).status).toBe(404);
     expect((await betaProxy(request(path), async () => null)).status).toBe(307);
   });
+  test("their names are English in every slot", () => {
+    for (const { en, he } of [routes.chat, routes.jobs]) expect(he).toBe(en);
+  });
   test("the older shell's other screens stay closed", async () => {
     for (const path of ["/rooms", `/rooms/${uuid()}`, "/needs-you", "/settings/ai-keys", "/chat/x", "/jobs/x"])
       expect((await betaProxy(request(path), session("approved"))).status).toBe(404);
