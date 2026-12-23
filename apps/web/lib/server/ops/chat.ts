@@ -7,9 +7,22 @@
 // P11: an answer may end with one OpenUI block. It leaves the text and is saved, with the chips, on the
 // answer (`chat_extras`, insforge/migrations/20261221070000_tempo-chat-extras.sql); a reopened chat
 // gets both back. Tempo's own guides join the search (lib/knowledge/seed.ts).
+// Coach area: every answer sees what the person asked Tempo to remember. A screen that sends `cards` also gets
+// proposals for new facts and questions about facts to forget; nothing is saved here. "I'm stuck" gets one
+// small step (lib/ai/coach-stuck.ts). A turn that tells a corrected or forgotten fact stays out of the prompt.
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
+import {
+  EMPTY_COACH_CONTEXT,
+  type Fact,
+  MEMORY_PROMPT,
+  type MemoryAnswer,
+  memoryMessage,
+  parseCoachContext,
+  splitMemory,
+} from "../../ai/coach-memory";
+import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -19,6 +32,7 @@ import {
 } from "../../ai/models";
 import { type ChatMessage, type ProviderDeps, plainError } from "../../ai/provider";
 import { searchQueryOf } from "../../coach-threads";
+import type { Proposal } from "../../insforge/flow/contract";
 import {
   type ChatThreadSummary,
   chatTitleFrom,
@@ -43,6 +57,7 @@ import {
 } from "../../sources/search";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
+import { flowSql, propose } from "./flow/proposals";
 
 export const MAX_TURNS = 20;
 export const MAX_CHARS = 8000;
@@ -80,6 +95,9 @@ export type ChatReply =
       saved: boolean;
       sources: SourceChip[];
       artifact: ChatArtifact | null;
+      /** Only for a request with `cards`. `proposals` is null when they could not be made. */
+      proposals?: Proposal[] | null;
+      forget?: Fact[];
     }
   | { error: string; code: "bad_input" | "bad_model" | "budget" | "provider" | "unavailable" };
 
@@ -115,12 +133,12 @@ export function parseHistory(input: unknown): ChatMessage[] {
   return out.slice(-MAX_TURNS);
 }
 
-function liveProvider(deps: ChatDeps): ProviderDeps {
+export function liveProvider(db: Rpc, env: ChatDeps["env"]): ProviderDeps {
   return {
-    env: deps.env,
+    env,
     fetch: (url, init) => fetch(url, init),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    resolveUserEndpoint: userEndpointResolver(deps.db, deps.env),
+    resolveUserEndpoint: userEndpointResolver(db, env),
   };
 }
 
@@ -210,6 +228,28 @@ async function historyOp(
   }
 }
 
+const HIDDEN_TURN = "(The person changed or forgot what this message said.)";
+/**
+ * Hides the turns that tell a fact the person has corrected or forgotten since then. When that cannot be
+ * checked, no old turn goes along: a shorter memory is better than a fact that was meant to be gone.
+ */
+async function withoutRetired(
+  u: string,
+  history: ChatMessage[],
+  written: number[],
+  deps: ChatDeps
+): Promise<ChatMessage[]> {
+  if (!history.length) return history;
+  try {
+    const turns = history.map(({ content }, i) => ({ content, at: written[i] ?? null }));
+    const { keep } = await flowSql(deps.db, "flow_coach", u, "clean", { turns });
+    if (!Array.isArray(keep) || keep.length !== history.length) return [];
+    return history.map((turn, i) => (keep[i] === true ? turn : { ...turn, content: HIDDEN_TURN }));
+  } catch {
+    return [];
+  }
+}
+
 /** One op for one signed-in user. Never returns a key value. */
 export async function chatOp(
   u: string,
@@ -235,6 +275,7 @@ export async function chatOp(
   // A saved chat continues from what is stored, so the browser cannot rewrite its past.
   let chatId: string | null = null;
   let history = parseHistory(a.history);
+  let written: number[] = [];
   if (a.chatId !== undefined && a.chatId !== null) {
     if (!isChatId(a.chatId)) return GONE;
     let saved: SavedChat | null;
@@ -246,33 +287,66 @@ export async function chatOp(
     if (!saved) return GONE;
     chatId = saved.id;
     history = parseHistory(saved.turns.map(({ role, content }) => ({ role, content })));
+    written = saved.turns.slice(-history.length).map((turn) => turn.createdAt);
   }
+  history = await withoutRetired(u, history, written, deps);
 
-  // P09: sources that match the question. A failed search just means no sources.
-  const found = await searchContext(u, text, chatId, { db: deps.db }).catch(() => EMPTY_CONTEXT);
-  const context = contextMessage(found);
-  const messages: ChatMessage[] = [
-    { role: "system", content: SYSTEM },
-    { role: "system", content: ARTIFACT_PROMPT },
-    ...(context ? [{ role: "system" as const, content: context }] : []),
-    ...history,
-    { role: "user", content: text },
-  ];
-  let out: Awaited<ReturnType<typeof chatWithBudget>>;
-  try {
-    out = await chatWithBudget(
-      { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, messages },
-      { ledger: deps.ledger ?? rpcLedger(deps.db), deps: deps.provider ?? liveProvider(deps) }
+  const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
+    chatWithBudget(
+      { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, ...input },
+      {
+        ledger: deps.ledger ?? rpcLedger(deps.db),
+        deps: deps.provider ?? liveProvider(deps.db, deps.env),
+      }
     );
-  } catch (e) {
-    if (e instanceof BudgetError) return { error: e.message, code: "budget" };
-    return { error: plainError(e), code: "provider" };
+  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
+  let found = EMPTY_CONTEXT;
+  let memory: MemoryAnswer = { text: "", items: [], forget: [] };
+  const cards = a.cards === true;
+  const stuck = stuckTurn(text, history);
+  if (stuck) {
+    out = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
+    const { task } = await flowSql(deps.db, "flow_coach", u, "stuck", { text: stuck.text.slice(0, 4000) }).catch(
+      () => ({ task: null })
+    );
+    const step = await stuckStep({ ...stuck, task: task as StuckTask | null }, async (messages) => {
+      out = await call({ messages, json: true });
+      return out.text;
+    });
+    memory.text = stepReply(step);
+  } else {
+    // P09: sources that match the question. A failed search just means no sources.
+    const [sources, known] = await Promise.all([
+      searchContext(u, text, chatId, { db: deps.db }).catch(() => EMPTY_CONTEXT),
+      flowSql(deps.db, "flow_coach", u, "context", { text }).then(parseCoachContext, () => EMPTY_COACH_CONTEXT),
+    ]);
+    found = sources;
+    const system = [
+      SYSTEM,
+      ARTIFACT_PROMPT,
+      cards ? MEMORY_PROMPT : null,
+      memoryMessage(known),
+      contextMessage(found),
+    ].filter((content) => content !== null);
+    try {
+      out = await call({
+        messages: [
+          ...system.map((content) => ({ role: "system" as const, content })),
+          ...history,
+          { role: "user", content: text },
+        ],
+      });
+    } catch (e) {
+      if (e instanceof BudgetError) return { error: e.message, code: "budget" };
+      return { error: plainError(e), code: "provider" };
+    }
+    memory = splitMemory(out.text, known.memories, cards ? text : "");
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
   // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
-  const split = splitArtifact(out.text);
+  const split = splitArtifact(memory.text);
   const answer = finishAnswer(split.text, found);
-  const answerText = answer.text || split.artifact?.fallback.split("\n")[0] || out.text;
+  const answerText = answer.text || split.artifact?.fallback.split("\n")[0] || "Okay.";
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
@@ -314,6 +388,17 @@ export async function chatOp(
       // Not migrated yet, or the database is busy: the answer text is saved either way.
     }
   }
+  // The coach never saves a fact itself. The person says yes on the card.
+  let proposals: Proposal[] | null = [];
+  if (cards && memory.items.length) {
+    proposals = await propose(deps.db, u, {
+      items: memory.items,
+      from: { area: "coach", id: saved ? chatId : null },
+    }).then(
+      (made) => made.proposals,
+      () => null
+    );
+  }
   return {
     text: answerText,
     meta: { model, intensity, byok: out.byok },
@@ -322,6 +407,7 @@ export async function chatOp(
     saved,
     sources: answer.sources,
     artifact: split.artifact,
+    ...(cards ? { proposals, forget: memory.forget } : {}),
   };
 }
 

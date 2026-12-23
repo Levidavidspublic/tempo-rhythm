@@ -1,10 +1,14 @@
-import { useState } from "react";
-import { UniversalChat } from "@/components/chat/UniversalChat";
-import { fail, uuid } from "@/lib/insforge/flow/contract";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
+import type { Fact } from "@/lib/ai/coach-memory";
+import { ASK_NAME, aboutMinutes, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
+import { fail, type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
+import { callFlow } from "@/lib/insforge/flow/operations";
 import { normalize } from "./Memory";
 import { Nowledge } from "./Nowledge";
+import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
-import { Area, Button, Empty, Field, To, useFlow } from "./ui";
+import { Area, Button, Empty, Field, Select, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
 export function crisis(input: string) {
@@ -12,6 +16,155 @@ export function crisis(input: string) {
     normalize(input)
   );
 }
+function Help({ clear }: { clear: () => void }) {
+  return (
+    <section role="alert">
+      <h2>Help is available</h2>
+      <p>
+        If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust. In Israel, call 101 for an emergency or 1201 for emotional support.
+      </p>
+      <Button onClick={clear}>Clear text</Button>
+    </section>
+  );
+}
+
+/** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
+function Stuck() {
+  const { client, uid, id } = useFlow();
+  const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
+  const [taskId, pick] = useState(id);
+  const [text, write] = useState("");
+  const [step, show] = useState<StuckStep>();
+  const [done, setDone] = useState<string[]>([]);
+  const [tooBig, setTooBig] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [problem, warn] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    let live = true;
+    client.list(uid, "tasks").then(
+      (rows) => {
+        if (!live) return;
+        setTasks(
+          rows
+            .filter((t) => t.status === "todo" || t.status === "in_progress")
+            .sort(
+              (a, b) =>
+                Number(b.status === "in_progress") - Number(a.status === "in_progress") || b.updatedAt - a.updatedAt
+            )
+        );
+      },
+      // The person can still write what it is.
+      () => {}
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, uid]);
+  // The step takes the place of the button that asked for it, so the focus goes to the step.
+  useEffect(() => {
+    if (step) heading.current?.focus();
+  }, [step]);
+
+  async function ask(nextDone: string[], nextTooBig: string[]) {
+    if (busy) return;
+    setBusy(true);
+    warn("");
+    try {
+      const next = await callFlow<StuckStep>("coach", "stuck", {
+        ...(taskId ? { taskId } : {}),
+        text: writeStuck({ text: text.trim(), done: nextDone, tooBig: nextTooBig }),
+      });
+      setDone(nextDone);
+      setTooBig(nextTooBig);
+      show(next);
+    } catch (e) {
+      warn(
+        reason(e) === "missing"
+          ? "That task is not there anymore. Pick another one."
+          : "That didn’t work. Try again in a moment."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  function restart() {
+    show(undefined);
+    setDone([]);
+    setTooBig([]);
+    write("");
+  }
+  const begin = (event: FormEvent) => {
+    event.preventDefault();
+    void ask([], []);
+  };
+  if (crisis(text)) return <Help clear={() => write("")} />;
+  const naming = step?.askNext === ASK_NAME;
+  return (
+    <section className="coach-stuck" aria-busy={busy}>
+      {step && (
+        <div className="coach-step">
+          <small>{done.length ? `Step ${done.length + 1}` : "First step"}</small>
+          <h2 ref={heading} tabIndex={-1} dir="auto">
+            {step.firstStep}
+          </h2>
+          <p className="quiet">
+            {aboutMinutes(step.minutes)} {naming ? step.askNext : "Only this. The rest can wait."}
+          </p>
+        </div>
+      )}
+      {!step && <h2>Stuck on something?</h2>}
+      {!step || naming ? (
+        <form onSubmit={begin}>
+          {tasks.length > 0 && (
+            <Select
+              label="Which task?"
+              value={tasks.some((t) => t._id === taskId) ? taskId : ""}
+              onChange={(e) => pick(e.target.value)}
+              items={{ "": "Something else", ...Object.fromEntries(tasks.map((t) => [t._id, t.title])) }}
+            />
+          )}
+          <Field
+            label="What is in the way? (optional)"
+            value={text}
+            maxLength={1000}
+            onChange={(e) => write(e.target.value)}
+          />
+          <Button className="primary" type="submit" disabled={busy}>
+            I’m stuck
+          </Button>
+        </form>
+      ) : (
+        <div className="line">
+          <Button className="primary" disabled={busy} onClick={() => void ask([...done, step.firstStep], tooBig)}>
+            Done, next step
+          </Button>
+          <Button disabled={busy} onClick={() => void ask(done, [...tooBig, step.firstStep])}>
+            Make it smaller
+          </Button>
+          <Button disabled={busy} onClick={restart}>
+            That’s enough for now
+          </Button>
+        </div>
+      )}
+      {busy && <output>Finding one small step…</output>}
+      {problem && <p role="alert">{problem}</p>}
+      {step && done.length > 0 && (
+        <div>
+          <h3>Done so far</h3>
+          <ul>
+            {done.map((s) => (
+              <li key={s} dir="auto">
+                {s}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function Coach() {
   const {mock}=useFlow();
   const { rows, run, create, update, day, cal, client, uid } = useFlow();
@@ -24,20 +177,12 @@ export function Coach() {
   const [ids, renew] = useState<string[]>([]);
   if (crisis(text))
     return (
-      <section role="alert">
-        <h2>Help is available</h2>
-        <p>
-          If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust. In Israel, call 101 for an emergency or 1201 for emotional support.
-        </p>
-        <Button
-          onClick={() => {
-            write("");
-            review("");
-          }}
-        >
-          Clear text
-        </Button>
-      </section>
+      <Help
+        clear={() => {
+          write("");
+          review("");
+        }}
+      />
     );
   if (panic)
     return (
@@ -56,12 +201,17 @@ export function Coach() {
         <div className="coach-turn">
           <Mascot />
           <p>
-            Live replies need provider setup. You can review a local action here.
+            {mock
+              ? "Live replies need provider setup. You can review a local action here."
+              : "Tell me what you’re stuck on. I’ll give you one small step."}
           </p>
         </div>
+        {!mock && <Stuck />}
         <div className="line">
           <Button onClick={() => ground(true)}>I feel overwhelmed</Button>
           <Button onClick={() => panel(!voice)}>Voice</Button>
+          {!mock && <To screen="chat">Chat with Tempo</To>}
+          {!mock && <To screen="memory">What Tempo remembers</To>}
           <To screen="history" />
         </div>
         {voice && (
@@ -192,8 +342,92 @@ export function Coach() {
   );
 }
 
+/** The person asked to forget something. It is their fact, so it goes only after their yes. */
+function ForgetCard({ fact }: { fact: Fact }) {
+  const { run, remove } = useFlow();
+  const [state, set] = useState<"ask" | "gone" | "kept">("ask");
+  return (
+    <section className="proposal-card" aria-label={`Forget: ${fact.content}`} data-component="ForgetCard" data-status={state}>
+      <div>
+        <small>Forget a memory</small>
+        <h3 dir="auto">{fact.content}</h3>
+      </div>
+      <output>
+        {state === "ask"
+          ? "Still remembered. It waits for your yes."
+          : state === "gone"
+            ? "Forgotten. I won’t use it again. Undo is at the top for five minutes."
+            : "Kept. Nothing changed."}
+      </output>
+      {state === "ask" && (
+        <div className="line">
+          <Button className="primary" onClick={() => run(() => remove("memories", fact.id), () => set("gone"))}>
+            Forget it
+          </Button>
+          <Button onClick={() => set("kept")}>Keep it</Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What the coach wants to keep or forget in this chat, each waiting for a yes. */
+function Cards({ opened, made }: ChatCards) {
+  const [waiting, setWaiting] = useState<Proposal[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setWaiting([]);
+    setFailed(false);
+    if (!opened) return;
+    let live = true;
+    callFlow<{ proposals: Proposal[] }>("coach", "proposals.list", {
+      status: "pending",
+      from: { area: "coach", id: opened },
+    }).then(
+      (out) => live && setWaiting(out.proposals),
+      () => live && setFailed(true)
+    );
+    return () => {
+      live = false;
+    };
+  }, [opened]);
+  // An answer can come before the list of an opened chat, so one proposal may be in both.
+  const proposals = new Map([...waiting, ...made.flatMap((m) => m.proposals ?? [])].map((p) => [p.id, p]));
+  const facts = new Map(made.flatMap((m) => m.forget).map((f) => [f.id, f]));
+  return (
+    <div className="stack" aria-live="polite">
+      {[...proposals.values()].map((p) => (
+        <ProposalCard key={p.id} proposal={p} area="coach" />
+      ))}
+      {[...facts.values()].map((f) => (
+        <ForgetCard key={f.id} fact={f} />
+      ))}
+      {(failed || made.at(-1)?.proposals === null) && (
+        <p role="alert">
+          {failed
+            ? "The cards that wait for you didn’t load. Open this chat again in a moment."
+            : "I couldn’t make the card to keep that. Nothing is saved. Tell me again in a moment."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The coach chat. It talks to /api/chat, so it has nothing to show in practice. */
 export function Chat() {
   const { mock } = useFlow();
-  return mock ? <Empty>Chat is off in practice.</Empty> : <UniversalChat />;
+  if (mock) return <Empty>Chat is off in practice.</Empty>;
+  return (
+    <div className="stack">
+      <div className="line">
+        <To screen="memory">What Tempo remembers</To>
+        <To screen="coach">I’m stuck</To>
+      </div>
+      <UniversalChat
+        embedded
+        help={(text, clear) => (crisis(text) ? <Help clear={clear} /> : null)}
+        cards={(state) => <Cards {...state} />}
+      />
+    </div>
+  );
 }
