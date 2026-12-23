@@ -17,3 +17,34 @@ test("today sends its operations to its own SQL function, for the owner it was g
   expect(calls).toEqual([["flow_today", { u: "owner", op: "anything", a: { id: "1" } }]]);
   for (const key of Object.keys(todayReplies)) expect(key).toStartWith("tool:today-");
 });
+
+import { renderToStaticMarkup } from "react-dom/server";
+import { SmallSteps } from "../../apps/web/components/flow/Today";
+import { dragMinutes } from "../../apps/web/components/flow/Calendar";
+
+test("drag snaps to quarter hours and a tap leaves the time alone", () => {
+  expect(dragMinutes(2)).toBe(0);
+  expect(dragMinutes(48)).toBe(30);
+  expect(dragMinutes(-24)).toBe(-15);
+});
+
+test("small mode offers three gentle starts even with an empty list", () => {
+  for (const titles of [[], ["First", "Second", "Third", "Fourth"]]) {
+    const html = renderToStaticMarkup(<SmallSteps titles={titles} />);
+    expect(html.match(/<li>/g)).toHaveLength(3);
+    expect(html).not.toMatch(/Fourth|overdue|behind/i);
+    if (titles.length) expect(html).toContain("First");
+  }
+});
+
+test("a stale move keeps its failure code and uses the session owner", async () => {
+  await expect(today({
+    u: "owner",
+    op: "move",
+    input: { u: "other" },
+    db: async (_, args) => {
+      expect(args.u).toBe("owner");
+      return { error: "stale" };
+    },
+  })).rejects.toMatchObject({ code: "stale" });
+});

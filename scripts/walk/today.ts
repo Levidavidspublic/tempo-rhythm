@@ -1,5 +1,128 @@
-// Browser steps of the today area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
-// Run only this area: TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+import assert from "node:assert/strict";
+import { expect, type Page } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
 
-export const steps: AreaStep[] = [];
+const cards = '[data-component=ProposalCard][data-status=pending]';
+const ready = ".tf .content > fieldset[aria-busy=false]";
+async function drag(page: Page, title: string) {
+  const handle = page.getByRole("button", { name: "Move " + title, exact: true });
+  await handle.scrollIntoViewIfNeeded();
+  const box = await handle.boundingBox();
+  assert(box);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 48, { steps: 6 });
+  await page.mouse.up();
+}
+
+export const steps: AreaStep[] = [
+  {
+    name: "three times",
+    async run({ rows, user, other, width, page, flow, button, api }) {
+      const date = await page.evaluate(() => new Date().toLocaleDateString("sv-SE"));
+      const midnight = Date.parse(date + "T00:00Z");
+      for (const [i, title] of ["Sketch", "Read", "Write", "Garden", "Earlier"].entries()) {
+        await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+          values(${user.id},${title + width},'todo','high',${midnight + (i===4 ? -3 : 0)*86400000},${i},${i})`;
+      }
+      const [hidden] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${other.id},${"Private"+width},${date},540,25,${midnight+32400000},${midnight+33900000},'focus','planned','user',1,1) returning id`;
+      await flow("today");
+      const day = await api("today","open_day",{date,u:other.id});
+      assert.equal(day.status,200);
+      assert(!JSON.stringify(day.data).includes(hidden.id));
+      await expect(page.getByText("Private"+width)).toHaveCount(0);
+      assert.equal((await api("today","move",{kind:"block",id:hidden.id,version:1,startsAtMs:midnight,endsAtMs:midnight+1500000})).status,404);
+      assert.equal((await api("today","range",{from:"2026-01-01",to:"2026-02-12"})).status,400);
+      await button("Suggest my day").click();
+      await expect(page.locator(cards)).toHaveCount(3);
+      for (const card of await page.locator(cards).all()) await expect(card).toContainText(/\d\d:\d\d/);
+      const [before] = await rows`select count(*)::int as n from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
+      assert.equal(before.n,0);
+    },
+  },
+  {
+    name: "drag and reload", needs:["three times"],
+    async run({rows,user,page,width}) {
+      const title = "Sketch"+width;
+      const find = async () => (await rows`select id, start_minute, starts_at_ms from time_blocks where user_id=${user.id} and title=${title} and deleted_at is null`)[0];
+      await page.locator(cards).filter({hasText:title}).getByRole("button",{name:"Accept",exact:true}).click();
+      await page.getByRole("button",{name:"Move "+title}).waitFor();
+      const first = await find();
+      await drag(page,title);
+      await page.getByText("Time moved.",{exact:true}).waitFor();
+      await page.reload();
+      await page.locator(ready).waitFor();
+      const saved = await find();
+      assert.equal(saved.start_minute,first.start_minute+30);
+      assert.equal(Number(saved.starts_at_ms)-Number(first.starts_at_ms),1800000);
+      const time = new Date(Number(saved.starts_at_ms)).toISOString().slice(11,16);
+      await expect(page.locator("[data-move-id='"+saved.id+"']")).toContainText(time);
+    },
+  },
+  {
+    name:"two tabs",needs:["drag and reload"],
+    async run({page,width,rows,user}) {
+      const second = await page.context().newPage();
+      const title = "Sketch"+width;
+      try {
+        await second.goto(page.url());
+        await second.getByRole("button",{name:"Move "+title}).waitFor();
+        await drag(second,title);
+        await second.getByText("Time moved.",{exact:true}).waitFor();
+        const version = async () => (await rows`select updated_at from time_blocks where user_id=${user.id} and title=${title}`)[0].updated_at;
+        const saved = await version();
+        await drag(page,title);
+        await page.getByText(/changed in another tab/).waitFor();
+        assert.equal(await version(),saved);
+      } finally { await second.close(); }
+    },
+  },
+  {
+    name:"three small things",needs:["three times"],
+    async run({flow,page,button,width,rows,user}) {
+      await flow("today");
+      await button("Mood 1").click();
+      await expect(page.locator(".small-steps li")).toHaveCount(3);
+      await page.reload();
+      await expect(page.locator(".small-steps li")).toHaveCount(3);
+      await expect(page.getByText("Garden"+width)).toHaveCount(0);
+      const [plan] = await rows`select mood,mode from day_plans where user_id=${user.id} and mood=1`;
+      assert.equal(plan.mode,"small");
+    },
+  },
+  {
+    name:"rest and Later",needs:["three small things"],
+    async run({page,button,width,api,other,rows,user}) {
+      await button("Mood 4").click();
+      await page.getByText("Garden"+width,{exact:true}).first().waitFor();
+      const earlier = page.getByText("Earlier"+width,{exact:true});
+      await expect(earlier).toHaveCount(1);
+      await expect(earlier).toBeHidden();
+      await page.getByText("Later",{exact:true}).first().click();
+      await expect(earlier).toBeVisible();
+      await expect(page.locator(".tf")).not.toContainText(/overdue/i);
+      const [plan] = await rows`select mode,local_date::text as day from day_plans where user_id=${user.id} and mood=4`;
+      assert.equal(plan.mode,"normal");
+      const [privacy] = await rows`select flow_today(${other.id},'open_day',jsonb_build_object('date',${plan.day}::text)) as day`;
+      assert(!JSON.stringify(privacy.day).includes("Sketch"+width));
+      const range = await api("today","range",{from:plan.day,to:plan.day});
+      assert(!JSON.stringify(range.data).includes("Private"+width));
+    },
+  },
+  {
+    name:"fresh and undo",needs:["rest and Later"],
+    async run({button,page,width,rows,user}) {
+      const due = async () => (await rows`select due_at from tasks where user_id=${user.id} and title=${"Earlier"+width}`)[0].due_at;
+      const before = await due();
+      await button("Start fresh").click();
+      await button("Undo start fresh").waitFor();
+      assert.equal(await due(),null);
+      await button("Undo start fresh").click();
+      await page.locator("details").getByText("Earlier"+width,{exact:true}).waitFor({state:"attached"});
+      assert.equal(await due(),before);
+    },
+  },
+];
