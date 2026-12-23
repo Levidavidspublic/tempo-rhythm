@@ -1,5 +1,250 @@
 // Browser steps of the capture area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=capture bun scripts/tempo-walk.ts
-import type { AreaStep } from "../tempo-walk";
+import assert from "node:assert/strict";
+import { expect } from "@playwright/test";
+import { messyText } from "../../apps/web/lib/ai/fakes/capture";
+import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
+import type { AreaStep, AreaWalk } from "../tempo-walk";
 
-export const steps: AreaStep[] = [];
+const card = (page: AreaWalk["page"], title: string) =>
+  page.locator('[data-component="ProposalCard"]').filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+const act = (page: AreaWalk["page"], title: string, name: string) =>
+  card(page, title).getByRole("button", { name, exact: true }).click();
+const state = (page: AreaWalk["page"], title: string, status: string) =>
+  expect(card(page, title)).toHaveAttribute("data-status", status);
+
+/** Saved rows of the tester, counted in the database. */
+async function counts({ rows, user }: AreaWalk) {
+  const [row] = await rows`select
+    (select count(*)::int from tasks where user_id = ${user.id}) as tasks,
+    (select count(*)::int from calendar_events where user_id = ${user.id}) as events,
+    (select count(*)::int from notes where user_id = ${user.id}) as notes`;
+  return { ...row } as { tasks: number; events: number; notes: number };
+}
+async function fits(page: AreaWalk["page"]) {
+  if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow " + new URL(page.url()).pathname);
+}
+/** Today in the zone the screen uses: the saved one, else the browser's. */
+async function today({ page, rows, user }: AreaWalk) {
+  const [saved] = await rows`select time_zone from user_preferences where user_id = ${user.id} and deleted_at is null`;
+  return page.evaluate(
+    (timeZone) => new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date()),
+    (saved?.time_zone as string | undefined) ?? undefined
+  );
+}
+
+export const steps: AreaStep[] = [
+  {
+    name: "messy text gives cards and saves nothing",
+    async run(walk) {
+      const { page, navigate, button, rows, user } = walk;
+      const before = await counts(walk);
+      await navigate("dump");
+      await page.getByLabel("What’s on your mind?").fill(messyText);
+      await button("Sort it for me").click();
+      await page.getByText("Waiting for your yes: 7.").waitFor();
+      for (const project of ["kitchen repaint", "Pottery class website", "garden"])
+        await page.locator('[data-kind="task"]').getByText(project).first().waitFor();
+      await expect(page.locator('[data-kind="event"]')).toHaveCount(1);
+      await expect(page.locator('[data-kind="page"]')).toHaveCount(1);
+      await page.locator(".capture li").getByText("blue thing???", { exact: true }).waitFor();
+      await expect(page.locator(".saved")).toHaveCount(0);
+      assert.deepEqual(await counts(walk), before);
+      const waiting = await rows`select 1 from flow_proposals where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      assert.equal(waiting.length, 7);
+      await fits(page);
+      await card(page, "Buy masking tape").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "a reload keeps the cards and the words",
+    needs: ["messy text gives cards and saves nothing"],
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const before = await counts(walk);
+      await walk.flow("brain-dump");
+      await page.getByText("Waiting for your yes: 7.").waitFor();
+      await expect(page.getByLabel("What’s on your mind?")).toHaveValue(messyText);
+      // Sorting the same words again shows the same cards.
+      await button("Sort it for me").click();
+      await page.getByText("Sorted. Your cards are below. Nothing is saved yet.").waitFor();
+      await expect(page.locator('[data-component="ProposalCard"]')).toHaveCount(7);
+      assert.equal((await rows`select 1 from flow_proposals where user_id = ${user.id} and from_area = 'capture'`).length, 7);
+      assert.deepEqual(await counts(walk), before);
+    },
+  },
+  {
+    name: "one Accept puts a task on Today",
+    needs: ["messy text gives cards and saves nothing"],
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const before = await counts(walk);
+      await page.getByText("For today", { exact: true }).first().waitFor();
+      await act(page, "Buy masking tape", "Accept");
+      await state(page, "Buy masking tape", "accepted");
+      const saved = await rows`select title, status, do_on::text as day, project_name, due_at from tasks
+        where user_id = ${user.id} and title = 'Buy masking tape' and deleted_at is null`;
+      assert.deepEqual([...saved].map((r) => ({ ...r })), [
+        { title: "Buy masking tape", status: "todo", day: await today(walk), project_name: "kitchen repaint", due_at: null },
+      ]);
+      assert.deepEqual(await counts(walk), { ...before, tasks: before.tasks + 1 });
+      await button("Go to Today").click();
+      await page.locator('.tf[data-screen="today"]').waitFor();
+      await page.locator("[data-task]").getByText("Buy masking tape", { exact: true }).waitFor();
+      await fits(page);
+    },
+  },
+  {
+    name: "edit, reject, undo, an event and a note",
+    needs: ["one Accept puts a task on Today"],
+    async run(walk) {
+      const { page, rows, user } = walk;
+      await walk.flow("brain-dump");
+      await act(page, "Measure the wall", "Edit");
+      await card(page, "Measure the wall").getByLabel("Title").fill("Measure the long wall");
+      await page.getByRole("button", { name: "Save and accept", exact: true }).click();
+      await state(page, "Measure the long wall", "accepted");
+      await act(page, "Ask Noor for photos", "Reject");
+      await state(page, "Ask Noor for photos", "rejected");
+      await act(page, "Order seeds", "Accept");
+      await act(page, "Order seeds", "Undo");
+      await state(page, "Order seeds", "undone");
+      for (const title of ["Dentist", "Glaze colours named after teas"]) {
+        await act(page, title, "Accept");
+        await state(page, title, "accepted");
+      }
+      const live = await rows`select title, do_on::text as day from tasks where user_id = ${user.id} and deleted_at is null
+        and title in ('Measure the long wall', 'Measure the wall', 'Ask Noor for photos', 'Order seeds')`;
+      // An edit keeps the day that the card said.
+      assert.deepEqual([...live].map((r) => ({ ...r })), [{ title: "Measure the long wall", day: await today(walk) }]);
+      const [event] = await rows`select starts_at_ms from calendar_events where user_id = ${user.id} and title = 'Dentist' and deleted_at is null`;
+      assert(Number(event.starts_at_ms) > Date.now());
+      const [note] = await rows`select body from notes where user_id = ${user.id} and title = 'Glaze colours named after teas' and deleted_at is null`;
+      assert.equal(note.body, "glaze colours could be named after teas");
+    },
+  },
+  {
+    name: "break a task into steps",
+    needs: ["edit, reject, undo, an event and a note"],
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const checklist = async () => {
+        const [row] = await rows`select checklist from tasks where user_id = ${user.id} and title = 'Measure the long wall' and deleted_at is null`;
+        return ((row.checklist ?? []) as { text: string }[]).map((s) => s.text);
+      };
+      await walk.flow("tasks");
+      await button("Measure the long wall").click();
+      await page.getByLabel("Size of the steps").selectOption("5");
+      await button("Show me steps").click();
+      await page.getByText("Start here:").waitFor();
+      assert.deepEqual(await checklist(), []);
+      await act(page, "Measure the long wall", "Accept");
+      await state(page, "Measure the long wall", "accepted");
+      assert.equal((await checklist()).length, 3);
+      await fits(page);
+      await card(page, "Measure the long wall").scrollIntoViewIfNeeded();
+      await act(page, "Measure the long wall", "Undo");
+      await state(page, "Measure the long wall", "undone");
+      assert.deepEqual(await checklist(), []);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  },
+  {
+    name: "another account sees none of it",
+    needs: ["one Accept puts a task on Today"],
+    async run(walk) {
+      const { page, api, rows, user, other } = walk;
+      // The other tester's own card and task, saved through the same path.
+      const ask = async (op: string, a: unknown) => {
+        const [row] = await rows`select public.flow_proposal(${other.id}, ${op}, ${JSON.stringify(a)}::text::jsonb) as r`;
+        return row.r;
+      };
+      const item = (title: string) => ({ kind: "task", title, payload: { title, doOn: "2027-01-06" }, confidence: 1, why: null });
+      const { proposals } = await ask("propose", { from: { area: "capture", id: null }, items: [item("Private card"), item("Private task")] });
+      const [waiting, done] = proposals as Proposal[];
+      const { savedId } = await ask("accept", { id: done.id });
+      // Through the API, with the owner named in the input too.
+      const asOther = { u: other.id, userId: other.id };
+      const list = await api("capture", "proposals.list", { ...asOther, from: { area: "capture" } });
+      const mine = await rows`select id from flow_proposals where user_id = ${user.id}`;
+      assert(list.data.proposals.length > 0);
+      for (const p of list.data.proposals as Proposal[]) assert(mine.some((row: { id: string }) => row.id === p.id));
+      assert.deepEqual(await api("capture", "break_down", { ...asOther, taskId: savedId, level: 3 }), { status: 404, data: { error: "missing" } });
+      for (const id of [waiting.id, done.id])
+        for (const op of ["accept", "reject", "undo"])
+          assert.equal((await api("capture", "proposals." + op, { ...asOther, id })).status, 404);
+      // Steps cannot be added to someone else's task, not even through an edited card of my own.
+      const [own] = await walk.propose([{ kind: "task", title: "Private task", payload: { title: "Private task" }, confidence: 1, why: null }], { area: "capture", id: "mine" });
+      const steal = { taskId: savedId, title: "Private task", checklist: [{ id: "1", text: "x", completed: false }] };
+      assert.equal((await api("capture", "proposals.accept", { id: own.id, payload: steal })).status, 404);
+      await api("capture", "proposals.reject", { id: own.id });
+      const [theirs] = await rows`select checklist, do_on::text as day from tasks where id = ${savedId}`;
+      assert.deepEqual({ ...theirs }, { checklist: null, day: "2027-01-06" });
+      // Through the screens.
+      for (const path of ["brain-dump", "today", "tasks"]) {
+        await walk.flow(path);
+        if (path === "brain-dump") await page.locator('[data-component="ProposalCard"], .capture').first().waitFor();
+        await expect(page.getByText(/^Private (card|task)$/)).toHaveCount(0);
+      }
+      await walk.flow("brain-dump");
+      // The empty box, and a text that must not go to the AI.
+      const calls: string[] = [];
+      page.on("request", (r) => {
+        if (r.url().endsWith("/api/flow/capture") && r.postDataJSON()?.op === "split") calls.push("split");
+      });
+      const box = page.getByLabel("What’s on your mind?");
+      await box.fill("I want to die");
+      await page.getByText("Help is available").waitFor();
+      await expect(page.getByRole("button", { name: "Sort it for me" })).toHaveCount(0);
+      await box.fill("  ");
+      await expect(page.getByRole("button", { name: "Sort it for me" })).toBeDisabled();
+      await box.fill("");
+      assert.deepEqual(calls, []);
+    },
+  },
+  {
+    name: "the database rules for a day and for steps",
+    async run({ rows, user }) {
+      const ask = async (op: string, a: unknown) => {
+        const [row] = await rows`select public.flow_proposal(${user.id}, ${op}, ${JSON.stringify(a)}::text::jsonb) as r`;
+        return row.r;
+      };
+      const from = { area: "capture", id: "rules" };
+      const make = (payload: Record<string, unknown>) =>
+        ask("propose", { from, items: [{ kind: "task", title: "Rules", payload: { title: "Rules", ...payload }, confidence: 1, why: null }] });
+      const step = (id: string) => ({ id, text: "Step " + id, completed: false });
+      for (const bad of [
+        { doOn: "2027-02-30" },
+        { doOn: "soon" },
+        { doOn: 5 },
+        { taskId: "x", checklist: [step("1")] },
+        { taskId: crypto.randomUUID() },
+        { taskId: crypto.randomUUID(), checklist: [] },
+        { taskId: crypto.randomUUID(), checklist: [step("1"), step("1")] },
+        { taskId: crypto.randomUUID(), checklist: [step("1")], doOn: "2027-01-06" },
+      ])
+        assert.deepEqual(await make(bad), { error: "validation" }, JSON.stringify(bad));
+      const first = await make({ doOn: "2027-01-06", checklist: [step("0")] });
+      const { savedId } = await ask("accept", { id: first.proposals[0].id });
+      const read = async () => {
+        const [row] = await rows`select do_on::text as day, checklist, title from tasks where id = ${savedId}`;
+        return [row.day, ...(row.checklist ?? []).map((s: { id: string }) => s.id)];
+      };
+      assert.deepEqual(await read(), ["2027-01-06", "0"]);
+      const more = await make({ taskId: savedId, checklist: [step("1"), step("2")] });
+      const id = more.proposals[0].id;
+      assert.equal((await ask("accept", { id })).savedId, savedId);
+      assert.equal((await ask("accept", { id })).savedId, savedId);
+      assert.deepEqual(await read(), ["2027-01-06", "0", "1", "2"]);
+      const again = await make({ taskId: savedId, checklist: [step("2")] });
+      assert.deepEqual(await ask("accept", { id: again.proposals[0].id }), { error: "conflict" });
+      assert.equal((await ask("undo", { id })).proposal.status, "undone");
+      assert.deepEqual(await read(), ["2027-01-06", "0"]);
+      await rows`update tasks set title = 'Renamed' where id = ${savedId}`;
+      assert.deepEqual(await ask("accept", { id: again.proposals[0].id }), { error: "stale" });
+      const gone = await make({ taskId: crypto.randomUUID(), checklist: [step("1")] });
+      assert.deepEqual(await ask("accept", { id: gone.proposals[0].id }), { error: "missing" });
+      await ask("undo", { id: first.proposals[0].id });
+    },
+  },
+];
