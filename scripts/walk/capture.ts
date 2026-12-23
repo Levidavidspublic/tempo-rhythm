@@ -69,7 +69,7 @@ export const steps: AreaStep[] = [
       await button("Sort it for me").click();
       await page.getByText("Sorted. Your cards are below. Nothing is saved yet.").waitFor();
       await expect(page.locator('[data-component="ProposalCard"]')).toHaveCount(7);
-      assert.equal((await rows`select 1 from flow_proposals where user_id = ${user.id} and from_area = 'capture'`).length, 7);
+      assert.equal((await rows`select 1 from flow_proposals where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`).length, 7);
       assert.deepEqual(await counts(walk), before);
     },
   },
@@ -142,25 +142,24 @@ export const steps: AreaStep[] = [
       await state(page, "Measure the long wall", "accepted");
       assert.equal((await checklist()).length, 3);
       await fits(page);
-      await card(page, "Measure the long wall").scrollIntoViewIfNeeded();
       await act(page, "Measure the long wall", "Undo");
       await state(page, "Measure the long wall", "undone");
       assert.deepEqual(await checklist(), []);
-      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await page.getByText("Start here:").scrollIntoViewIfNeeded();
     },
   },
   {
     name: "another account sees none of it",
     needs: ["one Accept puts a task on Today"],
     async run(walk) {
-      const { page, api, rows, user, other } = walk;
+      const { page, width, api, rows, user, other } = walk;
       // The other tester's own card and task, saved through the same path.
       const ask = async (op: string, a: unknown) => {
         const [row] = await rows`select public.flow_proposal(${other.id}, ${op}, ${JSON.stringify(a)}::text::jsonb) as r`;
         return row.r;
       };
       const item = (title: string) => ({ kind: "task", title, payload: { title, doOn: "2027-01-06" }, confidence: 1, why: null });
-      const { proposals } = await ask("propose", { from: { area: "capture", id: null }, items: [item("Private card"), item("Private task")] });
+      const { proposals } = await ask("propose", { from: { area: "capture", id: null }, items: [item(`Private card ${width}`), item(`Private task ${width}`)] });
       const [waiting, done] = proposals as Proposal[];
       const { savedId } = await ask("accept", { id: done.id });
       // Through the API, with the owner named in the input too.
@@ -174,8 +173,8 @@ export const steps: AreaStep[] = [
         for (const op of ["accept", "reject", "undo"])
           assert.equal((await api("capture", "proposals." + op, { ...asOther, id })).status, 404);
       // Steps cannot be added to someone else's task, not even through an edited card of my own.
-      const [own] = await walk.propose([{ kind: "task", title: "Private task", payload: { title: "Private task" }, confidence: 1, why: null }], { area: "capture", id: "mine" });
-      const steal = { taskId: savedId, title: "Private task", checklist: [{ id: "1", text: "x", completed: false }] };
+      const [own] = await walk.propose([{ kind: "task", title: "Mine", payload: { title: "Mine" }, confidence: 1, why: null }], { area: "capture", id: "mine" });
+      const steal = { taskId: savedId, title: `Private task ${width}`, checklist: [{ id: "1", text: "x", completed: false }] };
       assert.equal((await api("capture", "proposals.accept", { id: own.id, payload: steal })).status, 404);
       await api("capture", "proposals.reject", { id: own.id });
       const [theirs] = await rows`select checklist, do_on::text as day from tasks where id = ${savedId}`;
@@ -184,8 +183,11 @@ export const steps: AreaStep[] = [
       for (const path of ["brain-dump", "today", "tasks"]) {
         await walk.flow(path);
         if (path === "brain-dump") await page.locator('[data-component="ProposalCard"], .capture').first().waitFor();
-        await expect(page.getByText(/^Private (card|task)$/)).toHaveCount(0);
+        await expect(page.getByText(`Private ${path === "brain-dump" ? "card" : "task"} ${width}`)).toHaveCount(0);
       }
+      // The next walk signs in as the other tester, so nothing invented stays in that account.
+      await ask("reject", { id: waiting.id });
+      await ask("undo", { id: done.id });
       await walk.flow("brain-dump");
       // The empty box, and a text that must not go to the AI.
       const calls: string[] = [];
