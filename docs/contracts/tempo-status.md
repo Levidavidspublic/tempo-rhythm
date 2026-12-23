@@ -3,21 +3,25 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-23 23:18 UTC  WAVE 1  STATE building
+UPDATED 2026-12-23 23:58 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today building b472e7f (Astra; review Opus)
   wave1/tempo-capture building b472e7f (Opus; review Astra)
-  wave1/tempo-pages building b472e7f (Astra; review Opus)
+  wave1/tempo-pages reviewing f61f7c0 (Astra builder DONE; Opus review running)
   wave1/tempo-coach building b472e7f (Opus; review Astra)
   wave1/tempo-reach building b472e7f (Opus; review Astra)
   wave1/tempo-jobs building b472e7f (Astra; review Opus)
+  wave1/tempo-link building b472e7f (Opus; lead's tool: one-port private test link with test inbox page, throwaway Postgres; review Astra)
   wave0/tempo-card-times queued for the next free slot (ProposalCard: show UTC offset when a time repeats at a clock change, keep fractional seconds, pre-1970 minute bug)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
 TEST LINK none
 NEEDS AMIT none
 UNKNOWN DEEPINFRA_API_KEY on boat: not checked yet, the test link runs on the fake model until it is
 LOG
+23:57 test-link builder started in the free slot (route ~/w/routes/wave1-tempo-link.md); Opus review of pages started
+23:39 boat replaced its Claude sign-in at 23:34; w1-reach, w1-capture, w1-coach stopped with "OAuth token revoked". Supervising chat fixed run-worker.sh and resumed all three (~/w/inbox.md). Not counted as a try
+23:36 wave1/tempo-pages builder DONE at f61f7c0: unit 5,150 pass, 261 browser pass, migrations+undo exit 0, walk 30 PASS incl. backlinks and privacy (~/w/reports/wave1-tempo-pages.md); not passed until reviewed
 23:17 wave 1 started: six builders from b472e7f, one tree, port set and database each (tmux -L tempo ls on boat)
 23:14 state lines set to GO with the wave 0 merge 8182f8c (b472e7f)
 23:12 wave 0 merged into proto/tempo-wave-20261223 as 8182f8c. Lead's call: Astra re-review FAIL 2 left only edge cases in ProposalCard event display (clock-change hour, pre-1970), no data path; all Q1 checks green (~/w/reports/rereview-wave0-tempo-base.md)
