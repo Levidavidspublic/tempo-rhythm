@@ -201,7 +201,7 @@ describe("memory in the prompt and out of the answer", () => {
       {
         kind: "memory",
         title: "I work from home",
-        payload: { content: "I work from home", sector: "general" },
+        payload: { content: "I work from home" },
         confidence: 0.9,
         why: "You said this in our chat.",
       },
@@ -209,7 +209,7 @@ describe("memory in the prompt and out of the answer", () => {
   });
   test("a correction names the fact it replaces, by its real id", () => {
     const out = splitMemory(block({ remember: [{ content: "My dentist is Dr Cohen", replaces: "M1" }] }), memories, "hi");
-    expect(out.items[0].payload).toEqual({ content: "My dentist is Dr Cohen", sector: "general", replaces: M1 });
+    expect(out.items[0].payload).toEqual({ content: "My dentist is Dr Cohen", replaces: M1 });
     expect(out.items[0].why).toBe("This replaces: “My dentist is Dr Levi”");
   });
   test("known facts, unknown tags and broken blocks make no card", () => {

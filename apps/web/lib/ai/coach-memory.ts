@@ -108,7 +108,7 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
     items.push({
       kind: "memory",
       title: content.slice(0, 200),
-      payload: { content, sector: "general", ...(replaces ? { replaces: replaces.id } : {}) },
+      payload: { content, ...(replaces ? { replaces: replaces.id } : {}) },
       confidence: typeof confidence === "number" && confidence >= 0 && confidence <= 1 ? confidence : 0.6,
       why: replaces ? `This replaces: “${replaces.content.slice(0, 400)}”` : "You said this in our chat.",
     });
