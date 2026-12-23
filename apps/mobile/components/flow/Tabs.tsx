@@ -7,11 +7,12 @@ import {
   PanelTop,
 } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type as font, frame, size, space } from '@/lib/flow/zen';
 import { translate } from '@/lib/v3/i18n';
 import { useFlow } from './App';
+import { Press } from './Press';
 
 const tabs = [
   ['today', PanelTop],
@@ -57,7 +58,7 @@ export function ZenTabs({
           const label = translate(lang, 'today', `tab.${key}`);
           const color = on ? c.accent : c.inkMuted;
           return (
-            <Pressable
+            <Press
               key={key}
               accessibilityRole="tab"
               accessibilityLabel={label}
@@ -98,7 +99,7 @@ export function ZenTabs({
               >
                 {label}
               </Text>
-            </Pressable>
+            </Press>
           );
         })}
       </View>

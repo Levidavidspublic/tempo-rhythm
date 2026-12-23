@@ -17,7 +17,6 @@ import {
   Easing,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   Text,
   TextInput,
@@ -42,6 +41,7 @@ import {
 } from '@/lib/flow/zen';
 import { textDirection } from '@/lib/v3/i18n';
 import { useFlow } from './App';
+import { Press } from './Press';
 import { ZenTabs } from './Tabs';
 import { Mark, Mascot, Wash } from './Zen';
 export function go(path: string) {
@@ -220,7 +220,7 @@ export function A({
   const [focus, set] = useState(false);
   const dim = disabled || busy;
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={name ?? label}
       accessibilityState={{ disabled: dim, selected }}
@@ -289,7 +289,7 @@ export function A({
           {label}
         </Text>
       ) : null}
-    </Pressable>
+    </Press>
   );
 }
 export function Go({
@@ -325,7 +325,7 @@ export function LinkRow({
   const [focus, setFocus] = useState(false);
   const Chevron = lang === 'he' ? ChevronLeft : ChevronRight;
   return (
-    <Pressable
+    <Press
       accessibilityRole="link"
       onFocus={() => setFocus(true)}
       onBlur={() => setFocus(false)}
@@ -351,7 +351,7 @@ export function LinkRow({
         {detail ? <T tone="muted">{detail}</T> : null}
       </View>
       <Chevron size={19} color={c.inkMuted} />
-    </Pressable>
+    </Press>
   );
 }
 export function Pick<V extends string>({
