@@ -22,17 +22,6 @@ import {
   T,
 } from './UI';
 import { Tag } from './Zen';
-export function Languages() {
-  const { lang, preferences } = useFlow();
-  return (
-    <Pick
-      values={['en', 'he'] as const}
-      labels={['English', 'עברית']}
-      value={lang}
-      set={(locale) => preferences({ locale })}
-    />
-  );
-}
 export function Settings({ children }: { children: React.ReactNode }) {
   const { t, exit, local, pref, account, preferences } = useFlow();
   return (
@@ -43,8 +32,6 @@ export function Settings({ children }: { children: React.ReactNode }) {
           {account?.profile?.name ??
             (local ? t('Practice', 'תרגול') : account?.user.email)}
         </T>
-        <T tone="label">{t('Language', 'שפה')}</T>
-        <Languages />
         <A
           danger
           label={
@@ -106,7 +93,6 @@ export function Preferences() {
   const [value, set] = useState(zone.timeZone);
   return (
     <Page title={t('Preferences', 'העדפות')}>
-      <Languages />
       <T>{t('Theme', 'ערכת נושא')}</T>
       <Pick
         values={['system', 'light', 'dark'] as const}

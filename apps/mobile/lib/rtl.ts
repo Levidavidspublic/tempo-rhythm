@@ -64,7 +64,7 @@ import { I18nManager } from 'react-native';
  * Master RTL flag for the app.
  * Set to `true` for Hebrew/Arabic apps, `false` for English/LTR apps.
  */
-export const APP_IS_RTL = true;
+export const APP_IS_RTL = false;
 
 /**
  * Kept for backward compatibility with existing code

@@ -51,25 +51,6 @@ export function AuthLayout() {
     return <Redirect href="/sign-in" />;
   return <Slot />;
 }
-export function Language() {
-  const { lang, setLang } = useFlow();
-  return (
-    <Row>
-      <A
-        segment
-        label="English"
-        selected={lang === 'en'}
-        onPress={() => setLang('en')}
-      />
-      <A
-        segment
-        label="עברית"
-        selected={lang === 'he'}
-        onPress={() => setLang('he')}
-      />
-    </Row>
-  );
-}
 export function Policies() {
   const { t, local } = useFlow();
   return (
@@ -118,7 +99,6 @@ export function SignIn({ signup = false }: { signup?: boolean }) {
   if (gate === 'error' || gate === 'waiting')
     return (
       <Page publicPage title={t('Access check', 'בדיקת גישה')}>
-        <Language />
         <T>
           {gate === 'error'
             ? t(
@@ -251,7 +231,6 @@ export function SignIn({ signup = false }: { signup?: boolean }) {
           />
         </>
       ) : null}
-      <Language />
     </Page>
   );
 }
@@ -261,7 +240,6 @@ export function Onboarding() {
   return (
     <Page publicPage title={t('Make Tempo yours', 'היכרות עם טמפו')}>
       <Field label={t('Display name', 'שם תצוגה')} value={name} set={set} />
-      <Language />
       <A
         primary
         label={t('Continue', 'המשך')}

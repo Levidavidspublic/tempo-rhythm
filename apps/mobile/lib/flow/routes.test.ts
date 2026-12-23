@@ -41,14 +41,17 @@ test('every contract screen has a mobile route or parent, including native overr
     }
   }
 });
-test('Expo configuration leaves identifiers intact and project selection to eas init', () => {
+test('Expo configuration keeps its identifiers, one owner and an English left-to-right app', () => {
   const { expo } = JSON.parse(readFileSync(resolve(app, 'app.json'), 'utf8'));
-  expect(expo.owner).toBeUndefined();
-  expect(expo.extra.eas).toBeUndefined();
+  expect(expo.owner).toBe('amitlevin');
+  expect(expo.slug).toBe('tempi');
   expect(expo.updates?.url).toBeUndefined();
   expect(expo.ios.bundleIdentifier).toBe('com.temporhythm.app');
   expect(expo.android.package).toBe('com.temporhythm.app');
-  expect(expo.ios.infoPlist.ExpoLocalization_forcesRTL).toBeUndefined();
+  expect(expo.plugins).toContainEqual([
+    'expo-localization',
+    { supportsRTL: false, forcesRTL: false },
+  ]);
 });
 test('ordinary mobile views do not depend on hosted providers or device data stores', () => {
   for (const file of [

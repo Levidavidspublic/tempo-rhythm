@@ -14,7 +14,7 @@ import * as Updates from 'expo-updates';
 import { I18nManager } from 'react-native';
 
 const isExpoGo = Constants.executionEnvironment === 'storeClient';
-const APP_IS_RTL = true;
+const APP_IS_RTL = false;
 
 /**
  * Bootstraps RTL mode for Expo Go environments.

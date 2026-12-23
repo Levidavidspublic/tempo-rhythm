@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Tempo Flow",
-    "slug": "tempo-flow",
+    "slug": "tempi",
     "version": "1.0.0",
     "runtimeVersion": {
       "policy": "sdkVersion"
@@ -18,9 +18,6 @@
     },
     "ios": {
       "supportsTablet": true,
-      "infoPlist": {
-        "ExpoLocalization_supportsRTL": true
-      },
       "bundleIdentifier": "com.temporhythm.app"
     },
     "android": {
@@ -47,15 +44,18 @@
       [
         "expo-localization",
         {
-          "supportsRTL": true
+          "supportsRTL": false,
+          "forcesRTL": false
         }
       ]
     ],
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": true,
+      "autolinkingModuleResolution": true
     },
     "extra": {
       "router": {}
-    }
+    },
+    "owner": "amitlevin"
   }
 }

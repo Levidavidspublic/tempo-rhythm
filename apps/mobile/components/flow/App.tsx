@@ -1,4 +1,3 @@
-import { getLocales } from 'expo-localization';
 import { type Href, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -72,16 +71,11 @@ const signedInPaths = new Set([
   '/daily-note',
 ]);
 const Context = createContext<ReturnType<typeof useController> | null>(null);
-function phoneLocale() {
-  return getLocales()[0]?.languageCode === 'he' ? 'he' : 'en';
-}
 function useController(live?: Adapter) {
   const path = usePathname();
-  // Expo static HTML must match the first browser render. Apply the browser
-  // locale after hydration, before restore can supply an account preference.
-  const [lang, setLang] = useState<'en' | 'he'>(() =>
-    Platform.OS === 'web' ? 'en' : phoneLocale()
-  );
+  // English only for now (Amit, 2026-12-17). The Hebrew copy stays in place so
+  // the switch can come back; the phone language must not turn it on.
+  const lang = 'en' as 'en' | 'he';
   const [device, setDevice] = useState(baseDevice);
   const [reduce, reduced] = useState(false);
   const [state, publish] = useState<Snapshot>();
@@ -184,7 +178,6 @@ function useController(live?: Adapter) {
       const entry = { adapter, session, pref, owner };
       current.current = entry;
       publish(entry);
-      if (pref?.locale) setLang(pref.locale);
       if (reuse) invalidate((n) => n + 1);
       block(false);
     } catch (e) {
@@ -230,7 +223,6 @@ function useController(live?: Adapter) {
   const init = useRef({ live, resolve });
   useEffect(() => {
     let active = true;
-    if (Platform.OS === 'web') setLang(phoneLocale());
     const start = init.current;
     void Promise.resolve()
       .then(() => {
@@ -272,7 +264,6 @@ function useController(live?: Adapter) {
     if (current.current?.owner !== entry.owner) fail('session');
     current.current = { ...current.current, pref: saved };
     publish(current.current);
-    if (saved?.locale) setLang(saved.locale);
   }
   async function exit() {
     const adapter = current.current?.adapter ?? live;
@@ -290,7 +281,6 @@ function useController(live?: Adapter) {
     c,
     dark,
     lang,
-    setLang,
     local,
     gate,
     device,
