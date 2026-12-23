@@ -353,13 +353,13 @@ function BreakDown({ task }: { task: Task }) {
           {busy ? "Thinking…" : "Show me steps"}
         </Button>
       </div>
-      <div role="status">
+      <output dir="auto">
         {broken && (
-          <p dir="auto">
+          <>
             <strong>Start here:</strong> {broken.firstStep}
-          </p>
+          </>
         )}
-      </div>
+      </output>
       {broken && (
         <ol>
           {broken.steps.map((step, i) => (

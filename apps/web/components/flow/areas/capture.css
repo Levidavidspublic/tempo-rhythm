@@ -10,10 +10,13 @@
 .tf[data-tempo-flow] .capture-lines p {
   margin: 0;
 }
+.tf[data-tempo-flow] :is(.capture, .capture-cards, .break-down) > output {
+  display: block;
+}
 .tf[data-tempo-flow] .capture-cards > ul {
   display: grid;
   gap: var(--tp-space-6);
-  margin: 0 0 var(--tp-space-4);
+  margin: var(--tp-space-4) 0;
   padding: 0;
   list-style: none;
 }

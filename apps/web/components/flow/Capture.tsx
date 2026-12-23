@@ -61,11 +61,11 @@ function Cards({ cards, change }: Pick<ReturnType<typeof useCards>, "cards" | "c
   return (
     <section className="capture-cards" aria-labelledby="capture-cards">
       <h2 id="capture-cards">Your cards</h2>
-      <p className="quiet" role="status">
+      <output className="quiet">
         {left
           ? `Waiting for your yes: ${left}. Only what you accept is saved.`
           : "Nothing is waiting. You went through all of them."}
-      </p>
+      </output>
       <ul>
         {cards.map((p) => (
           <li key={p.id}>
@@ -164,16 +164,13 @@ export function Capture() {
               </Button>
             )
           )}
-          <div role="status">
-            {sorting && <p>Reading your words. This can take a minute.</p>}
-            {sorted && (
-              <p>
-                {sorted.cards
-                  ? "Sorted. Your cards are below. Nothing is saved yet."
-                  : "No cards this time. Your words are still here."}
-              </p>
-            )}
-          </div>
+          <output>
+            {sorting && "Reading your words. This can take a minute."}
+            {sorted &&
+              (sorted.cards
+                ? "Sorted. Your cards are below. Nothing is saved yet."
+                : "No cards this time. Your words are still here.")}
+          </output>
           {!!sorted?.later.length && (
             <div>
               <h2>Left as it is</h2>
