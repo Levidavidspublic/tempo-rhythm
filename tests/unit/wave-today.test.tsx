@@ -3,6 +3,11 @@ import { expect, test } from "bun:test";
 import { todayReplies } from "../../apps/web/lib/ai/fakes/today";
 import { today } from "../../apps/web/lib/server/ops/flow/today";
 
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { SmallSteps } from "../../apps/web/components/flow/Plan";
+import { dragMinutes } from "../../apps/web/components/flow/Calendar";
+
 test("today sends its operations to its own SQL function, for the owner it was given", async () => {
   const calls: unknown[] = [];
   await today({
@@ -17,11 +22,6 @@ test("today sends its operations to its own SQL function, for the owner it was g
   expect(calls).toEqual([["flow_today", { u: "owner", op: "anything", a: { id: "1" } }]]);
   for (const key of Object.keys(todayReplies)) expect(key).toStartWith("tool:today-");
 });
-
-import { createElement } from "../../apps/web/node_modules/react";
-import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { SmallSteps } from "../../apps/web/components/flow/Plan";
-import { dragMinutes } from "../../apps/web/components/flow/Calendar";
 
 test("drag snaps to quarter hours and a tap leaves the time alone", () => {
   expect(dragMinutes(2)).toBe(0);

@@ -1,8 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { usePlannerText } from "./Pages";
-import { BlockEditor, Plan, SmallSteps, useDay } from "./Plan";
-import { type Row } from "@/lib/insforge/flow/contract";
-import { callFlow } from "@/lib/insforge/flow/operations";
+import { callToday, BlockEditor, Plan, SmallSteps, useDay } from "./Plan";
+import type { Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
@@ -37,7 +36,7 @@ function Movable({
   const duration = (item.endsAtMs ?? start + 1800000) - start;
   const next = start + offset * 60000;
   const move = (startsAtMs: number) =>
-    callFlow("today", "move", {
+    callToday("move", {
       kind: "localDate" in item ? "block" : "event",
       id: item._id,
       version: item.updatedAt,
@@ -100,7 +99,7 @@ function Movable({
           />
         </Form>
       )}
-      {moved && !failure && <small role="status">Time moved.</small>}
+      {moved && !failure && <output>Time moved.</output>}
     </div>
   );
 }
@@ -163,15 +162,7 @@ function PlainDay({ children }: { children: ReactNode }) {
 }
 
 function DayPlan({ day, children }: { day: string; children: ReactNode }) {
-  const { rows, cal } = useFlow();
-  const { mood, proposals, small } = useDay(day);
-  const titles = rows.tasks
-    .filter(
-      (t) =>
-        (t.status === "todo" || t.status === "in_progress") &&
-        (t.dueAt == null || cal.date(t.dueAt) === day)
-    )
-    .map((t) => t.title);
+  const { mood, proposals, small, titles } = useDay(day);
   return (
     <>
       {mood}

@@ -12,7 +12,18 @@ import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
 import { Button, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
 
+// Match the Workspace clock before a preference has been saved, keeping the JSON contract intact.
+export function callToday<T = Record<string, unknown>>(op: string, input: Record<string, unknown>) {
+  const send = (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-tempo-zone", Intl.DateTimeFormat().resolvedOptions().timeZone);
+    return fetch(url, { ...init, headers });
+  };
+  return callFlow<T>("today", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
+}
+
 type DayState = {
+  tasks: { title: string }[];
   plan: { mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
   load: { minutes: number; limit: number };
 };
@@ -25,11 +36,12 @@ export function useDay(date: string) {
   const [full, noSpace] = useState(false);
   const [error, failed] = useState(false);
   useEffect(() => {
-    if (mock) return;
+    // A new Workspace snapshot follows every write, including proposal decisions.
+    if (mock || !rows.tasks) return;
     let active = true;
     Promise.all([
-      callFlow<DayState>("today", "open_day", { date }),
-      callFlow<Cards>("today", "proposals.list", { from: { area: "coach", id: "today:" + date } }),
+      callToday<DayState>("open_day", { date }),
+      callToday<Cards>("proposals.list", { from: { area: "coach", id: "today:" + date } }),
     ])
       .then(([day, list]) => {
         if (!active) return;
@@ -48,7 +60,7 @@ export function useDay(date: string) {
     return () => {
       active = false;
     };
-  }, [date, mock, rows]);
+  }, [date, mock, rows.tasks]);
   const undo = state?.plan.undoUntil;
   useEffect(() => {
     if (!undo) return;
@@ -76,7 +88,7 @@ export function useDay(date: string) {
             key={n}
             aria-label={"Mood " + n}
             aria-pressed={state?.plan.mood === n}
-            onClick={() => run(() => callFlow("today", "set_mood", { date, mood: n }))}
+            onClick={() => run(() => callToday("set_mood", { date, mood: n }))}
           >
             {n}
           </Button>
@@ -105,7 +117,7 @@ export function useDay(date: string) {
           className="primary"
           onClick={() =>
             run(async () => {
-              const result = await callFlow<Cards>("today", "suggest_day", { date });
+              const result = await callToday<Cards>("suggest_day", { date });
               noSpace(!result.proposals.length);
             })
           }
@@ -119,7 +131,7 @@ export function useDay(date: string) {
       ))}
     </section>
   );
-  return { mood, proposals, small, undo };
+  return { mood, proposals, small, undo, titles: state?.tasks.map((t) => t.title) ?? [] };
 }
 
 export function SmallSteps({ titles }: { titles: string[] }) {

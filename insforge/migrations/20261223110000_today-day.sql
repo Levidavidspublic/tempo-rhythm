@@ -52,7 +52,8 @@ begin
   if u is null then raise insufficient_privilege; end if;
   if jsonb_typeof(a) is distinct from 'object' then raise invalid_parameter_value; end if;
   select coalesce((select time_zone from public.user_preferences
-    where user_id=u and deleted_at is null),'UTC') into zone;
+    where user_id=u and deleted_at is null),
+    (select name from pg_timezone_names where name=a->>'browserZone'),'UTC') into zone;
 
   if op='move' then
     key_id := (a->>'id')::uuid;

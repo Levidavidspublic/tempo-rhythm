@@ -1,5 +1,4 @@
-import { callFlow } from "@/lib/insforge/flow/operations";
-import { SmallSteps, useDay } from "./Plan";
+import { callToday, SmallSteps, useDay } from "./Plan";
 import { Agenda } from "./Calendar";
 import { HabitStrip } from "./Life";
 import { Reminders } from "./Reach";
@@ -9,7 +8,7 @@ import { Mascot } from "./Zen";
 
 export function Today() {
   const { rows, day, cal, run, mock } = useFlow();
-  const { mood, proposals, small, undo } = useDay(day);
+  const { mood, proposals, small, undo, titles } = useDay(day);
   const active = rows.tasks.slice().sort(ordered).filter(open);
   const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
   const earlier = active.filter((r) => r.dueAt != null && cal.date(r.dueAt) < day);
@@ -20,7 +19,7 @@ export function Today() {
     return (
       <>
         {mood}
-        <SmallSteps titles={current.map((t) => t.title)} />
+        <SmallSteps titles={titles} />
       </>
     );
   return (
@@ -92,7 +91,7 @@ export function Today() {
           ))}
       </section>
       {undo && (
-        <Button onClick={() => run(() => callFlow("today", "start_fresh", { date: day, undo }))}>
+        <Button onClick={() => run(() => callToday("start_fresh", { date: day, undo }))}>
           Undo start fresh
         </Button>
       )}
@@ -105,7 +104,7 @@ export function Today() {
           {!mock && !undo && (
             <>
               <p>Start fresh takes the dates off these tasks. You can undo for five minutes.</p>
-              <Button onClick={() => run(() => callFlow("today", "start_fresh", { date: day }))}>
+              <Button onClick={() => run(() => callToday("start_fresh", { date: day }))}>
                 Start fresh
               </Button>
             </>

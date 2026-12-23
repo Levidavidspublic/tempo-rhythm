@@ -31,6 +31,8 @@ export const steps: AreaStep[] = [
       const [hidden] =
         await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
         values(${other.id},${"Private" + width},${date},540,25,${midnight + 32400000},${midnight + 33900000},'focus','planned','user',1,1) returning id`;
+      await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
+        values(${user.id},${"Meeting" + width},${midnight + 32400000},${midnight + 36000000},1,1)`;
       await flow("today");
       const day = await api("today", "open_day", { date, u: other.id });
       assert.equal(day.status, 200);
@@ -62,6 +64,13 @@ export const steps: AreaStep[] = [
       const [before] =
         await rows`select count(*)::int as n from time_blocks where user_id=${user.id} and title=${"Sketch" + width}`;
       assert.equal(before.n, 0);
+      const [scheduled] = await rows`select min((payload->>'startsAtMs')::bigint) as first_start
+        from flow_proposals where user_id=${user.id} and from_id=${"today:" + date} and status='pending'`;
+      assert(Number(scheduled.first_start) >= midnight + 36000000);
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
       await page
         .locator(cards)
         .first()
@@ -183,6 +192,42 @@ export const steps: AreaStep[] = [
         .getByText("Earlier" + width, { exact: true })
         .waitFor({ state: "attached" });
       assert.equal(await due(), before);
+    },
+  },
+  {
+    name: "owner and version checks",
+    needs: ["three times"],
+    async run({ user, other, width, rows, api }) {
+      const [event] = await rows`select id,starts_at_ms,ends_at_ms from calendar_events
+        where user_id=${user.id} and title=${"Meeting" + width}`;
+      const move = {
+        kind: "event",
+        id: event.id,
+        version: 1,
+        startsAtMs: Number(event.starts_at_ms) + 60000,
+        endsAtMs: Number(event.ends_at_ms) + 60000,
+      };
+      const [denied] =
+        await rows`select flow_today(${other.id},'move',${JSON.stringify(move)}::text::jsonb) as result`;
+      assert.equal(denied.result.error, "missing");
+      assert.equal((await api("today", "move", move)).status, 200);
+      assert.deepEqual(await api("today", "move", move), { status: 409, data: { error: "stale" } });
+      const [task] =
+        await rows`select id from tasks where user_id=${user.id} and title=${"Garden" + width}`;
+      const schedule = {
+        date: "2027-01-17",
+        taskId: task.id,
+        startMinute: 660,
+        durationMinutes: 15,
+      };
+      const [cross] =
+        await rows`select flow_today(${other.id},'block_from_task',${JSON.stringify(schedule)}::text::jsonb) as result`;
+      assert.equal(cross.result.error, "missing");
+      const made = await api("today", "block_from_task", schedule);
+      assert.equal(made.status, 200);
+      const [saved] =
+        await rows`select task_id from time_blocks where id=${made.data.block.id} and user_id=${user.id}`;
+      assert.equal(saved.task_id, task.id);
     },
   },
 ];
