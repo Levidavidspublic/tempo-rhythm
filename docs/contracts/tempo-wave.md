@@ -1,6 +1,6 @@
 # Tempo wave contract
 
-> **Status: DRAFT 2, 23 December 2026. Goals and days agreed. No builder may start from this version.**
+> **Status: Amit said go on 23 December 2026, 23:27. Wave 0 may start. No wave 1 builder may start from this version.**
 > Lines marked **DECISION** are the lead's choice, for Amit to correct. `[ASK]` waits for his answer.
 > The version that builders use will say **GO** here and name its commit.
 > The goals, days, machines and proofs are in [tempo-weekend-loop.md](tempo-weekend-loop.md).
@@ -11,7 +11,7 @@ Only the lead edits this file. A builder that needs a change stops and asks the 
 
 ## 1. What the waves produce
 
-One app: Notion and Muse combined, as a proactive executive function coach. The coach is the centre. The planner and the pages are what it works on. The eight goals are in section 1 of the loop file.
+One app: Notion and Muse combined, as a proactive executive function coach. The coach is the centre. The planner and the pages are what it works on. The goals are in section 1 of the loop file. Machines and workers are in [tempo-run.md](tempo-run.md).
 
 Today there are two shells in the same build:
 
@@ -57,7 +57,7 @@ Built by the lead after Amit's go, before any wave 1 branch. Every wave 1 branch
 5. **Add the packages** the areas need: Milkdown (MIT) for pages and `web-push` (MPL-2.0) for notifications. Their notices go in `THIRD-PARTY-NOTICES.md`.
 6. **Add an empty handler, SQL function, stylesheet, canned AI reply file and test file per area**, so that no two branches create the same file.
 7. **Extend `scripts/tempo-walk.ts`** to load one step file per area from `scripts/walk/<area>.ts`.
-8. **Add the machine setup script**: Bun 1.3.9, Postgres 16, one folder, port and database per tree, and the queue for heavy jobs.
+8. **Prove the machine**: every check and the walk run on the boat machine, with one port and database per tree.
 
 Frozen after wave 0: `flow/App.tsx`, `flow/registry.tsx`, `flow/routes.ts`, `flow/ui.tsx`, `flow/Zen.tsx`, `flow/Personal.tsx`, `flow/Settings.tsx`, `flow/flow.css`, `lib/insforge/flow/contract.ts`, `operations.ts`, `adapter.ts`, `proxy.ts`, `lib/surface.ts`, `app/api/flow/tick/`, `package.json`, `bun.lock`, `scripts/tempo-walk.ts`, everything under `.github/`, `convex/` and `apps/mobile/`.
 
@@ -96,7 +96,7 @@ A branch uses only its own block. File name: `<number>_<area>-<words>.sql`. Undo
 | `20261223150000` to `150900` | reach |
 | `20261223160000` to `160900` | jobs |
 | `20261224100000` to `160900`, same order | wave 2 |
-| `20261225100000` to `160900`: lead, then rooms, updates, keys | wave 3 |
+| `20261225100000` to `160900`: lead, then rooms, updates, keys, guide | wave 3 |
 
 ## 5. The proposal, shared by every area
 
@@ -205,12 +205,14 @@ Fixes from wave 1 first, in the same areas and files. Then depth in this order: 
 | `wave3/tempo-rooms` | 9 | Astra | Opus | `components/rooms/**`, `lib/rooms/**`, `lib/server/ops/room*.ts`, `lib/server/ops/room-adapters/**` |
 | `wave3/tempo-updates` | 10 | Opus | Astra | `components/flow/AgentMap.tsx`, `lib/updates/**` |
 | `wave3/tempo-keys` | 11 | Opus | Astra | `components/flow/AiKeys.tsx`, `lib/ai/byok.ts`, `lib/server/ops/ai-keys.ts` |
+| `wave3/tempo-guide` | 12 | Astra | Opus | `components/flow/Guide.tsx`, `components/guide/**`, `lib/guide/**` |
 
-The other three trees go to fixes and to the look: depth, calm motion, phone.
+The other two trees go to fixes and to the look: depth, calm motion, phone.
 
 - **Rooms:** an agent sees only the rooms it is in. Each one has a role, instructions and its own allowed apps, with reading and writing kept apart. The card shows the exact change before a yes.
 - **Progress updates:** when it starts, every 15 minutes while it works, when it needs a yes, and when it is done. One or two plain sentences. The person can change how often. One screen shows who is doing what.
 - **Bring your own key:** much of this is built but testers cannot reach it. Open it, test it with a second account, and show on each answer whose key was used.
+- **The guide:** an original character of our own, animated, that speaks and also shows its words. The person picks what to share and sees a clear marker while sharing. It says one small step, looks again, and says the next. Pictures of the screen are read in memory and never saved. It cannot click or type. It works on a computer first: phone browsers cannot share their screen, so on a phone the person can send a picture instead. Voice starts with the browser's own voice and push to talk. `three` and `@pixiv/three-vrm` (MIT) may be used after the lead reads their licence files. The character model must be our own or openly licensed.
 
 Every branch also owns, for its own area name only: `lib/server/ops/flow/<area>.ts`, `lib/ai/fakes/<area>.ts`, `components/flow/areas/<area>.css`, `tests/unit/wave-<area>.test.tsx`, `scripts/walk/<area>.ts`, its migration block, its undo files, and `docs/specs/tempo-wave/<area>.md` for its results.
 
@@ -256,6 +258,7 @@ A builder never marks its own work as passed. **PASS** means a tester signed in,
 | 9 Rooms | Two agents in one room. Mention one, and only that one answers. An agent outside the room sees nothing |
 | 10 Updates | A working agent posts at the start, on time, and at the end, without being asked |
 | 11 Own key | Add, test and remove a key. It is never shown again. The answer says it was used |
+| 12 The guide | Share a test window with a made-up form. It names what is on the screen and gives one correct step. Change the window, and the next step changes too. Stop sharing, and it sees nothing. No picture is found in the database or on disk |
 | Together | Brain dump, accept, see it on Today, get the nudge, say "I'm stuck", finish, evening wrap-up mentions it |
 | Privacy | Account B sees none of the above through the screen or the API |
 
@@ -267,7 +270,7 @@ Habits and routines, tone check and rewrite, reminders with more personality, No
 
 ## 12. Not this weekend
 
-Payments, live voice, study tools, screen sharing, deploys, store builds, `apps/mobile`, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
+Payments, live two-way voice calls, study tools, the guide controlling a computer, deploys, store builds, `apps/mobile`, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
 
 ## 13. Open for Amit
 
