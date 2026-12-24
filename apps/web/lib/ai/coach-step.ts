@@ -16,27 +16,29 @@ const TIME = /\b(?:for|in|within|take|spend|pick|just|only) (?:(a|1|one) minute|
 
 const TEENS = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen";
 const TENS = "(?:twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety)\\w*";
-/** Any number or amount above two, or one that is not clear. */
-const AMOUNT = `three|four|five|six|seven|eight|nine|${TEENS}|${TENS}|zero|hundreds?|thousands?|millions?|dozens?|couple|few|several|many|multiple|lots|half|halves|quarters?|all|whole|entire`;
+/** Any number or amount. The only one that may be in a step is the 1 or 2 of its time. */
+const AMOUNT = `ones?|twos?|three|four|five|six|seven|eight|nine|${TEENS}|${TENS}|zero|hundreds?|thousands?|\\w+illions?|dozens?|trio|duo|umpteen|couple|few|several|many|multiple|lots|single|half|halves|quarters?|all|whole|entire`;
 /** Words that say a thing is done more than once, or that it has no clear end. */
 const REPEAT = [
-  "again|anew|twice|thrice|double|triple|more|another|extra|additional|further|\\w*times?|each|every|per|apiece|both",
+  "again|anew|once|twice|thrice|double|triple|more|another|extra|additional|further|\\w*times?|each|every|per|apiece|both",
   "repeat\\w*|redo|reread|rewrite|rounds?|sets|set of|blocks|intervals?|occasions?|sessions?|laps?|reps?|repetitions?|cycles?|series",
   "bursts?|sprints?|stints?|bouts?|spells?|chunks|segments?|periods?|attempts?|tries|turns|goes|passes",
-  "on and on|keep|continu\\w*|constant\\w*|always|nonstop|non stop|endless\\w*|loop|over|until|till|while|plus|long|longer|forever|ages",
+  "on and on|keep|continu\\w*|constant\\w*|always|nonstop|non stop|endless\\w*|loop|over|until|till|plus|long|longer|forever|ages?",
   "a bit|bits|or so|at least|minimum|about|around|almost|nearly|roughly|approximately|circa",
 ].join("|");
 /** Every other time word, and any word for minutes that is not in `TIME`. */
 const CLOCK = [
-  "\\w*(?:minut|hour|sekund|segund|stund|fortnight|month|decade|centur|midnight|week|pomodoro)\\w*|mins?|secs?|seconds|(?<!the )second",
-  "o'clock|oclock|hrs?|heures?|horas?|(?:mid|all|work|every)?days?|daily|overnight|years?|yearly|mornings?|afternoons?|evenings?|nights?|tonight|tomorrow|noon",
+  "\\w*(?:minut|second|hour|sekund|segund|stund|night|month|year|decade|centur|millen|week|moment|instant|while|noon|season|winter|summer|autumn|semester|pomodoro)\\w*",
+  "\\w*days?|daily|mins?|secs?|hrs?|o'clock|oclock|heures?|horas?|mornings?|afternoons?|evenings?|tomorrow|eons?|eras?|epochs?|jiffy|eternity|lifetime",
 ].join("|");
-/** Signs of a list that need no mark: a letter on its own, a Roman number, "step one", a number with nothing after it. */
-const LIST = "[b-hj-z]|ii|iii|iv|vi|(?:a|i),|steps? (?:1|2|one|two)|firstly|secondly|thirdly|(?:1|2|one|two)(?:[.,]| (?:and|then|or)\\b)";
-const START = /^(?:1|2|one|two|first|second|third|step|next)\b/;
-const NO = new RegExp(`(?<![\\w'])(?:${AMOUNT}|${REPEAT}|${CLOCK}|${LIST})(?![\\w'])`);
-/** Next to a time, any other number may count it. A timer needs its time. */
-const COUNT = /\b(?:1|2|one|two)\b/;
+/** "for" and words for waiting ask for a time. Without the one allowed form it is a time we cannot read. */
+const LASTING = "for|during|through|throughout|since|wait|rest|pause|sleep|nap|stay|work|study|practice|meditate|timers?";
+/** Signs of a list that need no mark: a letter on its own, a Roman number, "step a". */
+const LIST = "[b-hj-z]|ii|iii|iv|vi|(?:a|i)[.,]|steps?|firstly|secondly|thirdly";
+const START = /^(?:[a-z]|first|third|next)\b/;
+const word = (list: string) => new RegExp(`(?<![\\w'])(?:${list})(?!\\w)`);
+const NO = word(`${AMOUNT}|${REPEAT}|${CLOCK}|${LIST}`);
+const NEEDS_TIME = word(LASTING);
 
 /** The minutes that a step names, 0 when it names none. Null when it is not a step that may be given. */
 function saidMinutes(step: string): number | null {
@@ -44,11 +46,14 @@ function saidMinutes(step: string): number | null {
   const text = step.toLowerCase();
   const time = TIME.exec(text);
   const rest = time ? text.replace(time[0], " ") : text;
-  // A digit is only ever a 1 or a 2 that stands alone. One comma, and one "and" or "then": more can be a list.
-  if (/\d/.test(rest.replace(/(?<![\w'-])[12](?![\w'-])/g, "")) || (text.match(/,/g) ?? []).length > 1 || (text.match(/\b(?:and then|and|then)\b/g) ?? []).length > 1) return null;
-  if (START.test(text) || (time ? COUNT.test(rest) : /\btimers?\b/.test(rest))) return null;
+  // Outside the time there is no digit at all. One comma, and one "and" or "then": more can be a list.
+  if (/\d/.test(rest) || (text.match(/,/g) ?? []).length > 1 || (text.match(/\b(?:and then|and|then)\b/g) ?? []).length > 1) return null;
+  if (START.test(text)) return null;
   // "a-gain" and "one-minute": a hyphen or an apostrophe hides no word, together or apart.
-  if ([rest, rest.replace(/-/g, " "), rest.replace(/['-]/g, "")].some((view) => NO.test(view))) return null;
+  const views = [rest, rest.replace(/-/g, " "), rest.replace(/['-]/g, "")];
+  if (views.some((view) => NO.test(view) || (!time && NEEDS_TIME.test(view)))) return null;
+  // "Read for a minute to prepare for a song."
+  if (time && /\b(?:for|during|through|throughout|since)\b/.test(rest)) return null;
   return time ? (time[1] ? 1 : 2) : 0;
 }
 
