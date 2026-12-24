@@ -7,24 +7,11 @@ import { newBlockId } from "../../../lib/editor/markdown-model";
 import { history } from "@milkdown/kit/plugin/history";
 import { listener, listenerConfigCtx, listenerCtx } from "@milkdown/kit/plugin/listener";
 import { $node, $remark, replaceAll, getMarkdown } from "@milkdown/kit/utils";
-import { Selection, TextSelection } from "@milkdown/kit/prose/state";
+import { type EditorState, Selection, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { parseTempoBlocks } from "@tempo/utils";
 
-
-// Reserve standalone Python-style names for literal text. Other strong
-// spans, including **bold**, still use the Markdown parser.
-const identifier = /^__[A-Za-z]\w*__$/;
-const literalNames = $remark("literalNames", () => () => (tree, file) => {
-  for (const paragraph of tree.children) {
-    if (paragraph.type !== "paragraph" || paragraph.children.length !== 1) continue;
-    const child = paragraph.children[0];
-    if (child.type !== "strong" || !child.position) continue;
-    const value = String(file).slice(child.position.start.offset, child.position.end.offset);
-    if (identifier.test(value)) paragraph.children = [{ type: "text", value }];
-  }
-});
 
 // Only a root json tempo fence belongs to the page. A code example in a
 // quote or a list stays code. Keep the payload out of the editable DOM.
@@ -85,10 +72,87 @@ function taskView(payload: string, tick?: (id: string) => void) {
   return { dom, stopEvent: () => true };
 }
 
-// A cut transfers each task identity once. Copies (including a second
-// paste or a paste after undoing the cut) must be independently tickable.
-function taskClipboard() {
+function blockId(payload: string) {
+  const [part, extra] = parseTempoBlocks("```json tempo\n" + payload + "\n```");
+  if (!extra && part?.kind === "valid") return part.block.id;
+}
+
+// Lift an atom out through each containing list/quote, preserving the
+// siblings on both sides. A split list item may need a leading paragraph.
+function rootBlocks(node: Node): Node[] {
+  if (node.isLeaf || node.isTextblock) return [node];
+  const result: Node[] = [];
+  let children: Node[] = [];
+  function flush() {
+    if (!children.length) return;
+    const wrapped = node.type.createAndFill(node.attrs, children, node.marks);
+    if (wrapped) result.push(wrapped);
+    children = [];
+  }
+  for (const child of node.children.flatMap(rootBlocks)) {
+    if (child.type.name === "tempo") {
+      flush();
+      result.push(child);
+    } else children.push(child);
+  }
+  flush();
+  return result;
+}
+
+// Both clipboard representations come here before ProseMirror can fit an
+// open slice into a list. Leave normal Markdown and HTML to Milkdown.
+export function pagePaste(state: EditorState, text: string, rich: Slice | null,
+  cut: Set<string>, parse: (source: string) => Node) {
+  const { $from } = state.selection;
+  if ($from.parent.type.spec.code) return null;
+  if (!rich && text && !/[\r\n`*_~[\]<>\\&]|^\s*(?:#{1,6}|[-+>]|\d+[.)])(?:\s|$)|https?:\/\//i.test(text))
+    return state.tr.insertText(text);
+
+  const nested = $from.depth > 1;
+  if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text))) return null;
+  const content = rich?.content ?? parse(text).content;
+  let tasks = false;
+  content.descendants(node => { if (node.type.name === "tempo") tasks = true; });
+  if (!tasks && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
+
+  const taken = new Set<string>();
+  state.doc.descendants(node => {
+    if (node.type.name !== "tempo") return;
+    const id = blockId(node.attrs.payload);
+    if (id) taken.add(id);
+  });
+  const blocks = content.content.flatMap(rootBlocks).map(node => {
+    if (node.type.name !== "tempo") return node;
+    const { payload } = node.attrs;
+    const id = blockId(payload);
+    if (!id) return node;
+    if (cut.delete(payload) && !taken.has(id)) {
+      taken.add(id);
+      return node;
+    }
+    let fresh = newBlockId();
+    while (taken.has(fresh)) fresh = newBlockId();
+    taken.add(fresh);
+    return node.type.create({ payload: JSON.stringify({ ...JSON.parse(payload), id: fresh }) });
+  });
+  const tr = state.tr.deleteSelection();
+  const pos = tr.selection.$from;
+  const fragment = Fragment.from(blocks);
+  if (pos.depth <= 1) return tr.replaceSelection(new Slice(fragment, 0, 0));
+
+  // Leave the enclosing item intact, splitting its list before later items.
+  let at = pos.after(1);
+  if (pos.node(2).type.name === "list_item" && pos.after(2) < pos.end(1)) {
+    tr.split(pos.after(2));
+    at = pos.after(2) + 1;
+  }
+  tr.insert(at, fragment);
+  return tr.setSelection(Selection.near(tr.doc.resolve(at + fragment.size), -1));
+}
+
+function taskClipboard(parse: (source: string) => Node) {
   const cut = new Set<string>();
+  let plain = false;
   return {
     handleDOMEvents: {
       copy() { cut.clear(); return false; },
@@ -100,22 +164,32 @@ function taskClipboard() {
         return false;
       },
     },
-    transformPasted(slice: Slice, view: EditorView) {
-      const blocks: Node[] = [];
-      view.state.doc.descendants(node => {
-        if (node.type.name === "tempo") cut.delete(node.attrs.payload);
-      });
-      slice.content.forEach(node => {
-        if (node.type.name === "tempo" && !cut.delete(node.attrs.payload)) {
-          const [part, extra] = parseTempoBlocks("```json tempo\n" + node.attrs.payload + "\n```");
-          if (!extra && part?.kind === "valid" && part.block.type === "task") {
-            const payload = JSON.stringify({ ...JSON.parse(node.attrs.payload), id: newBlockId() });
-            node = node.type.create({ payload });
-          }
+    transformPasted(slice: Slice, _view: EditorView, asText: boolean) {
+      plain = asText;
+      return slice;
+    },
+    handlePaste(view: EditorView, event: ClipboardEvent, slice: Slice) {
+      const data = event.clipboardData;
+      if (!data || !view.editable || view.state.selection.$from.parent.type.spec.code) return false;
+      const text = data.getData("text/plain");
+      const rich = !plain && data.getData("text/html") ? slice : null;
+      const tr = pagePaste(view.state, text, rich, cut, parse);
+      if (tr) {
+        view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
+        return true;
+      }
+      // Markdown parsing trims boundary whitespace. Put it around the
+      // insertion point and let the clipboard plugin fill the gap.
+      if (!rich && text.trim()) {
+        const left = /^ +/.exec(text)?.[0] ?? "";
+        const right = / +$/.exec(text)?.[0] ?? "";
+        if ((left || right) && !/^ {4}|^ {0,3}(`{3,}|~{3,})/.test(text)) {
+          const { from } = view.state.selection;
+          const spaces = view.state.tr.insertText(left + right);
+          view.dispatch(spaces.setSelection(TextSelection.create(spaces.doc, from + left.length)));
         }
-        blocks.push(node);
-      });
-      return new Slice(Fragment.from(blocks), slice.openStart, slice.openEnd);
+      }
+      return false;
     },
   };
 }
@@ -131,17 +205,18 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
         const text = options.handlers!.text!;
         return { ...options, handlers: { ...options.handlers,
           text(node, parent, state, info) {
-            // Neither a spaced multiplication sign nor a standalone
-            // identifier needs escaping in our paragraph grammar.
-            if (parent?.type === "paragraph" && parent.children.length === 1 &&
-                (identifier.test(node.value) || /^\d+(?: \* \d+)+(?: = \d+)?$/.test(node.value))) return node.value;
-            return text(node, parent, state, info);
+            // CommonMark strips raw boundary spaces, including a run
+            // before a mark or a paragraph containing only spaces.
+            let escaped = text(node, parent, state, info);
+            if (parent?.children[0] === node) escaped = escaped.replace(/^ /, "&#x20;");
+            if (parent?.children.at(-1) === node) escaped = escaped.replace(/ $/, "&#x20;");
+            return escaped;
           },
         } };
       });
     })
     .use(commonmark.filter(rule => rule !== emphasisStarInputRule && rule !== emphasisUnderscoreInputRule && rule !== strongInputRule))
-    .use(gfm.filter(rule => rule !== strikethroughInputRule)).use(literalNames).use(tempoFences).use(tempo).use(history);
+    .use(gfm.filter(rule => rule !== strikethroughInputRule)).use(tempoFences).use(tempo).use(history);
   if (!root) return editor;
   return editor.use(clipboard).use(taskCheckboxPlugin).use(listener).config(ctx => {
     ctx.set(rootCtx, root);
@@ -155,7 +230,7 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
     });
     ctx.set(editorViewOptionsCtx, {
       attributes: { "aria-label": "Page content" },
-      ...taskClipboard(),
+      ...taskClipboard(text => ctx.get(parserCtx)(text)),
       handleKeyDown: pageKey,
       handleTextInput: pageInput,
       nodeViews: {

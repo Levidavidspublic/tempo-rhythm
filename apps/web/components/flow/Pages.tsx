@@ -365,7 +365,9 @@ export function MarkdownEditor({
       </>
     );
   async function save(next: string) {
-    if (!title.trim()) return fail("validation");
+    if (!title.trim() || parseTempoBlocks(next).some(part =>
+      part.kind === "broken" && part.errorCode === "duplicate_id"
+    )) return fail("validation");
     if (note) return update("notes", note._id, { body: next, title });
     try {
       return await create("notes", {

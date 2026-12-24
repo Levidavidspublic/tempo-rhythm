@@ -126,7 +126,7 @@ test("caret follows a split into a checklist even before existing text", () => {
 	}
 });
 
-import { createPageEditor, pageMarkdown } from "../../apps/web/components/flow/editor/page-editor";
+import { createPageEditor, pageMarkdown, pagePaste } from "../../apps/web/components/flow/editor/page-editor";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 
 const task = tempoFence(newTaskBlock("Call"));
@@ -156,8 +156,7 @@ for (const [name, source] of [
 	});
 }
 
-import * as pageEditor from "../../apps/web/components/flow/editor/page-editor";
-const { pagePaste } = pageEditor;
+
 type State = Parameters<typeof pagePaste>[0];
 for (const [name, initial, input, expected] of [
 	["identifier", "", "__init__", "__init__"],
@@ -174,10 +173,11 @@ for (const [name, initial, input, expected] of [
 				const state = ctx.get<State>("editorState");
 				const parse = ctx.get<(s: string) => State["doc"]>("parser");
 				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
-				const tr = name.includes("spaces")
+				const pasted = name.includes("spaces");
+				const tr = pasted
 					? pagePaste(state, input, null, new Set(), parse)!
-					: state.tr.insertText(input);
-				expect(tr.doc.textContent).toBe(expected + state.doc.textContent);
+					: state.tr.insertText(input, state.selection.from, state.selection.$from.end());
+				expect(tr.doc.textContent).toBe(expected + (pasted ? state.doc.textContent : ""));
 				expect(parse(serialize(tr.doc)).textContent).toBe(tr.doc.textContent);
 				expect(parse("__Important__").firstChild?.firstChild?.marks[0]?.type.name).toBe("strong");
 			});
@@ -201,8 +201,13 @@ for (const [name, initial] of [
 				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
 				const payload = parse(task).firstChild!.attrs.payload;
 				const cut = new Set<string>(name.includes("cut") ? [payload] : []);
-				const start = name === "nested" ? 11 : state.selection.from;
-				state = state.apply(state.tr.setSelection((state.selection.constructor as { near: (pos: ReturnType<State["doc"]["resolve"]>) => State["selection"] }).near(state.doc.resolve(start))));
+				if (name === "nested") {
+					const selection = state.selection.constructor as {
+						near(pos: State["selection"]["$from"]): State["selection"];
+					};
+					state = state.apply(state.tr.setSelection(selection.near(state.doc.resolve(11))));
+					expect(state.selection.$from.depth).toBe(5);
+				}
 				for (let i = 0; i < (name === "twice" ? 2 : 1); i++) {
 					const value = "Hello\n\n" + task + "\nTail";
 					const rich = ["plain", "source"].includes(name) ? null : parse(value).slice(0);

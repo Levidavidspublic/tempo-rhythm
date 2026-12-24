@@ -22,7 +22,7 @@ test("returning to capture or a note preserves edits until a confirmed save", as
           : route.abort()
       );
       await page.goto("http://127.0.0.1/");
-      await page.addScriptTag({ content: built.stdout.toString() });
+      await page.addScriptTag({ type: "module", content: built.stdout.toString() });
       await page.waitForFunction(() => window.reviewFixture);
       const open = async (path: string, screen: string) => {
         await page.evaluate((path) => window.reviewFixture.open(path), path);
