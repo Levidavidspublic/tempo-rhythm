@@ -22,7 +22,7 @@ async function drag(page: Page, title: string) {
 export const steps: AreaStep[] = [
   {
     name: "three times",
-    async run({ rows, user, other, width, page, flow, button, api }) {
+    async run({ rows, user, other, width, page, flow, button, api, propose }) {
       const [pref] =
         await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
       const zone =
@@ -42,6 +42,15 @@ export const steps: AreaStep[] = [
         values(${other.id},${"Private" + width},${date},540,25,${meeting},${meeting + 1500000},'focus','planned','user',1,1) returning id`;
       await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
         values(${user.id},${"Meeting" + width},${meeting},${end},1,1)`;
+      if (Date.now() < meeting)
+        await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
+          values(${user.id},'Rest',${midnight},${meeting},1,1)`;
+      const title = "Past idea" + width;
+      await propose([{
+        kind: "block", title, confidence: 0.75, why: "Earlier",
+        payload: { title, localDate: date, startMinute: 0, durationMinutes: 5,
+          startsAtMs: midnight, endsAtMs: midnight + 300000 },
+      }], { area: "coach", id: "today:" + date });
       await flow("today");
       const day = await api("today", "open_day", { date, u: other.id });
       assert.equal(day.status, 200);
@@ -66,6 +75,8 @@ export const steps: AreaStep[] = [
       const previous = "Sketch" + (width === 390 ? 1280 : 390);
       assert(!JSON.stringify(day.data).includes(previous));
       await expect(page.getByText(previous, { exact: true })).toHaveCount(0);
+      await expect(page.locator(cards)).toHaveCount(0);
+      const requested = Date.now();
       await button("Suggest my day").click();
       await expect(page.locator(cards)).toHaveCount(3);
       await page.locator(".tf output.saved").waitFor({ state: "hidden" });
@@ -77,6 +88,9 @@ export const steps: AreaStep[] = [
       const [scheduled] = await rows`select min((payload->>'startsAtMs')::bigint) as first_start
         from flow_proposals where user_id=${user.id} and from_id=${"today:" + date} and status='pending'`;
       assert(Number(scheduled.first_start) >= end);
+      assert(Number(scheduled.first_start) > requested);
+      assert.equal(Number(scheduled.first_start) % 300000, 0);
+      await expect(page.getByText(title, { exact: true })).toHaveCount(0);
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         true,

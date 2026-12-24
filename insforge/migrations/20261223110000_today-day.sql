@@ -44,6 +44,9 @@ declare
   later jsonb;
   items jsonb := '[]';
   source_ref jsonb;
+  pending jsonb := '[]';
+  card jsonb;
+  cursor_minute integer;
   i integer;
   label text;
   total integer;
@@ -206,41 +209,65 @@ begin
     perform pg_advisory_xact_lock(hashtextextended(u::text||d::text,2));
     source_ref := jsonb_build_object('area','coach','id','today:'||d::text);
     items := public.flow_proposal(u,'list',jsonb_build_object('status','pending','from',source_ref))->'proposals';
-    if jsonb_array_length(items)>0 then return jsonb_build_object('proposals',items); end if;
+    stamp := floor(extract(epoch from clock_timestamp())*1000);
+    for card in select value from jsonb_array_elements(items) loop
+      if (card#>>'{payload,startsAtMs}')::bigint<=stamp then
+        perform public.flow_proposal(u,'reject',jsonb_build_object('id',card->>'id'));
+      else
+        pending := pending || card;
+        blocks := blocks || ((card->'payload') || '{"status":"planned","bufferMinutes":5}');
+      end if;
+    end loop;
+    if pending=items and pending<>'[]' then return jsonb_build_object('proposals',pending); end if;
+    items := '[]';
     select coalesce(jsonb_agg(t.value order by t.n),'[]') into current_tasks
       from jsonb_array_elements(current_tasks) with ordinality t(value,n)
       where not exists (select from jsonb_array_elements(blocks) b
         where b->>'taskId'=t.value->>'id' and b->>'status'<>'skipped');
-    minute := 540;
-    for i in 0..2 loop
+    cursor_minute := 540;
+    if stamp>=lo and stamp<hi then
+      wall := to_timestamp(stamp/1000.0) at time zone zone;
+      cursor_minute := (floor(extract(epoch from wall::time)/300)::integer+1)*5;
+    end if;
+    for i in 0..(2-jsonb_array_length(pending)) loop
       label := left(coalesce(current_tasks->i->>'title',
         (array['Choose one thing to start','Take a short break','Write down the next step'])[i+1]),500);
       duration := case when plan.mode='small' or current_tasks->i is null then 5
         else least(60,greatest(5,coalesce((current_tasks->i->>'timeEstimate')::bigint,25))) end;
       -- Leave a gap after each idea and fit around actual timed commitments.
-      while minute+duration<=1320 loop
-        wall := d+make_interval(mins=>minute);
-        s := extract(epoch from (wall at time zone zone))*1000;
-        e := s+duration*60000;
-        if (to_timestamp(s/1000.0) at time zone zone)=wall and not exists (
-          select from jsonb_array_elements(events||blocks) x where x->>'status' is distinct from 'skipped'
-            and (x->>'startsAtMs')::bigint<e+300000
-            and coalesce((x->>'endsAtMs')::bigint,(x->>'startsAtMs')::bigint+1800000)
-              +coalesce((x->>'bufferMinutes')::integer,0)*60000>s
-        ) then
-          items := items || jsonb_build_object('kind','block','title',label,'confidence',0.75,
-            'why','There is room here, with a little time to pause.',
-            'payload',jsonb_strip_nulls(jsonb_build_object('title',label,'localDate',d,
-              'startMinute',minute,'durationMinutes',duration,'startsAtMs',s,'endsAtMs',e,
-              'taskId',current_tasks->i->>'id')));
-          minute := minute+duration+5;
-          exit;
-        end if;
-        minute := minute+5;
-      end loop;
+      <<fit>>
+      loop
+        minute := cursor_minute;
+        -- Keep room for two more short starts when estimates would fill the evening.
+        if minute+duration+10*(2-i-jsonb_array_length(pending))>1440 then duration := 5; end if;
+        while minute+duration<=1440 loop
+          wall := d+make_interval(mins=>minute);
+          s := extract(epoch from (wall at time zone zone))*1000;
+          e := s+duration*60000;
+          if s>stamp and e<=hi and (to_timestamp(s/1000.0) at time zone zone)=wall and not exists (
+            select from jsonb_array_elements(events||blocks) x where x->>'status' is distinct from 'skipped'
+              and (x->>'startsAtMs')::bigint<e+300000
+              and coalesce((x->>'endsAtMs')::bigint,(x->>'startsAtMs')::bigint+1800000)
+                +coalesce((x->>'bufferMinutes')::integer,0)*60000>s
+          ) then
+            items := items || jsonb_build_object('kind','block','title',label,'confidence',0.75,
+              'why','There is room here, with a little time to pause.',
+              'payload',jsonb_strip_nulls(jsonb_build_object('title',label,'localDate',d,
+                'startMinute',minute,'durationMinutes',duration,'startsAtMs',s,'endsAtMs',e,
+                'taskId',current_tasks->i->>'id')));
+            cursor_minute := minute+duration+5;
+            exit fit;
+          end if;
+          minute := minute+5;
+        end loop;
+        exit when duration=5;
+        duration := 5;
+      end loop fit;
     end loop;
-    if items='[]' then return '{"proposals":[]}'; end if;
-    return public.flow_proposal(u,'propose',jsonb_build_object('from',source_ref,'items',items));
+    if items<>'[]' then
+      items := public.flow_proposal(u,'propose',jsonb_build_object('from',source_ref,'items',items))->'proposals';
+    end if;
+    return jsonb_build_object('proposals',pending || items);
   end if;
   raise invalid_parameter_value;
 exception

@@ -29,6 +29,11 @@ type DayState = {
 };
 type Cards = { proposals: Proposal[] };
 
+export function cardDeadline(p: Proposal) {
+  if (p.status === "pending") return Number(p.payload.startsAtMs);
+  return p.status === "accepted" ? p.undoUntil ?? 0 : 0;
+}
+
 export function useDay(date: string) {
   const { mock, rows, run } = useFlow();
   const [state, set] = useState<DayState>();
@@ -47,12 +52,7 @@ export function useDay(date: string) {
         if (!active) return;
         set(day);
         failed(false);
-        show(
-          list.proposals.filter(
-            (p) =>
-              p.status === "pending" || (p.status === "accepted" && (p.undoUntil ?? 0) > Date.now())
-          )
-        );
+        show(list.proposals.filter((p) => cardDeadline(p) > Date.now()));
       })
       .catch(() => {
         if (active) failed(true);
@@ -61,6 +61,15 @@ export function useDay(date: string) {
       active = false;
     };
   }, [date, mock, rows.tasks]);
+  useEffect(() => {
+    if (!cards.length) return;
+    const next = Math.min(...cards.map(cardDeadline));
+    const timer = setTimeout(
+      () => show((prev) => prev.filter((p) => cardDeadline(p) > Date.now())),
+      Math.min(2147483647, Math.max(0, next - Date.now()))
+    );
+    return () => clearTimeout(timer);
+  }, [cards]);
   const undo = state?.plan.undoUntil;
   useEffect(() => {
     if (!undo) return;
@@ -112,7 +121,7 @@ export function useDay(date: string) {
           less
         </small>
       )}
-      {!pending && (
+      {cards.filter((p) => p.status === "pending").length < 3 && (
         <Button
           className="primary"
           onClick={() =>
