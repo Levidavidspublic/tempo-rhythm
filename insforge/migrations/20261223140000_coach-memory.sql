@@ -29,41 +29,59 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
   select count(*)::integer from (select unnest(a) intersect select unnest(b)) x
 $$;
 
--- A text in the form that wordings are compared in: order and small words kept. Case, runs of white space, curly
--- quotes, bold or italic marks and the end mark of the sentence do not count.
+-- A text in the form that wordings are compared in. Only case, runs of white space and the shape of quotes do not
+-- count. Every other character does: "sam_smith" and "samsmith", or "3.5" and "35", are two facts.
 create function public.coach_wording(t text) returns text
 language sql immutable set search_path = pg_catalog, pg_temp as $$
-  select coalesce(nullif(regexp_replace(x,'[.!?…,;:[:space:]]+$',''),''),x) from (select btrim(regexp_replace(
-    lower(translate(coalesce(t,''),E'’‘ʼ“”\u00A0\u202F*_`',E'\'\'\'""  ')),'[[:space:]]+',' ','g')) x) y
+  select btrim(regexp_replace(lower(translate(coalesce(t,''),E'’‘ʼ“”\u00A0\u202F',E'\'\'\'""  ')),'[[:space:]]+',' ','g'))
 $$;
 
 -- Facts that no longer hold for u: every replaced or forgotten version is its own row, whatever its words are.
--- said: its wording. live: the wordings of live facts that hold it ("I am Will" in "I am Will from Brighton").
--- msg, msg_said: the message it came from. A version that a live fact says again in the same words is not retired.
-create function public.coach_retired(u uuid) returns table(said text, live text[], msg uuid, msg_said text)
+-- msg: the message it came from. That message is out for good, also when a live fact has the same wording.
+-- said: its wording, and that wording without bold marks and the end mark of the sentence. Null when a live fact
+-- says it again in the same words. msg_said: the wording of the message, null in the same case.
+-- live: the wordings of live facts that hold it ("I am Will" in "I am Will from Brighton"), also inside Markdown.
+create function public.coach_retired(u uuid) returns table(said text[], live text[], msg uuid, msg_said text)
 language sql stable set search_path = pg_catalog, pg_temp as $$
   with mine as materialized (
-    select public.coach_wording(content) said,deleted_at,source_message_id src
-    from public.memories where user_id=u and room_id is null
+    select w said,coalesce(nullif(regexp_replace(translate(w,'*`',''),'[.!?…,;:[:space:]]+$',''),''),w) core,
+      translate(w,E'*_`\\','') plain,deleted_at,source_message_id src
+    from public.memories cross join lateral (select public.coach_wording(content) w) x where user_id=u and room_id is null
   )
-  select o.said,array(select l.said from mine l where l.deleted_at is null and position(o.said in l.said) > 0
+  select case when not back.again then array[o.said,o.core] end,
+    array(select l.said from mine l where l.deleted_at is null and (position(o.core in l.said) > 0 or position(o.core in l.plain) > 0)
       order by length(l.said) desc),m.id,
-    case when m.id is not null then public.coach_wording(m.content) end
-  from mine o left join public.messages m on m.id=o.src and m.user_id=u
-  where o.deleted_at is not null and not exists(select from mine l where l.deleted_at is null and l.said=o.said)
+    case when m.id is not null and not back.again then public.coach_wording(m.content) end
+  from mine o cross join lateral (select exists(select from mine l where l.deleted_at is null and l.said=o.said) again) back
+  left join public.messages m on m.id=o.src and m.user_id=u
+  where o.deleted_at is not null and (m.id is not null or not back.again)
 $$;
 -- Is this text the message a retired fact came from, or does it hold the fact's wording outside a live one?
 -- t went through coach_wording. k is the id of its message. Without an id, the same text counts as the same message.
 create function public.coach_tells(t text, k uuid, fact record) returns boolean
 language plpgsql immutable set search_path = pg_catalog, pg_temp as $$
 declare
-  rest text := t;
+  rest text;
+  p text;
   l text;
+  marks text;
 begin
+  -- The message itself comes first, before any rule about words.
   if k = fact.msg or (k is null and t = fact.msg_said) then return true; end if;
-  if position(fact.said in rest) = 0 then return false; end if;
-  foreach l in array fact.live loop rest := replace(rest,l,E'\x01'); end loop;
-  return position(fact.said in rest) > 0;
+  if fact.said is null then return false; end if;
+  foreach p in array fact.said loop
+    rest := t;
+    -- As it is written, then without bold and code marks, then without italic marks. Only the text loses its marks:
+    -- a mark inside the fact itself is a part of the fact.
+    foreach marks in array array['',E'*`\\','_'] loop
+      rest := translate(rest,marks,'');
+      foreach l in array fact.live loop
+        if position(p in l) > 0 or position(p in translate(l,E'*_`\\','')) > 0 then rest := replace(rest,l,E'\x01'); end if;
+      end loop;
+      if position(p in rest) > 0 then return true; end if;
+    end loop;
+  end loop;
+  return false;
 end $$;
 -- The message a proposed fact came from: the person's last one in that chat when the proposal was made.
 create function public.coach_source(u uuid, proposal uuid) returns uuid

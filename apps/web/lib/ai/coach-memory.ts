@@ -101,10 +101,12 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
   const tagged = (tag: unknown) => (typeof tag === "string" ? memories[Number(/^\[?M(\d{1,2})\]?$/.exec(tag)?.[1]) - 1] : undefined);
 
   const items: ProposalItem[] = [];
-  const known = new Set(memories.map((m) => key(m.content)));
+  // Only case and white space do not count: "sam_smith" to "sam.smith" is a correction.
+  const wording = (content: string) => content.toLowerCase().replace(/\s+/g, " ").trim();
+  const known = new Set(memories.map((m) => wording(m.content)));
   const keep = (content: string, replaces: Fact | undefined, confidence: unknown) => {
-    if (!content || content.length > MAX_FACT || known.has(key(content)) || items.length >= MAX_ITEMS) return;
-    known.add(key(content));
+    if (!content || content.length > MAX_FACT || known.has(wording(content)) || items.length >= MAX_ITEMS) return;
+    known.add(wording(content));
     items.push({
       kind: "memory",
       title: content.slice(0, 200),
