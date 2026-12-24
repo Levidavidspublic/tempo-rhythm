@@ -38,6 +38,7 @@ export function useDay(date: string) {
   const { mock, rows, run } = useFlow();
   const [state, set] = useState<DayState>();
   const [cards, show] = useState<Proposal[]>([]);
+  const [expired, setExpired] = useState(false);
   const [full, noSpace] = useState(false);
   const [error, failed] = useState(false);
   useEffect(() => {
@@ -52,7 +53,9 @@ export function useDay(date: string) {
         if (!active) return;
         set(day);
         failed(false);
-        show(list.proposals.filter((p) => cardDeadline(p) > Date.now()));
+        const now = Date.now();
+        setExpired(list.proposals.some((p) => p.status === "pending" && cardDeadline(p) <= now));
+        show(list.proposals.filter((p) => cardDeadline(p) > now));
       })
       .catch(() => {
         if (active) failed(true);
@@ -65,7 +68,11 @@ export function useDay(date: string) {
     if (!cards.length) return;
     const next = Math.min(...cards.map(cardDeadline));
     const timer = setTimeout(
-      () => show((prev) => prev.filter((p) => cardDeadline(p) > Date.now())),
+      () => {
+        const now = Date.now();
+        if (cards.some((p) => p.status === "pending" && cardDeadline(p) <= now)) setExpired(true);
+        show(cards.filter((p) => cardDeadline(p) > now));
+      },
       Math.min(2147483647, Math.max(0, next - Date.now()))
     );
     return () => clearTimeout(timer);
@@ -121,7 +128,7 @@ export function useDay(date: string) {
           less
         </small>
       )}
-      {cards.filter((p) => p.status === "pending").length < 3 && (
+      {(!pending || expired) && (
         <Button
           className="primary"
           onClick={() =>
