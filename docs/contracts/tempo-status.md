@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 12:57 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 13:00 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -12,7 +12,7 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave2/tempo-pages fixing dac3316 (Opus re-review FAIL 4: a task pasted into a list item becomes JSON after reload, a task pasted as plain text keeps the old id, __init__ in a checklist item loses its underscores, pasted text loses its outer spaces; fix round 2 of 2, the last; Astra)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
   wave2/tempo-coach parked c67c01d (three tries used; Astra final re-review FAIL 2: memories bypass the wording guard and search admits everything when the lookup fails; five step inputs pass: mixed Hebrew, Markdown inside a word, 1/0, a trailing line break)
-  wave3/tempo-coach reviewing 900a3e0 (attempt 1 DONE: one guard for every source, nothing goes out when it cannot check, one strict step shape; coach walk 16 of 16 at both widths first run; Astra review running, M1 and M3 judged separately)
+  wave3/tempo-coach fixing 900a3e0 (Astra review FAIL 2, M1 and M3 both: the live correction is hidden, a lookup outage still sends guide text; odd durations and single-letter list marks pass; fix round 1, attempt 2 of 3; Opus)
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
@@ -27,6 +27,7 @@ TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the pri
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+13:00 wave3/tempo-coach review FAIL 2 (both halves, so no split merge yet). DECISIONS: the row that replaced an old fact is found through the replacement link and always shown while live, forgetting ends it, everything else quoting old wording stays held; a lookup outage sends no sources at all, built-in guide text included; any number must be followed by minute(s) and be 1 or 2, any other time word refuses, single letters as list marks refuse; the reviewer's frozen-test patch (empty lookup answers in two shared test doubles) applied as its own commit. Access proof: migrations (56), its undo and reapply, 27 SQL fixtures all true; walk running
 12:57 today last fix round DONE at cac8910; Opus re-review 2 started. Access proof past install, lint, typecheck again (test, build, database, walk running)
 12:44 access merge-proof said false at "every migration applies": my script's fault, not the branch's (initdb has no -q, so Postgres never started; and the SQL steps did not match the repo harness: migrations as project_admin in one transaction, fixtures need two seeded users and owner_id/other_id). Fixed, the database part tested alone on the wave branch (54 migrations, 27 fixtures, all true), both proofs restarted at 12:42 (access, then base). Everything before it was true: install, lint, typecheck, full test, scans, build, tests 4505 to 4534, skips 33 to 33. Pages re-review FAIL 4 (close neighbours of the fixed cases). DECISIONS for the last round: tasks always land at the top level; new ids on every paste path at any depth, never a duplicate id saved; characters through Milkdown's normal escapes, the bar being that typed text reads back as typed everywhere; plain text keeps its outer spaces; one setup line in the drafts test may change
 12:38 wave3/tempo-coach DONE at 900a3e0. Side effect it reported: a correction that only adds words ("I am Will" to "I am Will from Brighton") hid the new fact from the coach. CLARIFICATION for the review: the live fact that replaced an old one is the current truth and always goes to the model; every other row quoting old wording stays held back. Astra reviews M1 and M3 separately so a passing half can merge alone (supervising chat 12:02). Known limit: steps are English only
