@@ -131,6 +131,10 @@ import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-mod
 
 const task = tempoFence(newTaskBlock("Call"));
 for (const [name, source] of [
+	["clipboard", "## Head\n- [ ] tea\n- [x] milk\n```js\na\n\nb\n```\nTail"],
+	["arithmetic", "5 * 3 * 2 = 30"],
+	["identifier", "__init__"],
+	["tilde fence", "~~~js\ncode\n~~~"],
 	["mixed", "## Day\n\n- one\n- two\n\n* [ ] tea\n* [x] milk\n\n```js\ncode\n```\n\n" + pageLink(target, "Garden") + "\n" + task + "\n"],
 	["wave one", "Hello\n\n* [ ] tea\n" + task + "\n"],
 	["trailing line", "Hello\n"],
@@ -151,3 +155,12 @@ for (const [name, source] of [
 		}
 	});
 }
+
+test("the editor reads a dunder identifier as literal text", async () => {
+	const editor = await createPageEditor("__init__").enableView(false).create();
+	try {
+		expect(editor.action(ctx => ctx.get<(text: string) => { textContent: string }>("parser")("__init__").textContent)).toBe("__init__");
+	} finally {
+		await editor.destroy();
+	}
+});

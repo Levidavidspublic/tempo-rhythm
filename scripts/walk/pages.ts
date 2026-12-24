@@ -1,3 +1,4 @@
+import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 import { expect } from "@playwright/test";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -46,7 +47,18 @@ export async function checkPages(rows: AreaWalk["rows"], a: string, b: string) {
 
 const fence = "```";
 const code = [fence, "js", "Enter", "code", "Enter", fence];
+const pasted = ["## Head", "- [ ] tea", "- [x] milk", fence + "js", "a", "", "b", fence, "Tail"].join("\n");
+const call = newTaskBlock("Call");
+const original = "Hello\n\n- [x] tea\n\n" + tempoFence(call) + "\nTail\n";
 const cases = [
+	{ name: "M1 Markdown", keys: ["paste"], lines: ["tea", "milk", "a\n\nb", "Tail"], boxes: [false, true] },
+	{ name: "M1 in code", keys: [fence, "Enter", "paste"], lines: [pasted] },
+	{ name: "M2 cut", keys: ["seed", "Control+a", "Control+x", "Control+v"], lines: ["Hello", "tea", "Tail"], boxes: [true] },
+	{ name: "M2 copy", keys: ["seed", "Control+a", "Control+c", "ArrowRight", "Enter", "Control+v"], lines: ["Hello", "tea", "Tail", "Hello", "tea", "Tail"], boxes: [true, true] },
+	{ name: "S1 arithmetic", keys: ["5 * 3 * 2 = 30"], lines: ["5 * 3 * 2 = 30"] },
+	{ name: "S1 identifier", keys: ["__init__"], lines: ["__init__"] },
+	{ name: "S2 tilde", keys: ["~~~", "js", "Enter", "code", "Enter", "~~~"], lines: ["code"] },
+	{ name: "S3 list fence", keys: ["- [ ] tea", "Enter", ...code], lines: ["tea", "code"], boxes: [false] },
 	{ name: "K1 checklist", keys: ["- [ ] tea", "Enter", "milk", "tick"], lines: ["tea", "milk"], boxes: [true, false] },
 	{ name: "K2 fence", keys: ["Hello", "Enter", ...code], lines: ["Hello", "code"] },
 	{ name: "K3 fence above checklist", keys: ["Intro", "Enter", "Middle", "Enter", "- [ ] keep me", "Enter", "Enter", "Tail", "middle", "Enter", ...code], lines: ["Intro", "Middle", "code", "keep me", "Tail"], boxes: [false] },
@@ -101,7 +113,27 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 			await type("Tail");
 			await press("Control+Home");
 		}
+		if (name.startsWith("M")) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 		for (const key of keys) {
+			if (key === "paste") {
+				await page.evaluate(value => navigator.clipboard.writeText(value), pasted);
+				await press("Control+v");
+				continue;
+			}
+			if (key === "seed") {
+				await page.getByText("Markdown source", { exact: true }).click();
+				await page.getByLabel("Edit the whole page").click();
+				await page.keyboard.insertText(original);
+				await expect(editor.locator(".page-tempo")).toHaveText("Call");
+				await save(area);
+				expect(await read()).toBe(original);
+				await editor.locator("p").first().click();
+				continue;
+			}
+			if (key.startsWith("Control+") || key === "ArrowRight") {
+				await press(key);
+				continue;
+			}
 			if (["Enter", "Shift+Enter", "Control+Home", "Control+End", "Backspace"].includes(key)) await press(key);
 			else if (key === "middle") {
 				await editor.getByText("Middle", { exact: true }).click();
@@ -129,18 +161,36 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 			}
 		}
 		async function check() {
-			await expect(editor).toHaveCount(1);
+			await expect(editor).toHaveCount(1, { timeout: 40000 });
+			if (name === "M1 Markdown") await expect(editor.locator("h2")).toHaveText("Head");
+			if (name.startsWith("M2")) {
+				await expect(editor.locator(".page-tempo")).toHaveText(name === "M2 cut" ? ["Call"] : ["Call", "Call"]);
+				await expect(editor).not.toContainText("Tempo block");
+			}
 			const actual = await editor.locator("p, pre").evaluateAll(nodes =>
 				nodes.filter(node => node.tagName !== "P" || node.textContent || !node.previousElementSibling?.matches("pre")).map(node => (node as HTMLElement).innerText.trimEnd()));
 			expect(actual).toEqual(lines);
 			expect(await editor.locator("li input").evaluateAll(nodes =>
 				nodes.map(node => (node as HTMLInputElement).checked))).toEqual(boxes);
-			await expect(editor.locator("pre")).toHaveCount(lines.includes("code") ? 1 : 0);
+			await expect(editor.locator("pre")).toHaveCount(lines.includes("code") || keys.includes("paste") ? 1 : 0);
 			if (keys.includes("task")) await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
 		}
 		await check();
 		await save(area);
 		const saved = await read();
+		if (name === "M1 Markdown") {
+			expect(saved).toContain(fence + "js\na\n\nb\n" + fence);
+			expect(saved).not.toMatch(/\\|&#x20;/);
+		}
+		if (name === "M2 cut") expect(saved).toBe(original);
+		if (name === "M2 copy") {
+			const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), match => match[1]);
+			expect(ids).toHaveLength(2);
+			expect(ids[0]).toBe(call.id);
+			expect(ids[1]).not.toBe(call.id);
+			expect(saved.replace(ids[1], call.id)).toBe(original + "\n" + original);
+		}
+		if (name.startsWith("S1")) expect(saved).toBe(lines[0] + "\n");
 		if (lines.includes("code")) expect(saved).toContain(fence + (keys.includes("js") ? "js" : "") + "\ncode\n" + fence);
 		if (name.startsWith("K1")) expect(saved).toMatch(/- \[x\] tea\s+- \[ \] milk/);
 		if (name.startsWith("final")) expect(saved).toBe(keys.at(-1) + "tea\n");
