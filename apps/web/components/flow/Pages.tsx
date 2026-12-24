@@ -1,6 +1,9 @@
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
 import { FileText, LayoutTemplate } from "lucide-react";
-import { createContext, useContext, useLayoutEffect, useState } from "react";
+import { Blocks, PageLinks } from "./editor/Blocks";
+import { PageCoach } from "./editor/PageCoach";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { useEffect, useRef, createContext, useContext, useLayoutEffect, useState } from "react";
 import type { Timer } from "./Life";
 import type { CaptureDraft } from "./Capture";
 import Markdown from "react-markdown";
@@ -216,11 +219,14 @@ export function Prose({
   body,
   change,
   tick,
+  blocks,
 }: {
+  blocks?: boolean;
   body: string;
   change?: (body: string) => void;
   tick?: (id: string) => void;
 }) {
+  const { rows } = useFlow();
   return (
     <div className="stack">
       {parseTempoBlocks(body).map((s, i) => {
@@ -230,6 +236,12 @@ export function Prose({
               This block needs repair. Its original content will be kept.
             </p>
           );
+        if (s.kind === "markdown" && blocks && change) {
+          return <Blocks key={i} body={s.source} change={text =>
+            change(body.slice(0, s.start) + text +
+              (s.end < body.length && !text.endsWith("\n") ? "\n" : "") + body.slice(s.end))
+          } />;
+        }
         if (s.kind === "markdown")
           return change ? (
             <Area
@@ -249,9 +261,18 @@ export function Prose({
             <div key={i} className="prose" dir="auto">
               <Markdown
                 skipHtml
-                disallowedElements={["img", "a"]}
+                disallowedElements={["img"]}
                 unwrapDisallowed
-                components={{ h1: ({ children }) => <h2>{children}</h2> }}
+                components={{
+                  h1: ({ children }) => <h2>{children}</h2>,
+                  a: ({ href, children }) => {
+                    const id = /^\/notes\/([^/#?]+)(?:#.*)?$/.exec(href ?? "")?.[1];
+                    const linked = rows.notes.find((n) => n._id === id);
+                    return linked ? (
+                      <To className="text" screen="page" id={linked._id}>{linked.title}</To>
+                    ) : <>{children}</>;
+                  },
+                }}
               >
                 {s.source}
               </Markdown>
@@ -320,6 +341,7 @@ export function MarkdownEditor({
     }
     drafts.flush();
   }, [drafts, scope, title, body, inline, saved, conflict]);
+  const plain = parseTempoBlocks(body).every(part => part.kind === "markdown");
   const [winner, found] = useState<Note>();
   if (conflict) {
     return (
@@ -396,7 +418,7 @@ export function MarkdownEditor({
         </div>
       </div>
       {(title !== saved.title || body !== saved.body) && <output>Unsaved changes</output>}
-      <Prose
+      <Prose blocks
         body={body}
         change={preview ? undefined : set}
         tick={(id) =>
@@ -408,6 +430,13 @@ export function MarkdownEditor({
           })
         }
       />
+      {note && <PageLinks id={note._id} body={body} change={preview ? undefined : set} />}
+      {note && !plain && (
+        <p>Coach drafts are unavailable here because rewriting the page could remove Tempo blocks.</p>
+      )}
+      {note && plain && <PageCoach key={note._id} noteId={note._id}
+        dirty={body !== saved.body || title !== saved.title || !!inline}
+        onText={text => { set(text); markSaved({ title, body: text }); }} />}
       {!preview && (
         <div className="line">
           <Field
@@ -459,10 +488,17 @@ export function MarkdownEditor({
   );
 }
 function PeriodPage({ period }: { period: "daily" | "weekly" }) {
-  const { id, day, rows } = useFlow();
+  const { id, day, rows, mock, run } = useFlow();
   const [date, set] = useState(period === "weekly" ? (isoMonday(id) ?? week(day)) : day);
+  const opening = useRef("");
   const diff = period === "weekly" ? 7 : 1;
   const note = rows.notes.find((n) => n.pageType === period && n.date === date);
+  const needsDaily = !mock && period === "daily" && !note;
+  useEffect(() => {
+    if (!needsDaily || date !== day || opening.current === date) return;
+    opening.current = date;
+    run(() => callFlow("pages","open_daily",{ date }));
+  }, [date, day, needsDaily, run]);
   return (
     <>
       <div className="line period-nav">
@@ -470,7 +506,9 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
         <bdi>{date}</bdi>
         <Button onClick={() => set(shift(date, diff))}>Next</Button>
       </div>
-      <MarkdownEditor key={date} note={note} date={date} period={period} />
+      {needsDaily ? <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>
+        Open daily page
+      </Button> : <MarkdownEditor key={date} note={note} date={date} period={period} />}
     </>
   );
 }
@@ -658,7 +696,7 @@ function Templates() {
               "page",
               await create("notes", {
                 title: value(d, "title"),
-                body: emptyPage("plain"),
+                body: "",
                 pageType: "plain",
               })
             )
@@ -670,6 +708,7 @@ function Templates() {
       ) : (
         <Links primary="builder" to={["builder", "sketch", "modules"]} />
       )}
+      {screen === "newPage" && <PageCoach />}
       <h2>Preview a template</h2>
       <div className="collection">
         {library.map((item) => (
