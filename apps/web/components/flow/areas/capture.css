@@ -34,3 +34,7 @@
 .tf[data-tempo-flow] .capture ul {
   list-style: disc;
 }
+/* One step to edit: the text and its Remove button stand on one line. */
+.tf[data-tempo-flow] .break-down form > .line {
+  align-items: end;
+}
