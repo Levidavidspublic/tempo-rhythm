@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-23 23:58 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 00:17 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today building b472e7f (Astra; review Opus)
@@ -11,14 +11,16 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-pages reviewing f61f7c0 (Astra builder DONE; Opus review running)
   wave1/tempo-coach building b472e7f (Opus; review Astra)
   wave1/tempo-reach building b472e7f (Opus; review Astra)
-  wave1/tempo-jobs building b472e7f (Astra; review Opus)
+  wave1/tempo-jobs reviewing 39c6a54 (Astra builder DONE; Opus review running)
   wave1/tempo-link building b472e7f (Opus; lead's tool: one-port private test link with test inbox page, throwaway Postgres; review Astra)
-  wave0/tempo-card-times queued for the next free slot (ProposalCard: show UTC offset when a time repeats at a clock change, keep fractional seconds, pre-1970 minute bug)
+  wave0/tempo-card-times building b472e7f (Astra; review Opus) (ProposalCard: show UTC offset when a time repeats at a clock change, keep fractional seconds, pre-1970 minute bug)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
 TEST LINK none
 NEEDS AMIT none
-UNKNOWN DEEPINFRA_API_KEY on boat: not checked yet, the test link runs on the fake model until it is
+UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+00:16 heavy queue had 21 waiting commands; added ~/w/heavy (two slots, slot 1 is the old lock, so never more than two heavy jobs at once); reviews now run lint, typecheck, own tests and the area walk, and the full suite runs once on the merged tree. Load 60 was mostly boat's own disk snapshot (ps on boat)
+00:03 wave1/tempo-jobs builder DONE at 39c6a54: unit 5,151 pass, 261 browser pass, migrations+undo exit 0, walk 10 goal checks at both widths, B 0 runs (~/w/reports/wave1-tempo-jobs.md); Opus review started; card-times fix started (Astra)
 23:57 test-link builder started in the free slot (route ~/w/routes/wave1-tempo-link.md); Opus review of pages started
 23:39 boat replaced its Claude sign-in at 23:34; w1-reach, w1-capture, w1-coach stopped with "OAuth token revoked". Supervising chat fixed run-worker.sh and resumed all three (~/w/inbox.md). Not counted as a try
 23:36 wave1/tempo-pages builder DONE at f61f7c0: unit 5,150 pass, 261 browser pass, migrations+undo exit 0, walk 30 PASS incl. backlinks and privacy (~/w/reports/wave1-tempo-pages.md); not passed until reviewed
