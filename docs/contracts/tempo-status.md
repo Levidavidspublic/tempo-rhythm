@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 10:34 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 10:52 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -20,12 +20,13 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave2/tempo-today review waiting (T1-T5 built; walk timeouts under load; stuck button waits for coach's operation; Opus review when load is under 16)
   wave2/tempo-jobs waiting (the planner knows its tools and says what it cannot do; Astra; review Opus)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
-  wave3/tempo-base building 610b2b6 (doors for rooms, updates, keys, guide: own files, menu entries, proxy paths, operation tables; Opus; review Astra)
+  wave3/tempo-base lead follow-up 4f9f267 (built: four areas with their own files, screens, proxy paths, operation tables; follow-up opens the frozen contract, menu and tick entries and /rooms/<id>; then Astra review)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
 TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the private address at 390 and 1280 (sign-in, brain dump, Suggest my day, bad day, chat, stuck, morning message, a job). Memory fails: fixed in coach. Pages not tried yet
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+10:52 wave3/tempo-base DONE at 4f9f267. Lead answers: apply its patch to the frozen contract.ts, Zen.tsx, Settings.tsx in one separate commit; open /rooms/<id> and /needs-you for approved sessions (tempo-wave.md section 3); add an empty updates entry to the tick; DECISIONs R1-R6, U1-U7, K1-K5, G1-G6 confirmed. It also found why reach: start fails by day on merged trees: the walk's tick step runs at the real time first and leaves a real morning message. Not load. Its fix moves the tick step; until it merges, merge-proof.sh lists reach: start as known. Load 26: coach last round and today review still wait for load under 16
 10:34 coach re-review FAIL 2 (attempt 2 of 3). DECISION for the last round: one guard in the app removes every replaced or forgotten wording from everything sent to the model and from search results (NFC, lower case, white space only), so the database locale cannot decide; one step validator on the first answer and every retry, the repetition arithmetic removed, tests that accepted two-sentence or repeat steps now assert refusal. Today builder ended on walk timeouts under load; its stuck button needs coach's operation; Opus review queued for load under 16
 10:28 pages builder ended at 7e7dced: Milkdown in, every K step passes at 390; at 1280 one reload timed out on the last of three walks (an earlier walk: 70 PASS, 0 FAIL) at load 17 to 24. Under the load rule that is run again alone before anyone calls it a bug: the Opus review does that, and starts when load is under 16
 10:25 access review FAIL 8. DECISIONs: pre-approval opens the gate only at verification; agent sign-out, password change and switch-off end every earlier session for data too; the cap reserves an upper bound before the call (characters/2 + 200, full max_tokens) and refuses before dispatch; a counter error never lets a code through; spend follows the visit id. One separate commit may register access in the shared test lists (walk, e2e, SQL denial matrix, preview smoke), never loosening a check. Fix round 1 and the coach re-review started when load fell under 16
