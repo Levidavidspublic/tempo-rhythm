@@ -1,6 +1,7 @@
 // "I'm stuck" (docs/contracts/tempo-wave.md section 10, goal 4): one step of two minutes or less, then the next.
 // The Coach screen and the chat both use it. No clock, no network: the caller passes `ask`.
 import { dialMessage } from "./coach-dial";
+import { isList, saidMinutes } from "./coach-step";
 import type { ChatMessage } from "./provider";
 
 export const MAX_STEP_MINUTES = 2;
@@ -54,58 +55,6 @@ const same = (a: string, b: string) => {
   const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   return plain(a) === plain(b);
 };
-const NUMBERS: Record<string, number> = Object.fromEntries(
-  "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
-    .split(" ")
-    .map((word, n): [string, number] => [word, n])
-    .concat("twenty thirty forty fifty sixty seventy eighty ninety".split(" ").map((word, n) => [word, (n + 2) * 10]))
-    .concat([["a", 1], ["an", 1], ["another", 1], ["couple", 2], ["half", 0.5], ["few", 3], ["several", 7], ["many", 10], ["some", 3]])
-);
-const WORD = `(?:${Object.keys(NUMBERS).join("|")}|hundred)`;
-const TIME = new RegExp(
-  `(?<![\\p{L}\\d.])(\\d+(?:[.,]\\d+)?|${WORD}(?:(?:\\s+and\\s+|[\\s-]+)${WORD})*)[\\s-]*` +
-    "(?:(?:of|a|more|full|whole|good|solid|short|quick|extra|entire|or so|to)[\\s-]+)*" +
-    "(seconds?|secs?|s|minutes?|mins?|m)(?![\\p{L}\\d])(\\s+and\\s+a\\s+half)?",
-  "giu"
-);
-/** "8", "eight", "twenty-five", "one hundred and eighty". */
-function amount(words: string) {
-  if (/^\d/.test(words)) return Number(words.replace(",", "."));
-  let total = 0;
-  for (const word of words.toLowerCase().split(/[\s-]+/)) {
-    if (word === "hundred") total = Math.max(total, 1) * 100;
-    // "a few" and "a couple" are not one more.
-    else if (word !== "and" && !(/^(?:a|an)$/.test(word) && words.includes(" "))) total += NUMBERS[word] ?? 0;
-  }
-  return total || 1;
-}
-/** Minutes that the words of a step ask for, all together. An hour, a day and longer are always too long. */
-function saidMinutes(step: string) {
-  if (/\b(?:\d+\s*h|hours?|\d*\s*hrs?|pomodoros?|all (?:day|morning|afternoon|evening|night))\b/i.test(step)) return Infinity;
-  if (/\b(?:\d+|two|three|four|five|six|seven|few|several)[\s-]+(?:days?|weeks?)\b/i.test(step)) return Infinity;
-  // Hebrew: an hour, or minutes that are not "two minutes".
-  if (/(?<!\p{L})ה?(?:שעה|שעות|שעתיים)(?!\p{L})/u.test(step)) return Infinity;
-  const hebrew = [...step.matchAll(/(\S+)\s+דקות/gu)].some((m) => !/^ל?(?:[12]|שתי)$/u.test(m[1]));
-  if (hebrew) return Infinity;
-  // "1 to 5 minutes" is up to five, and only its last number has the unit.
-  return [...step.matchAll(TIME)].reduce(
-    (sum, [, words, unit, half]) => sum + (amount(words) + (half ? 0.5 : 0)) / (/^s/i.test(unit) ? 60 : 1),
-    0
-  );
-}
-/** More than one line, a line that starts like a list, or two or more items in one line. */
-function isList(words: string) {
-  const text = words.trim();
-  const marks = text.match(/(?:^|\s)(?:step\s+\d+\b|\(?(?:\d{1,2}|[a-z])[.)](?=\s)|[-*•–](?=\s)|[①-⑳])/giu) ?? [];
-  return (
-    /[\r\n]/.test(text) ||
-    marks.length > 1 ||
-    /^(?:step\s+\d+\b|\(?(?:\d{1,2}|[a-z])[.)]\s|[-*•–]\s|[①-⑳])/iu.test(text) ||
-    /^first(?:ly)?\b[,:].*\b(?:then|second(?:ly)?|next|after that)\b/i.test(text) ||
-    /;\s*\S/.test(text)
-  );
-}
-
 /** The AI's answer, or null when it is not one new step of two minutes or less. */
 export function parseStep(answer: string, used: readonly string[]): { step: string; minutes: number } | null {
   let raw: unknown;
