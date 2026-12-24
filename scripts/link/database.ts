@@ -2,12 +2,12 @@
 import { SQL } from "bun";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { ports } from "./ports";
 
-export const PG_PORT = 55600;
 const PG_BIN = process.env.PG_BIN ?? "/usr/lib/postgresql/16/bin";
 const DB = "tempo_link";
 
-/** The four invented accounts. Nobody else can sign in. */
+/** The four invented accounts that are always there. Other people sign up. */
 export const accountNames = ["a", "b", "pending", "admin"] as const;
 export type Account = { id: string; name: (typeof accountNames)[number]; email: string };
 export const addressOf = (name: string, run: string) => `${name}-${run}@example.invalid`;
@@ -22,7 +22,7 @@ function pg(tool: string, ...args: string[]) {
 }
 
 const connect = (dir: string, database: string, max = 1) =>
-	new SQL({ adapter: "postgres", path: `${dir}/.s.PGSQL.${PG_PORT}`, username: "postgres", database, max });
+	new SQL({ adapter: "postgres", path: `${dir}/.s.PGSQL.${ports.postgres}`, username: "postgres", database, max });
 
 const running = (dir: string) => existsSync(join(dir, "data/PG_VERSION")) && pg("pg_ctl", "-D", join(dir, "data"), "status") === 0;
 
@@ -37,7 +37,7 @@ export async function startPostgres(dir: string) {
 	if (!existsSync(join(data, "PG_VERSION")) && pg("initdb", "-D", data, "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8") !== 0)
 		throw Error("initdb failed");
 	stopPostgres(dir); // Left over from a run that was killed.
-	if (pg("pg_ctl", "-D", data, "-l", join(dir, "pg.log"), "-o", `-k '${dir}' -h '' -p ${PG_PORT}`, "-w", "start") !== 0)
+	if (pg("pg_ctl", "-D", data, "-l", join(dir, "pg.log"), "-o", `-k '${dir}' -h '' -p ${ports.postgres}`, "-w", "start") !== 0)
 		throw Error("Postgres did not start. Read " + join(dir, "pg.log"));
 	const admin = connect(dir, "postgres");
 	try {

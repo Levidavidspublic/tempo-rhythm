@@ -6,7 +6,7 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -18,6 +18,7 @@ import {
   type LabelWords,
   type ModelOption,
 } from "@/lib/ai/models";
+import type { Fact } from "@/lib/ai/coach-memory";
 import { SEARCH_DEBOUNCE_MS } from "@/lib/coach-threads";
 import {
   type ChatThreadSummary,
@@ -25,6 +26,7 @@ import {
   parseThreadSummaries,
   splitArchived,
 } from "@/lib/conversationHistory";
+import type { Proposal } from "@/lib/insforge/flow/contract";
 import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { parseChips, type SourceChip } from "@/lib/sources/search";
@@ -197,6 +199,20 @@ export type UniversalChatViewProps = {
   uploads?: readonly UploadChip[];
   uploading?: boolean;
   onUpload?: (file: File) => void;
+  /** The page around it already has the title. */
+  embedded?: boolean;
+  /** Shown between the messages and the composer. */
+  cards?: ReactNode;
+  /** Shown instead of the composer's Send, for a message that must not go to an AI. */
+  help?: ReactNode;
+};
+
+/** What one answer asks the person to decide. `proposals` is null when the cards could not be made. */
+export type MadeCards = { id: string; proposals: Proposal[] | null; forget: Fact[] };
+export type ChatCards = {
+  /** The saved chat the person opened, or null for a new one. */
+  opened: string | null;
+  made: readonly MadeCards[];
 };
 
 export type UploadChip = { id: string; name: string; status: SourceStatus; chunks: number };
@@ -250,7 +266,13 @@ export function UniversalChatView(props: UniversalChatViewProps) {
       data-component="UniversalChat"
       aria-labelledby={`${inputId}-title`}
     >
-      <h1 id={`${inputId}-title`}>{t("uc.title")}</h1>
+      {props.embedded ? (
+        <h2 id={`${inputId}-title`} className="tp-sr-only">
+          {t("uc.title")}
+        </h2>
+      ) : (
+        <h1 id={`${inputId}-title`}>{t("uc.title")}</h1>
+      )}
       <p className="tp-muted tp-small">{t("uc.sub")}</p>
       {notice ? <p className="tp-small tp-muted">{notice}</p> : null}
       <div className="tp-coach-thread" data-component="UniversalThread" aria-live="polite">
@@ -284,6 +306,8 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           </output>
         ) : null}
       </div>
+      {props.cards}
+      {props.help}
       <form
         className="tp-composer"
         data-component="Composer"
@@ -352,7 +376,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               className="tp-btn tp-btn--primary tp-btn--sm"
               type="submit"
               style={{ marginInlineStart: "auto" }}
-              disabled={busy || !input.trim()}
+              disabled={busy || !input.trim() || !!props.help}
             >
               {t("uc.send")}
             </button>
@@ -410,8 +434,19 @@ export function toTurns(raw: unknown): Turn[] {
   });
 }
 
-export function UniversalChat() {
+export type UniversalChatProps = {
+  embedded?: boolean;
+  /** Draws the cards. Without it the server makes none, because nobody could answer them. */
+  cards?: (state: ChatCards) => ReactNode;
+  /** Help to show for this text. While there is any, the text is not sent. */
+  help?: (text: string, clear: () => void) => ReactNode;
+};
+
+export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}) {
   const { t } = useLocale();
+  const [opened, setOpened] = useState<string | null>(null);
+  const [made, setMade] = useState<MadeCards[]>([]);
+  const wantsCards = !!cards;
   const [models, setModels] = useState<ModelOption[]>([
     { id: DEFAULT_MODEL_ID, label: "", byok: false },
   ]);
@@ -501,14 +536,21 @@ export function UniversalChat() {
     async (q: string) => {
       const run = ++listRun.current;
       setListLoading(true);
+      // A search that failed shows no chats: the ones on the screen are not its results.
+      const failed = () => {
+        setListError(t("uc.historyError"));
+        if (!q.trim()) return;
+        setChats([]);
+        setArchived([]);
+      };
       try {
         const [main, old] = await Promise.all([
           call({ op: "threads", q }),
           call({ op: "threads", q, archived: true }),
         ]);
         if (run !== listRun.current) return;
-        if (!Array.isArray(main.chats) || !Array.isArray(old.chats)) {
-          setListError(t("uc.historyError"));
+        if (main.error || old.error || !Array.isArray(main.chats) || !Array.isArray(old.chats)) {
+          failed();
           return;
         }
         const all = splitArchived([
@@ -520,7 +562,7 @@ export function UniversalChat() {
         setListError(null);
         setNow(Date.now());
       } catch {
-        if (run === listRun.current) setListError(t("uc.historyError"));
+        if (run === listRun.current) failed();
       } finally {
         if (run === listRun.current) setListLoading(false);
       }
@@ -545,6 +587,8 @@ export function UniversalChat() {
           stopSpeaking();
           setChatId(id);
           setTurns(toTurns(chat.turns));
+          setOpened(id);
+          setMade([]);
           setUploads([]);
           setNotice(null);
         } else {
@@ -578,21 +622,33 @@ export function UniversalChat() {
     stopSpeaking();
     setChatId(null);
     setTurns([]);
+    setOpened(null);
+    setMade([]);
     setUploads([]);
     setError(null);
     setNotice(null);
   }, [busy]);
 
+  const helping = help?.(input, () => setInput(""));
+  const blocked = !!helping;
   const send = useCallback(async () => {
     const text = input.trim();
-    if (!text || busy) return;
+    if (!text || busy || blocked) return;
     const history = turns.slice(-20).map(({ role, content }) => ({ role, content }));
     setTurns((all) => [...all, { id: newId(), role: "user", content: text }]);
     setInput("");
     setError(null);
     setBusy(true);
     try {
-      const out = await call({ op: "ask", text, model, intensity, history, chatId });
+      const out = await call({
+        op: "ask",
+        text,
+        model,
+        intensity,
+        history,
+        chatId,
+        ...(wantsCards ? { cards: true } : {}),
+      });
       if (typeof out.text === "string" && out.meta) {
         const meta = out.meta as AnswerMeta;
         const answerId = newId();
@@ -607,6 +663,15 @@ export function UniversalChat() {
             artifact: parseArtifact(out.artifact) ?? undefined,
           },
         ]);
+        if (wantsCards)
+          setMade((all) => [
+            ...all,
+            {
+              id: answerId,
+              proposals: Array.isArray(out.proposals) ? (out.proposals as Proposal[]) : null,
+              forget: Array.isArray(out.forget) ? (out.forget as Fact[]) : [],
+            },
+          ]);
         maybeAutoRead(readAloud, answerId, String(out.text), speechLang);
         if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
@@ -619,7 +684,7 @@ export function UniversalChat() {
     } finally {
       setBusy(false);
     }
-  }, [busy, chatId, input, intensity, loadChats, model, query, readAloud, speechLang, t, turns]);
+  }, [blocked, busy, chatId, input, intensity, loadChats, model, query, readAloud, speechLang, t, turns, wantsCards]);
 
   return (
     <div
@@ -668,6 +733,9 @@ export function UniversalChat() {
           uploads={uploads}
           uploading={uploading}
           onUpload={(file) => void upload(file)}
+          embedded={embedded}
+          cards={cards?.({ opened, made })}
+          help={helping}
         />
       </div>
     </div>
