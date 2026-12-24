@@ -71,7 +71,7 @@ export function planLimits(request: string) {
 
   function check(steps: unknown, missing: unknown) {
     for (const name of Array.isArray(missing) ? missing : []) {
-      if (typeof name === "string" && Object.prototype.hasOwnProperty.call(reasons, name)) gaps.add(name as keyof typeof reasons);
+      if (typeof name === "string" && Object.hasOwn(reasons, name)) gaps.add(name as keyof typeof reasons);
       else {
         rejected = true;
         if (typeof name === "string") detect(name);
@@ -85,7 +85,13 @@ export function planLimits(request: string) {
       } else {
         retry = true;
         rejected = true;
-        detect(JSON.stringify(step));
+        // A field named "text" is not a request to send a message.
+        if (typeof step === "string") detect(step);
+        else if (step && typeof step === "object") {
+          for (const value of Object.values(step)) {
+            if (typeof value === "string") detect(value);
+          }
+        }
       }
     }
     return { plan, retry };
