@@ -1,7 +1,7 @@
 # The private test link: results
 
-status: done, waiting for review
-branch: wave1/tempo-link  code head: bbeb73e (the commit that adds this file follows it)
+status: fix round 1 done, waiting for review
+branch: wave1/tempo-link  code head: 9ae3acd (the commit that updates this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
@@ -33,7 +33,7 @@ bun scripts/tempo-link.ts <tree> --check   # separate data, a real browser, exit
 On this machine the address is `http://localhost:3200`. The script prints the four test addresses and the full inbox address.
 The run id and the inbox key stay the same until `--fresh`, so a saved link keeps working.
 
-**For a private address:** the link listens on 127.0.0.1 only. The lead publishes port 3200, for example with `host 3200 --localhost --private`. I did not do that.
+**For a private address:** the link listens on 127.0.0.1 only, and no setting changes that. The lead publishes port 3200, for example with `host 3200 --localhost --private`. I did not do that.
 It must be HTTPS: the app's sign-in cookies are refused on a plain `http://` address other than localhost.
 If sign-in does not go on after the email address, the forwarder hides the public address. Then start with `TEMPO_LINK_ORIGIN=https://<the public address>`.
 
@@ -54,10 +54,11 @@ If sign-in does not go on after the email address, the forwarder hides the publi
 ## AI
 
 - Without `DEEPINFRA_API_KEY` in the environment: the fake model. The chat's model menu, the start text and the inbox page all say "fake model".
+- The script asks only whether that name is set and not empty. It never looks at what the key holds. A key of only spaces therefore counts as set.
 - With it: `deepseek-ai/DeepSeek-V4.1-Flash-1214`, `TEMPO_AI_DAILY_BUDGET_USD=5`. The key goes to the app's server process only.
 - At every start with the key, the script first spends invented money through the served tree's own budget code until it refuses. If it does not refuse by $5, the link does not start.
 
-## Checks
+## Checks (first round, at bbeb73e)
 
 | Q | Command | Exit | Result |
 |---|---|---|---|
@@ -96,3 +97,33 @@ The whole test suite and the full walk were not run. No app file changed.
 - The model has no price in `prices.ts`, so each call counts as $2 per million tokens. The contract says $0.20 in and $0.60 out. The limit therefore stops early, well before a real $5.
 - The app's own `/` page does not work behind `next start` on 127.0.0.1: it goes to sign-in, and gives 500 with a forwarded `https`. The link opens the app at `/` instead.
 - The build and `--check` wait for `~/w/heavy`. With all the builders at work, that wait was between 1 and 95 minutes. A restart does not build again unless the app's code changed, so build once before the link is needed.
+
+## Fix round 1
+
+Each item has its own commit. The unit tests passed at each one.
+
+| Item | Commit | What changed | Test in `tests/unit/tempo-link.test.ts` |
+|---|---|---|---|
+| M1 | e8d701b | `TEMPO_LINK_HOST` is gone. `openDoor` in `scripts/link/front.ts` always binds 127.0.0.1 | "listens on 127.0.0.1 only, also when a setting asks for more" |
+| M2 | ffec4b9 | `hasRealModel` checks that the name is set and not empty. The key goes to the app's server unchanged | "the key is not inspected: any text that is not empty counts, and goes on unchanged". The old test no longer expects spaces to count as no key |
+| S1 | 94afece | The inbox key is compared by byte length first | "refuses a wrong key with as many characters but more bytes" |
+| S2 | 9ae3acd | git gets `PATH` and `HOME` only (`scripts/link/git.ts`) | "git gets PATH and HOME, and never the key" |
+
+Checks at 9ae3acd, each through `/home/user/w/heavy`:
+
+| Command | Exit | Result |
+|---|---|---|
+| `bun run lint` | 0 | 5 of 5 tasks, from the cache |
+| `bun run typecheck` | 0 | 5 of 5 tasks, from the cache. It does not cover `scripts/` |
+| `bunx tsc --noEmit --strict ... scripts/tempo-link.ts` | 0 | No errors in the link's own files |
+| `env -u CLAUDECODE bun test tests/unit/tempo-link.test.ts` | 0 | 19 pass, 0 fail |
+| `bun scripts/tempo-link.ts --check` | 0 | CHECK PASS at 390 and 1280, port 3200 only. It used the build that was there |
+| `TEMPO_LINK_HOST=0.0.0.0 bun scripts/tempo-link.ts`, with an empty data folder, then Ctrl-C | 0 | Inbox: 403 with no key, a wrong key, and a wrong key of 32 two-byte characters. `/sign-in`: 200. 3200, 47300 and 47301 listened on 127.0.0.1 only, and 127.0.0.2:3200 refused the connection. After the stop, no listener and no Postgres were left |
+| `git diff --check b472e7f..HEAD` | 0 | Only the route's allowed files changed |
+
+Not run: the whole test suite and a new build (the lead runs them on the merged tree), and a start with a key, real or invented. The unit tests cover the key's path.
+
+Seen, not changed, because this round does not include it:
+
+- `--check` still prints the full inbox address (the review's third "should fix").
+- `buildTurn` in `scripts/tempo-link.ts` knows two of the three heavy slots. If the link runs behind `heavy` in the third slot and has to build, it waits for a second slot. Started without `heavy`, as described above, it takes one slot.
