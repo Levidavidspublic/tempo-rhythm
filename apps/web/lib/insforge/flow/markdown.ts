@@ -1,6 +1,24 @@
 import { parseTempoBlocks, serializeTempoBlocks } from "@tempo/utils";
-import { tempoFence } from "@/lib/editor/markdown-model";
+import { newBlockId, tempoFence } from "@/lib/editor/markdown-model";
 import { fail, ulid } from "./contract";
+
+// The codec flags later copies as broken. Validate each in isolation so
+// unrelated damaged fences and every byte outside the copies stay intact.
+export function uniqueTaskIds(body: string) {
+  const segments = parseTempoBlocks(body);
+  const taken = new Set(segments.flatMap(part => part.kind === "valid" ? [part.block.id] : []));
+  for (const part of segments) {
+    if (part.kind !== "broken" || part.errorCode !== "duplicate_id") continue;
+    const [copy] = parseTempoBlocks(part.source);
+    if (copy?.kind !== "valid" || copy.block.type !== "task") continue;
+    let id = newBlockId();
+    while (taken.has(id)) id = newBlockId();
+    taken.add(id);
+    const ending = part.source.match(/(\r\n?|\n)$/)?.[0] ?? "";
+    part.source = tempoFence({ ...copy.block, id }).trimEnd() + ending;
+  }
+  return serializeTempoBlocks(segments);
+}
 
 export function toggleBlock(body: string, id: string) {
   const segments = parseTempoBlocks(body);

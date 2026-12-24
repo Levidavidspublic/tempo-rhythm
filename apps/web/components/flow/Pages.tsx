@@ -3,14 +3,14 @@ import { FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
 import { PageCoach } from "./editor/PageCoach";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { useEffect, useRef, createContext, useContext, useLayoutEffect, useState } from "react";
+import { useEffect, useRef, createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
 import type { Timer } from "./Life";
 import type { CaptureDraft } from "./Capture";
 import Markdown from "react-markdown";
 import { newTaskBlock, tempoFence } from "@/lib/editor/markdown-model";
 import { fail, type Period, type Row, reason, validId } from "@/lib/insforge/flow/contract";
 import { isoMonday, shift, validDay, week } from "@/lib/insforge/flow/dates";
-import { emptyPage, independent, toggleBlock } from "@/lib/insforge/flow/markdown";
+import { emptyPage, independent, toggleBlock, uniqueTaskIds } from "@/lib/insforge/flow/markdown";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
 import { templatePageDraft } from "@/lib/template-pages";
 import {
@@ -318,7 +318,10 @@ export function MarkdownEditor({
     return { base, draft };
   });
   const [title, name] = useState(initial.draft?.title ?? initial.base.title);
-  const [body, set] = useState(initial.draft?.body ?? initial.base.body);
+  const [raw, set] = useState(initial.draft?.body ?? initial.base.body);
+  // Give the editor and both save paths the same ids, even if the first
+  // action on a legacy page is ticking the second copy.
+  const body = useMemo(() => uniqueTaskIds(raw), [raw]);
   const [saved, markSaved] = useState(initial.base);
   const [preview, show] = useState(false);
   const [inline, write] = useState(initial.draft?.inline ?? "");
@@ -422,7 +425,7 @@ export function MarkdownEditor({
             const next = toggleBlock(body, id);
             await save(next);
             markSaved({ title, body: next });
-            set((current) => (current === body ? next : current));
+            set((current) => (current === raw ? next : current));
           })
         }
       />
