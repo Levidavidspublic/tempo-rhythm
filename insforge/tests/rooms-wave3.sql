@@ -24,6 +24,11 @@ begin
   perform public.room(person,'add_agent',jsonb_build_object('room',r,'kind','builtin','handle','scribe','display_name','Scribe','connection_ref','shared'));
   perform public.room(person,'add_agent',jsonb_build_object('room',s,'kind','builtin','handle','writer','display_name','Writer','connection_ref','shared'));
   perform public.room(person,'add_agent',jsonb_build_object('room',s,'kind','builtin','handle','scribe','display_name','Another','connection_ref','different'));
+  perform public.room(person,'add_agent',jsonb_build_object('room',r,'kind','builtin','handle','tax','display_name','Tax'));
+  perform public.room(person,'add_agent',jsonb_build_object('room',s,'kind','builtin','handle','coach','display_name','Coach'));
+  assert jsonb_array_length(public.flow_rooms(person,'agent_rooms',jsonb_build_object('roomId',r,'handle','tax'))->'rooms')=1;
+  perform public.room(person,'add_agent',jsonb_build_object('room',s,'kind','builtin','handle','tax','display_name','Tax'));
+  assert jsonb_array_length(public.flow_rooms(person,'agent_rooms',jsonb_build_object('roomId',r,'handle','tax'))->'rooms')=2;
   perform public.room(person,'rule_add',jsonb_build_object('room',r,'from_handle','*','to_handle','*','verbs',array['chat'],'needs_approval',false));
   spec := jsonb_build_object('roomId',r,'handle','scribe','reviewed',tools);
   assert jsonb_array_length(public.flow_rooms(person,'agent_rooms',spec)->'rooms')=2;
@@ -61,6 +66,9 @@ begin
   assert public.flow_rooms(person,'answer_change',yes||'{"reviewed":[]}')->>'error'='stale';
   assert public.room(person,'decide',yes||'{"decision":"approved"}')->>'ok'='false';
   assert public.flow_rooms(person,'change',yes)->'change'=card;
+  response := public.flow_rooms(person,'agent_save',spec||'{"role":"Writer","instructions":"Use short lines."}');
+  assert response#>>'{agent,role}'='Writer';
+  spec := spec||jsonb_build_object('version',response#>'{agent,version}');
   assert public.flow_rooms(person,'answer_change',yes)->>'run'='true';
   assert public.flow_rooms(person,'answer_change',yes)->>'run'='false';
   assert public.flow_rooms(person,'change',yes)#>>'{change,status}'='approved';

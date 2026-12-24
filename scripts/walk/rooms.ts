@@ -120,8 +120,11 @@ export const steps: AreaStep[] = [
         "paper",
         "append",
         "The current value is unknown.",
-        after,
+        "line Plant two rows of peas.",
       ]);
+      await preview.getByText("Show exact input").click();
+      await expect(preview.locator("code")).toHaveText(after);
+      await expect(preview.locator("code")).toBeVisible();
       for (const op of ["decide", "decide_job"]) {
         const res = await page.request.post(beta + "/api/rooms", {
           headers: { "x-tempo-session": "1" },
@@ -189,6 +192,37 @@ export const steps: AreaStep[] = [
       expect(check.agent.error).toBe("missing");
       expect(check.card.error).toBe("missing");
       await fits(walk);
+    },
+  },
+  {
+    name: "save a draft after Tempo updates the brief",
+    needs: ["reload and check the other account"],
+    async run(walk) {
+      const { page, button, flow, rows, user, width } = walk;
+      await flow("rooms");
+      await button("New room").click();
+      await page.getByLabel("Room name").fill("Draft " + width);
+      await page.getByRole("checkbox", { name: /Coach/ }).check();
+      await button("Create room").click();
+      await button("Edit brief").click();
+      const purpose = page.getByLabel("Purpose", { exact: true });
+      await purpose.fill(brief);
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      const read = () => rows`select version,purpose,decisions from room_briefs where user_id=${user.id} and room_id=${id}`;
+      expect((await read())[0].purpose).toBeNull();
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("@coach what did we decide?");
+      await button("Send").click();
+      await expect(page.locator('[data-sender="agent"]')).toHaveCount(1);
+      const line = { by: "auto", text: "Ship the beta on Friday" };
+      await expect.poll(async () => (await read())[0].decisions).toContainEqual(line);
+      await button("Save brief").click();
+      await page.getByText("The brief changed while you were typing. Your words are still here. Check them, then save.").waitFor();
+      await expect(purpose).toHaveValue(brief);
+      await expect(page.getByLabel("Decisions", { exact: true })).toHaveValue(line.text);
+      await fits(walk);
+      await button("Save brief").click();
+      await button("Edit brief").waitFor();
+      expect((await read())[0]).toMatchObject({purpose:brief, decisions:[line]});
     },
   },
 ];
