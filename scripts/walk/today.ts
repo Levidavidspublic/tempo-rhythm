@@ -37,10 +37,33 @@ async function drag(page: Page, title: string) {
   assert(box);
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
+  // Half an hour on the rule, as long as it is drawn here.
+  const half = await handle.evaluate((el) => {
+    const rule = el.closest<HTMLElement>("[data-rule]")!;
+    return (rule.offsetHeight / Number(rule.dataset.long)) * Number(rule.dataset.hour) / 2;
+  });
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, y + 48, { steps: 6 });
+  await page.mouse.move(x, y + half, { steps: 6 });
   await page.mouse.up();
+}
+
+const feeling = (page: Page) => page.getByRole("button", { name: /^(Feeling .*|How are you feeling\?)$/ });
+/** Opens "How are you feeling?" and presses one of its five words. */
+async function feel(page: Page, word: string) {
+  await feeling(page).click();
+  await page.getByRole("button", { name: word, exact: true }).click();
+}
+/** Only the first small thing is open. The other two are one press away. */
+async function pickAnother(page: Page) {
+  await page.locator(".small-steps").waitFor();
+  const more = page.getByRole("button", { name: "Pick another small thing", exact: true });
+  if (await more.count()) await more.click();
+}
+/** Tasks after the first three. */
+async function showMore(page: Page) {
+  const more = page.getByRole("button", { name: /^\d+ more$/ });
+  if (await more.getAttribute("aria-expanded") === "false") await more.click();
 }
 
 export const steps: AreaStep[] = [
@@ -280,25 +303,33 @@ export const steps: AreaStep[] = [
       const [read] = await rows`select flow_today(${user.id},'open_day',
         jsonb_build_object('date',${sketch.day}::text)) as data`;
       assert.equal(read.data.blocks.find((b: { id: string }) => b.id === sketch.id)?.firstStep, "Pick up a pencil.");
-      await button("Mood 1").click();
+      await feel(page, "Very low");
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       await page.reload();
       await page.locator(ready).waitFor();
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
-      await expect(page.locator(".small-steps")).toContainText("Sketch" + width + ": Pick up a pencil.");
+      const first = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
+      // The open one shows its step in a card, the others in the same line.
+      await expect(first).toContainText(/(: |One small step: )Pick up a pencil\./);
+      await expect(page.locator(".small-steps li:visible")).toHaveCount(1);
+      await pickAnother(page);
+      await expect(page.locator(".small-steps li:visible")).toHaveCount(3);
       await expect(page.locator(".small-steps")).toContainText("Read" + width + ": two minutes to start");
       await expect(page.getByText("Garden" + width)).toHaveCount(0);
       const [plan] =
         await rows`select mood,mode from day_plans where user_id=${user.id} and mood=1`;
       assert.equal(plan.mode, "small");
-      const checks = page.locator(".small-steps input[type=checkbox]");
+      const checks = page.locator(".small-steps").getByRole("checkbox");
       await expect(checks).toHaveCount(3);
       const sketchCheck = checks.and(page.getByRole("checkbox", { name: "Sketch" + width }));
       await sketchCheck.check();
       await expect(sketchCheck).toBeChecked();
-      await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
+      await expect(button("Feeling very low")).toBeVisible();
+      await feeling(page).click();
+      await expect(button("Very low")).toHaveAttribute("aria-pressed", "true");
+      await page.keyboard.press("Escape");
     },
   },
   {
@@ -309,14 +340,16 @@ export const steps: AreaStep[] = [
       const sheet = page.getByRole("dialog", { name: "Task details" });
       await expect(sheet.getByLabel("Title", { exact: true })).toHaveValue("Sketch" + width);
       await flow("today");
-      await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
+      await expect(button("Feeling very low")).toBeVisible();
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
       const check = line.getByRole("checkbox");
+      await pickAnother(page);
       await expect(check).toBeChecked();
       await page.reload();
       await page.locator(ready).waitFor();
+      await pickAnother(page);
       await expect(check).toBeChecked();
       await expect(line).toContainText("Done for today");
       const [saved] = await rows`select p.local_date::text as day,t.status,t.id
@@ -336,10 +369,12 @@ export const steps: AreaStep[] = [
     async run({ page, width }) {
       const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
       const check = line.getByRole("checkbox");
+      await pickAnother(page);
       await check.uncheck();
       await page.locator(ready).waitFor();
       await page.reload();
       await page.locator(ready).waitFor();
+      await pickAnother(page);
       await expect(check).toBeVisible();
       await expect(check).not.toBeChecked();
       await expect(line).not.toContainText("Done for today");
@@ -349,15 +384,18 @@ export const steps: AreaStep[] = [
     name: "rest and Later",
     needs: ["three small things"],
     async run({ page, button, width, api, other, rows, user }) {
-      await button("Mood 4").click();
+      await feel(page, "Good");
+      await page.locator(".today-three").waitFor();
+      await showMore(page);
       await page
+        .locator("[data-task]")
         .getByText("Garden" + width, { exact: true })
         .first()
         .waitFor();
       const earlier = page.getByText("Earlier" + width, { exact: true });
       await expect(earlier).toHaveCount(1);
       await expect(earlier).toBeHidden();
-      await page.locator(".day-later summary").click();
+      await button("Left over from before").click();
       await expect(earlier).toBeVisible();
       await expect(page.locator(".tf")).not.toContainText(/overdue/i);
       const [plan] =
@@ -392,7 +430,7 @@ export const steps: AreaStep[] = [
       assert.equal(edited.title, "Edited");
       assert.equal(edited.due_at, null);
       await page
-        .locator("details")
+        .locator(".day-later")
         .getByText("Earlier" + width, { exact: true })
         .waitFor({ state: "attached" });
       assert.equal(await due(), before);
@@ -501,7 +539,7 @@ export const steps: AreaStep[] = [
     needs: ["rest and Later"],
     async run({ page, button, flow }) {
       await flow("today");
-      const id = await page.locator(".hero [data-task]").first().getAttribute("data-task");
+      const id = await page.locator("[data-task]:has(.day-start)").getAttribute("data-task");
       const response = page.waitForResponse(r => r.url().endsWith("/api/flow/coach"));
       await button("I'm stuck").click();
       const result = await response;
@@ -526,7 +564,7 @@ export const steps: AreaStep[] = [
     needs: ["one small start"],
     async run({ page, button }) {
       const label = await page.locator(".day-start bdi").innerText();
-      await button("Start this step").click();
+      await page.locator(".day-start").getByRole("button", { name: "Start", exact: true }).click();
       await button("Pause").waitFor();
       await page.reload();
       await page.locator(ready).waitFor();
@@ -797,9 +835,10 @@ export const steps: AreaStep[] = [
         const revised = "Saved draft " + label;
         await typeTitle(1, revised);
         await page.clock.fastForward(600000);
-        await expect(page.getByRole("button", { name: "Mood 1" })).toBeDisabled();
-        await expect(page.getByRole("button", { name: "Mood 2" })).toBeDisabled();
-        await page.getByRole("button", { name: "Mood 4" }).click();
+        await feeling(page).click();
+        await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Low", exact: true })).toBeDisabled();
+        await page.getByRole("button", { name: "Good", exact: true }).click();
         await page.locator(ready).waitFor();
         await card(2).getByRole("button", { name: "Reject" }).click();
         await expect(card(2)).toHaveCount(0);
@@ -812,7 +851,9 @@ export const steps: AreaStep[] = [
         await card(1).getByRole("button", { name: "Save and accept" }).click();
         assert.equal((await response).status(), 200);
         await expect(suggest).toBeVisible();
-        await expect(page.getByRole("button", { name: "Mood 1" })).toBeEnabled();
+        await feeling(page).click();
+        await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeEnabled();
+        await page.keyboard.press("Escape");
         await page.reload();
         const [saved] = await rows`select b.id,b.title,b.starts_at_ms from time_blocks b
           join flow_proposals p on p.saved_id=b.id where p.id=${ideas[1].id} and b.user_id=${user.id}`;
@@ -822,6 +863,112 @@ export const steps: AreaStep[] = [
         console.log(width, screen, "draft retained past start, Cancel restored suggestions, save 200");
       }
       await page.clock.setSystemTime(new Date());
+    },
+  },
+  {
+    name: "keyboard move across zones",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow, button }) {
+      const { plan, preference, date, start } = suggestionClocks.get(page)!;
+      assert.notEqual(plan, preference);
+      await rows`update day_plans set timezone=${plan} where user_id=${user.id} and local_date=${date}`;
+      await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
+      const at = calendar(plan).at(date, start);
+      const title = "Two clocks" + width;
+      const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${user.id},${title},${date},${minutes(start)},25,${at},${at + 1500000},'focus','planned','user',1,1) returning id`;
+      await flow("today");
+      const person = calendar(preference);
+      const target = at - 15 * 60000;
+      await button("Move " + title).press("Enter");
+      const field = page.getByLabel("New start");
+      // The person reads and types their own clock. The plan keeps its own.
+      await expect(field).toHaveValue(person.time(at));
+      await field.focus();
+      const wanted = person.time(target);
+      const twelve = await page.evaluate(() => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12);
+      const hour = Number(wanted.slice(0, 2));
+      await page.keyboard.type((twelve ? String(hour % 12 || 12).padStart(2, "0") : wanted.slice(0, 2))
+        + wanted.slice(3) + (twelve ? hour >= 12 ? "p" : "a" : ""), { delay: 90 });
+      await expect(field).toHaveValue(wanted);
+      await button("Move time").press("Enter");
+      await page.getByText("Time moved.", { exact: true }).waitFor();
+      for (const reload of [false, true]) {
+        if (reload) await page.reload();
+        await expect(page.locator("[data-move-id='" + made.id + "']")).toContainText("today " + await displayedTime(page, target, preference));
+      }
+      const [saved] = await rows`select starts_at_ms,ends_at_ms,start_minute,local_date::text as day from time_blocks where id=${made.id}`;
+      assert.equal(Number(saved.starts_at_ms), target);
+      assert.equal(Number(saved.ends_at_ms), target + 1500000);
+      assert.equal(saved.start_minute, minutes(start) - 15);
+      assert.equal(saved.day, date);
+      console.log(width, "keyboard", plan, "to", preference, start, wanted);
+      await rows`update time_blocks set deleted_at=1 where id=${made.id}`;
+    },
+  },
+  {
+    name: "small day across zones, and what came in",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, other, rows, flow, button, api, propose }) {
+      // The screen is one hour ahead of the plan, so just after midnight here is yesterday there.
+      const { plan: preference, preference: plan, date } = suggestionClocks.get(page)!;
+      await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
+      const at = calendar(preference).startOfDay(date) + 10 * 60000;
+      assert.equal(calendar(plan).date(at), shift(date, -1));
+      const title = "Night" + width;
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+        values(${user.id},${title},'todo','high',1,1) returning id`;
+      const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,task_id,first_step,status,source,created_at,updated_at)
+        values(${user.id},${title},${shift(date, -1)},1390,25,${at},${at + 1500000},'task',${task.id},'Put the lamp on.','planned','user',1,1) returning id`;
+      await rows`update day_plans set timezone=${plan},top_task_ids=array[${task.id}::uuid] where user_id=${user.id} and local_date=${date}`;
+      const day = await api("today", "open_day", { date });
+      assert.equal(day.data.plan.timezone, plan);
+      assert(!JSON.stringify(day.data.blocks).includes(block.id));
+      const [message] = await rows`insert into coach_outreach(user_id,kind,due_at,sent_at,body,state,once_key,created_at,updated_at)
+        values(${user.id},'morning',${Date.now()},${Date.now()},${"A quiet hello " + width},'sent',${"look-" + width},1,1) returning id`;
+      await flow("today");
+      await feel(page, "Low");
+      const small = page.locator(".small-steps");
+      await expect(small.locator("li").first()).toContainText(title);
+      await expect(small.locator(".day-start")).toContainText("Put the lamp on.");
+      await page.locator(ready).waitFor();
+      const bread = "Buy bread " + width;
+      const [idea] = await propose([{ kind: "task", title: bread, payload: { title: bread }, confidence: 1, why: null }], { area: "capture", id: "look" });
+      const accepted = await api("capture", "proposals.accept", { id: idea.id });
+      assert.equal(accepted.status, 200);
+      await page.reload();
+      await expect(small.locator(".day-start")).toContainText("Put the lamp on.");
+      await expect(page.getByText(bread, { exact: true })).toHaveCount(0);
+      await page.getByRole("button", { name: /more things? (is|are) waiting$/ }).click();
+      await expect(page.locator("[data-task]").getByText(bread, { exact: true })).toBeVisible();
+      await button("The coach left you a message").click();
+      await expect(page.getByText("A quiet hello " + width, { exact: true })).toBeVisible();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await button("Show the full day").click();
+      await expect(page.locator(".today-day")).toBeVisible();
+      await expect(page.locator(".today-three")).toBeVisible();
+      const [kept] = await rows`select mood,mode from day_plans where user_id=${user.id} and local_date=${date}`;
+      assert.deepEqual({ ...kept }, { mood: 2, mode: "small" });
+      const [theirs] = await rows`select flow_today(${other.id},'open_day',jsonb_build_object('date',${date}::text)) as day`;
+      assert(!JSON.stringify(theirs.day).includes(title));
+      await feel(page, "Good");
+      await page.locator(ready).waitFor();
+      await rows`update coach_outreach set state='skipped' where id=${message.id}`;
+      await rows`update day_plans set top_task_ids=null where user_id=${user.id} and local_date=${date}`;
+      await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
+      await rows`update tasks set deleted_at=1 where user_id=${user.id} and id in (${task.id},${accepted.data.savedId})`;
+    },
+  },
+  {
+    name: "how much Today loads",
+    async run({ page, flow, width }) {
+      await flow("today");
+      const size = await page.evaluate(() => {
+        const files = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+        const sum = (kind: RegExp) => Math.round(files.filter((f) => kind.test(new URL(f.name).pathname)).reduce((n, f) => n + f.encodedBodySize, 0) / 102.4) / 10;
+        return { js: sum(/\.js$/), css: sum(/\.css$/), all: sum(/./) };
+      });
+      console.log(width, "Today loads, KB as sent:", JSON.stringify(size));
     },
   },
   {

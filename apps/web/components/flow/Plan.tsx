@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MoodPick } from "@/components/today/MoodPick";
 import { Struck } from "@/components/today/TaskLine";
@@ -356,6 +356,7 @@ export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onSt
   const defaults = ["Take a sip of water", "Rest your eyes for a moment", "Take one slow breath"];
   const [more, show] = useState(false);
   const [drawn, draw] = useState<string>();
+  const id = useId();
   return (
     <section className="small-day">
       <h2>One small thing</h2>
@@ -366,8 +367,9 @@ export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onSt
           return (
             <li key={key} hidden={i > 0 && !more}>
               <div className="small-step">
-                <label>
+                <label htmlFor={id + i}>
                   <Checkbox
+                    id={id + i}
                     checked={done}
                     onCheckedChange={(next) => {
                       draw(next === true ? key : undefined);
@@ -442,8 +444,9 @@ export function Plan({ day }: { day: string }) {
         {available
           .filter((r) => r.status === "todo" || r.status === "in_progress" || ids.includes(r._id))
           .map((r) => (
-            <label key={r._id} dir="auto" className="plan-choice">
+            <label key={r._id} htmlFor={`plan-pick-${r._id}`} dir="auto" className="plan-choice">
               <Checkbox
+                id={`plan-pick-${r._id}`}
                 aria-labelledby={`plan-title-${r._id}`}
                 aria-describedby={r.dueAt != null ? `plan-due-${r._id}` : undefined}
                 checked={ids.includes(r._id)}
