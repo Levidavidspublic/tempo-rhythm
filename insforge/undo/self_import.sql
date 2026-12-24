@@ -3,6 +3,8 @@
 drop function public.flow_self(uuid,text,jsonb);
 drop function public.flow_coach(uuid,text,jsonb);
 alter function public.coach_ops(uuid,text,jsonb) rename to flow_coach;
+drop trigger self_stays_gone on public.memories;
+drop function public.self_stays_gone();
 drop function public.self_stands(text,uuid);
 drop function public.self_words_json(uuid);
 drop function public.self_words_size(uuid);

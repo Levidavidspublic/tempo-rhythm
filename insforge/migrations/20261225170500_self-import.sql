@@ -91,6 +91,20 @@ begin
   return reply;
 end $$;
 
+-- Undoing a card brings back the fact that the card had corrected. Not when that fact only came from imports that were
+-- taken back since then: it stays gone.
+create function public.self_stays_gone() returns trigger
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+begin
+  if public.self_stands('memory',new.id)
+    or not exists(select from public.self_items i where i.kind='memory' and i.ref=new.id having count(*) > 0 and not bool_or(i.mine))
+    then return new; end if;
+  return null;
+end $$;
+create trigger self_stays_gone before update on public.memories for each row
+  when (old.superseded_by is not null and old.deleted_at is not null and new.deleted_at is null)
+  execute function public.self_stays_gone();
+
 -- Server only. u is the owner the server read from the session. A refusal is {error: FailureCode}.
 --   mine:        {}                                       {words, used, limit, imports}
 --   words:       {}                                       {words}, for the coach's prompt
@@ -378,6 +392,7 @@ revoke execute on function
   public.self_words_size(uuid),
   public.self_words_json(uuid),
   public.self_stands(text,uuid),
+  public.self_stays_gone(),
   public.flow_coach(uuid,text,jsonb),
   public.flow_self(uuid,text,jsonb)
   from public, anon, authenticated;

@@ -280,7 +280,7 @@ export const steps: AreaStep[] = [
       await takeBack();
       assert.deepEqual(await live(), ["Late dock"]);
       await fits(w);
-      assert((await undoCases(w.rows as unknown as Db)) >= 12);
+      assert((await undoCases(w.rows as unknown as Db)) >= 13);
     },
   },
   {

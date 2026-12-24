@@ -5,15 +5,16 @@ import assert from "node:assert/strict";
 type Row = Record<string, unknown>;
 /** The tagged template of a database connection that may do everything. */
 export type Db = (text: TemplateStringsArray, ...values: unknown[]) => PromiseLike<Row[]>;
-type Reply = { error?: string; full?: boolean; over?: number; id?: string; memory: { id: string }; words: number; memories: number; skills: number };
+type Reply = { error?: string; proposals: { id: string }[]; full?: boolean; over?: number; id?: string; memory: { id: string }; words: number; memories: number; skills: number };
 type Brought = { memories?: string[]; words?: [string | null, string][]; skills?: [string, string][] };
 
 async function person(db: Db) {
   const u = crypto.randomUUID();
   await db`insert into auth.users(id,email,email_verified) values(${u},${`${u}@example.invalid`},true)`;
   await db`update public.account_gate set approval_status='approved' where user_id=${u}`;
-  const call = async (name: "flow_self" | "flow_coach", op: string, a: object) => {
+  const call = async (name: "flow_self" | "flow_coach" | "flow_proposal", op: string, a: object) => {
     const input = JSON.stringify(a);
+    if (name === "flow_proposal") return (await db`select flow_proposal(${u},${op},${input}::text::jsonb) as r`)[0].r as Reply;
     const [row] = name === "flow_self" ? await db`select flow_self(${u},${op},${input}::text::jsonb) as r` : await db`select flow_coach(${u},${op},${input}::text::jsonb) as r`;
     return row.r as Reply;
   };
@@ -156,6 +157,18 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
     assert.deepEqual([await me.words(), await me.skills()], [["dock = second"], ["Slow start: two"]]);
     await me.undo(two);
     assert.deepEqual([await me.words(), await me.skills()], [[], []]);
+  },
+  "undoing a card does not bring back a wording whose import was taken back": async (me) => {
+    for (const taken of [true, false]) {
+      const one = await me.bring({ memories: ["Green door"] });
+      const item = { kind: "memory", title: "Red door", payload: { content: "Red door", replaces: await me.find("Green door") }, confidence: 0.9, why: null };
+      const { proposals } = await me.call("flow_proposal", "propose", { items: [item], from: { area: "coach", id: null } });
+      assert.equal((await me.call("flow_proposal", "accept", { id: proposals[0].id })).error, undefined);
+      assert.deepEqual(await me.facts(), ["Red door"]);
+      if (taken) await me.undo(one);
+      assert.equal((await me.call("flow_proposal", "undo", { id: proposals[0].id })).error, undefined);
+      assert.deepEqual(await me.facts(), taken ? [] : ["Green door"]);
+    }
   },
   "a removed word stays removed": async (me) => {
     const one = await me.bring({ words: [["dock", "first"]] });
