@@ -23,7 +23,10 @@ const tree = resolve(import.meta.dir, "../..");
 const ADDRESS = "https://127.0.0.1:47300";
 const ORIGIN = "http://localhost:3200";
 const KEY = "inbox-key-for-this-test";
+const MAILBOX = "mailbox-secret-for-this-test";
 const four = ["a", "b", "pending", "admin"].map((name) => addressOf(name, "test"));
+const personalKey = (email: string, secret = MAILBOX) => new Bun.CryptoHasher("sha256", secret).update(email).digest("hex");
+const personalPath = (email: string, key = personalKey(email)) => `/__inbox?email=${encodeURIComponent(email)}&key=${key}`;
 
 const servers: { stop: (force: boolean) => unknown }[] = [];
 afterEach(() => {
@@ -41,6 +44,7 @@ function front(app: (req: Request) => Response | Promise<Response>, more: Partia
     service: "server-only-key",
     inbox,
     inboxKey: KEY,
+    mailboxKey: MAILBOX,
     ai: FAKE_MODEL,
     ...more,
   });
@@ -120,6 +124,137 @@ describe("the test inbox", () => {
     code = fresh();
     for (let i = 0; i < 5; i++) expect(inbox.use(email, "wrong")).toBe(false);
     expect(inbox.use(email, code)).toBe(false);
+  });
+});
+
+describe("a personal mailbox", () => {
+  const alpha = "alpha@example.invalid";
+  const beta = "beta@example.invalid";
+  const refused = "This page needs its key.";
+  const headers = (answer: Response) => ({
+    store: answer.headers.get("cache-control"),
+    referrer: answer.headers.get("referrer-policy"),
+    robots: answer.headers.get("x-robots-tag") ?? answer.headers.get("robots"),
+  });
+  const closed = { store: "no-store", referrer: "no-referrer", robots: "noindex" };
+
+  test("shows only the codes sent to that address, newest first, with the time, and refreshes itself", async () => {
+    const { get, inbox } = front(nothing);
+    inbox.request(alpha);
+    inbox.request(beta);
+    inbox.request(alpha);
+    const mine = inbox.list().find(({ email }) => email === alpha)!.mail!;
+    const theirs = inbox.list().find(({ email }) => email === beta)!.mail!;
+    const answer = await get(personalPath(alpha));
+    expect(answer.status).toBe(200);
+    expect(headers(answer)).toEqual(closed);
+    const page = await answer.text();
+    expect(page).toContain(mine.code);
+    expect(page).not.toContain(theirs.code);
+    expect(page).not.toContain(beta);
+    expect(page).toContain(alpha);
+    expect(page).toMatch(/just now|min ago/);
+    expect(page).toContain('http-equiv="refresh"');
+    expect(page.indexOf(mine.code)).toBeGreaterThan(-1);
+  });
+
+  test("the key of one address never shows another, and every refusal is the same plain page", async () => {
+    const { get, inbox } = front(nothing);
+    inbox.request(alpha);
+    inbox.request(beta);
+    const keyA = personalKey(alpha);
+    const pageA = await (await get(personalPath(alpha))).text();
+    expect(pageA).toContain(inbox.list().find(({ email }) => email === alpha)!.mail!.code);
+    const attacks = [
+      personalPath(beta, keyA),
+      personalPath(alpha, keyA.slice(0, -1)),
+      `/__inbox?email=${alpha}&key=`,
+      personalPath(alpha.toUpperCase(), keyA),
+      `/__inbox?email=${alpha}&email=${beta}&key=${keyA}`,
+      `/__inbox?email=${encodeURIComponent(`${alpha},${beta}`)}&key=${keyA}`,
+      personalPath("alpha+tag@example.invalid", keyA),
+      `/__inbox?email=${encodeURIComponent(alpha + " ")}&key=${keyA}`,
+    ];
+    const bodies: string[] = [];
+    for (const path of attacks) {
+      const answer = await get(path);
+      expect(answer.status).toBe(403);
+      expect(headers(answer)).toEqual(closed);
+      const text = await answer.text();
+      expect(text).toBe(refused);
+      expect(text).not.toContain(alpha);
+      expect(text).not.toContain(beta);
+      expect(text.toLowerCase()).not.toMatch(/known|unknown|exist/);
+      bodies.push(text);
+    }
+    expect(new Set(bodies).size).toBe(1);
+    const unknown = await get(personalPath("nobody@example.invalid", personalKey(alpha)));
+    expect(unknown.status).toBe(403);
+    expect(await unknown.text()).toBe(refused);
+  });
+
+  test("the admin's full mailbox keeps its own key, and neither key makes the other", async () => {
+    const { get, inbox } = front(nothing);
+    inbox.request(alpha);
+    inbox.request(beta);
+    const full = await get(`/__inbox?key=${KEY}`);
+    expect(full.status).toBe(200);
+    const page = await full.text();
+    expect(page).toContain(alpha);
+    expect(page).toContain(beta);
+    expect((await get(`/__inbox?key=${personalKey(alpha)}`)).status).toBe(403);
+    expect((await get(personalPath(alpha, KEY))).status).toBe(403);
+    expect(personalKey(alpha)).not.toBe(KEY);
+    expect(personalKey(alpha, KEY)).not.toBe(personalKey(alpha));
+    expect(personalKey(alpha)).not.toBe(personalKey(beta));
+  });
+
+  test("the full mailbox form needs the full key and answers only the personal link, even with no account yet", async () => {
+    const { get } = front(nothing);
+    const fresh = "fresh-tester@example.invalid";
+    const asked = await get(`/__inbox?key=${KEY}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `email=${encodeURIComponent(fresh)}`,
+    });
+    expect(asked.status).toBe(200);
+    const link = (await asked.text()).trim();
+    expect(link).toBe(`${ORIGIN}${personalPath(fresh)}`);
+    expect(link).not.toContain(KEY);
+    const opened = await get(link.slice(ORIGIN.length));
+    expect(opened.status).toBe(200);
+    expect(await opened.text()).toContain(fresh);
+    const html = await (await get(`/__inbox?key=${KEY}`)).text();
+    expect(html).toContain("<form");
+    expect(html).toContain('name="email"');
+    for (const path of [`/__inbox`, `/__inbox?key=wrong`, personalPath(fresh)]) {
+      const denied = await get(path, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: `email=${encodeURIComponent(fresh)}`,
+      });
+      expect(denied.status).toBe(403);
+      expect(await denied.text()).toBe(refused);
+    }
+  });
+
+  test("a used or finished code leaves the personal page, and an address is escaped", async () => {
+    let time = 0;
+    const inbox = makeInbox(four, () => time);
+    const { get } = front(nothing, { inbox });
+    inbox.request(alpha);
+    const code = inbox.list().find(({ email }) => email === alpha)!.mail!.code;
+    expect(await (await get(personalPath(alpha))).text()).toContain(code);
+    expect(inbox.use(alpha, code)).toBe(true);
+    expect(await (await get(personalPath(alpha))).text()).not.toContain(code);
+    inbox.request("<img/src=x>@example.invalid");
+    const evil = "<img/src=x>@example.invalid";
+    const page = await (await get(personalPath(evil))).text();
+    expect(page).not.toContain("<img");
+    expect(page).toContain("&lt;img/src=x&gt;@example.invalid");
+    inbox.request(alpha);
+    time += 10 * 60_000;
+    expect(await (await get(personalPath(alpha))).text()).not.toMatch(/<strong>\d{6}<\/strong>/);
   });
 });
 
@@ -523,6 +658,24 @@ describe("the settings of a start", () => {
       writeFileSync(join(dir, "state.json"), JSON.stringify(before));
       const upgraded = readState(dir);
       expect(upgraded).toEqual({ ...before, serviceKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      expect(readState(dir)).toEqual(upgraded);
+      expect(statSync(join(dir, "state.json")).mode & 0o777).toBe(0o600);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("a data folder keeps one mailbox secret, and a folder made at BASE gets one without losing the rest", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tempo-link-test-"));
+    try {
+      const made = readState(dir);
+      expect(made.mailboxKey).toMatch(/^[0-9a-f]{64}$/);
+      expect(readState(dir).mailboxKey).toBe(made.mailboxKey);
+      const base = { run: made.run, inboxKey: made.inboxKey, byokKey: made.byokKey, serviceKey: made.serviceKey };
+      writeFileSync(join(dir, "state.json"), JSON.stringify(base));
+      const upgraded = readState(dir);
+      expect(upgraded).toEqual({ ...base, mailboxKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      expect(upgraded.mailboxKey).not.toBe(upgraded.inboxKey);
       expect(readState(dir)).toEqual(upgraded);
       expect(statSync(join(dir, "state.json")).mode & 0o777).toBe(0o600);
     } finally {
