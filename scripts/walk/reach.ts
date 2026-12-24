@@ -194,11 +194,11 @@ export const steps: AreaStep[] = [
 		name: "pause",
 		needs: ["answer one"],
 		run: async (walk) => {
-			await blocks(walk, 0, [{ title: `Paused block ${walk.width}`, time: "12:00" }]);
+			await blocks(walk, 0, [{ title: `Paused block ${walk.width}`, time: "14:00" }]);
 			await walk.flow("today");
 			await tap(walk, "Pause for today");
 			await card(walk).getByText("The coach is quiet until tomorrow.").waitFor();
-			assert.equal((await twice(walk, 0, "12:00")).length, 0);
+			assert.equal((await twice(walk, 0, "14:00")).length, 0);
 			await fits(walk);
 		},
 	},
@@ -209,7 +209,7 @@ export const steps: AreaStep[] = [
 			await tap(walk, "Resume");
 			await card(walk).getByRole("button", { name: "Pause for today", exact: true }).waitFor();
 			// The same moment that the pause kept quiet.
-			assert.equal((await twice(walk, 0, "12:00")).length, 1);
+			assert.equal((await twice(walk, 0, "14:00")).length, 1);
 		},
 	},
 	{
@@ -225,7 +225,9 @@ export const steps: AreaStep[] = [
 			await walk.button("Enable").click();
 			await walk.button("Pause").waitFor();
 			await blocks(walk, 6, [{ title: "Do the laundry", time: "10:00" }]);
-			const sent = await twice(walk, 6, "10:00");
+			// The first tick of that day also brings its morning plan.
+			const sent = (await twice(walk, 6, "10:00")).filter((r: { kind: string }) => r.kind === "start");
+			assert.equal(sent.length, 1);
 			assert(sent[0].body.startsWith("Socks do not wash themselves\n"));
 			await sees(walk, sent[0].body);
 		},
@@ -258,20 +260,23 @@ export const steps: AreaStep[] = [
 			const later = (await clock(walk)).at(7, "10:00");
 			const [theirs] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
 				values (${walk.other.id}, 'morning', ${later}, ${later}, ${body}, 'sent', ${"walk:" + walk.width}, 1, 1) returning id`;
-			const { status, data } = await walk.api("reach", "inbox", { u: walk.other.id, userId: walk.other.id });
-			assert.equal(status, 200);
-			assert(!data.items.some((i: { id: string }) => i.id === theirs.id));
-			for (const action of ["open", "snooze", "skip"])
-				assert.deepEqual(await walk.api("reach", "answer", { id: theirs.id, action }), { status: 404, data: { error: "missing" } });
-			// The server's own work is closed to a signed-in person.
-			for (const op of ["tick", "job", "gone"]) assert.equal((await walk.api("reach", op, { now: later, userId: walk.other.id })).status, 400);
-			for (const path of ["today", "notifications"]) {
-				await walk.flow(path);
-				await expect(walk.page.getByText(body)).toHaveCount(0);
+			try {
+				const { status, data } = await walk.api("reach", "inbox", { u: walk.other.id, userId: walk.other.id });
+				assert.equal(status, 200);
+				assert(!data.items.some((i: { id: string }) => i.id === theirs.id));
+				for (const action of ["open", "snooze", "skip"])
+					assert.deepEqual(await walk.api("reach", "answer", { id: theirs.id, action }), { status: 404, data: { error: "missing" } });
+				// The server's own work is closed to a signed-in person.
+				for (const op of ["tick", "job", "gone"]) assert.equal((await walk.api("reach", op, { now: later, userId: walk.other.id })).status, 400);
+				for (const path of ["today", "notifications"]) {
+					await walk.flow(path);
+					await expect(walk.page.getByText(body)).toHaveCount(0);
+				}
+				assert.equal(await state(walk, theirs.id), "sent");
+			} finally {
+				// Out of the way of the other tester's own walk.
+				await walk.rows`update coach_outreach set state = 'opened' where id = ${theirs.id}`;
 			}
-			assert.equal(await state(walk, theirs.id), "sent");
-			// Out of the way of the other tester's own walk.
-			await walk.rows`update coach_outreach set state = 'opened' where id = ${theirs.id}`;
 		},
 	},
 ];
