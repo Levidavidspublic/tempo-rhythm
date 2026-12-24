@@ -94,7 +94,9 @@ export const steps: AreaStep[] = [
 			await page.keyboard.press("Enter");
 			const low = page.getByRole("option", { name: "Low", exact: true });
 			await low.waitFor();
+			await expect(page.getByRole("option", { name: "High", exact: true })).toBeFocused();
 			await page.keyboard.press("End");
+			await expect(low).toBeFocused();
 			await page.keyboard.press("Enter");
 			await expect(priority).toHaveText("Low");
 			const energy = sheet.getByRole("combobox", { name: "Energy", exact: true });

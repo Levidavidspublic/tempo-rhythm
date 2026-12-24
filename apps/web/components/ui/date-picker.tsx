@@ -62,7 +62,7 @@ function DatePicker({
           disabled={disabled}
           className={cn("justify-start font-normal", className)}
         >
-          <CalendarIcon aria-hidden="true" />
+          <CalendarIcon className="size-4" aria-hidden="true" />
           {words}
         </Button>
       </PopoverTrigger>

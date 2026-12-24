@@ -60,7 +60,7 @@ function Combobox({
           <span dir="auto" className={cn("truncate", !chosen && "text-muted-foreground")}>
             {chosen?.label ?? placeholder}
           </span>
-          <ChevronsUpDownIcon aria-hidden="true" />
+          <ChevronsUpDownIcon className="size-4" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
       {name && <input type="hidden" name={name} value={value} disabled={disabled} />}

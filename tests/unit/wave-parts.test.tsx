@@ -56,7 +56,7 @@ const fixture = `
       <Links primary="newPage" to={["newPage", "daily"]} />
       <div className="line">
         <Button className="primary" onClick={() => window.log.push(["primary"])}>Primary</Button>
-        <Button>Quiet</Button><Button className="link">Link</Button><Button className="text">Text</Button>
+        <Button>Quiet</Button><Button className="link">Link</Button><Button className="text">Text</Button><Button aria-label="Icon"><svg width={20} height={20} /></Button>
         <Button aria-pressed>Pressed</Button><Button disabled onClick={() => window.log.push(["off"])}>Off</Button>
         <Remove onClick={async () => window.log.push(["remove"])} />
         <To screen="page" id="7">Open it</To>
@@ -306,6 +306,8 @@ describe("buttons, links and empty places", () => {
     expect(await t.page.locator(".segmented [aria-current=page]").allTextContents()).toEqual(["Tasks"]);
     expect(await t.page.getByRole("button", { name: "Pressed" }).getAttribute("aria-pressed")).toBe("true");
     expect(await t.page.getByRole("button", { name: "Quiet" }).getAttribute("type")).toBe("button");
+    // An icon keeps the size the screen gave it.
+    expect((await t.page.getByRole("button", { name: "Icon" }).locator("svg").boundingBox())!.width).toBe(20);
     await t.close();
   }, 30000);
   test("the dial has its name and moves by keyboard, not past its ends", async () => {
