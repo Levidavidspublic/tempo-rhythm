@@ -371,6 +371,10 @@ function ForgetCard({ fact }: { fact: Fact }) {
   );
 }
 
+/** The cards to show when a chat is opened again: those that wait, and those that can still be undone. */
+export const openCards = (all: readonly Proposal[], now: number) =>
+  all.filter((p) => p.status === "pending" || (p.status === "accepted" && p.undoUntil !== null && p.undoUntil > now));
+
 /** What the coach wants to keep or forget in this chat, each waiting for a yes. */
 function Cards({ opened, made }: ChatCards) {
   const [waiting, setWaiting] = useState<Proposal[]>([]);
@@ -381,10 +385,9 @@ function Cards({ opened, made }: ChatCards) {
     if (!opened) return;
     let live = true;
     callFlow<{ proposals: Proposal[] }>("coach", "proposals.list", {
-      status: "pending",
       from: { area: "coach", id: opened },
     }).then(
-      (out) => live && setWaiting(out.proposals),
+      (out) => live && setWaiting(openCards(out.proposals, Date.now())),
       () => live && setFailed(true)
     );
     return () => {
@@ -405,7 +408,7 @@ function Cards({ opened, made }: ChatCards) {
       {(failed || made.at(-1)?.proposals === null) && (
         <p role="alert">
           {failed
-            ? "The cards that wait for you didn’t load. Open this chat again in a moment."
+            ? "The cards of this chat didn’t load. Open this chat again in a moment."
             : "I couldn’t make the card to keep that. Nothing is saved. Tell me again in a moment."}
         </p>
       )}
