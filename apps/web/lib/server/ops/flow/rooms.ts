@@ -3,7 +3,7 @@ import { fail } from "../../../insforge/flow/contract";
 import { answerChange, reviewedTools } from "../room-apps";
 import { type AreaHandler, flowSql } from "./proposals";
 
-export const rooms: AreaHandler = ({ u, op, input, db }) => {
+export const rooms: AreaHandler = async ({ u, op, input, db }) => {
   if (op.startsWith("_")) fail("validation");
   if (!["agent", "agent_save", "apps", "agent_rooms", "change", "answer_change"].includes(op))
     return flowSql(db, "flow_rooms", u, op, input);
