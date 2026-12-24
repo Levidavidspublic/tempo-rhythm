@@ -449,24 +449,25 @@ export const steps: AreaStep[] = [
       await walk.flow("brain-dump");
       await type(page, page.getByLabel("What’s on your mind?"), messyText);
       await button("Sort it for me").click();
-      const rowBuy = page.locator(".capture-cards li").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+      const rowBuy = page.locator(".capture-cards li").filter({ hasText: "You already have this: Buy masking tape" });
       await rowBuy.getByText("You already have this: Buy masking tape").waitFor();
       const tick = rowBuy.getByRole("checkbox", { name: "Save this" });
+      const buyCard = rowBuy.locator('[data-component="ProposalCard"]');
       await expect(tick).not.toBeChecked();
       await page.getByText("Waiting for your yes: 7.").waitFor();
       assert.deepEqual(await counts(walk), before);
       await button("Accept all").click();
       await state(page, "Measure the wall", "accepted");
-      await state(page, title, "pending");
+      await expect(buyCard).toHaveAttribute("data-status", "pending");
       const still = await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
       assert.equal(still.length, 1);
       await tick.check();
       await button("Accept all").click();
-      await state(page, title, "accepted");
+      await expect(buyCard).toHaveAttribute("data-status", "accepted");
       const saved = await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
       assert.equal(saved.length, 2);
-      await act(page, title, "Undo");
-      await state(page, title, "undone");
+      await buyCard.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(buyCard).toHaveAttribute("data-status", "undone");
       assert.equal((await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`).length, 1);
       await fits(page);
       await rows`update tasks set deleted_at = ${Date.now()} where user_id = ${user.id} and title = ${title} and created_at = ${stamp}`;
@@ -476,7 +477,7 @@ export const steps: AreaStep[] = [
   {
     name: "old unanswered cards sit under From before while a new text is sorted",
     async run(walk) {
-      const { page, navigate, button, propose, rows, user, width } = walk;
+      const { page, button, propose, rows, user, width } = walk;
       const oldTitle = `Old card ${width}`;
       await rows`update flow_proposals set status = 'rejected', updated_at = ${Date.now()}
         where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
@@ -509,7 +510,7 @@ export const steps: AreaStep[] = [
   {
     name: "another account's task is not a match",
     async run(walk) {
-      const { page, navigate, button, rows, user, other, width } = walk;
+      const { page, button, rows, user, other, width } = walk;
       const theirs = `Private bank ${width}`;
       const stamp = Date.now();
       await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
