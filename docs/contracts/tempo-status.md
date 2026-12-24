@@ -3,13 +3,13 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 01:59 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 02:21 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today re-reviewing dd57517 (fix round 1 DONE: suggest from now, partial undo, tickable small things; Opus re-review running)
-  wave1/tempo-capture reviewing 0b9db4b (Opus builder DONE; Astra review running)
+  wave1/tempo-capture fixing 0b9db4b (Astra review FAIL 3: Undo lost after leaving, steps not editable, same-title cards merged; fix round 1 of 3, Opus)
   wave1/tempo-pages fixing f61f7c0 (Opus review FAIL 3 must-fix: typing loses or misplaces words in checklists, code fences, after Enter; fix round 1 of 3, Astra)
-  wave1/tempo-coach reviewing 27c834e (Opus builder DONE; Astra review running)
+  wave1/tempo-coach fixing 27c834e (Astra review FAIL 5: corrected fact can leak back, undo lost on reload, stuck step can exceed 2 min, internal op exposed, tone dial ignored; fix round 1 of 3, Opus)
   wave1/tempo-reach building b472e7f (Opus; review Astra)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up running: keep finished step answers, a 'no' for plans)
   wave1/tempo-link building b472e7f (Opus; lead's tool: one-port private test link with test inbox page, throwaway Postgres; review Astra)
@@ -19,6 +19,9 @@ TEST LINK none
 NEEDS AMIT none
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+02:21 capture and coach fix rounds started (six building: reach, link, pages, jobs, coach, capture)
+02:14 Astra review of capture: FAIL 3 (~/w/reports/review-wave1-tempo-capture.md)
+02:05 Astra review of coach: FAIL 5 (~/w/reports/review-wave1-tempo-coach.md)
 01:59 Astra reviews of capture and coach started
 01:56 the tmux server on boat stopped answering (tmux ls hangs; workers keep running). New workers start with ~/w/run-bg.sh (setsid); the orchestrator now watches processes, not tmux
 01:41 wave1/tempo-coach builder DONE at 27c834e: 10 coach walk steps pass at both widths; full walk has the 4 known failures (~/w/reports/wave1-tempo-coach.md)
