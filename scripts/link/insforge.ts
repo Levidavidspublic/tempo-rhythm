@@ -94,8 +94,8 @@ export function toSql(url: URL, method: string, body: Record<string, unknown>) {
 	return { sql: `with rows as (${statement}) select coalesce(json_agg(rows),'[]'::json) as result from rows`, params };
 }
 
-export async function makeInsforge(db: SQL, accounts: Account[], inbox: Inbox, service: string, log: (line: string) => void) {
-	// The app's own roles have no right to this schema.
+export async function makeInsforge(db: SQL, inbox: Inbox, service: string, log: (line: string) => void) {
+	const accounts = (await db`select id, email from auth.users`) as Account[];
 	await db`create table if not exists link.sessions(token text primary key, kind text not null, login uuid not null, user_id uuid not null, expires_at timestamptz not null)`;
 	const publicUser = ({ id, email }: Account) => ({ id, email, emailVerified: true });
 
