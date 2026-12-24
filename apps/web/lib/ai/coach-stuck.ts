@@ -147,6 +147,9 @@ export const aboutMinutes = (minutes: number) => `About ${minutes} ${minutes ===
 /** A step as a chat answer. `stuckTurn` reads it back from the saved chat. */
 export const stepReply = (s: StuckStep) => `${s.firstStep}\n\n${aboutMinutes(s.minutes)} ${s.askNext}`;
 
+/** True when a stuck step will ask the AI. With no task and no subject it only asks for the name. */
+export const stuckAsksAi = (task: StuckTask | null, text: string) => Boolean(task || subject(text));
+
 /** Does this chat message ask for a step? Null when it does not. */
 export function stuckTurn(text: string, history: readonly ChatMessage[]): StuckState | null {
   const last = history.at(-1);
