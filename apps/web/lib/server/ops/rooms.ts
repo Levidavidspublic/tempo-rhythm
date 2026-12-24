@@ -17,6 +17,7 @@ import {
 import { readBodyLimited } from "../read-body";
 import { agents as agentsOp, tools as agentTools } from "./agents";
 import { type Input, reply as json, owner, type Rpc, rpc } from "./connect";
+import { appCall, type AppRequest, type Reviewed, reviewedTools } from "./room-apps";
 import { builtinAdapter } from "./room-adapters/builtin";
 import { type AgentsFn, executorAdapter } from "./room-adapters/executor";
 import { fakeAdapter } from "./room-adapters/fake";
@@ -63,6 +64,7 @@ export type Reply = {
   kind: "final" | "progress" | "error" | "needs_you";
   text: string;
   artifact?: unknown;
+  call?: AppRequest;
   approval?: { reason: string; message: string; requestId?: string; jobId?: string };
 };
 
@@ -168,16 +170,16 @@ const asReason = (v: unknown, fallback: ApprovalReason): ApprovalReason =>
 
 // ---------- in-flight calls, so Stop can abort them ----------
 
-type Running = { control: AbortController; handle: string };
+type Running = { u: string; control: AbortController; handle: string };
 const inFlight = new Map<string, Set<Running>>();
 
-function track(roomId: string, control: AbortController, handle: string) {
+function track(u: string, roomId: string, control: AbortController, handle: string) {
   let set = inFlight.get(roomId);
   if (!set) {
     set = new Set();
     inFlight.set(roomId, set);
   }
-  const entry = { control, handle };
+  const entry = { u, control, handle };
   set.add(entry);
   return () => {
     set.delete(entry);
@@ -198,6 +200,7 @@ export const runningIn = (roomId: string, handle?: string) => {
 // ---------- the engine ----------
 
 export type EngineDeps = {
+  tools?: Reviewed;
   db: Rpc;
   adapters: Partial<Record<AdapterKind, RoomAdapter>>;
   /** Pick the adapter for an agent. Default: by `agent.kind`. */
@@ -364,7 +367,7 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
   // 6. Working; call with the brief and the last 20 messages.
   await setStatus(handle, "working");
   const control = new AbortController();
-  const untrack = track(room, control, handle);
+  const untrack = track(u, room, control, handle);
   const limit = deps.timeoutMs ? deps.timeoutMs(agent) : agent.timeout_s * 1000;
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -418,8 +421,20 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
       await system(text);
       return { handle, outcome: "failed", text };
     }
-    const body = (reply.text || "(empty reply)").slice(0, 20000);
-    const onward = parseMentions(body, snap.agents).known.filter((h) => h !== handle);
+    let body = (reply.text || "(empty reply)").slice(0, 20000);
+    if (reply.call) {
+      try {
+        const note = await appCall({u,db,tools:deps.tools ?? []},
+          {roomId:room,handle,version:agent.version,messageId:message.id,apps:agent.apps},reply.call);
+        body = body.slice(0,10000) + "\n" + note;
+      } catch {
+        const text = `@${handle} could not use that app. Check its access and connection.`;
+        await system(text);
+        await setStatus(handle,"failed");
+        return {handle,outcome:"failed",text};
+      }
+    }
+    const onward = parseMentions(reply.text, snap.agents).known.filter((h) => h !== handle);
     const posted = await roomCall(
       u,
       "post",
@@ -524,7 +539,7 @@ export async function stopRoom(
   deps: Pick<EngineDeps, "db" | "adapters">,
   handle?: string
 ): Promise<{ stopped: number }> {
-  const running = [...(inFlight.get(room) ?? [])].filter((r) => !handle || r.handle === handle);
+  const running = [...(inFlight.get(room) ?? [])].filter((r) => r.u === u && (!handle || r.handle === handle));
   for (const r of running) r.control.abort(new DOMException("Stopped", "AbortError"));
   if (!handle)
     await Promise.all(
@@ -580,7 +595,7 @@ export async function decideApproval(
 ): Promise<DecideResult> {
   const out = await roomCall(u, "decide", { id: input.id, decision: input.decision }, deps.db);
   const ap = out.approval as RoomApproval | null;
-  if (out.ok !== true || !ap) return { ok: false, error: "already_decided" };
+  if (out.ok !== true || !ap || ap.payload?.change) return { ok: false, error: "already_decided" };
   const p = (ap.payload ?? {}) as Input;
   const to = typeof p.to === "string" ? p.to : null;
   const from = typeof p.from === "string" ? p.from : null;
@@ -752,7 +767,10 @@ export async function decideJob(
   deps: EngineDeps
 ): Promise<DecideResult> {
   const aps = await roomCall(u, "approvals", {}, deps.db);
-  const linked = (Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : []).find(
+  const pending = Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : [];
+  if (pending.some(a => a.id === input.id && a.payload?.change))
+    return {ok:false,error:"already_decided"};
+  const linked = pending.find(
     (a) => a.connect_job_id === input.id
   );
   if (linked) return decideApproval(u, { id: linked.id, decision: input.decision }, deps);
@@ -866,7 +884,7 @@ export function liveAdapters(
 ) {
   const chat = liveChat(db, env);
   return {
-    builtin: builtinAdapter({ userId: u, chat }),
+    builtin: builtinAdapter({ userId: u, chat, tools: reviewedTools(env) }),
     executor: executorAdapter({ userId: u, db }),
     webhook: webhookAdapter({ resolve: async () => null }),
   } satisfies EngineDeps["adapters"];
@@ -881,10 +899,11 @@ export function liveDeps(
   const adapters = liveAdapters(u, db, env);
   const jobs = liveJobs(db);
   const briefChat = liveChat(db, env);
-  if (!e2eAgents(env)) return { db, adapters, jobs, briefChat };
+  if (!e2eAgents(env)) return { db, adapters, jobs, briefChat, tools: reviewedTools(env) };
   const fake = fakeAdapter({ delayMs: 1500 });
   return {
     db,
+    tools: reviewedTools(env),
     jobs,
     briefChat,
     adapters: { ...adapters, fake },

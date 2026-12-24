@@ -2,7 +2,7 @@
 // The agent's `connection_ref` is an operator-reviewed tool path from TEMPO_AGENT_TOOLS.
 // A tool that writes always becomes a "needs you" card linked to its connect_jobs row; it only runs
 // after a person says yes (P15). Read-only tools run at once.
-import { agents as agentsOp } from "../agents";
+
 import type { Input, Rpc } from "../connect";
 import type { Reply, RoomAdapter } from "../rooms";
 
@@ -12,12 +12,17 @@ export type AgentsFn = (u: string, a: Input, db: Rpc) => Promise<Input>;
 const jobsOf = (out: Input): Job[] => (Array.isArray(out.jobs) ? (out.jobs as Job[]) : []);
 
 export function executorAdapter(opts: { userId: string; db: Rpc; agents?: AgentsFn }): RoomAdapter {
-  const run: AgentsFn = opts.agents ?? ((u, a, db) => agentsOp(u, a, db));
+  const run = opts.agents;
   return {
     kind: "executor",
     async send(env, { signal, agent }): Promise<Reply> {
       const path = agent.connection_ref;
       if (!path) return { kind: "error", text: `@${agent.handle} has no Executor tool set.` };
+      // Current memberships always use the same permission gate as built-ins.
+      // No task lookup or independent job can expand a room's context.
+      if (agent.version !== undefined || !run)
+        return {kind:"final",text:`Request for ${path}.`,call:{path,value:env.text}};
+      // Compatibility with injected task adapters for pre-version memberships.
       if (!env.taskId)
         return {
           kind: "error",
