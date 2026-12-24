@@ -61,9 +61,9 @@ describe("chat and jobs in the Workspace", () => {
     for (const { en, he } of [routes.chat, routes.jobs]) expect(he).toBe(en);
   });
   test("the older shell's other screens stay closed", async () => {
-    for (const path of ["/rooms", `/rooms/${uuid()}`, "/needs-you", "/settings/ai-keys", "/chat/x", "/jobs/x"])
+    for (const path of [`/rooms/${uuid()}`, "/needs-you", "/chat/x", "/jobs/x"])
       expect((await betaProxy(request(path), session("approved"))).status).toBe(404);
-    for (const key of ["rooms", "room", "needsYou", "aiKeys"]) expect(key in routes).toBe(false);
+    for (const key of ["room", "needsYou"]) expect(key in routes).toBe(false);
   });
   test("/jobs has a page, and both screens can be reached from the menu", () => {
     expect(existsSync(join(ROOT, "apps/web/app/(tempo)/jobs/page.tsx"))).toBe(true);
@@ -94,11 +94,8 @@ describe("the beta proxy", () => {
       "/api/flow",
       "/api/flow/proposals",
       "/api/flow/tick",
-      "/api/flow/rooms",
       "/api/flow/Today",
-      "/api/rooms",
       "/api/rooms/agent-reply",
-      "/api/ai-keys",
       "/api/sources",
       "/api/chat2",
     ])

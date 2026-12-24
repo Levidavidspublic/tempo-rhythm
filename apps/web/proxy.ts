@@ -25,6 +25,7 @@ import {
   cronAllowed,
   decideComingSoon,
   decideLaunchRequest,
+  HIDDEN_FROM_PENDING,
   isBetaStaticAsset,
   requestSurface,
   TICK_PATH,
@@ -195,7 +196,7 @@ export async function betaProxy(
   }
   if (access !== "approved") {
     // Someone who is signed in but not approved is not told that these screens exist.
-    if (access !== "signed-out" && (pathname === "/chat" || pathname === "/jobs")) return closed();
+    if (access !== "signed-out" && HIDDEN_FROM_PENDING.has(pathname)) return closed();
     const response =
       reading && !apiRequest
         ? NextResponse.redirect(

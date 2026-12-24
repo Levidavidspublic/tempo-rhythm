@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 import { Explore } from "../../apps/web/components/flow/Explore";
 import { Content } from "../../apps/web/components/flow/registry";
 import { betaRoute, betaScreens, resolve, routes, type Screen } from "../../apps/web/components/flow/routes";
@@ -49,7 +50,9 @@ const NEW_POSTS = [
 /** A screen drawn as an approved tester (mock false) or in practice (mock true). */
 function draw(screen: Screen, node: Parameters<typeof renderToStaticMarkup>[0], mock = false) {
   const view = { screen, id: "", mock, rows: {}, account: { access: { isAdmin: false } }, go: () => {} };
-  return renderToStaticMarkup(createElement(Context.Provider, { value: view as unknown as View }, node));
+  return renderToStaticMarkup(
+    createElement(LocaleProvider, null, createElement(Context.Provider, { value: view as unknown as View }, node))
+  );
 }
 
 describe("the four wave 3 screens", () => {
@@ -74,14 +77,19 @@ describe("the four wave 3 screens", () => {
     const menu = draw("command", createElement(Explore));
     for (const [, , name] of SCREENS) expect(menu).toContain(`>${name}<`);
   });
-  test.each(SCREENS)("%s draws its own screen", (key) => {
-    const words = { rooms: "tp-empty|Loading", agentMap: "No agents are working", aiKeys: "aik-form", guide: "guide" };
-    expect(draw(key, createElement(Content, { screen: key }), key === "rooms")).toMatch(
-      key === "rooms" ? /Rooms are off in practice/ : new RegExp(words[key as keyof typeof words])
-    );
+  // The live rooms list needs the Next.js router, so the walk checks that one in a browser.
+  test.each([
+    ["agentMap", "No agents are working"],
+    ["aiKeys", 'data-testid="aik-form"'],
+    ["guide", "The guide isn’t here yet"],
+  ] as [Screen, string][])("%s draws its own screen", (key, words) => {
+    expect(draw(key, createElement(Content, { screen: key }))).toContain(words);
   });
-  test("practice never calls the server for keys", () => {
-    expect(draw("aiKeys", createElement(Content, { screen: "aiKeys" }), true)).not.toContain("aik-form");
+  test("practice draws neither rooms nor keys, so it never calls the server", () => {
+    expect(draw("rooms", createElement(Content, { screen: "rooms" }), true)).toContain("Rooms are off in practice.");
+    expect(draw("aiKeys", createElement(Content, { screen: "aiKeys" }), true)).toContain(
+      "AI providers are off in practice."
+    );
   });
   test("a single room and the needs-you list stay closed", async () => {
     for (const path of [`/rooms/${A}`, "/needs-you"])
