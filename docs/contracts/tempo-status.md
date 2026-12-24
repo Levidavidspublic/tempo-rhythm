@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 12:44 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 12:57 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -18,7 +18,7 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave2/tempo-access proving ec9bc1b (Astra re-review 2 PASS; merge-proof rerun after a bug in my proof script)
-  wave2/tempo-today fixing 20f16b0 (Opus re-review FAIL 1: Edit then Save and accept still refused across zones; fix round 2 of 2, the last; Astra)
+  wave2/tempo-today re-reviewing cac8910 (last try DONE: editor in the plan zone with the zone named, one zone per screen on Plan; Opus re-review 2 running; FAIL means parked)
   wave2/tempo-jobs re-reviewing 98657ee (fix round 1 DONE: fixed can-and-cannot line on every plan, steps stored with action ids the database checks; Cursor re-review running)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
   wave3/tempo-base proof queued 41104c5 (Astra re-judge PASS; merge-proof runs right after access)
@@ -27,6 +27,7 @@ TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the pri
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+12:57 today last fix round DONE at cac8910; Opus re-review 2 started. Access proof past install, lint, typecheck again (test, build, database, walk running)
 12:44 access merge-proof said false at "every migration applies": my script's fault, not the branch's (initdb has no -q, so Postgres never started; and the SQL steps did not match the repo harness: migrations as project_admin in one transaction, fixtures need two seeded users and owner_id/other_id). Fixed, the database part tested alone on the wave branch (54 migrations, 27 fixtures, all true), both proofs restarted at 12:42 (access, then base). Everything before it was true: install, lint, typecheck, full test, scans, build, tests 4505 to 4534, skips 33 to 33. Pages re-review FAIL 4 (close neighbours of the fixed cases). DECISIONS for the last round: tasks always land at the top level; new ids on every paste path at any depth, never a duplicate id saved; characters through Milkdown's normal escapes, the bar being that typed text reads back as typed everywhere; plain text keeps its outer spaces; one setup line in the drafts test may change
 12:38 wave3/tempo-coach DONE at 900a3e0. Side effect it reported: a correction that only adds words ("I am Will" to "I am Will from Brighton") hid the new fact from the coach. CLARIFICATION for the review: the live fact that replaced an old one is the current truth and always goes to the model; every other row quoting old wording stays held back. Astra reviews M1 and M3 separately so a passing half can merge alone (supervising chat 12:02). Known limit: steps are English only
 12:31 wave3/tempo-base PASS on re-judge (41104c5); its proof runs after access. Today re-review FAIL 1: Edit then "Save and accept" sends times rewritten into the person's zone. DECISIONS for the last round: the editor gets the stored payload and the plan's calendar, with the zone named beside Start; on the Plan screen card and agenda both show the plan's zone, labelled when it differs (Today keeps the person's zone). Jobs fix round 1 DONE at 98657ee, Cursor re-review running. Access proof: install, lint, typecheck true; test, build and walk running
