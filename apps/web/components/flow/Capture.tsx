@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -32,22 +32,43 @@ export function addCards(shown: Proposal[], more: Proposal[]) {
   return [...shown, ...more.filter((p) => !shown.some((s) => s.id === p.id))];
 }
 
-/** The cards from this and earlier sorting. They wait in the database, so a reload keeps them. */
-function useCards(off: boolean) {
+/** What to show after coming back: cards that wait, and accepted ones that can still be undone. Oldest first. */
+export function openCards(waiting: Proposal[], all: Proposal[], now: number) {
+  // A decision made between the two answers is only in one of them. A decided card never waits again.
+  const newest = new Map(waiting.map((p) => [p.id, p]));
+  for (const p of all) if (p.status !== "pending" || !newest.has(p.id)) newest.set(p.id, p);
+  return [...newest.values()]
+    .filter((p) => p.status === "pending" || (p.status === "accepted" && (p.undoUntil ?? 0) > now))
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/**
+ * The cards of the brain dump (`id` null) or of one task. They are in the database, so they are still here
+ * after leaving the screen or a reload, and so is Undo for as long as it works.
+ */
+export function useCards(off: boolean, id: string | null = null) {
   const [cards, set] = useState<Proposal[]>([]);
   const [failed, setFailed] = useState(false);
   const add = useCallback((more: Proposal[]) => set((shown) => addCards(shown, more)), []);
-  const load = useCallback(async () => {
+  const turn = useRef(0);
+  /** `fresh` drops the waiting cards on the screen first, because newer ones took their place. */
+  const load = useCallback(async (fresh = false) => {
     if (off) return;
+    const mine = ++turn.current;
+    const from = { area: "capture", id };
+    const list = async (only: { status?: "pending" }) =>
+      (await callFlow<{ proposals: Proposal[] }>("capture", "proposals.list", { ...only, from })).proposals;
     try {
-      const from = { area: "capture", id: null };
-      const out = await callFlow<{ proposals: Proposal[] }>("capture", "proposals.list", { status: "pending", from });
-      add(out.proposals);
+      // The full list stops at 200 cards, so the waiting ones have their own.
+      const [waiting, all] = await Promise.all([list({ status: "pending" }), list({})]);
+      if (mine !== turn.current) return;
+      const found = openCards(waiting, all, Date.now());
+      set((shown) => addCards(fresh ? shown.filter((p) => p.status !== "pending") : shown, found));
       setFailed(false);
     } catch {
-      setFailed(true);
+      if (mine === turn.current) setFailed(true);
     }
-  }, [off, add]);
+  }, [off, id]);
   useEffect(() => void load(), [load]);
   const change = (next: Proposal) =>
     set((shown) => shown.map((p) => (p.id === next.id ? next : p)));
@@ -222,7 +243,7 @@ export function Capture() {
         {failed && (
           <p className="line">
             Couldn’t load the cards that wait for you. They are safe.
-            <Button onClick={load}>Try again</Button>
+            <Button onClick={() => load()}>Try again</Button>
           </p>
         )}
         <Cards cards={cards} change={change} />

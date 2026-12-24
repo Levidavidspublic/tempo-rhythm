@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { addCards, Capture, dayWords } from "../../apps/web/components/flow/Capture";
+import { addCards, Capture, dayWords, openCards } from "../../apps/web/components/flow/Capture";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
 import { captureReplies, messyText } from "../../apps/web/lib/ai/fakes/capture";
@@ -372,6 +372,18 @@ describe("the screen", () => {
     const one = { id: "1", status: "accepted" } as Proposal;
     const late = [{ id: "1", status: "pending" }, { id: "2", status: "pending" }] as Proposal[];
     expect(addCards([one], late)).toEqual([one, late[1]]);
+  });
+  test("leaving and coming back shows what waits and what can still be undone", () => {
+    const p = (id: string, status: Proposal["status"], createdAt: number, undoUntil: number | null = null) =>
+      ({ id, status, createdAt, undoUntil }) as Proposal;
+    const all = [
+      p("open", "accepted", 1, 1001), p("wait", "pending", 2), p("closed", "accepted", 3, 1000),
+      p("no", "rejected", 4), p("undone", "undone", 5, 2000),
+    ];
+    const ids = (waiting: Proposal[], list: Proposal[]) => openCards(waiting, list, 1000).map((c) => `${c.id} ${c.status}`);
+    expect(ids([p("old", "pending", 0), all[1]], all)).toEqual(["old pending", "open accepted", "wait pending"]);
+    // Accepted between the two answers: the decision wins.
+    expect(ids([p("open", "pending", 1)], all)).toEqual(["open accepted", "wait pending"]);
   });
   test("uses the shared parts, the tokens and calm words only", () => {
     for (const file of ["components/flow/Capture.tsx", "components/flow/Tasks.tsx", "components/flow/areas/capture.css"]) {
