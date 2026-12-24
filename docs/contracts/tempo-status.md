@@ -3,14 +3,14 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 08:29 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 08:31 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
   wave1/tempo-capture re-reviewing 8425d47 (fix round 2 DONE: Undo kept past 200 rows, case kept in links, unsure words come back; Astra re-review running)
   wave1/tempo-pages re-reviewing 19e8a2e (fix round 2 DONE: fence above other blocks, Shift+Enter, trailing line break; Opus re-review running)
   wave1/tempo-coach re-reviewing de14ad8 (fix round 1 DONE: replaced or forgotten facts kept out, undo survives reload, stuck step capped, only the three ops, tone dial used; Astra re-review running)
-  wave1/tempo-reach re-reviewing 14b1ea3 (fix round 1 DONE: no private text in a push, unsubscribe on account change, /sw.js through the gate, pace rule on job messages; Astra re-review running)
+  wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up running again: keep finished step answers, a 'no' for plans)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
@@ -19,6 +19,7 @@ TEST LINK none
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+08:31 merged wave1/tempo-reach at 14b1ea3 (e8ad1e8; Astra re-review PASS: 34 reach steps pass, two accounts in one browser see no one else's text). Three notification-answer tests replaced by one, as the M2 decision retired them; the reviewer found no lost coverage. One 390 sign-in replay step timed out in the walk, cause unconfirmed, to watch on the merged tree. Merged-tree checks at 13bff8f: install, lint, typecheck exit 0, test running
 08:29 pages fix round 2 DONE at 19e8a2e; Opus re-review started (real key presses, 390 and 1280)
 08:27 capture fix round 2 DONE at 8425d47; Astra re-review started. DEEPINFRA_API_KEY = SET on boat (supervising chat, 07:59; only the link start script reads it, budget $5 a day)
 08:26 merged wave1/tempo-today at 211784e (13bff8f; Opus re-review PASS). Merged-tree checks started at 13bff8f (wave 0, card times, jobs, link, today; ~/w/reports/merge-13bff8f.md)
