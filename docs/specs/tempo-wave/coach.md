@@ -389,3 +389,171 @@ begin
 end $$;
 rollback;
 ```
+
+---
+
+# Wave 2 (attempt 1 of 3)
+
+status: done, waiting for review. The builder does not mark this work as passed.
+branch: wave2/tempo-coach  base: f4081f2  code head: 0227f363262977e14a70e4db0d0d00809f32618a (the commit that adds this section follows it)
+
+This section wins where it differs from the text above. All AI answers come from the fake model.
+
+## What changed
+
+**M1, a replaced fact stays out**
+- `coach_wording` drops nothing but case, runs of white space and the shape of quotes. Underscores, dots, hyphens, digits, stars and end marks all count.
+- `coach_retired` keeps a retired row that has a source message, also when its words are live again. `coach_tells` checks the message id first, before any rule about words.
+- Bold, code and italic marks around the old wording in a text do not hide it. Only the text loses its marks, never the fact.
+- The migration is changed in place, because it is not merged anywhere. The undo file did not need a change.
+- One more fault of the same kind, in `coach-memory.ts`: a correction from "sam_smith" to "sam.smith" in chat made no card, because punctuation was dropped there too. The old fact stayed live. Fixed.
+
+**M3, two minutes or less, never a list**
+- `coach-step.ts` multiplies a time by how often the step says to do it: blocks, intervals, rounds, sets, sessions and so on, "N ... one-minute looks", "N ... of one minute", "each", "per", "x 3", "twice", "repeat". Digits or words. Intervals with no number count as endless.
+- List marks are looked for in the words as written and again without Markdown and HTML.
+
+## M1 pairs
+
+Each pair ran in SQL on both sides of undo and reapply, and through `chatOp` on real SQL with the outgoing request caught, for the reopened chat and for a new chat. The first six rows are also in the walk at both widths.
+
+| Old, new | In the outgoing messages after the correction | After forgetting |
+|---|---|---|
+| my username is sam_smith, samsmith | new only. Before the fix: old and new, in both chats | none |
+| my login is sam.smith, samsmith | new only | none |
+| my seat is A-1, A1 | new only | none |
+| my shoe size is 3.5, 35 | new only | none |
+| my surname is O'Neil, ONeil | new only | none |
+| my folder is called e-mail, email | new only | none |
+| SQL only: samsmith to sam_smith, _sam to sam, sam to _sam, A* to A, Go! to Go, `main` in code marks to main | new only | none |
+
+The last five of the first six pairs already passed before the fix. Only the username pair failed.
+
+## M3 inputs
+
+Each with `minutes: 1`. `parseStep` gives null. When the AI repeats it, `stuckStep` makes two calls and gives "Open what you need for this. Only open it.", 1 minute. When the second answer is good, it gives that one.
+
+| Input | Before | Now |
+|---|---|---|
+| Read for 3 blocks of 60 seconds. | passed | refused |
+| Read for five separate one-minute intervals. | passed | refused |
+| `1. **Open the file.** 2. **Write the title.**` | passed | refused |
+| Read for five uninterrupted minutes. / Read for 2½ minutes. / Wait for a day. / 1: Open the file. 2: Write the title. | refused | refused |
+| eight minutes, 180 seconds, a list on several lines | refused | refused |
+
+The unit tests hold 41 more new forms, and new steps that must still pass ("Do two 30-second rounds.", "Open 3 tabs in one minute.").
+
+## P and Q
+
+Heavy commands ran through `/home/user/w/heavy`, Bun 1.3.9.
+
+| | Command | Exit | Result |
+|---|---|---|---|
+| P1 | `git merge-base --is-ancestor f4081f2 HEAD` | 0 | |
+| P2, Q6 | `git diff --stat f4081f2..HEAD` | 0 | 5 files and this one, all allowed |
+| P3 | `ls insforge/migrations` | 0 | only `20261223140000_coach-memory.sql` changed, no new one |
+| P5 | the loop in the route | 0 | all four UNSET |
+| Q1 | `bun install --frozen-lockfile` | 0 | |
+| Q1 | `bun run lint` | 0 | |
+| Q1 | `bun run typecheck` | 0 | |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-coach.test.tsx` | 0 | 34 pass, 0 fail, 704 assertions |
+| Q1 | the three scans and `check:notices` | 0 | |
+| Q2 | S0 against now | | coach file: 33 to 34. None removed or skipped |
+| Q3 | `bash /home/user/w/scratch/coach2/pg.sh`, fresh Postgres on 55540 | 0 | 48 migrations, 28 fixtures with mine, undo and reapply twice, all fixtures again. 36 outgoing-message checks before undo and 36 after, all PASS |
+| Q5 | the same script | 0 | 0 rows through B's coach, 0 with B's own session |
+| Q7 | the coach walk with the route's ports | 0 | 15 of 15 coach steps PASS at 1280 and at 390, on the first run |
+
+- Before the fix, three unit tests and the username pair in the outgoing messages failed, as they should.
+- One run of the SQL script failed on my own expectation: the text "**my grade is A**" also reads as "my grade is A*". The old reading wins there, so that text stays out. Then the script broke on data my message check left behind. It now uses a copy of the database.
+- The full suite and a separate build did not run: the lead runs them on the merged tree.
+- The walk now types with `keyboard.type` and a delay in the chat and on the Memory screen. New step: `the AI is not sent an almost equal old fact`. No step was removed.
+- Screenshots, not committed: `playwright-report/tempo-walk-iUSHOI/`, `1280-coach-<step>.jpg` and `390-coach-<step>.jpg`. The new step works on the server, so its picture shows only the screen that was open.
+
+## Files
+
+```
+ apps/web/lib/ai/coach-memory.ts                    |   8 +-
+ apps/web/lib/ai/coach-step.ts                      | 106 +++++++++++++++++++--
+ .../migrations/20261223140000_coach-memory.sql     |  52 ++++++----
+ scripts/walk/coach.ts                              |  70 +++++++++++++-
+ tests/unit/wave-coach.test.tsx                     |  75 ++++++++++++++-
+ 5 files changed, 277 insertions(+), 34 deletions(-)
+```
+
+## Unknown and still open
+
+- UNKNOWN: how a real model behaves. UNKNOWN: hosted InsForge.
+- As decided, the filter knows source messages and exact wordings. An old fact said in other words, in another message or in the AI's own answer, can still get through.
+- When the same fact is told again later, the first message stays out for good. The newer one is used.
+- The step check refuses some harmless steps ("Look at each corner for ten seconds"). That costs one more question to the AI, or gives the fallback. It reads English, and Hebrew for the common units. A time in another language is not seen.
+
+## Notes for the lead
+
+- The SQL cases below go at the end of the fixture in fix round 2, before its `rollback;`. `insforge/tests/` is not in P2. The whole file is `/home/user/w/scratch/coach2/coach.sql`.
+- The merge must keep this branch's `coach_wording`, `coach_retired` and `coach_tells`.
+
+## SQL cases for insforge/tests, wave 2
+
+```sql
+-- Wave 2. Old and new differ only in characters that a loose comparison drops. Each old version stays out, by its
+-- message (first) and by its wording alone (second). The new one stays in until it is forgotten.
+create function pg_temp.near(old text, new text, q text) returns void language plpgsql as $$
+declare a uuid := current_setting('test.a')::uuid; chat text; k text; n text; src uuid; copy uuid; r jsonb;
+begin
+  chat := public.chat_thread(a,'save',jsonb_build_object('title','Remember that '||old,'user','Remember that '||old,'assistant','Okay.','model','m','intensity','fast','provider','fake'))->>'id';
+  r := pg_temp.p('a','propose',jsonb_build_object('from',jsonb_build_object('area','coach','id',chat),'items',jsonb_build_array(jsonb_build_object('kind','memory','title','t','confidence',0.9,'why',null,'payload',jsonb_build_object('content',old)))));
+  k := r#>>'{proposals,0,id}';
+  perform pg_temp.p('a','accept',jsonb_build_object('id',k));
+  select source_message_id into strict src from memories where id=k::uuid;
+  perform pg_temp.say('By the way, '||old||', really');
+  select id into strict copy from messages where user_id=a and content='By the way, '||old||', really';
+  perform pg_temp.ok(pg_temp.keep('Remember that '||old) and pg_temp.hits(q) like '%Remember that '||replace(old,'_','\_')||'%',old||': control, live');
+  n := pg_temp.save(new,k);
+  perform pg_temp.ok(n<>k and pg_temp.facts('a')=new,old||': only the new one is live');
+  perform pg_temp.say('Now '||new);
+  for step in 1..2 loop
+    if step = 2 then perform pg_temp.forget(n); end if;
+    perform pg_temp.ok(pg_temp.c('a','clean',jsonb_build_object('turns',jsonb_build_array(
+      jsonb_build_object('content','Remember that '||old,'id',src),jsonb_build_object('content','cut','id',src),
+      jsonb_build_object('content','x','id',copy),jsonb_build_object('content',upper(old)),jsonb_build_object('content','So '||old||', right?'),
+      jsonb_build_object('content','So **'||old||'** then'),
+      jsonb_build_object('content','Now '||new),jsonb_build_object('content','So **'||new||'** then'))))->'keep'
+      -- "**A**" also reads as "A*". Then the old reading wins.
+      = case when step=1 and old=new||'*' then '[false,false,false,false,false,false,true,false]' when step=1 then '[false,false,false,false,false,false,true,true]' else '[false,false,false,false,false,false,false,false]' end::jsonb,old||': clean '||step);
+    perform pg_temp.ok(position(lower(old) in lower(pg_temp.hits(q)))=0,old||': search '||step||': '||pg_temp.hits(q));
+    perform pg_temp.ok((position('Now '||new in pg_temp.hits(q))>0)=(step=1),old||': new one in search '||step||': '||pg_temp.hits(q));
+  end loop;
+  perform pg_temp.ok(pg_temp.c('b','clean',jsonb_build_object('turns',jsonb_build_array(jsonb_build_object('content',old,'id',src))))->'keep'='[true]',old||': B learns nothing');
+end $$;
+do $$
+declare t text[]; x text; r jsonb; chat text; src uuid;
+begin
+  update memories set deleted_at=coalesce(deleted_at,1) where user_id=current_setting('test.a')::uuid;
+  foreach t slice 1 in array array[
+    ['my username is sam_smith','my username is samsmith','username'],
+    ['my login is sam.smith','my login is samsmith','login'],
+    ['my handle is samsmith','my handle is sam_smith','handle'],
+    ['my seat is A-1','my seat is A1','seat'],
+    ['my shoe size is 3.5','my shoe size is 35','shoe'],
+    ['my surname is O''Neil','my surname is ONeil','surname'],
+    ['my folder is called e-mail','my folder is called email','folder'],
+    ['my nickname is _sam','my nickname is sam','nickname'],
+    ['my alias is sam','my alias is _sam','alias'],
+    ['my grade is A*','my grade is A','grade'],
+    ['my team is called Go!','my team is called Go','team'],
+    ['my branch is `main`','my branch is main','branch']
+  ] loop
+    perform pg_temp.near(t[1],t[2],t[3]);
+  end loop;
+  -- The source message counts on its own, also when the same words are live again. Another message with them stays.
+  perform pg_temp.say('Remember that I like plums');
+  select id,conversation_id::text into strict src,chat from messages where content='Remember that I like plums';
+  r := pg_temp.p('a','propose',jsonb_build_object('from',jsonb_build_object('area','coach','id',chat),'items',jsonb_build_array(jsonb_build_object('kind','memory','title','t','confidence',0.9,'why',null,'payload','{"content":"I like plums"}'::jsonb))));
+  perform pg_temp.p('a','accept',jsonb_build_object('id',r#>>'{proposals,0,id}'));
+  x := pg_temp.save('I like figs',r#>>'{proposals,0,id}'); x := pg_temp.save('I like plums',x);
+  perform pg_temp.ok(pg_temp.c('a','clean',jsonb_build_object('turns',jsonb_build_array(jsonb_build_object('content','x','id',src),
+    jsonb_build_object('content','I like plums'),jsonb_build_object('content','I like figs'))))->'keep'='[false,true,false]','live again');
+  -- Markdown around or inside the old wording does not hide it.
+  x := pg_temp.save('my pin name is red_fox'); x := pg_temp.save('my pin name is redfox',x);
+  perform pg_temp.ok(not pg_temp.keep('Your note: my pin name is **red_fox**.') and not pg_temp.keep('my pin name is red\_fox') and pg_temp.keep('my pin name is **redfox**.'),'Markdown');
+end $$;
+```
