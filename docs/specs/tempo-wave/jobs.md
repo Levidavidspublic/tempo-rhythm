@@ -336,3 +336,174 @@ Apply the checkpoint migration before starting the new worker. It retains the pr
 Done · WALK local implementation and evidence. No push or deployment.
 Needs me · Lead to investigate the task views timeout and phone text check outside this route. S4 and S5 remain with the lead as requested. Inject the worker in the shared route test so the test-only early return can go. Move apps/web/lib/harness/jobs.sql into insforge/tests with runner-compatible account fixtures so CI runs it.
 UNKNOWN · Cause of the intermittent Playwright failures. Live model output size and quality, hosted scheduling, hosted database permissions and physical phones. The referenced 20 December TRD sections remain absent. The fake provider does not enforce token limits.
+
+## Wave 2
+
+WALK · Locally tested with the fake provider. Independent review and lead decision pending.
+Branch `wave2/tempo-jobs`, base `1626feb`, head `74994db201817bc14f52686b6f1c4016d7ceb977` (before the report commit).
+
+### J1 and J2
+
+The planner chooses from a server-owned list of steps for matching Tempo chats and sources, general knowledge and a draft page proposal. Unknown instructions trigger one more budgeted attempt. Any remaining unsupported instructions are removed. A checklist is available even when no steps survive. A separate explanation stays with the saved plan through reload, approval and the worker's final check.
+
+The fake model tests cover current flat listings, unchanged Friday packing, a web request disguised as knowledge, a corrected retry, an unavailable calendar, a model-reported gap and a draft for the person to send. The walk checks the notice above Approve plan after reload while still waiting, reads the saved plan and checks the other account gets no access.
+
+### Preconditions
+
+| Check | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git rev-parse --short HEAD`, `git status -sb`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean start on wave2/tempo-jobs at 1626feb |
+| P2 | `git diff --stat 1626feb..HEAD` | 0 | Jobs paths only |
+| P3 | `ls insforge/migrations` | 0 | 20261224160000 with jobs_limits.sql undo |
+| P4 | `rg -l AI_PROVIDER apps/web/lib/ai/provider.ts` | 0 | Existing fake provider, no new settings |
+| P5 | Presence loop below | 0 | All four UNSET |
+
+```sh
+for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done
+```
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9 (`bun --version`, exit 0). AI_PROVIDER=fake. Heavy work ran serially through `/home/user/w/heavy`, including `bash /tmp/jobsw2/q`. S0 used the focused command below before edits, 8 tests, 0 failures, exit 0. First red run had 9 passing and 4 failing, exit 1. The pre-migration SQL assertion (`bash /tmp/jobsw2/pg red`) failed with exit 3.
+
+| Check | Command | Exit | Evidence |
+|---|---|---:|---|
+| Q1 | `bun install --frozen-lockfile` | 0 | Lock unchanged |
+| Q1 | `bun run lint` | 0 | |
+| Q1 | `bun run typecheck` | 0 | |
+| Q1, Q2 | `env -u CLAUDECODE bun test tests/unit/wave-jobs.test.tsx` | 0 | 15 tests, 0 failed, 0 skipped. Seven added |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 each | |
+| Q3 | `bash /tmp/jobsw2/pg check` | 0 | Fresh PostgreSQL 16 socket, port 55560, stub, migrations as project_admin, undo and reapply jobs limits |
+| Q4, Q5 | `psql -XqAt -v ON_ERROR_STOP=1 -1 -f apps/web/lib/harness/jobs.sql` and separate reads below | 0 | One run with the notice, zero runs visible to B |
+| Q6 | `git diff --stat 1626feb..HEAD`, `git diff --check 1626feb..HEAD` | 0 | Below |
+| Q7 | Walk below | 0 | 38 PASS lines, including 20 Jobs checks. Both screenshots show the notice and approval together |
+
+```sql
+select count(*) from harness_runs where limitation='No web access.';
+select jsonb_array_length(flow_jobs('00000000-0000-4000-8000-00000000000b','list','{}')->'runs');
+```
+
+```sh
+env -u CLAUDECODE AI_PROVIDER=fake NEXT_TELEMETRY_DISABLED=1 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_WEB_PORT=3160 TEMPO_WALK_PG_PORT=55560 TEMPO_WALK_INSFORGE_PORT=47260 TEMPO_WALK_CONVEX_PORT=47261 TEMPO_WALK_AREAS=jobs bun scripts/tempo-walk.ts
+```
+
+Recorded walk output and screenshots
+
+```
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 jobs: review plan
+PASS 1280 jobs: closed tab and duplicate tick
+PASS 1280 jobs: stop
+PASS 1280 jobs: resume and pending proposal
+PASS 1280 jobs: other account
+PASS 1280 jobs: decline plan
+PASS 1280 jobs: stop during a tick
+PASS 1280 jobs: check paused
+PASS 1280 jobs: retry check only
+PASS 1280 jobs: limits before approval
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 jobs: review plan
+PASS 390 jobs: closed tab and duplicate tick
+PASS 390 jobs: stop
+PASS 390 jobs: resume and pending proposal
+PASS 390 jobs: other account
+PASS 390 jobs: decline plan
+PASS 390 jobs: stop during a tick
+PASS 390 jobs: check paused
+PASS 390 jobs: retry check only
+PASS 390 jobs: limits before approval
+playwright-report/tempo-walk-zBlaA2/1280-jobs-check-paused.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-closed-tab-and-duplicate-tick.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-decline-plan.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-limits-before-approval.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-other-account.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-resume-and-pending-proposal.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-retry-check-only.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-review-plan.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-stop-during-a-tick.jpg
+playwright-report/tempo-walk-zBlaA2/1280-jobs-stop.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-check-paused.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-closed-tab-and-duplicate-tick.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-decline-plan.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-limits-before-approval.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-other-account.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-resume-and-pending-proposal.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-retry-check-only.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-review-plan.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-stop-during-a-tick.jpg
+playwright-report/tempo-walk-zBlaA2/390-jobs-stop.jpg
+```
+
+### Failure tails
+
+red
+
+```
+
+      at <anonymous> (/home/user/w/wave2-tempo-jobs/tests/unit/wave-jobs.test.tsx:158:45)
+(fail) a fake web step is retried once and removed even when labelled as knowledge
+error
+{
+  code: "unavailable",
+  retryable: true,
+}
+(fail) a corrected retry keeps the explanation and uses the corrected steps
+error
+{
+  code: "unavailable",
+  retryable: true,
+}
+(fail) an unsupported app alone leaves one feasible step
+
+ 9 pass
+ 4 fail
+ 35 expect() calls
+Ran 13 tests across 1 file. [238.00ms]
+```
+
+sqlred
+
+```
+waiting for server to start.... done
+server started
+psql:insforge/migrations/20261210214000_tempo-waitlist-signups.sql:16: NOTICE:  relation "waitlist_signups_email_key" already exists, skipping
+psql:insforge/migrations/20261221060000_tempo-vectors.sql:105: NOTICE:  pgvector is not available: vector search stays off
+psql:apps/web/lib/harness/jobs.sql:93: ERROR:  assertion failed
+CONTEXT:  PL/pgSQL function inline_code_block line 8 at ASSERT
+waiting for server to shut down.... done
+server stopped
+```
+
+### Scope at the code head before adding this report
+
+```
+ apps/web/components/flow/Jobs.tsx                  |  2 +
+ apps/web/lib/harness/coach.ts                      | 31 +++++----
+ apps/web/lib/harness/jobs.sql                      | 15 +++++
+ apps/web/lib/harness/planner.ts                    | 71 ++++++++++++++++++++
+ insforge/migrations/20261224160000_jobs-limits.sql | 32 +++++++++
+ insforge/undo/jobs_limits.sql                      |  9 +++
+ scripts/walk/jobs.ts                               | 39 ++++++++++-
+ tests/unit/wave-jobs.test.tsx                      | 75 ++++++++++++++++++++++
+ 8 files changed, 259 insertions(+), 15 deletions(-)
+```
+
+Done · WALK local changes and evidence. No remote activity.
+Needs me · Independent review and lead merge. Apply the migration before using the planner. Undo restores the prior interface and retains the notice column. Existing plans are not rewritten.
+UNKNOWN · Full suite and standalone build left to the lead. Live model behaviour and physical devices were not tested. The fixed step vocabulary limits wording. Detecting when to explain a missing tool depends on model reporting and English request patterns. The server checks every new step independently of those signals.
