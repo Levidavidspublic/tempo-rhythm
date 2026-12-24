@@ -786,3 +786,12 @@ test("only the second occurrence is flagged, also on retry and reload", async ()
     expect(rows).toHaveLength(4);
   }
 });
+
+test("repetition requires separate thoughts, not a phrase inside a longer line", () => {
+  const read = (text: string, quotes: string[]) => readSplit(JSON.stringify({
+    items: quotes.map((quote) => ({ kind: "task", title: "Buy milk", quote })),
+  }), text, { cal, today: "2027-01-05", projects: [] });
+  expect(read("Buy milk\nBuy milk for Dana", ["Buy milk"]).items).toHaveLength(1);
+  expect(read("buy milk\nbuy milk", ["buy milk"]).items).toHaveLength(2);
+  expect(read("Buy milk\nbuy the milk", ["Buy milk", "buy the milk"]).items).toHaveLength(2);
+});
