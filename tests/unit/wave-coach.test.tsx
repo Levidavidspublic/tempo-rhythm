@@ -22,7 +22,7 @@ import {
   stuckTurn,
   writeStuck,
 } from "../../apps/web/lib/ai/coach-stuck";
-import { isValidStep } from "../../apps/web/lib/ai/coach-step";
+import { STEP_WORDS, isValidStep } from "../../apps/web/lib/ai/coach-step";
 import { fakeChat } from "../../apps/web/lib/ai/fake-provider";
 import { coachReplies } from "../../apps/web/lib/ai/fakes/coach";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
@@ -417,27 +417,44 @@ describe("stuck", () => {
     // A time that no list of words can hold: it always comes after "for", or after a word for waiting.
     ...["Read for a blink.", "Wait for a song.", "Rest a winter.", "Wait a bit.", "Wait.", "Sleep.", "Work on the report.", "Read through lunch.", "Read during lunch.", "Read once."],
   ];
+  // The second review of wave 3: only the words and the order that are allowed. A new time word needs no rule of its own.
+  const banned = "at in on by until till before after during since within from throughout spend spent wait take last keep stay every each per later soon then again tomorrow today tonight morning evening night noon dawn dusk".split(" ");
+  const calendarWords = "January February March April May June July August September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday spring summer autumn fall winter".split(" ");
+  const closed = [
+    ...["Spend a trimester reading.", "Read at dawn.", "Start in January.", "Read for a minute to finish by dusk."],
+    ...[...banned, ...calendarWords].flatMap((word) => [`Read the title ${word}.`, `Read the ${word} page.`, `${word[0].toUpperCase()}${word.slice(1)} the title.`, `Read ${word} for one minute.`]),
+    // Neighbours that no list above names.
+    ...["Enjoy a trimester reading.", "Read a fortnight.", "Read past sundown.", "Read overnight.", "Sit a spell.", "Begin next Christmas.", "Read through Ramadan.", "Read to sunset.", "Read for a minute past bedtime.", "Read for one minute and finish come teatime."],
+    ...["Hibernate.", "Read the book eventually.", "Open the file whenever.", "Write the report ahead of Easter.", "Read the semester away.", "Read a page an evening.", "Read the page nightly.", "Read the holiday page.", "Read quickly.", "Read the file early."],
+    // The time is only the last words, and there is no other "for".
+    ...["For one minute read.", "Read for one minute the title.", "Read for the title.", "Look for the file for one minute.", "Read for one minute for two minutes.", "Read one minute.", "Read for one minutes.", "Read for two minute.", "Read for a minutes.", "Read for 1 minutes.", "Read for 2 minute.", "Read for the minute.", "Set the timer."],
+    // One sentence of twelve words at most, with one "and" and no comma.
+    ...["Put the pen into the box and put the book into the bag.", "Read and look and sit.", "Open the file, and write the title.", "Open the file and.", "Open the.", "Open.", "Open the file title page note line.", "And open the file."],
+    // These passed before the shape was closed.
+    ...["Read the first line, then stop.", "Pick one minute to breathe.", "Read for a minute, then stop.", "Don't close the file, just look at it.", "Wait for two minutes.", "Take a minute to breathe.", "Open the file and then stop."],
+    // \u212A is not ASCII, but becomes a "k" in lower case.
+    ...["Pic\u212A a pen.", "Open the file.\n", "Open the file.."],
+  ];
   const passing: [string, number][] = [
     ["Read for one minute.", 1],
     ["Open the file and write the title.", 1],
     ["Read the heading for one minute.", 1],
     ["Open the report.", 1],
-    ["Read the first line, then stop.", 1],
-    ["Pick one minute to breathe.", 1],
     ["Read for 1 minute.", 1],
-    ["Read for a minute, then stop.", 1],
-    ["Don't close the file, just look at it.", 1],
     ["Write a rough sentence.", 1],
     ["Stretch.", 1],
-    ["Wait for two minutes.", 2],
-    ["Take a minute to breathe.", 1],
-    ["Open the file and then stop.", 1],
     ["Open your to-do list.", 1],
+    ["Read for a minute.", 1],
+    ["Look for two minutes.", 2],
+    ["Stand up and drink some water.", 1],
+    ["Put the pen into the box and sit down for one minute.", 1],
+    ["Read the title of the page out loud.", 1],
+    ["Go to your desk.", 1],
     // The time on the screen is not shorter than the one in the words.
     ["Set a timer for two minutes.", 2],
     ["Read for 2 minutes.", 2],
   ];
-  const all = [...tooLong, ...lists, ...strict, ...refused, ...reviewed, ...shape, ...durations, "Open the second file."];
+  const all = [...tooLong, ...lists, ...strict, ...refused, ...reviewed, ...shape, ...durations, ...closed, "Open the second file."];
   test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
     for (const step of all) {
       expect(parseStep(answer(step), []), step).toBeNull();
@@ -446,6 +463,23 @@ describe("stuck", () => {
     for (const [step, minutes] of passing) expect(parseStep(answer(step), []), step).toEqual({ step, minutes });
     // Only 1 and 2 are minutes.
     for (const minutes of [0, 0.5, 1.5, 3, -1, "1", null, Number.NaN]) expect(isValidStep("Open the file.", minutes), String(minutes)).toBe(false);
+  });
+  test("no word that a step may have names a time, a number or a repeat", () => {
+    const out = new RegExp(
+      `^(?:${[...banned, ...calendarWords].join("|").toLowerCase()}|for|and|minutes?|seconds?|hours?|weeks?|months?|years?|dates?|calendar|timer|more|times?|ones?|twos?|three|four|five|six|seven|eight|nine|ten|half|first|third|next|all|whole|\\w|.*days?|.*ly|.*\\d.*)$`
+    );
+    expect(Object.values(STEP_WORDS).flat().length).toBeGreaterThan(100);
+    for (const word of Object.values(STEP_WORDS).flat().flatMap((words) => words.split(/[ -]/))) {
+      expect(word).toMatch(/^[a-z]+$/);
+      expect(out.test(word), word).toBe(false);
+    }
+  });
+  test("the AI is told the words it may use", async () => {
+    let asked = "";
+    await stuckStep({ task: { title: "Report" }, dial: 5, text: "", done: [], tooBig: [] }, async (messages) => ((asked = messages[0].content), answer("Open the report.")));
+    for (const words of Object.values(STEP_WORDS)) expect(asked).toContain(words.join(", "));
+    // Its own canned steps pass the same check.
+    for (const reply of Object.values(coachReplies)) expect(parseStep(reply, []), reply).not.toBeNull();
   });
   test("after such a step it asks once more, then gives a step of its own", async () => {
     const input = { task: { title: "Report" }, dial: 5, text: "", done: [], tooBig: [] };
