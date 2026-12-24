@@ -34,6 +34,17 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 	assert.equal((await fetch(origin + INBOX_PATH + "?key=wrong")).status, 403);
 	pass("the inbox refuses without its key");
 
+	const inboxKey = new URL(inboxUrl).searchParams.get("key") ?? "";
+	const personalLink = async (email: string) => {
+		const answer = await fetch(`${origin}${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}`, {
+			method: "POST",
+			headers: { "content-type": "application/x-www-form-urlencoded" },
+			body: `email=${encodeURIComponent(email)}`,
+		});
+		assert.equal(answer.status, 200);
+		return (await answer.text()).trim();
+	};
+
 	const browser = await chromium.launch({
 		executablePath: Bun.which("chromium") ?? undefined,
 		// The browser gets no settings from this process: a key's name could be among them.
@@ -97,6 +108,45 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		}
 
 		const run = crypto.randomUUID().slice(0, 8);
+		const testerA = `mail-a-${run}@example.invalid`;
+		const testerB = `mail-b-${run}@example.invalid`;
+		const linkA = await personalLink(testerA);
+		const linkB = await personalLink(testerB);
+		const pageA = await person();
+		const pageB = await person();
+		for (const [page, address] of [
+			[pageA, testerA],
+			[pageB, testerB],
+		] as const) {
+			await page.goto(origin + "/sign-up?lang=en");
+			await page.locator("input[type=email]").fill(address);
+			await press(page, "Request sign-in code").click();
+			await page.locator("#otp-code").waitFor();
+		}
+		const boxA = await person();
+		const boxB = await person();
+		await boxA.goto(linkA);
+		await boxB.goto(linkB);
+		const codeA = await boxA.locator("li").filter({ hasText: testerA }).locator("strong").innerText();
+		const codeB = await boxB.locator("li").filter({ hasText: testerB }).locator("strong").innerText();
+		assert.equal(await boxA.getByText(testerB).count(), 0);
+		assert.equal(await boxB.getByText(testerA).count(), 0);
+		assert.equal((await boxA.content()).includes(codeB), false);
+		assert.equal((await boxB.content()).includes(codeA), false);
+		const stolen = new URL(linkA);
+		stolen.searchParams.set("email", testerB);
+		assert.equal((await fetch(stolen)).status, 403);
+		await pageA.locator("#otp-code").fill(codeA);
+		await press(pageA, "Verify code").click();
+		await pageA.waitForURL((url) => url.pathname !== "/sign-in/verify");
+		await pageB.locator("#otp-code").fill(codeB);
+		await press(pageB, "Verify code").click();
+		await pageB.waitForURL((url) => url.pathname !== "/sign-in/verify");
+		await pageA.getByTestId("approval-waiting").waitFor();
+		await pageB.getByTestId("approval-waiting").waitFor();
+		pass(`${width} two new addresses signed up, each read only its own code, and A's link with B's address answered 403`);
+		for (const one of [pageA, pageB, boxA, boxB]) await one.context().close();
+
 		const newcomer = `new-${run}@example.invalid`;
 		const newPage = await person();
 		await signIn(newPage, "/sign-up?lang=en", newcomer);

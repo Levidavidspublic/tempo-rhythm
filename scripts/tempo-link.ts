@@ -256,6 +256,7 @@ async function main() {
 		service,
 		inbox,
 		inboxKey: state.inboxKey,
+		mailboxKey: state.mailboxKey,
 		ai: real ? `${REAL_MODEL}, at most $${DAILY_USD} a day` : "fake model. The answers are canned",
 		origin: process.env.TEMPO_LINK_ORIGIN,
 	});

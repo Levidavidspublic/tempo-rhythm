@@ -7,6 +7,8 @@ The builder does not mark this work as passed. A reviewer does.
 
 **Follow-up `fix/tempo-link-access`:** new people can sign up, and agent accounts work. See "People and agent accounts" below. The sections "Checks", "Fix round 1" and "Fix round 2" are about the first version.
 
+**Follow-up `fix/tempo-link-mailbox`:** each tester gets a personal mailbox link. The full inbox stays the admin's.
+
 `scripts/tempo-link.ts` serves one checkout on port 3200, with a test inbox and a throwaway local database.
 
 ## Start and stop
@@ -30,6 +32,7 @@ bun scripts/tempo-link.ts <tree> --check   # separate data, a real browser, exit
 |---|---|
 | App | `/` (it opens `/today`, or `/sign-in` first) |
 | Test inbox | `/__inbox?key=<printed at start>` |
+| Personal mailbox | `/__inbox?email=<address>&key=<that address's key>` |
 | Data calls from the browser | `/api/database/...` and `GET /api/auth/sessions/current` |
 
 On this machine the address is `http://localhost:3200`. The script prints the four test addresses and the full inbox address.
@@ -45,6 +48,7 @@ If sign-in does not go on after the email address, the forwarder hides the publi
 - **Approve them:** sign in as the `admin-...` address, then Settings, then Approvals. The waiting page opens Tempo by itself, within 30 seconds or when the person comes back to it.
 - **An agent account:** the admin makes it on the same screen, with an email and a password. It signs in with "Sign in as an agent" on `/sign-in`.
 - The four test accounts are always on the inbox page. Any other address is there while it has a code that still works, newest first, at most 200.
+- **A personal mailbox:** the admin opens the full inbox, types an address in the form, and copies the link. That link shows only the codes sent to that address, newest first, with the time, and refreshes itself. It works before the person has an account. A wrong key, a changed address, or a cut key answers 403 with the same plain page. The full inbox key and a personal key do not make each other.
 - **The app's own limits count here too**, also after a restart: 6 codes an hour for one address, and 40 for everyone who comes from the same network address.
 
 ### What the access code asks of InsForge
@@ -69,6 +73,7 @@ If sign-in does not go on after the email address, the forwarder hides the publi
 
 - `link.passwords` is new, made with `create table if not exists`. It holds an argon2id hash, never a password. The app's roles cannot read the `link` schema.
 - `state.json` gets a `serviceKey` at the next start; the rest of the file stays. Before, the server key was new at each start. The app works out an agent account's InsForge password from that key, so no agent account could have signed in after a restart.
+- `state.json` also gets a `mailboxKey` at the next start, mode 0600, kept over a restart. A personal key is HMAC-SHA-256 of the lower-cased, trimmed address, keyed with that secret. An old folder without it gets one and keeps the rest.
 - Old rows, sessions and accounts stay as they are.
 
 ### Ports
