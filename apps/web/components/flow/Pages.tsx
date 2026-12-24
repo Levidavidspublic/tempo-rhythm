@@ -421,6 +421,9 @@ export function MarkdownEditor({
         }
       />
       {note && <PageLinks id={note._id} body={body} change={preview ? undefined : set} />}
+      {note && !plain && (
+        <p>Coach drafts are unavailable here because rewriting the page could remove Tempo blocks.</p>
+      )}
       {note && plain && <PageCoach noteId={note._id}
         dirty={body !== saved.body || title !== saved.title || !!inline}
         onText={text => { set(text); markSaved({ title, body: text }); }} />}

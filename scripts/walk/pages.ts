@@ -103,6 +103,15 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "tempo block",
+		needs: ["typing"],
+		async run({ page, button }) {
+			await page.getByLabel("Inline task").fill("Call");
+			await button("Insert").click();
+			await expect(page.getByText(/Coach drafts are unavailable/)).toBeVisible();
+		},
+	},
+	{
 		name: "blocks",
 		async run({ flow, page, button, width, user, rows }) {
 			for (const title of ["Garden", "Planting"]) {
