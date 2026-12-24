@@ -1,7 +1,7 @@
 # Wave 3 base: results
 
-status: blocked on the sync with the wave branch: two more files conflict. The code is unchanged since the reviewed `41104c5`
-branch: wave3/tempo-base  head: ecbd5c84258dc81778695a1dc84bcceae4590f2d (code and wave3.md; the commit with this file follows it)
+status: blocked on one decision. The wave branch is merged, and the access walk fails because this branch opens rooms and AI keys to the agent account
+branch: wave3/tempo-base  code: 42635e7 (the merge; the commit with this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
@@ -9,27 +9,142 @@ The builder does not mark this work as passed. A reviewer does.
 
 ## Sync with the wave branch
 
-**Not merged. I need two answers from the lead.** I ran `git merge --no-ff --no-commit 36bf7c5`. Three files conflict, not one, and the request says to stop then. I aborted the merge, so there is no merge commit. Step 2 of the request (install, lint, typecheck, tests, walk) was not run.
+**Merged in `42635e7`, but the access walk fails.** I merged `proto/tempo-wave-20261223` at `ad70fed`, its head when I started. Only the three expected files conflicted. While the walks ran, the wave branch moved to `5a725b1`. That changes three files in `docs/contracts/` and no code, and it is not merged here.
 
-**1. May I also resolve these two files?** `apps/web/lib/surface.ts` and `apps/web/components/flow/registry.tsx`. In all three files both sides only add lines in the same place. I would keep both sides and change nothing else:
+### I need a decision: what may the agent account open?
 
-| File | This branch adds | Access adds | Proposal |
-|---|---|---|---|
-| `scripts/tempo-walk.ts` | `...walkAreas.map(...)` in place of `...flowAreas.map(...)` | `"flow_access",` | `"flow_access",` and then the `walkAreas` line |
-| `apps/web/lib/surface.ts` | `HIDDEN_FROM_PENDING`, `ROOM_PATH` | `ACCESS_PATH`, `ACCESS_ROUTE`, `ACCESS_ADMIN_PATH` | both blocks, ours first |
-| `apps/web/components/flow/registry.tsx` | five imports: `NeedsYouScreen`, `RoomsScreen`, `RoomScreen`, `AgentMap`, `AiKeys` | one import: `Access, AccessLink, AgentAlerts` | all six imports |
+`scripts/walk/access.ts:507` expects 404 for the agent account on `/rooms`, `/settings/ai-keys` and `/billing`. This branch opens the first two to every approved account, and the agent account is approved. So the step "agent is no admin and sees nobody else" fails at both widths, and the nine steps after it do not run.
 
-`proxy.ts`, `routes.ts` and `insforge/tests/tempo-flow.sql` merge by themselves. Not tested: whether the merged result works.
+What the agent account gets on the merged tree:
 
-**2. May I run the walk as two commands?** `TEMPO_WALK_AREAS=access,...` stops at once with "requires known areas". `access` is not in `flowAreas` or `wave3Areas`, and `scripts/walk/access.ts` says that it runs by itself, because people have no account when it starts. I would run these one after the other, with the same ports:
-- `TEMPO_WALK_AREAS=rooms,updates,keys,guide,reach bun scripts/tempo-walk.ts`
-- `bun scripts/walk/access.ts`
+| Request | Answer |
+|---|---:|
+| `GET /rooms` | 200 |
+| `GET /settings/ai-keys` | 200 |
+| `GET /billing` | 404 |
+| `POST /api/ai-keys`, `list` | 200 |
+| `POST /api/rooms`, `list` | 200 |
 
-With `TEMPO_WALK_AREAS` set, the shared walk runs only sign-in and the area steps, and the four wave 3 areas have no steps yet. So it does not check the menu, the room pages, what a pending account gets, or `tick`. Only the full walk does.
+- **AI keys: this breaks a rule.** `tempo-wave.md` says that the agent account cannot "add keys". `aiKeysRoute` in `lib/server/ops/ai-keys.ts` has no check for an agent account. I did not try to add a key as the agent. My proposal: refuse the agent account on both the screen and the API, and keep line 507 as it is for this path.
+- **Rooms: your choice.** The contract does not name rooms. If the agent may use them, `/rooms` comes out of line 507. If not, refuse it in the same place as AI keys.
 
-The wave branch is at `8c32776` now. After `36bf7c5` it changed only `docs/contracts/tempo-status.md`. I would still merge `36bf7c5`, as you wrote.
+I changed nothing for this. `scripts/walk/access.ts` and `lib/server/ops/ai-keys.ts` are not my files. `proxy.ts` could refuse both with `isAgent(identity)`, but you asked for no other change in this merge. If you say yes, I can do it there with a test.
 
-The conflicts, as git left them, are in `/home/user/w/scratch/wave3-base/sync1-conflicts.diff`.
+**The nine steps that did not run pass otherwise.** I ran a copy of the access walk that prints the answers above in place of the check on line 507. Every step passed: 49 PASS, 0 FAIL. The copy is not committed. This does not replace a passing access walk.
+
+### Results
+
+All through `/home/user/w/heavy`, one at a time, on the tree of `42635e7`.
+
+| Command | Exit | Result |
+|---|---:|---|
+| `bun install --frozen-lockfile` (Bun 1.3.9) | 0 | no changes |
+| `bun run lint` | 0 | warnings only |
+| `bun run typecheck` | 0 | |
+| `env -u CLAUDECODE bun test` on the three files | 0 | 97 pass, 0 fail |
+| walk, `rooms,updates,keys,guide,reach` | 0 | 52 PASS, 0 FAIL (52 result lines) |
+| `bun scripts/walk/access.ts` | **1** | 29 PASS, 20 FAIL lines: 2 real, 18 "NOT RUN" after them (49 result lines) |
+| full walk | **1** | 299 PASS, 5 FAIL, 0 NOT RUN (304 result lines) |
+| reach again alone, for the timeout | 0 | 52 PASS, 0 FAIL (52 result lines) |
+
+- The access walk ran with `TEMPO_WALK_KEEP_BUILD=1`, its own option. It used the build of the walk just before it: same tree, same ports, same public settings.
+- I did not run the full unit suite, the scans, the SQL script or a separate build. They were not on the list.
+
+The two real access failures:
+
+```
+FAIL 390 agent is no admin and sees nobody else — failed at line 507
+FAIL 1280 agent is no admin and sees nobody else — failed at line 507
+```
+
+The five failures of the full walk. Four are the known ones. The timeout passed at both widths when reach ran again alone:
+
+```
+FAIL 1280 OTP alone — redirect /sign-in
+FAIL 1280 diagnostics — diagnostics 217 events
+FAIL 390 reach: other account — timed out in post at tempo-walk.ts:656 < walk/reach.ts:285 < tempo-walk.ts:670
+FAIL 390 OTP alone — redirect /sign-in
+FAIL 390 diagnostics — diagnostics 165 events
+```
+
+The menu, the room pages, the pending account and `tick` pass at both widths in the full walk. The diagnostics counts were 192 and 166 before the merge. I did not compare the two lists this time.
+
+Screenshots in `playwright-report/` (not committed): `tempo-walk-P6zbQu` (areas), `tempo-access-Mha6w2` (access), `tempo-walk-KTLCT2` (full), `tempo-walk-FZpqvq` (reach alone), `tempo-access-wTE8DG` (the copy).
+
+### The three resolved hunks
+
+Both sides are kept and nothing else changed. In the walk, access's `flowAreas` line is replaced by our `walkAreas` line, which includes all of `flowAreas`. The `tick` step still runs after the area steps.
+
+```diff
+diff --cc apps/web/components/flow/registry.tsx
+index 3ec465d,4b3acb5..0000000
+--- a/apps/web/components/flow/registry.tsx
++++ b/apps/web/components/flow/registry.tsx
+@@@ -1,9 -1,5 +1,10 @@@
+  import type { ReactNode } from "react";
+ +import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
+ +import { RoomsScreen } from "@/components/rooms/RoomList";
+ +import { RoomScreen } from "@/components/rooms/RoomView";
++ import { Access, AccessLink, AgentAlerts } from "./Access";
+ +import { AgentMap } from "./AgentMap";
+ +import { AiKeys } from "./AiKeys";
+  import { Calendar } from "./Calendar";
+  import { Capture } from "./Capture";
+  import { Chat, Coach } from "./Coach";
+diff --cc apps/web/lib/surface.ts
+index dd0d800,ae4f39d..0000000
+--- a/apps/web/lib/surface.ts
++++ b/apps/web/lib/surface.ts
+@@@ -193,25 -190,17 +193,34 @@@ export const BETA_API_POSTS: ReadonlySe
+    "/api/chat",
+    "/api/sources/upload",
+    "/api/sources/link",
+ +  ...wave3Areas.map((area) => `/api/flow/${area}`),
+ +  "/api/rooms",
+ +  "/api/ai-keys",
+ +]);
+ +
+ +/** Signed in but not approved: these screens answer 404, so the person is not told that they exist. */
+ +export const HIDDEN_FROM_PENDING: ReadonlySet<string> = new Set([
+ +  "/chat",
+ +  "/jobs",
+ +  "/rooms",
+ +  "/needs-you",
+ +  "/agents",
+ +  "/settings/ai-keys",
+ +  "/guide",
+  ]);
+  
+ +/** One room's address, an id and nothing else. Hidden in the same way. */
+ +export const ROOM_PATH = /^\/rooms\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+ +
++ /**
++  * The access area. Its handler lives beside the sign-in pages, so the proxy sends this address there.
++  * A person who waits may ask here too, and the route tells them only that they wait.
++  */
++ export const ACCESS_PATH = "/api/flow/access";
++ export const ACCESS_ROUTE = "/sign-in/access";
++ /** The admin's one screen. The proxy opens it for a proven admin only, and 404s it for everyone else. */
++ export const ACCESS_ADMIN_PATH = "/admin/approvals";
++ 
+  /** The wake-up address. A scheduler calls it, so it has a secret header and no session. */
+  export const TICK_PATH = "/api/flow/tick";
+  export const CRON_HEADER = "x-tempo-cron-secret";
+diff --cc scripts/tempo-walk.ts
+index f601751,5ed85b6..0000000
+--- a/scripts/tempo-walk.ts
++++ b/scripts/tempo-walk.ts
+@@@ -175,7 -172,8 +175,8 @@@ const serviceFunctions = new Set(
+  	"source_context",
+  	"source_vector_search",
+  	"flow_proposal",
++ 	"flow_access",
+ -	...flowAreas.map((area) => "flow_" + area),
+ +	...walkAreas.map((area) => "flow_" + area),
+  ]);
+  const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
+  const functions = new Set([
+```
 
 ## Lead follow-up
 
