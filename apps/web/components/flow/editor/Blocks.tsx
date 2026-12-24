@@ -86,13 +86,11 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                     }
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                       e.preventDefault();
-                      edit(i, text + "\n\n- [ ] ");
-                      requestAnimationFrame(() =>
-                        root.current
-                          ?.querySelectorAll(".page-block")
-                          [i + 1]?.querySelector<HTMLInputElement>("input:not([type=checkbox])")
-                          ?.focus()
-                      );
+                      const { selectionStart, selectionEnd } = e.currentTarget;
+                      const left = check[2].slice(0, selectionStart ?? check[2].length);
+                      const right = check[2].slice(selectionEnd ?? check[2].length);
+                      caret.current = { index: i + 1, offset: 0 };
+                      edit(i, text.slice(0, 6) + left + "\n\n" + text[0] + " [ ] " + right);
                     }
                   }}
                   onChange={(e) => edit(i, text.slice(0, 6) + e.target.value)}
@@ -123,13 +121,8 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                   e.preventDefault();
                   const next = blocks.slice();
                   next.splice(i, 1, text.slice(0, selectionStart), text.slice(selectionEnd));
+                  caret.current = { index: i + 1, offset: 0 };
                   change(next.join("\n\n"));
-                  requestAnimationFrame(() =>
-                    root.current
-                      ?.querySelectorAll(".page-block")
-                      [i + 1]?.querySelector("textarea")
-                      ?.focus()
-                  );
                 }}
               />
             )}
