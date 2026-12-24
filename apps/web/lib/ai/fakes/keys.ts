@@ -20,6 +20,9 @@ const ANSWERS: Readonly<Record<string, () => Response>> = {
   wrong: refusal(401, "Practice provider: incorrect API key provided."),
   model: refusal(404, "Practice provider: this model does not exist for you."),
   limit: refusal(429, "Practice provider: no quota left."),
+  // These two say 200, and are still no yes.
+  hidden: () => Response.json({ error: { message: "Practice provider: invalid API key.", type: "invalid_request_error" } }),
+  half: () => new Response('{"id":"practice","choices":[{"index":0,"mess'),
   offline: () => {
     throw new TypeError("fetch failed");
   },

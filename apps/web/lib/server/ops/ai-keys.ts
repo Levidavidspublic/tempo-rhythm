@@ -7,11 +7,13 @@ import {
   baseUrlFor,
   checkAddress,
   hintOf,
+  markOf,
   open,
   parseModels,
   PRESETS,
   type StoredKey,
   seal,
+  sendTo,
   serverKey,
   testEndpoint,
 } from "../../ai/byok";
@@ -80,6 +82,15 @@ function settled(out: Record<string, unknown>) {
   return out;
 }
 
+/** What a form holds besides the key. */
+function formOf(a: Record<string, unknown>) {
+  const provider = text(a.provider, 40);
+  const label = text(a.label, 80);
+  if (!provider || !label) throw new ByokError("bad_input");
+  const base_url = baseUrlFor(provider, typeof a.baseUrl === "string" ? a.baseUrl : undefined);
+  return { provider, label, base_url, models: parseModels(a.models) };
+}
+
 /**
  * Test has three forms, and saves nothing:
  * {id}: the saved key. {id, key}: a new key for that row, before it replaces the old one.
@@ -111,8 +122,9 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
     const practice = practiceProvider(apiKey);
     return practice ? testEndpoint(endpoint, model, practice) : { ok: false, reason: "practice" };
   }
-  if (provider === "custom" && !(await checkAddress(baseUrl, resolve))) return { ok: false, reason: "unreachable" };
-  return testEndpoint(endpoint, model, send);
+  if (provider !== "custom") return testEndpoint(endpoint, model, send);
+  const address = await checkAddress(baseUrl, resolve);
+  return address ? testEndpoint(endpoint, model, send ?? sendTo(address)) : { ok: false, reason: "unreachable" };
 }
 
 /** One op for one signed-in user. Returns a JSON-safe object without any key value. */
@@ -126,33 +138,29 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       return { keys };
     }
     if (a.op === "add") {
-      const provider = text(a.provider, 40);
-      const label = text(a.label, 80);
-      if (!provider || !label) throw new ByokError("bad_input");
+      const form = formOf(a);
       const secret = secretOf(a.key);
-      // The form's own id. A double tap sends it twice and makes one key.
+      // The form's own id. A double tap sends it twice and makes one key. With other content it answers `changed`.
       const once = a.once === undefined ? null : idOf(a.once);
-      const baseUrl = baseUrlFor(provider, typeof a.baseUrl === "string" ? a.baseUrl : undefined);
-      const models = parseModels(a.models);
       // Fail closed before anything is stored.
       const key = await serverKey(env);
       const id = once ?? (deps.newId ? deps.newId() : crypto.randomUUID());
       const sealed = await seal(key, u, id, secret);
-      const out = await db("ai_key", {
-        u,
-        op: "add",
-        a: { id, provider, label, base_url: baseUrl, models, sealed, hint: hintOf(secret) },
-      });
+      const mark = await markOf(env, u, id, [form.provider, form.label, form.base_url, form.models, secret]);
+      const out = await db("ai_key", { u, op: "add", a: { id, ...form, sealed, hint: hintOf(secret), mark } });
+      if (out.changed) throw new ByokError("changed");
       if (out.full) return { error: "Up to 20 keys. Remove one first.", code: "full" };
       return { id };
     }
     if (a.op === "replace") {
       const id = idOf(a.id);
       const secret = secretOf(a.key);
+      // Only a key: the row, its name and its models stay. With a whole form, all of it is replaced at once.
+      const form = a.provider === undefined ? {} : formOf(a);
       // Sealed first. If that or the save fails, the old key has not changed.
       const sealed = await seal(await serverKey(env), u, id, secret);
       const hint = hintOf(secret);
-      settled(await db("ai_key", { u, op: "replace", a: { id, sealed, hint, ...seen(a) } }));
+      settled(await db("ai_key", { u, op: "replace", a: { id, ...form, sealed, hint, ...seen(a) } }));
       return { id, hint };
     }
     if (a.op === "remove") {
@@ -168,7 +176,7 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
   }
 }
 
-const STATUS: Record<string, number> = { missing: 404, stale: 409 };
+const STATUS: Record<string, number> = { missing: 404, stale: 409, changed: 409 };
 
 /** POST /api/ai-keys. Same guards as /api/connect: Tempo session header, same site, JSON, signed in. */
 export async function aiKeysRoute(request: NextRequest, db: Rpc = rpc, identity = owner) {
