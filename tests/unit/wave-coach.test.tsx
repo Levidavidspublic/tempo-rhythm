@@ -281,6 +281,7 @@ describe("stuck", () => {
     "Read for one minute and keep going",
     "Read for two minutes a third time",
     "Read for 2 minutes and ½.",
+    "Read for a minute and a half three times",
     "Read for two minutes and one half",
     "Read for 2 minutes and three quarters",
   ];

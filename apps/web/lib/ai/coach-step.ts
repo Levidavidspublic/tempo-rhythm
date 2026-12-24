@@ -67,6 +67,9 @@ function amount(run: string[]): number {
   return Math.max(most, total) || 1;
 }
 
+/** Do two numbers next to each other belong together? Not in "a minute and a half three times". */
+const joined = (a = "", b = "") => isNumber(a) && isNumber(b) && (!/^(?:half|quarters?)$/.test(a) || /^an?$/.test(b));
+
 /** The last quantity before word `at`, at most `reach` other words back. Null when there is none. */
 function before(words: string[], at: number, reach: number, stop?: RegExp): { value: number; from: number } | null {
   let end = at - 1;
@@ -77,7 +80,7 @@ function before(words: string[], at: number, reach: number, stop?: RegExp): { va
   if (end < 0) return null;
   let from = end;
   // "two and a half", "5 to 10" and "one or two" are one quantity.
-  while (isNumber(words[from - 1]) || (/^(?:and|to|or)$/.test(words[from - 1] ?? "") && isNumber(words[from - 2])))
+  while (joined(words[from - 1], words[from]) || (/^(?:and|to|or)$/.test(words[from - 1] ?? "") && joined(words[from - 2], words[from])))
     from -= isNumber(words[from - 1]) ? 1 : 2;
   return { value: amount(words.slice(from, end + 1)), from };
 }
@@ -89,42 +92,72 @@ const HEBREW_LONG = /(?<!\p{L})(?:ה?(?:שעה|שעות|שעתיים)|יום|י�
 
 /** Words for one turn of something that is done again. */
 const ROUND =
-  /^(?:times?|rounds?|sets?|reps?|repeats?|repetitions?|blocks?|intervals?|sessions?|sprints?|bursts?|chunks?|stretch(?:es)?|periods?|segments?|slots?|spells?|bouts?|cycles?|laps?|turns?|goes|passes|bits?|parts?|pieces?|breaks?|timers?)$/;
+  /^(?:times?|rounds?|sets?|reps?|repeats?|repetitions?|blocks?|intervals?|sessions?|sprints?|bursts?|chunks?|stretch(?:es)?|periods?|segments?|slots?|spells?|bouts?|cycles?|laps?|turns?|goes|go|passes|pass|bits?|parts?|pieces?|breaks?|timers?|occasions?|tries|attempts?)$/;
 const UNIT = /^(?:s|m|secs?|seconds?|mins?|minutes?)$/;
+const ORDINAL = new Map([["second", 2], ["third", 3], ["fourth", 4], ["fifth", 5], ["sixth", 6], ["seventh", 7], ["eighth", 8], ["ninth", 9], ["tenth", 10]]);
+const EXTRA = /^(?:more|additional|extra|further|others?)$/;
+/** Amounts that count nothing in particular: "read a few lines for one minute". */
+const VAGUE = /^(?:an?|one|single|another|some|few|several|many|multiple|lots|plenty|couple|both|half|quarters?)$/;
+/** A number after one of these is a name: "page 5". */
+const NAMED = /^(?:pages?|chapters?|sections?|lines?|paragraphs?|steps?|questions?|numbers?|no|rooms?|versions?|files?|items?|exercises?|problems?|levels?|units?|tasks?|slides?|q|v|p)$/;
 
 /** How often one sentence says to do its time: "3 blocks of", "five separate one-minute looks", "60 seconds x 3". */
 function repeats(words: string[]): number {
   // By place, so that one number counts once.
   const counts = new Map<number, number>();
-  const timed = (from: number) => {
-    let end = from;
-    while (isNumber(words[end]) || (/^(?:and|to|or)$/.test(words[end] ?? "") && isNumber(words[end + 1]))) end++;
-    return UNIT.test(words[end] ?? "");
+  const put = (at: number, value: number) => counts.set(at, Math.max(counts.get(at) ?? 1, value));
+  const end = (from: number) => {
+    let to = from;
+    if (isNumber(words[to])) to++;
+    while (to > from) {
+      if (joined(words[to - 1], words[to])) to++;
+      else if (/^(?:and|to|or)$/.test(words[to] ?? "") && joined(words[to - 1], words[to + 1])) to += 2;
+      else break;
+    }
+    return to;
+  };
+  const timed = (from: number) => UNIT.test(words[end(from)] ?? "");
+  /** "two more times" and "another two times" come on top of the first time. */
+  const quantity = (from: number) => {
+    const to = end(from);
+    put(from, amount(words.slice(from, to)) + (words[from] === "another" || EXTRA.test(words[to] ?? "") ? 1 : 0));
   };
   /** The nearest quantity before `at` that is not itself a time. */
   const count = (at: number, reach: number) => {
     let found = before(words, at, reach, APART);
     // "five separate one-minute": step over the "one", which must stay close to its "minute".
     if (found && timed(found.from)) found = before(words, found.from, 3, APART);
-    if (found && !timed(found.from)) counts.set(found.from, found.value);
+    if (found && !timed(found.from)) quantity(found.from);
     return found;
   };
   words.forEach((word, i) => {
     const next = words[i + 1] ?? "";
-    if (word === "twice") counts.set(i, 2);
-    if (word === "thrice") counts.set(i, 3);
-    if (/^repeat(?:ed)?$/.test(word)) counts.set(i, 2);
-    if (/^(?:over|again)$/.test(word) && next === "and" && words[i + 2] === word) counts.set(i, Infinity);
-    if (/^(?:x|times)$/.test(word) && isNumber(next) && !timed(i + 1)) counts.set(i + 1, amount([next]));
+    const more = EXTRA.test(next) ? 1 : 0;
+    if (word === "twice") put(i, 2 + more);
+    if (word === "thrice" || word === "triple") put(i, 3 + more);
+    if (word === "double" || (word === "once" && more)) put(i, 2);
+    if (/^(?:repeat(?:ed)?|again)$/.test(word)) put(i, 2);
+    if (/^(?:over|again)$/.test(word) && next === "and" && words[i + 2] === word) put(i, Infinity);
+    // "a third time", not "30-second rounds"
+    if (ORDINAL.has(word) && ROUND.test(next) && (!isNumber(words[i - 1]) || /^an?$/.test(words[i - 1]))) put(i, ORDINAL.get(word) ?? 1);
+    // "one more", "five of those", and "then another" with nothing after it
+    if (isNumber(word) && !joined(words[i - 1], word) && !timed(i)) {
+      const after = words[end(i)] ?? "";
+      const last = words[end(i) + 1] ?? "";
+      if (EXTRA.test(after) && !UNIT.test(last)) quantity(i);
+      if (after === "of" && /^(?:them|those|these)$/.test(last)) quantity(i);
+      if (word === "another" && /^(?:and|then)?$/.test(after)) quantity(i);
+    }
+    if (/^(?:x|times)$/.test(word) && isNumber(next) && !timed(i + 1)) quantity(i + 1);
     if (word === "x" && isNumber(words[i - 1])) count(i, 1);
     if (ROUND.test(word)) {
       const found = count(i, 4);
       // "in one-minute intervals", "in blocks of 60 seconds": nobody says when it ends.
-      const many = /s$/.test(word) && !/^(?:times|sets|turns|goes|passes)$/.test(word);
+      const many = /s$/.test(word) && !/^(?:times|sets|turns|goes|passes|pass|tries)$/.test(word);
       if (many && !counts.has(found?.from ?? -1)) {
         const single = UNIT.test(words[i - 1] ?? "") && isNumber(words[i - 2]) && !isNumber(words[i - 3]);
-        if (single && ![...counts.keys()].some((at) => at < i)) counts.set(i, Infinity);
-        if (!found && next === "of" && isNumber(words[i + 2]) && timed(i + 2)) counts.set(i, Infinity);
+        if (single && ![...counts.keys()].some((at) => at < i)) put(i, Infinity);
+        if (!found && next === "of" && isNumber(words[i + 2]) && timed(i + 2)) put(i, Infinity);
       }
     }
     if (!UNIT.test(word)) return;
@@ -135,19 +168,27 @@ function repeats(words: string[]): number {
     // "five separate one-minute looks"
     if (!/s$/.test(word) && next && !/^(?:and|then|or)$/.test(next) && !APART.test(next)) {
       const outer = before(words, own.from, 3, /^(?:and|then|the|this|that|for|from|in|on|to|about|with|by|at|before|after)$/);
-      if (outer && !timed(outer.from)) counts.set(outer.from, outer.value);
+      if (outer && !timed(outer.from)) quantity(outer.from);
     }
   });
-  // "3 stretches, 60 seconds each", "one minute on each shelf"
-  if (words.some((word) => /^(?:each|every|apiece|per)$/.test(word)) && words.some((word) => UNIT.test(word))) {
-    const free = words.flatMap((word, i) =>
-      isNumber(word) && !/^(?:an?|one|single|another)$/.test(word) && !isNumber(words[i - 1]) && !timed(i) ? [i] : []
-    );
-    if (!free.length) return Infinity;
-    for (const at of free) if (!counts.has(at)) counts.set(at, amount([words[at]]));
-  }
-  return [...counts.values()].reduce((all, n) => all * Math.max(n, 1), 1);
+
+  // Any other number next to a time may count it: "for one minute with three friends in turn". Not when the time is
+  // a limit for all of it: "write ten words in one minute".
+  const times = words.flatMap((word, i) => (UNIT.test(word) ? [before(words, i, 6)?.from ?? i] : []));
+  if (!times.length) return product(counts);
+  const each = words.some((word) => /^(?:each|every|apiece|per)$/.test(word));
+  const limit = times.every((from) => words.slice(Math.max(0, from - 2), from).some((word) => /^(?:in|within|under|inside)$/.test(word)));
+  let free = false;
+  words.forEach((word, i) => {
+    if (!isNumber(word) || VAGUE.test(word) || times.includes(i) || NAMED.test(words[i - 1] ?? "")) return;
+    if (joined(words[i - 1], word) || (/^(?:and|to|or)$/.test(words[i - 1] ?? "") && joined(words[i - 2], word))) return;
+    free = true;
+    if (each || !limit) quantity(i);
+  });
+  // "one minute on each shelf": nobody says how many.
+  return each && !free ? Infinity : product(counts);
 }
+const product = (counts: Map<number, number>) => [...counts.values()].reduce((all, n) => all * Math.max(n, 1), 1);
 
 /** Minutes that the words of a step ask for, all together. Infinity for an hour, a day, and a time with no end. */
 export function saidMinutes(step: string): number {
@@ -164,7 +205,8 @@ export function saidMinutes(step: string): number {
   if ([...text.matchAll(/(\S+)\s*שניות/gu)].some((m) => Number(m[1]) > 120 || /מא|אלף/u.test(m[1]))) return Infinity;
 
   let sum = 0;
-  let times = 1;
+  // "Keep going" has no end.
+  let times = /\b(?:keep (?:going|repeating|doing|at it)|on repeat|on (?:a )?loop)\b/.test(text) ? Infinity : 1;
   // One sentence at a time. The dot of "1.5" does not end one.
   for (const sentence of text.split(/[.!?;](?!\d)/)) {
     const words = sentence.match(/\d+(?:\.\d+)?|\p{L}+/gu) ?? [];
@@ -184,8 +226,12 @@ export function saidMinutes(step: string): number {
       let value = found?.value ?? 0;
       // "for minutes" has no number and no end.
       if (!found && words[i - 1] === "for" && /s$/.test(word)) value = Infinity;
-      if (words[i + 1] === "and" && words[i + 2] === "a" && /^(?:half|quarter)$/.test(words[i + 3] ?? ""))
-        value += NUMBERS.get(words[i + 3]) ?? 0;
+      // "and a half", "and ½", "and three quarters"
+      const and = /^(?:and|plus)$/.test(words[i + 1] ?? "") ? i + 2 : i + 1;
+      let last = isNumber(words[and]) ? and + 1 : and;
+      while (last > and && joined(words[last - 1], words[last])) last++;
+      const part = last > and && !UNIT.test(words[last] ?? "") ? amount(words.slice(and, last)) : 0;
+      if (part < 1) value += part;
       // "a minute or five", "set the minutes to 10"
       if (/^(?:or|to)$/.test(words[i + 1] ?? "") && isNumber(words[i + 2]) && !/^(?:s|seconds?|secs?)$/.test(words[i + 3] ?? ""))
         value = Math.max(value, amount([words[i + 2]]));
@@ -203,8 +249,9 @@ export function saidMinutes(step: string): number {
 }
 
 const COUNT = "one|two|three|four|five|six|seven|eight|nine|ten";
-/** The start of a list item: "1." "1)" "(1)" "[1]" "#1" "1:" "1 -" "a)" "ii." "One:" "Step 1" */
-const MARK = `(?:step\\s+(?:\\d+|${COUNT})\\b|#\\d{1,2}\\b|[(\\[#]?(?:\\d{1,2}\\s*(?:[.):\\]/](?=\\s+\\S|[^\\s\\d])|[-–—]\\s+(?=\\p{L}))|(?:\\p{L}|[ivx]{2,4})[.):\\]]\\s)|(?:${COUNT}|first|second|third)\\s*[:)]|(?:${COUNT}),(?=\\s))`;
+const ORDER = `${COUNT}|first|second|third|fourth|fifth`;
+/** The start of a list item: "1." "1)" "(1)" "[1]" "#1" "1:" "1 -" "a)" "ii." "One:" "One." "Step 1" */
+const MARK = `(?:step\\s+(?:\\d+|${COUNT})\\b|#\\d{1,2}\\b|[(\\[#]?(?:\\d{1,2}\\s*(?:[.):\\]/](?=\\s+\\S|[^\\s\\d])|[-–—]\\s+(?=\\p{L}))|(?:\\p{L}|[ivx]{2,4})[.):\\]]\\s)|(?:${ORDER})(?:\\s*[.:)\\]]|\\s+[-–—])(?=\\s)|(?:${COUNT}|\\d{1,2}),(?=\\s+\\p{L}))`;
 const FIRST = new RegExp(`^${MARK}`, "iu");
 const ANY = new RegExp(`(?<=^|\\s)(?:${MARK}|[-*+–—](?=\\s))`, "giu");
 
