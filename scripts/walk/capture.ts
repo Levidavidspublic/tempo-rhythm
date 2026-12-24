@@ -451,9 +451,7 @@ export const steps: AreaStep[] = [
       await button("Sort it for me").click();
       const rowBuy = page.locator(".capture-cards li").filter({ hasText: "You already have this: Buy masking tape" });
       await rowBuy.getByText("You already have this: Buy masking tape").waitFor();
-      const tick = rowBuy.getByRole("checkbox", { name: "Save this" });
-      const buyCard = rowBuy.locator('[data-component="ProposalCard"]');
-      await expect(tick).not.toBeChecked();
+      await expect(rowBuy.getByRole("checkbox", { name: "Save this" })).not.toBeChecked();
       await page.getByText("Waiting for your yes: 7.").waitFor();
       assert.deepEqual(await counts(walk), before);
       const tapeRows = async () =>
@@ -465,6 +463,10 @@ export const steps: AreaStep[] = [
         where user_id = ${user.id} and from_area = 'capture' and title = ${title} and status = 'pending'
         order by created_at desc`;
       assert(buyProposal?.id);
+      const buyRow = page.locator(`.capture-cards li[data-id="${buyProposal.id}"]`);
+      const tick = buyRow.getByRole("checkbox", { name: "Save this" });
+      const buyCard = buyRow.locator('[data-component="ProposalCard"]');
+      await expect(tick).not.toBeChecked();
       await button("Accept all").click();
       await state(page, "Measure the wall", "accepted");
       await expect(buyCard).toHaveAttribute("data-status", "pending");

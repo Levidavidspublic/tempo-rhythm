@@ -649,6 +649,10 @@ describe("the second dump on the screen", () => {
     expect(startsTicked("fresh", {})).toBe(true);
     expect(tickedToSave(["a", "b", "c"], { a: true, b: false, c: true })).toEqual(["a", "c"]);
   });
+  test("each card row keeps its proposal id after the already-have note hides", () => {
+    const source = readFileSync(join(ROOT, "apps/web/components/flow/Capture.tsx"), "utf8");
+    expect(source).toContain("data-id={p.id}");
+  });
   test("old unanswered cards leave the new result as soon as a new text is sent", () => {
     const cards = [p("old"), p("kept", "accepted"), p("new")];
     expect(fromBeforeCards(cards, ["old", "kept"]).map((c) => c.id)).toEqual(["old"]);

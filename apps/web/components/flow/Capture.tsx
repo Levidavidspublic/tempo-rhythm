@@ -143,7 +143,7 @@ function Cards({
       )}
       <ul>
         {cards.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} data-id={p.id}>
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
             {noted[p.id] && p.status === "pending" && <p>{alreadyNote(noted[p.id])}</p>}
             {onTick && p.status === "pending" && (
