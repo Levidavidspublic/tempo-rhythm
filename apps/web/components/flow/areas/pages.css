@@ -10,6 +10,15 @@
   margin-block: 0.75rem;
   padding-inline-start: 48px;
 }
+.tf[data-tempo-flow] .page-drop-notice {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+  text-align: center;
+  pointer-events: none;
+}
 .tf[data-tempo-flow] .page-paper .ProseMirror {
   padding: 0.5rem;
   min-height: 8rem;

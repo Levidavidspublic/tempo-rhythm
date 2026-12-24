@@ -20,6 +20,12 @@ export function Blocks({ body, change, tick }: {
   const [offsets, layout] = useState<(number | null)[]>([]);
   const [announcement, announce] = useState("");
   const [target, aim] = useState<number>();
+  const [notice, setNotice] = useState<{ top: number }>();
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(undefined), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const [failed, fail] = useState(false);
 
   useEffect(() => {
@@ -37,7 +43,9 @@ export function Blocks({ body, change, tick }: {
         source.current = text;
         change(text);
         if (editor.current) layout(editor.current.handles());
-      }, id => toggle.current?.(id));
+      }, id => toggle.current?.(id), y => {
+        setNotice({ top: y - host.getBoundingClientRect().top });
+      });
       if (!active) return void page.destroy();
       editor.current = page;
       if (initial !== source.current) page.load(source.current, initial);
@@ -62,9 +70,9 @@ export function Blocks({ body, change, tick }: {
     if (editor.current) layout(editor.current.handles());
   }, [body]);
 
-  function move(from: number, to: number) {
+  function move(from: number, to: number, dropY?: number) {
     if (offsets[to] == null || from === to) return;
-    editor.current?.move(from, to);
+    if (editor.current?.move(from, to, dropY) === false) return;
     announce(`Block moved to position ${to + 1}.`);
     root.current?.parentElement?.querySelector<HTMLButtonElement>(`[data-block="${to}"]`)?.focus();
   }
@@ -76,6 +84,7 @@ export function Blocks({ body, change, tick }: {
       {failed && <p role="alert">The editor could not open. Reload to try again.</p>}
       <div className="page-paper">
         <div ref={root} />
+        {notice && <output className="page-drop-notice" style={notice}>Use cut and paste to move a task.</output>}
         {offsets.map((top, index) => top !== null && (
           <Button
             key={index}
@@ -100,8 +109,8 @@ export function Blocks({ body, change, tick }: {
               aim(offsets.findLastIndex(offset => offset !== null && offset <= y));
             }}
             onPointerCancel={() => aim(undefined)}
-            onPointerUp={() => {
-              if (target !== undefined) move(index, target);
+            onPointerUp={event => {
+              if (target !== undefined) move(index, target, event.clientY);
               aim(undefined);
             }}
           >

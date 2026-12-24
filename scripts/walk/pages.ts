@@ -177,6 +177,7 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 				await press("Control+a");
 				await press("Control+c");
 				await press("Control+End");
+				await press("Enter");
 				await press("Control+v");
 				continue;
 			}
@@ -187,7 +188,14 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 				await editor.scrollIntoViewIfNeeded();
 				if (key === "drag copy") await page.keyboard.down("Control");
 				try {
-					await start.dragTo(target, {sourcePosition: {x: 10, y: 20}, targetPosition: {x: 55, y: 20}});
+					const from = await start.boundingBox();
+					const to = await target.boundingBox();
+					if (!from || !to) throw Error("Drag endpoints missing");
+					await page.mouse.move(from.x + 10, from.y + 18);
+					await page.mouse.down();
+					await page.mouse.move(from.x + 22, from.y + 18, {steps: 5});
+					await page.mouse.move(to.x + 55, to.y + 18, {steps: 15});
+					await page.mouse.up();
 				} finally {
 					if (key === "drag copy") await page.keyboard.up("Control");
 				}
@@ -328,7 +336,7 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 			const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), match => match[1]);
 			expect(ids).toHaveLength(count);
 			expect(new Set(ids).size).toBe(count);
-			if (name === "Task double") expect(saved.replace(ids[1], call.id)).toBe(original + original);
+			if (name === "Task double") expect(saved.replace(ids[1], call.id)).toBe(original + "\n" + original);
 			expect(ids[0]).toBe(call.id);
 		}
 		if (lines.includes("code")) expect(saved).toContain(fence + (keys.includes("js") ? "js" : "") + "\ncode\n" + fence);

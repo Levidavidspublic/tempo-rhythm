@@ -150,7 +150,17 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
   return tr.setSelection(Selection.near(tr.doc.resolve(at + fragment.size), -1));
 }
 
-function taskClipboard(parse: (source: string) => Node) {
+export function hasTask(content: Fragment) {
+  let found = false;
+  content.descendants(node => {
+    if (node.type.name !== "tempo") return;
+    const [part] = parseTempoBlocks("```json tempo\n" + node.attrs.payload + "\n```");
+    if (part?.kind === "valid" && part.block.type === "task") found = true;
+  });
+  return found;
+}
+
+function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void) {
   const cut = new Set<string>();
   let plain = false;
   return {
@@ -168,6 +178,12 @@ function taskClipboard(parse: (source: string) => Node) {
       plain = asText;
       return slice;
     },
+    handleDrop(_view: EditorView, event: DragEvent, slice: Slice) {
+      // Consume the drop before ProseMirror deletes the source selection.
+      if (!hasTask(slice.content)) return false;
+      refuse?.(event.clientY);
+      return true;
+    },
     handlePaste(view: EditorView, event: ClipboardEvent, slice: Slice) {
       const data = event.clipboardData;
       if (!data || !view.editable || view.state.selection.$from.parent.type.spec.code) return false;
@@ -178,17 +194,6 @@ function taskClipboard(parse: (source: string) => Node) {
         view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
         return true;
       }
-      // Markdown parsing trims boundary whitespace. Put it around the
-      // insertion point and let the clipboard plugin fill the gap.
-      if (!rich && text.trim()) {
-        const left = /^ +/.exec(text)?.[0] ?? "";
-        const right = / +$/.exec(text)?.[0] ?? "";
-        if ((left || right) && !/^ {4}|^ {0,3}(`{3,}|~{3,})/.test(text)) {
-          const { from } = view.state.selection;
-          const spaces = view.state.tr.insertText(left + right);
-          view.dispatch(spaces.setSelection(TextSelection.create(spaces.doc, from + left.length)));
-        }
-      }
       return false;
     },
   };
@@ -196,7 +201,7 @@ function taskClipboard(parse: (source: string) => Node) {
 
 export const pageMarkdown = getMarkdown();
 
-export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void) {
+export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void, refuse?: (y: number) => void) {
   const editor = Editor.make()
     .config(ctx => {
       ctx.set(defaultValueCtx, body);
@@ -230,7 +235,7 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
     });
     ctx.set(editorViewOptionsCtx, {
       attributes: { "aria-label": "Page content" },
-      ...taskClipboard(text => ctx.get(parserCtx)(text)),
+      ...taskClipboard(text => ctx.get(parserCtx)(text), refuse),
       handleKeyDown: pageKey,
       handleTextInput: pageInput,
       nodeViews: {
@@ -346,8 +351,8 @@ function units(doc: Node) {
   return result;
 }
 
-export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void) {
-  const editor = await createPageEditor(body, root, change, tick).create();
+export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void, refuse: (y: number) => void) {
+  const editor = await createPageEditor(body, root, change, tick, refuse).create();
   const view = editor.action(ctx => ctx.get(editorViewCtx));
   return {
     destroy: () => editor.destroy(),
@@ -371,10 +376,14 @@ export async function mountPage(body: string, root: HTMLElement, change: (value:
         return el instanceof HTMLElement && !el.hidden ? el.getBoundingClientRect().top - top : null;
       });
     },
-    move(from: number, to: number) {
+    move(from: number, to: number, dropY?: number) {
       const { doc, tr } = view.state;
       const blocks = units(doc);
       if (!blocks[from] || !blocks[to] || from === to) return;
+      if (dropY !== undefined && hasTask(Fragment.from(blocks[from].node))) {
+        refuse(dropY);
+        return false;
+      }
       blocks.splice(to, 0, ...blocks.splice(from, 1));
       const next: Node[] = [];
       let previous: Node | undefined;
