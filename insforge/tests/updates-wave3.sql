@@ -517,6 +517,7 @@ begin
   perform pg_temp.ok(pg_temp.tick(4975) = 1, 'stopped earlier, by the clock');
   perform pg_temp.is('done: “Clock” is stopped. No step was finished.', 'clock back');
   perform pg_temp.ok(pg_temp.p('a', 'list') #> '{updates,0}' = pg_temp.row(job)->'last', 'one order');
+  perform pg_temp.ok(pg_temp.p('a', 'list', '{"limit":1}') #> '{updates,0}' = pg_temp.row(job)->'last', 'one order on a short page');
 end $$;
 
 -- U3: one key per moment and person, whatever writes it.
@@ -591,7 +592,14 @@ end $$;
 
 -- The agent test account's reset takes its updates along, and the next tick does not bring them back.
 do $$
+declare home jsonb;
 begin
+  home := public.room(pg_temp.id('b'), 'create', '{"title":"Test room"}');
+  home := jsonb_build_object('room', home #> '{room,id}', 'handle', 'scout', 'sender_handle', 'scout', 'sender_kind', 'agent',
+    'display_name', 'Scout', 'kind', 'webhook', 'body', 'Not told yet');
+  perform public.room(pg_temp.id('b'), 'add_agent', home);
+  perform pg_temp.tick(5015);
+  perform public.room(pg_temp.id('b'), 'post', home);
   perform pg_temp.ok(pg_temp.p('b', 'list') <> '{"updates":[]}', 'b has updates before the reset');
   insert into public.agent_accounts(user_id,password_hash,created_at,updated_at) values(pg_temp.id('b'),'scrypt$1$1$1$made$up',1,1);
   perform public.access_agent_reset(pg_temp.id('b'));
