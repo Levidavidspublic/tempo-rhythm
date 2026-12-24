@@ -205,7 +205,7 @@ describe("the door", () => {
 
   test("an agent account needs the session its password opened. Nobody else costs a question", async () => {
     const cookie = randomBytes(32).toString("base64url");
-    const claims = { iat: 1000, exp: 2000 };
+    const claims = { exp: 2000, jti: crypto.randomUUID() };
     const token = `e30.${Buffer.from(JSON.stringify({ sub: id, role: "authenticated", ...claims })).toString("base64url")}.signature`;
     const visit = { id, targets: [] };
     const tell = mock(async () => {});
@@ -316,6 +316,25 @@ test("a code is never checked, and none is sent, unless the try was counted", as
   const seen = insforge((path) => Response.json(path.includes("/rpc/") ? { ok: true } : { user: { id, email, emailVerified: true }, accessToken: "x", refreshToken: "y" }));
   expect(await verifyInsforgeOtp(email, "123456")).toEqual({ status: "verified" });
   expect(seen[0].path).toContain("/rpc/");
+
+  // An ordinary sign-out ends the agent's session in the database first, also when InsForge does not answer.
+  const { signOutInsforge } = await import("../../apps/web/app/sign-in/insforge-actions");
+  store.set(AGENT_COOKIE, "the-session");
+  const left = insforge((path) => Response.json({ ok: true }, { status: path.includes("/rpc/") ? 200 : 503 }));
+  await signOutInsforge();
+  expect(left.map(({ path }) => path)).toEqual([expect.stringContaining("/rpc/flow_access"), "/api/auth/logout"]);
+  expect(left[0].body).toEqual({ u: SERVER, op: "agent_leave", a: { session: sessionHash("the-session") } });
+  expect([...store.values()].filter(Boolean)).toEqual([]);
+  // When the database cannot do it, nobody is told that they are out. Everything stays, so they can try again.
+  store.set(AGENT_COOKIE, "the-session").set("insforge_access_token", "x");
+  insforge(() => Response.json({}, { status: 500 }));
+  await expect(signOutInsforge()).rejects.toThrow();
+  expect([store.get(AGENT_COOKIE), store.get("insforge_access_token")]).toEqual(["the-session", "x"]);
+  // Everyone else signs out as before, without that question.
+  store.delete(AGENT_COOKIE);
+  const others = insforge(() => Response.json({}, { status: 500 }));
+  await signOutInsforge();
+  expect(others.some(({ path }) => path.includes("/rpc/"))).toBe(false);
 });
 
 describe("the agent account signs in", () => {
@@ -435,106 +454,139 @@ describe("the agent account signs in", () => {
   });
 });
 
-describe("the agent account's own limit", () => {
+describe("money is set aside before a call", () => {
   const input: ChatInput = { userId: id, model: "unpriced-model", intensity: "fast", messages: [{ role: "user", content: "hi" }] };
-  const live = (send: () => Promise<Response>) => ({
-    env: { DEEPINFRA_API_KEY: crypto.randomUUID() },
+  const live = (send: (url: string) => Promise<Response>, env: Record<string, string> = {}) => ({
+    env: { DEEPINFRA_API_KEY: crypto.randomUUID(), ...env },
     fetch: send as never,
     sleep: async () => {},
   });
-  const answer = async () =>
-    Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 100, completion_tokens: 100 } });
-
-  test("is asked before the call, in one step. Of two at the same moment one is refused, and never sent", async () => {
-    let left = 0.003;
-    const records: unknown[] = [];
-    // Room for one, checked and taken together, as the row lock in SQL does.
+  const usage = (prompt_tokens: number, completion_tokens: number) => async () =>
+    Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens, completion_tokens } });
+  const answer = usage(100, 100);
+  /** Holds both limits as SQL does: spent, set aside, and the real cost in its place. */
+  function books({ site = 0, account = 0, limit = 5 } = {}) {
+    const state = { site, account, holds: new Map<string, number>(), rows: [] as number[] };
+    const held = () => [...state.holds.values()].reduce((a, b) => a + b, 0);
     const ledger: Ledger = {
-      spentToday: async () => 0,
-      reserve: async (_who, usd) => (usd > left ? { ok: false, hold: null } : ((left -= usd), { ok: true, hold: "held" })),
-      record: async (row, extra) => void records.push([row.costUsd, extra]),
+      spentToday: async () => state.site,
+      reserve: async (_who, usd, { cap }) => {
+        // A little room for the way computers add.
+        if (state.site + held() + usd > cap + 1e-9 || state.account + held() + usd > limit + 1e-9) return { ok: false, hold: null };
+        const hold = crypto.randomUUID();
+        state.holds.set(hold, usd);
+        return { ok: true, hold };
+      },
+      release: async (hold) => void state.holds.delete(hold),
+      record: async (row, extra) => {
+        if (extra?.hold) state.holds.delete(extra.hold);
+        state.site += row.costUsd;
+        state.account += row.costUsd;
+        state.rows.push(row.costUsd);
+      },
     };
-    const send = mock(answer);
-    const out = await Promise.allSettled([1, 2].map(() => chatWithBudget(input, { ledger, deps: live(send) })));
-    expect(out.map((one) => one.status).sort()).toEqual(["fulfilled", "rejected"]);
-    expect(out.find((one) => one.status === "rejected")).toMatchObject({ reason: expect.any(BudgetError) });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(records).toEqual([[0.0004, { hold: "held" }]]);
+    return { state, ledger, held };
+  }
+  const refusedBy = (work: Promise<unknown>) => expect(work).rejects.toBeInstanceOf(BudgetError);
+
+  test("as much as the call can cost: a token for each byte that is sent, and the whole answer", async () => {
+    let sent = "";
+    const long = { ...input, messages: [{ role: "user" as const, content: "猫x".repeat(1000) }] };
+    const estimate = estimateUsd(long, "unpriced-model");
+    const { ledger } = books();
+    const deps = live(answer);
+    await chatWithBudget(long, { ledger, deps: { ...deps, fetch: (async (_: string, init: RequestInit) => ((sent = String(init.body)), answer())) as never } });
+    const bytes = Buffer.byteLength(sent);
+    expect(bytes).toBeGreaterThan(4000);
+    // $0.002 for a thousand, rounded up.
+    expect(estimate).toBeGreaterThanOrEqual(((bytes + 800) * 0.002) / 1000);
+    expect(estimate).toBeLessThan(((bytes + 800) * 0.002) / 1000 + 0.0002);
   });
 
-  test("gets its money back when the call fails", async () => {
-    const release = mock(async () => {});
-    const ledger: Ledger = { spentToday: async () => 0, reserve: async () => ({ ok: true, hold: "held" }), release, record: async () => {} };
-    await expect(chatWithBudget(input, { ledger, deps: live(async () => new Response("no", { status: 400 })) })).rejects.toThrow();
-    expect(release).toHaveBeenCalledWith("held");
-  });
-
-  test("the site's limit still comes first, and a refusal by the database is a refusal", async () => {
-    const reserve = mock(async () => ({ ok: true, hold: null }));
-    const ledger: Ledger = { spentToday: async () => 5, reserve, record: async () => {} };
-    await expect(chatWithBudget(input, { ledger, deps: live(answer) })).rejects.toBeInstanceOf(BudgetError);
-    expect(reserve).not.toHaveBeenCalled();
-    const { db, calls } = database({ spent_today: { usd: 0 }, reserve: {} });
-    const send = mock(answer);
-    await expect(chatWithBudget(input, { ledger: rpcLedger(db), deps: live(send) })).rejects.toBeInstanceOf(BudgetError);
-    expect(calls.map((call) => call.op)).toEqual(["spent_today", "reserve"]);
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  test("sets aside more than the call can cost, so the day never ends above the limit", async () => {
-    const spent = 4.9974;
-    // Counts as SQL does: what is spent, what is set aside, and then the real cost in its place.
-    function account(start: number) {
-      const state = { spent: start, held: 0 };
-      const ledger: Ledger = {
-        spentToday: async () => 0,
-        reserve: async (_who, usd) => {
-          if (state.spent + state.held + usd > 5) return { ok: false, hold: null };
-          state.held += usd;
-          return { ok: true, hold: "held" };
-        },
-        record: async (row) => {
-          state.held = 0;
-          state.spent += row.costUsd;
-        },
-      };
-      return { state, ledger };
-    }
+  test("the day never ends above either limit, whatever the prompt turns out to cost", async () => {
     const long = { ...input, messages: [{ role: "user" as const, content: "x".repeat(2000) }] };
-    // The provider counts one token for each two characters and its overhead, and uses all the room for its answer.
-    const greedy = mock(async () =>
-      Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 1200, completion_tokens: 800 } })
-    );
-    const full = account(spent);
-    await expect(chatWithBudget(long, { ledger: full.ledger, deps: live(greedy) })).rejects.toBeInstanceOf(BudgetError);
-    expect(greedy).not.toHaveBeenCalled();
-    const site: Ledger = { spentToday: async () => spent, record: async () => {} };
-    await expect(chatWithBudget(long, { ledger: site, deps: live(greedy) })).rejects.toBeInstanceOf(BudgetError);
-    expect(greedy).not.toHaveBeenCalled();
-    const fits = account(4.99);
-    for (let i = 0; i < 5; i++) await chatWithBudget(long, { ledger: fits.ledger, deps: live(greedy) }).catch(() => {});
-    expect(greedy).toHaveBeenCalledTimes(2);
-    expect(fits.state.spent).toBeLessThanOrEqual(5);
-    // Letters that take more tokens are counted by their size, and part of a cent is never rounded away.
-    const say = (content: string) => estimateUsd({ ...input, messages: [{ role: "user", content }] }, "unpriced-model");
-    expect(say("ש".repeat(2000))).toBeGreaterThan(say("x".repeat(2000)));
-    expect(say("x".repeat(2000))).toBe(0.004);
-    expect(say("x")).toBe(0.0021);
+    const most = estimateUsd(long, "unpriced-model");
+    // The provider counts a token for every byte, and uses all the room for its answer.
+    const greedy = mock(usage(2100, 800));
+    for (const limited of ["site", "account"] as const) {
+      for (const [spent, calls] of [[5 - most - 0.0001, 1], [5 - most, 1], [5 - most + 0.0001, 0], [4.996, 0], [4.9974, 0]] as const) {
+        greedy.mockClear();
+        const { ledger, state } = books({ [limited]: spent });
+        const work = chatWithBudget(long, { ledger, deps: live(greedy) });
+        if (calls) await work;
+        else await refusedBy(work);
+        expect(greedy, `${limited} ${spent}`).toHaveBeenCalledTimes(calls);
+        expect(state[limited]).toBeLessThanOrEqual(5);
+      }
+      // Two at one moment, and room for one.
+      greedy.mockClear();
+      const { ledger, state, held } = books({ [limited]: 5 - most });
+      const out = await Promise.allSettled([1, 2].map(() => chatWithBudget(long, { ledger, deps: live(greedy) })));
+      expect(out.map((one) => one.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(out.find((one) => one.status === "rejected")).toMatchObject({ reason: expect.any(BudgetError) });
+      expect(greedy).toHaveBeenCalledTimes(1);
+      expect(state[limited]).toBeLessThanOrEqual(5);
+      expect(held()).toBe(0);
+    }
   });
 
-  test("the visit that asked pays: its session goes with the money set aside", async () => {
-    const { db, calls } = database({ reserve: { ok: true, hold: id }, spent_today: { usd: 0 }, record: { ok: true } });
+  test("the real cost is charged and the rest is free again. Without a count, all of it is charged", async () => {
+    const one = books();
+    await chatWithBudget(input, { ledger: one.ledger, deps: live(answer) });
+    expect([one.state.rows, one.held()]).toEqual([[0.0004], 0]);
+    const none = books();
+    await chatWithBudget(input, {
+      ledger: none.ledger,
+      deps: live(async () => Response.json({ choices: [{ message: { content: "ok" } }] })),
+    });
+    expect(none.state.rows).toEqual([estimateUsd(input, "unpriced-model")]);
+  });
+
+  test("every time it is sent counts. What the provider refused is free, what it may have answered is not", async () => {
+    const most = estimateUsd(input, "unpriced-model");
+    const outcome = async (replies: (() => Promise<Response>)[], env = {}, start = {}) => {
+      const { ledger, held, state } = books(start);
+      const send = mock(async () => (replies.shift() ?? answer)());
+      const result = await chatWithBudget(input, { ledger, deps: live(send, env) }).then(() => "ok", (e) => (e instanceof BudgetError ? "budget" : "error"));
+      return { result, sent: send.mock.calls.length, held: Number(held().toFixed(4)), rows: state.rows };
+    };
+    const status = (code: number) => async () => new Response("no", { status: code });
+    const lost = (code?: string) => async () => Promise.reject(Object.assign(new TypeError("fetch failed"), code && { cause: { code } }));
+    const two = { TOGETHER_API_KEY: crypto.randomUUID() };
+    expect(await outcome([status(400)])).toEqual({ result: "error", sent: 1, held: 0, rows: [] });
+    expect(await outcome([status(503)])).toEqual({ result: "ok", sent: 2, held: 0, rows: [0.0004] });
+    expect(await outcome([lost("ECONNREFUSED")])).toEqual({ result: "error", sent: 1, held: 0, rows: [] });
+    expect(await outcome([lost()])).toEqual({ result: "error", sent: 1, held: most, rows: [] });
+    // The first provider may have answered into nowhere. The second one needs money of its own.
+    expect(await outcome([lost()], two)).toEqual({ result: "ok", sent: 2, held: most, rows: [0.0004] });
+    expect(await outcome([lost()], two, { site: 5 - most })).toEqual({ result: "budget", sent: 1, held: most, rows: [] });
+    expect(await outcome([async () => new Response("not json")])).toEqual({ result: "error", sent: 1, held: most, rows: [] });
+  });
+
+  test("the database decides on both limits in one question, and a refusal or a strange answer is a no", async () => {
     const session = sessionHash("a");
-    await chatWithBudget(input, { ledger: rpcLedger(db, async () => session), deps: live(answer) });
-    expect(calls.map(({ op, a }) => [op, a.session, a.hold])).toEqual([
-      ["spent_today", undefined, undefined],
-      ["reserve", session, undefined],
-      ["record", undefined, id],
+    const { db, calls } = database({ reserve: { ok: true, hold: id }, record: { ok: true } });
+    await chatWithBudget(input, { ledger: rpcLedger(db, async () => session), deps: live(answer, { TEMPO_AI_DAILY_BUDGET_USD: "3" }) });
+    expect(calls.map(({ op, a }) => [op, a.session, a.hold, a.cap, a.app])).toEqual([
+      // The visit that asked pays: its session goes with the money set aside.
+      ["reserve", session, undefined, 3, "tempo"],
+      ["record", undefined, id, undefined, "tempo"],
     ]);
     calls.length = 0;
     // Work in the background, and everyone else.
     await chatWithBudget(input, { ledger: rpcLedger(db), deps: live(answer) });
     expect(calls.every(({ a }) => !("session" in a))).toBe(true);
+    for (const reply of [{}, { ok: false }, { ok: "true", hold: id }, { ok: true }]) {
+      const send = mock(answer);
+      await refusedBy(chatWithBudget(input, { ledger: rpcLedger(database({ reserve: reply }).db), deps: live(send) }));
+      expect(send).not.toHaveBeenCalled();
+    }
+    // A database that does not answer is not a used-up budget, and still nothing is sent.
+    const down = mock(answer);
+    const both = { TOGETHER_API_KEY: crypto.randomUUID() };
+    const work = chatWithBudget(input, { ledger: rpcLedger(async () => Promise.reject(Error("down"))), deps: live(down, both) });
+    await expect(work).rejects.toThrow("down");
+    expect(down).not.toHaveBeenCalled();
   });
 
   test("holds with the fake model too, in one question before the answer", async () => {
@@ -542,11 +594,11 @@ describe("the agent account's own limit", () => {
     const ok = database({ record: { ok: true } });
     expect((await chatWithBudget(input, { ledger: rpcLedger(ok.db), deps: fake })).provider).toBe("fake");
     expect(ok.calls).toHaveLength(1);
-    expect(ok.calls[0]).toMatchObject({ op: "record", a: { cost_usd: 0, estimate: 0.0021 } });
+    expect(ok.calls[0]).toMatchObject({ op: "record", a: { cost_usd: 0, estimate: estimateUsd(input, "practice") } });
     const full = database({ record: { ok: false } });
     let asked = 0;
     const watched = { ...input, get messages() { return asked++, input.messages; } };
-    await expect(chatWithBudget(watched, { ledger: rpcLedger(full.db), deps: fake })).rejects.toBeInstanceOf(BudgetError);
+    await refusedBy(chatWithBudget(watched, { ledger: rpcLedger(full.db), deps: fake }));
     // Read for the estimate and the row only. The fake model reads them again to answer.
     const refused = asked;
     asked = 0;

@@ -46,13 +46,13 @@ export function deviceName(agent: string | null): string {
 }
 
 /**
- * What tells one InsForge token from the account's others: when it was issued and ends, and its id when it has one.
+ * The token's own id, and when it ends. SQL lets no token without an id read an agent account's data.
  * InsForge has just accepted the token, so its words can be read here. The token itself goes nowhere.
  */
 function tokenClaims(token: string | undefined) {
   try {
-    const { iat, exp, jti } = JSON.parse(Buffer.from(token?.split(".")[1] ?? "", "base64url").toString());
-    return { iat, exp, ...(jti !== undefined && { jti }) };
+    const { exp, jti } = JSON.parse(Buffer.from(token?.split(".")[1] ?? "", "base64url").toString());
+    return { exp, jti };
   } catch {
     return null;
   }

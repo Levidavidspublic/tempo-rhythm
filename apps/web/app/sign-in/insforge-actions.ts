@@ -5,7 +5,8 @@ import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
 import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
-import { AGENT_COOKIE, deviceName } from "../../lib/access/session";
+import { accessRpc, serverWork } from "../../lib/access/db";
+import { AGENT_COOKIE, deviceName, sessionHash } from "../../lib/access/session";
 import { DATA_BACKEND, parseDataBackend } from "../../lib/backend-flag";
 import { normalizeSignInEmail } from "../../lib/email-link-sign-in";
 import { admitPreapproved, approveBetaTester } from "../../lib/insforge/beta-admission";
@@ -89,10 +90,18 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown) {
 
 /**
  * Clears the InsForge session cookies and returns nothing.
- * The SDK logout is best-effort: a provider error still clears the local cookies.
+ * The SDK logout is best-effort: a provider error still clears the local cookies. For the agent account it throws when
+ * the database cannot end the session.
  */
 export async function signOutInsforge(): Promise<void> {
   const store = await cookies();
+  const agent = store.get(AGENT_COOKIE)?.value;
+  if (agent) {
+    // The agent account's session ends in the database first, whatever InsForge says after. If that cannot be done, this
+    // throws and leaves the cookies, so nobody is told that they are out while the session still counts.
+    const leave = () => serverWork(accessRpc, "agent_leave", { session: sessionHash(agent) });
+    await leave().catch(leave);
+  }
   const baseUrl = process.env.NEXT_PUBLIC_INSFORGE_URL?.trim();
   const anonKey = process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY?.trim();
   if (parseDataBackend(process.env.NEXT_PUBLIC_DATA_BACKEND) === "insforge" && baseUrl && anonKey) {
@@ -122,6 +131,6 @@ export async function signOutInsforge(): Promise<void> {
     }
   }
   clearAuthCookies(store, { options: sessionCookieOptions });
-  if (store.get(AGENT_COOKIE))
+  if (agent)
     store.set(AGENT_COOKIE, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
 }
