@@ -258,6 +258,7 @@ describe("stuck", () => {
     "Read for one minute. Repeat three times.",
     "Read for two minutes, then repeat",
     "Read for **3** blocks of **60** seconds",
+    "Read for one minute per page for 5 pages",
     "קראו דקה, חמש פעמים",
   ];
   const lists = [
@@ -304,6 +305,7 @@ describe("stuck", () => {
     "### 1. Open the file ### 2. Write the title",
     "<b>1.</b> Open the file <b>2.</b> Write the title",
     "Open the file. 2. **Write the title.**",
+    "One, open the file. Two, write the title.",
   ];
   test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
     for (const step of [...tooLong, ...lists]) expect(parseStep(answer(step), []), step).toBeNull();

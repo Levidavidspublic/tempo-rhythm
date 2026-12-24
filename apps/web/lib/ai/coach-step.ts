@@ -33,13 +33,21 @@ const plain = (step: string) =>
     .replace(/(\d+):(\d\d)(?::(\d\d))?(?!\d)/g, (_all, a: string, b: string, c?: string) =>
       ` ${c ? Number(a) * 60 + Number(b) + Number(c) / 60 : Number(a) + Number(b) / 60} minutes `
     )
-    .replace(/(\d)\s*′/g, "$1 minutes ");
+    .replace(/(\d)\s*′/g, "$1 minutes ")
+    // "3×60" and "3 * 60" are "3 x 60". "30-60" is "30 to 60".
+    .replace(/[×✕✖]|(?<=\d\s*)\*(?=\s*\d)/g, " x ")
+    .replace(/(\d)\s*[-–—]\s*(?=\d)/g, "$1 to ");
 
-/** The number that a run of number words says. "one hundred and eighty", "two and a half", "2 to 5", "three 1". */
+/** The number that a run of number words says. "one hundred and eighty", "two and a half", "2 to 5".
+ *  Two numbers that do not make one are a count of the other: "five 60" (second looks) is 300. */
 function amount(run: string[]): number {
   let most = 0;
   let total = 0;
+  // The word before, when it is a number that the next one can only multiply.
+  let count = "";
   run.forEach((word, i) => {
+    const last = count;
+    count = "";
     if (word === "to" || word === "or") {
       most = Math.max(most, total);
       total = 0;
@@ -49,7 +57,12 @@ function amount(run: string[]): number {
     else if (/^quarters?$/.test(word) && NUMBERS.has(run[i - 1] ?? "") && !/^an?$/.test(run[i - 1]))
       total += (NUMBERS.get(run[i - 1]) ?? 0) * -0.75;
     else if (/^dozens?$/.test(word) && total) total *= 12;
-    else total += digits(word) ? Number(word) : (NUMBERS.get(word) ?? 0);
+    else if (word !== "and") {
+      const value = digits(word) ? Number(word) : (NUMBERS.get(word) ?? 0);
+      const oneNumber = /^(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)$/.test(last) && !digits(word) && value >= 1 && value < 10;
+      total = last && !oneNumber ? total * value : total + value;
+      count = word;
+    }
   });
   return Math.max(most, total) || 1;
 }
@@ -74,6 +87,68 @@ const LONG = /^(?:(?:mid)?days?|weeks?|weekends?|fortnights?|months?|years?|deca
 const APART = /^(?:the|this|that|last|next|your|my|for|from|in|on|to|about|with|each|every|by|at|before|after)$/;
 const HEBREW_LONG = /(?<!\p{L})(?:ה?(?:שעה|שעות|שעתיים)|יום|יומיים|ימים|שבוע|שבועיים|שבועות|חודש|חודשיים|חודשים)(?!\p{L})/u;
 
+/** Words for one turn of something that is done again. */
+const ROUND =
+  /^(?:times?|rounds?|sets?|reps?|repeats?|repetitions?|blocks?|intervals?|sessions?|sprints?|bursts?|chunks?|stretch(?:es)?|periods?|segments?|slots?|spells?|bouts?|cycles?|laps?|turns?|goes|passes|bits?|parts?|pieces?|breaks?|timers?)$/;
+const UNIT = /^(?:s|m|secs?|seconds?|mins?|minutes?)$/;
+
+/** How often one sentence says to do its time: "3 blocks of", "five separate one-minute looks", "60 seconds x 3". */
+function repeats(words: string[]): number {
+  // By place, so that one number counts once.
+  const counts = new Map<number, number>();
+  const timed = (from: number) => {
+    let end = from;
+    while (isNumber(words[end]) || (/^(?:and|to|or)$/.test(words[end] ?? "") && isNumber(words[end + 1]))) end++;
+    return UNIT.test(words[end] ?? "");
+  };
+  /** The nearest quantity before `at` that is not itself a time. */
+  const count = (at: number, reach: number) => {
+    let found = before(words, at, reach, APART);
+    // "five separate one-minute": step over the "one", which must stay close to its "minute".
+    if (found && timed(found.from)) found = before(words, found.from, 3, APART);
+    if (found && !timed(found.from)) counts.set(found.from, found.value);
+    return found;
+  };
+  words.forEach((word, i) => {
+    const next = words[i + 1] ?? "";
+    if (word === "twice") counts.set(i, 2);
+    if (word === "thrice") counts.set(i, 3);
+    if (/^repeat(?:ed)?$/.test(word)) counts.set(i, 2);
+    if (/^(?:over|again)$/.test(word) && next === "and" && words[i + 2] === word) counts.set(i, Infinity);
+    if (/^(?:x|times)$/.test(word) && isNumber(next) && !timed(i + 1)) counts.set(i + 1, amount([next]));
+    if (word === "x" && isNumber(words[i - 1])) count(i, 1);
+    if (ROUND.test(word)) {
+      const found = count(i, 4);
+      // "in one-minute intervals", "in blocks of 60 seconds": nobody says when it ends.
+      const many = /s$/.test(word) && !/^(?:times|sets|turns|goes|passes)$/.test(word);
+      if (many && !counts.has(found?.from ?? -1)) {
+        const single = UNIT.test(words[i - 1] ?? "") && isNumber(words[i - 2]) && !isNumber(words[i - 3]);
+        if (single && ![...counts.keys()].some((at) => at < i)) counts.set(i, Infinity);
+        if (!found && next === "of" && isNumber(words[i + 2]) && timed(i + 2)) counts.set(i, Infinity);
+      }
+    }
+    if (!UNIT.test(word)) return;
+    const own = before(words, i, 1);
+    if (!own) return;
+    // "3 pages of one minute"
+    if (/^(?:of|lasting)$/.test(words[own.from - 1] ?? "")) count(own.from - 1, 3);
+    // "five separate one-minute looks"
+    if (!/s$/.test(word) && next && !/^(?:and|then|or)$/.test(next) && !APART.test(next)) {
+      const outer = before(words, own.from, 3, /^(?:and|then|the|this|that|for|from|in|on|to|about|with|by|at|before|after)$/);
+      if (outer && !timed(outer.from)) counts.set(outer.from, outer.value);
+    }
+  });
+  // "3 stretches, 60 seconds each", "one minute on each shelf"
+  if (words.some((word) => /^(?:each|every|apiece|per)$/.test(word)) && words.some((word) => UNIT.test(word))) {
+    const free = words.flatMap((word, i) =>
+      isNumber(word) && !/^(?:an?|one|single|another)$/.test(word) && !isNumber(words[i - 1]) && !timed(i) ? [i] : []
+    );
+    if (!free.length) return Infinity;
+    for (const at of free) if (!counts.has(at)) counts.set(at, amount([words[at]]));
+  }
+  return [...counts.values()].reduce((all, n) => all * Math.max(n, 1), 1);
+}
+
 /** Minutes that the words of a step ask for, all together. Infinity for an hour, a day, and a time with no end. */
 export function saidMinutes(step: string): number {
   const text = plain(step);
@@ -85,6 +160,7 @@ export function saidMinutes(step: string): number {
   if (HEBREW_LONG.test(text)) return Infinity;
   // Hebrew minutes: only "two minutes" is short enough.
   if ([...text.matchAll(/(\S*)\s*(?:דקות|דק['׳])(\s+וחצי)?/gu)].some((m) => m[2] || !/^ל?(?:[12]|שתי)$/u.test(m[1]))) return Infinity;
+  if (/דקה|דקות|שניות/.test(text) && /פעמים|סבבים|סטים|מקטעים/.test(text)) return Infinity;
   if ([...text.matchAll(/(\S+)\s*שניות/gu)].some((m) => Number(m[1]) > 120 || /מא|אלף/u.test(m[1]))) return Infinity;
 
   let sum = 0;
@@ -92,10 +168,9 @@ export function saidMinutes(step: string): number {
   // One sentence at a time. The dot of "1.5" does not end one.
   for (const sentence of text.split(/[.!?;](?!\d)/)) {
     const words = sentence.match(/\d+(?:\.\d+)?|\p{L}+/gu) ?? [];
+    times *= repeats(words);
     words.forEach((word, i) => {
       if (LONG.test(word) && before(words, i, 5, APART)) sum = Infinity;
-      if (/^(?:times|rounds?|sets?|reps?)$/.test(word)) times = Math.max(times, before(words, i, 2, APART)?.value ?? 1);
-      if (word === "twice") times = Math.max(times, 2);
       // "Set a timer for ten": a timer with no unit is in minutes.
       if (/^timers?$/.test(word) && /^(?:for|to|at|of)$/.test(words[i + 1] ?? "") && isNumber(words[i + 2])) {
         let end = i + 3;
@@ -123,18 +198,28 @@ export function saidMinutes(step: string): number {
       sum += value;
     });
   }
-  return sum * times;
+  // A step with no time in it has nothing to repeat.
+  return sum && sum * times;
 }
 
 const COUNT = "one|two|three|four|five|six|seven|eight|nine|ten";
 /** The start of a list item: "1." "1)" "(1)" "[1]" "#1" "1:" "1 -" "a)" "ii." "One:" "Step 1" */
-const MARK = `(?:step\\s+(?:\\d+|${COUNT})\\b|#\\d{1,2}\\b|[(\\[#]?(?:\\d{1,2}\\s*(?:[.):\\]/](?=\\s*\\p{L})|[-–—]\\s+(?=\\p{L}))|(?:\\p{L}|[ivx]{2,4})[.):\\]]\\s)|(?:${COUNT}|first|second|third)\\s*[:)])`;
+const MARK = `(?:step\\s+(?:\\d+|${COUNT})\\b|#\\d{1,2}\\b|[(\\[#]?(?:\\d{1,2}\\s*(?:[.):\\]/](?=\\s+\\S|[^\\s\\d])|[-–—]\\s+(?=\\p{L}))|(?:\\p{L}|[ivx]{2,4})[.):\\]]\\s)|(?:${COUNT}|first|second|third)\\s*[:)]|(?:${COUNT}),(?=\\s))`;
 const FIRST = new RegExp(`^${MARK}`, "iu");
 const ANY = new RegExp(`(?<=^|\\s)(?:${MARK}|[-*+–—](?=\\s))`, "giu");
 
+/** Without Markdown and HTML around the words: "**1.** _Open_" is "1. Open". A bullet has a space after it, and stays. */
+const unmarked = (text: string) =>
+  text
+    .replace(/<\/?\w[^<>]*>/g, "")
+    .replace(/\\(?=[^\p{L}\d\s])/gu, "")
+    .replace(/(?:^|(?<=\s))(?:#{1,6}|>)\s+/g, "")
+    .replace(/[*_~`]+(?=\S)|(?<=\S)[*_~`]+/g, "")
+    .trim();
+
 /** More than one line, a line that starts like a list item, or two or more items in one line. */
-export function isList(words: string): boolean {
-  const text = words.trim();
+export const isList = (words: string) => listed(words.trim()) || listed(unmarked(words));
+function listed(text: string): boolean {
   // "(page 2)" is not the mark "2)".
   const open = text.replace(/\((?!(?:\d{1,2}|\p{L})\))[^()]*\)/gu, " ");
   return (
@@ -146,6 +231,9 @@ export function isList(words: string): boolean {
     FIRST.test(text) ||
     /(?:^|\s)(?:\d{1,2}|\p{L})\)\s*\p{L}/u.test(open) ||
     (text.match(ANY) ?? []).length > 1 ||
+    // "Open the file. 2. Write the title.", and numbers with no mark: "1 Open the file 2 Write the title".
+    /[.!?]\s+\(?\d{1,2}[.):](?=\s+\S|[^\s\d])/.test(text) ||
+    /(?:^|\s)1\s+\p{Lu}.*\s2\s+\p{Lu}/u.test(text) ||
     /^first(?:ly)?\b.*\b(?:then|second(?:ly)?|next|after that)\b/i.test(text) ||
     /;\s*\S/.test(text)
   );
