@@ -1,0 +1,118 @@
+#!/bin/bash
+# ci-run.sh <commit> <base commit>
+# Runs every check of the merge proof on one commit, on a machine that holds no sign-ins and no keys.
+# It decides nothing and moves no branch. Result: ~/ci/runs/<commit>/lines (one table line for each check) and .../result (PASS or FAIL).
+# The rules are those of merge-proof.sh: after any test failure the WHOLE test command runs again, alone. The same for the walk.
+set -u
+C=$(cd "$(dirname "$0")" && pwd); cd "$C" || exit 2
+SHA=$(git -C hub.git rev-parse "$1^{commit}") || exit 2; BASE=$(git -C hub.git rev-parse "$2^{commit}") || exit 2
+export PATH=$C/bun139/bin:$C/bin-shell:/usr/lib/postgresql/16/bin:$PATH PG_BIN=/usr/lib/postgresql/16/bin
+# bin-shell/chromium = the headless shell that belongs to the repo's own Playwright. The desktop Chrome spends a whole core for each walk on drawing without a graphics card.
+unset CLAUDECODE OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN GH_TOKEN
+exec 8>>"$C/run.lock"; flock 8          # one commit at a time; the next one waits its turn
+"$C/stop-all.sh" others 8>&-
+O=$C/runs/$SHA; [ -e "$O" ] && mv "$O" "$O.$(date +%H%M%S)"; mkdir -p "$O"; T0=$(date +%s)
+echo RUNNING > "$O/result"; date -u '+%F %H:%M:%S' > "$O/started"
+line() { echo "| $1 | $2 | $3 |" >> "$O/lines.$BASHPID.part"; }
+took() { echo "$1 $(( $(date +%s) - $2 ))s" >> "$O/times"; }
+
+tree() { # one tree for each lane, so that a build and a walk never write into the same folder
+  local d=$C/trees/$1
+  [ -d "$d/.git" ] || [ -f "$d/.git" ] || git -C "$C/hub.git" worktree add -q --detach "$d" "$SHA" || return 1
+  cd "$d" && git checkout -q --detach -f "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || return 1
+  flock "$C/install.lock" bun install --frozen-lockfile > "$O/install-$1.log" 2>&1
+}
+step() { local n=$1 s; shift; s=$(date +%s); "$@" > "$O/$n.log" 2>&1; local rc=$?; took "$n" "$s"
+  [ $rc = 0 ] && line "$n exits 0" true "" || line "$n exits 0" false "see $n.log: $(tail -2 "$O/$n.log" | tr '\n|' ' /' | head -c 300)"; }
+
+lane_quick() {
+  tree quick && line "install exits 0" true "" || { line "install exits 0" false "$(tail -2 "$O/install-quick.log" | tr '\n|' ' /')"; return; }
+  step lint bun run lint
+  step typecheck bun run typecheck
+  step scans bash -c 'bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices'
+  cnt() { git grep -hcE "$2" "$1" -- '*.test.ts' '*.test.tsx' '*.spec.ts' '*.spec.tsx' 2>/dev/null | awk '{s+=$1} END {print s+0}'; }
+  local a b; a=$(cnt "$BASE" '^\s*(test|it)(\.serial)?\('); b=$(cnt "$SHA" '^\s*(test|it)(\.serial)?\(')
+  [ "$b" -ge "$a" ] && line "test count not lower" true "$a -> $b" || line "test count not lower" false "$a -> $b"
+  a=$(cnt "$BASE" '\.(skip|todo|only)\('); b=$(cnt "$SHA" '\.(skip|todo|only)\(')
+  [ "$b" -le "$a" ] && line "skips not higher" true "$a -> $b" || line "skips not higher" false "$a -> $b"
+}
+
+lane_sql() {
+  tree sql || { line "sql tree installs" false ""; return; }
+  local s D P=55710 OWN=00000000-0000-4000-8000-000000000001 OTH=00000000-0000-4000-8000-000000000002; s=$(date +%s); D=$(mktemp -d)
+  initdb -D "$D/data" -U postgres -A trust --locale=C -E UTF8 > "$O/pg.log" 2>&1 && pg_ctl -D "$D/data" -o "-p $P -k $D -c listen_addresses=''" -l "$D/log" -w start >> "$O/pg.log" 2>&1
+  Q() { psql -X -q -v ON_ERROR_STOP=1 -h "$D" -p $P -U postgres -d postgres "$@"; }
+  QA() { Q -1 -c 'SET ROLE project_admin' "$@"; }
+  { Q -1 -f scripts/insforge-local/stub.sql && for f in insforge/migrations/*.sql; do QA -f "$f" || { echo "FAILED $f"; false; break; }; done; } > "$O/migrate.log" 2>&1
+  local rc=$?; { [ $rc = 0 ] && ! grep -q FAILED "$O/migrate.log"; } && line "every migration applies" true "$(ls insforge/migrations | wc -l) files" || line "every migration applies" false "$(grep -m1 FAILED "$O/migrate.log")"
+  local UNDO CHM; UNDO=$(git diff --name-only --diff-filter=AM "$BASE" "$SHA" -- insforge/undo | sort -r); CHM=$(git diff --name-only --diff-filter=AM "$BASE" "$SHA" -- insforge/migrations | sort)
+  if [ -n "$UNDO$CHM" ]; then
+    ( for f in $UNDO $CHM; do QA -f "$f" || { echo "FAILED $f"; exit 1; }; done ) > "$O/undo.log" 2>&1 && line "its undo runs, then it applies again" true "$(echo $UNDO | wc -w) undo, $(echo $CHM | wc -w) migrations" || line "its undo runs, then it applies again" false "$(grep -m1 FAILED "$O/undo.log")"
+  else line "its undo runs, then it applies again" true "no migration here"; fi
+  Q -c "INSERT INTO auth.users (id, email) VALUES ('$OWN', 'tempo-owner@example.invalid'), ('$OTH', 'tempo-other@example.invalid')" > "$O/seed.log" 2>&1 || line "fixture users seeded" false "see seed.log"
+  local FX="" f; for f in insforge/tests/*.sql; do Q -v owner_id=$OWN -v other_id=$OTH -f "$f" > "$O/fx-$(basename "$f").log" 2>&1 || FX="$FX $(basename "$f")"; done
+  [ -z "$FX" ] && line "every SQL fixture passes (account B reads 0 rows of A)" true "$(ls insforge/tests/*.sql | wc -l) fixtures" || line "every SQL fixture passes (account B reads 0 rows of A)" false "$FX"
+  pg_ctl -D "$D/data" -m fast stop > /dev/null 2>&1; took sql "$s"
+}
+
+lane_build() { tree build && step build env NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build || line "build tree installs" false ""; }
+
+fails() { grep -E '^\(fail\)' "$1" | sed -E 's/ \[[0-9.]+ms\]$//' | sort -u | head -30 | tr '\n|' ';/' | head -c 1200; }
+lane_test() {
+  tree test || { line "test tree installs" false ""; return; }
+  local s; s=$(date +%s); bun run test > "$O/test.log" 2>&1; echo $? > "$O/test.rc"; took test "$s"
+}
+
+KNOWN='^FAIL (390|1280) (OTP alone|diagnostics)'   # the same two known steps as merge-proof.sh, no more
+wenv() { echo "TEMPO_WALK_WEB_PORT=$((3300+$1*20)) TEMPO_WALK_PG_PORT=$((55700+$1*20)) TEMPO_WALK_INSFORGE_PORT=$((47400+$1*20)) TEMPO_WALK_CONVEX_PORT=$((47401+$1*20))"; }
+areas() { # the areas the main walk knows, read from the commit itself (run inside a tree)
+  bun -e 'const d = process.cwd() + "/apps/web/lib/"; const { flowAreas } = await import(d + "insforge/flow/contract.ts"); const { wave3Areas = [] } = await import(d + "surface.ts"); console.log([...new Set([...flowAreas, ...wave3Areas])].join("\n"))' ; }
+own() { grep -l 'import.meta.main' scripts/walk/*.ts | xargs -rn1 basename | sed 's/\.ts$//'; }   # areas with a walk of their own (sign-up and waiting list)
+lane_own() {
+  tree own || { line "own walks tree installs" false ""; return; }
+  local s a i=5 rc; for a in $(own); do s=$(date +%s); env $(wenv $i) bun scripts/walk/$a.ts > "$O/own-$a.log" 2>&1; rc=$?
+    grep -qE '^FAIL' "$O/own-$a.log" && rc=1
+    [ $rc = 0 ] || { env $(wenv $i) bun scripts/walk/$a.ts > "$O/own-$a-again.log" 2>&1; rc=$?; grep -qE '^FAIL' "$O/own-$a-again.log" && rc=1; }
+    took "own-$a" "$s"; [ $rc = 0 ] && line "own walk of $a passes" true "$(grep -cE '^PASS' "$O/own-$a.log") PASS" || line "own walk of $a passes" false "twice: $(grep -hE '^FAIL|rror:' "$O/own-$a-again.log" | head -4 | tr '\n|' ';/' | cut -c1-500)"; done; }
+lane_walk() { # the whole walk in one piece. TEMPO_WALK_AREAS leaves out the basic steps (about half), so it may never decide a merge
+  tree walk1 || { line "walk tree installs" false ""; return; }
+  local s; s=$(date +%s); env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"
+}
+
+# First the build and the short checks beside the whole test command. Then the walk, still beside the tests. Then, alone, whatever failed.
+# Everything at the same moment was tried on 24 December: load 36 on 8 cores, and steps timed out that are fine.
+# 8>&-: a leftover child must never keep the lock
+lane_test 8>&- & LT=$!
+lane_quick 8>&- & LQ=$!; lane_sql 8>&- & LS=$!; lane_build 8>&- & LB=$!; wait $LQ $LS $LB
+lane_walk 8>&- & lane_own 8>&- & wait
+
+if [ "$(cat "$O/test.rc" 2>/dev/null)" = 0 ]; then line "test exits 0" true "first whole run"
+elif [ -f "$O/test.rc" ]; then
+  cd "$C/trees/test"; s=$(date +%s); bun run test > "$O/test-again.log" 2>&1; rc=$?; took test-again "$s"
+  [ $rc = 0 ] && line "test exits 0" true "second whole run, alone; the first run failed: $(fails "$O/test.log")" || line "test exits 0" false "both whole runs failed. first: $(fails "$O/test.log") second: $(fails "$O/test-again.log")"
+fi
+# The walk: no failure but the known two, not stopped early, and every area of this commit passed something at both widths.
+W="walk passes at 390 and 1280 (known: OTP alone, diagnostics)"
+bad() { # what is wrong with this walk; empty = nothing
+  grep -hE '^FAIL' "$@" | grep -vE "$KNOWN" | cut -c1-140
+  [ "$(grep -hE '^PASS' "$@" | sort -u | wc -l)" -ge 200 ] || echo "stopped early: $(grep -hE '^PASS' "$@" | sort -u | wc -l) PASS"
+  local a w A; cd "$C/trees/quick"; A=$(areas); [ "$(echo "$A" | wc -w)" -ge 10 ] || echo "area list unreadable"
+  for a in $(ls scripts/walk | grep '\.ts$' | sed 's/\.ts$//'); do echo "$A" | grep -qx "$a" || own | grep -qx "$a" || echo "$a is walked by nobody"; done
+  for a in $A; do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" && continue   # an area that has no steps yet
+    for w in 390 1280; do grep -qhE "^PASS $w $a: " "$@" || echo "no step of $a at $w"; done; done; }
+sum() { echo "$(grep -hE '^PASS' "$@" | sort -u | wc -l) PASS, NOT RUN $(grep -hE '^NOT RUN' "$@" | sort -u | wc -l)"; }
+F1=$(bad "$O/walk.log" 2>/dev/null)
+if [ -z "$F1" ]; then line "$W" true "$(sum "$O/walk.log"), first whole run"
+elif cd "$C/trees/walk1"; then
+  s=$(date +%s); env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk-again.log" 2>&1; took walk-again "$s"; F2=$(bad "$O/walk-again.log")
+  F1=$(echo "$F1" | tr '\n|' ';/' | head -c 500)
+  [ -z "$F2" ] && line "$W" true "whole walk again, alone: $(sum "$O/walk-again.log"); first: $F1" || line "$W" false "whole walk again, alone: $(echo "$F2" | tr '\n|' ';/' | head -c 700)"
+fi
+
+cat "$O"/lines.*.part > "$O/lines"
+# Every one of these checks must have written its line. A lane that died silently is a FAIL, not a gap.
+MISSING=""; for n in "install exits" "lint exits" "typecheck exits" "scans exits" "test count" "skips not" "every migration" "its undo" "every SQL fixture" "build exits" "test exits" "walk passes"; do grep -q "^| $n.* | \(true\|false\) |" "$O/lines" || MISSING="$MISSING $n;"; done
+[ -z "$MISSING" ] || echo "| every check reported | false |$MISSING |" >> "$O/lines"
+echo "total $(( $(date +%s) - T0 ))s" >> "$O/times"
+grep -q '| false |' "$O/lines" && R=FAIL || R=PASS; echo "$R" > "$O/result"
+cat "$O/lines"; echo; cat "$O/times"; echo "CI $R ${SHA:0:7}"; [ $R = PASS ]

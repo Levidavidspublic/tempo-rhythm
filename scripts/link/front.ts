@@ -61,12 +61,12 @@ function inboxPage(inbox: Inbox, ai: string) {
 		.map(({ email, mail }) => {
 			const minutes = mail ? Math.floor((Date.now() - mail.at) / 60_000) : 0;
 			const state = mail ? `<strong>${mail.code}</strong><small>${minutes ? minutes + " min ago" : "just now"}</small>` : "<small>No code waiting</small>";
-			return `<li><span>${email}</span>${state}</li>`;
+			return `<li><span>${Bun.escapeHTML(email)}</span>${state}</li>`;
 		})
 		.join("");
 	const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="5"><title>Test inbox</title>
 <style>body{font:16px/1.5 system-ui;max-width:34rem;margin:2rem auto;padding:0 1rem;color-scheme:light dark}ul{list-style:none;padding:0}li{border:1px solid #8886;border-radius:12px;padding:1rem;margin:.75rem 0}span{display:block;overflow-wrap:anywhere;user-select:all}strong{font-size:2rem;letter-spacing:.15em;margin-right:1rem;user-select:all}</style>
-<h1>Test inbox</h1><p>Sign-in codes for the test accounts. No real email is sent. A code works once, for 10 minutes. This page updates by itself.</p><ul>${rows}</ul><p>AI: ${ai}.</p><p><a href="/sign-in" target="_blank" rel="noreferrer">Open sign-in</a></p></html>`;
+<h1>Test inbox</h1><p>Sign-in codes for the test accounts, and for any address that asked for one. No real email is sent. A code works once, for 10 minutes. This page updates by itself.</p><ul>${rows}</ul><p>AI: ${ai}.</p><p><a href="/sign-in" target="_blank" rel="noreferrer">Open sign-in</a></p></html>`;
 	return new Response(html, {
 		headers: {
 			"content-type": "text/html; charset=utf-8",

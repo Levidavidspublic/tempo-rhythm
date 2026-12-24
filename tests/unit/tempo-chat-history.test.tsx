@@ -33,6 +33,8 @@ function fakeDb() {
   let n = 0;
   const db = async (name: string, args: Record<string, unknown>) => {
     if (name === "ai_key") return { keys: [] };
+    // The lookup for corrected and forgotten facts. Without an answer a search shows nothing.
+    if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };
     if (name !== "chat_thread") throw new Error(`unexpected ${name}`);
     const u = String(args.u);
     const op = String(args.op);
