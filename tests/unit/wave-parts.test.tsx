@@ -5,12 +5,14 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, chromium, expect as seen, type Page } from "@playwright/test";
+import { type Browser, chromium, expect as browserExpect, type Page } from "@playwright/test";
 import { spawnSync } from "bun";
 import { Area, Empty, Field, Select } from "../../apps/web/components/flow/ui";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 
+// The same patience as the walk: the machine that runs this can be busy.
+const seen = browserExpect.configure({ timeout: 15000 });
 const web = join(import.meta.dir, "../../apps/web");
 const flow = join(web, "components/flow");
 const read = (path: string) => readFileSync(path, "utf8");
@@ -118,7 +120,7 @@ type Win = {
 
 async function open(width = 1280, theme = "light") {
   const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390 });
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(15000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
@@ -182,7 +184,7 @@ describe("forms", () => {
       { title: "Talk", day: "2026-12-24", words: "two\nlines", level: "", size: "2", kept: "high" },
     ]);
     await t.close();
-  }, 30000);
+  }, 60000);
   test("required, min and max still stop a form", async () => {
     const t = await open();
     await t.page.getByRole("button", { name: "Save it" }).click();
@@ -194,7 +196,7 @@ describe("forms", () => {
     expect(await t.sent()).toEqual([]);
     expect(await day.evaluate((el: HTMLInputElement) => [el.min, el.max, el.validity.rangeOverflow])).toEqual(["2026-01-01", "2026-12-31", true]);
     await t.close();
-  }, 30000);
+  }, 60000);
   test("after a save the form is empty again, and a list the screen controls keeps its value", async () => {
     const t = await open();
     await t.page.getByLabel("Title", { exact: true }).fill("Talk");
@@ -211,7 +213,7 @@ describe("forms", () => {
     await seen(t.list("Kept")).toHaveText("Low");
     expect(await t.log()).toEqual([["kept", "low", "kept"]]);
     await t.close();
-  }, 30000);
+  }, 60000);
   test("typed text and the caret stay when the screen draws again", async () => {
     const t = await open();
     const title = t.page.getByLabel("Title", { exact: true });
@@ -221,7 +223,7 @@ describe("forms", () => {
     await t.page.keyboard.type("rd");
     expect(await title.inputValue()).toBe("Half a word");
     await t.close();
-  }, 30000);
+  }, 60000);
   test("while a save runs, everything is off", async () => {
     const t = await open();
     await t.page.evaluate(() => (window as unknown as Win).setBusy(true));
@@ -229,7 +231,7 @@ describe("forms", () => {
     for (const control of [t.list("Level"), t.page.getByLabel("Title", { exact: true }), t.page.getByRole("button", { name: "Quiet" })])
       expect(await control.isDisabled()).toBe(true);
     await t.close();
-  }, 30000);
+  }, 60000);
 });
 
 describe("the list", () => {
@@ -239,22 +241,25 @@ describe("the list", () => {
     const level = t.page.locator("label", { hasText: "Level" }).locator("[data-slot=select-trigger]");
     await level.focus();
     await t.page.keyboard.press("ArrowDown");
-    await option(t.page, "High").waitFor();
+    await seen(option(t.page, "None")).toBeFocused();
     expect(await level.getAttribute("aria-expanded")).toBe("true");
     await t.page.keyboard.press("Escape");
     await option(t.page, "High").waitFor({ state: "detached" });
     await seen(level).toHaveText("None");
     await seen(level).toBeFocused();
     await t.page.keyboard.press("Enter");
-    await option(t.page, "Low").waitFor();
+    // The focus moves just after each key, so see it arrive before the next one.
+    await seen(option(t.page, "None")).toBeFocused();
     await t.page.keyboard.press("ArrowDown");
+    await seen(option(t.page, "Low")).toBeFocused();
     await t.page.keyboard.press("ArrowDown");
+    await seen(option(t.page, "High")).toBeFocused();
     await t.page.keyboard.press("Enter");
     await seen(level).toHaveText("High");
     await t.page.keyboard.press("l");
     await seen(level).toHaveText("Low");
     await t.close();
-  }, 30000);
+  }, 60000);
   test("new choices and a new value together never call the screen or lose the value", async () => {
     const t = await open();
     await t.page.evaluate(() => (window as unknown as Win).setPair({ items: { c: "Corn", d: "Dates" }, value: "d" }));
@@ -265,7 +270,7 @@ describe("the list", () => {
     await seen(t.list("Kept")).toHaveText("Low");
     expect(await t.log()).toEqual([]);
     await t.close();
-  }, 30000);
+  }, 60000);
   test("pressing the words focuses the list and does not open it", async () => {
     const t = await open();
     await t.page.getByText("Level", { exact: true }).click();
@@ -273,7 +278,7 @@ describe("the list", () => {
     expect(await t.page.getByRole("option").count()).toBe(0);
     expect(await t.list("Shut").isDisabled()).toBe(true);
     await t.close();
-  }, 30000);
+  }, 60000);
   test("at 390 a thumb can use it, and nothing goes past the edge", async () => {
     const t = await open(390);
     await t.list("Level").tap();
@@ -289,7 +294,7 @@ describe("the list", () => {
     await seen(t.list("Level")).toHaveText("High");
     expect(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await t.close();
-  }, 30000);
+  }, 60000);
 });
 
 describe("buttons, links and empty places", () => {
@@ -309,7 +314,7 @@ describe("buttons, links and empty places", () => {
     // An icon keeps the size the screen gave it.
     expect((await t.page.getByRole("button", { name: "Icon" }).locator("svg").boundingBox())!.width).toBe(20);
     await t.close();
-  }, 30000);
+  }, 60000);
   test("the dial has its name and moves by keyboard, not past its ends", async () => {
     const t = await open();
     const dial = t.page.getByRole("slider", { name: "Dial 5" });
@@ -321,7 +326,7 @@ describe("buttons, links and empty places", () => {
     await t.page.keyboard.press("ArrowRight");
     expect(await t.page.getByRole("slider", { name: "Dial 10" }).getAttribute("aria-valuenow")).toBe("10");
     await t.close();
-  }, 30000);
+  }, 60000);
 });
 
 describe("the sheet", () => {
@@ -349,7 +354,7 @@ describe("the sheet", () => {
     await sheet.waitFor({ state: "detached" });
     await seen(opener).toBeFocused();
     await t.close();
-  }, 30000);
+  }, 60000);
   test("while a save runs, the sheet is off too", async () => {
     const t = await open();
     await t.page.getByRole("button", { name: "Open sheet" }).click();
@@ -358,7 +363,7 @@ describe("the sheet", () => {
     await t.page.locator("fieldset:disabled").waitFor();
     expect(await t.page.getByLabel("Inside", { exact: true }).isDisabled()).toBe(true);
     await t.close();
-  }, 30000);
+  }, 60000);
 });
 
 test("the search list and the day picker work by keyboard, and refuse a day before the first", async () => {
@@ -379,7 +384,7 @@ test("the search list and the day picker work by keyboard, and refuse a day befo
   await t.page.getByRole("button", { name: /^Planned for: Fri/ }).waitFor();
   expect(await t.page.locator("input[name=planned]").inputValue()).toBe("2026-12-25");
   await t.close();
-}, 30000);
+}, 60000);
 
 /** Contrast of every text on the page against what is really behind it. */
 function faint() {

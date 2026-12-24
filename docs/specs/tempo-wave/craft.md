@@ -53,7 +53,7 @@ The last full walk (302 steps pass, exit 1) had these that did not pass:
 
 ### Tests
 
-- `wave-parts`: 19 pass. The existing files that render a flow screen or an older user of these parts: 473 pass, 1 fails. `wave-jobs`, "a corrected retry keeps the explanation", fails the same on the start commit.
+- `wave-parts`: 19 pass, five runs in a row. An earlier version failed now and then: it pressed a key before the list had moved its focus. It now checks the focus after each key. The existing files that render a flow screen or an older user of these parts: 473 pass, 1 fails. `wave-jobs`, "a corrected retry keeps the explanation", fails the same on the start commit.
 - `drafts.browser.ts` passed before and fails now. No standard command runs it. It loads the bundle as a classic script, so Radix's own `dispatchEvent` function takes the place of the browser's. The app loads modules, so nothing is wrong there. With `type: "module"` in its `addScriptTag` it passes. That line names no control, so it is left for the lead.
 - `reload.browser.ts` runs past its 120 seconds, on the start commit too. With more time it passes, 232 checks. `phone.browser.ts` fails on the start commit too: it cannot load the css imports.
 - Changed lines, all because a list or a dialog is another element: `planner-forms`, `practice`, `reload` and `review` `.browser.ts`, `scripts/connect/browser.ts`, `scripts/walk/capture.ts`, `scripts/walk/reach.ts`, `tests/e2e/flow-local.ts`, `tests/e2e/flow-plan.ts`. Each still checks the same thing.
