@@ -162,6 +162,31 @@ describe("split", () => {
       expect(rows).toHaveLength(2);
     }
   });
+  test("two notes with one title and addresses that differ only in a capital stay two cards", async () => {
+    const urls = ["https://example.org/A", "https://example.org/a"];
+    for (const order of [urls, [...urls].reverse()]) {
+      rows = [];
+      // The text has them in one order, the AI answers in both.
+      const text = urls.join("\n");
+      replies["tool:capture-split"] = JSON.stringify({ items: order.map((quote) => ({ kind: "note", title: "Link", quote, confidence: 1 })) });
+      const first = await call("split", { text });
+      expect(first.proposals.map((p: Proposal) => p.payload.body)).toEqual(order);
+      expect(first.later).toEqual([]);
+      // A true retry makes no copy.
+      const again = await call("split", { text });
+      expect(again.proposals.map((p: Proposal) => p.id)).toEqual(first.proposals.map((p: Proposal) => p.id));
+      expect(rows).toHaveLength(2);
+    }
+    // One of them waits already, and the other one is new.
+    rows = [];
+    const one = async (quote: string) => {
+      replies["tool:capture-split"] = JSON.stringify({ items: [{ kind: "note", title: "Link", quote, confidence: 1 }] });
+      return (await call("split", { text: quote })).proposals.map((p: Proposal) => p.payload.body);
+    };
+    expect(await one(urls[0])).toEqual([urls[0]]);
+    expect(await one(urls[1])).toEqual([urls[1]]);
+    expect(rows).toHaveLength(2);
+  });
   test("refuses an empty text, a text that is too long and anything that is not text", async () => {
     for (const text of ["", " \n ", "x".repeat(MAX_TEXT + 1), 5, null, undefined, ["a"]])
       await expect(call("split", { text })).rejects.toMatchObject({ code: "validation" });
@@ -271,6 +296,55 @@ describe("reading the AI's answer", () => {
     expect(later("ok so the shed, need to buy paint today", ["buy paint", 0.9, "shed"])).toEqual([]);
     // A letter inside another word is not a part of the text.
     expect(later("buy a tape today", ["buy a tape", 0.9], ["y", 0.1])).toEqual([]);
+  });
+  test("unsure words that a card does not save come back, whichever quote is the longer one", () => {
+    const text = "Buy tape and maybe the blue thing";
+    const later = (sure: [string, string, string?], unsure: string, words = text) => {
+      const items = [
+        { kind: sure[2] ?? "task", title: sure[0], quote: sure[1], confidence: 1 },
+        { kind: "task", title: "Blue thing", quote: unsure, confidence: 0.2 },
+      ];
+      const out = read(items, words);
+      // The order of the AI's answer does not matter.
+      expect(read([...items].reverse(), words)).toEqual(out);
+      expect(out.items).toHaveLength(1);
+      return out.later;
+    };
+    expect(later(["Buy tape", "Buy tape"], "maybe the blue thing")).toEqual(["maybe the blue thing"]);
+    // The task quotes the whole sentence, and saves only its title.
+    expect(later(["Buy tape", text], "maybe the blue thing")).toEqual(["maybe the blue thing"]);
+    // The unsure part is the whole sentence.
+    expect(later(["Buy tape", "Buy tape"], text)).toEqual(["and maybe the blue thing"]);
+    expect(later(["Buy tape", text], text)).toEqual(["and maybe the blue thing"]);
+    // They share some words.
+    expect(later(["Buy tape", "Buy tape and maybe"], "and maybe the blue thing")).toEqual(["and maybe the blue thing"]);
+    // A title in other words than the text saves none of these words, so all of them come back.
+    expect(later(["Get some tape", text], text)).toEqual([text]);
+    // Never a cut inside a word, and /A is not /a.
+    const tapes = "Buy tapes and maybe the blue thing";
+    expect(later(["Buy tape", tapes], tapes, tapes)).toEqual([tapes]);
+    const pages = "read example.org/A or read example.org/a";
+    expect(later(["Read example.org/a", pages], "read example.org/A", pages)).toEqual(["read example.org/A"]);
+    // The card saves these words: a title, or a note with the person's own text.
+    expect(later(["Buy tape", text], "tape")).toEqual([]);
+    expect(later(["Shopping", text, "note"], "maybe the blue thing")).toEqual([]);
+    // Also from a quote of two lines.
+    expect(later(["Buy tape", "Buy tape\nmaybe the blue thing"], "maybe the blue thing", "Buy tape\nmaybe the blue thing")).toEqual(["maybe the blue thing"]);
+  });
+  test("the same card from two places in the text is one card, and the other words come back", () => {
+    const task = (quote: string) => ({ kind: "task", title: "Call mum", quote, confidence: 1 });
+    const { items, later } = read([task("call mum about rent"), task("call mum about the trip")], "call mum about rent\ncall mum about the trip");
+    expect(items).toHaveLength(1);
+    expect(later).toEqual(["call mum about the trip"]);
+  });
+  test("a quote belongs to the words that match it exactly", () => {
+    const covers = (quote: string, text: string) => read([{ kind: "note", title: "N", quote, confidence: 1 }], text).later;
+    // Another capital, or the start of a longer word, is another thing.
+    expect(covers("example.org/a", "example.org/A\nexample.org/a")).toEqual(["example.org/A"]);
+    expect(covers("example.org/a", "example.org/about\nexample.org/a")).toEqual(["example.org/about"]);
+    // An AI that changed the capitals still finds the words, and the note keeps the person's own.
+    const [note] = read([{ kind: "note", title: "N", quote: "EXAMPLE.org/a", confidence: 1 }], "see Example.org/A").items;
+    expect(note.payload.body).toBe("Example.org/A");
   });
   test("a sure thing after the 20th card comes back, also from inside a sentence", () => {
     const first = Array.from({ length: 19 }, (_, i) => `item number ${i + 101}`);
@@ -421,6 +495,16 @@ describe("the screen", () => {
       expect(source, file).not.toMatch(/overdue|lazy|you failed|you forgot|behind/i);
     }
   });
+});
+
+test("the read of what can be undone changes nothing, and its undo is the function from before", () => {
+  const read = (path: string) => readFileSync(join(ROOT, "insforge", path), "utf8");
+  const body = (sql: string) => sql.slice(sql.indexOf("create or replace function public.flow_capture(")).trim();
+  const up = read("migrations/20261223120100_capture-undo.sql");
+  expect(up).toContain("op = 'undoable'");
+  expect(up).toContain("language plpgsql stable");
+  expect(up).not.toMatch(/\b(insert|update|delete|drop|truncate|alter)\b(?!_)/i);
+  expect(body(read("undo/capture_undo.sql"))).toBe(body(read("migrations/20261223120000_capture-tasks.sql")));
 });
 
 test("the migration adds only a day, and its undo keeps the data", () => {

@@ -91,8 +91,10 @@ export function readDay(v: unknown, today: string): string | null {
 }
 
 type Span = { start: number; end: number };
-/** Where the quoted words are in the text. Spaces, capitals and the kind of quote mark do not matter. */
-function locate(text: string, quote: unknown): Span[] {
+const inWord = (text: string, at: number) => /^[\p{L}\p{N}]{2}$/u.test(text.slice(at - 1, at + 1));
+
+/** Where the quoted words are in the text, in any capitals. Spaces and the kind of quote mark do not matter. */
+function anywhere(text: string, quote: unknown, flags = "gi"): Span[] {
   const parts = typeof quote === "string" ? quote.trim().split(/\s+/).filter(Boolean) : [];
   if (!parts.length) return [];
   const pattern = parts
@@ -100,10 +102,29 @@ function locate(text: string, quote: unknown): Span[] {
       part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/['’‘]/g, "['’‘]").replace(/["“”]/g, '["“”]')
     )
     .join("\\s+");
-  return [...text.matchAll(new RegExp(pattern, "gi"))].map((hit) => ({
+  return [...text.matchAll(new RegExp(pattern, flags))].map((hit) => ({
     start: hit.index,
     end: hit.index + hit[0].length,
   }));
+}
+
+const whole = (text: string, spans: Span[]) =>
+  spans.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
+
+/** Where a card's title is in its own quote. A title often starts with a capital that the text does not have. */
+function titleIn(quote: string, title: string): Span | undefined {
+  const found = whole(quote, anywhere(quote, title));
+  return found.find((s) => quote.slice(s.start + 1, s.end) === title.slice(1)) ?? found[0];
+}
+
+/**
+ * The words a quote means. The same capitals win over other ones, because /A and /a can be two addresses,
+ * and whole words win over a part of a longer word.
+ */
+function locate(text: string, quote: unknown): Span[] {
+  const same = anywhere(text, quote, "g");
+  const any = anywhere(text, quote);
+  return [whole(text, same), whole(text, any), same].find((spans) => spans.length) ?? any;
 }
 
 /** The text in lines and sentences, without bullets. Each keeps its place in the text. */
@@ -118,17 +139,31 @@ function pieces(text: string): (Span & { text: string })[] {
   return out;
 }
 
-const inWord = (text: string, at: number) => /^[\p{L}\p{N}]{2}$/u.test(text.slice(at - 1, at + 1));
+/** An unsure part without the saved words at its start and end. What a card saves in the middle stays in it. */
+function unsaved(text: string, part: Span, saved: Span[]): Span {
+  let { start, end } = part;
+  for (let before = -1; before !== end - start; ) {
+    before = end - start;
+    while (start < end && /[\s,;]/.test(text[start])) start++;
+    while (start < end && /[\s,;]/.test(text[end - 1])) end--;
+    for (const s of saved) {
+      if (s.start <= start && s.end > start) start = Math.min(s.end, end);
+      if (s.end >= end && s.start < end) end = Math.max(s.start, start);
+    }
+  }
+  return { start, end };
+}
 
 /**
  * The words without a card, in the person's own words. A line or sentence without any card comes back whole.
  * From one that also holds a card come back: `loose`, the parts the AI quoted but made no card for, and each
  * part between commas that no card touches. A short part around the name of a card's project does not.
+ * A card can quote more than it saves, so only the words in `saved` count as kept for a loose part.
  */
-function leftOver(text: string, covered: Span[], loose: Span[], projects: Span[]) {
+function leftOver(text: string, covered: Span[], loose: Span[], projects: Span[], saved: Span[]) {
   const meets = (part: Span) => (span: Span) => span.start < part.end && span.end > part.start;
   const count = (words: string) => words.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
-  const unsure = loose.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
+  const unsure = whole(text, loose).map((s) => unsaved(text, s, saved));
   return pieces(text).flatMap((line) => {
     if (!covered.some(meets(line))) return [line.text];
     const back = unsure.filter(meets(line));
@@ -138,11 +173,11 @@ function leftOver(text: string, covered: Span[], loose: Span[], projects: Span[]
       const onlyName = name && count(hit[0]) - count(text.slice(name.start, name.end)) <= 3;
       if (!covered.some(meets(part)) && !onlyName) back.push(part);
     }
-    // Letter by letter, so parts that overlap come back once and never repeat the words of a card.
+    // Letter by letter, so parts that overlap come back once.
     let kept = "";
     for (let i = line.start; i < line.end; i++) {
       const here = { start: i, end: i + 1 };
-      kept += back.some(meets(here)) && !covered.some(meets(here)) ? text[i] : "\n";
+      kept += back.some(meets(here)) ? text[i] : "\n";
     }
     return kept
       .split(/\n+/)
@@ -205,6 +240,10 @@ function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: 
   };
 }
 
+/** Two cards are the same only when Accept would save the same thing. The database keeps no order of fields. */
+const saves = ({ kind, payload }: ProposalItem) =>
+  JSON.stringify([kind, ...Object.entries(payload).sort(([a], [b]) => (a < b ? -1 : 1))]);
+
 /**
  * Turns the AI's answer into items to propose. Every item must quote words that are in the text.
  * Every line, and every unsure part of a line, without a card goes to `later`.
@@ -216,7 +255,8 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
   const covered: Span[] = [];
   const loose: Span[] = [];
   const named: Span[] = [];
-  const seen = new Set<string>();
+  const saved: Span[] = [];
+  const seen = new Map<string, Span[]>();
   let about = Array.isArray(list) && !list.length;
   for (const entry of Array.isArray(list) ? list : []) {
     const raw = object(entry);
@@ -228,17 +268,24 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
       continue;
     }
     const item = toItem(raw, text.slice(spans[0].start, spans[0].end), text, ctx);
-    const key = item.kind + JSON.stringify(item.payload).toLowerCase();
-    if (!seen.has(key)) {
-      if (items.length === MAX_CARDS) {
-        loose.push(...spans);
-        continue;
-      }
-      seen.add(key);
+    const key = saves(item);
+    const twin = seen.get(key);
+    // The same card from other words does not get a second card, so those words come back.
+    if (twin ? !spans.every((s) => twin.some((t) => t.start <= s.start && t.end >= s.end)) : items.length === MAX_CARDS) {
+      loose.push(...spans);
+      continue;
+    }
+    if (!twin) {
+      seen.set(key, spans);
       items.push(item);
     }
     covered.push(...spans);
-    named.push(...locate(text, raw.project));
+    named.push(...anywhere(text, raw.project));
+    // A note saves all of its quote. A task or an event saves the words of its title.
+    for (const { start, end } of spans) {
+      const kept = item.kind === "page" ? { start: 0, end: end - start } : titleIn(text.slice(start, end), item.title);
+      if (kept) saved.push({ start: start + kept.start, end: start + kept.end });
+    }
   }
   if (!about) {
     const lines = pieces(text);
@@ -250,7 +297,7 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
       later: lines.slice(MAX_CARDS).map((line) => line.text),
     };
   }
-  return { items, later: leftOver(text, covered, loose, named) };
+  return { items, later: leftOver(text, covered, loose, named, saved) };
 }
 
 /** The steps in an answer, or null when there are none to show. */
@@ -314,10 +361,6 @@ function zoned(saved: unknown, sent: unknown): Cal {
   }
   return calendar("UTC");
 }
-
-/** Two cards are the same only when Accept would save the same thing. The database keeps no order of fields. */
-const saves = ({ kind, payload }: ProposalItem) =>
-  JSON.stringify([kind, ...Object.entries(payload).sort(([a], [b]) => (a < b ? -1 : 1))]);
 
 async function split(db: Rpc, u: string, input: Input) {
   if (typeof input.text !== "string" || !input.text.trim() || input.text.length > MAX_TEXT)
