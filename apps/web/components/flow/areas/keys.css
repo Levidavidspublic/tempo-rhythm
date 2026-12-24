@@ -98,3 +98,6 @@
 .tf[data-tempo-flow] .keys-note[data-wrong] {
   border-inline-start-color: var(--tp-seal);
 }
+.tf[data-tempo-flow] .keys-form input[aria-invalid="true"] {
+  border-color: var(--tp-seal);
+}
