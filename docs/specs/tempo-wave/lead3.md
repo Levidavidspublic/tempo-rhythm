@@ -1,11 +1,35 @@
 # Wave 3 base: results
 
-status: done, waiting for review. The walk still exits 1, only on the 4 known failures
+status: blocked on the sync with the wave branch: two more files conflict. The code is unchanged since the reviewed `41104c5`
 branch: wave3/tempo-base  head: ecbd5c84258dc81778695a1dc84bcceae4590f2d (code and wave3.md; the commit with this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
-**The lead answered every note. What was done is in "Lead follow-up" just below.** Everything after that section is the first report, at `5711ea7`. Notes 1, 2 and the updates line of note 4 are out of date.
+**The lead answered every note. What was done is in "Lead follow-up".** Everything after that section is the first report, at `5711ea7`. Notes 1, 2 and the updates line of note 4 are out of date.
+
+## Sync with the wave branch
+
+**Not merged. I need two answers from the lead.** I ran `git merge --no-ff --no-commit 36bf7c5`. Three files conflict, not one, and the request says to stop then. I aborted the merge, so there is no merge commit. Step 2 of the request (install, lint, typecheck, tests, walk) was not run.
+
+**1. May I also resolve these two files?** `apps/web/lib/surface.ts` and `apps/web/components/flow/registry.tsx`. In all three files both sides only add lines in the same place. I would keep both sides and change nothing else:
+
+| File | This branch adds | Access adds | Proposal |
+|---|---|---|---|
+| `scripts/tempo-walk.ts` | `...walkAreas.map(...)` in place of `...flowAreas.map(...)` | `"flow_access",` | `"flow_access",` and then the `walkAreas` line |
+| `apps/web/lib/surface.ts` | `HIDDEN_FROM_PENDING`, `ROOM_PATH` | `ACCESS_PATH`, `ACCESS_ROUTE`, `ACCESS_ADMIN_PATH` | both blocks, ours first |
+| `apps/web/components/flow/registry.tsx` | five imports: `NeedsYouScreen`, `RoomsScreen`, `RoomScreen`, `AgentMap`, `AiKeys` | one import: `Access, AccessLink, AgentAlerts` | all six imports |
+
+`proxy.ts`, `routes.ts` and `insforge/tests/tempo-flow.sql` merge by themselves. Not tested: whether the merged result works.
+
+**2. May I run the walk as two commands?** `TEMPO_WALK_AREAS=access,...` stops at once with "requires known areas". `access` is not in `flowAreas` or `wave3Areas`, and `scripts/walk/access.ts` says that it runs by itself, because people have no account when it starts. I would run these one after the other, with the same ports:
+- `TEMPO_WALK_AREAS=rooms,updates,keys,guide,reach bun scripts/tempo-walk.ts`
+- `bun scripts/walk/access.ts`
+
+With `TEMPO_WALK_AREAS` set, the shared walk runs only sign-in and the area steps, and the four wave 3 areas have no steps yet. So it does not check the menu, the room pages, what a pending account gets, or `tick`. Only the full walk does.
+
+The wave branch is at `8c32776` now. After `36bf7c5` it changed only `docs/contracts/tempo-status.md`. I would still merge `36bf7c5`, as you wrote.
+
+The conflicts, as git left them, are in `/home/user/w/scratch/wave3-base/sync1-conflicts.diff`.
 
 ## Lead follow-up
 
