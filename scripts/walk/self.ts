@@ -306,6 +306,8 @@ export const steps: AreaStep[] = [
       await summary(w, "Earlier imports").click();
       await page.locator(".self-imports li button").nth(1).click();
       await page.getByText("Undoing this would bring back 992 characters too many. Remove a word or a rule first.").waitFor();
+      // That line and no other one.
+      await expect(page.locator(".tf [role=alert]")).toHaveCount(1);
       assert.equal(await kept(), full);
       assert.equal((await w.rows`select undone_at from self_imports where id = ${ids[1]}`)[0].undone_at, null);
       await fits(w);

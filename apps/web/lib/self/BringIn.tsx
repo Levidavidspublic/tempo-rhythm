@@ -176,17 +176,22 @@ export function BringIn() {
       clear();
       finish({ ...last, createdAt: Date.now() });
     });
-  const undo = (id: string) =>
-    run(async () => {
+  async function undo(id: string) {
+    try {
       const { over } = await callSelf<{ over?: number }>("undo", { id });
-      if (over) {
-        warn(tooMany(over));
-        return fail("validation");
-      }
-      warn("");
-      if (pending.current === id) pending.current = undefined;
-      finish(undefined);
-    });
+      // Not a failure of the screen: nothing changed, and this one line says what helps.
+      if (over) return warn(tooMany(over));
+      run(async () => {
+        warn("");
+        if (pending.current === id) pending.current = undefined;
+        finish(undefined);
+      });
+    } catch (error) {
+      run(async () => {
+        throw error;
+      });
+    }
+  }
 
   return (
     <div className="self-in">
