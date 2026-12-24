@@ -25,7 +25,7 @@ export function PageCoach({
           label="Ask the coach"
           value={ask}
           maxLength={4000}
-          placeholder="What should I add?"
+          placeholder="What should I write or change?"
           onChange={(e) => setAsk(e.target.value)}
         />
         <Button

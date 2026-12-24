@@ -156,7 +156,7 @@ export const steps: AreaStep[] = [
 			await button("Planting " + width).click();
 			await page
 				.getByLabel("Ask the coach")
-				.fill("Add a step to label the pots");
+				.fill("Replace the page with a garden heading and one step to label the pots");
 			await button("Draft change").click();
 			await page.getByText("Before", { exact: true }).waitFor();
 			await page.getByText("After", { exact: true }).waitFor();
@@ -169,7 +169,7 @@ export const steps: AreaStep[] = [
 				await rows`select payload,body from flow_proposals p join notes n on n.id=(p.payload->>'noteId')::uuid
       where p.user_id=${user.id} and p.kind='page' and p.status='pending' and n.title=${"Planting " + width}`;
 			expect(p.payload.before).toBe(p.body);
-			expect(p.payload.after).toContain("Label the pots");
+			expect(p.payload.after).toBe("## Garden\n\n- [ ] Label the pots");
 		},
 	},
 	{

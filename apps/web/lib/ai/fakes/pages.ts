@@ -3,7 +3,7 @@
 import { FAKE_REPLIES } from "../fake-replies";
 
 export const pagesReplies: Readonly<Record<string, string>> = {
-  "tool:pages-draft": "- [ ] Label the pots",
+  "tool:pages-draft": "## Garden\n\n- [ ] Label the pots",
 };
 
 Object.assign(FAKE_REPLIES, pagesReplies);

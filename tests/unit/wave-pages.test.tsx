@@ -44,7 +44,7 @@ test("a draft uses the owner's saved text and makes only a page proposal", async
 	const result = await pages({
 		u: "owner",
 		op: "draft",
-		input: { noteId: target, ask: "Add labels", before: "forged" },
+		input: { noteId: target, ask: "Replace with a garden checklist", before: "forged" },
 		db: async (name, args) => {
 			calls.push(name);
 			if (name === "ai_budget") return {};
@@ -62,7 +62,7 @@ test("a draft uses the owner's saved text and makes only a page proposal", async
 			payload: {
 				noteId: target,
 				before: "Seeds",
-				after: "Seeds\n\n- [ ] Label the pots",
+				after: "## Garden\n\n- [ ] Label the pots",
 			},
 		},
 	});
