@@ -643,3 +643,210 @@ None. The lead should apply the revised Today migration on the merged tree. A da
 ### UNKNOWN
 
 Independent review, merged full suite and standalone build, and hosted behavior.
+
+## Wave 2
+
+WALK · 2026-12-24 · `wave2/tempo-today` · BASE `1626feb` · code head `28437ecb54a8f668653f52b0f490c880dd5966d9`
+
+Status is STUCK. Q7 failed after three attempts. The coach integration is blocked at BASE. The other model reviews and the lead decides whether to merge. No remote activity.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy checks ran serially through `/home/user/w/heavy` with `AI_PROVIDER=fake`.
+
+| Gate | Command | Exit | Observation |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse --short HEAD`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean assigned branch at BASE before edits |
+| P2 | `git diff --name-only 1626feb..HEAD` | 0 | Only assigned files, including this spec |
+| P3 | `ls insforge/migrations` | 0 | 20261224110000 in the Today block with matching undo |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | Existing settings only |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | All four UNSET |
+| S0 | `git show 1626feb:tests/unit/wave-today.test.tsx \| grep -c '^test('` | 0 | 6 Today tests counted before editing. The red run executed all 6 originals successfully and failed all 6 additions. |
+| S1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx`, `bash /tmp/todayW2/pg` | 1, 3 | Expected failures before implementation. The SQL assertion for the first chosen task failed on the original scheduler. |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0, 0 | 1.3.9, 2456 packages |
+| Q1 | `bun run lint`, `bun run typecheck` | 0, 0 | 5 successful tasks each |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 | 12 passed, 0 failed, 41 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four exited 0 |
+| Q2 | `git grep -hE '^\s*(it\|test)\(' "$ref" -- tests/unit \| wc -l` | 0 | Direct declarations 1020 → 1026, Today 6 → 12. Existing skip/only/todo references in tests stayed at 29. Full suite count awaits the lead. |
+| Q3 | `/home/user/w/heavy bash /tmp/todayW2/postgres` | 0 | PostgreSQL 16, fresh initdb, temporary socket only, port 55510. Loaded local stub and migrations as project_admin. Applied Today, undid it, applied again. An earlier scratch command redirected its own script to an empty log and proved nothing. |
+| Q4 | Same script, separate psql query for saved ID, owner and exact proposed start | 0 | A=1 |
+| Q5 | Same script, B's `jsonb_array_length(flow_today(...,'open_day',...)->'blocks')` | 0 | B=0 |
+| Q6 | `git diff --stat 1626feb..HEAD`, `git diff --check 1626feb..HEAD` | 0 | See code diff below |
+| Q7 | Walk below | 143, 1, 1 | FAIL. First process ended by signal 15. Its temporary Postgres was stopped. Reran in a separate terminal session. Attempt 2 completed 390 but timed out on the 1280 three-card count after reload. Attempt 3 waits for the Workspace and refreshed day before asserting the same count. The 390 stale-event POST timed out. |
+
+The last run printed 49 PASS lines, including 31 of 32 Today steps. The timeout at scripts/walk/today.ts line 382 was the second move with the old version, after the first move returned 200. This step completed at 390 on attempt 2 and at 1280 on attempt 3. No fourth run. The full last run below includes its failure tail.
+
+### Items and evidence
+
+Screenshots live under `playwright-report/tempo-walk-LT41AR/`. The Private1280 fixture belongs to the second account in its walk. Each filename below exists with both `1280-` and `390-` prefixes.
+
+- T1 · `today-one-small-start.jpg`, `today-start-and-reload.jpg`. One tap sends the task ID to coach. The response reader keeps the step and minutes and discards the next question. Start opens a linked focus timer that survives reload. An existing timer is preserved. The unit test supplied a successful reply. At BASE the actual local coach returned HTTP 400 for stuck at both widths. The walk exercised the saved step or local fallback.
+- T2 · `today-three-small-things.jpg`, `today-open-small-task.jpg`. The original title comes first. The small day uses a current coach reply, a linked block's first step or “two minutes to start”. The walk reloads the mood, tick and task.
+- T3 · `today-plan-in-words.jpg`, `today-calendar-in-words.jpg`. One helper handles local dates, ranges, and date-only due days. The browser chose 12-hour time. Local midnight is treated as a date-only task deadline because the task has no separate time flag. Unit examples cover 24-hour time as well.
+- T4 · `today-other-zone-card.jpg`, `today-drag-and-reload.jpg`. Chromium used a non-UTC zone and the server used UTC. The walk gave an 18:15 block a 17:15 wall minute, checked Edit, accepted, reloaded and compared both instants and the saved local minute. The shared card normally submits only its ID. For mismatched fields the Today wrapper submits the corrected payload through the same acceptance operation. The scoped styles depend on the shared card's current markup.
+- T5 · `today-three-times.jpg`. All three starts were future five-minute marks on the local day. No block existed before acceptance. SQL checked yesterday and tomorrow, ranked picks, durations, reasons and ownership. The non-fake branch sends up to 40 available tasks through the budgeted provider. It may select up to three with 5–60 minute estimates. Invalid replies, errors and fake mode use the existing rule. Busy days may yield shorter or fewer blocks.
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE TZ=UTC AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+```
+
+```text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+FAIL 390 today: owner and version checks — timed out in post at tempo-walk.ts:644 < walk/today.ts:382 < tempo-walk.ts:658
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+playwright-report/tempo-walk-LT41AR
+```
+
+### Failure tails
+
+S1 unit, SQL, then Q7 attempts 1 and 2. Attempt 1 screenshots are in playwright-report/tempo-walk-GXJreP. Attempt 2 is in playwright-report/tempo-walk-kx5xeP. Up to 20 lines each.
+
+```text
+
+  {
+    "date": "2026-12-24",
++   "picks": [
++     1,
++   ],
+  }
+
+- Expected  - 0
++ Received  + 3
+
+      at db (/home/user/w/wave2-tempo-today/tests/unit/wave-today.test.tsx:136:22)
+      at flowSql (/home/user/w/wave2-tempo-today/apps/web/lib/server/ops/flow/proposals.ts:23:21)
+      at <anonymous> (/home/user/w/wave2-tempo-today/tests/unit/wave-today.test.tsx:133:9)
+(fail) fake suggestions ignore client-supplied choices and zones [4.00ms]
+
+ 6 pass
+ 6 fail
+ 22 expect() calls
+Ran 12 tests across 1 file. [930.00ms]
+
+waiting for server to start.... done
+server started
+psql:insforge/migrations/20261210214000_tempo-waitlist-signups.sql:16: NOTICE:  relation "waitlist_signups_email_key" already exists, skipping
+psql:insforge/migrations/20261221060000_tempo-vectors.sql:105: NOTICE:  pgvector is not available: vector search stays off
+1
+ERROR:  division by zero
+waiting for server to shut down.... done
+server stopped
+
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+
+FAIL 1280 today: three times — timed out in toHaveCount on locator('[data-component=ProposalCard][data-status=pending]') at walk/today.ts:102 < tempo-walk.ts:658 < tempo-walk.ts:720
+...
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+playwright-report/tempo-walk-kx5xeP
+```
+
+### Code diff before this report
+
+```text
+apps/web/components/flow/Calendar.tsx              |  14 +-
+ apps/web/components/flow/Plan.tsx                  |  66 ++++-
+ apps/web/components/flow/Today.tsx                 |  84 +++++-
+ apps/web/components/flow/areas/today.css           |  12 +
+ apps/web/lib/server/ops/flow/today.ts              |  66 ++++-
+ apps/web/lib/time/words.ts                         |  29 +++
+ .../20261224110000_today-suggestions.sql           | 289 +++++++++++++++++++++
+ insforge/undo/today_suggestions.sql                | 280 ++++++++++++++++++++
+ scripts/walk/today.ts                              | 164 +++++++++++-
+ tests/unit/wave-today.test.tsx                     |  64 +++++
+ 10 files changed, 1033 insertions(+), 35 deletions(-)
+```
+
+### Done
+
+WALK · Local implementation and evidence for independent review.
+
+### Needs me
+
+Lead to investigate the 390 stale-event timeout on the merged tree, integrate the coach area's stuck operation and rerun T1. The request is for the coach owner to supply the stuck operation through apps/web/lib/server/ops/flow/coach.ts. The BASE handler delegates to the empty flow_coach function in 20261223100100_lead-areas.sql. No coach file or shared handler was changed.
+
+### UNKNOWN
+
+Successful integrated coach reply, live model choices, merged suite and standalone build, independent review and hosted behavior.
