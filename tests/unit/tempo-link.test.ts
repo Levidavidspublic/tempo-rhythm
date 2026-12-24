@@ -1,12 +1,14 @@
 // The private test link (scripts/tempo-link.ts): routing on one port, the test inbox and the AI limit.
-// No Postgres, browser, build or network here. `bun scripts/tempo-link.ts --check` covers those.
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+// No Postgres, app build or network here. `bun scripts/tempo-link.ts --check` covers those.
+// The last group uses a real browser, for what a private forwarder does to the page's own calls.
+import { type Browser, chromium } from "@playwright/test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { aiEnv, DAILY_USD, FAKE_MODEL, hasRealModel, KEY_NAME, proveBudget, REAL_MODEL } from "../../scripts/link/ai";
 import { addressOf, pendingMigrations } from "../../scripts/link/database";
-import { type FrontOptions, makeFront, openDoor, toSameOrigin } from "../../scripts/link/front";
+import { type FrontOptions, isInsforgeCall, makeFront, openDoor, toSameOrigin } from "../../scripts/link/front";
 import { makeInbox, toSql } from "../../scripts/link/insforge";
 
 const tree = resolve(import.meta.dir, "../..");
@@ -34,7 +36,7 @@ function front(app: (req: Request) => Response | Promise<Response>, more: Partia
     ai: FAKE_MODEL,
     ...more,
   });
-  return { inbox, port: server.port, get: (path: string, init?: RequestInit) => handler(new Request(ORIGIN + path, init)) };
+  return { inbox, handler, port: server.port, get: (path: string, init?: RequestInit) => handler(new Request(ORIGIN + path, init)) };
 }
 const nothing = () => new Response("app");
 
@@ -111,7 +113,7 @@ describe("one port", () => {
   test("the browser's files use the page's own origin instead of the private address", async () => {
     const { get } = front(() => new Response(`a({url:"${ADDRESS}"});b('${ADDRESS}')`, { headers: { "content-type": "application/javascript" } }));
     const text = await (await get("/_next/static/chunks/a.js")).text();
-    expect(text).toBe('a({url:(location.origin)});b((location.origin))');
+    expect(text).toEndWith('a({url:(location.origin)});b((location.origin))');
     const zipped = await get("/_next/static/chunks/a.js", { headers: { "accept-encoding": "gzip, br" } });
     expect(zipped.headers.get("content-encoding")).toBe("gzip");
     expect(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await zipped.arrayBuffer())))).toBe(text);
@@ -265,5 +267,221 @@ describe("the model", () => {
     } finally {
       rmSync(other, { recursive: true });
     }
+  });
+});
+
+describe("behind a private forwarder", () => {
+  const DOOR = "test_door=open";
+  const user = { id: "00000000-0000-4000-8000-00000000000a", email: four[0]!, emailVerified: true };
+  const token = `e30.${Buffer.from(JSON.stringify({ sub: user.id, exp: 4_000_000_000 })).toString("base64url")}.test`;
+  const html = (body: string) => new Response(`<!doctype html><html lang="en"><body>${body}</body></html>`, { headers: { "content-type": "text/html" } });
+  const js = (text: string) => new Response(text, { headers: { "content-type": "text/javascript" } });
+  let browser: Browser;
+  let bundle: string;
+
+  beforeAll(async () => {
+    // The app's own signed-in screens and the real InsForge SDK, with the private address in them as the build has it.
+    const page = `
+      import { createRoot } from "react-dom/client";
+      import { LiveFlow } from "./components/flow/Auth";
+      import { LocaleProvider } from "./components/providers/LocaleProvider";
+      import { ThemeProvider } from "./components/providers/ThemeProvider";
+      createRoot(document.getElementById("root")).render(
+        <ThemeProvider><LocaleProvider><LiveFlow path="/today" /></LocaleProvider></ThemeProvider>
+      );`;
+    const env = {
+      NODE_ENV: "production",
+      NEXT_PUBLIC_DATA_BACKEND: "insforge",
+      NEXT_PUBLIC_INSFORGE_URL: ADDRESS,
+      NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
+    };
+    // In its own process: inside the test runner Bun's bundler sometimes cannot find files that are there.
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `const built = await Bun.build({
+          entrypoints: [process.cwd() + "/link-today.tsx"],
+          target: "browser",
+          define: { "process.env": ${JSON.stringify(JSON.stringify(env))} },
+          loader: { ".css": "text" },
+          plugins: [{ name: "link-today", setup(build) {
+            build.onResolve({ filter: /link-today\\.tsx$/ }, ({ path }) => ({ path, namespace: "test" }));
+            build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ loader: "tsx", resolveDir: process.cwd(), contents: ${JSON.stringify(page)} }));
+          } }],
+        });
+        await Bun.write(Bun.stdout, await built.outputs[0].text());`,
+      ],
+      { cwd: join(tree, "apps/web"), env: { PATH: process.env.PATH, HOME: process.env.HOME }, stdout: "pipe", stderr: "pipe" }
+    );
+    const [text, problem, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
+    if (code !== 0) throw Error(problem);
+    bundle = text;
+    browser = await chromium.launch({
+      executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync),
+      args: ["--no-sandbox"],
+      timeout: 30_000,
+    });
+  }, 60_000);
+  afterAll(() => browser?.close(), 15_000);
+
+  /** Like the private address: every request needs the forwarder's own cookie, or it gets 404. */
+  function forwarder(handler: (req: Request) => Response | Promise<Response>) {
+    const refused: string[] = [];
+    const door = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        if (req.headers.get("cookie")?.split("; ").includes(DOOR)) return handler(req);
+        refused.push(`${req.method} ${new URL(req.url).pathname}`);
+        return new Response("Not found", { status: 404 });
+      },
+    });
+    servers.push(door);
+    return { origin: `http://127.0.0.1:${door.port}`, refused };
+  }
+  async function visit(origin: string) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+    context.setDefaultTimeout(15_000);
+    const [name, value] = DOOR.split("=") as [string, string];
+    await context.addCookies([{ name, value, url: origin }]);
+    // Nothing leaves this machine.
+    await context.route("**/*", (route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.abort()));
+    return context;
+  }
+
+  test("sign-in with the inbox code ends on Today", async () => {
+    const inbox = makeInbox(four);
+    const app = async (req: Request) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/_next/static/chunks/today.js") return js(bundle);
+      if (pathname === "/today") return html('<div id="root"></div><script type="module" src="/_next/static/chunks/today.js"></script>');
+      // The app's server does these two. The browser never sends them to InsForge.
+      if (pathname === "/sign-in" && req.method === "POST") {
+        const form = new URLSearchParams(await req.text());
+        const email = form.get("email")!;
+        if (!form.has("code")) {
+          inbox.request(email);
+          return html(`<form method="post"><input type="hidden" name="email" value="${email}"><input name="code"><button>Verify code</button></form>`);
+        }
+        if (!inbox.use(email, form.get("code"))) return new Response("wrong code", { status: 401 });
+        return new Response(null, { status: 303, headers: { location: "/today", "set-cookie": `insforge_access_token=${token}; Path=/` } });
+      }
+      if (pathname === "/sign-in") return html('<form method="post"><input name="email"><button>Request code</button></form>');
+      if (pathname === "/api/auth/insforge/refresh")
+        return req.headers.get("cookie")?.includes(token) ? Response.json({ user }) : Response.json({ user: null }, { status: 401 });
+      return new Response(null, { status: 404 });
+    };
+    const asked = new Set<string>();
+    const insforge = async (req: Request, url: URL) => {
+      if (req.headers.get("authorization") !== `Bearer ${token}`) return Response.json({}, { status: 401 });
+      const name = url.pathname.split("/").at(-1)!;
+      asked.add(name);
+      if (name === "current") return Response.json({ user });
+      if (name === "has_complimentary_premium") return Response.json(false);
+      if (name === "account_gate")
+        return Response.json([{ user_id: user.id, approval_status: "approved", role: "user", user_type: "free", email: user.email, is_active: true, deleted_at: null }]);
+      if (name === "profiles") return Response.json([{ user_id: user.id, name: "Test", full_name: null, onboarded_at: 1 }]);
+      return Response.json([]);
+    };
+    const { origin, refused } = forwarder(front(app, { inbox, insforge }).handler);
+    const context = await visit(origin);
+    try {
+      const page = await context.newPage();
+      await page.goto(`${origin}/sign-in`);
+      await page.locator("[name=email]").fill(user.email);
+      await page.getByRole("button", { name: "Request code" }).click();
+      const mail = await context.newPage();
+      await mail.goto(`${origin}/__inbox?key=${KEY}`);
+      const code = await mail.locator("li").filter({ hasText: user.email }).locator("strong").innerText();
+      await page.locator("[name=code]").fill(code);
+      await page.getByRole("button", { name: "Verify code" }).click();
+      const today = page.locator(".tf[data-screen=today]");
+      const closed = page.getByText("We couldn’t verify access.");
+      await today.or(closed).first().waitFor();
+      expect({ closed: await closed.count(), today: await today.count(), refused }).toEqual({ closed: 0, today: 1, refused: [] });
+      expect(new URL(page.url()).pathname).toBe("/today");
+      expect([...asked]).toEqual(expect.arrayContaining(["current", "account_gate", "profiles", "has_complimentary_premium"]));
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("only the page's own InsForge calls get its cookies, also when the script loads twice", async () => {
+    const chunk = "/_next/static/chunks/sdk.js";
+    const app = (req: Request) => (new URL(req.url).pathname === chunk ? js(`globalThis.sdk = "${ADDRESS}"`) : html("page"));
+    const { origin } = forwarder(front(app).handler);
+    const context = await visit(origin);
+    try {
+      const page = await context.newPage();
+      await page.goto(origin);
+      const other = "http://other.invalid";
+      const data = "/api/database/records/tasks";
+      const session = "/api/auth/sessions/current";
+      const calls: { url: string; init?: RequestInit; request?: boolean }[] = [
+        { url: origin + data, init: { credentials: "omit" } },
+        { url: data, init: { method: "post", credentials: "omit", body: "{}" } },
+        { url: origin + session, init: { credentials: "omit", redirect: "error" } },
+        { url: origin + data, init: { method: "PATCH", credentials: "omit", body: "{}" }, request: true },
+        // From here on nothing may change.
+        { url: origin + session, init: { method: "DELETE", credentials: "omit" } },
+        { url: origin + "/api/chat", init: { method: "POST", credentials: "omit" } },
+        { url: origin + "/api/database", init: { credentials: "omit" } },
+        { url: origin + "/api/database/../chat", init: { credentials: "omit" } },
+        { url: other + data, init: { credentials: "omit" } },
+        { url: other + session, init: { credentials: "omit" }, request: true },
+        { url: origin + data, init: { credentials: "include" } },
+        { url: origin + data, init: { credentials: "same-origin" } },
+        { url: origin + data },
+        { url: "http://[bad", init: { credentials: "omit" } },
+      ];
+      const seen = await page.evaluate(
+        async ({ calls, chunk }) => {
+          const log: unknown[][] = [];
+          window.fetch = (async (...args: unknown[]) => void log.push(args)) as unknown as typeof fetch;
+          const load = async () => {
+            const script = document.createElement("script");
+            script.src = chunk;
+            const done = new Promise((resolve) => (script.onload = resolve));
+            document.head.append(script);
+            await done;
+            script.remove();
+            return window.fetch;
+          };
+          const once = (await load()) === (await load());
+          const out = [];
+          for (const { url, init, request } of calls) {
+            log.length = 0;
+            const args: [RequestInfo, RequestInit?] = request ? [new Request(url, init)] : init ? [url, init] : [url];
+            await window.fetch(...args);
+            const [input, sent] = log[0] as [RequestInfo, RequestInit?];
+            const { credentials, ...rest } = sent ?? {};
+            const { credentials: before, ...given } = (request ? {} : init) ?? {};
+            out.push({
+              credentials: credentials ?? (input instanceof Request ? input.credentials : null),
+              // The very same arguments, or the same ones with only the credentials changed.
+              untouched: log.length === 1 && log[0]!.length === args.length && log[0]!.every((arg, i) => arg === args[i]),
+              rest: input === args[0] && JSON.stringify(rest) === JSON.stringify(given),
+            });
+          }
+          return { once, out, origin: Reflect.get(window, "sdk") as string };
+        },
+        { calls, chunk }
+      );
+      expect([seen.once, seen.origin]).toEqual([true, origin]);
+      expect(seen.out).toEqual(
+        calls.map(({ init }, i) => ({ credentials: i < 4 ? "same-origin" : (init?.credentials ?? null), untouched: i >= 4, rest: true }))
+      );
+      // The browser's rule and the front's rule agree on every one of these calls.
+      for (const [i, { url, init }] of calls.slice(0, 8).entries())
+        expect(isInsforgeCall((init?.method ?? "GET").toUpperCase(), new URL(url, origin).pathname)).toBe(i < 4);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a file without the InsForge address is served as it is", async () => {
+    const text = "console.log(1)";
+    expect(await (await front(() => js(text)).get("/_next/static/chunks/b.js")).text()).toBe(text);
   });
 });

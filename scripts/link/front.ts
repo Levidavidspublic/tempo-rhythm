@@ -22,6 +22,31 @@ export function toSameOrigin(js: string, address: string) {
 	return out;
 }
 
+/**
+ * Runs in the browser. The app and its SDK make their InsForge calls without cookies, because InsForge is on
+ * another address in the real product. Here it is this page's own, and a private forwarder answers 404 to a
+ * call without its cookie. So those calls take this page's cookies along. Every other call goes on as it is.
+ */
+function sendOwnCookies(isOurs: typeof isInsforgeCall) {
+	const page = globalThis as typeof globalThis & { tempoLinkFetch?: true };
+	if (page.tempoLinkFetch) return;
+	page.tempoLinkFetch = true;
+	const send = page.fetch;
+	page.fetch = function (this: unknown, ...args: Parameters<typeof fetch>) {
+		const [input, init] = args;
+		let ours = false;
+		try {
+			const request = input instanceof Request ? input : undefined;
+			const url = new URL(request?.url ?? String(input), location.href);
+			const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+			ours = (init?.credentials ?? request?.credentials) === "omit" && url.origin === location.origin && isOurs(method, url.pathname);
+		} catch {} // Not an address. The browser's own fetch says so.
+		return send.apply(this, ours ? [input, { ...init, credentials: "same-origin" }] : args);
+	} as typeof fetch;
+}
+/** Goes in front of each file that holds the InsForge address. It carries the rule above itself, not a copy of it. */
+const ownCookies = `(${sendOwnCookies})(${isInsforgeCall});\n`;
+
 /** Compares bytes, not characters: timingSafeEqual throws when the byte lengths differ. */
 function same(a: string, b: string) {
 	const [left, right] = [Buffer.from(a), Buffer.from(b)];
@@ -103,8 +128,13 @@ export function makeFront(options: FrontOptions) {
 					timeout: false,
 				} as RequestInit);
 		if (cached || (script && answer!.status === 200)) {
-			const file = cached ?? { text: toSameOrigin(await answer!.text(), options.insforgeAddress), type: answer!.headers.get("content-type") ?? "text/javascript" };
-			scripts.set(url.pathname, file);
+			let file = cached;
+			if (!file) {
+				const built = await answer!.text();
+				const text = toSameOrigin(built, options.insforgeAddress);
+				file = { text: text === built ? text : ownCookies + text, type: answer!.headers.get("content-type") ?? "text/javascript" };
+				scripts.set(url.pathname, file);
+			}
 			const zip = /\bgzip\b/.test(req.headers.get("accept-encoding") ?? "");
 			return new Response(zip ? Bun.gzipSync(file.text) : file.text, {
 				headers: {
