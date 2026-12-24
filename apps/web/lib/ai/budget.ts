@@ -2,7 +2,8 @@
 // Every op calls `chatWithBudget`, never `chat` directly:
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
-import { costOf, priceFor } from "./prices";
+import { agentSession } from "../access/visit";
+import { priceFor } from "./prices";
 import {
   type ChatInput,
   type ChatOutput,
@@ -49,7 +50,12 @@ export type Ledger = {
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 /** The ledger backed by the `ai_budget` database function (service role only). */
-export function rpcLedger(db: Rpc): Ledger {
+export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agentSession): Ledger {
+  // The visit of an agent account that asks. It pays, also when another device is busy at the same moment.
+  const visit = async () => {
+    const hash = await session();
+    return hash ? { session: hash } : {};
+  };
   return {
     async spentToday(app) {
       const out = await db("ai_budget", { op: "spent_today", a: { app } });
@@ -57,7 +63,7 @@ export function rpcLedger(db: Rpc): Ledger {
       return Number.isFinite(usd) ? usd : 0;
     },
     async reserve(userId, usd) {
-      const out = await db("ai_budget", { op: "reserve", a: { user_id: userId, usd } });
+      const out = await db("ai_budget", { op: "reserve", a: { user_id: userId, usd, ...(await visit()) } });
       return { ok: out.ok === true, hold: typeof out.hold === "string" ? out.hold : null };
     },
     async release(hold) {
@@ -77,7 +83,7 @@ export function rpcLedger(db: Rpc): Ledger {
           byok: row.byok,
           price_known: row.priceKnown,
           ...(extra.hold && { hold: extra.hold }),
-          ...(extra.estimate !== undefined && { estimate: extra.estimate }),
+          ...(extra.estimate !== undefined && { estimate: extra.estimate, ...(await visit()) }),
         },
       });
       return { ok: out.ok !== false };
@@ -92,11 +98,22 @@ export function dailyCapUsd(env: Record<string, string | undefined>): number {
   return Number.isFinite(n) && n >= 0 ? n : DEFAULT_DAILY_BUDGET_USD;
 }
 
-/** A safe upper estimate: the whole prompt in, the intensity's max tokens out. */
+/** Added to every prompt for what the provider wraps around the messages. */
+const MESSAGE_OVERHEAD = 200;
+/**
+ * An upper bound of the prompt in tokens: one for each two characters. Letters outside plain English often take a
+ * token each, so size in bytes is counted, which is the same thing for English and more for the rest.
+ */
+const promptTokens = (input: ChatInput) =>
+  Math.ceil(input.messages.reduce((n, m) => n + Buffer.byteLength(m.content), 0) / 2) + MESSAGE_OVERHEAD;
+
+/** The most this call can cost: that prompt in, and all the tokens the answer may use. Rounded up, never down. */
 export function estimateUsd(input: ChatInput, model: string): number {
-  const promptTokens = Math.ceil(input.messages.reduce((n, m) => n + m.content.length, 0) / 4);
+  const price = priceFor(model);
   const outTokens = input.maxTokens ?? INTENSITY_SETTINGS[input.intensity].maxTokens;
-  return costOf(model, promptTokens, outTokens);
+  const usd = (promptTokens(input) * price.inPer1k + outTokens * price.outPer1k) / 1000;
+  // The small step back keeps 40.000000001 from becoming 41.
+  return Math.ceil(usd * 10_000 - 1e-6) / 10_000;
 }
 
 export type BudgetOptions = {
@@ -134,6 +151,17 @@ export async function chatWithBudget(input: ChatInput, options: BudgetOptions): 
       }
     }
   }
+  if (fake) {
+    // Nothing is spent, so the check and the row are one step, before the answer is made. The tokens are the estimate's,
+    // and an agent account is charged the price of an unknown model, so its limit can be tried.
+    const row = { userId: input.userId || null, app, provider: "fake", model: input.model ?? "fake" };
+    const recorded = await options.ledger.record(
+      { ...row, tokensIn: promptTokens(input), tokensOut: 0, costUsd: 0, byok: false, priceKnown: true },
+      { estimate: estimateUsd(input, "practice") }
+    );
+    if (recorded && !recorded.ok) throw new BudgetError();
+    return chat(input, routed);
+  }
   let out: ChatOutput;
   try {
     out = await chat(input, routed);
@@ -142,7 +170,7 @@ export async function chatWithBudget(input: ChatInput, options: BudgetOptions): 
     if (hold) await options.ledger.release?.(hold).catch(() => {});
     throw error;
   }
-  const recorded = await options.ledger.record(
+  await options.ledger.record(
     {
       userId: input.userId || null,
       app,
@@ -152,11 +180,9 @@ export async function chatWithBudget(input: ChatInput, options: BudgetOptions): 
       tokensOut: out.tokensOut,
       costUsd: out.byok ? 0 : out.costUsd,
       byok: out.byok,
-      priceKnown: out.provider === "fake" ? true : priceFor(out.model).known,
+      priceKnown: priceFor(out.model).known,
     },
-    // The fake model costs nothing to ask, so its answer waits for the check. The price is the one of an unknown model.
-    fake ? { estimate: estimateUsd(input, "practice") } : hold ? { hold } : undefined
+    hold ? { hold } : undefined
   );
-  if (recorded && !recorded.ok) throw new BudgetError();
   return out;
 }

@@ -4,7 +4,9 @@ import { type FailureCode, reason } from "@/lib/insforge/flow/contract";
 import "./areas/access.css";
 import { Button, Empty, Field, Missing, useFlow, value } from "./ui";
 
-type People = { waiting: number; people: Person[] };
+type People = { waiting: number; more: boolean; people: Person[] };
+/** How many lines more each time. */
+const PAGE = 200;
 type Agents = { agents: Agent[]; visits: Visit[] };
 
 const states = { waiting: "Waiting", approved: "Approved", declined: "Declined" } as const;
@@ -61,7 +63,7 @@ type Change = ReturnType<typeof useChange>["change"];
 
 export function PersonLine({ person, busy, change }: { person: Person; busy: boolean; change: Change }) {
   const moment = useMoment();
-  const { id, email, state, from } = person;
+  const { id, email, state, from, verified } = person;
   const who = id ? { id } : { email };
   return (
     <li>
@@ -70,7 +72,11 @@ export function PersonLine({ person, busy, change }: { person: Person; busy: boo
           {email}
         </bdi>
         <small>
-          {state === "approved" && !id ? "Approved. Gets in at sign-up" : states[state]}
+          {state !== "approved" || verified
+            ? states[state]
+            : id
+              ? "Approved. Gets in once the email is checked"
+              : "Approved. Gets in at sign-up"}
           {" · "}
           {from === "account" ? "Signed up" : from === "list" ? "Joined the list" : "Added here"}{" "}
           <time dateTime={new Date(person.at).toISOString()}>{moment(person.at)}</time>
@@ -136,7 +142,8 @@ export function AgentCard({ agent, busy, change }: { agent: Agent; busy: boolean
       </h2>
       <p>
         {on ? (agent.signedIn ? "On. Signed in." : "On. Signed out.") : "Off. Nobody can sign in to it."}{" "}
-        {dollars(agent.spentTodayUsd)} of {dollars(agent.limitUsd)} used today.
+        {dollars(agent.spentTodayUsd)} of {dollars(agent.limitUsd)} used today
+        {agent.backgroundUsd > 0 ? `, ${dollars(agent.backgroundUsd)} of it by jobs in the background` : ""}.
         {agent.seenAt ? ` Last used ${moment(agent.seenAt)}.` : ""}
       </p>
       <div className="line">
@@ -216,10 +223,11 @@ function AccessScreen() {
   const [people, setPeople] = useState<People>();
   const [agents, setAgents] = useState<Agents>();
   const [lost, setLost] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
   const load = useCallback(async () => {
     try {
       const [first, second] = await Promise.all([
-        callAccess<People>("admin_list"),
+        callAccess<People>("admin_list", { limit }),
         callAccess<Agents>("agent_visits"),
       ]);
       setPeople(first);
@@ -229,7 +237,7 @@ function AccessScreen() {
       setLost(true);
       throw error;
     }
-  }, []);
+  }, [limit]);
   useEffect(() => void load().catch(() => {}), [load]);
   const list = useChange(load);
   const agent = useChange(load);
@@ -270,6 +278,11 @@ function AccessScreen() {
           </ul>
         ) : (
           <Empty />
+        )}
+        {people.more && (
+          <Button disabled={list.busy} onClick={() => setLimit((n) => Math.min(n + PAGE, 5000))}>
+            Show older
+          </Button>
         )}
       </section>
       {agent.note}

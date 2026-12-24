@@ -1,14 +1,14 @@
 // Server only: who is at the door. The proxy reads every request through here.
-import { createHash } from "node:crypto";
+import { getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import type { NextRequest } from "next/server";
 import type { BetaIdentity } from "../insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "../insforge/server-session";
 import type { PushTarget } from "../reach/types";
 import type { Rpc } from "../server/ops/connect";
 import { accessRpc, SERVER, serverWork } from "./db";
+import { AGENT_COOKIE, sessionHash } from "./visit";
 
-export const AGENT_COOKIE = "tempo_agent_session";
-export const sessionHash = (value: string) => createHash("sha256").update(value).digest("hex");
+export { AGENT_COOKIE, sessionHash };
 
 /**
  * SQL marks an agent account when it is made, and refuses to change the mark. So other people's requests need no
@@ -43,6 +43,19 @@ export function deviceName(agent: string | null): string {
   ).find(([pattern]) => pattern.test(agent))?.[1];
   const name = app ?? /^[A-Za-z][\w.-]{0,30}/.exec(agent)?.[0] ?? "Unknown program";
   return system ? `${name} on ${system}` : name;
+}
+
+/**
+ * What tells one InsForge token from the account's others: when it was issued and ends, and its id when it has one.
+ * InsForge has just accepted the token, so its words can be read here. The token itself goes nowhere.
+ */
+function tokenClaims(token: string | undefined) {
+  try {
+    const { iat, exp, jti } = JSON.parse(Buffer.from(token?.split(".")[1] ?? "", "base64url").toString());
+    return { iat, exp, ...(jti !== undefined && { jti }) };
+  } catch {
+    return null;
+  }
 }
 
 type Visit = { id: string; targets: PushTarget[] };
@@ -84,6 +97,8 @@ export async function readBetaIdentity(
       id: identity.user.id,
       session: sessionHash(cookie),
       device: deviceName(request.headers.get("user-agent")),
+      // Row security lets this token read the account's data from now on, until the session ends.
+      token: tokenClaims(request.cookies.get(getAccessTokenCookieName())?.value),
     });
     if (out.ok !== true) return null;
     if (out.visit) await tell(out.visit as Visit, db);

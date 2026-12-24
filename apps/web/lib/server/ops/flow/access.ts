@@ -11,7 +11,7 @@ import { type AreaHandler, flowSql } from "./proposals";
 /** Every operation a browser may ask for, with the only fields that go on to SQL. */
 const fields: Record<string, readonly string[]> = {
   me: [],
-  admin_list: [],
+  admin_list: ["limit"],
   approve: ["id", "email"],
   decline: ["id", "email"],
   preapprove_email: ["email"],

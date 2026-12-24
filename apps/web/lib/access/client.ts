@@ -9,6 +9,8 @@ export type Person = {
   /** `list`: the landing page's list. `added`: an admin added it here. */
   from: "account" | "list" | "added";
   state: "waiting" | "approved" | "declined";
+  /** False until a sign-in code proved the email. A yes opens Tempo only from then on. */
+  verified: boolean;
   at: number;
 };
 export type Agent = {
@@ -18,6 +20,8 @@ export type Agent = {
   signedIn: boolean;
   limitUsd: number;
   spentTodayUsd: number;
+  /** The part of today that no visit asked for, like a job that went on by itself. */
+  backgroundUsd: number;
   seenAt: number | null;
 };
 export type Visit = {

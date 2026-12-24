@@ -63,9 +63,14 @@ export async function signInAgent(email: unknown, password: unknown): Promise<Ag
 }
 
 export async function verifyInsforgeOtp(email: unknown, code: unknown) {
+  // A code that has the wrong shape is refused without asking anyone, so only real tries are counted.
   if (getSurface() === "invite-beta" && typeof code === "string" && /^\d{6}$/.test(code.trim())) {
-    // InsForge limits wrong codes as well, so a count that fails does not keep anyone out.
-    if ((await counted("check", email).catch(() => null)) === false) return { status: "limited" } as const;
+    try {
+      if ((await counted("check", email)) === false) return { status: "limited" } as const;
+    } catch {
+      // Not counted means not checked. Without this, a broken counter would allow guesses without end.
+      return { status: "unavailable" } as const;
+    }
   }
   const result = await otpActions.verifyCode(email, code);
   if (result.status === "verified" && getSurface() === "invite-beta") {

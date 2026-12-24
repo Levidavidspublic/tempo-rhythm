@@ -15,7 +15,7 @@ import { allowed, limits, visitorAddress } from "../../apps/web/lib/access/attem
 import { SERVER } from "../../apps/web/lib/access/db";
 import { hashPassword, samePassword } from "../../apps/web/lib/access/password";
 import { AGENT_COOKIE, deviceName, isAccessAdmin, readBetaIdentity, sessionHash, tellAdmins } from "../../apps/web/lib/access/session";
-import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../apps/web/lib/ai/budget";
+import { BudgetError, chatWithBudget, estimateUsd, type Ledger, rpcLedger } from "../../apps/web/lib/ai/budget";
 import { accessReplies } from "../../apps/web/lib/ai/fakes/access";
 import type { ChatInput } from "../../apps/web/lib/ai/provider";
 import { admitPreapproved, type BetaIdentity } from "../../apps/web/lib/insforge/beta-admission";
@@ -205,13 +205,15 @@ describe("the door", () => {
 
   test("an agent account needs the session its password opened. Nobody else costs a question", async () => {
     const cookie = randomBytes(32).toString("base64url");
+    const claims = { iat: 1000, exp: 2000 };
+    const token = `e30.${Buffer.from(JSON.stringify({ sub: id, role: "authenticated", ...claims })).toString("base64url")}.signature`;
     const visit = { id, targets: [] };
     const tell = mock(async () => {});
     const read = (who: BetaIdentity, answers: Record<string, Input>, sent = true) => {
       const { db, calls } = database(answers);
       const asked = request("/today", "GET", {
         "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0 Safari/537.36",
-        ...(sent && { cookie: `${AGENT_COOKIE}=${cookie}` }),
+        ...(sent && { cookie: `${AGENT_COOKIE}=${cookie}; insforge_access_token=${token}` }),
       });
       return readBetaIdentity(asked, async () => who, db, tell).then((out) => ({ out, calls }));
     };
@@ -223,8 +225,10 @@ describe("the door", () => {
     const { out, calls } = await read(agent, { agent_seen: { ok: true } });
     expect(out).toBe(agent);
     expect(calls).toEqual([
-      { name: "flow_access", u: SERVER, op: "agent_seen", a: { id, session: sessionHash(cookie), device: "Chrome on Linux" } },
+      { name: "flow_access", u: SERVER, op: "agent_seen", a: { id, session: sessionHash(cookie), device: "Chrome on Linux", token: claims } },
     ]);
+    // What makes this token itself, and never the token.
+    expect(JSON.stringify(calls)).not.toContain(token);
     expect(tell).not.toHaveBeenCalled();
     await read(agent, { agent_seen: { ok: true, visit } });
     expect(tell).toHaveBeenCalledTimes(1);
@@ -262,6 +266,56 @@ describe("the door", () => {
     expect(calls).toEqual([{ name: "flow_access", u: SERVER, op: "admit", a: { id } }]);
     expect(await admitPreapproved(identity("pending"), async () => Promise.reject(Error("down")))).toBeUndefined();
   });
+});
+
+// The actions need Next's own request, so they run in their own process with a stand-in for it.
+test("a code is never checked, and none is sent, unless the try was counted", async () => {
+  if (process.env.TEMPO_ACCESS_ACTIONS !== "1") {
+    const child = Bun.spawn([process.execPath, "test", import.meta.path, "-t", "unless the try was counted"], {
+      env: {
+        PATH: process.env.PATH,
+        TEMPO_ACCESS_ACTIONS: "1",
+        TEMPO_SURFACE: "invite-beta",
+        BETA_ALLOWLIST_EMAILS: "listed@example.invalid",
+        NEXT_PUBLIC_DATA_BACKEND: "insforge",
+        NEXT_PUBLIC_INSFORGE_URL: "https://insforge.example.invalid",
+        NEXT_PUBLIC_INSFORGE_ANON_KEY: crypto.randomUUID(),
+        INSFORGE_API_KEY: crypto.randomUUID(),
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const output = await new Response(child.stderr).text();
+    if (await child.exited) throw new Error(output);
+    expect(output).toContain("0 fail");
+    return;
+  }
+  const store = new Map<string, string>();
+  mock.module("next/headers", () => ({
+    cookies: async () => ({
+      get: (name: string) => (store.has(name) ? { name, value: store.get(name) } : undefined),
+      set: (name: string, value: string) => void store.set(name, value),
+    }),
+    headers: async () => new Headers({ "x-forwarded-for": "192.0.2.1" }),
+  }));
+  const { requestInsforgeOtp, verifyInsforgeOtp } = await import("../../apps/web/app/sign-in/insforge-actions");
+  const counts: [string, () => Response, string][] = [
+    ["an error", () => Response.json({}, { status: 500 }), "unavailable"],
+    ["no permission", () => Response.json({}, { status: 401 }), "unavailable"],
+    ["an answer without a yes or a no", () => Response.json({}), "unavailable"],
+    ["no answer", () => { throw Error("down"); }, "unavailable"],
+    ["too many", () => Response.json({ ok: false }), "limited"],
+  ];
+  for (const [what, count, status] of counts) {
+    const seen = insforge((path) => (path.includes("/rpc/") ? count() : Response.json({ user: { id, email, emailVerified: true }, accessToken: "x" })));
+    expect(await verifyInsforgeOtp(email, "123456"), what).toEqual({ status } as never);
+    expect(await requestInsforgeOtp(email), what).toEqual({ status } as never);
+    expect(seen.filter(({ path }) => path.startsWith("/api/auth/")), what).toEqual([]);
+  }
+  expect(store.size).toBe(0);
+  const seen = insforge((path) => Response.json(path.includes("/rpc/") ? { ok: true } : { user: { id, email, emailVerified: true }, accessToken: "x", refreshToken: "y" }));
+  expect(await verifyInsforgeOtp(email, "123456")).toEqual({ status: "verified" });
+  expect(seen[0].path).toContain("/rpc/");
 });
 
 describe("the agent account signs in", () => {
@@ -392,7 +446,7 @@ describe("the agent account's own limit", () => {
     Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 100, completion_tokens: 100 } });
 
   test("is asked before the call, in one step. Of two at the same moment one is refused, and never sent", async () => {
-    let left = 0.002;
+    let left = 0.003;
     const records: unknown[] = [];
     // Room for one, checked and taken together, as the row lock in SQL does.
     const ledger: Ledger = {
@@ -427,14 +481,78 @@ describe("the agent account's own limit", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  test("holds with the fake model too, in one question", async () => {
+  test("sets aside more than the call can cost, so the day never ends above the limit", async () => {
+    const spent = 4.9974;
+    // Counts as SQL does: what is spent, what is set aside, and then the real cost in its place.
+    function account(start: number) {
+      const state = { spent: start, held: 0 };
+      const ledger: Ledger = {
+        spentToday: async () => 0,
+        reserve: async (_who, usd) => {
+          if (state.spent + state.held + usd > 5) return { ok: false, hold: null };
+          state.held += usd;
+          return { ok: true, hold: "held" };
+        },
+        record: async (row) => {
+          state.held = 0;
+          state.spent += row.costUsd;
+        },
+      };
+      return { state, ledger };
+    }
+    const long = { ...input, messages: [{ role: "user" as const, content: "x".repeat(2000) }] };
+    // The provider counts one token for each two characters and its overhead, and uses all the room for its answer.
+    const greedy = mock(async () =>
+      Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 1200, completion_tokens: 800 } })
+    );
+    const full = account(spent);
+    await expect(chatWithBudget(long, { ledger: full.ledger, deps: live(greedy) })).rejects.toBeInstanceOf(BudgetError);
+    expect(greedy).not.toHaveBeenCalled();
+    const site: Ledger = { spentToday: async () => spent, record: async () => {} };
+    await expect(chatWithBudget(long, { ledger: site, deps: live(greedy) })).rejects.toBeInstanceOf(BudgetError);
+    expect(greedy).not.toHaveBeenCalled();
+    const fits = account(4.99);
+    for (let i = 0; i < 5; i++) await chatWithBudget(long, { ledger: fits.ledger, deps: live(greedy) }).catch(() => {});
+    expect(greedy).toHaveBeenCalledTimes(2);
+    expect(fits.state.spent).toBeLessThanOrEqual(5);
+    // Letters that take more tokens are counted by their size, and part of a cent is never rounded away.
+    const say = (content: string) => estimateUsd({ ...input, messages: [{ role: "user", content }] }, "unpriced-model");
+    expect(say("ש".repeat(2000))).toBeGreaterThan(say("x".repeat(2000)));
+    expect(say("x".repeat(2000))).toBe(0.004);
+    expect(say("x")).toBe(0.0021);
+  });
+
+  test("the visit that asked pays: its session goes with the money set aside", async () => {
+    const { db, calls } = database({ reserve: { ok: true, hold: id }, spent_today: { usd: 0 }, record: { ok: true } });
+    const session = sessionHash("a");
+    await chatWithBudget(input, { ledger: rpcLedger(db, async () => session), deps: live(answer) });
+    expect(calls.map(({ op, a }) => [op, a.session, a.hold])).toEqual([
+      ["spent_today", undefined, undefined],
+      ["reserve", session, undefined],
+      ["record", undefined, id],
+    ]);
+    calls.length = 0;
+    // Work in the background, and everyone else.
+    await chatWithBudget(input, { ledger: rpcLedger(db), deps: live(answer) });
+    expect(calls.every(({ a }) => !("session" in a))).toBe(true);
+  });
+
+  test("holds with the fake model too, in one question before the answer", async () => {
     const fake = { env: { AI_PROVIDER: "fake" }, fetch: answer as never, sleep: async () => {} };
     const ok = database({ record: { ok: true } });
     expect((await chatWithBudget(input, { ledger: rpcLedger(ok.db), deps: fake })).provider).toBe("fake");
     expect(ok.calls).toHaveLength(1);
-    expect(ok.calls[0]).toMatchObject({ op: "record", a: { cost_usd: 0, estimate: 0.0016 } });
+    expect(ok.calls[0]).toMatchObject({ op: "record", a: { cost_usd: 0, estimate: 0.0021 } });
     const full = database({ record: { ok: false } });
-    await expect(chatWithBudget(input, { ledger: rpcLedger(full.db), deps: fake })).rejects.toBeInstanceOf(BudgetError);
+    let asked = 0;
+    const watched = { ...input, get messages() { return asked++, input.messages; } };
+    await expect(chatWithBudget(watched, { ledger: rpcLedger(full.db), deps: fake })).rejects.toBeInstanceOf(BudgetError);
+    // Read for the estimate and the row only. The fake model reads them again to answer.
+    const refused = asked;
+    asked = 0;
+    await chatWithBudget(watched, { ledger: rpcLedger(ok.db), deps: fake });
+    expect(asked).toBeGreaterThan(refused);
+    expect(full.calls).toHaveLength(1);
   });
 });
 
@@ -457,7 +575,9 @@ describe("the screen", () => {
 
   test("a line says in words where someone stands, and offers what is left to do", () => {
     const line = (state: "waiting" | "approved" | "declined", personId: string | null) =>
-      draw(createElement(PersonLine, { person: { id: personId, email, from: personId ? "account" : "list", state, at }, busy: false, change }));
+      draw(createElement(PersonLine, { person: { id: personId, email, from: personId ? "account" : "list", state, verified: !!personId, at }, busy: false, change }));
+    const unproven = { id, email, from: "account" as const, state: "approved" as const, verified: false, at };
+    expect(draw(createElement(PersonLine, { person: unproven, busy: false, change }))).toContain("Approved. Gets in once the email is checked");
     expect(line("waiting", id)).toMatch(/Waiting · Signed up .*24 Dec, 10:05.*Approve .*Decline /s);
     expect(line("approved", null)).toMatch(/Approved\. Gets in at sign-up · Joined the list/);
     expect(line("approved", id)).not.toContain(">Approve<");
@@ -466,8 +586,8 @@ describe("the screen", () => {
 
   test("the agent card and its visits show state, time, device and money. The password has no value", () => {
     const card = (on: boolean, signedIn: boolean) =>
-      draw(createElement(AgentCard, { agent: { id, email, on, signedIn, limitUsd: 5, spentTodayUsd: 0.0016, seenAt: at }, busy: false, change }));
-    expect(card(true, true)).toContain("On. Signed in. $0.0016 of $5.00 used today. Last used 24 Dec, 10:05.");
+      draw(createElement(AgentCard, { agent: { id, email, on, signedIn, limitUsd: 5, spentTodayUsd: 0.0016, backgroundUsd: 0.001, seenAt: at }, busy: false, change }));
+    expect(card(true, true)).toContain("On. Signed in. $0.0016 of $5.00 used today, $0.0010 of it by jobs in the background. Last used 24 Dec, 10:05.");
     expect(card(false, false)).toContain("Off. Nobody can sign in to it.");
     expect(card(true, true)).toMatch(/<input[^>]*type="password"/);
     expect(card(true, true)).not.toMatch(/type="password"[^>]*value=/);
