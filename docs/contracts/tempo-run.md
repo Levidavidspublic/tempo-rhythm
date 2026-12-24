@@ -16,7 +16,8 @@
 - VPS to boat: `~/work/tempo-orch/boat "<command>"`. The address is in `~/work/tempo-orch/endpoint`.
 - Boat's trial stops a machine after two hours. **Renew it at least every 60 minutes** with `~/work/tempo-orch/renew.sh`. It also brings a stopped machine back, with its disk, and rewrites the address. Never create a machine, never pay.
 - The boat builders have no write access to GitHub, on purpose. Code moves by git over SSH: the VPS pushes branches to `~/w/hub.git` on boat (remote `boat`) and fetches them back. Only the orchestrator pushes to GitHub.
-- Boat has 4 cores, 8 GB of memory and 12 GB of swap. Heavy commands (install, build, typecheck, full test, walk) run one at a time: `flock ~/w/heavy.lock <command>`.
+- **24 December:** Amit paid for boat's $20 plan. The machine came back as `large`, 8 cores and 16 GB, at a new address. The plan has about 555 hours of a default machine a month, shared with OmniAgent's. Stay inside it: extra hours cost money. Amit moves to the $100 plan on 28 December.
+- Until 24 December boat had 4 cores, 8 GB of memory and 12 GB of swap. Heavy commands (install, build, typecheck, full test, walk) run one at a time: `flock ~/w/heavy.lock <command>`.
 
 ## 2. Workers
 

@@ -96,6 +96,7 @@ A branch uses only its own block. File name: `<number>_<area>-<words>.sql`. Undo
 | `20261223150000` to `150900` | reach |
 | `20261223160000` to `160900` | jobs |
 | `20261224100000` to `160900`, same order | wave 2 |
+| `20261224170000` to `170900` | access, wave 2 |
 | `20261225100000` to `160900`: lead, then rooms, updates, keys, guide | wave 3 |
 
 ## 5. The proposal, shared by every area
@@ -198,6 +199,23 @@ No file appears twice inside one wave. Paths are under `apps/web/` unless they s
 
 Fixes from wave 1 first, in the same areas and files. Then depth in this order: the coach can use every area's proposals from one chat, search across everything, connected calendar through Executor (read only), phone polish.
 
+**`wave2/tempo-access` (AMIT, 24 December), goals 13 and 14.** Builder Opus, reviewer Astra. It starts in the first free slot after the wave 1 fixes, and before other wave 2 depth.
+It may touch: `app/sign-up/**`, `app/sign-in/**`, `components/auth/**`, `components/flow/Access.tsx` (new), `lib/access/**` (new), `lib/insforge/beta-admission.ts`, `lib/ai/budget.ts`, and its own area files (area name `access`). The lead opens what it needs in the frozen `proxy.ts`, `lib/surface.ts`, `flow/routes.ts` and `flow/registry.tsx` first, in one commit.
+
+What exists already: a waiting list form on the landing page, sign-in with an emailed code, new accounts that start as `pending`, an approvals screen for the admin, and a pre-approved list in the setting `BETA_ALLOWLIST_EMAILS`.
+
+- **Open sign-up (AMIT):** anyone can sign up. A new person goes on the waiting list, and Amit approves by hand. An email that is already pre-approved gets in at once.
+  - The sign-up page works on the regular site address, with the emailed code. A person who waits sees one calm screen that says so, and nothing else in the app or the API answers them.
+  - DECISION: one admin screen shows both lists together, the landing-page emails and the new accounts, newest first, with Approve and Decline. Approving an email that has no account yet makes it pre-approved.
+  - DECISION: the pre-approved list moves into the database, so Amit can add an email on that screen. The old setting keeps working. Only a verified email counts. A declined account stays out, even if its email is on the list.
+  - Limits on sign-up attempts for each address and each email. The page never says whether an email is known.
+- **Agent test account (AMIT):** an account that an outside agent such as Cursor can drive, with an email and a password, at most $5 a day, and an alert to Amit each time it is opened.
+  - The limit belongs to the account and is checked on the server before each model call, on top of the site's own daily limit. Two calls at the same moment cannot pass it together.
+  - DECISION: password sign-in exists only for accounts marked as agent accounts. Everyone else keeps the emailed code. Amit types the password himself on the admin screen. It is never shown again, logged or put in a file or test. He can change it, sign the account out everywhere, or switch the account off.
+  - DECISION: it is not an admin. It cannot approve people, see other accounts, pay, add keys or connect real apps. It has made-up data only, with a button that resets it.
+  - Alert at each sign-in, and when it is used again after 30 minutes of quiet: a browser notification and a line in Tempo, with the time, the device and today's spend. Email too if the site can send one: UNKNOWN, the builder checks.
+  - The admin screen lists its visits and what each one spent.
+
 ### Wave 3, Friday and Saturday
 
 | Branch | Goals | Builder | Reviewer | May touch |
@@ -259,6 +277,8 @@ A builder never marks its own work as passed. **PASS** means a tester signed in,
 | 10 Updates | A working agent posts at the start, on time, and at the end, without being asked |
 | 11 Own key | Add, test and remove a key. It is never shown again. The answer says it was used |
 | 12 The guide | Share a test window with a made-up form. It names what is on the screen and gives one correct step. Change the window, and the next step changes too. Stop sharing, and it sees nothing. No picture is found in the database or on disk |
+| 13 Open sign-up | A stranger signs up, sees the waiting screen, and every app screen and API refuses them. The admin approves, and they get in. A pre-approved email gets in at once. A declined one never does |
+| 14 Agent account | Sign in with email and password. One alert arrives. With the limit set to $0.01, the next model call is refused, also when two arrive together. It cannot open the admin screen. A normal account cannot use a password. Switched off, it is out at once |
 | Together | Brain dump, accept, see it on Today, get the nudge, say "I'm stuck", finish, evening wrap-up mentions it |
 | Privacy | Account B sees none of the above through the screen or the API |
 
@@ -274,5 +294,6 @@ Payments, live two-way voice calls, study tools, the guide controlling a compute
 
 ## 13. Open for Amit
 
-1. Where testers open it on Monday, and who they are. Does not block the first night.
+1. ANSWERED 24 December: testers open the regular Tempo site. Sign-up is open to anyone, through the waiting list. Putting it live still needs his yes, once it has passed.
+1. Which OpenMausBot features Tempo must have. He will send a list.
 2. Any DECISION line above that is wrong.

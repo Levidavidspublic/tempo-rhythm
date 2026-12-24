@@ -27,12 +27,17 @@ By Sunday or Monday, also:
 11. **Bring your own key.** Add a key, test it, and see on each answer that it was used.
 12. **The guide.** An animated character. The person shares their screen, it sees what they see, and it talks them through one step at a time. It looks and talks. It never clicks or types for them.
 
+Added by Amit on 24 December, for the regular Tempo site, by Monday:
+
+13. **Open sign-up.** Anyone can sign up and lands on a waiting list. Amit approves by hand. A pre-approved email gets in at once.
+14. **An agent test account.** An outside agent such as Cursor signs in with an email and a password. It can spend at most $5 a day, and Amit gets an alert each time it is opened.
+
 ## 2. The days
 
 | When | New | Always |
 |---|---|---|
 | Night of Wednesday 23 | Wave 0, then wave 1: goals 1 to 8, then fixes | |
-| Thursday 24 | Amit tries the eight. Wave 2: what he and the tests found, then depth | |
+| Thursday 24 | The machine was off from 05:01 to about 09:40, so the link moves to the evening. Then Amit tries the eight. Wave 2: open sign-up and the agent account (13, 14), what he and the tests found, then depth | |
 | Friday 25 and Saturday 26 | Wave 3: rooms, progress updates, bring your own key, the guide | 1 to 8 still pass |
 | Sunday 27 | A new tester's first five minutes, then polish. Nothing new after noon, except finishing 9 to 12 | everything so far still passes |
 | Monday 28 | Testers get it. Fixes, and anything left of 9 to 12 | everything passes |
@@ -153,7 +158,7 @@ The repo's quiet hours are for tickets that people run by hand. Amit asked for t
 
 | # | What | Blocks |
 |---|---|---|
-| 1 | Where testers open it on Monday, and who they are | Monday |
-| 2 | Yes to that site and its test database | Monday |
+| 1 | Yes to put it on the regular Tempo site and change that site's database, once it has passed | Monday |
+| 2 | The list of OpenMausBot features he wants in Tempo | Later waves |
 
 Neither blocks the first nights.
