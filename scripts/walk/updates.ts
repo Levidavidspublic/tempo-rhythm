@@ -2,7 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=updates bun scripts/tempo-walk.ts
 // The clock of the tick moves, the clock of the screen does not. So the updates here lie ahead of today.
 import assert from "node:assert/strict";
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const START = 1800100000000;
@@ -41,6 +41,27 @@ async function work({ rows, user }: AreaWalk, id: string, op: "_save" | "_pause"
 	const input = JSON.stringify({ id, lease, result: "Take the small bag.", reason: "Which day do you leave?", body: "Take the small bag." });
 	const [{ answer }] = await rows`select flow_jobs(${user.id}, ${op}, ${input}::text::jsonb) as answer`;
 	assert(answer.run);
+}
+/** A job's own button, without the screen. */
+async function job({ rows, user }: AreaWalk, op: string, input: Record<string, unknown>) {
+	const [{ answer }] = await rows`select flow_jobs(${user.id}, ${op}, ${JSON.stringify(input)}::text::jsonb) as answer`;
+	assert(answer.run);
+	return answer.run as { id: string; version: number };
+}
+const inRoom = async ({ rows, user }: AreaWalk, op: string, input: Record<string, unknown>) =>
+	(await rows`select room(${user.id}, ${op}, ${JSON.stringify(input)}::text::jsonb) as answer`)[0].answer;
+const one = [{ action: "options", text: "List options and trade-offs" }];
+/** This part of the page has the focus, says so visibly, and starts inside the window. */
+async function chosen({ page }: AreaWalk, region: Locator) {
+	await expect(region).toBeFocused();
+	const { top, height, outline } = await region.evaluate((el) => {
+		const bar = document.querySelector(".tf .topbar")!.getBoundingClientRect();
+		const { outlineStyle, outlineWidth } = getComputedStyle(el);
+		return { top: el.getBoundingClientRect().top - bar.bottom, height: innerHeight, outline: outlineStyle !== "none" && parseFloat(outlineWidth) >= 2 };
+	});
+	assert(top >= 0 && top < height / 2, `the chosen job starts ${top} px below the bar`);
+	assert(outline);
+	assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 /** The screen, loaded, with nothing cut off and nothing that scrolls sideways. */
 async function opens(walk: AreaWalk) {
@@ -215,6 +236,153 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(now, { row: true, seen: true });
 			await page.keyboard.press("Enter");
 			await expect(page).toHaveURL(beta + "/jobs");
+			await chosen(walk, page.getByRole("region", { name: goal(width) }));
+		},
+	},
+	{
+		name: "opens the chosen job",
+		async run(walk) {
+			const { page, beta, width, rows } = walk;
+			const name = `Earliest plan ${width}`;
+			const { id } = await job(walk, "start", { goal: name, plan: one });
+			for (let n = 1; n <= 4; n++) await job(walk, "start", { goal: `Newer plan ${n} ${width}`, plan: one });
+			await tick(walk, id, 210);
+			const region = page.getByRole("region", { name });
+			const back = async () => {
+				await page.goBack();
+				await expect(page).toHaveURL(beta + "/agents");
+				await row(walk, name).waitFor();
+			};
+			await opens(walk);
+			await row(walk, name).click();
+			await expect(page).toHaveURL(beta + "/jobs");
+			await chosen(walk, region);
+			await back();
+
+			// The list that Jobs loads does not have it any more: only the newest one comes back.
+			const jobs = "**/api/flow/jobs";
+			let asked = 0;
+			await page.route(jobs, async (route) => {
+				const { op } = route.request().postDataJSON();
+				if (op === "get") asked++;
+				if (op !== "list") return route.continue();
+				const response = await route.fetch();
+				const { runs } = await response.json();
+				await route.fulfill({ response, json: { runs: runs.slice(0, 1) } });
+			});
+			try {
+				await row(walk, name).click();
+				await chosen(walk, region);
+				assert(asked > 0);
+				await expect(page.locator("section.job")).toHaveCount(2);
+				await back();
+			} finally {
+				await page.unroute(jobs);
+			}
+
+			// It goes away while the map is still on the screen.
+			await rows`delete from agent_updates where who_id = ${id}`;
+			await rows`delete from harness_runs where id = ${id}`;
+			await row(walk, name).click();
+			const gone = page.getByRole("region", { name: "The job you chose" });
+			await expect(gone).toHaveText("This job no longer exists..");
+			await chosen(walk, gone);
+			await expect(region).toHaveCount(0);
+			await page.goBack();
+			await expect(page).toHaveURL(beta + "/agents");
+			assert.equal((await rows`select id from harness_runs where id = ${id}`).length, 0);
+		},
+	},
+	{
+		name: "no job disappears",
+		async run(walk) {
+			const { page, width, rows, user } = walk;
+			const name = (n: number) => `Resting plan ${String(n).padStart(2, "0")} ${width}`;
+			for (let n = 1; n <= 23; n++) {
+				const { id, version } = await job(walk, "start", { goal: name(n), plan: one });
+				await job(walk, "stop", { id, version });
+			}
+			assert.equal((await walk.tick(at(220))).status, 200);
+			await opens(walk);
+			await expect(row(walk, name(23))).toBeVisible();
+			await expect(row(walk, name(1))).toHaveCount(0);
+			const older = page.getByRole("button", { name: "Show older jobs and agents" });
+			while (await older.count()) {
+				const shown = await page.locator(".updates-row").count();
+				await older.click();
+				await expect.poll(() => page.locator(".updates-row").count()).toBeGreaterThan(shown);
+			}
+			await fits(walk);
+			const texts = await page.locator(".updates-row").allTextContents();
+			const seen = texts.flatMap((text) => text.match(/Resting plan \d\d \d+/)?.[0] ?? []).filter((text) => text.endsWith(` ${width}`));
+			assert.deepEqual([...new Set(seen)], Array.from({ length: 23 }, (_, i) => name(23 - i)));
+			// Every saved job of this person has its row.
+			const all = await rows`select goal from harness_runs where user_id = ${user.id}`;
+			assert.equal(texts.filter((text) => text.includes("Open jobs")).length, all.length);
+			await row(walk, name(1)).click();
+			await chosen(walk, page.getByRole("region", { name: name(1) }));
+		},
+	},
+	{
+		name: "a draft answered before the tick",
+		async run(walk) {
+			const { page, api, rows, user, width } = walk;
+			const { data } = await api("updates", "settings");
+			assert.equal((await api("updates", "settings", { change: { everyMinutes: 0 }, version: data.settings.version })).status, 200);
+			let minute = 230;
+			for (const [op, status, words] of [["reject", "rejected", "You said not now."], ["accept", "accepted", "You saved it."]] as const) {
+				const name = `Draft to ${op} ${width}`;
+				const { id, version } = await job(walk, "start", { goal: name, plan: one });
+				await job(walk, "approve", { id, version });
+				const lease = await hold(walk, id);
+				await tick(walk, id, minute++);
+				await work(walk, id, "_save", lease);
+				await work(walk, id, "_finish", lease);
+				const [draft] = await rows`select id from flow_proposals where user_id = ${user.id} and from_id = ${id}::text`;
+				assert.equal((await api("jobs", `proposals.${op}`, { id: draft.id })).status, 200);
+				assert.deepEqual((await tick(walk, id, minute++)).map((u) => u.body), [`I finished “${name}”. ${words}`]);
+				assert.equal((await rows`select status from flow_proposals where id = ${draft.id}`)[0].status, status);
+				await opens(walk);
+				await expect(row(walk, name)).toContainText(words);
+				await expect(row(walk, name)).toContainText("Resting since");
+				await expect(row(walk, name)).not.toContainText("draft for you to check");
+			}
+			await expect(page.locator(".updates-every select")).toHaveValue("0");
+		},
+	},
+	{
+		name: "a short turn in a room",
+		needs: ["a draft answered before the tick"],
+		async run(walk) {
+			const { rows, user, width } = walk;
+			const title = `Brief ${width}`;
+			const { id } = (await inRoom(walk, "create", { title })).room;
+			const scout = { room: id, handle: "scout" };
+			const answers = async () => {
+				await inRoom(walk, "set_status", { ...scout, status: "working" });
+				await inRoom(walk, "post", { room: id, sender_kind: "agent", sender_handle: "scout", verb: "report", body: "Here it is" });
+				await inRoom(walk, "set_status", { ...scout, status: "idle" });
+			};
+			try {
+				await inRoom(walk, "add_agent", { ...scout, display_name: "Scout", kind: "webhook" });
+				assert.equal((await rows`select every_minutes::int as every from update_settings where user_id = ${user.id}`)[0].every, 0);
+				assert.equal((await tick(walk, id, 240)).length, 0);
+				await answers();
+				const [one, ...more] = await tick(walk, id, 241);
+				assert.equal(more.length, 0);
+				assert.equal(one.kind, "done");
+				assert.equal(one.body, `Scout answered in “${title}”. It is resting now.`);
+				assert.equal((await tick(walk, id, 242)).length, 0);
+				await opens(walk);
+				await expect(row(walk, title)).toContainText(one.body);
+				await expect(row(walk, title)).toContainText("Resting since");
+				await answers();
+				await answers();
+				assert.deepEqual((await tick(walk, id, 243)).map((u) => u.body), [`Scout answered 2 times in “${title}”. It is resting now.`]);
+				assert.equal((await saved(walk, id)).length, 2);
+			} finally {
+				await inRoom(walk, "archive", { id });
+			}
 		},
 	},
 	{
@@ -269,7 +437,7 @@ export const steps: AreaStep[] = [
 				assert.deepEqual((await rows`select every_minutes::int as every, version from update_settings where user_id = ${other.id}`)[0], before);
 				assert.equal((await api("updates", "_tick", { now: at(500) })).status, 400);
 				await opens(walk);
-				const older = page.getByRole("button", { name: "Show older", exact: true });
+				const older = page.locator(".updates-said").getByRole("button", { name: "Show older", exact: true });
 				while (await older.count()) {
 					const shown = await page.locator(".updates-said li").count();
 					await older.click();

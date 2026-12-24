@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import type { AgentNow, Update, UpdateSettings } from "@/lib/updates/types";
+import type { AgentNow, Update, UpdateSettings, Who } from "@/lib/updates/types";
 import { everyWords, since, stateWords, when } from "@/lib/updates/words";
 import { Button, Empty, Select, useFlow } from "./ui";
 
@@ -15,6 +15,15 @@ export function together(fresh: Update[], shown: Update[], more: boolean, page =
   return { updates: [...fresh, ...shown.filter(({ id }) => !ids.has(id))], more };
 }
 
+/** Everything that is active, and the newest resting ones. The server sends them in this order. */
+export function listed(agents: AgentNow[], resting: number) {
+  const active = agents.filter(({ state }) => state !== "resting").length;
+  return { agents: agents.slice(0, active + resting), more: agents.length > active + resting };
+}
+
+/** The screen a row opens, and which job or room on it. */
+export const opens = ({ kind, id }: Who) => [kind === "job" ? "jobs" : "room", id] as const;
+
 /** Who is doing what, how often they say so, and what they said. */
 export function AgentMap() {
   const { uid, mock } = useFlow();
@@ -26,6 +35,7 @@ function Agents() {
   const { run } = useFlow();
   const [now, setNow] = useState<Now>();
   const [lost, setLost] = useState(false);
+  const [resting, setResting] = useState(PAGE);
   const turn = useRef(0);
 
   const load = useCallback(async () => {
@@ -87,6 +97,7 @@ function Agents() {
     );
   }
 
+  const rows = listed(now?.agents ?? [], resting);
   return (
     <>
       {lost && (
@@ -101,7 +112,15 @@ function Agents() {
         <div hidden={now?.agents.length !== 0}>
           <Empty>No agents are working, and the next one shows up here when it starts.</Empty>
         </div>
-        {now && now.agents.length > 0 && <AgentRows agents={now.agents} />}
+        {rows.agents.length > 0 && <AgentRows agents={rows.agents} />}
+        {rows.more && (
+          <Button
+            aria-label="Show older jobs and agents"
+            onClick={() => setResting((n) => n + PAGE)}
+          >
+            Show older
+          </Button>
+        )}
       </section>
       {now && (
         <section className="updates-every">
@@ -144,7 +163,7 @@ export function AgentRows({ agents }: { agents: AgentNow[] }) {
             <Button
               className="updates-row"
               data-state={state}
-              onClick={() => (who.kind === "job" ? go("jobs") : go("room", who.id))}
+              onClick={() => go(...opens(who))}
             >
               <span className="updates-head">
                 <strong>

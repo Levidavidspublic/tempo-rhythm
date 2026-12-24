@@ -18,6 +18,8 @@ export type AgentNow = {
   /** The job's goal, or the room's title. */
   doing: string | null;
   startedAt: number | null;
+  /** When it began to wait or to rest. Null when that moment is not saved. */
+  since: number | null;
   last: Update | null;
 };
 export const EVERY = [15, 30, 60, 0] as const;

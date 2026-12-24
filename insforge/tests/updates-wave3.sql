@@ -156,7 +156,7 @@ begin
   perform pg_temp.ok(r->'who' = jsonb_build_object('kind','job','id',job,'handle',null,'name','Tempo'), 'who: ' || r::text);
   perform pg_temp.ok(r->>'state' = 'working' and r->>'doing' = 'Garden  checklist' and (r->>'startedAt')::bigint = pg_temp.at(0)
     and (r #>> '{last,at}')::bigint = pg_temp.at(230), 'map row: ' || r::text);
-  perform pg_temp.ok((select array_agg(k order by k) from jsonb_object_keys(r) k) = array['doing','last','startedAt','state','who'], 'map shape');
+  perform pg_temp.ok((select array_agg(k order by k) from jsonb_object_keys(r) k) = array['doing','last','since','startedAt','state','who'], 'map shape');
 
   -- 30 and 60 minutes, still from the start: 240 is a moment of both, 255 is not.
   perform pg_temp.p('a', 'settings', '{"change":{"everyMinutes":30},"version":3}');
@@ -305,7 +305,9 @@ begin
   perform pg_temp.tick(4060);
   perform pg_temp.answers();
   perform pg_temp.set('working');
-  perform pg_temp.ok(pg_temp.tick(4080) = 1, 'the next turn');
+  perform pg_temp.ok(pg_temp.tick(4080) = 2, 'the answer, and the next turn');
+  perform pg_temp.ok((select kind || ': ' || body from public.agent_updates where user_id = pg_temp.id('a') order by seq desc offset 1 limit 1)
+    = 'done: Scout answered in “Trip”. It is working again.', 'the answer is told once');
   perform pg_temp.is('start: Scout started in “Trip”. There is no answer yet.', 'next turn');
 
   -- It needs a yes, by its own question or by a rule, once for each card.
@@ -355,6 +357,168 @@ begin
   perform pg_temp.ok(not exists(select from jsonb_array_elements(pg_temp.p('a', 'map')->'agents') where value #>> '{who,kind}' = 'room'), 'not on the map');
 end $$;
 
+-- Fix round 1, M1: an answer between two ticks is told, once, also without updates in between.
+create function pg_temp.said(who uuid) returns text[] language sql as $$
+  select coalesce(array_agg(kind || ': ' || body order by seq), '{}') from public.agent_updates where who_id = who
+$$;
+do $$
+declare home uuid; every jsonb; m int := 4600;
+begin
+  foreach every in array array['{"everyMinutes":15}','{"everyMinutes":0}']::jsonb[] loop
+    perform pg_temp.p('a', 'settings', jsonb_build_object('change', every, 'version', pg_temp.p('a', 'settings') #> '{settings,version}'));
+    home := (pg_temp.room('create', '{"title":"Brief"}') #>> '{room,id}')::uuid;
+    perform set_config('test.room', home::text, true);
+    perform pg_temp.room('add_agent', jsonb_build_object('room', home, 'handle', 'scout', 'display_name', 'Scout', 'kind', 'webhook'));
+    -- Answers from before it was first seen are no news.
+    perform pg_temp.answers();
+    perform pg_temp.ok(pg_temp.tick(m) = 0 and pg_temp.tick(m+1) = 0, 'before it was first seen');
+    -- The reviewer's steps: working, one answer, resting, all between two ticks.
+    perform pg_temp.set('working'); perform pg_temp.answers(); perform pg_temp.set('idle');
+    perform pg_temp.ok(pg_temp.tick(m+2) = 1 and pg_temp.tick(m+3) = 0 and pg_temp.tick(m+60) = 0, 'one answer, one update');
+    perform pg_temp.ok(pg_temp.said(home) = array['done: Scout answered in “Brief”. It is resting now.'], 'short turn: ' || pg_temp.said(home)::text);
+    -- Three turns between two ticks: one update that says how many.
+    for i in 1..3 loop perform pg_temp.set('working'); perform pg_temp.answers(); perform pg_temp.set('idle'); end loop;
+    perform pg_temp.ok(pg_temp.tick(m+61) = 1 and pg_temp.tick(m+62) = 0, 'three answers, one update');
+    perform pg_temp.is('done: Scout answered 3 times in “Brief”. It is resting now.', 'three answers');
+    -- The answer is saved and the status not yet: no new start, and no "without a new answer" afterwards.
+    perform pg_temp.set('working');
+    perform pg_temp.tick(m+63);
+    perform pg_temp.answers();
+    perform pg_temp.ok(pg_temp.tick(m+64) = 1, 'saved, not resting yet');
+    perform pg_temp.is('done: Scout answered in “Brief”.', 'saved, not resting yet');
+    perform pg_temp.set('idle');
+    perform pg_temp.ok(pg_temp.tick(m+65) = 0, 'and nothing after it');
+    -- Answered, and then something else happened before the tick.
+    perform pg_temp.set('working'); perform pg_temp.answers(); perform pg_temp.set('failed');
+    perform pg_temp.ok(pg_temp.tick(m+66) = 1 and pg_temp.tick(m+67) = 0, 'answered, then failed');
+    perform pg_temp.is('done: Scout answered in “Brief”. After that it ran into a problem, and it is not working now.', 'answered, then failed');
+    perform pg_temp.set('working'); perform pg_temp.answers(); perform pg_temp.set('offline');
+    perform pg_temp.ok(pg_temp.tick(m+68) = 1 and pg_temp.tick(m+69) = 0, 'answered, then offline');
+    perform pg_temp.is('done: Scout answered in “Brief”. After that it did not answer in time, and it is not working now.', 'answered, then offline');
+    perform pg_temp.answers(); perform pg_temp.set('waiting');
+    perform pg_temp.ok(pg_temp.tick(m+70) = 2 and pg_temp.tick(m+71) = 0, 'answered, and needs a yes');
+    perform pg_temp.is('needs_yes: Scout needs your yes in “Brief”. Until then it waits.', 'answered, and needs a yes');
+    perform pg_temp.answers(); perform pg_temp.set('idle');
+    perform pg_temp.ok(pg_temp.tick(m+72) = 1, 'answered after the yes');
+    perform pg_temp.is('done: Scout answered in “Brief”. It is resting now.', 'answered after the yes');
+    perform pg_temp.answers();
+    perform pg_temp.room('remove_agent', jsonb_build_object('room', home, 'handle', 'scout'));
+    -- Another agent with the same handle. Its answers are not those of the first one.
+    perform pg_temp.room('add_agent', jsonb_build_object('room', home, 'handle', 'scout', 'display_name', 'Scout two', 'kind', 'webhook'));
+    perform pg_temp.answers();
+    perform pg_temp.ok(pg_temp.tick(m+73) = 1 and pg_temp.tick(m+74) = 0, 'answered, then removed');
+    perform pg_temp.is('done: Scout answered in “Brief”. It is no longer there.', 'answered, then removed');
+    perform pg_temp.answers();
+    perform pg_temp.ok(pg_temp.tick(m+75) = 1 and pg_temp.tick(m+76) = 0, 'only the new one answered');
+    perform pg_temp.is('done: Scout two answered in “Brief”. It is resting now.', 'the new one');
+    perform pg_temp.room('remove_agent', jsonb_build_object('room', home, 'handle', 'scout'));
+    perform pg_temp.tick(m+77);
+    m := m + 100;
+  end loop;
+end $$;
+
+-- Fix round 1, M2: a draft is offered only while it waits. S2: since when, from the moment the state changed.
+create function pg_temp.row(what uuid) returns jsonb language sql as $$
+  select value from jsonb_array_elements(pg_temp.p('a', 'map')->'agents') where value #>> '{who,id}' = what::text
+$$;
+do $$
+declare job uuid; draft uuid; op text; r jsonb; m int := 4850; card uuid; home uuid := current_setting('test.room')::uuid;
+begin
+  foreach op in array array['pending','accept','reject','undo','gone'] loop
+    job := pg_temp.job('a', 'Draft ' || op, array['options']);
+    update public.harness_runs set updated_at = 1000 where id = job;
+    perform pg_temp.ok(pg_temp.row(job)->>'state' = 'needs_yes' and pg_temp.row(job)->'since' = '1000', 'waits since the plan was made');
+    perform pg_temp.tap('a', job, 'approve');
+    perform pg_temp.tick(m);
+    perform pg_temp.ok(pg_temp.row(job)->>'state' = 'working' and pg_temp.row(job)->'since' = 'null', 'working has its own start');
+    perform pg_temp.work('a', job, '_save');
+    perform pg_temp.work('a', job, '_finish');
+    update public.harness_runs set updated_at = 2000 where id = job;
+    select id into draft from public.flow_proposals where from_id = job::text;
+    if op in ('accept','undo') then perform public.flow_proposal(pg_temp.id('a'), 'accept', jsonb_build_object('id', draft)); end if;
+    if op in ('reject','undo') then perform public.flow_proposal(pg_temp.id('a'), op, jsonb_build_object('id', draft)); end if;
+    if op = 'gone' then delete from public.flow_proposals where id = draft; end if;
+    perform pg_temp.ok(pg_temp.tick(m+1) = 1 and pg_temp.tick(m+2) = 0, op || ' before the tick: one update');
+    perform pg_temp.is('done: ' || case op when 'pending' then 'I finished “Draft pending”. There is a draft for you to check.'
+      when 'accept' then 'I finished “Draft accept”. You saved it.' when 'reject' then 'I finished “Draft reject”. You said not now.'
+      when 'undo' then 'You took back the draft from “Draft undo”. The job is over.' else 'I finished “Draft gone”.' end, op);
+    r := pg_temp.row(job);
+    perform pg_temp.ok(r->>'state' = case op when 'pending' then 'needs_yes' else 'resting' end, op || ' state');
+    perform pg_temp.ok(r->'since' = case when op = 'pending' then '2000' when op in ('undo','gone') then 'null'
+      else (select to_jsonb(updated_at) from public.flow_proposals where id = draft) end, op || ' since: ' || r::text);
+    if op = 'pending' then
+      -- Saved after the update. The screen stops offering the draft, and no second update comes.
+      perform public.flow_proposal(pg_temp.id('a'), 'accept', jsonb_build_object('id', draft));
+      perform pg_temp.ok(pg_temp.row(job) #>> '{last,body}' = 'I finished “Draft pending”. You saved it.', 'the map says what is true now');
+      perform pg_temp.ok(pg_temp.row(job)->'since' = (select to_jsonb(updated_at) from public.flow_proposals where id = draft), 'rests since the yes');
+      perform pg_temp.ok(pg_temp.tick(m+3) = 0, 'and no second update');
+    end if;
+    m := m + 10;
+  end loop;
+
+  job := pg_temp.job('a', 'Since', array['options']);
+  perform pg_temp.tap('a', job, 'approve');
+  perform pg_temp.work('a', job, '_pause');
+  update public.harness_runs set updated_at = 3000 where id = job;
+  perform pg_temp.ok(pg_temp.row(job)->'since' = '3000', 'paused since');
+  perform pg_temp.tap('a', job, 'resume');
+  perform pg_temp.tap('a', job, 'stop');
+  update public.harness_runs set updated_at = 4000 where id = job;
+  perform pg_temp.ok(pg_temp.row(job)->'since' = '4000', 'stopped since');
+  perform pg_temp.tick(m);
+
+  -- A room agent: its own status, or the card that waits or was answered.
+  perform pg_temp.room('add_agent', jsonb_build_object('room', home, 'handle', 'scout', 'display_name', 'Scout', 'kind', 'webhook'));
+  update public.room_agents set updated_at = to_timestamp(5) where room_id = home and deleted_at is null;
+  perform pg_temp.ok(pg_temp.row(home)->'since' = '5000', 'rests since');
+  card := (pg_temp.room('approval_add', jsonb_build_object('room', home, 'reason', 'instruct', 'payload', '{"from":"you","to":"scout"}'::jsonb)) #>> '{approval,id}')::uuid;
+  update public.room_approvals set created_at = to_timestamp(6) where id = card;
+  perform pg_temp.ok(pg_temp.row(home)->>'state' = 'needs_yes' and pg_temp.row(home)->'since' = '6000', 'waits since the card');
+  perform pg_temp.room('decide', jsonb_build_object('id', card, 'decision', 'declined'));
+  update public.room_approvals set decided_at = to_timestamp(7) where id = card;
+  perform pg_temp.ok(pg_temp.row(home)->>'state' = 'resting' and pg_temp.row(home)->'since' = '7000', 'rests since the answer to the card');
+  perform pg_temp.set('waiting');
+  update public.room_agents set updated_at = to_timestamp(8) where room_id = home and deleted_at is null;
+  perform pg_temp.ok(pg_temp.row(home)->'since' = '8000', 'waits since its question');
+  -- Left behind by a server that went down: nobody saved when.
+  perform pg_temp.set('working');
+  update public.room_agents set updated_at = to_timestamp(9), kind = 'builtin' where room_id = home and deleted_at is null;
+  perform pg_temp.ok(pg_temp.row(home)->>'state' = 'resting' and pg_temp.row(home)->'since' = 'null', 'no moment is saved');
+  perform pg_temp.room('remove_agent', jsonb_build_object('room', home, 'handle', 'scout'));
+  perform pg_temp.tick(m+1);
+end $$;
+
+-- Fix round 1, M4: the map leaves no job out, and the resting ones come newest first.
+do $$
+declare job uuid; agents jsonb; rest uuid[];
+begin
+  for i in 1..23 loop
+    job := pg_temp.job('a', 'Rest ' || i, array['options']);
+    perform pg_temp.tap('a', job, 'stop');
+    update public.harness_runs set updated_at = 10000 + i where id = job;
+    rest := job || rest;
+  end loop;
+  perform pg_temp.tick(4950);
+  agents := pg_temp.p('a', 'map')->'agents';
+  perform pg_temp.ok((select count(*) from jsonb_array_elements(agents) where value #>> '{who,kind}' = 'job')
+    = (select count(*) from public.harness_runs where user_id = pg_temp.id('a')), 'every job is on the map');
+  perform pg_temp.ok((select array_agg((value #>> '{who,id}')::uuid order by n) from jsonb_array_elements(agents) with ordinality x(value,n)
+    where value->>'doing' like 'Rest %') = rest, 'newest first');
+end $$;
+
+-- Fix round 1, S1: the clock goes back. The list and the map agree on what was said last.
+do $$
+declare job uuid;
+begin
+  job := pg_temp.job('a', 'Clock', array['options']);
+  perform pg_temp.tap('a', job, 'approve');
+  perform pg_temp.ok(pg_temp.tick(4980) = 1, 'started late');
+  perform pg_temp.tap('a', job, 'stop');
+  perform pg_temp.ok(pg_temp.tick(4975) = 1, 'stopped earlier, by the clock');
+  perform pg_temp.is('done: “Clock” is stopped. No step was finished.', 'clock back');
+  perform pg_temp.ok(pg_temp.p('a', 'list') #> '{updates,0}' = pg_temp.row(job)->'last', 'one order');
+end $$;
+
 -- U3: one key per moment and person, whatever writes it.
 do $$
 begin
@@ -368,7 +532,7 @@ end $$;
 do $$
 declare r jsonb; page jsonb; seen text[] := '{}'; want text[]; next jsonb := '{"limit":7}'; bad jsonb;
 begin
-  select array_agg(id::text order by at desc, seq desc) into want from public.agent_updates where user_id=pg_temp.id('a');
+  select array_agg(id::text order by seq desc) into want from public.agent_updates where user_id=pg_temp.id('a');
   loop
     page := pg_temp.p('a', 'list', next)->'updates';
     exit when jsonb_array_length(page) = 0;

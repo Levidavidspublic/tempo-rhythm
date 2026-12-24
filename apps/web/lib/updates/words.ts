@@ -32,9 +32,9 @@ export function when(ms: number, cal: ReturnType<typeof calendar>, today = cal.d
 }
 
 /** Since when, in words. Only what is saved: with no moment there is no line. */
-export function since({ state, startedAt, last }: AgentNow, say: (ms: number) => string) {
+export function since(agent: AgentNow, say: (ms: number) => string) {
+  const { state, startedAt, last } = agent;
   if (state === "working") return startedAt ? `Working since ${say(startedAt)}` : "Its first update comes in a minute";
-  if (!last) return null;
-  if (state === "needs_yes") return `Waiting since ${say(last.at)}`;
-  return `Resting since ${say(last.at)}`;
+  if (agent.since) return `${state === "needs_yes" ? "Waiting" : "Resting"} since ${say(agent.since)}`;
+  return last && `Last update ${say(last.at)}`;
 }

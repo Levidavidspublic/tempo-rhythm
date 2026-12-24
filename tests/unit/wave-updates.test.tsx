@@ -26,7 +26,8 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement, type ReactNode } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { AgentMap, AgentRows, Said, together } from "../../apps/web/components/flow/AgentMap";
+import { AgentMap, AgentRows, listed, opens, Said, together } from "../../apps/web/components/flow/AgentMap";
+import { withChosen } from "../../apps/web/components/flow/Jobs";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -86,14 +87,14 @@ describe("the screen", () => {
     id: "1", who: { kind: "job", id: A, handle: null, name: "Tempo" }, kind: "working",
     body: "I am on step 2 of 3.", at: START + 15 * minute,
   };
-  const job: AgentNow = { who: last.who, state: "working", doing: "Garden checklist", startedAt: START, last };
+  const job: AgentNow = { who: last.who, state: "working", doing: "Garden checklist", startedAt: START, since: null, last };
   const agent: AgentNow = {
-    who: { kind: "room", id: B, handle: "scout", name: "Scout" }, state: "needs_yes", doing: "Trip", startedAt: null,
+    who: { kind: "room", id: B, handle: "scout", name: "Scout" }, state: "needs_yes", doing: "Trip", startedAt: null, since: START,
     last: { ...last, id: "2", kind: "needs_yes", body: "Scout needs your yes in “Trip”." },
   };
   test("says each state in words, what it does, since when, and its last sentence", () => {
     const html = draw(createElement(AgentRows, {
-      agents: [agent, job, { ...agent, who: { ...agent.who, handle: "quiet" }, state: "resting", last: null }],
+      agents: [agent, job, { ...agent, who: { ...agent.who, handle: "quiet" }, state: "resting", since: null, last: null }],
     }));
     for (const words of ["Tempo", "Garden checklist", "Working since", "I am on step 2 of 3.", "Open jobs",
       "Scout", "Trip", "Needs your yes", "Waiting since", "Open the room", "Resting"]) expect(html).toContain(words);
@@ -109,6 +110,41 @@ describe("the screen", () => {
     expect(when(START, cal, "2026-12-24")).toBe("15 January 2027 08:00");
     // No start is saved yet: it does not make one up.
     expect(since({ ...job, startedAt: null }, String)).toBe("Its first update comes in a minute");
+  });
+  test("waits and rests since the moment the state changed, or says that it only knows the last update", () => {
+    for (const [state, words] of [["needs_yes", "Waiting since"], ["resting", "Resting since"]] as const) {
+      const agent: AgentNow = { ...job, state, since: START - minute, last: { ...last, at: START } };
+      expect(since(agent, String)).toBe(`${words} ${START - minute}`);
+      expect(since({ ...agent, last: null }, String)).toBe(`${words} ${START - minute}`);
+      expect(since({ ...agent, since: null }, String)).toBe(`Last update ${START}`);
+      expect(since({ ...agent, since: null, last: null }, String)).toBeNull();
+    }
+  });
+  test("a row opens its own job or its own room", () => {
+    expect(opens(job.who)).toEqual(["jobs", A]);
+    expect(opens(agent.who)).toEqual(["room", B]);
+  });
+  test("shows everything that is active, and older resting ones down to the last", () => {
+    const many = (state: AgentNow["state"], n: number) =>
+      Array.from({ length: n }, (_, i): AgentNow => ({ ...job, state, who: { ...job.who, id: `${state}${i}` } }));
+    const all = [...many("needs_yes", 12), ...many("working", 13), ...many("resting", 23)];
+    expect(listed(all, 10)).toEqual({ agents: all.slice(0, 35), more: true });
+    expect(listed(all, 20)).toEqual({ agents: all.slice(0, 45), more: true });
+    expect(listed(all, 30)).toEqual({ agents: all, more: false });
+    expect(listed(all.slice(0, 35), 10).more).toBe(false);
+  });
+  test("Jobs finds the chosen job, also an older one, and knows when it is gone", async () => {
+    const asked: string[] = [];
+    const ask = (answer: () => Promise<{ id: string }>) => (id: string) => (asked.push(id), answer());
+    const found = ask(async () => ({ id: "old" }));
+    expect(await withChosen([{ id: "new" }], "", found)).toEqual({ jobs: [{ id: "new" }], gone: false });
+    expect(await withChosen([{ id: "new" }], "new", found)).toEqual({ jobs: [{ id: "new" }], gone: false });
+    expect(asked).toEqual([]);
+    expect(await withChosen([{ id: "new" }], "old", found)).toEqual({ jobs: [{ id: "new" }, { id: "old" }], gone: false });
+    const missing = ask(() => Promise.reject({ code: "missing" }));
+    expect(await withChosen([{ id: "new" }], "old", missing)).toEqual({ jobs: [{ id: "new" }], gone: true });
+    // No connection is not the same as gone.
+    await expect(withChosen([], "old", ask(() => Promise.reject({ code: "unavailable" })))).rejects.toMatchObject({ code: "unavailable" });
   });
   test("shows saved text as text, never as markup", () => {
     const html = draw(createElement(Said, { updates: [{ ...last, body: "“<img src=x>” is stopped." }] }));
