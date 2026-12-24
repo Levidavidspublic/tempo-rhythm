@@ -1727,3 +1727,219 @@ The lead runs the merged full suite and standalone build.
 #### UNKNOWN
 
 Independent review, merged checks, hosted behavior, real provider responses and the merged coach operation. The walk used the local fallback for the stuck step.
+
+### Wave 2 Today trim, fix round 2, attempt 3 of 3
+
+Status **STUCK** on the inherited Jobs test. WALK · 2026-12-24 · `wave2/tempo-today-trim` · local checks only, independent review pending. Plain merge `329965d` has parents `ea72435` and `ebc5e48`. Accessibility commit `9f55d9d`, walk commit `a38f281`. No changes to SQL, shared tests, auth, admin, hosted services or other areas.
+
+#### Causes and changes
+
+1. **M1, Plan.** The implicit label included the due text. The checkbox now takes its name from the task title via `aria-labelledby`. The date stays visible and connected by `aria-describedby`. The whole label remains clickable. The unchanged exact “Three” lookup and plan save passed.
+2. **M2, Calendar.** The short formatter produced “Sunday 6 September · 0” in 2026. It omits the current year and can replace nearby days with a relative word. Grid button names now format the calendar date in UTC with the full en-GB date style. The agenda heading retains the short wording. Santiago still has 42 buttons. The browser selected “Sunday, 6 September 2026 · 0”, saved First hour at 01:00, verified Saturday stayed at 0, then selected Sunday at 1 and found First hour. No assumption of local midnight is needed.
+3. **M3, keyboard.** The full runner creates Review outline and commits Finish outline before loading the area. An area-only walk returns before that setup. Today changes the browser clock to around noon based on the current UTC hour. It used to leave the prior plan in its old zone. Today edits wall time in the preference or browser zone. SQL correctly records the instant and computes `start_minute` in the saved plan zone. The old walk typed the plan minute into the Today field. A drag uses an instant delta and therefore worked. The base merge did not change this code. Setting the process TZ to UTC does not remove a saved plan or the browser override.
+
+   Hand calculation using the proof's 13:05 display, a UTC plan and a UTC−5 browser. 13:05 equals 18:05 UTC, minute 1085. The old step subtracted 15 and typed 17:50. That asks for 22:50 UTC, minute 1370, a 285-minute move forward. Typing 12:50 produces 17:50 UTC, minute 1070. The step now establishes the intended local fixture even after an earlier commit, checks the field's initial time, types the displayed time minus 15 minutes, and checks the exact new instant, the saved minute delta, the wall minute and the rendered time. Cross-zone Accept and edit cases still run separately.
+4. **M4, small steps.** The screen matches a non-skipped block by task ID within the day returned by `open_day`. The old keyboard input can move Sketch out of that day while the task stays on it. Setting first_step on a block by title alone proved neither the link nor the day. The walk now updates the block through its owner and task link and independently reads firstStep through open_day before checking the UI after reload. The proof screenshot also shows Review outline first. The walk now checks Sketch explicitly and still verifies its completion after navigation and reload.
+5. **M5, later areas.** Reach morning failed on accepting a block, before rendering any message. Today had seeded four plans starting tomorrow, including a London plan on Reach's day +2. Reach constructs its 10:00 using the browser zone. A different saved zone makes the SQL validator reject that instant. Today now uses days +15 through +18, resets the simulated time, releases the browser override and puts the preference and today's plan back on the browser clock. It also stops and saves the focus session after verifying reload. An unfinished timer otherwise invokes the workspace's unsaved-change confirmation at logout.
+
+#### For the lead
+
+**Small day hides coach messages and can hide a task that was just accepted.** Today returns early with mood, help and three small steps. It omits Reminders, the regular task list and its data-task rows. The supplied 390 capture screenshot shows Mood 1. Capture had already checked the saved row and count. The other-account Reach check waits on the omitted message container. The failed small-step check prevented the later Mood 4 step. Small day does not hide the sign-out control. The original 390 logout timeout followed the interrupted capture sequence. Unsaved capture, page or focus drafts can prompt on exit, but the prior log does not record the dialog. No change to small-day policy, Capture, Reach or logout.
+
+#### Manual proof and limits
+
+`bun /tmp/trimfixlast/manual.ts` exited 0. I checked the conversion in the product's calendar helper for both proof displays (13:05 and 13:15), a UTC−5 browser and four plan zones. The result depends on the gap between the clocks. At 13:05 a UTC plan gives 22:50 UTC with the old input. A Paris plan gives 00:50 on the following plan day. I verified the latter in a fresh Postgres 16 database with `/home/user/w/heavy bash -c 'bash /tmp/trimfixlast/probe' initdb` (exit 0). Same task and block, same 13:05 starting point, same Mood 1, same first_step. Only the time entered changed. I rolled back the first move before trying the second.
+
+```text
+18:50:00 -> 2026-12-25 minute 50 / open_day: no block
+12:50:00 -> 2026-12-24 minute 1130 / open_day: Pick up a pencil.
+```
+
+This reproduces M4 as a consequence of M3 without changing the product. The exact plan zone and post-move database row from the lead's discarded database are UNKNOWN. The screenshots alone do not prove which day that row landed on. The extra Review outline row is a separate ordering issue.
+
+#### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Local AI_PROVIDER=fake. Commands below used `/home/user/w/heavy` serially except for Git, version, environment and count checks. Logs in `/tmp/trimfixlast`. The scratch queue timestamps captured the status of date instead of the prior command. Failure codes here come from the runner's output and the process exit, not the timestamp file.
+
+| Check | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse HEAD stack/wave3`, `git merge --no-edit stack/wave3` | 0 | Assigned branch at ea72435, ebc5e48 merged without conflict |
+| P2, Q6 | `git diff --name-only 329965d HEAD` against the allowlist, `git diff --check 329965d HEAD`, `git diff --exit-code ea72435 HEAD -- apps/web/components/flow/review.browser.ts` | 0 | Scope clean, browser test unchanged |
+| P3–P5 | `ls insforge/migrations`, local fake environment, variable presence check by name | 0 | No new migration. OPENAI_API_KEY, ANTHROPIC_API_KEY, MISTRAL_API_KEY and GITHUB_TOKEN all unset |
+| S0, Q2 | `git grep -hE '^\s*(it\|test)\(' REF -- tests/unit \| wc -l` | 0 | 1086 declarations at merge and code head. No test removed or skipped |
+| First gate | `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0 | 10 passed, 0 failed, 21 assertions |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0 | 1.3.9, 1317 packages checked, no change |
+| Q1 | `bun run lint` | 0 | 5 of 5 tasks, 66 web warnings |
+| Q1 | `bun run typecheck` | 0 | 5 of 5 tasks |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 | 28 passed, 0 failed, 150 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four OK |
+| Q3–Q5 | `bash /tmp/todayW2/postgres` | 0 | Postgres 16 on 55510, temporary socket. Apply, undo and reapply 20261224110000. Owner read A=1, other account B=0 |
+| Q1 | `env -u CLAUDECODE bun run test` | 1 | 14 serial browser suites, 261 passed. Unit phase across 454 files, 5372 passed, 3 existing todos, 1 Jobs failure. Flow workspace browser regressions passed |
+
+**Whole-suite blocker for the lead.** The supplied stack/wave3 does not contain ea69ef8, which was present in the lead's train. In `apps/web/lib/ai/budget.ts` fake mode records before answering. The double in `tests/unit/wave-jobs.test.tsx` advances the reply on record. It reads the corrected reply first, so the assertion at line 177 sees one call instead of two. Both files are unchanged from ebc5e48 and outside this branch's allowlist. See the independent report `review-fix-tempo-jobs-after-access.md`. No Jobs patch imported.
+
+#### Walk
+
+```sh
+unset TZ TEMPO_WALK_AREAS
+export AI_PROVIDER=fake
+/home/user/w/heavy env -u CLAUDECODE TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin bun scripts/tempo-walk.ts
+```
+
+The first invocation was interrupted by SIGTERM (143), 84 PASS, 2 timeout failures and 4 dependent NOT RUN lines before interruption. Load averages reached 39.25, 37.44, 35.09. Screenshots under `playwright-report/tempo-walk-KMGxlO`. 1280 three small things passed even after the drag reload timed out. A fresh invocation was needed to complete the walk.
+
+**Q7 completed run** · Exit 1. The log has 330 PASS lines (4 setup and 163 per width), 4 known failures and 0 NOT RUN. The results.json map has 328 unique passes because “plan” occurs twice per width. The only failures were OTP alone (redirect /sign-in) and diagnostics (189 events at 1280 and 196 at 390). Both timeouts from the interrupted process passed on the restart. They ran as part of the complete sequence, without a separate isolated rerun. No timeout occurred in the completed walk.
+
+All 25 Today steps at each width passed. At 1280 the keyboard moved 800 to 785 in Etc/GMT+7 (20:05 UTC). At 390 it moved 810 to 795 (20:15 UTC). Both pictures show “Pick up a pencil.” for Sketch after reload. Both widths also passed Reach morning and other account, Capture one Accept, logout and protected page. No browser test or suite was weakened. No standalone build was requested in this route. The walk's web build passed.
+
+#### Walk evidence
+
+```text
+PASS 1280 today: three times  playwright-report/tempo-walk-wYNxxu/1280-today-three-times.jpg
+PASS 1280 today: drag and reload  playwright-report/tempo-walk-wYNxxu/1280-today-drag-and-reload.jpg
+PASS 1280 today: keyboard move  playwright-report/tempo-walk-wYNxxu/1280-today-keyboard-move.jpg
+PASS 1280 today: two tabs  playwright-report/tempo-walk-wYNxxu/1280-today-two-tabs.jpg
+PASS 1280 today: stale proposal  playwright-report/tempo-walk-wYNxxu/1280-today-stale-proposal.jpg
+PASS 1280 today: three small things  playwright-report/tempo-walk-wYNxxu/1280-today-three-small-things.jpg
+PASS 1280 today: open small task  playwright-report/tempo-walk-wYNxxu/1280-today-open-small-task.jpg
+PASS 1280 today: untick small step  playwright-report/tempo-walk-wYNxxu/1280-today-untick-small-step.jpg
+PASS 1280 today: rest and Later  playwright-report/tempo-walk-wYNxxu/1280-today-rest-and-Later.jpg
+PASS 1280 today: fresh and undo  playwright-report/tempo-walk-wYNxxu/1280-today-fresh-and-undo.jpg
+PASS 1280 today: owner and version checks  playwright-report/tempo-walk-wYNxxu/1280-today-owner-and-version-checks.jpg
+PASS 1280 today: plan in words  playwright-report/tempo-walk-wYNxxu/1280-today-plan-in-words.jpg
+PASS 1280 today: calendar in words  playwright-report/tempo-walk-wYNxxu/1280-today-calendar-in-words.jpg
+PASS 1280 today: other zone card  playwright-report/tempo-walk-wYNxxu/1280-today-other-zone-card.jpg
+PASS 1280 today: one small start  playwright-report/tempo-walk-wYNxxu/1280-today-one-small-start.jpg
+PASS 1280 today: start and reload  playwright-report/tempo-walk-wYNxxu/1280-today-start-and-reload.jpg
+PASS 1280 today: save focus session  playwright-report/tempo-walk-wYNxxu/1280-today-save-focus-session.jpg
+PASS 1280 today: accept after zone change  playwright-report/tempo-walk-wYNxxu/1280-today-accept-after-zone-change.jpg
+PASS 1280 today: edit title on Plan  playwright-report/tempo-walk-wYNxxu/1280-today-edit-title-on-Plan.jpg
+PASS 1280 today: suggestion day on plan  playwright-report/tempo-walk-wYNxxu/1280-today-suggestion-day-on-plan.jpg
+PASS 1280 today: suggestion day on today  playwright-report/tempo-walk-wYNxxu/1280-today-suggestion-day-on-today.jpg
+PASS 1280 today: suggestion day on tomorrow  playwright-report/tempo-walk-wYNxxu/1280-today-suggestion-day-on-tomorrow.jpg
+PASS 1280 today: open drafts past start on Plan and Today  playwright-report/tempo-walk-wYNxxu/1280-today-open-drafts-past-start-on-Plan-and-Today.jpg
+PASS 1280 today: saved edits across zones  playwright-report/tempo-walk-wYNxxu/1280-today-saved-edits-across-zones.jpg
+PASS 1280 today: restore browser and plan clocks  playwright-report/tempo-walk-wYNxxu/1280-today-restore-browser-and-plan-clocks.jpg
+PASS 1280 capture: one Accept puts a task on Today  playwright-report/tempo-walk-wYNxxu/1280-capture-one-Accept-puts-a-task-on-Today.jpg
+PASS 1280 reach: morning  playwright-report/tempo-walk-wYNxxu/1280-reach-morning.jpg
+PASS 1280 reach: other account  playwright-report/tempo-walk-wYNxxu/1280-reach-other-account.jpg
+PASS 1280 logout  playwright-report/tempo-walk-wYNxxu/1280-logout.jpg
+PASS 390 today: three times  playwright-report/tempo-walk-wYNxxu/390-today-three-times.jpg
+PASS 390 today: drag and reload  playwright-report/tempo-walk-wYNxxu/390-today-drag-and-reload.jpg
+PASS 390 today: keyboard move  playwright-report/tempo-walk-wYNxxu/390-today-keyboard-move.jpg
+PASS 390 today: two tabs  playwright-report/tempo-walk-wYNxxu/390-today-two-tabs.jpg
+PASS 390 today: stale proposal  playwright-report/tempo-walk-wYNxxu/390-today-stale-proposal.jpg
+PASS 390 today: three small things  playwright-report/tempo-walk-wYNxxu/390-today-three-small-things.jpg
+PASS 390 today: open small task  playwright-report/tempo-walk-wYNxxu/390-today-open-small-task.jpg
+PASS 390 today: untick small step  playwright-report/tempo-walk-wYNxxu/390-today-untick-small-step.jpg
+PASS 390 today: rest and Later  playwright-report/tempo-walk-wYNxxu/390-today-rest-and-Later.jpg
+PASS 390 today: fresh and undo  playwright-report/tempo-walk-wYNxxu/390-today-fresh-and-undo.jpg
+PASS 390 today: owner and version checks  playwright-report/tempo-walk-wYNxxu/390-today-owner-and-version-checks.jpg
+PASS 390 today: plan in words  playwright-report/tempo-walk-wYNxxu/390-today-plan-in-words.jpg
+PASS 390 today: calendar in words  playwright-report/tempo-walk-wYNxxu/390-today-calendar-in-words.jpg
+PASS 390 today: other zone card  playwright-report/tempo-walk-wYNxxu/390-today-other-zone-card.jpg
+PASS 390 today: one small start  playwright-report/tempo-walk-wYNxxu/390-today-one-small-start.jpg
+PASS 390 today: start and reload  playwright-report/tempo-walk-wYNxxu/390-today-start-and-reload.jpg
+PASS 390 today: save focus session  playwright-report/tempo-walk-wYNxxu/390-today-save-focus-session.jpg
+PASS 390 today: accept after zone change  playwright-report/tempo-walk-wYNxxu/390-today-accept-after-zone-change.jpg
+PASS 390 today: edit title on Plan  playwright-report/tempo-walk-wYNxxu/390-today-edit-title-on-Plan.jpg
+PASS 390 today: suggestion day on plan  playwright-report/tempo-walk-wYNxxu/390-today-suggestion-day-on-plan.jpg
+PASS 390 today: suggestion day on today  playwright-report/tempo-walk-wYNxxu/390-today-suggestion-day-on-today.jpg
+PASS 390 today: suggestion day on tomorrow  playwright-report/tempo-walk-wYNxxu/390-today-suggestion-day-on-tomorrow.jpg
+PASS 390 today: open drafts past start on Plan and Today  playwright-report/tempo-walk-wYNxxu/390-today-open-drafts-past-start-on-Plan-and-Today.jpg
+PASS 390 today: saved edits across zones  playwright-report/tempo-walk-wYNxxu/390-today-saved-edits-across-zones.jpg
+PASS 390 today: restore browser and plan clocks  playwright-report/tempo-walk-wYNxxu/390-today-restore-browser-and-plan-clocks.jpg
+PASS 390 capture: one Accept puts a task on Today  playwright-report/tempo-walk-wYNxxu/390-capture-one-Accept-puts-a-task-on-Today.jpg
+PASS 390 reach: morning  playwright-report/tempo-walk-wYNxxu/390-reach-morning.jpg
+PASS 390 reach: other account  playwright-report/tempo-walk-wYNxxu/390-reach-other-account.jpg
+PASS 390 logout  playwright-report/tempo-walk-wYNxxu/390-logout.jpg
+```
+
+#### Last 20 lines of each failure
+
+Whole suite, exit 1
+
+```text
+(pass) useHabitCheckInsForDate > passes skip to habitCheckIns:listForDate and returns its result unchanged [2.00ms]
+(pass) useHabitCheckInsForDate > HabitCheckInStrip reads check-ins through useHabitCheckInsForDate
+
+3 tests todo:
+(todo) Agent component under Bun: unresolved coverage > scheduler-driven deletion (deleteAllForThreadIdAsync) under Bun fake timers
+(todo) Agent component under Bun: unresolved coverage > streaming deltas, abort and timeout cleanup (streams.*)
+(todo) Agent component under Bun: unresolved coverage > vector and text search over saved messages
+
+
+1 tests failed:
+(fail) a corrected retry keeps the explanation and uses the corrected steps [24.00ms]
+
+ 5372 pass
+ 3 todo
+ 1 fail
+ 96003 expect() calls
+Ran 5376 tests across 454 files. [152.85s]
+
+unit tests (102 files in tests/unit, browser suites excluded) failed (exit 1)
+error: script "test" exited with code 1
+```
+
+Interrupted walk, exit 143
+
+```text
+PASS 1280 ask-founder
+PASS 1280 beta chat
+PASS 1280 beta chat answer
+PASS 1280 beta rooms
+PASS 1280 beta create room
+PASS 1280 beta room reload
+PASS 1280 beta room from the list
+PASS 1280 beta room other account
+PASS 1280 beta needs-you
+PASS 1280 beta settings/ai-keys
+PASS 1280 wave 3 unknown op
+PASS 1280 proposal accept
+PASS 1280 proposal other account
+PASS 1280 proposal undo
+PASS 1280 today: three times
+FAIL 1280 today: drag and reload — timed out in waitFor on locator('.tf .content > fieldset[aria-busy=false]') to be visible at walk/today.ts:169
+NOT RUN 1280 today: keyboard move — requires today: drag and reload
+NOT RUN 1280 today: two tabs — requires today: keyboard move
+NOT RUN 1280 today: stale proposal — requires today: two tabs
+PASS 1280 today: three small things
+```
+
+Completed walk, exit 1
+
+```text
+PASS 390 upload
+PASS 390 fake answer
+PASS 390 citation
+PASS 390 read aloud
+PASS 390 history reopen
+PASS 390 archive
+PASS 390 rooms
+PASS 390 create room
+PASS 390 approval rule
+PASS 390 mention
+PASS 390 needs-you
+PASS 390 approve
+PASS 390 decline
+PASS 390 settings/ai-keys
+PASS 390 enter key
+PASS 390 remove key
+PASS 390 logout
+PASS 390 protected page
+FAIL 390 diagnostics — diagnostics 196 events
+playwright-report/tempo-walk-wYNxxu
+```
+
+#### Done
+
+Local changes committed on the assigned branch only. No push. Independent review belongs to the lead and reviewer.
+
+#### Needs me
+
+The lead's next train needs the separate Jobs fix ea69ef8 for the whole suite. The small-day visibility decision remains with the lead.
+
+#### UNKNOWN
+
+The earlier proof's exact saved zone and logout prompt, hosted behaviour, live model results and a green whole suite on this head.
