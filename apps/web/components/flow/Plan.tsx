@@ -1,8 +1,221 @@
-import { useState } from "react";
-import { type Details, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
+import { useEffect, useState } from "react";
+import {
+  type Proposal,
+  type Details,
+  type Level,
+  type Row,
+  uuid,
+} from "@/lib/insforge/flow/contract";
 import { calendar, clock, minutes } from "@/lib/insforge/flow/dates";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
 import { Button, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
+
+// Match the Workspace clock before a preference has been saved, keeping the JSON contract intact.
+export function callToday<T = Record<string, unknown>>(op: string, input: Record<string, unknown>) {
+  const send = (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-tempo-zone", Intl.DateTimeFormat().resolvedOptions().timeZone);
+    return fetch(url, { ...init, headers });
+  };
+  return callFlow<T>("today", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
+}
+
+type DayState = {
+  tasks: { id: string; title: string }[];
+  plan: { date: string; doneKeys: string[]; mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
+  load: { minutes: number; limit: number };
+};
+type Cards = { proposals: Proposal[] };
+
+export function cardDeadline(p: Proposal) {
+  if (p.status === "pending") return Number(p.payload.startsAtMs);
+  return p.status === "accepted" ? p.undoUntil ?? 0 : 0;
+}
+
+export function useDay(date: string) {
+  const { mock, rows, run } = useFlow();
+  const [state, set] = useState<DayState>();
+  const [cards, show] = useState<Proposal[]>([]);
+  const [expired, setExpired] = useState(false);
+  const [full, noSpace] = useState(false);
+  const [error, failed] = useState(false);
+  useEffect(() => {
+    // A new Workspace snapshot follows every write, including proposal decisions.
+    if (mock || !rows.tasks) return;
+    let active = true;
+    Promise.all([
+      callToday<DayState>("open_day", { date }),
+      callToday<Cards>("proposals.list", { from: { area: "coach", id: "today:" + date } }),
+    ])
+      .then(([day, list]) => {
+        if (!active) return;
+        set(day);
+        failed(false);
+        const now = Date.now();
+        setExpired(list.proposals.some((p) => p.status === "pending" && cardDeadline(p) <= now));
+        show(list.proposals.filter((p) => cardDeadline(p) > now));
+      })
+      .catch(() => {
+        if (active) failed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [date, mock, rows.tasks]);
+  useEffect(() => {
+    if (!cards.length) return;
+    const next = Math.min(...cards.map(cardDeadline));
+    const timer = setTimeout(
+      () => {
+        const now = Date.now();
+        if (cards.some((p) => p.status === "pending" && cardDeadline(p) <= now)) setExpired(true);
+        show(cards.filter((p) => cardDeadline(p) > now));
+      },
+      Math.min(2147483647, Math.max(0, next - Date.now()))
+    );
+    return () => clearTimeout(timer);
+  }, [cards]);
+  const undo = state?.plan.undoUntil;
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(
+      () =>
+        set(
+          (prev) =>
+            prev && {
+              ...prev,
+              plan: { ...prev.plan, undoUntil: null },
+            }
+        ),
+      Math.max(0, undo - Date.now())
+    );
+    return () => clearTimeout(timer);
+  }, [undo]);
+  const [saving, setSaving] = useState<{ key: string; done: boolean }>();
+  const small = state?.plan.date === date && state.plan.mode === "small";
+  function onStep(key: string, done: boolean) {
+    run(async () => {
+      setSaving({ key, done });
+      try {
+        const { doneKeys } = await callToday<{ doneKeys: string[] }>("set_step", { date, key, done });
+        set((prev) => prev?.plan.date === date ? { ...prev, plan: { ...prev.plan, doneKeys } } : prev);
+      } finally {
+        setSaving(undefined);
+      }
+    });
+  }
+  const pending = cards.some((p) => p.status === "pending");
+  const mood = !mock && (
+    <section className="day-mood">
+      <h2>How are you feeling?</h2>
+      <div className="day-scale">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Button
+            key={n}
+            aria-label={"Mood " + n}
+            aria-pressed={state?.plan.mood === n}
+            onClick={() => run(() => callToday("set_mood", { date, mood: n }))}
+          >
+            {n}
+          </Button>
+        ))}
+      </div>
+      <small>
+        {error
+          ? "Couldn’t load your mood. Try again."
+          : small
+            ? "Small day · Choose 3 or higher for the full plan."
+            : "1 or 2 keeps it small. 3 to 5 shows the full plan."}
+      </small>
+    </section>
+  );
+  const proposals = !mock && !small && (
+    <section className="day-ideas">
+      <h2>Three main things</h2>
+      {state && (
+        <small>
+          {state.load.minutes} min planned, including breaks · Aim for {state.load.limit} min or
+          less
+        </small>
+      )}
+      {(!pending || expired) && (
+        <Button
+          className="primary"
+          onClick={() =>
+            run(async () => {
+              const result = await callToday<Cards>("suggest_day", { date });
+              noSpace(!result.proposals.length);
+            })
+          }
+        >
+          Suggest my day
+        </Button>
+      )}
+      {full && !pending && <p>There’s little room left. You can move a block to make space.</p>}
+      {cards.map((p) => (
+        <ProposalCard key={p.id} area="today" proposal={p} />
+      ))}
+    </section>
+  );
+  return {
+    mood, proposals, undo,
+    small: small && (
+      <SmallSteps
+        titles={state.tasks.map((t) => t.title)}
+        taskIds={state.tasks.map((t) => t.id)}
+        doneKeys={state.plan.doneKeys}
+        saving={saving}
+        onStep={onStep}
+      />
+    ),
+  };
+}
+
+type StepProps = {
+  titles: string[];
+  taskIds?: string[];
+  doneKeys: string[];
+  saving?: { key: string; done: boolean };
+  onStep: (key: string, done: boolean) => void;
+};
+
+export function SmallSteps({ titles, taskIds, doneKeys, saving, onStep }: StepProps) {
+  const defaults = ["Take a sip of water", "Rest your eyes for a moment", "Take one slow breath"];
+  return (
+    <section className="hero">
+      <h2>Three small things</h2>
+      <p>Pick any one. It’s fine to stop there.</p>
+      <ol className="small-steps">
+        {defaults.map((step, i) => {
+          const key = taskIds?.[i] ?? step;
+          const done = doneKeys.includes(key);
+          return (
+            <li key={key}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={saving?.key === key ? saving.done : done}
+                  onChange={(e) => onStep(key, e.target.checked)}
+                />
+                <span>
+                  {titles[i] ? <>Spend two minutes on <bdi>{titles[i]}</bdi></> : step}
+                  {saving?.key === key ? " · Saving…" : done && " · Done for today"}
+                </span>
+              </label>
+              {taskIds?.[i] && (
+                <To screen="tasks" id={taskIds[i]} aria-label={"Open " + titles[i]}>
+                  Open task
+                </To>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
 
 type Block = Row<"time_blocks">;
 export function Plan({ day }: { day: string }) {
@@ -14,7 +227,8 @@ export function Plan({ day }: { day: string }) {
   });
   const selected = intention.fields.top.split(",").filter(Boolean);
   if (intention.review) return intention.review;
-  const ids = selected.filter((id) => rows.tasks.some((task) => task._id === id));
+  const available = rows.tasks.filter((r) => r.dueAt == null || cal.date(r.dueAt) >= day);
+  const ids = selected.filter((id) => available.some((task) => task._id === id));
   return (
     <section>
       <Form
@@ -35,14 +249,9 @@ export function Plan({ day }: { day: string }) {
       >
         {intention.notice}
         <Field label="Intention" name="aim" {...intention.title} />
-        <Select
-          name="energy"
-          label="Energy"
-          items={levels}
-          {...intention.field("energy")}
-        />
+        <Select name="energy" label="Energy" items={levels} {...intention.field("energy")} />
         <h3>Top three</h3>
-        {rows.tasks
+        {available
           .filter((r) => r.status === "todo" || r.status === "in_progress" || ids.includes(r._id))
           .map((r) => (
             <label key={r._id} dir="auto">
@@ -52,7 +261,10 @@ export function Plan({ day }: { day: string }) {
                 disabled={!ids.includes(r._id) && ids.length >= 3}
                 onChange={(e) =>
                   intention.change({
-                    top: (e.target.checked ? [...ids, r._id] : ids.filter((id) => id !== r._id)).join(","),
+                    top: (e.target.checked
+                      ? [...ids, r._id]
+                      : ids.filter((id) => id !== r._id)
+                    ).join(","),
                   })
                 }
               />
@@ -84,8 +296,16 @@ export function BlockEditor({
     link: b?.taskId ?? b?.habitId ?? "",
   });
   const kind = text.fields.kind as Details["kind"];
-  const finish = () => { text.clear(); close(); };
-  if (text.review) return <Sheet close={close} label="Time block">{text.review}</Sheet>;
+  const finish = () => {
+    text.clear();
+    close();
+  };
+  if (text.review)
+    return (
+      <Sheet close={close} label="Time block">
+        {text.review}
+      </Sheet>
+    );
   return (
     <Sheet close={close} label="Time block">
       <Form
@@ -119,13 +339,7 @@ export function BlockEditor({
       >
         {text.notice}
         <Field label="Title" required name="title" {...text.title} />
-        <Field
-          name="time"
-          type="time"
-          label={`Start (${zone})`}
-          required
-          {...text.field("time")}
-        />
+        <Field name="time" type="time" label={`Start (${zone})`} required {...text.field("time")} />
         <Field
           name="minutes"
           type="number"
@@ -182,11 +396,7 @@ export function BlockEditor({
                 )
               }
             >
-              {status === "done"
-                ? "Finish"
-                : status === "skipped"
-                  ? "Skip"
-                  : "Reopen"}
+              {status === "done" ? "Finish" : status === "skipped" ? "Skip" : "Reopen"}
             </Button>
           ))}
           <Button
