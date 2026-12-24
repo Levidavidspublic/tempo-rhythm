@@ -129,10 +129,10 @@ function JobList() {
             <div>
               <output className="job-state">{labels[status]}</output>
               {status === "paused" && (
-                <p role="status">
+                <output>
                   <bdi>{job.pauseReason || "I couldn’t finish this job."}</bdi>{" "}
                   {completed === plan.length && "Resume to check the saved answers again."}
-                </p>
+                </output>
               )}
               <h2 dir="auto">{job.goal}</h2>
               {job.doneWhen && <p dir="auto">{job.doneWhen}</p>}
