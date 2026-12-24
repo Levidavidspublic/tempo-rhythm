@@ -568,4 +568,102 @@ export const steps: AreaStep[] = [
       console.log(width, plan, "to", preference, result.status(), before, "to", before + 1, time);
     },
   },
+  {
+    name: "edit title on Plan",
+    needs: ["accept after zone change"],
+    async run({ page, width, user, rows, flow, button, api }) {
+      const plan = "Europe/Paris";
+      const preference = "Europe/London";
+      const date = calendar(plan).date();
+      const source = "today:" + date;
+      for (const { id } of await rows`select id from flow_proposals
+        where user_id=${user.id} and from_id=${source} and status='pending'`)
+        assert.equal((await api("today", "proposals.reject", { id })).status, 200);
+      await rows`update day_plans set timezone=${plan} where user_id=${user.id} and local_date=${date}`;
+      await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
+      await flow("plan");
+      await page.locator(".day-ideas > small").waitFor();
+      const count = async () => (await rows`select count(*)::int as n from time_blocks
+        where user_id=${user.id} and deleted_at is null`)[0].n;
+      const before = await count();
+      await button("Suggest my day").click();
+      await page.locator(cards).first().waitFor();
+      const [idea] = await rows`select id,title,payload from flow_proposals
+        where user_id=${user.id} and from_id=${source} and status='pending'
+        order by (payload->>'startsAtMs')::bigint desc limit 1`;
+      const card = page.locator(cards).filter({ hasText: idea.title });
+      const { startsAtMs, endsAtMs } = idea.payload;
+      const range = "today " + await displayedTime(page, startsAtMs, plan) +
+        " – " + await displayedTime(page, endsAtMs, plan) + " (" + plan + ")";
+      await expect(card).toContainText(range, { useInnerText: true });
+      await card.getByRole("button", { name: "Edit" }).click();
+      const start = card.locator("input[name=time]");
+      await expect(start).toHaveValue(calendar(plan).time(startsAtMs));
+      await expect(start).toHaveAccessibleName(/Start.*Europe\/Paris/);
+      const title = "Revised " + width;
+      await card.getByLabel("Title").selectText();
+      await page.keyboard.type(title, { delay: 50 });
+      const response = page.waitForResponse(r => r.url().endsWith("/api/flow/today") &&
+        r.request().postDataJSON().op === "proposals.accept");
+      await card.getByRole("button", { name: "Save and accept" }).click();
+      const result = await response;
+      assert.equal(result.status(), 200);
+      assert.deepEqual(result.request().postDataJSON().payload, { ...idea.payload, title });
+      assert.equal(await count(), before + 1);
+      const [saved] = await rows`select b.id,b.title,b.starts_at_ms,b.ends_at_ms
+        from time_blocks b join flow_proposals p on p.saved_id=b.id
+        where b.user_id=${user.id} and p.id=${idea.id} and p.status='accepted'`;
+      assert.equal(saved.title, title);
+      assert.equal(Number(saved.starts_at_ms), startsAtMs);
+      assert.equal(Number(saved.ends_at_ms), endsAtMs);
+      const row = page.locator("[data-move-id='" + saved.id + "']");
+      const accepted = page.locator(".proposal-card[data-status=accepted]").filter({ hasText: title });
+      for (const reload of [false, true]) {
+        if (reload) await page.reload();
+        await expect(row).toContainText(range);
+        await expect(accepted).toContainText(range, { useInnerText: true });
+      }
+      await row.scrollIntoViewIfNeeded();
+      console.log(width, plan, preference, result.status(), before, "to", before + 1, range);
+    },
+  },
+  {
+    name: "saved edits across zones",
+    async run({ user, rows, propose, width }) {
+      const { dayProposal } = await import("../../apps/web/components/flow/Plan");
+      const { editFields, editedPayload } = await import("../../apps/web/components/flow/ProposalCard");
+      let date = calendar("UTC").date();
+      for (const [plan, preference] of [
+        ["Europe/Paris", "Europe/London"], ["Europe/London", "Europe/Paris"],
+        ["UTC", "Etc/GMT-1"], ["Etc/GMT-1", "UTC"],
+      ]) {
+        date = shift(date, 1);
+        await rows`insert into day_plans(user_id,local_date,timezone,status,created_at,updated_at)
+          values(${user.id},${date},${plan},'draft',1,1)`;
+        await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
+        const start = calendar(plan).at(date, "11:15");
+        for (const edit of ["title", "minutes", "time"]) {
+          const [card] = await propose([{
+            kind: "block", title: "Read", confidence: 0.8, why: "A quiet moment.",
+            payload: { title: "Read", localDate: date, startMinute: 675, durationMinutes: 15,
+              startsAtMs: start, endsAtMs: start + 900000 },
+          }], { area: "coach", id: "today:" + date });
+          const { proposal, cal } = dayProposal(card, plan, preference, "plan");
+          const fields = Object.fromEntries(editFields(proposal, cal).map(f => [f.name, f.value]));
+          fields[edit] = edit === "title" ? "Draw" : edit === "minutes" ? "20" : "11:25";
+          const input = { id: card.id, payload: editedPayload(proposal, fields, cal) };
+          const [out] = await rows`select flow_proposal(${user.id},'accept',${JSON.stringify(input)}::text::jsonb) as result`;
+          assert(out.result.savedId, out.result.error);
+          const [saved] = await rows`select title,starts_at_ms,ends_at_ms,start_minute from time_blocks
+            where user_id=${user.id} and id=${out.result.savedId} and deleted_at is null`;
+          const expected = start + (edit === "time" ? 600000 : 0);
+          assert.equal(saved.title, edit === "title" ? "Draw" : "Read");
+          assert.equal(saved.start_minute, edit === "time" ? 685 : 675);
+          assert.equal(Number(saved.starts_at_ms), expected);
+          assert.equal(Number(saved.ends_at_ms), expected + (edit === "minutes" ? 1200000 : 900000));
+        }
+        console.log(width, plan, preference, "SQL title, minutes, start saved");
+      }
+    },
+  },
 ];

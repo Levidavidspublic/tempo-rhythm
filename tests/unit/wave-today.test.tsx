@@ -155,3 +155,41 @@ test("changing preferences leaves the saved plan's proposal valid in either dire
     expect(dayPreview({ ...payload, startMinute: minute - 60 }, plan, preference).repair).toBe(true);
   }
 });
+
+for (const [plan, preference, minute] of [
+  ["Europe/Paris", "Europe/London", 735],
+  ["Europe/London", "Europe/Paris", 675],
+  ["UTC", "Etc/GMT-1", 675],
+  ["Etc/GMT-1", "UTC", 735],
+] as const) {
+  for (const edit of ["title", "minutes", "time"]) {
+    test(`${plan} plan, ${preference} preference, edit only ${edit}`, async () => {
+      const { dayProposal } = await import("../../apps/web/components/flow/Plan");
+      const { editFields, editedPayload } = await import("../../apps/web/components/flow/ProposalCard");
+      const { words } = await import("../../apps/web/lib/time/words");
+      const startsAtMs = Date.parse("2026-12-24T11:15Z");
+      const payload = { title: "Read", startsAtMs, endsAtMs: startsAtMs + 900000,
+        localDate: "2026-12-24", startMinute: minute, durationMinutes: 15 };
+      const card: Proposal = {
+        id: "idea", kind: "block", title: payload.title, payload,
+        from: { area: "coach", id: "today" }, confidence: 0.75, why: null,
+        createdAt: 1, status: "pending", undoUntil: null,
+      };
+      for (const screen of ["today", "plan"] as const) {
+        const { proposal, cal } = dayProposal(card, plan, preference, screen);
+        expect(proposal.payload).toBe(payload);
+        const zone = screen === "plan" ? plan : preference;
+        expect(proposal.why).toContain(words(zone).range(startsAtMs, payload.endsAtMs)
+          + (screen === "plan" ? ` (${plan})` : ""));
+        const fields = Object.fromEntries(editFields(proposal, cal).map(f => [f.name, f.value]));
+        fields[edit] = edit === "title" ? "Draw" : edit === "minutes" ? "20" : minute === 735 ? "12:25" : "11:25";
+        const start = startsAtMs + (edit === "time" ? 600000 : 0);
+        const duration = edit === "minutes" ? 20 : 15;
+        expect(editedPayload(proposal, fields, cal)).toEqual({
+          ...payload, title: edit === "title" ? "Draw" : "Read", durationMinutes: duration,
+          startMinute: minute + (edit === "time" ? 10 : 0), startsAtMs: start, endsAtMs: start + duration * 60000,
+        });
+      }
+    });
+  }
+}
