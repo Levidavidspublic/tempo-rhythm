@@ -224,7 +224,7 @@ describe("a personal mailbox", () => {
     const opened = await get(link.slice(ORIGIN.length));
     expect(opened.status).toBe(200);
     expect(await opened.text()).toContain(fresh);
-    const html = await (await get(`/__inbox?key=${KEY}`)).text();
+    const html = await (await get(`/__inbox?key=${KEY}&make=1`)).text();
     expect(html).toContain("<form");
     expect(html).toContain('name="email"');
     for (const path of [`/__inbox`, `/__inbox?key=wrong`, personalPath(fresh)]) {
@@ -255,6 +255,154 @@ describe("a personal mailbox", () => {
     inbox.request(alpha);
     time += 10 * 60_000;
     expect(await (await get(personalPath(alpha))).text()).not.toMatch(/<strong>\d{6}<\/strong>/);
+  });
+
+  test("the full mailbox has a link to a form page that does not refresh", async () => {
+    const { get } = front(nothing);
+    const inbox = await (await get(`/__inbox?key=${KEY}`)).text();
+    expect(inbox).toContain('http-equiv="refresh"');
+    expect(inbox).toContain("Make a personal mailbox");
+    expect(inbox).not.toContain("<form");
+    expect(inbox).not.toContain('name="email"');
+    const form = await get(`/__inbox?key=${KEY}&make=1`);
+    expect(form.status).toBe(200);
+    expect(headers(form)).toEqual(closed);
+    const page = await form.text();
+    expect(page).toContain("<form");
+    expect(page).toContain('name="email"');
+    expect(page).toContain('name="key"');
+    expect(page).not.toContain('http-equiv="refresh"');
+    expect(page).toMatch(/Back to all codes|way back/i);
+    expect((await get(`/__inbox?make=1`)).status).toBe(403);
+    expect((await get(`/__inbox?key=wrong&make=1`)).status).toBe(403);
+  });
+
+  test("the form sends the full key in the body, and the result page has a relative personal link", async () => {
+    const { get } = front(nothing);
+    const fresh = "form-tester@example.invalid";
+    const asked = await get(`/__inbox`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `key=${encodeURIComponent(KEY)}&email=${encodeURIComponent(fresh)}`,
+    });
+    expect(asked.status).toBe(200);
+    expect(headers(asked)).toEqual(closed);
+    const page = await asked.text();
+    expect(page).toContain(fresh);
+    expect(page).toContain("Copy");
+    expect(page).toContain("Make another");
+    expect(page).toContain("Back to all codes");
+    expect(page).toContain(`href="${personalPath(fresh).replaceAll("&", "&amp;")}"`);
+    expect(personalPath(fresh)).not.toContain(KEY);
+    const nonce = asked.headers.get("content-security-policy")?.match(/'nonce-([^']+)'/)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(asked.headers.get("content-security-policy")).toMatch(/script-src 'nonce-/);
+    expect(asked.headers.get("content-security-policy")).not.toMatch(/script-src[^;]*unsafe-inline/);
+    expect(page).toContain(`nonce="${nonce}"`);
+    expect(page).toContain("location.origin");
+    const opened = await get(personalPath(fresh));
+    expect(opened.status).toBe(200);
+    expect(await opened.text()).toContain(fresh);
+  });
+
+  test("a mistyped address with the right key stays on the form, and a wrong key is still 403", async () => {
+    const { get } = front(nothing);
+    const typed = "not-an-address";
+    const bad = await get(`/__inbox`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `key=${encodeURIComponent(KEY)}&email=${encodeURIComponent(typed)}`,
+    });
+    expect(bad.status).toBe(200);
+    const page = await bad.text();
+    expect(page).toContain("That is not a full email address.");
+    expect(page).toContain(typed);
+    expect(page).toContain('name="email"');
+    expect(page).not.toContain('http-equiv="refresh"');
+    const denied = await get(`/__inbox`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `key=wrong&email=${encodeURIComponent(typed)}`,
+    });
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).toBe(refused);
+  });
+
+  test("TEMPO_LINK_ORIGIN wins on the shown address, and a header from outside does not", async () => {
+    const named = "https://named.example";
+    const { get } = front(nothing, { origin: named });
+    const fresh = "origin-tester@example.invalid";
+    const asked = await get(`/__inbox`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-forwarded-host": "evil.example",
+        "x-forwarded-proto": "https",
+      },
+      body: `key=${encodeURIComponent(KEY)}&email=${encodeURIComponent(fresh)}`,
+    });
+    const page = await asked.text();
+    expect(page).toContain(named);
+    expect(page).not.toContain("evil.example");
+    expect(page).toContain(`href="${personalPath(fresh).replaceAll("&", "&amp;")}"`);
+  });
+
+  test("every answer on the mailbox path has no-store, no-referrer and noindex", async () => {
+    const { get } = front(nothing);
+    for (const method of ["HEAD", "PUT", "OPTIONS", "DELETE", "PATCH"]) {
+      const answer = await get(`/__inbox?key=${KEY}`, { method });
+      expect(answer.status).toBe(404);
+      expect(headers(answer)).toEqual(closed);
+    }
+    expect(headers(await get(`/__inbox`))).toEqual(closed);
+    expect(headers(await get(`/__inbox?key=${KEY}`))).toEqual(closed);
+  });
+
+  test("a link made behind a forwarder with another host name opens", async () => {
+    const inbox = makeInbox(four);
+    const handler = makeFront({
+      app: "http://127.0.0.1:9",
+      insforgeAddress: ADDRESS,
+      insforge: async () => Response.json({}),
+      service: "server-only-key",
+      inbox,
+      inboxKey: KEY,
+      mailboxKey: MAILBOX,
+      ai: FAKE_MODEL,
+    });
+    const door = openDoor(0, handler);
+    servers.push(door);
+    const frontOrigin = `http://127.0.0.1:${door.port}`;
+    const proxy = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req) => {
+        const url = new URL(req.url);
+        return fetch(frontOrigin + url.pathname + url.search, {
+          method: req.method,
+          headers: req.headers,
+          body: req.method === "GET" || req.method === "HEAD" ? undefined : req.body,
+          redirect: "manual",
+        });
+      },
+    });
+    servers.push(proxy);
+    const other = `http://localhost:${proxy.port}`;
+    expect(other).not.toBe(frontOrigin);
+    const fresh = "forwarded-tester@example.invalid";
+    const asked = await fetch(`${other}/__inbox`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `key=${encodeURIComponent(KEY)}&email=${encodeURIComponent(fresh)}`,
+    });
+    expect(asked.status).toBe(200);
+    const page = await asked.text();
+    const href = page.match(/href="(\/__inbox\?email=[^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
+    expect(href).toBe(personalPath(fresh));
+    const opened = await fetch(other + href);
+    expect(opened.status).toBe(200);
+    expect(await opened.text()).toContain(fresh);
+    expect(page).not.toContain(frontOrigin);
   });
 });
 
@@ -663,6 +811,32 @@ describe("the settings of a start", () => {
     } finally {
       rmSync(dir, { recursive: true });
     }
+  });
+
+  test("TEMPO_LINK_ORIGIN is read as an origin, and an unreadable value stops the start", () => {
+    const run = (origin: string) => {
+      const child = Bun.spawnSync([process.execPath, "scripts/tempo-link.ts", "--check"], {
+        cwd: tree,
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          TEMPO_LINK_ORIGIN: origin,
+          TEMPO_LINK_DIR: "/tmp/not-made-origin",
+          TEMPO_LINK_PORT: "3290",
+          TEMPO_LINK_APP_PORT: "47391",
+          TEMPO_LINK_INSFORGE_PORT: "47390",
+          TEMPO_LINK_PG_PORT: "55690",
+        },
+        stderr: "pipe",
+        stdout: "pipe",
+      });
+      return { code: child.exitCode, err: child.stderr.toString() + child.stdout.toString() };
+    };
+    const bad = run("not a url");
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toMatch(/TEMPO_LINK_ORIGIN/);
+    expect(bad.err.trim().split("\n").filter(Boolean)).toHaveLength(1);
+    expect(existsSync("/tmp/not-made-origin")).toBe(false);
   });
 
   test("a data folder keeps one mailbox secret, and a folder made at BASE gets one without losing the rest", () => {
