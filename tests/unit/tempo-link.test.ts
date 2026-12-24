@@ -7,7 +7,6 @@ import { join, resolve } from "node:path";
 import { aiEnv, DAILY_USD, FAKE_MODEL, hasRealModel, KEY_NAME, proveBudget, REAL_MODEL } from "../../scripts/link/ai";
 import { addressOf, pendingMigrations } from "../../scripts/link/database";
 import { type FrontOptions, makeFront, openDoor, toSameOrigin } from "../../scripts/link/front";
-import { git } from "../../scripts/link/git";
 import { makeInbox, toSql } from "../../scripts/link/insforge";
 
 const tree = resolve(import.meta.dir, "../..");
@@ -206,23 +205,29 @@ describe("the model", () => {
     }
   });
 
-  test("git gets PATH and HOME, and never the key", () => {
+  test("git gets PATH and HOME, and no other name", () => {
     const bin = mkdtempSync(join(tmpdir(), "tempo-link-test-"));
-    const before = { PATH: process.env.PATH, [KEY_NAME]: process.env[KEY_NAME] };
     try {
       // A stand-in git that prints the names it was given, and no values.
       writeFileSync(join(bin, "git"), "#!/bin/sh\n/usr/bin/env | /usr/bin/cut -d= -f1\n");
       chmodSync(join(bin, "git"), 0o700);
-      process.env.PATH = bin;
-      process.env[KEY_NAME] = "invented";
-      const names = git(tree, "status").trim().split("\n");
-      expect(names).toEqual(expect.arrayContaining(["PATH", "HOME"]));
+      // A child process with an invented environment, so this test never touches the real one.
+      const child = Bun.spawnSync(
+        [
+          process.execPath,
+          "-e",
+          `const { git } = await import(${JSON.stringify(join(tree, "scripts/link/git.ts"))});
+          console.log(JSON.stringify({ own: Object.keys(process.env), git: git(".", "status").trim().split("\\n") }));`,
+        ],
+        { cwd: bin, env: { PATH: bin, HOME: bin, INVENTED_KEY: "invented", INVENTED_SETTING: "invented" } }
+      );
+      expect(child.exitCode).toBe(0);
+      const names = JSON.parse(child.stdout.toString()) as { own: string[]; git: string[] };
+      expect(names.own).toEqual(expect.arrayContaining(["INVENTED_KEY", "INVENTED_SETTING"]));
+      expect(names.git).toEqual(expect.arrayContaining(["PATH", "HOME"]));
       // The shell adds these three by itself.
-      expect(names.filter((name) => !["PATH", "HOME", "PWD", "SHLVL", "_"].includes(name))).toEqual([]);
+      expect(names.git.filter((name) => !["PATH", "HOME", "PWD", "SHLVL", "_"].includes(name))).toEqual([]);
     } finally {
-      for (const [name, value] of Object.entries(before))
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
       rmSync(bin, { recursive: true });
     }
   });
