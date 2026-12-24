@@ -44,7 +44,7 @@ const groups = {
   ],
   calendar: ["plan", "calendar", "tracking", "movement", "breathwork"],
   notes: ["notes", "page", "newPage", "study"],
-  coach: ["coach", "chat", "jobs", "history"],
+  coach: ["coach", "chat", "jobs", "rooms", "agentMap", "guide", "history"],
   templates: [
     "templates",
     "sketch",
@@ -64,6 +64,7 @@ const groups = {
     "founder",
     "memory",
     "importMemory",
+    "aiKeys",
     "integrations",
     "privacy",
     "approvals",
@@ -137,7 +138,7 @@ export function Rail({ screen, go }: NavProps) {
         <kbd dir="ltr">⌘ K</kbd>
       </Button>
       <nav aria-label="Main">
-        {(["today", "plan", "tasks", "coach", "chat", "jobs", "dump"] as const).map(link)}
+        {(["today", "plan", "tasks", "coach", "chat", "jobs", "rooms", "agentMap", "guide", "dump"] as const).map(link)}
       </nav>
       <nav aria-label="Pages">
         <p className="eyebrow">Pages</p>

@@ -1,9 +1,15 @@
 import type { ReactNode } from "react";
+import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
+import { RoomsScreen } from "@/components/rooms/RoomList";
+import { RoomScreen } from "@/components/rooms/RoomView";
 import { Access, AccessLink, AgentAlerts } from "./Access";
+import { AgentMap } from "./AgentMap";
+import { AiKeys } from "./AiKeys";
 import { Calendar } from "./Calendar";
 import { Capture } from "./Capture";
 import { Chat, Coach } from "./Coach";
 import { Explore } from "./Explore";
+import { Guide } from "./Guide";
 import { Jobs } from "./Jobs";
 import { Life } from "./Life";
 import { Memories } from "./Memory";
@@ -14,7 +20,20 @@ import type { Screen } from "./routes";
 import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { Today } from "./Today";
-import { To } from "./ui";
+import { Empty, To, useFlow } from "./ui";
+// The wave 3 areas' own styles. The wave 1 ones load from flow.css.
+import "./areas/rooms.css";
+import "./areas/updates.css";
+import "./areas/keys.css";
+import "./areas/guide.css";
+
+/** The list, one room, or every card that waits for a yes. Practice never calls the server. */
+function Rooms() {
+  const { screen, id, mock } = useFlow();
+  if (mock) return <Empty>Rooms are off in practice.</Empty>;
+  if (screen === "needsYou") return <NeedsYouScreen />;
+  return screen === "room" ? <RoomScreen key={id} id={id} /> : <RoomsScreen />;
+}
 
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
 export function Content({ screen }: { screen: Screen }): ReactNode {
@@ -63,6 +82,16 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
       return <Chat />;
     case "jobs":
       return <Jobs />;
+    case "rooms":
+    case "room":
+    case "needsYou":
+      return <Rooms />;
+    case "agentMap":
+      return <AgentMap />;
+    case "aiKeys":
+      return <AiKeys />;
+    case "guide":
+      return <Guide />;
     case "memory":
     case "importMemory":
       return <Memories />;

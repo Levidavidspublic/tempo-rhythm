@@ -61,9 +61,9 @@ describe("chat and jobs in the Workspace", () => {
     for (const { en, he } of [routes.chat, routes.jobs]) expect(he).toBe(en);
   });
   test("the older shell's other screens stay closed", async () => {
-    for (const path of ["/rooms", `/rooms/${uuid()}`, "/needs-you", "/settings/ai-keys", "/chat/x", "/jobs/x"])
+    // A room and /needs-you opened with wave 3: tempo-wave3-base.test.tsx.
+    for (const path of ["/connect", "/voice", "/chat/x", "/jobs/x"])
       expect((await betaProxy(request(path), session("approved"))).status).toBe(404);
-    for (const key of ["rooms", "room", "needsYou", "aiKeys"]) expect(key in routes).toBe(false);
   });
   test("/jobs has a page, and both screens can be reached from the menu", () => {
     expect(existsSync(join(ROOT, "apps/web/app/(tempo)/jobs/page.tsx"))).toBe(true);
@@ -94,11 +94,8 @@ describe("the beta proxy", () => {
       "/api/flow",
       "/api/flow/proposals",
       "/api/flow/tick",
-      "/api/flow/rooms",
       "/api/flow/Today",
-      "/api/rooms",
       "/api/rooms/agent-reply",
-      "/api/ai-keys",
       "/api/sources",
       "/api/chat2",
     ])
@@ -139,10 +136,10 @@ describe("POST /api/flow/tick", () => {
       expect(r.status).toBe(200);
       answers.push(await r.json());
     }
-    expect(answers[0]).toEqual({ ok: true, reach: "ok", jobs: "ok" });
+    expect(answers[0]).toEqual({ ok: true, reach: "ok", jobs: "ok", updates: "ok" });
     expect(answers[1]).toEqual(answers[0]);
   });
-  test("gives both areas the same moment, and one failure does not stop the other", async () => {
+  test("gives the three areas the same moment, and one failure does not stop the others", async () => {
     const seen: [string, number][] = [];
     const out = await runTick(1234, {
       reach: async (now) => {
@@ -152,9 +149,12 @@ describe("POST /api/flow/tick", () => {
       jobs: async (now) => {
         seen.push(["jobs", now]);
       },
+      updates: async (now) => {
+        seen.push(["updates", now]);
+      },
     });
-    expect(seen.sort()).toEqual([["jobs", 1234], ["reach", 1234]]);
-    expect(out).toEqual({ ok: false, reach: "failed", jobs: "ok" });
+    expect(seen.sort()).toEqual([["jobs", 1234], ["reach", 1234], ["updates", 1234]]);
+    expect(out).toEqual({ ok: false, reach: "failed", jobs: "ok", updates: "ok" });
   });
   test("takes a clock from the body only with the fake AI", async () => {
     const { tickClock } = await import("../../apps/web/app/api/flow/tick/run");
@@ -415,8 +415,13 @@ describe("ProposalCard", () => {
   });
 });
 
+// The six of waves 0 and 1. The wave 3 areas have the same checks in tempo-wave3-base.test.tsx.
+const areas0 = ["today", "capture", "pages", "coach", "reach", "jobs"] as const;
 describe("one set of files per area", () => {
-  test.each([...flowAreas])("%s has a handler, a route, canned replies, a stylesheet, a test, a walk file and a function", (area) => {
+  test("the six are still areas", () => {
+    for (const area of areas0) expect(flowAreas).toContain(area);
+  });
+  test.each([...areas0])("%s has a handler, a route, canned replies, a stylesheet, a test, a walk file and a function", (area) => {
     const areas = readFileSync(join(ROOT, "insforge/migrations/20261223100100_lead-areas.sql"), "utf8");
     for (const path of [
       `apps/web/lib/server/ops/flow/${area}.ts`,
@@ -430,7 +435,7 @@ describe("one set of files per area", () => {
     expect(areas).toContain(`create function public.flow_${area}(u uuid, op text, a jsonb) returns jsonb`);
     expect(readFileSync(join(ROOT, "apps/web/components/flow/flow.css"), "utf8")).toContain(`areas/${area}.css`);
   });
-  test.each([...flowAreas])("%s loads its canned replies with its handler", (area) => {
+  test.each([...areas0])("%s loads its canned replies with its handler", (area) => {
     expect(readFileSync(join(ROOT, `apps/web/lib/server/ops/flow/${area}.ts`), "utf8")).toContain(
       `import "../../../ai/fakes/${area}";`
     );
