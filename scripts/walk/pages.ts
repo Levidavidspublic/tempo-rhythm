@@ -363,7 +363,177 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 	},
 }));
 
+const header = tempoFence({ type: "page-meta", id: newTaskBlock("meta").id, v: 1, data: { pageType: "plain", tags: [] } });
+const template = tempoFence({ type: "template", id: newTaskBlock("template").id, v: 1,
+	data: { name: "Sample", tokens: [], isDefault: false, origin: "user", forPageType: "plain", status: "live", enabled: true } });
+
+const keepSteps: AreaStep[] = [
+	...["web", "Preview", "handle", "header", "different header", "drag template", "drag damaged", "drag header"].map((name): AreaStep => ({
+		name: "Keep " + name,
+		async run(area) {
+			const { page, flow, rows, user, button, width } = area;
+			const title = "Keep " + name + width;
+			const atom = name === "drag template" ? template : name === "drag damaged" ? tempoFence(call).replace("later", "invalid") : header;
+			const body = name === "web" ? "" : name.startsWith("drag")
+				? "- [ ] item\n\nHello\n\n" + atom + "\nTail\n"
+				: name.includes("header") ? header + "\n" + original : original;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${title},${body},1,1) returning id`;
+			const read = async () => (await rows`select body from notes where user_id=${user.id} and id=${note.id}`)[0].body as string;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const press = (key: string) => page.keyboard.press(key);
+			await editor.waitFor();
+			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+			if (name === "Preview" || name === "web") {
+				if (name === "Preview") {
+					await button("Preview").click();
+					await page.locator(".prose").first().evaluate(node => {
+						const range = document.createRange();
+						range.selectNodeContents(node.parentElement!);
+						window.getSelection()!.removeAllRanges();
+						window.getSelection()!.addRange(range);
+					});
+					await press("Control+c");
+					await button("Edit").click();
+				} else {
+					await page.evaluate(async () => {
+						const html = '<ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" checked disabled> tea</li><li><label><input type="checkbox"> milk</label></li></ul>';
+						await navigator.clipboard.write([new ClipboardItem({
+							"text/plain": new Blob(["tea\\nmilk"], {type: "text/plain"}),
+							"text/html": new Blob([html], {type: "text/html"}),
+						})]);
+					});
+				}
+				expect(await page.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain("text/html");
+				await editor.click();
+				await press("Control+a");
+				await press("Control+v");
+			} else if (name.startsWith("drag")) {
+				await editor.getByText("Hello").click();
+				await press("Home");
+				await press("Control+Shift+End");
+				await editor.scrollIntoViewIfNeeded();
+				const from = (await editor.getByText("Hello").boundingBox())!;
+				const to = (await editor.getByText("item").boundingBox())!;
+				await page.mouse.move(from.x + 10, from.y + 18);
+				await page.mouse.down();
+				await page.mouse.move(from.x + 22, from.y + 18, { steps: 5 });
+				await page.mouse.move(to.x + 55, to.y + 18, { steps: 15 });
+				await page.mouse.up();
+				await expect(page.locator(".page-drop-notice")).toBeVisible();
+			} else if (name === "handle") {
+				await button("Move block 3").dragTo(editor.locator("li p"));
+				await expect(editor.locator(":scope > .page-tempo + ul")).toHaveCount(1);
+			} else {
+				await page.getByText("Markdown source", { exact: true }).click();
+				await page.getByLabel("Edit the whole page").click();
+				await press("Control+a");
+				await press("Control+c");
+				if (name === "different header") await page.evaluate(async () =>
+					navigator.clipboard.writeText((await navigator.clipboard.readText()).replace("plain", "weekly")));
+				await press("Control+End");
+				await press("Enter");
+				await press("Control+v");
+			}
+			await save(area);
+			const saved = await read();
+			await page.reload();
+			await editor.waitFor();
+			if (name.startsWith("drag")) expect(saved).toBe(body);
+			else if (name === "web") {
+				await expect(editor.locator("li p")).toHaveText(["tea", "milk"]);
+				await expect(editor.locator("li input").first()).toBeChecked();
+				await expect(editor.locator("li input").last()).not.toBeChecked();
+			} else {
+				await expect(editor.locator(":scope > .page-tempo input")).toHaveCount(name.includes("header") ? 2 : 1);
+				await expect(editor.locator("li input").first()).toBeChecked();
+				if (name === "Preview") expect(saved).not.toContain(call.id);
+				if (name === "handle") await expect(editor.locator(":scope > .page-tempo + ul")).toHaveCount(1);
+				if (name.includes("header")) {
+					expect(saved.startsWith(header)).toBe(true);
+					expect(saved.match(/Hello/g)).toHaveLength(2);
+					if (name === "different header") await expect(editor).toContainText("weekly");
+					else expect(saved.match(/page-meta/g)).toHaveLength(1);
+				}
+			}
+			await save(area);
+			expect(await read()).toBe(saved);
+		},
+	})),
+	{
+		name: "One task",
+		async run(area) {
+			const { flow, rows, user, page, button, width } = area;
+			const title = "One shared task " + width;
+			await flow("notes/new");
+			await write(page.locator("input[name=title]"), "Shared " + width);
+			await button("Start blank").click();
+			await write(page.getByLabel("Inline task", { exact: true }), title);
+			await button("Insert").click();
+			await save(area);
+			const path = new URL(page.url()).pathname.slice(1);
+			const places = [path, "tasks", "daily-note"];
+			const read = () => rows`select id,status from tasks where user_id=${user.id} and title=${title}`;
+			const first = await read();
+			expect(first).toHaveLength(1);
+			const box = page.getByRole("checkbox", { name: title, exact: true });
+			for (const place of places) for (const checked of [true, false]) {
+				await flow(place);
+				await box.click();
+				await expect.poll(async () => Array.from(await read())).toEqual([{id: first[0].id, status: checked ? "done" : "todo"}]);
+				await page.reload();
+				await expect(box).toBeChecked({ checked });
+				for (const other of places.filter(p => p !== place)) {
+					await flow(other);
+					await expect(box).toBeChecked({ checked });
+				}
+			}
+		},
+	},
+]	{
+		name: "Return to list",
+		async run({ flow, page, rows, user, width }) {
+			const prefix = "Browse " + width;
+			await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				select ${user.id}, ${prefix}::text || ' ' || i, 'Reading', i, i from generate_series(1,30) i`;
+			await flow("notes");
+			const filter = page.getByLabel("Search pages");
+			await write(filter, prefix);
+			const row = page.locator(".note-row").nth(19);
+			const peek = row.getByRole("button", { name: /^Preview/ });
+			const session = await page.context().newCDPSession(page);
+			async function tap(target: typeof peek) {
+				const box = (await target.boundingBox())!;
+				await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{x: box.x + box.width/2, y: box.y + box.height/2}] });
+				await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+			}
+			for (const mode of ["mouse", "keyboard", "touch"]) {
+				await row.evaluate(el => el.scrollIntoView({block: "center"}));
+				await peek.focus();
+				const top = async () => (await row.boundingBox())!.y;
+				const at = await top();
+				if (mode === "touch") await tap(peek);
+				else if (mode === "keyboard") await page.keyboard.press("Enter");
+				else await peek.click();
+				const dialog = page.getByRole("dialog");
+				await expect(dialog).toContainText("Reading");
+				const close = dialog.getByRole("button", {name: "Close"});
+				if (mode === "touch") await tap(close);
+				else if (mode === "keyboard") await page.keyboard.press("Escape");
+				else await close.click();
+				await expect(dialog).toHaveCount(0);
+				await expect(peek).toBeFocused();
+				await expect(filter).toHaveValue(prefix);
+				expect(await top()).toBe(at);
+			}
+			await session.detach();
+		},
+	},
+];
+
 export const steps: AreaStep[] = [
+	...keepSteps,
 	...typingSteps,
 	{
 		name: "daily",

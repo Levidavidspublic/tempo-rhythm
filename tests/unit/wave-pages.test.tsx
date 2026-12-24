@@ -279,3 +279,50 @@ test("drag guard distinguishes task selections from ordinary text", async () => 
 		await editor.destroy();
 	}
 });
+
+import { emptyPage } from "../../apps/web/lib/insforge/flow/markdown";
+import { parseTempoBlocks } from "@tempo/utils";
+
+test("doubling a page keeps one header, both paragraphs and independent tasks", () => {
+	const header = emptyPage("plain");
+	const page = header + "Morning\n" + task;
+	const saved = uniqueTaskIds(page + page);
+	expect(saved.startsWith(header)).toBe(true);
+	expect(saved.match(/Morning/g)).toHaveLength(2);
+	expect(saved.match(/page-meta/g)).toHaveLength(1);
+	expect(parseTempoBlocks(saved).filter(p => p.kind === "valid")).toHaveLength(3);
+	const other = uniqueTaskIds(page + header.replace("plain", "weekly") + "Evening");
+	expect(other).toContain("weekly");
+	expect(other).toContain("Evening");
+	expect(parseTempoBlocks(other).filter(p => p.kind !== "markdown")).toHaveLength(2);
+	expect(uniqueTaskIds(other)).toBe(other);
+});
+
+test("selected content containing any Tempo atom cannot be dropped into a list", async () => {
+	const editor = await createPageEditor("").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const parse = ctx.get<(s: string) => State["doc"]>("parser");
+			for (const source of [emptyPage("daily"), task.replace("later", "damaged"), task.replace("task", "template")])
+				expect(hasTask(parse("Before\n\n" + source + "After").content)).toBe(true);
+		});
+	} finally {
+		await editor.destroy();
+	}
+});
+
+test("only validated task blocks go to the page save operation", async () => {
+	await pages({
+		u: "owner", op: "save_tasks",
+		input: { noteId: target, title: "Day", body: task + task.replace("later", "invalid"), dueAt: 1, tasks: ["forged"] },
+		db: async (name, args) => {
+			expect(name).toBe("flow_pages");
+			expect(args.u).toBe("owner");
+			expect(args.a).toMatchObject({ tasks: [{ source: task, block: newTaskFromSource() }] });
+			return {};
+		},
+	});
+	function newTaskFromSource() {
+		return JSON.parse(task.split("\n")[1]);
+	}
+});
