@@ -10,3 +10,163 @@
   margin: 0;
   padding-inline-start: var(--tp-space-5);
 }
+
+.tf[data-tempo-flow] .content:has(.coach-space) {
+  max-width: 800px;
+  padding: clamp(12px, 2vw, 24px);
+  margin-block: 12px;
+}
+.tf[data-tempo-flow] .content:has(.coach-space) > .page-head {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-space {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 680px;
+  margin-inline: auto;
+  height: calc(100dvh - 164px);
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .coach-head,
+.tf[data-tempo-flow] .coach-row,
+.tf[data-tempo-flow] .coach-used {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+}
+.tf[data-tempo-flow] .coach-head {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .coach-head h1 {
+  font-size: 24px;
+  margin-inline-end: auto;
+}
+.tf[data-tempo-flow] .coach-head button,
+.tf[data-tempo-flow] .coach-row button,
+.tf[data-tempo-flow] .coach-used button,
+.tf[data-tempo-flow] .tp-chat-history button {
+  padding-inline: 6px;
+  font-size: 15px;
+  min-height: 44px;
+}
+.tf[data-tempo-flow] .coach-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding: 5px;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+.tf[data-tempo-flow] .coach-space :is(section:not(.proposal-card), .paper, .tp-msg) {
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .coach-start p {
+  font: 400 22px / 1.4 var(--tp-font-serif, serif);
+  margin-block: 16px;
+}
+.tf[data-tempo-flow] .coach-space .tp-msg {
+  display: flex;
+  width: 100%;
+  margin: 0 0 20px;
+  font-size: 17px;
+}
+.tf[data-tempo-flow] .coach-space .tp-msg__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.tf[data-tempo-flow] .tp-msg[data-role="user"] [data-slot="message-content"] {
+  margin-inline-start: auto;
+  width: fit-content;
+  max-width: 84%;
+  padding: 12px 16px;
+  border-radius: 14px 14px 2px 14px;
+  background: var(--tp-accent-wash);
+  color: var(--tp-ink);
+}
+.tf[data-tempo-flow] .coach-used {
+  flex-wrap: wrap;
+  color: var(--tp-ink-muted);
+  border-top: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .coach-used button {
+  margin-inline-start: auto;
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] {
+  display: grid;
+  gap: 0;
+  padding: 6px;
+  background: var(--tp-input);
+  border: 1px solid var(--tp-line);
+  border-radius: 14px;
+  box-shadow: var(--tp-shadow-lift);
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea {
+  resize: none;
+  width: 100%;
+  min-height: 44px;
+  height: 48px;
+  max-height: 104px;
+  padding: 8px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  font-size: 17px;
+}
+.tf[data-tempo-flow] .coach-row > button {
+  min-width: 44px;
+}
+.tf[data-tempo-flow] .coach-row .voice-off {
+  margin-inline-start: auto;
+  gap: 4px;
+}
+.tf[data-tempo-flow] .coach-row [data-slot="field-label"] > span:first-child,
+.tf[data-tempo-flow] .coach-row label > span:first-child,
+.tf[data-tempo-flow] .tp-chat-history .tp-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.tf[data-tempo-flow] .coach-row [role="combobox"] {
+  border-radius: 24px;
+  width: auto;
+}
+.tf[data-tempo-flow] .coach-row input[hidden] {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-space :focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
+@container (max-width: 440px) {
+  .tf[data-tempo-flow] .coach-row .voice-off {
+    flex-direction: column;
+    font-size: 13px;
+    line-height: 1;
+  }
+  .tf[data-tempo-flow] .coach-row button,
+  .tf[data-tempo-flow] .coach-head button {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 640px) {
+  .tf[data-tempo-flow] .coach-space {
+    height: calc(100dvh - 186px - env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf[data-tempo-flow] .coach-space * {
+    animation: none;
+    transition: none;
+  }
+}
