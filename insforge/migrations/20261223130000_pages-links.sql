@@ -14,7 +14,8 @@ returns table(target uuid, heading text)
 language sql stable set search_path = pg_catalog, pg_temp as $$
   select distinct n.id, coalesce(m[2],'')
     from regexp_matches(source, '\]\(/notes/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})(?:#([^()[:space:]]{1,200}))?\)', 'g') m
-    join public.notes n on n.id=m[1]::uuid and n.user_id=owner_id and n.deleted_at is null
+    -- Retain same-owner targets through soft removal. Reads filter removed pages.
+    join public.notes n on n.id=m[1]::uuid and n.user_id=owner_id
 $$;
 create function public.pages_index_links() returns trigger
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$

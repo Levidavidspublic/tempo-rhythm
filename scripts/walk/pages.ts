@@ -23,6 +23,11 @@ export async function checkPages(rows: AreaWalk["rows"], a: string, b: string) {
 		)[0].r;
 	expect((await links(a)).back[0].id).toBe(id);
 	expect((await links(b)).error).toBe("missing");
+	await rows`update notes set deleted_at=10 where id=${target.id}`;
+	await rows`update notes set body=body || ' edited' where id=${id}`;
+	expect((await links(a)).error).toBe("missing");
+	await rows`update notes set deleted_at=null where id=${target.id}`;
+	expect((await links(a)).back[0].id).toBe(id);
 	const visible =
 		await rows`select * from notes where user_id=${a} and id=${id}`;
 	expect(visible).toHaveLength(1);
