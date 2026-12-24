@@ -123,6 +123,7 @@ const values = `
       </React.Fragment>)}
       <form id="none"><Tabs defaultValue="b"><TabsList><TabsTrigger value="a">Ann</TabsTrigger><TabsTrigger value="b">Ben</TabsTrigger><TabsTrigger value="c" disabled>Cat</TabsTrigger></TabsList>
         <TabsContent value="a">About Ann</TabsContent><TabsContent value="b">About Ben</TabsContent></Tabs>
+        <Field label="Odd" id="odd" className="mine" dir="rtl" aria-describedby="why" type="range" min={0} max={5} step={2} />
         <ToggleGroup type="single" defaultValue="b" aria-label="Toggles"><ToggleGroupItem value="a">One</ToggleGroupItem><ToggleGroupItem value="b">Two</ToggleGroupItem></ToggleGroup></form>
       <Progress aria-label="Some" value={2} max={4} /><Progress aria-label="Percent" value={30} />
       <Progress aria-label="Under" value={-3} max={4} /><Progress aria-label="Over" value={9} max={4} />
@@ -228,6 +229,7 @@ describe("what the server draws", () => {
     expect(renderToStaticMarkup(h(Area, { label: "A" }))).toMatch(/dir="auto" rows="5"|rows="5" dir="auto"/);
     expect(renderToStaticMarkup(h(Empty, null, "No plans yet."))).toContain("No plans yet.");
     expect(renderToStaticMarkup(h(Empty))).not.toContain("<button");
+    expect(renderToStaticMarkup(h(Empty)).match(/[.!?](?=\s|<)/g)).toHaveLength(1);
   });
   test("the parts use tokens, one primitive base and no second theme", () => {
     const folder = join(web, "components/ui");
@@ -490,7 +492,7 @@ describe("a value is drawn, said and sent the same", () => {
   test("each part sends one entry, the one a person sees, and nothing when it is off", async () => {
     const t = await open(1280, "light", valuesJs);
     const start: Record<string, string[]> = {
-      range: ["range=2"], set: ["set=7"], held: ["held=4"], plain: ["plain=0"], pair: ["pair[]=20", "pair[]=60"],
+      range: ["range=5"], set: ["set=7"], held: ["held=4"], plain: ["plain=0"], pair: ["pair[]=20", "pair[]=60"],
       list: ["list=b"], select: ["select=b"], ticked: ["ticked=yes"], empty: [], on: ["on=on"], off: [],
       radio: ["radio=b"], unset: [], town: ["town=haifa"], day: ["day=2026-12-24"], none: [],
     };
@@ -505,6 +507,24 @@ describe("a value is drawn, said and sent the same", () => {
     await t.close();
   }, 60000);
 
+  test("a range field with no value starts where the browser's own does, and keeps what the screen gave it", async () => {
+    const t = await open(1280, "light", valuesJs);
+    const native = await t.page.evaluate(() =>
+      [[2, 8, 1], [0, 5, 2]].map(([min, max, step]) => {
+        const box = document.createElement("div");
+        box.innerHTML = `<input type="range" min="${min}" max="${max}" step="${step}">`;
+        return box.querySelector("input")!.value;
+      })
+    );
+    const odd = t.page.getByRole("slider", { name: "Odd" });
+    expect([(await entries(t.page, "range"))[0], await odd.getAttribute("aria-valuenow")]).toEqual([`range=${native[0]}`, native[1]]);
+    expect(await odd.getAttribute("aria-describedby")).toBe("why");
+    const root = t.page.locator("#odd");
+    expect(await root.getAttribute("dir")).toBe("rtl");
+    await seen(root).toHaveClass(/\bmine\b/);
+    await t.close();
+  }, 60000);
+
   for (const width of [390, 1280])
     test(`a slider at ${width}: by key, by thumb and after a reset, one entry for each handle`, async () => {
       const t = await open(width, "light", valuesJs);
@@ -514,7 +534,7 @@ describe("a value is drawn, said and sent the same", () => {
         await sends(t.page, form, wanted.map((v) => `${name}=${v}`));
         await seen.poll(() => said(form)).toEqual(wanted);
       };
-      for (const [form, first, next, last] of [["range", "2", "3", "8"], ["set", "7", "8", "10"], ["plain", "0", "1", "100"]]) {
+      for (const [form, first, next, last] of [["range", "5", "6", "8"], ["set", "7", "8", "10"], ["plain", "0", "1", "100"]]) {
         expect(await t.page.locator(`form#${form} [role=slider]`).count()).toBe(1);
         await handles(form).focus();
         await t.page.keyboard.press("ArrowRight");

@@ -9,6 +9,9 @@ const pick = async (list: Locator, value: string) => {
   await list.click();
   await list.page().locator(`[role=option][data-value="${value}"]`).click();
 };
+/** What the form around a list would send for it. */
+const sent = (list: Locator) =>
+  list.evaluate((el: HTMLButtonElement) => new FormData(el.form!).getAll(el.dataset.name!));
 
 test("Flow only restores unsaved work in the same account and tab", async () => {
   const built = await build({
@@ -127,6 +130,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       expect(await due.inputValue()).toBe("2027-01-21");
       expect(await duration.inputValue()).toBe("35");
       for (const [name, value] of Object.entries(choices)) expect(await option(name).getAttribute("data-value")).toBe(value);
+      for (const [name, value] of Object.entries(choices)) expect(await sent(option(name))).toEqual([value]);
       await button("Close").click();
       await button("Buy camera bag").click();
       expect(await field.inputValue()).toBe("Buy lens case");
@@ -169,6 +173,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       await open();
       expect(await intention.inputValue()).toBe("Print the first proof");
       expect(await energy.getAttribute("data-value")).toBe("high");
+      expect(await sent(energy)).toEqual(["high"]);
       expect(await firstTask.isChecked()).toBe(true);
       await button("Discard draft").click();
       expect(await intention.inputValue()).toBe("");
