@@ -320,6 +320,7 @@ export const steps: AreaStep[] = [
 				["my branch is devʼs", "my branch is dev's", "branch"],
 				["my mailbox is jo+dev", "my mailbox is jodev", "mailbox"],
 				["my city is Zürich", "my city is Basel", "city"],
+				["my name is Will", "my name is Will from Brighton", "name"],
 			]) {
 				const user = `Remember that ${old}`;
 				const { id } = await call("chat_thread", "save", { title: user, user, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
@@ -349,7 +350,11 @@ export const steps: AreaStep[] = [
 						sent = "";
 						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db, env, provider, ledger });
 						const all = fold(sent);
-						assert.deepEqual([all.includes(fold(old)), all.includes(fold(next))], wanted, `${old}, ${phase}, ${chatId ? "same chat" : "new chat"}`);
+						// The new fact may hold the old words. Then they may be there only as a part of it, once.
+						const holds = fold(next).includes(fold(old));
+						const rest = holds ? all.replace(fold(next), "") : all;
+						if (phase === "corrected") assert(sent.split("\n").some((line) => /^\[M\d+\] /.test(line) && line.endsWith(`] ${next}`)), `${next} is given`);
+						assert.deepEqual([rest.includes(fold(old)), all.includes(fold(next))], wanted, `${old}, ${phase}, ${chatId ? "same chat" : "new chat"}`);
 						if (phase === "live") continue;
 						// The same question and a search when the old wordings cannot be read: nothing saved goes out.
 						const down = async (name: string, args: Record<string, unknown>) => {
