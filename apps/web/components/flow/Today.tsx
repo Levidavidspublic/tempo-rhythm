@@ -9,6 +9,7 @@ import { Reminders } from "./Reach";
 import { open, ordered, QuickAdd, TaskRow } from "./Tasks";
 import { Button, Links, levels, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
+import { PlanWithMe } from "@/lib/self/PlanWithMe";
 
 type Step = { firstStep: string; minutes: number };
 
@@ -135,6 +136,7 @@ export function Today() {
         </div>
         <Links to={["tracking", "plan", "dump"]} primary={next ? "tracking" : undefined} />
       </section>
+      {!mock && <PlanWithMe day={day} />}
       {proposals}
       <section>
         <h2>Agenda</h2>

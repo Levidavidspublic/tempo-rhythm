@@ -63,7 +63,8 @@ import {
 } from "../../sources/search";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
-import { flowSql, propose } from "./flow/proposals";
+import { flowRoute, flowSql, propose } from "./flow/proposals";
+import { ownWords, self } from "./flow/self";
 
 export const MAX_TURNS = 20;
 export const MAX_CHARS = 8000;
@@ -327,6 +328,8 @@ export async function chatOp(
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   const cards = a.cards === true;
+  // Self area: the person's own words and rules go into every answer.
+  const words = await ownWords(deps.db, u, guard);
   const stuck = stuckTurn(text, history);
   if (stuck) {
     out = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
@@ -335,7 +338,7 @@ export async function chatOp(
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial) }, async (messages) => {
-      out = await call({ messages, json: true });
+      out = await call({ messages: words ? [{ role: "system", content: words }, ...messages] : messages, json: true });
       return out.text;
     });
     memory.text = stepReply(step);
@@ -361,6 +364,7 @@ export async function chatOp(
     const system = [
       SYSTEM,
       dialMessage(dial),
+      words,
       ARTIFACT_PROMPT,
       cards ? MEMORY_PROMPT : null,
       memoryMessage(known),
@@ -464,6 +468,8 @@ export async function chatRoute(
   identity = owner,
   deps?: Partial<ChatDeps>
 ) {
+  // The self area ("Plan my day with me" and what the person brings in) has no address of its own yet. Same guards.
+  if (new URL(request.url).searchParams.get("area") === "self") return flowRoute(request, self, db, identity);
   if (
     request.headers.get("x-tempo-session") !== "1" ||
     request.headers.get("sec-fetch-site") === "cross-site" ||
