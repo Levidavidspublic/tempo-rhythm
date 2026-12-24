@@ -174,7 +174,6 @@ async function main() {
 
 	const results: [string, string][] = [];
 	let failed = false;
-	let late = 0;
 	/** Every password that was typed, to look for in the log at the end. In memory only. */
 	const typed: string[] = [];
 	function report(name: string, problem = "") {
@@ -243,28 +242,29 @@ async function main() {
 			// Drawing pages nobody looks at slows the whole walk. The session stays.
 			for (const idle of made) if (idle !== page && idle !== admin && !keep.has(idle)) await idle.goto("about:blank").catch(() => {});
 		}
-		async function post(page: Page, path: string, body: Record<string, unknown>, timeout = 30_000) {
-			const response = await page.request
-				.post(beta + path, { headers: { "content-type": "application/json", "x-tempo-session": "1" }, data: body, timeout })
-				.catch((error: Error) => {
-					throw Error(`closed or late ${path} ${/Timeout/.test(error.message) ? "timeout" : error.message.split("\n")[0].slice(0, 80)}`);
-				});
-			return { status: response.status(), data: await response.json().catch(() => null) };
-		}
 		/**
-		 * For a call that must be refused. The server now and then leaves a refused POST without an answer, on every area's
-		 * address. No answer is not a yes, so it is asked again, and the count is printed.
+		 * A call with this browser's own cookies. Playwright's own request client, run by Bun, now and then waits for an
+		 * answer that never comes, on any address. Plain fetch on the same server does not.
 		 */
+		async function call(page: Page, path: string, body?: Record<string, unknown>) {
+			const cookies = (await page.context().cookies(beta)).map((c) => `${c.name}=${c.value}`).join("; ");
+			return fetch(beta + path, {
+				method: body ? "POST" : "GET",
+				headers: { cookie: cookies, "x-tempo-session": "1", ...(body && { "content-type": "application/json" }) },
+				body: body && JSON.stringify(body),
+				redirect: "manual",
+				signal: AbortSignal.timeout(30_000),
+			}).catch(() => {
+				throw Error(`closed or late ${path}`);
+			});
+		}
+		async function post(page: Page, path: string, body: Record<string, unknown>) {
+			const response = await call(page, path, body);
+			return { status: response.status, data: await response.json().catch(() => null) };
+		}
 		async function refused(page: Page, path: string, op: string, input: Record<string, unknown> = {}) {
-			for (let i = 0; ; i++) {
-				const out = await post(page, path, { ...input, op }, 4000).catch((error: Error) => {
-					if (i === 4 || !error.message.endsWith("timeout")) throw error;
-					late++;
-				});
-				if (!out) continue;
-				if (out.status !== 403) throw Error(`closed ${path} ${out.status}`);
-				return;
-			}
+			const { status } = await post(page, path, { ...input, op });
+			if (status !== 403) throw Error(`closed ${path} ${status}`);
 		}
 		const access = (page: Page, op: string, input: Record<string, unknown> = {}) => post(page, "/api/flow/access", { ...input, op });
 		async function code(page: Page, email: string, path = "/sign-up") {
@@ -300,8 +300,8 @@ async function main() {
 		async function closed(page: Page, email: string) {
 			for (const screen of [...betaScreens, "approvals"] as const) {
 				const path = routes[screen].path.replace(":id", crypto.randomUUID());
-				const response = await page.request.get(beta + path, { maxRedirects: 0 });
-				if (![307, 404].includes(response.status())) throw Error(`closed ${path} ${response.status()}`);
+				const { status } = await call(page, path);
+				if (![307, 404].includes(status)) throw Error(`closed ${path} ${status}`);
 			}
 			for (const path of [...flowAreas.map((area) => "/api/flow/" + area), "/api/chat", "/api/sources/link", "/api/sources/upload"])
 				for (const op of ["list", "proposals.list", "models"]) await refused(page, path, op);
@@ -441,6 +441,7 @@ async function main() {
 				await types(admin, admin.getByLabel("Email", { exact: true }), robot);
 				await types(admin, admin.getByLabel(/^Password, 12/), secret);
 				await button(admin, "Make agent account").click();
+				await admin.getByRole("status").filter({ hasText: "The agent account is ready" }).waitFor();
 			} else assert.equal((await access(admin, "agent_set_password", { email: robot, password: secret })).status, 200);
 			await admin.reload();
 			await admin.locator(".access-agent").filter({ hasText: robot }).waitFor();
@@ -500,7 +501,7 @@ async function main() {
 				await refused(agent, "/api/flow/access", op, { id: id(), on: true, email: robot });
 			const keys = await post(agent, "/api/connect/tokens", { op: "create", name: "x" });
 			assert(keys.status >= 400);
-			for (const path of ["/rooms", "/settings/ai-keys", "/billing"]) assert.equal((await agent.request.get(beta + path)).status(), 404);
+			for (const path of ["/rooms", "/settings/ai-keys", "/billing"]) assert.equal((await call(agent, path)).status, 404);
 			const [other] = await db`insert into tasks(user_id,title,status,priority,created_at,updated_at)
 				values(${local.users.get(mail("stranger"))!.id},'Private to a person','todo','low',1,1) returning id`;
 			await agent.goto(beta + "/tasks");
@@ -613,7 +614,7 @@ async function main() {
 		});
 		async function closedToApp(page: Page) {
 			await refused(page, "/api/flow/today", "list");
-			assert.equal((await page.request.get(beta + "/today", { maxRedirects: 0 })).status(), 307);
+			assert.equal((await call(page, "/today")).status, 307);
 		}
 		for (const page of made) await page.context().close();
 	}
@@ -644,7 +645,6 @@ async function main() {
 		browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined });
 		// Both widths at once. Each has its own people, so neither can see the other's.
 		await Promise.all([1280, 390].map((width) => walk(width, db!, local!, browser!)));
-		console.log(`${late} refused calls had no answer and were asked again`);
 		// Nothing secret was written down on the way.
 		const log = await Bun.file(join(root, "web.log")).text();
 		const words = [service, ...local.passwords.values(), ...typed];
