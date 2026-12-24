@@ -268,6 +268,16 @@ export const steps: AreaStep[] = [
 			assert.deepEqual((await rows`select every_minutes::int as every, version from update_settings where user_id = ${other.id}`)[0], before);
 			assert.equal((await api("updates", "_tick", { now: at(500) })).status, 400);
 			await opens(walk);
+			const older = page.getByRole("button", { name: "Show older", exact: true });
+			while (await older.count()) {
+				const shown = await page.locator(".updates-said li").count();
+				await older.click();
+				// The last page can be empty. Then only the button goes.
+				await expect.poll(async () => (await page.locator(".updates-said li").count()) > shown || !(await older.count())).toBe(true);
+			}
+			const [{ all }] = await rows`select count(*)::int as all from agent_updates where user_id = ${walk.user.id} and deleted_at is null`;
+			await expect(page.locator(".updates-said li")).toHaveCount(all);
+			await fits(walk);
 			await expect(page.getByText(hidden)).toHaveCount(0);
 			if (width === 390) await expect(page.getByText(goal(1280))).toHaveCount(0);
 			// Out of the way of the other tester's own walk.

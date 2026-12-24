@@ -4,8 +4,16 @@ import type { AgentNow, Update, UpdateSettings } from "@/lib/updates/types";
 import { everyWords, since, stateWords, when } from "@/lib/updates/words";
 import { Button, Empty, Select, useFlow } from "./ui";
 
-type Now = { agents: AgentNow[]; updates: Update[]; settings: UpdateSettings };
+type Now = { agents: AgentNow[]; updates: Update[]; more: boolean; settings: UpdateSettings };
 const PAGE = 10;
+
+/** The newest page on top of what is already on the screen, so someone who reads older updates keeps them. */
+export function together(fresh: Update[], shown: Update[], more: boolean, page = PAGE) {
+  const ids = new Set(fresh.map(({ id }) => id));
+  // No update in common: there may be some in between. Then start again from the newest.
+  if (!shown.some(({ id }) => ids.has(id))) return { updates: fresh, more: fresh.length === page };
+  return { updates: [...fresh, ...shown.filter(({ id }) => !ids.has(id))], more };
+}
 
 /** Who is doing what, how often they say so, and what they said. */
 export function AgentMap() {
@@ -17,8 +25,6 @@ export function AgentMap() {
 function Agents() {
   const { run } = useFlow();
   const [now, setNow] = useState<Now>();
-  const [older, setOlder] = useState<Update[]>([]);
-  const [more, setMore] = useState(false);
   const [lost, setLost] = useState(false);
   const turn = useRef(0);
 
@@ -31,35 +37,29 @@ function Agents() {
         callFlow<{ settings: UpdateSettings }>("updates", "settings"),
       ]);
       if (mine !== turn.current) return;
-      setNow({ agents, updates, settings });
-      // New updates push the page down, so the older ones are asked for again.
-      setOlder([]);
-      setMore(updates.length === PAGE);
+      setNow((old) => ({
+        agents,
+        settings,
+        ...together(updates, old?.updates ?? [], old?.more ?? false),
+      }));
       setLost(false);
     } catch {
       if (mine === turn.current) setLost(true);
     }
   }, []);
-  const reading = older.length > 0;
   useEffect(() => {
     void load();
-    return () => {
-      turn.current++;
-    };
-  }, [load]);
-  useEffect(() => {
-    // Someone who reads older updates keeps their place.
-    if (reading) return;
     const look = () => {
       if (document.visibilityState === "visible") void load();
     };
     const timer = setInterval(look, 30_000);
     document.addEventListener("visibilitychange", look);
     return () => {
+      turn.current++;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", look);
     };
-  }, [load, reading]);
+  }, [load]);
 
   async function choose(everyMinutes: number) {
     turn.current++;
@@ -74,15 +74,17 @@ function Agents() {
     }
   }
   async function showOlder() {
-    const mine = turn.current;
-    const before = (older.at(-1) ?? now?.updates.at(-1))?.id;
+    const before = now?.updates.at(-1)?.id;
     const { updates } = await callFlow<{ updates: Update[] }>("updates", "list", {
       before,
       limit: PAGE,
     });
-    if (mine !== turn.current) return;
-    setOlder((items) => [...items, ...updates]);
-    setMore(updates.length === PAGE);
+    // They belong under the update that was last when they were asked for.
+    setNow((old) =>
+      old?.updates.at(-1)?.id === before
+        ? { ...old, updates: [...old.updates, ...updates], more: updates.length === PAGE }
+        : old
+    );
   }
 
   return (
@@ -121,8 +123,8 @@ function Agents() {
       {now && now.updates.length > 0 && (
         <section className="updates-said">
           <h2>What they said</h2>
-          <Said updates={[...now.updates, ...older]} />
-          {more && <Button onClick={() => run(showOlder)}>Show older</Button>}
+          <Said updates={now.updates} />
+          {now.more && <Button onClick={() => run(showOlder)}>Show older</Button>}
         </section>
       )}
     </>

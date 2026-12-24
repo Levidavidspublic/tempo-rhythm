@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement, type ReactNode } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { AgentMap, AgentRows, Said } from "../../apps/web/components/flow/AgentMap";
+import { AgentMap, AgentRows, Said, together } from "../../apps/web/components/flow/AgentMap";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -121,6 +121,14 @@ describe("the screen", () => {
   });
   test("practice never calls the server", () => {
     expect(draw(createElement(AgentMap), { mock: true })).toBe('<p class="quiet">Agents do not work in practice.</p>');
+  });
+  test("a refresh keeps the older updates that someone reads, and never leaves a gap", () => {
+    const list = (...ids: number[]) => ids.map((id) => ({ ...last, id: String(id) }));
+    const ids = (x: { updates: Update[] }) => x.updates.map(({ id }) => Number(id));
+    expect(ids(together(list(5, 4), list(4, 3, 2), true, 2))).toEqual([5, 4, 3, 2]);
+    expect(together(list(5, 4), list(4, 3, 2), false, 2).more).toBe(false);
+    expect(together(list(9, 8), list(4, 3, 2), false, 2)).toEqual({ updates: list(9, 8), more: true });
+    expect(together(list(1), [], false, 2)).toEqual({ updates: list(1), more: false });
   });
   test("offers 15, 30, 60 and none", () => {
     expect(Object.keys(everyWords)).toEqual(["0", "15", "30", "60"]);
