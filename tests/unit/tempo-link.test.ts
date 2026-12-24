@@ -433,9 +433,11 @@ describe("people who are new, on a real database", () => {
     expect((await link.db`select has_schema_privilege('authenticated', 'link', 'usage') as a, has_schema_privilege('project_admin', 'link', 'usage') as b`)[0]).toEqual({ a: false, b: false });
     expect(JSON.stringify(logged)).not.toContain(account.password);
     // From outside, none of the new calls reach InsForge at all.
+    globalThis.fetch = realFetch; // The front server calls its app on this machine.
     const { get } = front(nothing, { insforge: link.insforge, service });
     for (const path of ["/api/auth/users", "/api/auth/sessions", "/api/auth/logout"])
       expect(await (await get(path, { method: "POST", headers: { authorization: `Bearer ${service}` }, body: JSON.stringify(account) })).text()).toBe("app");
+    connect(link);
   }, 60_000);
 
   test("a start on data from the old link keeps every row, session and account", async () => {
