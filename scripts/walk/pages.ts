@@ -42,7 +42,7 @@ export async function checkPages(rows: AreaWalk["rows"], a: string, b: string) {
 export const steps: AreaStep[] = [
 	{
 		name: "daily",
-		async run({ flow, page, rows, user, api }) {
+		async run({ flow, page, rows, user, api, button }) {
 			await flow("daily-note");
 			await expect(
 				page.getByRole("button", { name: "Save page" }),
@@ -54,6 +54,18 @@ export const steps: AreaStep[] = [
 			expect(
 				await rows`select id from notes where user_id=${user.id} and date=${date} and page_type='daily' and deleted_at is null`,
 			).toHaveLength(1);
+			const count = async () =>
+				(await rows`select id from notes where user_id=${user.id} and page_type='daily'`).length;
+			const before = await count();
+			await button("Previous").click();
+			await button("Open daily page").waitFor();
+			await button("Next").click();
+			await button("Next").click();
+			await button("Open daily page").waitFor();
+			expect(await count()).toBe(before);
+			await button("Open daily page").click();
+			await button("Save page").waitFor();
+			expect(await count()).toBe(before + 1);
 		},
 	},
 	{

@@ -485,10 +485,10 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
   const note = rows.notes.find((n) => n.pageType === period && n.date === date);
   const needsDaily = !mock && period === "daily" && !note;
   useEffect(() => {
-    if (!needsDaily || opening.current === date) return;
+    if (!needsDaily || date !== day || opening.current === date) return;
     opening.current = date;
     run(() => callFlow("pages","open_daily",{ date }));
-  }, [date, needsDaily, run]);
+  }, [date, day, needsDaily, run]);
   return (
     <>
       <div className="line period-nav">
