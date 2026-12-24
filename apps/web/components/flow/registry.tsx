@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Access, AccessLink, AgentAlerts } from "./Access";
 import { Calendar } from "./Calendar";
 import { Capture } from "./Capture";
 import { Chat, Coach } from "./Coach";
@@ -68,7 +69,21 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "nags":
       return <Nags />;
     case "notifications":
-      return <Notifications />;
+      return (
+        <>
+          <AgentAlerts />
+          <Notifications />
+        </>
+      );
+    case "approvals":
+      return <Access />;
+    case "settings":
+      return (
+        <>
+          <AccessLink />
+          <Settings />
+        </>
+      );
     case "history":
       return <Personal />;
     case "activity":
