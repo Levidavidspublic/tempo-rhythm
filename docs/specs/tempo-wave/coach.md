@@ -1,5 +1,9 @@
 # Wave 1 coach: results
 
+## Clock (fix/tempo-coach-clock)
+
+Every coach call that speaks to the person gets one system line from `apps/web/lib/ai/now.ts`: the weekday, date, local time and zone, read from the server clock at the moment of the call. The chat (plain answer and stuck), the stuck operation, and the jobs planner, steps and merge all send it. The stuck step rules stay the same; the line is only added knowledge. The browser sends its IANA zone with a chat message. A saved zone that is not the table default UTC wins. A row that only holds UTC is not a choice when the browser says otherwise. With neither, the line uses UTC and asks before naming a clock time.
+
 status: done, waiting for review
 branch: wave1/tempo-coach  head: f80e1503ba3cf273228d1efbb501807a9a1b931e (code; the commit that adds this file follows it)
 

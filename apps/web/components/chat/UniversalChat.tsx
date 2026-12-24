@@ -647,6 +647,7 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
         intensity,
         history,
         chatId,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         ...(wantsCards ? { cards: true } : {}),
       });
       if (typeof out.text === "string" && out.meta) {

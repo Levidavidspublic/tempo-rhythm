@@ -295,6 +295,24 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "ended start leaves Today",
+		needs: ["zone"],
+		run: async (walk) => {
+			const title = `Ended block ${walk.width}`;
+			await blocks(walk, 8, [{ title, time: "10:00" }]);
+			const sent = (await twice(walk, 8, "10:00")).filter((r: { kind: string }) => r.kind === "start");
+			assert.equal(sent.length, 1);
+			await sees(walk, sent[0].body);
+			await walk.rows`update time_blocks set ends_at_ms = ${Date.now() - 1} where user_id = ${walk.user.id} and title = ${title}`;
+			await opens(walk, "today");
+			await expect(card(walk).locator(".reach-said").filter({ hasText: sent[0].body })).toHaveCount(0);
+			await opens(walk, "notifications");
+			await walk.page.getByText(sent[0].body).waitFor();
+			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+			await walk.rows`update coach_outreach set state = 'opened' where id = ${sent[0].id}`;
+		},
+	},
+	{
 		name: "message worker",
 		run: async ({ beta, page }) => {
 			// Without any cookie, as the browser itself may ask for it. The app pages stay closed.

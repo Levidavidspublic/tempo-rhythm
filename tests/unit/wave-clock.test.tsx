@@ -28,11 +28,11 @@ const AFTER_MIDNIGHT =
 const SUMMER =
   "Now for this person: Wednesday, 15 July 2026, 20:25 (Asia/Jerusalem). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
 
-function withClock<T>(ms: number, run: () => Promise<T> | T): Promise<T> | T {
+async function withClock<T>(ms: number, run: () => Promise<T> | T): Promise<T> {
   const real = Date.now;
   Date.now = () => ms;
   try {
-    return run();
+    return await run();
   } finally {
     Date.now = real;
   }
@@ -155,7 +155,7 @@ describe("the clock line", () => {
   });
 });
 
-describe("every coach call sends the line", () => {
+describe.serial("every coach call sends the line", () => {
   test("plain chat sends the line, and a message that says it is 9 does not change it", async () => {
     const sent = await askChat("what time is it now for me, and is the bank still open?");
     expect(sent).toContain(JERUSALEM);
@@ -188,8 +188,12 @@ describe("every coach call sends the line", () => {
         coach({
           u: A,
           op: "stuck",
-          input: { taskId: TASK, timeZone: "Asia/Jerusalem" },
-          db: chatDb({ saved: true, timeZone: "Asia/Jerusalem" }),
+          input: { text: "the report", timeZone: "Asia/Jerusalem" },
+          db: async (name, args) => {
+            if (name === "ai_budget" && args.op === "reserve") return { ok: true, hold: "h" };
+            if (name === "ai_budget") return { ok: true };
+            return chatDb({ saved: true, timeZone: "Asia/Jerusalem" })(name, args);
+          },
         }),
       );
     } finally {
@@ -308,6 +312,7 @@ describe("the start card", () => {
     targetId: TASK,
     endsAtMs: NOW + 10 * 60_000,
     startsAtMs: NOW - 20 * 60_000,
+    startDueMs: NOW - 20 * 60_000,
     blockStatus: "planned",
     blockGone: false,
     ...more,
@@ -319,7 +324,7 @@ describe("the start card", () => {
     expect(startStillOpen(start({ endsAtMs: NOW - 1 }), NOW)).toBe(false);
   });
   test("a moved, done, skipped or deleted block loses the card", () => {
-    expect(startStillOpen(start({ startsAtMs: NOW + 3600_000 }), NOW)).toBe(false);
+    expect(startStillOpen(start({ startsAtMs: NOW + 3600_000, startDueMs: NOW - 20 * 60_000 }), NOW)).toBe(false);
     expect(startStillOpen(start({ blockStatus: "done" }), NOW)).toBe(false);
     expect(startStillOpen(start({ blockStatus: "skipped" }), NOW)).toBe(false);
     expect(startStillOpen(start({ blockGone: true }), NOW)).toBe(false);

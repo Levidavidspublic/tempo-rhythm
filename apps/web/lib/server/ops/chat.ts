@@ -28,6 +28,7 @@ import {
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
+import { readClock } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -314,6 +315,7 @@ export async function chatOp(
   }
   const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
   history = await cleanHistory(u, history, ids, deps, guard);
+  const clock = await readClock(deps.db, u, a.timeZone);
 
   const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
     chatWithBudget(
@@ -334,7 +336,7 @@ export async function chatOp(
       text: stuck.text.slice(0, 4000),
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
-    const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial) }, async (messages) => {
+    const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial), now: clock }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
@@ -360,6 +362,7 @@ export async function chatOp(
     found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
     const system = [
       SYSTEM,
+      clock,
       dialMessage(dial),
       ARTIFACT_PROMPT,
       cards ? MEMORY_PROMPT : null,

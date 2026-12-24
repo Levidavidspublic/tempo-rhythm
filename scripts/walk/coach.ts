@@ -467,6 +467,20 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "clock line",
+		async run(w) {
+			const d = direct(w);
+			await chatOp(
+				w.user.id,
+				{ op: "ask", text: "what time is it now for me", timeZone: "Asia/Jerusalem" },
+				{ db: d.db, env: d.env, provider: d.provider, ledger: d.ledger },
+			);
+			assert(d.got.sent.includes("Now for this person:"));
+			assert(d.got.sent.includes("You do know the time."));
+			assert(d.got.sent.includes("Asia/Jerusalem"));
+		},
+	},
+	{
 		name: "a waiting card comes back",
 		async run(w) {
 			await newChat(w);

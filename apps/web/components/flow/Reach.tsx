@@ -132,14 +132,48 @@ export function CoachMessage({
   );
 }
 
+type ClockItem = ReachItem & {
+  endsAtMs?: number;
+  startsAtMs?: number;
+  startDueMs?: number;
+  blockStatus?: string;
+  blockGone?: boolean;
+};
+
+/** A start card stays only while its block is still the one that was named and still running. */
+export function startStillOpen(item: ReachItem, now: number): boolean {
+  if (item.kind !== "start") return true;
+  const clock = item as ClockItem;
+  if (clock.blockGone === true) return false;
+  if (clock.blockStatus === "done" || clock.blockStatus === "skipped") return false;
+  if (typeof clock.startsAtMs === "number" && typeof clock.startDueMs === "number" && clock.startsAtMs !== clock.startDueMs)
+    return false;
+  if (typeof clock.endsAtMs === "number" && clock.endsAtMs <= now) return false;
+  return true;
+}
+
 /** A message from the last 18 hours that has no answer yet. Older ones only stay in the list. */
 const newest = (reach?: Reach) =>
-  reach?.items.find((i) => i.state === "sent" && i.sentAt > Date.now() - 18 * 3600_000);
+  reach?.items.find(
+    (i) => i.state === "sent" && i.sentAt > Date.now() - 18 * 3600_000 && startStillOpen(i, Date.now()),
+  );
 
 /** One message at a time, so it stays calm. */
 function Newest({ reach, load }: { reach?: Reach; load: () => void }) {
   const { run, go } = useFlow();
+  const [, setTick] = useState(0);
   const item = newest(reach);
+  const ends = item?.kind === "start" ? (item as ClockItem).endsAtMs : undefined;
+  useEffect(() => {
+    if (typeof ends !== "number") return;
+    const wait = ends - Date.now();
+    if (wait <= 0) {
+      setTick((n) => n + 1);
+      return;
+    }
+    const timer = setTimeout(() => setTick((n) => n + 1), wait + 20);
+    return () => clearTimeout(timer);
+  }, [ends]);
   const paused = (reach?.settings.pausedUntil ?? 0) > Date.now();
   return (
     // The box is always there, so a screen reader hears a message that arrives later.
