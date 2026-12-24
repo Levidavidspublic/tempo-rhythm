@@ -1,0 +1,364 @@
+@import "@fullcalendar/react/skeleton.css";
+
+.tf[data-screen="calendar"] .content:has(.cal) {
+  padding: clamp(12px, 1.4vw, 22px);
+  width: calc(100% - 24px);
+  margin: 12px auto;
+  max-width: none;
+}
+.tf[data-screen="calendar"] .page-head:has(+ fieldset .cal) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.tf fieldset.cal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(176px, 17vw, 244px);
+  gap: 20px;
+}
+.tf .cal-main,
+.tf .cal-side {
+  min-width: 0;
+}
+.tf .cal-side {
+  border-inline-start: 1px solid var(--tp-line);
+  padding-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tf .cal :is(h2, h3) {
+  font: 500 1.4rem / 1.2 var(--tp-font-serif);
+  margin: 0;
+}
+.tf .cal-tools,
+.tf .cal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.tf .cal-tools h2 {
+  margin-inline-end: 4px;
+  font-size: 1.8rem;
+}
+.tf .cal-tools button,
+.tf .cal-actions button,
+.tf .cal-head button {
+  padding: 5px 9px;
+  font-size: 15px;
+}
+.tf .cal-tools .primary {
+  align-self: center;
+}
+.tf .cal-views {
+  margin-inline-start: auto;
+  background: var(--tp-sunken);
+  border-radius: 9px;
+  padding: 3px;
+}
+.tf .cal-views button[aria-pressed="true"] {
+  background: var(--tp-paper);
+  box-shadow: var(--tp-shadow-card);
+  color: var(--tp-ink);
+}
+.tf .cal-actions {
+  gap: 10px;
+  margin-block: 8px;
+}
+.tf .cal-actions label {
+  flex-direction: row;
+  align-items: center;
+  font-size: 15px;
+}
+.tf .cal-actions input {
+  max-width: 156px;
+}
+.tf .cal-task,
+.tf .cal-move {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: start;
+  justify-content: start;
+  min-width: 0;
+  text-align: start;
+  white-space: normal;
+  touch-action: none;
+  cursor: grab;
+  padding: 6px 10px;
+  line-height: 1.25;
+}
+.tf .cal-task span,
+.tf .cal-move span,
+.tf .cal-side p {
+  font: 400 15px / 1.35 var(--tp-font-sans);
+  color: var(--tp-ink-muted);
+}
+.tf :is(.cal-task, .cal-move) bdi {
+  font-weight: 650;
+  max-width: 100%;
+}
+.tf .cal-timeline {
+  --rule: 60px;
+}
+.tf .cal-head,
+.tf .cal-scroll {
+  display: grid;
+  grid-template-columns: inherit;
+  padding-inline-start: var(--rule);
+  scrollbar-gutter: stable;
+  overflow-y: auto;
+}
+.tf .cal-head > div {
+  text-align: center;
+}
+.tf .cal-head [aria-current="date"] {
+  background: var(--tp-accent-wash);
+  border-bottom: 3px solid var(--tp-seal);
+}
+.tf .cal-scroll {
+  height: clamp(340px, 65dvh, 880px);
+  overscroll-behavior: contain;
+  isolation: isolate;
+}
+.tf .cal-column {
+  position: relative;
+  border-inline-start: 1px solid var(--tp-line);
+}
+.tf .cal-column:first-child::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -12px;
+  width: 9px;
+  border-radius: 5px;
+  box-shadow: var(--tp-shadow-card);
+  background:
+    repeating-linear-gradient(to bottom, var(--tp-wood-dark) 0 2px, transparent 2px 96px),
+    repeating-linear-gradient(to bottom, var(--tp-wood-dark) 0 1px, transparent 1px 24px) right /
+    55% 100% no-repeat,
+    linear-gradient(to right, var(--tp-wood-dark), var(--tp-wood) 22% 78%, var(--tp-wood-dark));
+}
+.tf .cal-hour {
+  position: absolute;
+  width: 100%;
+  border-top: 1px solid var(--tp-line);
+  pointer-events: none;
+}
+.tf .cal-hour span {
+  position: absolute;
+  right: calc(100% + 15px);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tp-ink-muted);
+}
+.tf .cal-column:not(:first-child) .cal-hour span {
+  right: 2px;
+}
+.tf .cal-now {
+  position: absolute;
+  width: 100%;
+  border-top: 2px solid var(--tp-seal);
+  pointer-events: none;
+}
+.tf .cal-now span {
+  position: absolute;
+  top: -13px;
+  left: -54px;
+  background: var(--tp-seal);
+  color: var(--tp-on-seal);
+  font-size: 15px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  box-shadow: var(--tp-shadow-card);
+}
+.tf .cal-column:not(:first-child) .cal-now span {
+  left: 0;
+}
+.tf .cal-free {
+  position: absolute;
+  inset-inline: 3px;
+  border: 1px dashed var(--tp-line-control);
+  min-height: 0;
+  min-width: 0;
+  padding: 0 4px;
+  align-items: start;
+  justify-content: start;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--tp-ink-muted);
+}
+.tf .cal-free span {
+  position: sticky;
+  top: 2px;
+}
+.tf .cal-piece {
+  position: absolute;
+  padding: 1px 2px;
+}
+.tf .cal-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+}
+.tf .cal-piece .cal-item {
+  height: 100%;
+  border-radius: 8px;
+  background: var(--tp-wave-wash);
+  border-left: 3px solid var(--tp-accent);
+  box-shadow: var(--tp-shadow-card);
+}
+.tf .cal-piece[data-kind="event"] .cal-item {
+  background: var(--tp-sakura-wash);
+  border-color: var(--tp-sakura);
+}
+.tf .cal-move {
+  flex: 1;
+}
+.tf .cal-piece .cal-move {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 2px 5px;
+  font-size: 15px;
+}
+.tf .cal-pull {
+  cursor: ns-resize;
+  touch-action: none;
+}
+.tf .cal-piece .cal-pull {
+  align-self: end;
+  width: 24px;
+  min-width: 0;
+  height: min(100%, 32px);
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+.tf .cal-piece:focus-within,
+.tf .cal-piece:hover {
+  z-index: 3;
+}
+.tf .cal-piece:is(:focus-within, :hover) .cal-item {
+  min-height: max-content;
+  height: auto;
+  box-shadow: var(--tp-shadow-lift);
+}
+.tf .cal-preview {
+  position: fixed;
+  top: 10%;
+  left: 45%;
+  background: var(--tp-paper);
+  box-shadow: var(--tp-shadow-lift);
+  padding: 8px 14px;
+  z-index: 5;
+  pointer-events: none;
+}
+.tf .cal-list {
+  padding-block: 12px;
+  border-top: 1px solid var(--tp-line);
+}
+.tf .cal .cal-month {
+  display: block;
+}
+.tf .cal-month :is(.cal-inner, table) {
+  width: 100%;
+}
+.tf .cal-month table {
+  table-layout: fixed;
+}
+.tf .cal-month th {
+  font-weight: 400;
+  font-size: 15px;
+}
+.tf .cal-month td {
+  border: 1px solid var(--tp-line);
+  vertical-align: top;
+}
+.tf[data-screen="calendar"] .cal .cal-month button.cal-date {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 88px;
+  padding: 4px;
+  line-height: 1.2;
+  border-radius: 0;
+  font-size: 15px;
+  background: transparent;
+}
+.tf .cal-date bdi {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  border-radius: 4px;
+  padding: 2px;
+  background: var(--tp-wave-wash);
+}
+.tf .cal-date [data-kind="event"] {
+  background: var(--tp-sakura-wash);
+}
+.tf .cal-date[aria-pressed="true"] span {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+  border-radius: 5px;
+  padding-inline: 4px;
+}
+.tf .cal button:focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: -2px;
+}
+@media (max-width: 760px) {
+  .tf fieldset.cal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tf[data-screen="calendar"] .content:has(.cal) {
+    width: 100%;
+    margin: 0;
+    padding: 10px;
+  }
+  .tf .cal-views {
+    order: 2;
+    width: 100%;
+  }
+  .tf .cal-views button {
+    flex: 1;
+  }
+  .tf .cal-tools h2 {
+    font-size: 1.25rem;
+    flex: 1;
+  }
+  .tf .cal-tools button,
+  .tf .cal-actions button {
+    padding-inline: 5px;
+  }
+  .tf .cal-actions {
+    gap: 2px 8px;
+  }
+  .tf .cal-scroll {
+    height: 54dvh;
+  }
+  .tf .cal-head button {
+    padding-inline: 2px;
+  }
+  .tf .cal-task {
+    touch-action: pan-y;
+  }
+  .tf[data-screen="calendar"] .cal .cal-month button.cal-date {
+    min-height: 52px;
+  }
+  .tf .cal-date bdi {
+    width: 7px;
+    height: 7px;
+    background: var(--tp-accent);
+    color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf .cal * {
+    transition: none;
+    animation: none;
+  }
+}

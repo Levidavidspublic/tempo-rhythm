@@ -1,9 +1,13 @@
+import { FieldLabel } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Planner } from "../calendar/Planner";
+import "./areas/calendar.css";
 import { type ReactNode, useRef, useState } from "react";
 import { words, zoneLabel } from "@/lib/time/words";
 import { usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
-import { calendar, shift, validDay, week } from "@/lib/insforge/flow/dates";
+import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
 type EventRow = Row<"calendar_events">;
@@ -142,7 +146,9 @@ export function Agenda({
       {events.map((e) => (
         <Movable key={e._id} item={e} cal={cal}>
           <Button className="text grow" onClick={() => (edit ? edit(e) : go("calendar"))}>
-            <small dir="auto">{e.startsAtMs != null ? labelled(dates.when(e.startsAtMs)) : "All day"}</small>
+            <small dir="auto">
+              {e.startsAtMs != null ? labelled(dates.when(e.startsAtMs)) : "All day"}
+            </small>
             <bdi>{e.title}</bdi>
           </Button>
         </Movable>
@@ -153,9 +159,7 @@ export function Agenda({
             className="text grow"
             onClick={() => (block ? block(b) : go("plan", b.localDate))}
           >
-            <small dir="ltr">
-              {labelled(dates.range(b.startsAtMs, b.endsAtMs))}
-            </small>
+            <small dir="ltr">{labelled(dates.range(b.startsAtMs, b.endsAtMs))}</small>
             <bdi>{b.title}</bdi> ·{" "}
             {b.status === "done" ? "Done" : b.status === "skipped" ? "Skipped" : "Planned"}
           </Button>
@@ -164,10 +168,6 @@ export function Agenda({
     </>
   );
 }
-function PlainDay({ children }: { children: ReactNode }) {
-  return children;
-}
-
 function DayPlan({ day, children }: { day: string; children: ReactNode }) {
   const { mood, proposals, small } = useDay(day);
   return (
@@ -184,101 +184,42 @@ function DayPlan({ day, children }: { day: string; children: ReactNode }) {
 }
 
 export function Calendar() {
-  const { screen, day: today, id, prefs, cal, rows } = useFlow();
+  const { screen, uid } = useFlow();
+  return screen === "plan" ? <PlanScreen /> : <Planner key={uid} EventEditor={EventEditor} />;
+}
+function PlanScreen() {
+  const { day: today, id, cal } = useFlow();
   const [day, set] = useState(id && validDay(id) ? id : today);
-  const [mode, view] = useState("day");
-  const [event, edit] = useState<EventRow | null>();
   const [block, schedule] = useState<Block | null>();
-  const plan = screen === "plan";
-  const describe = words(cal.timeZone).day;
-  const fullDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "UTC" });
-  const month = `${day.slice(0, 7)}-01`;
-  const start = mode === "day" ? day : week(mode === "month" ? month : day, prefs.weekStartsOn);
-  const days = Array.from({ length: mode === "month" ? 42 : 7 }, (_, i) => shift(start, i));
-  const move = (n: number) =>
-    set(
-      mode === "month"
-        ? `${(n > 0 ? shift(month, 32) : shift(month, -1)).slice(0, 7)}-01`
-        : shift(day, n * (mode === "week" ? 7 : 1))
-    );
-  const Wrapper = plan ? DayPlan : PlainDay;
   return (
     <>
-      {!plan && (
-        <div className="segmented">
-          {Object.entries({
-            day: "Day",
-            week: "Week",
-            month: "Month",
-          }).map(([k, label]) => (
-            <Button aria-pressed={mode === k} key={k} onClick={() => view(k)}>
-              {label}
-            </Button>
-          ))}
-        </div>
-      )}
       <div className="line date-nav">
-        <Button onClick={() => move(-1)}>Previous</Button>
+        <Button onClick={() => set(shift(day, -1))}>Previous</Button>
         <Field
           type="date"
           label="Date"
           value={day}
           onChange={(e) => {
-            if (e.target.value) set(e.target.value);
+            if (validDay(e.target.value)) set(e.target.value);
           }}
         />
-        <Button onClick={() => move(1)}>Next</Button>
+        <Button onClick={() => set(shift(day, 1))}>Next</Button>
       </div>
-      {mode !== "day" && (
-        <div className="grid7">
-          {days.slice(0, 7).map((d) => (
-            <small key={d}>
-              {new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(
-                new Date(d)
-              )}
-            </small>
-          ))}
-          {days.map((d) => {
-            const count =
-              rows.calendar_events.filter((e) => cal.intersects(e, d)).length +
-              rows.time_blocks.filter(duringDay(cal, d)).length;
-            return (
-              <Button
-                key={d}
-                aria-pressed={day === d}
-                aria-label={`${fullDate.format(new Date(d))} · ${count}`}
-                aria-current={d === today ? "date" : undefined}
-                onClick={() => set(d)}
-              >
-                {Number(d.slice(-2))}
-                {count > 0 && <small>• {count}</small>}
-              </Button>
-            );
-          })}
-        </div>
-      )}
-      <Wrapper day={day} key={day}>
-        <div className={plan ? "plan-layout" : "stack"}>
-          {plan && <Plan key={day} day={day} />}
+      <DayPlan key={day} day={day}>
+        <div className="plan-layout">
+          <Plan key={day} day={day} />
           <section>
             <h2>
-              <time dateTime={day}>{describe(day)}</time>
+              <time dateTime={day}>{words(cal.timeZone).day(day)}</time>
             </h2>
-            <Agenda day={day} edit={plan ? undefined : edit} block={plan ? schedule : undefined} />
+            <Agenda day={day} block={schedule} />
             <div className="line">
-              {plan ? (
-                <Button onClick={() => schedule(null)}>Schedule block</Button>
-              ) : (
-                <Button className="primary" onClick={() => edit(null)}>
-                  Add event
-                </Button>
-              )}
-              <To screen={plan ? "calendar" : "plan"} id={day} />
+              <Button onClick={() => schedule(null)}>Schedule block</Button>
+              <To screen="calendar" id={day} />
             </div>
           </section>
         </div>
-      </Wrapper>
-      {event !== undefined && <EventEditor event={event} day={day} close={() => edit(undefined)} />}
+      </DayPlan>
       {block !== undefined && (
         <BlockEditor block={block} day={day} close={() => schedule(undefined)} />
       )}
@@ -334,11 +275,10 @@ function EventEditor({
       >
         {text.notice}
         <Field label="Title" required name="title" {...text.title} />
-        <label>
-          <input
-            type="checkbox"
+        <FieldLabel>
+          <Checkbox
             checked={all}
-            onChange={() => {
+            onCheckedChange={() => {
               const { start, end } = text.fields;
               // All-day dates have an exclusive end. Preserve the same days on a toggle.
               const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
@@ -349,7 +289,7 @@ function EventEditor({
             }}
           />
           All day
-        </label>
+        </FieldLabel>
         <div className="tiles" key={String(all)}>
           <Field name="start" type="date" required label="Starts" {...text.field("start")} />
           {!all && (
