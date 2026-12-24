@@ -227,6 +227,7 @@ export function Prose({
   tick?: (id: string) => void;
 }) {
   const { rows } = useFlow();
+  if (blocks && change) return <Blocks body={body} change={change} />;
   return (
     <div className="stack">
       {parseTempoBlocks(body).map((s, i) => {
@@ -236,12 +237,6 @@ export function Prose({
               This block needs repair. Its original content will be kept.
             </p>
           );
-        if (s.kind === "markdown" && blocks && change) {
-          return <Blocks key={i} body={s.source} change={text =>
-            change(body.slice(0, s.start) + text +
-              (s.end < body.length && !text.endsWith("\n") ? "\n" : "") + body.slice(s.end))
-          } />;
-        }
         if (s.kind === "markdown")
           return change ? (
             <Area
@@ -316,10 +311,9 @@ export function MarkdownEditor({
   const [initial] = useState(() => {
     const draft = drafts?.pages.get(scope);
     const source = note?.body ?? "";
-    const last = parseTempoBlocks(source).at(-1);
     const base = {
       title: note?.title ?? date ?? "",
-      body: last?.kind === "valid" ? source + "\n" : source,
+      body: source,
     };
     return { base, draft };
   });

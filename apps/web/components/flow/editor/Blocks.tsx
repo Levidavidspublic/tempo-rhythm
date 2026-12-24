@@ -1,146 +1,109 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GripVertical } from "lucide-react";
-import { checklist, insideFence, markdownBlocks, markdownEdit, moveBlock, pageLink } from "@/lib/insforge/flow/markdown";
-import { Area, Button, Field, Select, To, useFlow } from "../ui";
+import { pageLink } from "@/lib/insforge/flow/markdown";
+import { Button, Select, To, useFlow } from "../ui";
+import type { mountPage } from "./page-editor";
+
+type PageEditor = Awaited<ReturnType<typeof mountPage>>;
 
 export function Blocks({ body, change }: { body: string; change: (text: string) => void }) {
-  // While typing, "a\n" followed by "b" must keep the soft break in the first
-  // field even though joining the fields produces three consecutive newlines.
-  const [local, setLocal] = useState<{ body: string; parts: string[] }>();
-  const blocks = local?.body === body ? local.parts : markdownBlocks(body);
-  function commit(parts: string[]) {
-    const next = parts.join("\n\n");
-    setLocal({ body: next, parts });
-    change(next);
-  }
   const root = useRef<HTMLDivElement>(null);
-  const caret = useRef<{ index: number; offset: number } | null>(null);
-  useLayoutEffect(() => {
-    const pending = caret.current;
-    if (!pending) return;
-    caret.current = null;
-    const field = root.current?.querySelectorAll(".page-block")[pending.index]
-      ?.querySelector<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([type=checkbox])");
-    field?.focus();
-    field?.setSelectionRange(pending.offset, pending.offset);
-  });
+  const editor = useRef<PageEditor | null>(null);
+  const source = useRef(body);
+  const [offsets, layout] = useState<(number | null)[]>([]);
   const [announcement, announce] = useState("");
   const [target, aim] = useState<number>();
+  const [failed, fail] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const host = root.current!;
+    const observer = new ResizeObserver(() => {
+      if (editor.current) layout(editor.current.handles());
+    });
+    async function start() {
+      const { mountPage } = await import("./page-editor");
+      if (!active) return;
+      const initial = source.current;
+      const page = await mountPage(initial, host, text => {
+        if (!active) return;
+        source.current = text;
+        change(text);
+        if (editor.current) layout(editor.current.handles());
+      });
+      if (!active) return void page.destroy();
+      editor.current = page;
+      if (initial !== source.current) page.load(source.current, initial);
+      observer.observe(host);
+      layout(page.handles());
+    }
+    start().catch(() => { if (active) fail(true); });
+    return () => {
+      active = false;
+      observer.disconnect();
+      void editor.current?.destroy();
+      editor.current = null;
+    };
+  }, [change]);
+
+  useLayoutEffect(() => {
+    if (source.current === body) return;
+    const previous = source.current;
+    source.current = body;
+    editor.current?.load(body, previous);
+    if (editor.current) layout(editor.current.handles());
+  }, [body]);
+
   function move(from: number, to: number) {
-    if (to < 0 || to >= blocks.length || from === to) return;
-    commit(moveBlock(blocks, from, to));
+    if (offsets[to] == null || from === to) return;
+    editor.current?.move(from, to);
     announce(`Block moved to position ${to + 1}.`);
-    root.current?.querySelectorAll<HTMLButtonElement>(".page-grip")[to]?.focus();
+    root.current?.parentElement?.querySelector<HTMLButtonElement>(`[data-block="${to}"]`)?.focus();
   }
-  function edit(index: number, ...parts: string[]) {
-    const next = blocks.slice();
-    next.splice(index, 1, ...parts);
-    commit(next);
-  }
+
   return (
-    <div ref={root} className="page-sheet">
-      <small>Drag a handle or use its arrow keys.</small>
+    <div className="page-sheet">
+      <small>Drag a handle or use its arrow keys. Type - [ ] for a checklist.</small>
       <output>{announcement}</output>
-      {blocks.map((text, i) => {
-        const check = checklist(text);
-        return (
-          <div className="page-block" key={i} data-block={i} data-target={target === i}>
-            <Button
-              className="page-grip"
-              aria-label={`Move block ${i + 1}`}
-              title="Drag or use the up and down arrows"
-              onKeyDown={(e) => {
-                if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-                e.preventDefault();
-                move(i, i + (e.key === "ArrowUp" ? -1 : 1));
-              }}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                aim(i);
-              }}
-              onPointerMove={(e) => {
-                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                const hit = document
-                  .elementFromPoint(e.clientX, e.clientY)
-                  ?.closest<HTMLElement>("[data-block]");
-                if (hit && root.current?.contains(hit)) aim(Number(hit.dataset.block));
-              }}
-              onPointerCancel={() => aim(undefined)}
-              onPointerUp={() => {
-                if (target !== undefined) move(i, target);
-                aim(undefined);
-              }}
-            >
-              <GripVertical size={18} aria-hidden="true" />
-            </Button>
-            {check ? (
-              <>
-                <input
-                  type="checkbox"
-                  aria-label={check[2] || "Mark done"}
-                  checked={check[1] !== " "}
-                  onChange={(e) =>
-                    edit(i, text[0] + " [" + (e.target.checked ? "x" : " ") + "] " + check[2] + check[3])
-                  }
-                />
-                <Field
-                  label="Checklist item"
-                  value={check[2]}
-                  onKeyDown={(e) => {
-                    if (!check[2] && e.key === "Backspace") {
-                      e.preventDefault();
-                      caret.current = { index: i, offset: 0 };
-                      edit(i, "");
-                    }
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      const { selectionStart, selectionEnd } = e.currentTarget;
-                      const left = check[2].slice(0, selectionStart ?? check[2].length);
-                      const right = check[2].slice(selectionEnd ?? check[2].length);
-                      caret.current = { index: i + 1, offset: 0 };
-                      edit(i, text.slice(0, 6) + left, text[0] + " [ ] " + right + check[3]);
-                    }
-                  }}
-                  onChange={(e) => edit(i, text.slice(0, 6) + e.target.value + check[3])}
-                />
-              </>
-            ) : (
-              <Area
-                label="Markdown"
-                rows={2}
-                placeholder="Write here…"
-                value={text}
-                onChange={(e) => {
-                  const { value, selectionStart } = e.currentTarget;
-                  const result = markdownEdit(text, value, selectionStart);
-                  if (result.parts.length > 1 || checklist(value) || result.parts[0] !== value) {
-                    caret.current = { index: i + result.index, offset: result.offset };
-                  }
-                  edit(i, ...result.parts);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Backspace" && !text && blocks.length > 1) {
-                    e.preventDefault();
-                    commit(blocks.filter((_, index) => index !== i));
-                    return;
-                  }
-                  if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-                  const { selectionStart, selectionEnd } = e.currentTarget;
-                  if (insideFence(text, selectionStart)) return;
-                  e.preventDefault();
-                  const next = blocks.slice();
-                  next.splice(i, 1, text.slice(0, selectionStart), text.slice(selectionEnd));
-                  caret.current = { index: i + 1, offset: 0 };
-                  commit(next);
-                }}
-              />
-            )}
-          </div>
-        );
-      })}
+      {failed && <p role="alert">The editor could not open. Reload to try again.</p>}
+      <div className="page-paper">
+        <div ref={root} />
+        {offsets.map((top, index) => top !== null && (
+          <Button
+            key={index}
+            style={{ top }}
+            className="page-grip"
+            data-block={index}
+            data-target={target === index}
+            aria-label={`Move block ${index + 1}`}
+            title="Drag or use the up and down arrows"
+            onKeyDown={event => {
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              move(index, index + (event.key === "ArrowUp" ? -1 : 1));
+            }}
+            onPointerDown={event => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              aim(index);
+            }}
+            onPointerMove={event => {
+              if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+              const y = event.clientY - root.current!.getBoundingClientRect().top;
+              aim(offsets.findLastIndex(offset => offset !== null && offset <= y));
+            }}
+            onPointerCancel={() => aim(undefined)}
+            onPointerUp={() => {
+              if (target !== undefined) move(index, target);
+              aim(undefined);
+            }}
+          >
+            <GripVertical size={18} aria-hidden="true" />
+          </Button>
+        ))}
+      </div>
       <div className="line">
-        <Button onClick={() => change(body ? body + "\n\n" : "")}>Text block</Button>
-        <Button onClick={() => change((body ? body + "\n\n" : "") + "- [ ] ")}>Checklist</Button>
+        <Button disabled={!offsets.length} onClick={() => editor.current?.add(false)}>Text block</Button>
+        <Button disabled={!offsets.length} onClick={() => editor.current?.add(true)}>Checklist</Button>
       </div>
     </div>
   );

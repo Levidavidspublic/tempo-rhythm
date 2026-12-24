@@ -56,7 +56,7 @@ const cases = [
 	{ name: "K5 soft checklist", keys: ["Buy", "Shift+Enter", "- [ ] milk and eggs"], lines: ["Buy", "milk and eggs", "Tail"], boxes: [false] },
 	{ name: "K5 soft fence", keys: ["See", "Shift+Enter", fence, "Enter", "code"], lines: ["See", "code", "Tail"] },
 	{ name: "K5 soft above", keys: ["Intro", "Shift+Enter", "more"], lines: ["Intro\nmore", "Tail"] },
-	{ name: "K6 trailing", keys: ["Hello", "reload", "Enter", ...code], lines: ["Hello", "code"] },
+	{ name: "K6 trailing", keys: ["Hello", "Shift+Enter", "reload", "Enter", ...code], lines: ["Hello", "code"] },
 	{ name: "K7 click", keys: ["Hello", "task", "more words"], lines: ["Hellomore words"] },
 	{ name: "K7 end", keys: ["Hello", "task", "Control+End", "more words"], lines: ["Hellomore words"] },
 	{ name: "K7 fence", keys: ["Hello", "task", "Enter", ...code], lines: ["Hello", "code"] },
@@ -130,7 +130,7 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 		async function check() {
 			await expect(editor).toHaveCount(1);
 			const actual = await editor.locator("p, pre").evaluateAll(nodes =>
-				nodes.map(node => (node as HTMLElement).innerText.trimEnd()));
+				nodes.filter(node => node.tagName !== "P" || node.textContent || !node.previousElementSibling?.matches("pre")).map(node => (node as HTMLElement).innerText.trimEnd()));
 			expect(actual).toEqual(lines);
 			expect(await editor.locator("li input").evaluateAll(nodes =>
 				nodes.map(node => (node as HTMLInputElement).checked))).toEqual(boxes);
@@ -200,8 +200,8 @@ export const steps: AreaStep[] = [
 			await page.keyboard.press("Control+End");
 			await page.keyboard.press("Enter");
 			await page.keyboard.type("* [ ] tea", { delay: 30 });
-			await expect(editor.locator("p")).toHaveText(["Hello there", "Second line", "milk and eggs", "bread", "tea"]);
-			await expect(page.locator(".page-grip")).toHaveCount(6);
+			await expect(editor.locator("p")).toHaveText(["Hello there", "Second line", "milk and eggs", "bread", "", "tea"]);
+			await expect(page.locator(".page-grip")).toHaveCount(7);
 			await expect(editor.getByRole("checkbox")).toHaveCount(3);
 			await button("Save page").click();
 			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
