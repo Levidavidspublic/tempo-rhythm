@@ -1,9 +1,92 @@
 # wave1/tempo-capture: results
 
-status: done, fix round 1, waiting for review by the other model
-branch: wave1/tempo-capture  head: ba940c1f34c6b7db62f42a8a7eab65abef78372c (code; the commit that adds this file follows it)
+status: done, fix round 2, waiting for review by the other model
+branch: wave1/tempo-capture  head: 58af153bb1959f49beee7edb9e0e3918e8c0d467 (code; the commit that adds this file follows it)
 
 The builder does not mark this work as passed. A reviewer does. All AI answers here come from the fake model, so nothing here proves answer quality.
+
+## Fix round 2 (attempt 3 of 3)
+
+Re-review: `rereview-wave1-tempo-capture.md`, verdict FAIL 3 at `9863ea0`. Code head of this round: `58af153bb1959f49beee7edb9e0e3918e8c0d467`. All AI answers come from the fake model or are written in the test.
+
+| Item | Commit | What changed | Test |
+|---|---|---|---|
+| M1 Undo for an older card | `18ec31b` | New read `undoable` in `flow_capture`: this owner's accepted capture cards whose time is not over, with no row limit. Brain dump and the task panel take Undo from it. Its own migration and undo file | Walk: "Undo stays after 200 newer cards" (accept an older card, add 200 newer rejected ones, reload, Undo is there with the same end time, press it). Walk, database rules: the filter, a card whose time is over, bad input. Walk, other account: only their owner gets their cards |
+| M2 Two notes titled "Link" | `3c98a07` | A quote first looks for the same capitals and whole words. Two cards are the same only when the whole payload is the same, capitals included, in one sort and against waiting cards | unit: "two notes with one title and addresses that differ only in a capital stay two cards" (both answer orders, an exact retry, one card already waiting), "a quote belongs to the words that match it exactly" |
+| M3 Unsure words inside a task's quote | `3c98a07` | Unsure words come back unless a card saves them: the words of a task's or event's title, or a note's whole text. The length of the task's quote no longer matters | unit: "unsure words that a card does not save come back, whichever quote is the longer one", with the re-review's sentence |
+| Also | `3c98a07` | Two tasks with the same payload from different lines ("call mum about rent", "call mum about the trip", both titled "Call mum") are one card. The second line now comes back under "Left as it is". Before, it was lost | unit: "the same card from two places in the text is one card, and the other words come back" |
+
+The four new parser tests failed on the old parser before the fix (tail below). The walk now types every text with `keyboard.type` and a delay of 15 ms. No fix was needed in `ProposalCard.tsx` or the lead's migration, and both are unchanged.
+
+### Q1 to Q7 again
+
+Bun 1.3.9. Heavy commands went through `/home/user/w/heavy`, one at a time. The Postgres script and the one-file unit test ran outside it, except for the first run of the test.
+
+| | Command | Exit | Result |
+|---|---|---|---|
+| Q1 | `bun install --frozen-lockfile` | 0 | |
+| Q1 | `bun run lint` | 0 | |
+| Q1 | `bun run typecheck` | 0 | |
+| Q1 | the three scans and `check:notices` | 0 | |
+| Q1 | `bun run test`, `bun run build` | not run | The lead runs both on the merged tree. The walk builds `apps/web` itself |
+| Q2 | `env -u CLAUDECODE AI_PROVIDER=fake bun test tests/unit/wave-capture.test.tsx` | 0 | 41 pass, 0 fail. It was 36. No line of this file was removed in this round. The count of the whole suite was not measured again |
+| Q3 | the Postgres script on port 55520: every migration, both undo files, apply again, twice | 0 | 49 migrations, 27 SQL fixtures. Each undo puts the version before it back exactly |
+| Q4 | the same script, second connection | 0 | 0 rows before Accept, 1 after |
+| Q5 | the same script | 0 | B lists 0 proposals and gets 0 cards from `undoable` (A gets 1). A's task gives `missing`. Through row security A sees 1 row and B sees 0 |
+| Q6 | `git diff --stat b472e7f..HEAD` | 0 | Only allowed files. `git merge-base --is-ancestor b472e7f HEAD` exit 0. The four paid keys are UNSET |
+| Q7 | `TEMPO_WALK_AREAS=capture` with my four ports, `bun scripts/tempo-walk.ts` | 0 | First run: 38 PASS, 0 FAIL or NOT RUN |
+
+Screenshots: `playwright-report/tempo-walk-aFrk7p/`, not committed, each name with `390-` and `1280-`. The new one is `capture-Undo-stays-after-200-newer-cards.jpg`. It shows the end of the step, after Undo was pressed. The M2 and M3 examples are proved by unit tests only: the walk types one fixed text, which does not hold them.
+
+### Failure tails
+
+New tests against the old parser (`bun test tests/unit/wave-capture.test.tsx`, exit 1, expected):
+
+```
+(fail) split > two notes with one title and addresses that differ only in a capital stay two cards [10.00ms]
+(fail) reading the AI's answer > unsure words that a card does not save come back, whichever quote is the longer one
+(fail) reading the AI's answer > the same card from two places in the text is one card, and the other words come back [5.00ms]
+(fail) reading the AI's answer > a quote belongs to the words that match it exactly
+ 37 pass
+ 4 fail
+Ran 41 tests across 1 file. [887.00ms]
+```
+
+The walk and the static checks had no failures in this round.
+
+### Notes for the lead, fix round 2
+
+- **New operation, not in the contract:** `undoable` on `/api/flow/capture`, input `{ id?: string | null }`, gives `{ proposals }`. Left out, `id` means all capture cards. `null` means Brain dump only, a task id means that task. If the contract lists every operation, add it to `tempo-wave.md` section 6.
+- **Other areas have the same gap.** Any screen that finds Undo through `proposals.list` loses it after 200 newer cards.
+- **Undo order:** run `capture_undo.sql` before `capture_tasks.sql`.
+- The re-review's gap note from round 1 ("Undo has one gap that needs your SQL") is closed by this round.
+
+### Known limits, fix round 2
+
+- `proposals.list` gives the 200 newest waiting cards. With more than 200 waiting at once, the oldest are not shown, and sorting their text again can make a second copy.
+- A new sort whose card is exactly the same as a waiting one shows the waiting card, also when the words around it were different ("call mum about rent" yesterday, "call mum about the trip" today, both titled "Call mum"). The text stays in the box until the person clears it.
+- Undo's time is checked against the clock of the person's device, in the shared card. A device clock that is minutes ahead hides Undo early.
+- Words that the AI skips without saying so, inside the same part as a task, still do not come back (see round 1).
+- When the AI marks the same words as sure and unsure, the unsure copy can come back next to its card. Too many words is safer here than lost ones.
+
+### Changed, whole branch, after fix round 2
+
+`git diff --stat b472e7f..HEAD`, without this file:
+
+```
+ apps/web/components/flow/Capture.tsx               | 261 ++++++++--
+ apps/web/components/flow/Tasks.tsx                 | 160 ++++++-
+ apps/web/components/flow/areas/capture.css         |  38 ++
+ apps/web/lib/ai/fakes/capture.ts                   |  32 +-
+ apps/web/lib/server/ops/flow/capture.ts            | 431 ++++++++++++++++-
+ .../migrations/20261223120000_capture-tasks.sql    | 111 +++++
+ .../migrations/20261223120100_capture-undo.sql     |  36 ++
+ insforge/undo/capture_tasks.sql                    |  62 +++
+ insforge/undo/capture_undo.sql                     |  24 +
+ scripts/walk/capture.ts                            | 437 ++++++++++++++++-
+ tests/unit/wave-capture.test.tsx                   | 532 ++++++++++++++++++++-
+ 11 files changed, 2059 insertions(+), 65 deletions(-)
+```
 
 ## Fix round 1 (attempt 2 of 3)
 
@@ -136,7 +219,7 @@ PASS 390 capture: the database rules for a day and for steps
 ### Notes for the lead, fix round 1
 
 - **S3, for the today area:** Today must read `do_on`. Two cases to check after the merge: a task to do today that is due later must show, and a task to do tomorrow with no deadline must not.
-- **Undo has one gap that needs your SQL.** `proposals.list` gives the 200 newest proposals and has no filter for "can still be undone". If someone accepts an old card that has more than 200 newer brain dump cards, its Undo is gone after leaving. A filter on `undo_until` in `flow_proposal` `list` closes it.
+- **Undo has one gap that needs your SQL** (closed in fix round 2). `proposals.list` gives the 200 newest proposals and has no filter for "can still be undone". If someone accepts an old card that has more than 200 newer brain dump cards, its Undo is gone after leaving. A filter on `undo_until` in `flow_proposal` `list` closes it.
 - **The shared walk helper `post`** stalls now and then in several areas. A connection of its own for each call may help there too.
 - `StepsCard` stands in for `ProposalCard` only while steps wait. If `ProposalCard` learns to edit steps, it can go.
 
