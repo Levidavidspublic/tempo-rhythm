@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { callFlow } from "@/lib/insforge/flow/operations";
 import { type Fields, fail, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
 import { Area, Button, Empty, Field, Form, Select, To, useFlow, value } from "./ui";
 
@@ -49,6 +50,7 @@ function exportLocal(rows: Row<"memories">[]) {
 export function Memories() {
   const {
     rows,
+    mock,
     screen,
     create,
     remove,
@@ -164,14 +166,22 @@ export function Memories() {
         )}
       </>
     );
+  // Practice has no server. There an edit changes the row, and no history is kept.
+  const remember = (content: string, old?: Row<"memories">) => {
+    if (!mock) return callFlow("coach", "remember", { content, ...(old ? { replaces: old._id } : {}) });
+    return old ? update("memories", old._id, { content }) : create("memories", memory(content, null));
+  };
   const filtered = rows.memories.filter((m) => normalize(m.content).includes(normalize(q)));
   return (
     <>
+      <p className="quiet">
+        This is what Tempo knows about you. The coach uses it in every chat. Correct a line when it changes, or forget it.
+      </p>
       <Form
         clear
         className="line"
         label="Remember"
-        submit={(d) => create("memories", memory(value(d, "content"), null))}
+        submit={(d) => remember(value(d, "content"))}
       >
         <Field required maxLength={2000} name="content" label="New memory" />
       </Form>
@@ -202,12 +212,14 @@ export function Memories() {
         <section key={m._id}>
           <Form
             primary={false}
-            submit={(d) => update("memories", m._id, { content: value(d, "text") })}
+            label="Save correction"
+            submit={(d) => remember(value(d, "text"), m)}
           >
             <Area
               label="Memory"
               required
               name="text"
+              rows={2}
               maxLength={2000}
               defaultValue={m.content}
             />
