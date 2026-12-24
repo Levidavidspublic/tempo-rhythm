@@ -341,3 +341,198 @@ error: script "test" exited with code 1
  tests/unit/wave-rooms.test.tsx                     | 461 +++++++++++++++++++++
  26 files changed, 2279 insertions(+), 81 deletions(-)
 ```
+
+## Fix round 2 · attempt 3 of 3
+
+WALK · Local evidence for the lead and reviewer. Review and merge remain with the lead.
+
+Merged `proto/tempo-wave-20261223` at `65e8a62` into `30ce548` with a plain merge commit `ad4f5ca`. No conflicts. Room fixes are in `b95b3e5` and `dfc6c87`. The latter types the parsed fields after lint reported an implicit any.
+
+### Scope and checks
+
+| Check | Command | Exit and evidence |
+|---|---|---|
+| P1 | `git merge-base --is-ancestor ebc5e48 HEAD` | 0 |
+| P2, Q6 | `git diff --name-only 65e8a62..HEAD \| grep -Evcf ../allow/wave3-tempo-rooms.txt` | grep 1, zero outside paths across 26 rooms files. The original base diff below includes the requested shared merge. |
+| P5 | Shell name checks with `[[ -v $name ]]` | 0, OPENAI_API_KEY, ANTHROPIC_API_KEY, MISTRAL_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY and GITHUB_TOKEN all UNSET |
+| Q2 | `git diff --numstat 65e8a62..HEAD -- tests` and `git diff --check ebc5e48..HEAD` | 0, 537 added and zero removed in the room unit file. This round added 76. No whitespace errors. |
+
+### Test results (cloud agent sandbox)
+
+Q1 · `bun --version` exited 0 with 1.3.9. Each heavy command ran through `/home/user/w/heavy`.
+
+| Command | Exit and evidence |
+|---|---|
+| `bun install --frozen-lockfile` | 0, no changes |
+| `bun run lint` | 1, then 0, 5 of 5 tasks. Web still reports 66 warnings. |
+| `bun run typecheck` | 0 twice, 5 of 5 tasks |
+| `env -u CLAUDECODE bun test tests/unit/{wave-rooms.test.tsx,tempo-rooms-db.test.ts,tempo-rooms-ui.test.tsx,tempo-needs-you.test.tsx,tempo-room-brief.test.tsx,tempo-wave3-base.test.tsx,tempo-room-engine.test.ts}` | 0, 162 passed, 0 failed, 2037 assertions |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0, 10 passed, 0 failed, 21 assertions |
+| `bash /tmp/tempo-rooms-3160/sql.sh` | 0, local Postgres 16 on 55560, all migrations, undo, reapply, rooms-wave3.sql, DO and ROLLBACK |
+| `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0, all four, 71 notices |
+| `env -u TZ PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_WEB_PORT=3160 TEMPO_WALK_PG_PORT=55560 TEMPO_WALK_INSFORGE_PORT=47260 TEMPO_WALK_CONVEX_PORT=47261 TEMPO_WALK_AREAS=rooms bun scripts/tempo-walk.ts` | 0, 34 passed at 390 and 1280 combined, 0 failed, 0 skipped. Images in `playwright-report/tempo-walk-mlfRcV/` |
+| `env -u CLAUDECODE bun run test` | 0 on the first run, all 14 browser suites completed. Unit phase 5485 passed, 3 existing TODOs, 0 failed across 455 files. The Jobs corrected retry passed. |
+
+### Evidence for review
+
+| Point | Observed | Evidence |
+|---|---|---|
+| B1 | true | The SQL fixture covers six operations, owner and version checks. The room engine and database tests cover the original operations. |
+| B2 | true | “one request contains only that room and that agent” includes a message asking for a second room. |
+| B3 | true | The read grant test with an allow rule and the crafted SQL request both refuse writes. |
+| B4 | true | “only the tab that claimed the digest” and “decline then approve from two tabs” cover one execution. The SQL fixture checks the digest and old decision paths. |
+| B5 | true | “the reviewed effect wins and app text is only a reply” and the wrapped example test keep data out of dispatch. |
+| B6 | true | Both widths cover setup, two replies, exact change, decline, approval, reload, the other account and the saved answer. |
+| M1 | true | “ordinary answers survive with and without apps” covers all five rows and fenced JSON. Agents without apps bypass parsing. An unknown path stays text. Bare, fenced and surrounded requests, malformed and multiple requests, and null calls have separate assertions. The walk checks the exact thank-you template on screen and reads back the agent, handle and body. |
+| S1 | true | “Saved now survives a change to another field” checks a second stale version and matching texts. Editing a field to match also clears its label. |
+| S2 | true | “plain answer envelopes allow a missing or null call” checks “App request.” with empty request text. |
+
+### Notes for the lead
+
+The provider and paper app were local fakes. Live model output and live app execution remain UNKNOWN. No remote or deployment. The lead owns the build and final review.
+
+#### `bun run lint` · exit 1, last 20 lines
+
+```text
+tempo-rhythm-web:lint: Diagnostics not shown: 138.
+tempo-rhythm-web:lint: Checked 1076 files in 1654ms. No fixes applied.
+tempo-rhythm-web:lint: Found 1 error.
+tempo-rhythm-web:lint: Found 66 warnings.
+tempo-rhythm-web:lint: Found 91 infos.
+tempo-rhythm-web:lint: lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:   × Some errors were emitted while running checks.
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint: error: script "lint" exited with code 1
+ ERROR  tempo-rhythm-web#lint: command (/home/user/w/wave3-tempo-rooms/apps/web) /home/user/w/bun139/bin/bun run lint exited (1)
+
+ Tasks:    4 successful, 5 total
+Cached:    4 cached, 5 total
+  Time:    2.523s
+Failed:    tempo-rhythm-web#lint
+
+ ERROR  run failed: command  exited (1)
+error: script "lint" exited with code 1
+```
+
+#### `cd apps/web && bun run lint --diagnostic-level=error` · exit 1, last 20 lines
+
+```text
+  × This variable implicitly has the any type.
+
+    111 │   const callShape = /"call"\s*:\s*(?:\{|\[|$)/;
+    112 │   if (callShape.test(raw.slice(0, start + 1))) return unreadable;
+  > 113 │   let parsed;
+        │       ^^^^^^
+    114 │   try {
+    115 │     parsed = JSON.parse(source);
+
+  i Variable declarations without type annotation and initialization implicitly have the any type. Declare a type or initialize the variable with some value.
+
+
+Checked 1076 files in 2s. No fixes applied.
+Found 1 error.
+lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  × Some errors were emitted while running checks.
+
+
+error: script "lint" exited with code 1
+```
+
+### Changes including the shared merge
+
+`git diff --stat ebc5e48..HEAD`
+
+```text
+ apps/web/components/chat/ChatHistory.tsx           |    2 +-
+ apps/web/components/chat/UniversalChat.tsx         |   88 +-
+ apps/web/components/flow/Coach.tsx                 |  278 +++-
+ apps/web/components/flow/Memory.tsx                |   16 +-
+ apps/web/components/flow/Pages.tsx                 |   64 +-
+ apps/web/components/flow/areas/coach.css           |   10 +
+ apps/web/components/flow/areas/pages.css           |  101 ++
+ apps/web/components/flow/areas/rooms.css           |  153 ++
+ apps/web/components/flow/drafts.browser.ts         |   14 +-
+ apps/web/components/flow/editor/Blocks.tsx         |  194 +++
+ apps/web/components/flow/editor/PageCoach.tsx      |   93 ++
+ apps/web/components/flow/editor/page-editor.ts     |  400 +++++
+ apps/web/components/flow/practice.browser.ts       |    4 +-
+ apps/web/components/flow/reload.browser.ts         |   10 +-
+ apps/web/components/rooms/AgentSetup.tsx           |  231 +++
+ apps/web/components/rooms/AgentStrip.tsx           |   41 +-
+ apps/web/components/rooms/ApprovalCard.tsx         |   70 +-
+ apps/web/components/rooms/RoomBrief.tsx            |   49 +-
+ apps/web/components/rooms/RoomComposer.tsx         |   34 +-
+ apps/web/components/rooms/RoomList.tsx             |    4 +-
+ apps/web/components/rooms/RoomView.tsx             |   37 +-
+ apps/web/lib/ai/coach-dial.ts                      |    9 +
+ apps/web/lib/ai/coach-memory.ts                    |  152 ++
+ apps/web/lib/ai/coach-step.ts                      |   54 +
+ apps/web/lib/ai/coach-stuck.ts                     |  173 ++
+ apps/web/lib/ai/fake-provider.ts                   |    6 +-
+ apps/web/lib/ai/fakes/coach.ts                     |   37 +-
+ apps/web/lib/ai/fakes/pages.ts                     |    4 +-
+ apps/web/lib/ai/fakes/rooms.ts                     |   12 +-
+ apps/web/lib/ai/retired-guard.ts                   |   97 ++
+ apps/web/lib/i18n-groups/rooms.ts                  |    5 +-
+ apps/web/lib/insforge/flow/markdown.ts             |  108 +-
+ apps/web/lib/rooms/apps.ts                         |   22 +
+ apps/web/lib/rooms/brief.ts                        |   18 +
+ apps/web/lib/rooms/needs-you.ts                    |    4 +
+ apps/web/lib/server/ops/chat.ts                    |  174 +-
+ apps/web/lib/server/ops/flow/coach.ts              |   62 +-
+ apps/web/lib/server/ops/flow/pages.ts              |   40 +-
+ apps/web/lib/server/ops/flow/rooms.ts              |   20 +-
+ apps/web/lib/server/ops/room-adapters/builtin.ts   |  129 +-
+ apps/web/lib/server/ops/room-adapters/executor.ts  |   14 +-
+ apps/web/lib/server/ops/room-apps.ts               |  109 ++
+ apps/web/lib/server/ops/room-brief.ts              |   23 +-
+ apps/web/lib/server/ops/rooms-db.ts                |    4 +
+ apps/web/lib/server/ops/rooms.ts                   |   71 +-
+ docs/contracts/ci/README.md                        |   50 +
+ docs/contracts/ci/remote.sh                        |   18 +
+ docs/contracts/ci/run.sh                           |  118 ++
+ docs/contracts/ci/setup.sh                         |   17 +
+ docs/contracts/ci/stop-all.sh                      |    5 +
+ docs/contracts/ci/wake.sh                          |    9 +
+ docs/contracts/look/tempo.html                     |   47 +-
+ docs/contracts/tempo-run.md                        |   30 +-
+ docs/contracts/tempo-status.md                     |   35 +-
+ docs/contracts/tempo-wave.md                       |   30 +-
+ docs/contracts/tempo-weekend-loop.md               |    4 +
+ docs/specs/tempo-wave/coach.md                     | 1728 ++++++++++++++++++++
+ docs/specs/tempo-wave/demo-people.md               |   46 +
+ docs/specs/tempo-wave/link.md                      |   50 +-
+ docs/specs/tempo-wave/pages.md                     |  319 ++++
+ docs/specs/tempo-wave/rooms.md                     |  538 ++++++
+ insforge/migrations/20261223130000_pages-links.sql |   89 +
+ .../migrations/20261223140000_coach-memory.sql     |  370 +++++
+ .../migrations/20261225110000_rooms-agent-apps.sql |  171 ++
+ insforge/tests/rooms-wave3.sql                     |   87 +
+ insforge/undo/coach_memory.sql                     |  113 ++
+ insforge/undo/pages_links.sql                      |    9 +
+ insforge/undo/rooms_agent-apps.sql                 |   11 +
+ scripts/demo-people.ts                             |  471 ++++++
+ scripts/link/check.ts                              |  173 +-
+ scripts/link/database.ts                           |    8 +-
+ scripts/link/front.ts                              |    4 +-
+ scripts/link/insforge.ts                           |  109 +-
+ scripts/link/ports.ts                              |   13 +
+ scripts/link/state.ts                              |   26 +
+ scripts/tempo-link.ts                              |   53 +-
+ scripts/walk/coach.ts                              |  480 +++++-
+ scripts/walk/pages.ts                              |  631 ++++++-
+ scripts/walk/rooms.ts                              |  295 +++-
+ tests/unit/tempo-chat-artifacts.test.tsx           |    2 +
+ tests/unit/tempo-chat-history.test.tsx             |    2 +
+ tests/unit/tempo-demo-people.test.ts               |  427 +++++
+ tests/unit/tempo-link.test.ts                      |  357 +++-
+ tests/unit/tempo-source-search.test.tsx            |    2 +
+ tests/unit/wave-coach.test.tsx                     | 1147 ++++++++++++-
+ tests/unit/wave-jobs.test.tsx                      |    6 +
+ tests/unit/wave-pages.test.tsx                     |  286 +++-
+ tests/unit/wave-rooms.test.tsx                     |  537 ++++++
+ 88 files changed, 11846 insertions(+), 317 deletions(-)
+```
