@@ -28,12 +28,12 @@
 - Jobs run in `tmux` with a log in `~/w/logs/`. Reports go in `~/w/reports/`.
 - Bun 1.3.9 is in `~/w/bun139/bin` and Postgres 16 in `/usr/lib/postgresql/16/bin`. Both are on the workers' PATH. The machine's own Bun is newer: do not use it. The walk needs a program called `chromium` on the PATH: `~/w/bin/chromium`. Each worktree uses its own port and database.
 
-### Nine workers (AMIT, 24 December). Starts when Cursor is signed in on boat
+### Nine workers (AMIT, 24 December). GO since 13:33, Cursor is signed in on boat
 
-- One Opus 5.6 orchestrates. **Three builders on Astra, three on Cursor, three on Opus 5.6** (AMIT, 13:18: "I meant Opus 5.6"). At most nine worktrees. Until Cursor is signed in: six, as above. A branch that is already running keeps its model.
+- One Opus 5.6 orchestrates. **Three builders on Astra, three on Cursor, three on Opus 5.6** (AMIT, 13:18: "I meant Opus 5.6"). At most nine worktrees. A branch that is already running keeps its model.
 - Cursor runs with its own program, `cursor-agent`, on Amit's Cursor plan, with `HOME` set to `~/w/whome`. Workhorse model: Grok 4.7. Never a Claude or OpenAI model through Cursor. Read the plan's usage before each batch. If it cannot be read, say UNKNOWN and run at most three jobs, then ask. Stop at the end of the included usage. No on-demand spending.
 - The reviewer is always from another company than the builder.
-- Nine may write at once. **Heavy commands stay at three at a time.** With load over 16, no new worker starts. Slow tests that fail only under load are run again alone before anyone calls them a bug.
+- Nine may write or review at once. **Heavy commands stay at three at a time**, through `~/w/heavy`. Measured at 13:34: a writer uses under 2% of the processor, and one build or browser walk uses most of it. So load does not stop a writer or a reviewer from starting. Free memory does: at least 2.5 GB available before each start. A walk that times out while the machine is busy runs again alone before anyone calls it a bug.
 - No second machine. The plan's hours are shared with OmniAgent.
 
 ### Merging as a proof
