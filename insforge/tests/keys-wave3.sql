@@ -33,45 +33,45 @@ end $$;
 
 -- Replace changes the sealed key and its hint, and nothing else.
 do $$
-declare id jsonb := '{"id":"00000000-0000-4000-9000-000000000001"}'; was public.ai_keys; is_now public.ai_keys; r jsonb;
+declare the_id jsonb := '{"id":"00000000-0000-4000-9000-000000000001"}'; was public.ai_keys; is_now public.ai_keys; r jsonb;
 begin
-  select * into was from public.ai_keys k where k.id=(id->>'id')::uuid;
-  r := pg_temp.k('a','replace',id||'{"sealed":"sealed-new","hint":"wxyz","version":1}');
-  perform pg_temp.ok(r = id||'{"hint":"wxyz"}', 'replace answers id and hint: '||r::text);
-  select * into is_now from public.ai_keys k where k.id=(id->>'id')::uuid;
+  select * into was from public.ai_keys k where k.id=(the_id->>'id')::uuid;
+  r := pg_temp.k('a','replace',the_id||'{"sealed":"sealed-new","hint":"wxyz","version":1}');
+  perform pg_temp.ok(r = the_id||'{"hint":"wxyz"}', 'replace answers id and hint: '||r::text);
+  select * into is_now from public.ai_keys k where k.id=(the_id->>'id')::uuid;
   perform pg_temp.ok(is_now.secret_ciphertext='sealed-new' and is_now.secret_hint='wxyz' and is_now.version=2, 'replaced');
   perform pg_temp.ok((to_jsonb(was)-'{secret_ciphertext,secret_hint,version}'::text[]) = (to_jsonb(is_now)-'{secret_ciphertext,secret_hint,version}'::text[]), 'the rest stays');
   perform pg_temp.ok(pg_temp.k('a','resolve','{"model":"m1"}')#>>'{key,sealed}'='sealed-new', 'the new key answers');
   -- Second tap, with the version of the first.
-  perform pg_temp.ok(pg_temp.k('a','replace',id||'{"sealed":"late","hint":"late","version":1}') = '{"stale":true}', 'stale replace');
-  perform pg_temp.ok(pg_temp.k('a','remove',id||'{"version":1}') = '{"stale":true}', 'stale remove');
+  perform pg_temp.ok(pg_temp.k('a','replace',the_id||'{"sealed":"late","hint":"late","version":1}') = '{"stale":true}', 'stale replace');
+  perform pg_temp.ok(pg_temp.k('a','remove',the_id||'{"version":1}') = '{"stale":true}', 'stale remove');
   -- A save that fails leaves the old key.
   begin
-    perform pg_temp.k('a','replace',id||jsonb_build_object('sealed',repeat('x',8001),'hint','long'));
+    perform pg_temp.k('a','replace',the_id||jsonb_build_object('sealed',repeat('x',8001),'hint','long'));
     perform pg_temp.ok(false, 'too long must fail');
   exception when check_violation then null; end;
   begin
-    perform pg_temp.k('a','replace',id||'{"hint":"none"}');
+    perform pg_temp.k('a','replace',the_id||'{"hint":"none"}');
     perform pg_temp.ok(false, 'nothing sealed must fail');
   exception when invalid_parameter_value then null; end;
-  perform pg_temp.ok(pg_temp.k('a','get',id)#>>'{key,sealed}'='sealed-new', 'the old key works');
+  perform pg_temp.ok(pg_temp.k('a','get',the_id)#>>'{key,sealed}'='sealed-new', 'the old key works');
 end $$;
 
 -- B never reads, replaces or removes A's row, also not by asking for A.
 do $$
-declare id jsonb := jsonb_build_object('id','00000000-0000-4000-9000-000000000001','u',current_setting('test.a'),'user_id',current_setting('test.a'));
+declare the_id jsonb := jsonb_build_object('id','00000000-0000-4000-9000-000000000001','u',current_setting('test.a'),'user_id',current_setting('test.a'));
 begin
-  perform pg_temp.ok(pg_temp.f('b','providers',id) = '{"keys":[]}', 'B sees no key');
-  perform pg_temp.ok(pg_temp.k('b','list',id) = '{"keys":[]}', 'B lists none');
-  perform pg_temp.ok(pg_temp.k('b','get',id)->'key' = 'null', 'B gets none');
+  perform pg_temp.ok(pg_temp.f('b','providers',the_id) = '{"keys":[]}', 'B sees no key');
+  perform pg_temp.ok(pg_temp.k('b','list',the_id) = '{"keys":[]}', 'B lists none');
+  perform pg_temp.ok(pg_temp.k('b','get',the_id)->'key' = 'null', 'B gets none');
   perform pg_temp.ok(pg_temp.k('b','resolve','{"model":"m1"}')->'key' = 'null', 'B never answers with it');
-  perform pg_temp.ok(pg_temp.k('b','replace',id||'{"sealed":"b","hint":"b"}')->>'missing' = 'true', 'B replaces none');
-  perform pg_temp.ok(pg_temp.k('b','remove',id)->>'removed' = 'false', 'B removes none');
+  perform pg_temp.ok(pg_temp.k('b','replace',the_id||'{"sealed":"b","hint":"b"}')->>'missing' = 'true', 'B replaces none');
+  perform pg_temp.ok(pg_temp.k('b','remove',the_id)->>'removed' = 'false', 'B removes none');
   begin
     perform pg_temp.k('b','add',pg_temp.new(1,'openai','m1'));
     perform pg_temp.ok(false, 'an id of A must fail for B');
   exception when unique_violation then null; end;
-  perform pg_temp.ok((select secret_ciphertext='sealed-new' and version=2 from public.ai_keys k where k.id=(id->>'id')::uuid), 'A is untouched');
+  perform pg_temp.ok((select secret_ciphertext='sealed-new' and version=2 from public.ai_keys k where k.id=(the_id->>'id')::uuid), 'A is untouched');
 end $$;
 
 -- providers: newest first, five fields and the provider, nothing sealed.

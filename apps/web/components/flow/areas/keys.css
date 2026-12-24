@@ -82,6 +82,7 @@
 }
 .tf[data-tempo-flow] .keys .link {
   align-self: flex-start;
+  padding-inline: 0;
 }
 .tf[data-tempo-flow] .keys-note {
   display: block;

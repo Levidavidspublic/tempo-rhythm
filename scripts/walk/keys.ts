@@ -60,9 +60,10 @@ async function sound(page: Page) {
 	);
 	if (wrong) throw Error("overflow " + wrong);
 }
-/** The focus ring is drawn on the element that has focus. */
-async function focused(field: Locator) {
+/** It has the focus. After a key press the ring is drawn too; after a mouse click the browser leaves it out. */
+async function focused(field: Locator, by: "keys" | "mouse" = "keys") {
 	await expect(field).toBeFocused();
+	if (by === "mouse") return;
 	const ring = await field.evaluate((el) => getComputedStyle(el).outlineStyle + parseFloat(getComputedStyle(el).outlineWidth));
 	assert(/^(solid|auto)[1-9]/.test(ring), "no focus ring");
 }
@@ -77,10 +78,10 @@ export const steps: AreaStep[] = [
 	{
 		name: "list from Settings, without the other tester's key",
 		async run(walk) {
-			const { page, width, flow, rows, other, api, button } = walk;
+			const { page, width, flow, rows, other, api } = walk;
 			await rows`select ai_key(${other.id},'add',${JSON.stringify({ id: planted(width), provider: "groq", label: "Private key", base_url: "https://api.groq.com/openai/v1", models: [MODEL], sealed: "invented", hint: "zz99" })}::text::jsonb)`;
 			await flow("settings");
-			await button("AI providers").click();
+			await page.locator(".settings-list button").filter({ hasText: "AI providers" }).click();
 			await expect(page).toHaveURL(/\/settings\/ai-keys$/);
 			for (const again of [false, true]) {
 				if (again) await reload(page);
@@ -136,7 +137,7 @@ export const steps: AreaStep[] = [
 			await expect(note(page, "xai")).toHaveText("Connected. The key works.");
 			await expect(row(page, "xai").locator(".keys-state")).toHaveText("Connected");
 			assert.equal((await order(page))[0], "xai");
-			await focused(opener(page, "xai"));
+			await focused(opener(page, "xai"), "mouse");
 			await sound(page);
 			const saved = await mine(walk);
 			assert.equal(saved.length, 1);
@@ -167,7 +168,7 @@ export const steps: AreaStep[] = [
 			await row(page, "xai").getByRole("button", { name: "Try it and replace" }).dblclick();
 			await expect(note(page, "xai")).toHaveText("Replaced. The new key works.");
 			await expect(row(page, "xai").getByTestId("aik-hint")).toHaveText("bb22");
-			await focused(row(page, "xai").getByRole("button", { name: "Replace xAI" }));
+			await focused(row(page, "xai").getByRole("button", { name: "Replace xAI" }), "mouse");
 			await sound(page);
 			const [after, ...rest] = await mine(walk);
 			assert.equal(rest.length, 0);
@@ -237,14 +238,17 @@ export const steps: AreaStep[] = [
 			const { page, width, rows, flow } = walk;
 			await flow("settings/ai-keys");
 			await opener(page, "xai").click();
-			await row(page, "xai").getByRole("button", { name: "Remove xAI" }).click();
+			await row(page, "xai").getByRole("button", { name: "Remove xAI" }).focus();
+			await page.keyboard.press("Enter");
 			await focused(row(page, "xai").getByRole("button", { name: "Keep it" }));
 			await sound(page);
 			await page.keyboard.press("Enter");
 			await focused(row(page, "xai").getByRole("button", { name: "Remove xAI" }));
 			assert.equal((await mine(walk))[0].deleted_at, null);
 			await page.keyboard.press("Enter");
-			await row(page, "xai").getByRole("button", { name: "Yes, remove it" }).click();
+			await page.keyboard.press("Tab");
+			await focused(row(page, "xai").getByRole("button", { name: "Yes, remove it" }));
+			await page.keyboard.press("Enter");
 			await expect(note(page, "xai")).toContainText("Removed");
 			await page.getByTestId("aik-empty").waitFor();
 			await focused(opener(page, "xai"));
@@ -451,9 +455,10 @@ globalThis.fetch = (input, init) => {
 
 		const chat: AreaStep = {
 			name: "an answer in chat used the person's key",
-			async run({ page, flow, rows, user, api }) {
+			async run({ page, rows, user, api }) {
 				const words = `Hello from ${user.email}`;
-				await flow("chat");
+				await page.goto(beta + "/chat");
+				await page.locator("[data-component=Composer] textarea").waitFor();
 				const label = page.locator("[data-component=AnswerLabel]");
 				const model = page.locator("[data-component=ModelPicker] select");
 				await expect(model.locator(`option[value="${MODEL}"]`)).toHaveText(/your key/);
