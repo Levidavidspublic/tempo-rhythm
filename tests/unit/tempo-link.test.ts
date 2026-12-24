@@ -89,7 +89,7 @@ describe("one port", () => {
   test("the browser's files use the page's own origin instead of the private address", async () => {
     const { get } = front(() => new Response(`a({url:"${ADDRESS}"});b('${ADDRESS}')`, { headers: { "content-type": "application/javascript" } }));
     const text = await (await get("/_next/static/chunks/a.js")).text();
-    expect(text).toBe('a({url:(location.origin+"/__insforge")});b((location.origin+"/__insforge"))');
+    expect(text).toBe('a({url:(location.origin)});b((location.origin))');
     const zipped = await get("/_next/static/chunks/a.js", { headers: { "accept-encoding": "gzip, br" } });
     expect(zipped.headers.get("content-encoding")).toBe("gzip");
     expect(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await zipped.arrayBuffer())))).toBe(text);
@@ -101,12 +101,19 @@ describe("one port", () => {
 
   test("only data calls reach InsForge from outside, and never with the server's key", async () => {
     const { get } = front(nothing);
-    const data = await get("/__insforge/api/database/records/tasks?select=id");
+    const data = await get("/api/database/records/tasks?select=id");
     expect(await data.json()).toEqual({ path: "/api/database/records/tasks?select=id" });
-    expect((await get("/__insforge/api/auth/sessions", { method: "POST" })).status).toBe(404);
-    expect((await get("/__insforge/api/database/../auth/refresh", { method: "POST" })).status).toBe(404);
-    const stolen = await get("/__insforge/api/database/rpc/room", { method: "POST", headers: { authorization: "Bearer server-only-key" } });
+    expect(await (await get("/api/auth/sessions/current")).json()).toEqual({ path: "/api/auth/sessions/current" });
+    // These are the app's to answer, never InsForge's.
+    for (const path of ["/api/auth/sessions", "/api/auth/email/send-otp", "/api/auth/refresh", "/api/database/../auth/refresh"])
+      expect(await (await get(path, { method: "POST" })).text()).toBe("app");
+    const stolen = await get("/api/database/rpc/room", { method: "POST", headers: { authorization: "Bearer server-only-key" } });
     expect(stolen.status).toBe(403);
+  });
+
+  test("the bare link opens the app", async () => {
+    const answer = await front(nothing).get("/");
+    expect([answer.status, answer.headers.get("location")]).toEqual([307, "/today"]);
   });
 
   test("the app sees the address the person opened, and its redirects stay there", async () => {
@@ -127,8 +134,8 @@ describe("one port", () => {
     await front(app, { origin: "https://named.example" }).get("/today");
     expect(seen).toEqual([
       ["localhost:3200", "http", ORIGIN],
-      ["link.example", "https", null],
-      ["named.example", "https", null],
+      ["link.example", "http", null],
+      ["named.example", "http", null],
     ]);
   });
 

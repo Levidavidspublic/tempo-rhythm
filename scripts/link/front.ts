@@ -4,14 +4,19 @@ import { timingSafeEqual } from "node:crypto";
 import type { Inbox } from "./insforge";
 
 export const INBOX_PATH = "/__inbox";
-export const INSFORGE_PREFIX = "/__insforge";
+/**
+ * The two kinds of InsForge call a browser makes. The SDK drops any path in front of its own, so these keep
+ * their real names. The app has no route with these names. Sign-in goes through the app's own server.
+ */
+export const isInsforgeCall = (method: string, pathname: string) =>
+	pathname.startsWith("/api/database/") || (method === "GET" && pathname === "/api/auth/sessions/current");
 
 /**
  * The build holds the stand-in's private address as a text literal. In the browser's files it becomes
  * this page's own origin, so the same build works from localhost and from any forwarded address.
  */
 export function toSameOrigin(js: string, address: string) {
-	const out = js.replaceAll(new RegExp(`(["'\`])${address.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1`, "g"), `(location.origin+"${INSFORGE_PREFIX}")`);
+	const out = js.replaceAll(new RegExp(`(["'\`])${address.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1`, "g"), "(location.origin)");
 	if (out.includes(address)) throw Error("the build uses the InsForge address in a way the link cannot route");
 	return out;
 }
@@ -69,7 +74,8 @@ export function makeFront(options: FrontOptions) {
 		const outside = options.origin ? new URL(options.origin) : null;
 		// Next compares this with the page's Origin before it runs a sign-in action.
 		headers.set("x-forwarded-host", outside?.host ?? req.headers.get("x-forwarded-host") ?? url.host);
-		headers.set("x-forwarded-proto", outside?.protocol.slice(0, -1) ?? req.headers.get("x-forwarded-proto") ?? "http");
+		// The app would call itself over this protocol, and it only speaks http here. Its cookies are Secure anyway.
+		headers.set("x-forwarded-proto", "http");
 		if (script) {
 			for (const name of ["accept-encoding", "if-none-match", "if-modified-since", "range"]) headers.delete(name);
 			headers.set("accept-encoding", "identity");
@@ -117,13 +123,12 @@ export function makeFront(options: FrontOptions) {
 			if (req.method !== "GET") return plain("Not found", 404);
 			return same(url.searchParams.get("key") ?? "", options.inboxKey) ? inboxPage(options.inbox, options.ai) : plain("This page needs its key.", 403);
 		}
-		if (url.pathname.startsWith(INSFORGE_PREFIX + "/")) {
-			const inner = new URL(url.pathname.slice(INSFORGE_PREFIX.length) + url.search, "https://insforge.invalid");
-			// The browser reads and writes data here. Sign-in goes through the app's own server.
-			if (!inner.pathname.startsWith("/api/database/")) return plain("Not found", 404);
+		if (isInsforgeCall(req.method, url.pathname)) {
 			if (req.headers.get("authorization")?.includes(options.service)) return plain("Forbidden", 403);
-			return options.insforge(req, inner);
+			return options.insforge(req, url);
 		}
+		// The bare link opens the app. The app sends anyone who is not signed in to the sign-in page.
+		if (url.pathname === "/" && req.method === "GET") return new Response(null, { status: 307, headers: { location: "/today", "cache-control": "no-store" } });
 		try {
 			return await toApp(req, url);
 		} catch {

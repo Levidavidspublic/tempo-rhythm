@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { FAKE_MODEL, REAL_MODEL } from "./ai";
-import { INBOX_PATH, INSFORGE_PREFIX } from "./front";
+import { INBOX_PATH, isInsforgeCall } from "./front";
 
 type CheckOptions = { origin: string; inboxUrl: string; email: string; shots: string; real: boolean };
 
@@ -42,7 +42,7 @@ export async function check({ origin, inboxUrl, email, shots, real }: CheckOptio
 		});
 		const page = await context.newPage();
 		page.on("response", (response) => {
-			if (new URL(response.url()).pathname.startsWith(INSFORGE_PREFIX) && response.ok()) dataCalls++;
+			if (isInsforgeCall(response.request().method(), new URL(response.url()).pathname) && response.ok()) dataCalls++;
 		});
 		const mail = await context.newPage();
 		const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
@@ -85,7 +85,8 @@ export async function check({ origin, inboxUrl, email, shots, real }: CheckOptio
 
 		const title = `Link check ${crypto.randomUUID().slice(0, 8)}`;
 		await page.goto(origin + "/tasks");
-		await page.locator("input[name=task]").fill(title);
+		// Real key presses, as a person types.
+		await page.locator("input[name=task]").pressSequentially(title, { delay: 20 });
 		await button("Add task").click();
 		await button(title).waitFor();
 		await page.reload();
@@ -98,7 +99,7 @@ export async function check({ origin, inboxUrl, email, shots, real }: CheckOptio
 		const label = real ? REAL_MODEL.split("/").at(-1)! : FAKE_MODEL;
 		await expect(page.locator(".tp-model-picker select")).toContainText(label);
 		if (!real) {
-			await page.locator("[data-component=Composer] textarea").fill("Good morning");
+			await page.locator("[data-component=Composer] textarea").pressSequentially("Good morning", { delay: 20 });
 			await button("Send").click();
 			await page.getByText(/This is a test answer from the fake provider/).first().waitFor();
 		}
