@@ -377,7 +377,7 @@ These are dated targets. They are not delivered work and not a promise that all 
 - **G-2. Voice evidence.** Tested browser and capture source, plus English and Hebrew results. Status: **UNKNOWN**.
 - **G-3. Integration access.** For each of Slack, Gmail, Outlook and WhatsApp: a supported API, an access route and secret setup. Status: **UNKNOWN**.
 - **G-4. Inbox source access.** Which links, PDFs, transcripts and social references Tempo may lawfully and technically read. Status: **UNKNOWN**.
-- **G-5. Shared-modification licence.** The repository's current LICENSE is Business Source License 1.1. The open-source or fork-sharing licence Tempo wants is a future choice that is still undecided. This PRD changes no LICENSE and gives no legal guarantee about what others may do with the code.
+- **G-5. Licence. DECIDED (Amit, 2026-12-24): MIT**, because he wants more people to install it. Versions published before that date came under the Business Source License 1.1. Third-party parts keep their own licences.
 - **G-6. Book adaptation.** Depends on receipt of the book and on permission. Not started.
 - **G-7. Retention.** How long raw audio and imported source text are kept, and the exact deletion and retrieval-exclusion behaviour. Status: **UNKNOWN** beyond the rules above.
 - **G-8. Optional Sign in with ChatGPT (subscription login).** Unresolved. The official documentation covers open-source and local-app use and directs paid or remotely hosted apps to an interest route. Open-source status alone does not make this hosted Tempo app eligible. The preview gives no access to private ChatGPT conversations or account memory, and offers no audio or video input or transcription API. Not a promised weekend feature. No OAuth setup, legal acceptance, entitlement assertion or service call is made. Sources: https://developers.openai.com/siwc/token-sharing-open-source and https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations . Status: **UNKNOWN**.
@@ -429,7 +429,7 @@ These are dated targets. They are not delivered work and not a promise that all 
 
 - OpenAmika (`github.com/zeekk0/OpenAmika`) is an open-source companion harness. Its own code is MIT, so it may be adapted with its copyright notice kept (HARD_RULES §3). Its character, voice, art and model files belong to their owner under a personal-use licence and are **never** used.
 - What it shows: a browser avatar on PixiJS with pixi-live2d-display, a speech-to-text → model → emotion-tagged speech loop (its authors claim about 900 ms per reply), memory search by keyword plus meaning, an on-screen "eyes" vision step, MCP tools, and Telegram and Discord bridges.
-- **Licence gate:** its avatar runtime (Live2D Cubism Core) is proprietary, not MIT. Whether it fits Tempo's BSL 1.1 → Apache 2.0 path (HARD_RULES §3) is **UNKNOWN** until its licence is read. A VRM-based avatar is a possible fallback, also **UNKNOWN** until checked. One of its optional helpers is GPL-3.0; Tempo does not depend on it.
+- **Licence gate:** its avatar runtime (Live2D Cubism Core) is proprietary, not MIT. Whether it fits Tempo's MIT licence (HARD_RULES §3) is **UNKNOWN** until its licence is read. A VRM-based avatar is a possible fallback, also **UNKNOWN** until checked. One of its optional helpers is GPL-3.0; Tempo does not depend on it.
 
 ### 15.4 Open questions for Amit
 

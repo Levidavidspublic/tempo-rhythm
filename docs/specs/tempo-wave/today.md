@@ -1,0 +1,645 @@
+status: done (builder work only, awaiting independent review)
+branch: wave1/tempo-today  head: 46be9815aec18ecdb0417d5790c9948a68fe5570 (code head, followed by the report commit)
+
+## Test results (cloud agent sandbox)
+
+WALK · Local checks only, with Bun 1.3.9 and AI_PROVIDER=fake. The reviewer and lead decide the goals. No push or merge.
+
+| Gate | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git merge-base --is-ancestor b472e7f HEAD` | 0 | Checked out at b472e7f on wave1/tempo-today |
+| P2 | `git status -sb` and `git diff --name-only b472e7f..HEAD` checked against the route | 0 | Only the assigned paths, including this report |
+| P3 | `ls insforge/migrations` | 0 | 20261223110000_today-day.sql in the assigned block |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | No new settings. The walk sets this itself |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | All four UNSET |
+| S0 | `bun run test:unit` | 0 | Before editing, 5,146 total, 5,143 passed, 3 todo, 0 failed |
+| Q1 | `bun --version` | 0 | 1.3.9 |
+| Q1 | `bun install --frozen-lockfile` | 0 | No changes |
+| Q1 | `bun run lint` | 0 | Completed |
+| Q1 | `bun run typecheck` | 0 | 5 successful tasks |
+| Q1 | `env -u CLAUDECODE bun run test` | 0 | 14 browser suites, 261 tests, 0 failures. Unit counts below |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | Four checks OK |
+| Q1 | `NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build` | 0 | 1 successful task |
+| Q2 | Unit portion of `env -u CLAUDECODE bun run test` | 0 | 5,149 total across 447 files, 5,146 passed, 3 existing todos, 0 failed. Three tests added. No removal or new skip |
+| Q3 | `bash /tmp/w1today/pg all` | 0 | Fresh PostgreSQL 16, initdb and pg_ctl with a temporary socket, port 55510, no TCP. Loaded scripts/insforge-local/stub.sql, then all 48 migrations as project_admin. Ran all 17 available undo files newest first and their migrations again. The older 31 have no undo files |
+| Q4 | Same script, separate `psql -Xq -v ON_ERROR_STOP=1` after the write | 0 | One A block at start_minute 600 following propose, accept and move |
+| Q5 | Same connection, `jsonb_array_length(flow_today(B,'open_day',day)->'blocks')` | 0 | 0. B also got missing for moving A’s block and scheduling A’s task |
+| Q6 | `git diff --stat b472e7f..HEAD` and `git diff --check b472e7f..HEAD` | 0 | See changed below |
+| Q7 | Today walk below | 1, 0, 0 | Final run printed 32 PASS including 14 Today steps. Earlier successful run in playwright-report/tempo-walk-GZaAeE |
+| Extra repository check | `CI=1 bunx playwright test --reporter=line` | 1, 143, 0 | First run 52 passed, 90 skipped, two page crashes. Second interrupted. Final run 54 passed, 90 skipped, 0 failed |
+
+All heavy commands ran under `flock /home/user/w/heavy.lock`, including grouped shell scripts. The Bun test and walk commands used `env -u CLAUDECODE`. The final narrow layout change and screenshot wait followed the full suite. Lint, all scans, the walk with its build, and standalone Playwright ran again.
+
+```sh
+flock /home/user/w/heavy.lock env -u CLAUDECODE AI_PROVIDER=fake TEMPO_WALK_AREAS=today TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin bun scripts/tempo-walk.ts
+```
+
+## Goal checks
+
+The real browser signed in with local test accounts on a throwaway database. The walk ran at 1280 and 390. The lines below are the runner’s output. Independent review belongs to the lead and reviewer.
+
+- Goal 2. The walk seeded a 09:00 meeting and four tasks. Three cards had times after the meeting. No block existed for the first task before Accept. A mouse drag moved that block by 30 minutes. Reload showed the new time and a second SQL read found the same change. Two tabs started with the same version. The later write displayed “The time changed in another tab” and left the winner’s version intact.
+- Goal 5. Mood 1 showed three two-minute starts and hid the fourth task, including after reload. Mood 4 restored the plan. A three-day-old task appeared only inside the closed Later section. Start fresh cleared its date and Undo restored the original value.
+- Privacy. Each account was given its own private block as a fixture for the other account’s denial check. The 390 screenshot can show Private1280 because the 1280 test inserted that fixture for the 390 account. The other account’s task and block were absent on the screen and from the API, even with an owner override. Cross-owner moves and task links returned missing. The walk also checked a stale event move, a task-linked block and the 42-day limit.
+
+```text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: two tabs
+PASS 1280 today: three small things
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: two tabs
+PASS 390 today: three small things
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+playwright-report/tempo-walk-8Wvc3Y
+```
+
+### Screenshots
+
+```text
+playwright-report/tempo-walk-8Wvc3Y/1280-today-drag-and-reload.jpg
+playwright-report/tempo-walk-8Wvc3Y/1280-today-fresh-and-undo.jpg
+playwright-report/tempo-walk-8Wvc3Y/1280-today-owner-and-version-checks.jpg
+playwright-report/tempo-walk-8Wvc3Y/1280-today-rest-and-Later.jpg
+playwright-report/tempo-walk-8Wvc3Y/1280-today-three-small-things.jpg
+playwright-report/tempo-walk-8Wvc3Y/1280-today-three-times.jpg
+playwright-report/tempo-walk-8Wvc3Y/1280-today-two-tabs.jpg
+playwright-report/tempo-walk-8Wvc3Y/390-today-drag-and-reload.jpg
+playwright-report/tempo-walk-8Wvc3Y/390-today-fresh-and-undo.jpg
+playwright-report/tempo-walk-8Wvc3Y/390-today-owner-and-version-checks.jpg
+playwright-report/tempo-walk-8Wvc3Y/390-today-rest-and-Later.jpg
+playwright-report/tempo-walk-8Wvc3Y/390-today-three-small-things.jpg
+playwright-report/tempo-walk-8Wvc3Y/390-today-three-times.jpg
+playwright-report/tempo-walk-8Wvc3Y/390-today-two-tabs.jpg
+```
+
+## Changed
+
+`git diff --stat b472e7f..HEAD` at the code head. This report follows in docs/specs/tempo-wave/today.md.
+
+```text
+ apps/web/components/flow/Calendar.tsx            | 246 ++++++++++++++++------
+ apps/web/components/flow/Plan.tsx                | 200 +++++++++++++++---
+ apps/web/components/flow/Today.tsx               |  58 ++++--
+ apps/web/components/flow/areas/today.css         |  61 ++++++
+ apps/web/lib/server/ops/flow/today.ts            |  12 +-
+ insforge/migrations/20261223110000_today-day.sql | 250 +++++++++++++++++++++++
+ insforge/undo/today_day.sql                      |  13 ++
+ scripts/walk/today.ts                            | 244 +++++++++++++++++++++-
+ tests/unit/wave-today.test.tsx                   |  34 +++
+ 9 files changed, 1007 insertions(+), 111 deletions(-)
+```
+
+## Notes for the lead
+
+- No requests for other files. No separate Today area spec existed at BASE. I followed the route and wave contract. The older PRD and TRD describe Today as a daily note. This change keeps the Workspace planner and the existing daily-note link.
+- Suggestions use a deterministic local scheduler under AI_PROVIDER=fake. It uses plan priorities, dates, estimates, timed appointments, existing blocks and gaps. It makes no model call. The search covers the selected day from 09:00 to 22:00, including times already past. A full day may yield fewer cards. The normal load guide is 240 minutes. Small starts last two minutes each. These are implementation choices.
+- Proposals use the lead’s flow_proposal with source coach and id today:YYYY-MM-DD. No proposed block is written before acceptance. Today and Plan recover pending cards and recent Undo buttons from that source. A saved time zone wins over the browser fallback.
+- The contract requires undo for start_fresh but specifies no undo request. The forward call is unchanged. For restoration the same operation accepts the optional undo timestamp returned in open_day.plan.undoUntil. A private RLS table today_fresh retains just the last batch of task IDs, original dates and versions per owner. No direct client grants. It expires logically after five minutes and is cleared on undo or replaced on the next batch. A changed task prevents a partial restore.
+- The first walk compared UTC fixture times against a local day. The fixture now uses the Workspace calendar. After the second walk I adjusted the phone agenda to keep the time above the title and waited for the save message to clear before the proposal screenshot.
+- The additional repository Playwright command boots its own local development server on port 3000. The two initial errors both reported page crashes on the older Today shell. Its second invocation ended by signal 15. The final run exited 0 with the same local configuration, including its placeholder deployment warning. No tests or configuration were changed to work around them. Generated browser gallery artifacts and the Next dev agent file are preserved in the scratch _to_delete directory.
+
+## Failure evidence
+
+The last 20 lines of the first Today walk (exit 1).
+
+```text
+NOT RUN 1280 today: two tabs — requires today: drag and reload
+NOT RUN 1280 today: three small things — requires today: three times
+NOT RUN 1280 today: rest and Later — requires today: three small things
+NOT RUN 1280 today: fresh and undo — requires today: rest and Later
+NOT RUN 1280 today: owner and version checks — requires today: three times
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+FAIL 390 today: three times — UI assertion failed at walk/today.ts:69
+NOT RUN 390 today: drag and reload — requires today: three times
+NOT RUN 390 today: two tabs — requires today: drag and reload
+NOT RUN 390 today: three small things — requires today: three times
+NOT RUN 390 today: rest and Later — requires today: three small things
+NOT RUN 390 today: fresh and undo — requires today: rest and Later
+NOT RUN 390 today: owner and version checks — requires today: three times
+playwright-report/tempo-walk-VnUimi
+```
+
+The last 20 lines of the first standalone Playwright run (exit 1).
+
+```text
+[136/144] [chromium] › tests/e2e/wiring/settings-nags-memory.spec.ts:15:7 › settings nags + memory wiring › /settings/memory renders the memory screen
+[137/144] [chromium] › tests/e2e/wiring/settings-account.spec.ts:16:9 › settings + account wiring › /billing mounts its component
+[138/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates mounts its component
+[139/144] [chromium] › tests/e2e/wiring/today.spec.ts:10:7 › today wiring › /today mounts habit check-in and day plan markers
+[140/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder mounts its component
+[141/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder?from=<id> mounts its component
+[142/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+[WebServer] (node:175343) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[143/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+[WebServer] (node:175367) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  2 failed
+    [chromium] › tests/e2e/screens/sign-out.spec.ts:13:7 › sign out › sign-out button is visible ───
+    [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+  90 skipped
+  52 passed (2.0m)
+```
+
+The last 20 lines before the second standalone Playwright process stopped (exit 143).
+
+```text
+[108/144] [chromium] › tests/e2e/screens/coach.spec.ts:15:7 › coach screen › send a message and see a reply; thread survives reload
+[109/144] [chromium] › tests/e2e/screens/command.spec.ts:30:7 › command screen › filters by title and opens the first match with Enter
+[110/144] [chromium] › tests/e2e/screens/command.spec.ts:42:7 › command screen › moves the selection with arrow keys and opens it
+[111/144] [chromium] › tests/e2e/screens/command.spec.ts:56:7 › command screen › opens a matching screen when clicked
+[112/144] [chromium] › tests/e2e/screens/integrations.spec.ts:25:7 › integrations screen › shows planned integrations without fake connect controls
+[113/144] [chromium] › tests/e2e/screens/integrations.spec.ts:42:7 › integrations screen › opens Ask the founder from the request link
+[114/144] [chromium] › tests/e2e/screens/notes-save.spec.ts:15:7 › notes save race › title typed then body typed within 500ms both persist
+[115/144] [chromium] › tests/e2e/screens/notes.spec.ts:15:7 › notes screen › create, open, edit, pin and delete a note; survives reload
+[116/144] [chromium] › tests/e2e/screens/sign-out.spec.ts:13:7 › sign out › sign-out button is visible
+[117/144] [chromium] › tests/e2e/screens/sign-out.spec.ts:26:9 › sign out › signed in › sign out lands on sign-in
+[118/144] [chromium] › tests/e2e/screens/tasks-edit.spec.ts:28:7 › task editing › edit priority, energy and steps
+[119/144] [chromium] › tests/e2e/screens/tasks-edit.spec.ts:61:7 › task editing › due date
+[120/144] [chromium] › tests/e2e/screens/tasks-edit.spec.ts:84:7 › task editing › delete
+[121/144] [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+[122/144] [chromium] › tests/e2e/pricing-startup.spec.ts:4:7 › an FAQ opened before hydration stays open and interactive at 1280px
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[123/144] [chromium] › tests/e2e/waitlist-startup.spec.ts:3:5 › early Enter stays local, then a failed join can be retried
+```
+
+Final standalone Playwright run (exit 0).
+
+```text
+[136/144] [chromium] › tests/e2e/wiring/settings-nags-memory.spec.ts:15:7 › settings nags + memory wiring › /settings/memory renders the memory screen
+[137/144] [chromium] › tests/e2e/wiring/settings-account.spec.ts:16:9 › settings + account wiring › /billing mounts its component
+[138/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates mounts its component
+[139/144] [chromium] › tests/e2e/wiring/today.spec.ts:10:7 › today wiring › /today mounts habit check-in and day plan markers
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[140/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder mounts its component
+[141/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder?from=<id> mounts its component
+[142/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+[WebServer] (node:242859) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[143/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+[WebServer] (node:242917) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  90 skipped
+  54 passed (2.3m)
+```
+
+## Done
+
+WALK · Today implementation, local checks, SQL readbacks, screenshots and report. No hosted calls for model answers, no changes to access checks, no new dependencies.
+
+## Needs me
+
+Independent review and merge stay with the lead. No additional permissions requested.
+
+## UNKNOWN
+
+Real model behavior, preview, production and the merged six-area walk were outside this local assignment.
+
+## Fix round 1
+
+WALK · wave1/tempo-today · reviewer input 017af6d · code head 4c54e51bf37a6b4ad35d159eab1700a1bd5e3b76. The results below supersede the first round. The lead and independent reviewer decide goal acceptance.
+
+| Review | Commit | Change and evidence |
+|---|---|---|
+| M1 | 2714aea, fba8134 | Start at the next five-minute mark in the plan, preference or browser zone. The walk seeds an expired card, checks three future starts after the meeting and reads the earliest timestamp back. A separate SQL case at local hour 16 checked the next five-minute mark, kept future cards in a mixed batch and verified repeat IDs. The unit test checks pending and accepted lifetimes. |
+| S1 | 2a25a27, 4c54e51 | Undo restores matching task versions, counts skipped rows and reports the count in a native output. The walk edits one of two tasks between Start fresh and Undo, checks the message, reads back the unchanged date and verifies the edit stayed intact. |
+| S2 | f47fdee | Archive table and columns under timestamped names. Q3 ran the Today undo and reapply twice in one cluster. |
+| S3 | 201c47f, 4e19823 | Only the affected move shows the time conflict. The two-tab walk checks the winning version. A separate stale proposal gets the shared “This record changed or expired. Reload to continue.” message without a time warning. |
+| S4 | 3007b02, 642fa7e | All three small starts can be checked. Linked tasks open in Task details. The unit test covers empty and populated lists. The walk ticks a step and opens a task, then checks the saved mood on return. |
+| S5, S7 | Unchanged by decision | No new first_step writer. General suggestions still fill empty positions. |
+| S6 | 4e19823, 642fa7e and the walk changes in M1, S1 and S4 | SQL assertions live in scripts/walk/today.ts against the walk’s temporary Postgres. The keyboard step opens Move with Enter, fills New start, submits with Enter, then checks both the displayed time and the database. |
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy commands ran serially through `/home/user/w/heavy bash /tmp/tfix/check` with `AI_PROVIDER=fake`. The original S0 was 5,146 tests. The reviewed branch recorded 5,149 in the previous full run. A redundant baseline request was withdrawn while waiting for a slot, before it ran.
+
+| Gate | Command | Exit | Result |
+|---|---|---|---|
+| P1 | `git merge-base --is-ancestor b472e7f HEAD` | 0 | On the assigned branch |
+| P2 | `git status -sb` and Q6 | 0 | Assigned paths only |
+| P3 | `ls insforge/migrations` | 0 | 20261223110000_today-day.sql |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | No new settings |
+| P5 | Same names-only command as above | 0 | All four UNSET |
+| Q1 | `bun --version` | 0 | 1.3.9 |
+| Q1 | `bun install --frozen-lockfile` | 0 | No changes |
+| Q1 | `bun run lint` | 1, 0 | Native output fix after useSemanticElements diagnostic |
+| Q1 | `bun run typecheck` | 0, 0 | Five tasks |
+| Q1 | `env -u CLAUDECODE bun run test` | 0 | 14 browser suites, 261 tests, 0 failures |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | Four checks |
+| Extra | `CI=1 bunx playwright test --reporter=line` | 1, 1, 0 | 9 failed / 90 skipped / 45 passed, then 1 failed / 90 skipped / 53 passed, then 90 skipped / 54 passed |
+| Q1 | `NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build` | 0 | Web build |
+| Q2 | Unit portion of `env -u CLAUDECODE bun run test` | 0 | 5,150 total across 447 files, 5,147 passed, 3 existing todos, 0 failed. No removed tests or new skips |
+| Q3 | `bash /tmp/tfix/pg all` | 0 | Postgres 16 temporary socket, port 55510. Applied 48 migrations, ran all 17 available undos and reapplied their migrations, then repeated Today undo and apply. |
+| Q4 | Same script, separate `psql -Xq -v ON_ERROR_STOP=1` query counting A’s saved blocks at minute 600 | 0 | 1 |
+| Q5 | Same read using `jsonb_array_length(flow_today(B,'open_day',day)->'blocks')` | 0 | 0 |
+| Q6 | `git diff --stat b472e7f..HEAD`, `git diff --check b472e7f..HEAD` | 0 | Ten allowed paths including this report |
+| Q7 | Walk command below | 1, 0 | 38 PASS lines, 20 Today screenshots |
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE AI_PROVIDER=fake TZ=America/Los_Angeles TEMPO_WALK_AREAS=today TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin bun scripts/tempo-walk.ts
+```
+
+### Walk and screenshots
+
+```text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+playwright-report/tempo-walk-80NQ9a
+playwright-report/tempo-walk-80NQ9a/1280-today-drag-and-reload.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-fresh-and-undo.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-keyboard-move.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-open-small-task.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-owner-and-version-checks.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-rest-and-Later.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-stale-proposal.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-three-small-things.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-three-times.jpg
+playwright-report/tempo-walk-80NQ9a/1280-today-two-tabs.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-drag-and-reload.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-fresh-and-undo.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-keyboard-move.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-open-small-task.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-owner-and-version-checks.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-rest-and-Later.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-stale-proposal.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-three-small-things.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-three-times.jpg
+playwright-report/tempo-walk-80NQ9a/390-today-two-tabs.jpg
+```
+
+### Changed at the code head
+
+```text
+ apps/web/components/flow/Calendar.tsx            | 252 +++++++++++++-----
+ apps/web/components/flow/Plan.tsx                | 226 ++++++++++++++--
+ apps/web/components/flow/Today.tsx               |  74 ++++--
+ apps/web/components/flow/areas/today.css         |  61 +++++
+ apps/web/lib/server/ops/flow/today.ts            |  12 +-
+ docs/specs/tempo-wave/today.md                   | 238 +++++++++++++++++
+ insforge/migrations/20261223110000_today-day.sql | 277 ++++++++++++++++++++
+ insforge/undo/today_day.sql                      |  17 ++
+ scripts/walk/today.ts                            | 315 ++++++++++++++++++++++-
+ tests/unit/wave-today.test.tsx                   |  47 ++++
+ 10 files changed, 1407 insertions(+), 112 deletions(-)
+```
+
+### Failure evidence
+
+e2e (exit 1)
+
+```text
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+(node:344120) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  9 failed
+    [chromium] › tests/e2e/calendar-views.spec.ts:7:5 › event created in Day view appears in Week and Month views for that date
+    [chromium] › tests/e2e/coming-soon-logo.spec.ts:4:7 › early logo navigation survives router startup and Back at 390px
+    [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+    [chromium] › tests/e2e/wiring/coach.spec.ts:8:7 › coach wiring › /coach renders dial/panic and proposal markers next to Coach chat
+    [chromium] › tests/e2e/wiring/habits-braindump-search.spec.ts:14:7 › habits, brain dump and search wiring › /habits/[id] mounts HabitDetail
+    [chromium] › tests/e2e/wiring/habits-braindump-search.spec.ts:20:7 › habits, brain dump and search wiring › /brain-dump mounts BrainDumpScreen
+    [chromium] › tests/e2e/wiring/settings-account.spec.ts:16:9 › settings + account wiring › /settings/profile mounts its component
+    [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+    [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+  90 skipped
+  45 passed (9.7m)
+```
+
+e2e2 (exit 1)
+
+```text
+[139/144] [chromium] › tests/e2e/wiring/today.spec.ts:10:7 › today wiring › /today mounts habit check-in and day plan markers
+[140/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder mounts its component
+[141/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder?from=<id> mounts its component
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[142/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+[WebServer] (node:352308) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[143/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+[WebServer] (node:352362) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  1 failed
+    [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+  90 skipped
+  53 passed (4.6m)
+```
+
+lint (exit 1)
+
+```text
+tempo-rhythm-web:lint:     29    │ - ····console.warn("Release·health:·a·production·Git·revision·was·unavailable·during·the·build.");
+tempo-rhythm-web:lint:     30 29 │       return "";
+tempo-rhythm-web:lint:     31 30 │     }
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint: lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:   × Some errors were emitted while running checks.
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint: error: script "lint" exited with code 1
+ ERROR  tempo-rhythm-web#lint: command (/home/user/w/wave1-tempo-today/apps/web) /home/user/w/bun139/bin/bun run lint exited (1)
+
+ Tasks:    4 successful, 5 total
+Cached:    4 cached, 5 total
+  Time:    4.94s
+Failed:    tempo-rhythm-web#lint
+
+ ERROR  run failed: command  exited (1)
+error: script "lint" exited with code 1
+```
+
+walk (exit 1)
+
+```text
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+FAIL 390 today: three times — timed out in post at tempo-walk.ts:644 < walk/today.ts:55
+NOT RUN 390 today: drag and reload — requires today: three times
+NOT RUN 390 today: keyboard move — requires today: drag and reload
+NOT RUN 390 today: two tabs — requires today: keyboard move
+NOT RUN 390 today: stale proposal — requires today: two tabs
+NOT RUN 390 today: three small things — requires today: three times
+NOT RUN 390 today: open small task — requires today: three small things
+NOT RUN 390 today: rest and Later — requires today: three small things
+NOT RUN 390 today: fresh and undo — requires today: rest and Later
+NOT RUN 390 today: owner and version checks — requires today: three times
+playwright-report/tempo-walk-h819qt
+```
+
+### Notes for the lead
+
+- The first walk timed out on the 390 open_day API read. The identical rerun completed at both widths. No timeout or configuration changes. The other Playwright suite uses the repository’s separate dev shell on port 3000. Its first run had nine failures. The second timed out navigating to /tasks/priority. The final result is in the table.
+- The scheduler can shorten suggestions to five minutes. A full calendar or too little time before midnight can still yield fewer than three. It never moves them into tomorrow. The fake provider was set throughout. Today’s scheduling rule makes no model call.
+- A tick marks the two-minute step for the current view. It resets on remount and leaves the full task open. Open task goes to the saved task. Mood stays small until changed.
+- Generated test galleries and the dev server’s generated instruction file were moved to the scratch _to_delete folder. No push or merge.
+
+### Done
+
+WALK · Local builder changes and evidence for independent review.
+
+### Needs me
+
+None.
+
+### UNKNOWN
+
+Lead review and hosted behavior. Everything here used the local sandbox.
+
+## Fix round 2
+
+WALK · 2026-12-24 · wave1/tempo-today · code head 009f7ac · attempt 3 of 3
+
+M1 (review S4) supersedes round 1's temporary checkbox. The saved choice belongs to the owner and local date. It marks only the two-minute step. The task stays open.
+
+| Commit | Change and test |
+|---|---|
+| d26226a | Added a rendering test for matching a general line by text and walk checks for a task tick, task details, return, reload, database read, privacy and untick. |
+| 5441df4 | Added day_plans.done_keys to the unmerged Today migration and its archival undo. The new flow_today operation set_step takes date, key and done. It updates one key on the owner's small plan. A key is an owned task UUID or one of the three general step texts. open_day returns plan.doneKeys. SQL checked repeat writes, unticking one of two keys and a separate date. |
+| 009f7ac | Today and Calendar share the same controlled checklist. It shows “Saving…” during the write and “Done for today” on confirmation. The existing Workspace write lock protects navigation during the request. |
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9, AI_PROVIDER=fake. Heavy commands ran one at a time through `/home/user/w/heavy`. Q1 used `bash /tmp/todayR2/check` under that wrapper. The lead runs the full suite and build on the merged tree.
+
+| Gate | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1–P5 | Same preflight commands as above, including `git merge-base --is-ancestor b472e7f HEAD` | 0 | Existing branch, scoped paths, 20261223110000, fake provider, four key names unset |
+| Q1 | `bun --version` | 0 | 1.3.9 |
+| Q1 | `bun install --frozen-lockfile` | 0 | No changes |
+| Q1 | `bun run lint` | 0 | 5 successful tasks, web 65 warnings and 71 infos |
+| Q1 | `bun run typecheck` | 0 | 5 successful tasks |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0, 1, 0 | Before 5 passed. New test failed before implementation. After 6 passed, 0 failed, 19 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four exited 0 |
+| Q2 | `git show "$ref:tests/unit/wave-today.test.tsx" \| grep -c '^test('` and `git grep -E '(test\|it\|describe)\.(skip\|only\|todo)\(' "$ref" -- tests \| wc -l` | 0 | b472e7f, dd57517, HEAD had 1, 5, 6 Today tests and 29 skip/only/todo calls each. No other test file changed. Original S0 5,146, previous full run 5,150. Current full count awaits lead. |
+| Q3 | `/home/user/w/heavy bash /tmp/todayR2/pg` | 0 | PostgreSQL 16 socket only, port 55510. Fresh initdb, local stub, 48 migrations, all 17 available undos in reverse, 17 reapplied, then Today undo and reapply again |
+| Q4 | Same script, separate `psql -XqAt -v ON_ERROR_STOP=1` count joining day_plans and tasks on owner with `t.id::text=any(p.done_keys)` and `t.status='todo'` | 0 | A=1 |
+| Q5 | Same script, B's `jsonb_array_length(flow_today(...,'open_day',...)#>'{plan,doneKeys}')` | 0 | B=0 |
+| Q6 | `git diff --stat b472e7f..HEAD`, `git diff --check b472e7f..HEAD`, `git diff --diff-filter=D --name-only b472e7f..HEAD` | 0 | Ten allowed files, no whitespace errors or deletions |
+| Q7 | `/home/user/w/heavy bash /tmp/todayR2/walk` (expanded below) | 0 | 40 PASS lines including 22 Today steps. No failures or skipped steps. |
+
+### Walk and screenshots
+
+At each width the walk ticked Sketch, opened the same task, returned to Today, checked the box state, reloaded and found “Done for today”. A separate database query found the task ID on the day plan and the task still in todo. B's open_day returned no keys and no matching ID. The walk then unticked Sketch and reloaded to verify that both the tick and the words cleared. I inspected the four screenshots below.
+
+```text
+/home/user/w/heavy env -u CLAUDECODE AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 TEMPO_WALK_AREAS=today PG_BIN=/usr/lib/postgresql/16/bin bun scripts/tempo-walk.ts
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+playwright-report/tempo-walk-YZUr8S
+playwright-report/tempo-walk-YZUr8S/1280-today-open-small-task.jpg
+playwright-report/tempo-walk-YZUr8S/1280-today-untick-small-step.jpg
+playwright-report/tempo-walk-YZUr8S/390-today-open-small-task.jpg
+playwright-report/tempo-walk-YZUr8S/390-today-untick-small-step.jpg
+```
+
+### Failure output before the fix
+
+The new unit test on the old UI exited 1. Last 20 lines follow.
+
+```text
+(pass) a pending card expires at its start while an accepted card keeps its undo window
+68 | test("general steps show today's saved completion only on the matching line", () => {
+69 |   const html = renderToStaticMarkup(createElement(SmallSteps, {
+70 |     titles: [], doneKeys: ["Rest your eyes for a moment"], onStep: () => {},
+71 |   }));
+72 |   const lines = html.split("<li>").slice(1);
+73 |   expect(lines[1]).toContain("checked");
+                        ^
+error: expect(received).toContain(expected)
+
+Expected to contain: "checked"
+Received: "<label><input type=\"checkbox\"/>Rest your eyes for a moment</label></li>"
+
+      at <anonymous> (/home/user/w/wave1-tempo-today/tests/unit/wave-today.test.tsx:73:20)
+(fail) general steps show today's saved completion only on the matching line [16.00ms]
+
+ 5 pass
+ 1 fail
+ 17 expect() calls
+Ran 6 tests across 1 file. [836.00ms]
+```
+
+The first scratch SQL harness used the wrong path for the extra Today undo. After correcting that path, the probe reproduced the missing column on the old migration. Both exited 1 before the implementation. The final script exited 0.
+
+```text
+waiting for server to start.... done
+server started
+applied 48
+psql: error: insforge/undo/insforge/migrations/20261223110000_today-day.sql: No such file or directory
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+applied 48
+reapplied
+{"plan": {"id": "1c77bd9a-19ca-45e3-b98a-4a71e20648bf", "date": "2026-12-24", "mode": "small", "mood": 1}}
+{"error": "validation"}
+ERROR:  column p.done_keys does not exist
+LINE 1: ...026-12-24' and t.status='todo' and t.id::text=any(p.done_key...
+                                                             ^
+waiting for server to shut down.... done
+server stopped
+```
+
+### Changed through code head
+
+```text
+ apps/web/components/flow/Calendar.tsx            | 250 +++++++++---
+ apps/web/components/flow/Plan.tsx                | 260 ++++++++++--
+ apps/web/components/flow/Today.tsx               |  74 +++-
+ apps/web/components/flow/areas/today.css         |  61 +++
+ apps/web/lib/server/ops/flow/today.ts            |  12 +-
+ docs/specs/tempo-wave/today.md                   | 483 +++++++++++++++++++++++
+ insforge/migrations/20261223110000_today-day.sql | 298 ++++++++++++++
+ insforge/undo/today_day.sql                      |  18 +
+ scripts/walk/today.ts                            | 344 +++++++++++++++-
+ tests/unit/wave-today.test.tsx                   |  57 +++
+ 10 files changed, 1745 insertions(+), 112 deletions(-)
+```
+
+### Done
+
+WALK · Local implementation and checks recorded for independent review. No push, merge or deployment.
+
+### Needs me
+
+None. The lead should apply the revised Today migration on the merged tree. A database with the earlier draft already applied needs the updated migration before the new client can use it.
+
+### UNKNOWN
+
+Independent review, merged full suite and standalone build, and hosted behavior.

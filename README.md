@@ -6,10 +6,10 @@ Tempo Flow is an open-source, overwhelm-first AI daily planner and personal oper
 
 ## Status
 
-- **License:** Business Source License 1.1 (converts to Apache License 2.0 four years after each versioned release). See [`LICENSE`](./LICENSE).
+- **License:** MIT. See [`LICENSE`](./LICENSE).
 - **Current phase:** Tempo 1.0 "Foundation" — active development.
-- **Repository visibility:** public / source-available.
-- **Production hosting:** reserved to the Licensor. Self-hosting for your own individual or internal organizational use is expressly permitted — see the Additional Use Grant in `LICENSE`.
+- **Repository visibility:** public, open source.
+- **Hosting:** anyone may host it, for themselves or for others.
 
 ## Tech stack (this repository — MVP target)
 
@@ -141,10 +141,14 @@ cd apps/mobile && bun run lint
 
 See `CONTRIBUTING.md` (published alongside the Tempo 1.1 release). Until then, open an issue before starting work on a significant change, and follow [`docs/HARD_RULES.md`](./docs/HARD_RULES.md) rigorously.
 
-Third-party plugins built against the public plugin API (published in Tempo 1.5) may be monetized by their authors through GitHub Sponsors, Patreon, Ko-fi, Buy Me a Coffee, or similar patronage platforms. See the Additional Use Grant in `LICENSE` for the full wording.
+Third-party plugins built against the public plugin API (published in Tempo 1.5) may be monetized by their authors through GitHub Sponsors, Patreon, Ko-fi, Buy Me a Coffee, or similar patronage platforms.
 
 ## License
 
-Business Source License 1.1. Converts to Apache License 2.0 four years after each versioned release. Full text in [`LICENSE`](./LICENSE).
+MIT. Full text in [`LICENSE`](./LICENSE). Versions published before 24 December 2026 came under the Business Source License 1.1.
+
+The MIT licence does not cover `apps/mobile`. That folder started from someone else's template and will be replaced.
+
+Third-party packages, fonts and agent skills keep their own licences: see [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) and the licence file beside each one. The MIT licence covers the code. It gives no right to use the Tempo Flow name or logo to present another product as Tempo Flow.
 
 Copyright © 2026 Amit Levin.

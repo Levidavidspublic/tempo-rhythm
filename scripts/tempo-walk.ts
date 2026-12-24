@@ -172,6 +172,7 @@ const serviceFunctions = new Set([
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
+	"flow_access",
 	...flowAreas.map((area) => "flow_" + area),
 ]);
 const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);

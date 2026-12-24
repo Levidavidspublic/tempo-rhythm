@@ -78,6 +78,8 @@ export function SignInErrorMessage({ message }: { message: string }) {
   );
 }
 
+const TOO_MANY_TRIES = "That was a lot of tries in a short time. Wait an hour, then try again.";
+
 export async function requestInsforgeCode(email: string): Promise<string | null> {
   let status: Awaited<ReturnType<typeof requestInsforgeOtp>>["status"];
   try {
@@ -88,6 +90,7 @@ export async function requestInsforgeCode(email: string): Promise<string | null>
   }
   if (status === "requested") return null;
   if (status === "invalid-email") return "Enter a valid email address.";
+  if (status === "limited") return TOO_MANY_TRIES;
   return "We couldn't request a code right now. Try again in a moment.";
 }
 
@@ -132,6 +135,7 @@ export async function finishInsforgeSignIn(
 
   if (status === "invalid-code") return "That code didn't work. Try again or request a new one.";
   if (status === "invalid-email") return "Request a new code to continue.";
+  if (status === "limited") return TOO_MANY_TRIES;
   if (status === "unavailable")
     return "We couldn't verify your code right now. Try again in a moment.";
 
@@ -389,7 +393,10 @@ function PageCard({
   const beta = useBetaAccess() !== null;
   const isSignUp = flow === "sign-up";
   let description = "No password. We'll email you a link that signs you in.";
-  if (otp) {
+  if (otp && beta && isSignUp) {
+    description =
+      "No password. Request a six-digit code to start. Someone looks at each new account before it opens.";
+  } else if (otp) {
     description = "No password. Request a six-digit code to continue.";
   } else if (isSignUp) {
     description =
@@ -482,17 +489,15 @@ function PageCard({
               <span>{submitText}</span>
             </button>
           </form>
-          {!beta && (
-            <p className="tp-auth-card__foot">
-              {isSignUp ? "Already have an account? " : "Don't have an account? "}
-              <Link
-                href={otherHref}
-                className="font-semibold text-foreground underline underline-offset-2"
-              >
-                {isSignUp ? "Sign in" : "Create one"}
-              </Link>
-            </p>
-          )}
+          <p className="tp-auth-card__foot">
+            {isSignUp ? "Already have an account? " : "Don't have an account? "}
+            <Link
+              href={otherHref}
+              className="font-semibold text-foreground underline underline-offset-2"
+            >
+              {isSignUp ? "Sign in" : "Create one"}
+            </Link>
+          </p>
         </>
       )}
     </div>
