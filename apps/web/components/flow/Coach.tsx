@@ -452,7 +452,10 @@ function Cards({ opened, made }: ChatCards) {
   return (
     <div className="stack" aria-live="polite">
       {[...proposals.values()].map((p) => (
-        <ProposalCard key={p.id} proposal={p} area="coach" />
+        <div key={p.id} className="coach-proposal">
+          {p.kind === "memory" && <h2>Remember this?</h2>}
+          <ProposalCard proposal={p} area="coach" />
+        </div>
       ))}
       {[...facts.values()].map((f) => (
         <ForgetCard key={f.id} fact={f} />

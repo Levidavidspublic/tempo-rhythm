@@ -170,3 +170,16 @@
     transition: none;
   }
 }
+.tf[data-tempo-flow] .coach-proposal:not(:has([data-status="pending"])) > h2 {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-proposal > h2 {
+  margin-bottom: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea:not(:placeholder-shown) {
+  field-sizing: content;
+  height: auto;
+}
+.tf[data-tempo-flow] .coach-space .coach-head h1 {
+  font-family: var(--tp-font-serif, Georgia, serif);
+}
