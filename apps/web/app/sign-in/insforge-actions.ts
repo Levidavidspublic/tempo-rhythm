@@ -3,8 +3,12 @@
 import { clearAuthCookies, createAuthActions, getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
+import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
+import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
+import { AGENT_COOKIE, deviceName } from "../../lib/access/session";
 import { DATA_BACKEND, parseDataBackend } from "../../lib/backend-flag";
-import { approveBetaTester } from "../../lib/insforge/beta-admission";
+import { normalizeSignInEmail } from "../../lib/email-link-sign-in";
+import { admitPreapproved, approveBetaTester } from "../../lib/insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "../../lib/insforge/server-session";
 import { getSurface } from "../../lib/surface";
 import { makeInsforgeOtpActions } from "../../lib/insforge/otp";
@@ -26,11 +30,43 @@ const otpActions = makeInsforgeOtpActions(
   cookies
 );
 
+const visitorHeaders = async () => (await import("next/headers")).headers();
+
+/** Null when the email is not one, so the usual check can say so. */
+async function counted(attempt: Attempt, rawEmail: unknown): Promise<boolean | null> {
+  const email = typeof rawEmail === "string" ? normalizeSignInEmail(rawEmail) : null;
+  return email ? allowed(attempt, email, visitorAddress(await visitorHeaders())) : null;
+}
+
+/** The answer never says whether the email is known. */
 export async function requestInsforgeOtp(email: unknown) {
+  if (getSurface() === "invite-beta") {
+    try {
+      if ((await counted("code", email)) === false) return { status: "limited" } as const;
+    } catch {
+      // Uncounted, it could be asked without end. So no code is sent.
+      return { status: "unavailable" } as const;
+    }
+  }
   return otpActions.requestCode(email);
 }
 
+/** For the agent account only. Everyone else keeps the emailed code. */
+export async function signInAgent(email: unknown, password: unknown): Promise<AgentSignIn> {
+  if (getSurface() !== "invite-beta" || DATA_BACKEND !== "insforge") return { status: "unavailable" };
+  const visitor = await visitorHeaders();
+  return signInAgentAccount(email, password, {
+    address: visitorAddress(visitor),
+    device: deviceName(visitor.get("user-agent")),
+    cookies: await cookies(),
+  });
+}
+
 export async function verifyInsforgeOtp(email: unknown, code: unknown) {
+  if (getSurface() === "invite-beta" && typeof code === "string" && /^\d{6}$/.test(code.trim())) {
+    // InsForge limits wrong codes as well, so a count that fails does not keep anyone out.
+    if ((await counted("check", email).catch(() => null)) === false) return { status: "limited" } as const;
+  }
   const result = await otpActions.verifyCode(email, code);
   if (result.status === "verified" && getSurface() === "invite-beta") {
     // Read back the session issued by the SDK. Never approve based on the submitted email.
@@ -38,7 +74,9 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown) {
     if (token) {
       const session = new NextRequest(process.env.NEXT_PUBLIC_INSFORGE_URL!);
       session.cookies.set(token);
-      await approveBetaTester(await readInsforgeEntryIdentity(session));
+      const identity = await readInsforgeEntryIdentity(session);
+      await approveBetaTester(identity);
+      await admitPreapproved(identity);
     }
   }
   return result;
@@ -79,4 +117,6 @@ export async function signOutInsforge(): Promise<void> {
     }
   }
   clearAuthCookies(store, { options: sessionCookieOptions });
+  if (store.get(AGENT_COOKIE))
+    store.set(AGENT_COOKIE, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
 }

@@ -35,9 +35,15 @@ export type UsageRow = {
   priceKnown: boolean;
 };
 
+/** `ok: false` means an agent account has no room left today. `hold` is the money set aside for one call. */
+export type Room = { ok: boolean; hold: string | null };
 export type Ledger = {
   spentToday(app: string): Promise<number>;
-  record(row: UsageRow): Promise<void>;
+  /** `estimate` is for the fake model: check the agent account's own limit and record, in one step. */
+  record(row: UsageRow, extra?: { hold?: string | null; estimate?: number }): Promise<{ ok: boolean } | void>;
+  /** Checks an agent account's own limit and sets the money aside, in one step. Everyone else always has room. */
+  reserve?(userId: string, usd: number): Promise<Room>;
+  release?(hold: string): Promise<void>;
 };
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -50,8 +56,15 @@ export function rpcLedger(db: Rpc): Ledger {
       const usd = Number(out.usd);
       return Number.isFinite(usd) ? usd : 0;
     },
-    async record(row) {
-      await db("ai_budget", {
+    async reserve(userId, usd) {
+      const out = await db("ai_budget", { op: "reserve", a: { user_id: userId, usd } });
+      return { ok: out.ok === true, hold: typeof out.hold === "string" ? out.hold : null };
+    },
+    async release(hold) {
+      await db("ai_budget", { op: "release", a: { hold } });
+    },
+    async record(row, extra = {}) {
+      const out = await db("ai_budget", {
         op: "record",
         a: {
           user_id: row.userId ?? "",
@@ -63,8 +76,11 @@ export function rpcLedger(db: Rpc): Ledger {
           cost_usd: row.costUsd,
           byok: row.byok,
           price_known: row.priceKnown,
+          ...(extra.hold && { hold: extra.hold }),
+          ...(extra.estimate !== undefined && { estimate: extra.estimate }),
         },
       });
+      return { ok: out.ok !== false };
     },
   };
 }
@@ -99,27 +115,48 @@ export async function chatWithBudget(input: ChatInput, options: BudgetOptions): 
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
+  const fake = isFakeMode(deps.env);
   let routed = deps;
-  if (!isFakeMode(deps.env)) {
+  let hold: string | null = null;
+  if (!fake) {
     const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
     // Resolve once, so the guard and the call agree on BYOK.
     routed = { ...deps, resolveUserEndpoint: async () => own };
     if (!own) {
+      const estimate = estimateUsd(input, model);
       const spent = await options.ledger.spentToday(app);
-      if (spent + estimateUsd(input, model) > dailyCapUsd(deps.env)) throw new BudgetError();
+      if (spent + estimate > dailyCapUsd(deps.env)) throw new BudgetError();
+      // An agent account's own limit, on top of the site's. Two calls at one moment cannot both take the last cent.
+      if (input.userId && options.ledger.reserve) {
+        const room = await options.ledger.reserve(input.userId, estimate);
+        if (!room.ok) throw new BudgetError();
+        hold = room.hold;
+      }
     }
   }
-  const out = await chat(input, routed);
-  await options.ledger.record({
-    userId: input.userId || null,
-    app,
-    provider: out.provider,
-    model: out.model,
-    tokensIn: out.tokensIn,
-    tokensOut: out.tokensOut,
-    costUsd: out.byok ? 0 : out.costUsd,
-    byok: out.byok,
-    priceKnown: out.provider === "fake" ? true : priceFor(out.model).known,
-  });
+  let out: ChatOutput;
+  try {
+    out = await chat(input, routed);
+  } catch (error) {
+    // If this fails too, the money stays set aside until the day ends.
+    if (hold) await options.ledger.release?.(hold).catch(() => {});
+    throw error;
+  }
+  const recorded = await options.ledger.record(
+    {
+      userId: input.userId || null,
+      app,
+      provider: out.provider,
+      model: out.model,
+      tokensIn: out.tokensIn,
+      tokensOut: out.tokensOut,
+      costUsd: out.byok ? 0 : out.costUsd,
+      byok: out.byok,
+      priceKnown: out.provider === "fake" ? true : priceFor(out.model).known,
+    },
+    // The fake model costs nothing to ask, so its answer waits for the check. The price is the one of an unknown model.
+    fake ? { estimate: estimateUsd(input, "practice") } : hold ? { hold } : undefined
+  );
+  if (recorded && !recorded.ok) throw new BudgetError();
   return out;
 }
