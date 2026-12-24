@@ -1469,3 +1469,27 @@ On real SQL, fresh Postgres on 55540 with `--locale=C -E UTF8`, before the undo 
 | `independent.ts`, new: accepted cards and typed facts, both histories, quote, undone, forgotten later, forgotten | 140 checks |
 | the reviewer's `fields.ts` and `more.ts` | 384 prompts, 192 `context`, search, task and page checks, 256 outages |
 | `current.ts` (the second correction is now expected to be held back), `quotes.ts`, `blocks.ts` | 126, 1,302 and 378 checks |
+
+## M3b: a closed shape
+
+`coach-step.ts` has no list of bad words anymore. A step passes only when every word is on a short list (`STEP_WORDS`: 9 actions that need no thing, 42 actions, 75 things, 18 words for what a thing is like) and the words stand in one of a few orders:
+
+- one or two actions joined by "and", each with at most one thing after it and one place for it ("into the box");
+- then, if there is a time, "for a minute", "for one minute", "for 1 minute", "for two minutes" or "for 2 minutes" as the last words;
+- or "Set a timer" with such a time;
+- 12 words at most, ASCII, one period at the end, no comma.
+
+So all the conditions of the decision hold because no such word is on a list, and a time word that nobody thought of is refused like any other unknown word. A test checks the lists against the words the decision names. The prompt shows the lists to the AI, and the canned first test step is now "Open the right file."
+
+This is narrower than the decision asks. The conditions alone would still let "Read past sundown." or "Enjoy a trimester reading." through.
+
+| Input | At e5ad9cc | Now, as first answer and as retry |
+|---|---|---|
+| "Spend a trimester reading.", "Read at dawn.", "Start in January.", "Read for a minute to finish by dusk." | passed | refused |
+| "Read for one minute.", "Open the file and write the title.", "Read the heading for one minute.", "Open the report." | passed | pass |
+
+- All 190 runs of the reviewer's `probe.ts`: every input that was refused before is still refused. A refusal takes two calls, takes "Open the report." when that comes second, and gives the one-minute fallback otherwise.
+- New unit inputs: 295, of which 154 passed the old rules. They hold each word of the decision in four places, each month, weekday and season, and the reviewer's four.
+- Neighbours of my own, more than ten, all refused: "Enjoy a trimester reading.", "Read a fortnight.", "Read past sundown.", "Read overnight.", "Sit a spell.", "Begin next Christmas.", "Read through Ramadan.", "Read to sunset.", "Read for a minute past bedtime.", "Read for one minute and finish come teatime.", "Hibernate.", "Read a page an evening."
+
+**Refused now, passed before:** "Read the first line, then stop.", "Pick one minute to breathe.", "Read for a minute, then stop.", "Don't close the file, just look at it.", "Wait for two minutes.", "Take a minute to breathe." and "Open the file and then stop." Their test lines moved from the accepted to the refused list. Each breaks a condition of the decision. A step also cannot use a task's own name ("Open the lighthouse report."), only a thing on the list. How often a real model needs the fallback is UNKNOWN.
