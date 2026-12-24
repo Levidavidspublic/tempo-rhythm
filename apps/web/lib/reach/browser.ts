@@ -26,7 +26,7 @@ export async function currentPush(): Promise<PushSubscription | null> {
 }
 
 /** One change at a time in this browser, also across tabs. So no tab drops what another is just turning on. */
-function alone<T>(work: () => Promise<T>): Promise<T> {
+async function alone<T>(work: () => Promise<T>): Promise<T> {
   return navigator.locks ? navigator.locks.request("tempo-reach-push", work) : work();
 }
 

@@ -2,7 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=reach bun scripts/tempo-walk.ts
 // The clock of the tick moves, the clock of the screen does not. So the days here lie ahead of today.
 import assert from "node:assert/strict";
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { calendar, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -39,11 +39,24 @@ async function twice(walk: AreaWalk, ahead: number, time: string) {
 	for (let i = 0; i < 2; i++) assert.deepEqual((await walk.tick(now)).data, { ok: true, reach: "ok", jobs: "ok" });
 	return walk.rows`select id, kind, body, state from coach_outreach where user_id = ${walk.user.id} and sent_at = ${now}`;
 }
+/** Opens a screen and waits until the coach's messages are on it. Before that, "nothing there" proves nothing. */
+async function opens(walk: AreaWalk, path: string) {
+	await walk.flow(path);
+	await walk.page.locator(".reach[data-loaded]").waitFor({ state: "attached" });
+	if (path === "notifications") await walk.page.locator(".reach-times").waitFor();
+}
+/** Presses one key after the other, as a person does. */
+async function types({ page }: AreaWalk, field: Locator, text: string, delay = 65) {
+	await field.focus();
+	// A time field starts at its hours. A text field starts with what is in it.
+	if ((await field.getAttribute("type")) !== "time") await page.keyboard.press("ControlOrMeta+A");
+	await page.keyboard.type(text, { delay });
+}
 const card = ({ page }: AreaWalk) => page.locator(".reach-card");
 const tap = (walk: AreaWalk, name: string) => card(walk).getByRole("button", { name, exact: true }).click();
 const state = async ({ rows }: AreaWalk, id: string) => (await rows`select state from coach_outreach where id = ${id}`)[0].state;
 async function sees(walk: AreaWalk, body: string) {
-	await walk.flow("today");
+	await opens(walk, "today");
 	await expect(card(walk).locator(".reach-said")).toHaveText(body);
 	await fits(walk);
 }
@@ -151,7 +164,7 @@ export const steps: AreaStep[] = [
 			assert.equal((await twice(walk, 3, "10:00")).length, 0);
 			assert.equal((await twice(walk, 3, "11:00")).length, 1);
 			assert.equal((await twice(walk, 3, "12:00")).length, 0);
-			await walk.flow("notifications");
+			await opens(walk, "notifications");
 			await walk.page.getByText("You get fewer messages for now.").waitFor();
 			await fits(walk);
 		},
@@ -160,12 +173,11 @@ export const steps: AreaStep[] = [
 		name: "answer one",
 		needs: ["skip two"],
 		run: async (walk) => {
-			await walk.flow("today");
+			await opens(walk, "today");
 			await tap(walk, "Start");
 			await expect(walk.page).toHaveURL(walk.beta + "/tracking");
 			assert.equal((await twice(walk, 3, "20:30")).length, 1);
-			await walk.flow("notifications");
-			await walk.page.locator(".reach-times").waitFor();
+			await opens(walk, "notifications");
 			await expect(walk.page.getByText("You get fewer messages for now.")).toHaveCount(0);
 		},
 	},
@@ -195,7 +207,7 @@ export const steps: AreaStep[] = [
 		needs: ["answer one"],
 		run: async (walk) => {
 			await blocks(walk, 0, [{ title: `Paused block ${walk.width}`, time: "14:00" }]);
-			await walk.flow("today");
+			await opens(walk, "today");
 			await tap(walk, "Pause for today");
 			await card(walk).getByText("The coach is quiet until tomorrow.").waitFor();
 			assert.equal((await twice(walk, 0, "14:00")).length, 0);
@@ -218,8 +230,8 @@ export const steps: AreaStep[] = [
 		run: async (walk) => {
 			const { page } = walk;
 			await walk.flow("settings/nags");
-			await page.locator("input[name=label]").fill("laundry");
-			await page.locator("input[name=phrase]").fill("Socks do not wash themselves");
+			await types(walk, page.locator("input[name=label]"), "laundry");
+			await types(walk, page.locator("input[name=phrase]"), "Socks do not wash themselves");
 			await walk.button("Review phrase").click();
 			await walk.button("Accept wording").click();
 			await walk.button("Enable").click();
@@ -237,15 +249,18 @@ export const steps: AreaStep[] = [
 		needs: ["zone"],
 		run: async (walk) => {
 			const { page } = walk;
-			await walk.flow("notifications");
+			await opens(walk, "notifications");
 			const form = page.locator(".reach-times");
-			await form.getByLabel("Evening wrap-up").fill("19:15");
+			// The walk's browser is set to English (US): hours, minutes, then AM or PM.
+			await types(walk, form.getByLabel("Evening wrap-up"), "0715PM", 95);
+			await expect(form.getByLabel("Evening wrap-up")).toHaveValue("19:15");
 			await form.getByLabel("At most in a day").selectOption("3");
 			await form.getByRole("button", { name: "Save", exact: true }).click();
 			await expect
 				.poll(async () => [...(await walk.rows`select to_char(evening_at,'HH24:MI') as evening, max_per_day::int as most from outreach_settings where user_id = ${walk.user.id}`)])
 				.toEqual([{ evening: "19:15", most: 3 }]);
 			await page.reload();
+			await form.waitFor();
 			await expect(form.getByLabel("Evening wrap-up")).toHaveValue("19:15");
 			// This test site has no keys for browser messages, and says so in words.
 			await page.getByText("Browser messages are not set up on this site yet.").waitFor();
@@ -269,12 +284,77 @@ export const steps: AreaStep[] = [
 				// The server's own work is closed to a signed-in person.
 				for (const op of ["tick", "job", "gone"]) assert.equal((await walk.api("reach", op, { now: later, userId: walk.other.id })).status, 400);
 				for (const path of ["today", "notifications"]) {
-					await walk.flow(path);
+					await opens(walk, path);
 					await expect(walk.page.getByText(body)).toHaveCount(0);
 				}
 				assert.equal(await state(walk, theirs.id), "sent");
 			} finally {
 				// Out of the way of the other tester's own walk.
+				await walk.rows`update coach_outreach set state = 'opened' where id = ${theirs.id}`;
+			}
+		},
+	},
+	{
+		name: "message worker",
+		run: async ({ beta, page }) => {
+			// Without any cookie, as the browser itself may ask for it. The app pages stay closed.
+			const file = await fetch(beta + "/sw.js", { redirect: "manual" });
+			assert.equal(file.status, 200);
+			assert.match(file.headers.get("content-type") ?? "", /javascript/);
+			assert((await file.text()).includes("Tempo has a message for you"));
+			assert.equal((await fetch(beta + "/notifications", { redirect: "manual" })).status, 307);
+			assert.equal((await page.request.get(beta + "/sw.js")).status(), 200);
+		},
+	},
+	{
+		name: "shared browser",
+		needs: ["zone"],
+		run: async (walk) => {
+			// The walk blocks service workers and no real push address may be asked for. So this tab gets an invented one
+			// that the other tester left on. The screen, the route and the database are the real ones.
+			const endpoint = `https://fcm.googleapis.com/fcm/send/walk-${walk.width}-${crypto.randomUUID()}`;
+			const keys = { p256dh: "A".repeat(87), auth: "B".repeat(22) };
+			const words = `Words of the other tester ${walk.width}`;
+			const later = (await clock(walk)).at(7, "11:00");
+			await walk.rows`insert into push_subscriptions(user_id, endpoint, keys, created_at) values (${walk.other.id}, ${endpoint}, ${JSON.stringify(keys)}::text::jsonb, 1)`;
+			const [theirs] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
+				values (${walk.other.id}, 'morning', ${later}, ${later}, ${words}, 'sent', ${"walk:shared:" + walk.width}, 1, 1) returning id`;
+			const owners = async () => (await walk.rows`select user_id from push_subscriptions where endpoint = ${endpoint} and deleted_at is null`).map((r: { user_id: string }) => r.user_id);
+			const tab = await walk.page.context().newPage();
+			try {
+				await tab.addInitScript(
+					({ endpoint, keys }) => {
+						const push = {
+							endpoint,
+							toJSON: () => ({ endpoint, keys }),
+							unsubscribe: async () => (localStorage.setItem("walk-push", "off"), true),
+						};
+						const pushManager = { getSubscription: async () => (localStorage.getItem("walk-push") === "off" ? null : push) };
+						Object.defineProperty(navigator.serviceWorker, "getRegistration", { value: async () => ({ pushManager }) });
+					},
+					{ endpoint, keys },
+				);
+				const look = async () => {
+					await tab.goto(walk.beta + "/notifications");
+					await tab.locator(".reach-times").waitFor();
+				};
+				await look();
+				await expect.poll(owners).toEqual([]);
+				await expect.poll(() => tab.evaluate(() => localStorage.getItem("walk-push"))).toBe("off");
+				await tab.getByText("Off. Turn this on to hear from the coach").waitFor();
+				await expect(tab.getByText(words)).toHaveCount(0);
+				// The same browser, turned on by the signed-in person: now it says On, and stays on.
+				assert.deepEqual(await walk.api("reach", "subscribe", { endpoint, keys }), { status: 200, data: { on: true } });
+				await tab.evaluate(() => localStorage.removeItem("walk-push"));
+				await look();
+				await tab.getByText("On. The coach can reach you here").waitFor();
+				assert.deepEqual(await owners(), [walk.user.id]);
+				await tab.getByRole("button", { name: "Turn off here", exact: true }).click();
+				await tab.getByText("Off. Turn this on to hear from the coach").waitFor();
+				assert.deepEqual(await owners(), []);
+			} finally {
+				await tab.evaluate(() => localStorage.removeItem("walk-push")).catch(() => {});
+				await tab.close();
 				await walk.rows`update coach_outreach set state = 'opened' where id = ${theirs.id}`;
 			}
 		},
