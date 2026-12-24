@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 04:06 UTC  WAVE 1  STATE blocked
+UPDATED 2026-12-24 05:12 UTC  WAVE 1  STATE blocked
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today stopped at dd57517, re-review cut off by the boat stop (fix round 1 DONE: suggest from now, partial undo, tickable small things; Opus re-review running)
@@ -19,6 +19,7 @@ TEST LINK none
 NEEDS AMIT boat bx_4a6a3bz6 was archived at 03:01 UTC and will not resume: trial_compute_limit_reached (HTTP 429), wallet $0, canStart false. Plan hours left 527 until 30 Dec, but starting needs a payment or plan change, which only Amit can approve. Nothing can build, review or test until boat starts again. All work is safe in boat's snapshot (kept until 7 Jan); merged work is on GitHub. The orchestrator retries the resume every hour and carries on by itself once boat answers
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+05:12 still blocked: boat bx_4a6a3bz6 archived, resume refused again (trial_compute_limit_reached, wallet $0). Plan hours fell from 527.4 to 525.9 between 03:00 and 04:27 while ours was archived: one other sandbox shows active on the account (not a Tempo machine, left alone). Retrying hourly
 04:06 still blocked: boat bx_4a6a3bz6 archived, canStart false (trial_compute_limit_reached, wallet $0); resume refused again at 03:41. rig2 also unreachable, and the VPS may not build. A restart script for the stopped jobs is ready (six at once, jobs follow-up queued); next resume try about 04:42 UTC
 03:15 STATE blocked: boat archived at 03:01 UTC; resume refused (trial_compute_limit_reached, retry after 3600 s). Seven workers stopped with it: reach, pages fix 1, capture fix 1, coach fix 1, jobs follow-up, today re-review, link review. Nothing is lost: their trees are in boat's snapshot. Next resume try about 04:05 UTC (~/work/tempo-orch/renew.log)
 02:58 wave1/tempo-link builder DONE at 4f7af03: one port 3200 (127.0.0.1), test inbox behind a key, fake model unless DEEPINFRA_API_KEY is set, $5 budget proved first; worked in a phone-size Chromium through a local HTTPS forwarder (~/w/reports/wave1-tempo-link.md). Astra review started
