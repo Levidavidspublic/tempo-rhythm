@@ -3,10 +3,10 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 07:50 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 07:53 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
-  wave1/tempo-today re-reviewing dd57517 (resumed; fix round 1 DONE: suggest from now, partial undo, tickable small things; Opus re-review running)
+  wave1/tempo-today fixing dd57517 (Opus re-review FAIL 1: a ticked small thing is not saved; fix round 2 of 3, the last, Astra)
   wave1/tempo-capture fixing ba940c1, resumed (fix round 1; Astra review FAIL 3: Undo lost after leaving, steps not editable, same-title cards merged; fix round 1 of 3, Opus)
   wave1/tempo-pages fixing 3519d7c, restarted (fix round 1; Opus review FAIL 3 must-fix: typing loses or misplaces words in checklists, code fences, after Enter; fix round 1 of 3, Astra)
   wave1/tempo-coach fixing 6a16ec7, resumed (fix round 1; Astra review FAIL 5: corrected fact can leak back, undo lost on reload, stuck step can exceed 2 min, internal op exposed, tone dial ignored; fix round 1 of 3, Opus)
@@ -19,6 +19,7 @@ TEST LINK none
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+07:53 Opus re-review of today: FAIL 1, M1/S1/S2/S3/S6 fixed, the tick on a bad-day small thing is not saved (~/w/reports/rereview-wave1-tempo-today.md). Fix round 2 started (last try). DECISION: a tick marks the step done for that day, it does not finish the task
 07:50 wave1/tempo-reach builder DONE at cfc68bb (~/w/reports/wave1-tempo-reach.md); Astra review started. Astra review of link: FAIL 2 must-fix (bind address override, key read by value), 2 should-fix; fix round 1 started (~/w/reports/review-wave1-tempo-link.md)
 07:43 boat back at 07:41 on the paid plan, large machine (8 cores, 16 GB, new address). All branch heads fetched to the VPS clone first. Postgres started, swap 12 GB on. ~/w/heavy now three slots, first come first served (numbered tickets in ~/w/heavyq). Restarted six jobs where they stopped: reach, capture fix 1, coach fix 1, today re-review (Claude, resume), pages fix 1, link review (Astra, restart note). The stop is not a failed try for any branch. Jobs follow-up waits for a slot; wave2/tempo-access (goals 13 and 14, contract caef493) after the wave 1 fixes
 07:28 still blocked: resume refused again at 07:27 (trial_compute_limit_reached, wallet $0). Next try about 08:28 UTC
