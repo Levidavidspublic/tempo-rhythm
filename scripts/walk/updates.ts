@@ -251,37 +251,41 @@ export const steps: AreaStep[] = [
 			const { page, rows, other, api, width } = walk;
 			const hidden = `Private job ${width}`;
 			const [{ answer }] = await rows`select flow_jobs(${other.id}, 'start', jsonb_build_object('goal', ${hidden}::text, 'plan', ${plan}::text::jsonb)) as answer`;
-			assert.equal((await walk.tick(at(400))).status, 200);
-			const [theirs] = await rows`select id, body from agent_updates where user_id = ${other.id} and who_id = ${answer.run.id}`;
-			assert(theirs.body.includes(hidden));
-			const spoof = { u: other.id, userId: other.id };
-			for (const op of ["list", "map"]) {
-				const { status, data } = await api("updates", op, spoof);
-				assert.equal(status, 200);
-				assert(!JSON.stringify(data).includes(hidden));
-				if (width === 390) assert(!JSON.stringify(data).includes(goal(1280)));
+			try {
+				assert.equal((await walk.tick(at(400))).status, 200);
+				const [theirs] = await rows`select id, body from agent_updates where user_id = ${other.id} and who_id = ${answer.run.id}`;
+				assert(theirs.body.includes(hidden));
+				const spoof = { u: other.id, userId: other.id };
+				for (const op of ["list", "map"]) {
+					const { status, data } = await api("updates", op, spoof);
+					assert.equal(status, 200);
+					assert(!JSON.stringify(data).includes(hidden));
+					if (width === 390) assert(!JSON.stringify(data).includes(goal(1280)));
+				}
+				assert.deepEqual(await api("updates", "list", { before: theirs.id }), { status: 404, data: { error: "missing" } });
+				const [before] = await rows`select every_minutes::int as every, version from update_settings where user_id = ${other.id}`;
+				const { data } = await api("updates", "settings");
+				assert.equal((await api("updates", "settings", { ...spoof, change: { everyMinutes: 60 }, version: data.settings.version })).status, 200);
+				assert.deepEqual((await rows`select every_minutes::int as every, version from update_settings where user_id = ${other.id}`)[0], before);
+				assert.equal((await api("updates", "_tick", { now: at(500) })).status, 400);
+				await opens(walk);
+				const older = page.getByRole("button", { name: "Show older", exact: true });
+				while (await older.count()) {
+					const shown = await page.locator(".updates-said li").count();
+					await older.click();
+					// The last page can be empty. Then only the button goes.
+					await expect.poll(async () => (await page.locator(".updates-said li").count()) > shown || !(await older.count())).toBe(true);
+				}
+				const [{ all }] = await rows`select count(*)::int as all from agent_updates where user_id = ${walk.user.id} and deleted_at is null`;
+				await expect(page.locator(".updates-said li")).toHaveCount(all);
+				await fits(walk);
+				await expect(page.getByText(hidden)).toHaveCount(0);
+				if (width === 390) await expect(page.getByText(goal(1280))).toHaveCount(0);
+			} finally {
+				// Out of the way of the other tester's own walk, also when a check failed.
+				await rows`delete from agent_updates where user_id = ${other.id} and who_id = ${answer.run.id}`;
+				await rows`delete from harness_runs where user_id = ${other.id} and id = ${answer.run.id}`;
 			}
-			assert.deepEqual(await api("updates", "list", { before: theirs.id }), { status: 404, data: { error: "missing" } });
-			const [before] = await rows`select every_minutes::int as every, version from update_settings where user_id = ${other.id}`;
-			const { data } = await api("updates", "settings");
-			assert.equal((await api("updates", "settings", { ...spoof, change: { everyMinutes: 60 }, version: data.settings.version })).status, 200);
-			assert.deepEqual((await rows`select every_minutes::int as every, version from update_settings where user_id = ${other.id}`)[0], before);
-			assert.equal((await api("updates", "_tick", { now: at(500) })).status, 400);
-			await opens(walk);
-			const older = page.getByRole("button", { name: "Show older", exact: true });
-			while (await older.count()) {
-				const shown = await page.locator(".updates-said li").count();
-				await older.click();
-				// The last page can be empty. Then only the button goes.
-				await expect.poll(async () => (await page.locator(".updates-said li").count()) > shown || !(await older.count())).toBe(true);
-			}
-			const [{ all }] = await rows`select count(*)::int as all from agent_updates where user_id = ${walk.user.id} and deleted_at is null`;
-			await expect(page.locator(".updates-said li")).toHaveCount(all);
-			await fits(walk);
-			await expect(page.getByText(hidden)).toHaveCount(0);
-			if (width === 390) await expect(page.getByText(goal(1280))).toHaveCount(0);
-			// Out of the way of the other tester's own walk.
-			await rows`select flow_jobs(${other.id}, 'stop', jsonb_build_object('id', ${answer.run.id}::text, 'version', ${answer.run.version}::int))`;
 		},
 	},
 ];

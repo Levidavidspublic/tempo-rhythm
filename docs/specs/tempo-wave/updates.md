@@ -43,4 +43,3 @@ A working agent says how it is going without being asked: when it starts, every 
 7. An agent in a room that is still marked as working five minutes past its own time limit was left behind by a server that went down. It counts as "did not answer in time". A webhook agent may answer later, so it does not.
 8. Work that was over before this migration gets no update.
 9. While the first answer loads, the empty sentence is in the page but hidden, because `tempo-wave3-base.test.tsx` looks for its words.
-
