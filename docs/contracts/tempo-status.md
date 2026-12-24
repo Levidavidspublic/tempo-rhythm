@@ -3,15 +3,15 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 01:29 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 01:59 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
-  wave1/tempo-today fixing 017af6d (Opus review FAIL 1: suggest_day always starts at 09:00; fix round 1 of 3 running, Astra)
-  wave1/tempo-capture building b472e7f (Opus; review Astra)
+  wave1/tempo-today re-reviewing dd57517 (fix round 1 DONE: suggest from now, partial undo, tickable small things; Opus re-review running)
+  wave1/tempo-capture reviewing 0b9db4b (Opus builder DONE; Astra review running)
   wave1/tempo-pages fixing f61f7c0 (Opus review FAIL 3 must-fix: typing loses or misplaces words in checklists, code fences, after Enter; fix round 1 of 3, Astra)
-  wave1/tempo-coach building b472e7f (Opus; review Astra)
+  wave1/tempo-coach reviewing 27c834e (Opus builder DONE; Astra review running)
   wave1/tempo-reach building b472e7f (Opus; review Astra)
-  wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up queued: keep finished step answers, a 'no' for plans)
+  wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up running: keep finished step answers, a 'no' for plans)
   wave1/tempo-link building b472e7f (Opus; lead's tool: one-port private test link with test inbox page, throwaway Postgres; review Astra)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
@@ -19,6 +19,12 @@ TEST LINK none
 NEEDS AMIT none
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+01:59 Astra reviews of capture and coach started
+01:56 the tmux server on boat stopped answering (tmux ls hangs; workers keep running). New workers start with ~/w/run-bg.sh (setsid); the orchestrator now watches processes, not tmux
+01:41 wave1/tempo-coach builder DONE at 27c834e: 10 coach walk steps pass at both widths; full walk has the 4 known failures (~/w/reports/wave1-tempo-coach.md)
+01:40 wave1/tempo-capture builder DONE at 0b9db4b: unit 5,174 pass, walk passes on second run (first run: one API timeout under load) (~/w/reports/wave1-tempo-capture.md)
+01:50 merged-tree check at b2e39fd: install, lint, typecheck, full test, scans, build all exit 0; walk running (~/w/reports/merge-b2e39fd.md)
+01:34 today fix round 1 DONE at dd57517; Opus re-review started; jobs follow-up started (six building)
 01:29 still building: capture, coach, reach, link; fixing: pages, today. The heavy queue is the limit (one or two heavy commands at a time on 4 cores; boat's own disk snapshot also uses about 2 cores). Merged-tree check at b2e39fd is waiting in that queue
 01:00 jobs follow-up paused and queued again: it made seven branches building, the contract allows six
 00:58 merged wave0/tempo-card-times (0e2ab11); jobs follow-up started; today fix round 1 started 00:44
