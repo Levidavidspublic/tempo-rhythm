@@ -110,7 +110,7 @@ function modelReply(raw: string, apps: AppGrant[] = []): Reply {
   const source = raw.slice(start, end + 1);
   const callShape = /"call"\s*:\s*(?:\{|\[|$)/;
   if (callShape.test(raw.slice(0, start + 1))) return unreadable;
-  let parsed;
+  let parsed: { text?: unknown; call?: { path?: unknown; value?: unknown } | null };
   try {
     parsed = JSON.parse(source);
   } catch {
@@ -126,7 +126,7 @@ function modelReply(raw: string, apps: AppGrant[] = []): Reply {
     return parsed.call === null && Object.keys(parsed).length === 1 ? unreadable : plain;
   }
   const call = parsed.call;
-  if (typeof call !== "object") return plain;
+  if (!call || typeof call !== "object") return plain;
   if (!("path" in call) && !("value" in call))
     return Object.keys(call).length ? plain : unreadable;
   if (typeof call.path === "string" && !apps.some((app) => app.path === call.path))
@@ -159,7 +159,7 @@ function modelReply(raw: string, apps: AppGrant[] = []): Reply {
       return unreadable;
     return {
       kind: "final",
-      text: parsed.text?.trim() ? parsed.text : "App request.",
+      text: typeof parsed.text === "string" && parsed.text.trim() ? parsed.text : "App request.",
       call: { path: call.path, value: call.value },
     };
   } catch {
