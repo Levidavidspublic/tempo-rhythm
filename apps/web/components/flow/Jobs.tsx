@@ -18,6 +18,7 @@ type Job = {
   status: keyof typeof labels;
   version: number;
   plan: string[];
+  limitation?: string | null;
   completed: number;
   pauseReason?: string;
   deferred?: boolean;
@@ -137,6 +138,7 @@ function JobList() {
               <h2 dir="auto">{job.goal}</h2>
               {job.doneWhen && <p dir="auto">{job.doneWhen}</p>}
             </div>
+            {job.limitation && <p>{job.limitation}</p>}
             <ol>
               {plan.map((step, i) => (
                 <li key={step + i}>

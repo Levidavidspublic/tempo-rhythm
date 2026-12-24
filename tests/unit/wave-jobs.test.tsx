@@ -174,3 +174,14 @@ test("an unsupported app alone leaves one feasible step", async () => {
     limitation: "I can’t use other apps. I can make a checklist from what you know.",
   });
 });
+
+test("the model can flag a missing tool without offering a blocked step", async () => {
+  const { calls, saved } = await planned("Help me move", [{ steps: [], missing: ["web"] }]);
+  expect(calls).toBe(1);
+  expect(saved).toMatchObject({ limitation: webLimit, plan: ["Draft a checklist from the details you shared"] });
+});
+
+test("writing a message for the person to send needs no outside app", async () => {
+  const goal = "Draft a message for me to send on Friday";
+  expect(await planned(goal)).toEqual({ calls: 1, saved: { goal, plan: ordinarySteps } });
+});
