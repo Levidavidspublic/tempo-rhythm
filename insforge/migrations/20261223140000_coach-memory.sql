@@ -2,14 +2,17 @@
 -- Undo: insforge/undo/coach_memory.sql
 -- A corrected fact keeps its history: the old row is hidden (deleted_at) and names the row that replaced it
 -- (superseded_by). A forgotten fact is hidden too, and names nothing. Nothing is ever hard-deleted.
--- Neither may come back in an answer, so source_context also leaves out past messages that tell one.
+-- Neither may come back in an answer, so source_context also leaves out the message a hidden fact came from and
+-- every message that holds its wording.
 alter table public.memories
   add column superseded_by uuid,
   add column valid_from bigint,
   add column valid_to bigint,
   add column agent_handle text check (length(agent_handle) between 1 and 64),
   -- The room this fact belongs to. Null is the person's own memory, the only kind the coach reads.
-  add column room_id uuid;
+  add column room_id uuid,
+  -- The chat message this version of the fact came from. Null when it was typed on the Memory screen.
+  add column source_message_id uuid references public.messages (id);
 alter table public.memories
   add constraint memories_user_id_id_key unique (user_id, id),
   add constraint memories_superseded_by_fkey foreign key (user_id, superseded_by) references public.memories (user_id, id),
@@ -26,58 +29,53 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
   select count(*)::integer from (select unnest(a) intersect select unnest(b)) x
 $$;
 
--- The words of a text, and whether it says yes or no: "I eat meat" and "I don't eat meat" share every other word.
-create function public.coach_said(t text) returns text[]
+-- A text in the form that wordings are compared in: order and small words kept. Case, runs of white space, curly
+-- quotes, bold or italic marks and the end mark of the sentence do not count.
+create function public.coach_wording(t text) returns text
 language sql immutable set search_path = pg_catalog, pg_temp as $$
-  select public.coach_words(t) || case when lower(coalesce(t,'')) ~
-      '(^|[^a-z])(not|no|never|neither|nor|without|cannot|anymore|quit|stopped|used to|(do|does|did|is|are|was|were|ca|wo)nt|[a-z]+n[''’]t)($|[^a-z])|(^|\s)(לא|אין|בלי)($|\s)'
-    then 'NO' else 'YES' end
+  select coalesce(nullif(regexp_replace(x,'[.!?…,;:[:space:]]+$',''),''),x) from (select btrim(regexp_replace(
+    lower(translate(coalesce(t,''),E'’‘ʼ“”\u00A0\u202F*_`',E'\'\'\'""  ')),'[[:space:]]+',' ','g')) x) y
 $$;
 
--- Facts that no longer hold for u, each version of a corrected fact on its own row.
--- was: what this version said. gone: what the live end of its chain no longer says, or all of it when that was
--- forgotten too. added: what the live end says that this version did not. at: until when a text may tell it.
--- A fact that a live memory still tells in the same words is not retired. When a live one says just the opposite,
--- only the yes or no is gone.
-create function public.coach_retired(u uuid) returns table(was text[], gone text[], added text[], at bigint)
+-- Facts that no longer hold for u: every replaced or forgotten version is its own row, whatever its words are.
+-- said: its wording. live: the wordings of live facts that hold it ("I am Will" in "I am Will from Brighton").
+-- msg, msg_said: the message it came from. A version that a live fact says again in the same words is not retired.
+create function public.coach_retired(u uuid) returns table(said text, live text[], msg uuid, msg_said text)
 language sql stable set search_path = pg_catalog, pg_temp as $$
-  with recursive mine as materialized (
-    select id,superseded_by,deleted_at,public.coach_said(content) w from public.memories where user_id=u and room_id is null
-  ), chain(start,id) as (
-    select id,superseded_by from mine where deleted_at is not null and superseded_by is not null
-    union
-    select c.start,m.superseded_by from chain c join mine m on m.id=c.id where m.superseded_by is not null
-  ), ends as (
-    select c.start,max(m.w) filter (where m.deleted_at is null) w,max(m.deleted_at) at from chain c join mine m on m.id=c.id group by c.start
-  ), old as (
-    select o.w was,array(select unnest(o.w) except select unnest(e.w)) gone,array(select unnest(e.w) except select unnest(o.w)) added,
-      case when e.w is null then greatest(o.deleted_at,e.at) else o.deleted_at end at
-    from mine o left join ends e on e.start=o.id where o.deleted_at is not null
+  with mine as materialized (
+    select public.coach_wording(content) said,deleted_at,source_message_id src
+    from public.memories where user_id=u and room_id is null
   )
-  select was,case when exists(select from mine where deleted_at is null and w @> array_remove(array_remove(was,'YES'),'NO')
-        and array_remove(array_remove(w,'YES'),'NO') <@ was)
-      then array(select unnest(was) intersect select unnest(array['YES','NO'])) else gone end,added,at
-  from old where cardinality(was) > 1 and not exists(select from mine where deleted_at is null and w @> was and w <@ was)
+  select o.said,array(select l.said from mine l where l.deleted_at is null and position(o.said in l.said) > 0
+      order by length(l.said) desc),m.id,
+    case when m.id is not null then public.coach_wording(m.content) end
+  from mine o left join public.messages m on m.id=o.src and m.user_id=u
+  where o.deleted_at is not null and not exists(select from mine l where l.deleted_at is null and l.said=o.said)
 $$;
--- Does a text, written before the fact was retired, tell that fact? It shares enough of the fact's words, or is
--- mostly made of them, and it says something that is gone. After a correction that only adds, nothing is gone:
--- then a text that knows none of the new words tells the old version.
-create function public.coach_tells(words text[], written bigint, fact record) returns boolean
+-- Is this text the message a retired fact came from, or does it hold the fact's wording outside a live one?
+-- t went through coach_wording. k is the id of its message. Without an id, the same text counts as the same message.
+create function public.coach_tells(t text, k uuid, fact record) returns boolean
 language plpgsql immutable set search_path = pg_catalog, pg_temp as $$
 declare
-  said text[] := array_remove(array_remove(words,'YES'),'NO');
-  was text[] := array_remove(array_remove(fact.was,'YES'),'NO');
-  shared integer := public.coach_shared(said,was);
+  rest text := t;
+  l text;
 begin
-  if coalesce(written,0) > fact.at or shared = 0 then return false; end if;
-  if cardinality(fact.gone) > 0 then
-    if not words && fact.gone then return false; end if;
-  elsif words && fact.added then return false;
-  end if;
-  return shared >= least(cardinality(was),greatest(2,ceil(0.4*cardinality(was))))
-    or (shared >= 2 and shared*2 >= cardinality(said))
-    or (cardinality(fact.gone) > 0 and said <@ fact.gone);
+  if k = fact.msg or (k is null and t = fact.msg_said) then return true; end if;
+  if position(fact.said in rest) = 0 then return false; end if;
+  foreach l in array fact.live loop rest := replace(rest,l,E'\x01'); end loop;
+  return position(fact.said in rest) > 0;
 end $$;
+-- The message a proposed fact came from: the person's last one in that chat when the proposal was made.
+create function public.coach_source(u uuid, proposal uuid) returns uuid
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select m.id from public.flow_proposals p join public.messages m on m.user_id=u and m.conversation_id::text=p.from_id
+  where p.user_id=u and p.id=proposal and p.kind='memory' and p.from_area='coach'
+    and m.role='user' and m.created_at <= p.created_at
+  order by m.created_at desc,m.id desc limit 1
+$$;
+-- Facts accepted before this migration. A saved fact has the id of its proposal.
+update public.memories set source_message_id=public.coach_source(user_id,id)
+  where id in (select saved_id from public.flow_proposals where kind='memory');
 
 create function public.coach_memory_json(m public.memories) returns jsonb
 language sql stable set search_path = pg_catalog, pg_temp as $$
@@ -122,8 +120,8 @@ begin
     or coalesce(public.flow_proposal_text(p,'sector',10),'general') not in ('general','semantic','episodic','procedural','emotional')
     then raise invalid_parameter_value; end if;
   if op = 'check' then return k; end if;
-  insert into public.memories(id,user_id,content,sector,salience,decay_rate,last_accessed,access_count,valid_from,created_at,updated_at)
-    values(k,u,btrim(p->>'content'),coalesce(p->>'sector','general'),1,0,stamp,0,stamp,stamp,stamp);
+  insert into public.memories(id,user_id,content,sector,salience,decay_rate,last_accessed,access_count,valid_from,source_message_id,created_at,updated_at)
+    values(k,u,btrim(p->>'content'),coalesce(p->>'sector','general'),1,0,stamp,0,stamp,public.coach_source(u,k),stamp,stamp);
   if old is not null then perform public.coach_supersede(u,old,k); end if;
   return k;
 end $$;
@@ -132,7 +130,7 @@ end $$;
 --   context:  {text}               {memories, tasks, notes, dial}: what may help to answer text, each with its id
 --   remember: {content, replaces?} {memory}. The person's own words, saved at once. A correction hides the old one
 --   stuck:    {taskId?, text?}     {task, dial}. task is null when none fits. The server asks the AI for the step
---   clean:    {turns: [{content, at}]}  {keep: [boolean]}, false for a turn that tells a retired fact
+--   clean:    {turns: [{content, id?}]} {keep: [boolean]}, false for a turn that tells a retired fact
 -- dial is how much the person lets the coach push, 0 to 10. clean and dial are for our own server code: the route
 -- lets neither through.
 create or replace function public.flow_coach(u uuid, op text, a jsonb) returns jsonb
@@ -223,9 +221,11 @@ begin
       then raise invalid_parameter_value; end if;
     return jsonb_build_object('keep',coalesce((
       with gone as materialized (select * from public.coach_retired(u)),
-        turns as materialized (select n,public.coach_said(x->>'content') w,(x->>'at')::bigint written
-          from jsonb_array_elements(a->'turns') with ordinality e(x,n))
-      select jsonb_agg(not exists(select from gone g where public.coach_tells(turns.w,turns.written,g)) order by turns.n)
+        -- The saved message is whole, the turn may be cut short.
+        turns as materialized (select n,(x->>'id')::uuid k,public.coach_wording(coalesce(kept.content,x->>'content')) w
+          from jsonb_array_elements(a->'turns') with ordinality e(x,n)
+          left join public.messages kept on kept.user_id=u and kept.id=(x->>'id')::uuid)
+      select jsonb_agg(not exists(select from gone g where public.coach_tells(turns.w,turns.k,g)) order by turns.n)
         from turns),'[]'));
   end if;
   raise invalid_parameter_value;
@@ -275,17 +275,20 @@ begin
    ), gone as materialized (
      select * from public.coach_retired(u)
    ), chats as (
-     -- A chat is named after its first message, so the name can tell a forgotten fact too.
+     -- A chat is named after its first message, cut short. So the name goes when that message goes.
      select 'chat' as kind, cv.id,
-            case when exists(select from gone g where public.coach_tells(public.coach_said(cv.title),cv.created_at,g))
+            case when exists(select from gone g where public.coach_tells(public.coach_wording(cv.title),null,g)
+                or public.coach_tells(public.coach_wording(f.content),f.id,g))
               then 'Past chat' else cv.title end as name, left(m.content,1500) as content,
             ts_rank(to_tsvector('simple'::regconfig,m.content),tq) as rank
      from public.messages m join public.conversations cv on cv.id=m.conversation_id
+     left join lateral (select x.id,x.content from public.messages x
+       where x.user_id=u and x.conversation_id=cv.id and x.role='user' order by x.created_at,x.id limit 1) f on true
      where m.user_id=u and cv.user_id=u and m.deleted_at is null and cv.deleted_at is null
        and m.role in ('user','assistant') and m.content is not null
        and (cid is null or cv.id<>cid)
        and to_tsvector('simple'::regconfig,m.content) @@ tq
-       and not exists(select from gone g where public.coach_tells(public.coach_said(m.content),m.created_at,g))
+       and not exists(select from gone g where public.coach_tells(public.coach_wording(m.content),m.id,g))
      order by rank desc, cv.id limit lim
    )
    select coalesce(jsonb_agg(jsonb_build_object('kind',h.kind,'id',h.id,'name',h.name,
@@ -307,9 +310,10 @@ end $$;
 revoke execute on function
   public.coach_words(text),
   public.coach_shared(text[],text[]),
-  public.coach_said(text),
+  public.coach_wording(text),
   public.coach_retired(uuid),
-  public.coach_tells(text[],bigint,record),
+  public.coach_tells(text,uuid,record),
+  public.coach_source(uuid,uuid),
   public.coach_memory_json(public.memories),
   public.coach_supersede(uuid,uuid,uuid)
   from public, anon, authenticated;

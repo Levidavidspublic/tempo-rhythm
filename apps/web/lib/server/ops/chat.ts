@@ -9,7 +9,8 @@
 // gets both back. Tempo's own guides join the search (lib/knowledge/seed.ts).
 // Coach area: every answer sees what the person asked Tempo to remember. A screen that sends `cards` also gets
 // proposals for new facts and questions about facts to forget; nothing is saved here. "I'm stuck" gets one
-// small step (lib/ai/coach-stuck.ts). Both follow the person's accountability dial (lib/ai/coach-dial.ts). A turn that tells a corrected or forgotten fact stays out of the prompt.
+// small step (lib/ai/coach-stuck.ts). Both follow the person's accountability dial (lib/ai/coach-dial.ts). A turn that a corrected or
+// forgotten fact came from, or that holds its wording, stays out of the prompt.
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
@@ -237,12 +238,12 @@ const HIDDEN_TURN = "(The person changed or forgot what this message said.)";
 async function withoutRetired(
   u: string,
   history: ChatMessage[],
-  written: number[],
+  ids: (string | null)[],
   deps: ChatDeps
 ): Promise<ChatMessage[]> {
   if (!history.length) return history;
   try {
-    const turns = history.map(({ content }, i) => ({ content, at: written[i] ?? null }));
+    const turns = history.map(({ content }, i) => ({ content, id: ids[i] ?? null }));
     const { keep } = await flowSql(deps.db, "flow_coach", u, "clean", { turns });
     if (!Array.isArray(keep) || keep.length !== history.length) return [];
     return history.map((turn, i) => (keep[i] === true ? turn : { ...turn, content: HIDDEN_TURN }));
@@ -276,7 +277,7 @@ export async function chatOp(
   // A saved chat continues from what is stored, so the browser cannot rewrite its past.
   let chatId: string | null = null;
   let history = parseHistory(a.history);
-  let written: number[] = [];
+  let ids: (string | null)[] = [];
   if (a.chatId !== undefined && a.chatId !== null) {
     if (!isChatId(a.chatId)) return GONE;
     let saved: SavedChat | null;
@@ -288,9 +289,9 @@ export async function chatOp(
     if (!saved) return GONE;
     chatId = saved.id;
     history = parseHistory(saved.turns.map(({ role, content }) => ({ role, content })));
-    written = saved.turns.slice(-history.length).map((turn) => turn.createdAt);
+    ids = saved.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null));
   }
-  history = await withoutRetired(u, history, written, deps);
+  history = await withoutRetired(u, history, ids, deps);
 
   const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
     chatWithBudget(

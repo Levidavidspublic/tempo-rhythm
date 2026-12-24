@@ -87,14 +87,16 @@ begin
    where table_schema='public' and table_name='source_chunks' and column_name='embedding'));
 end $$;
 
-drop function public.coach_tells(text[],bigint,record);
+drop function public.coach_source(uuid,uuid);
+drop function public.coach_tells(text,uuid,record);
 drop function public.coach_retired(uuid);
-drop function public.coach_said(text);
+drop function public.coach_wording(text);
 drop function public.coach_supersede(uuid,uuid,uuid);
 drop function public.coach_memory_json(public.memories);
 drop function public.coach_shared(text[],text[]);
 drop function public.coach_words(text);
 alter table public.memories
+  drop constraint memories_source_message_id_fkey,
   drop constraint memories_superseded_check,
   drop constraint memories_superseded_by_fkey,
   drop constraint memories_user_id_id_key,
@@ -104,7 +106,7 @@ declare
   tag text := to_char(clock_timestamp(),'YYYYMMDDHH24MISSUS');
   col text;
 begin
-  foreach col in array array['superseded_by','valid_from','valid_to','agent_handle','room_id'] loop
+  foreach col in array array['superseded_by','valid_from','valid_to','agent_handle','room_id','source_message_id'] loop
     execute format('alter table public.memories rename column %I to %I',col,'_to_delete_'||col||'_'||tag);
   end loop;
 end $$;
