@@ -980,7 +980,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await flow("today");
 		const refused = await page.request.post(beta + "/api/flow/tick");
 		if (refused.status() !== 404) throw Error("HTTP " + refused.status());
-		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok" } });
+		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok", updates: "ok" } });
 	});
 	await step("OTP alone", () => open("chat", app));
 	await step("paired identity", async () => {

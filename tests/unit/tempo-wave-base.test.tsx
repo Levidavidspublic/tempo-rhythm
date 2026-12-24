@@ -136,10 +136,10 @@ describe("POST /api/flow/tick", () => {
       expect(r.status).toBe(200);
       answers.push(await r.json());
     }
-    expect(answers[0]).toEqual({ ok: true, reach: "ok", jobs: "ok" });
+    expect(answers[0]).toEqual({ ok: true, reach: "ok", jobs: "ok", updates: "ok" });
     expect(answers[1]).toEqual(answers[0]);
   });
-  test("gives both areas the same moment, and one failure does not stop the other", async () => {
+  test("gives the three areas the same moment, and one failure does not stop the others", async () => {
     const seen: [string, number][] = [];
     const out = await runTick(1234, {
       reach: async (now) => {
@@ -149,9 +149,12 @@ describe("POST /api/flow/tick", () => {
       jobs: async (now) => {
         seen.push(["jobs", now]);
       },
+      updates: async (now) => {
+        seen.push(["updates", now]);
+      },
     });
-    expect(seen.sort()).toEqual([["jobs", 1234], ["reach", 1234]]);
-    expect(out).toEqual({ ok: false, reach: "failed", jobs: "ok" });
+    expect(seen.sort()).toEqual([["jobs", 1234], ["reach", 1234], ["updates", 1234]]);
+    expect(out).toEqual({ ok: false, reach: "failed", jobs: "ok", updates: "ok" });
   });
   test("takes a clock from the body only with the fake AI", async () => {
     const { tickClock } = await import("../../apps/web/app/api/flow/tick/run");
