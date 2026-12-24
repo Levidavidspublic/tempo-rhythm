@@ -3,13 +3,13 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 08:16 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 08:19 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today re-reviewing 211784e (fix round 2 DONE: a tick is saved for the day and read back; Opus re-review running)
   wave1/tempo-capture fixing 9863ea0 (Astra re-review FAIL 3: Undo lost for an older card past 200 history rows, same-title notes with different links merged, unsure words dropped under a broad quote; fix round 2 of 3, the last, Opus)
   wave1/tempo-pages fixing 075b1c0 (Opus re-review FAIL 3: a fence typed above other blocks swallows them, Shift+Enter puts words in the wrong block, last checklist item loses its box after a line break; fix round 2 of 3, the last, Astra)
-  wave1/tempo-coach fixing 6a16ec7, resumed (fix round 1; Astra review FAIL 5: corrected fact can leak back, undo lost on reload, stuck step can exceed 2 min, internal op exposed, tone dial ignored; fix round 1 of 3, Opus)
+  wave1/tempo-coach re-reviewing de14ad8 (fix round 1 DONE: replaced or forgotten facts kept out, undo survives reload, stuck step capped, only the three ops, tone dial used; Astra re-review running)
   wave1/tempo-reach re-reviewing 14b1ea3 (fix round 1 DONE: no private text in a push, unsubscribe on account change, /sw.js through the gate, pace rule on job messages; Astra re-review running)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up running again: keep finished step answers, a 'no' for plans)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
@@ -19,6 +19,7 @@ TEST LINK none
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+08:19 coach fix round 1 DONE at de14ad8 (~/w/reports/wave1-tempo-coach.md); Astra re-review started. One old test changed by design: it expected any op name to reach SQL, which M4 now forbids
 08:16 reach fix round 1 DONE at 14b1ea3 (~/w/reports/wave1-tempo-reach.md); Astra re-review started
 08:10 merged wave1/tempo-link at 79251c7 (b3a8dae; Astra re-review PASS). Opus re-review of pages: FAIL 3 (M1, M3 fixed; fence above other blocks, Shift+Enter, trailing line break). Astra re-review of capture: FAIL 3 (Undo past 200 rows, case-different links, unsure words). Both on their last fix round. DECISION: capture gets its own read-only op for accepted cards still inside Undo time, not a change to the lead's shared query. Jobs follow-up restarted in the free slot
 08:04 capture fix round 1 DONE at 9863ea0, Astra re-review started. today fix round 2 DONE at 211784e (saved tick, 40 walk PASS), Opus re-review started. Astra re-review of link: FAIL 1, M1/S1/S2 fixed, a unit test still reads and restores the key value; fix round 2 started (~/w/reports/rereview-wave1-tempo-link.md)
