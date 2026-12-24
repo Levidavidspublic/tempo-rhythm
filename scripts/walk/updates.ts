@@ -236,7 +236,8 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(now, { row: true, seen: true });
 			await page.keyboard.press("Enter");
 			await expect(page).toHaveURL(beta + "/jobs");
-			await chosen(walk, page.getByRole("region", { name: goal(width) }));
+			// The card of its draft, inside the job, has the same name.
+			await chosen(walk, page.getByRole("region", { name: goal(width) }).and(page.locator(".job")));
 		},
 	},
 	{
