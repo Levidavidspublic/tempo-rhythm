@@ -2,7 +2,10 @@
 -- Agent accounts cannot sign in without these tables, so they are switched off and lose their mark.
 update public.account_gate set is_active = false, legacy_convex_id = null where legacy_convex_id like 'agent:%';
 drop index public.ai_usage_user_day;
+drop index public.ai_usage_visit;
+alter table public.ai_usage drop column visit_id;
 drop table public.agent_holds;
+drop table public.agent_tokens;
 drop table public.agent_visits;
 drop table public.agent_accounts;
 drop table public.access_attempts;

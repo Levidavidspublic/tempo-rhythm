@@ -1,6 +1,23 @@
--- Undo for 20261224170100_access-functions.sql. Puts ai_budget of 20261221010000_tempo-ai-usage.sql back.
+-- Undo for 20261224170100_access-functions.sql. Puts back ai_budget of
+-- 20261221010000_tempo-ai-usage.sql and account_is_active of 20261127030000_tempo-approval-gate.sql.
 -- An agent account must not outlive its limit, so every one is switched off first.
 update public.account_gate set is_active = false where legacy_convex_id like 'agent:%';
+create or replace function public.account_is_active()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.account_gate
+    where user_id = auth.uid()
+      and deleted_at is null
+      and coalesce(is_active, true)
+      and approval_status = 'approved'
+  );
+$$;
 create or replace function public.ai_budget(op text,a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare today date := (clock_timestamp() at time zone 'utc')::date;
@@ -34,5 +51,8 @@ drop trigger access_agent_refused on public.ai_keys;
 drop function public.access_agent_refused();
 drop trigger access_gate_guard on public.account_gate;
 drop function public.access_gate_guard();
+drop function public.access_agent_current(uuid,text);
+drop function public.access_agent_token(uuid);
+drop function public.access_token_key(jsonb);
 drop function public.access_is_agent(uuid);
 drop function public.access_ms();

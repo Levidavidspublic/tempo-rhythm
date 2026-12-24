@@ -1,6 +1,6 @@
 -- Run on a disposable database after the migrations. It keeps its rows, for a separate readback.
 create temp table who(name text primary key, id uuid not null default gen_random_uuid());
-insert into who(name) values('admin'),('stranger'),('listed'),('declined'),('both'),('tester'),('robot'),('unproven');
+insert into who(name) values('admin'),('stranger'),('listed'),('declined'),('both'),('tester'),('robot'),('unproven'),('unproven2');
 create function pg_temp.who(n text) returns uuid language sql stable as $$ select id from who where name=n $$;
 create function pg_temp.mail(n text) returns text language sql stable as $$ select n||'-access@example.invalid' $$;
 create function pg_temp.status(n text) returns text language sql stable as $$
@@ -8,7 +8,18 @@ create function pg_temp.status(n text) returns text language sql stable as $$
 create function pg_temp.hash(n text) returns text language sql immutable as $$
   select 'scrypt$16384$8$1$c2FsdA$'||n $$;
 create function pg_temp.signs_up(n text) returns void language sql as $$
-  insert into auth.users(id,email,email_verified) values(pg_temp.who(n),pg_temp.mail(n),n <> 'unproven') $$;
+  insert into auth.users(id,email,email_verified) values(pg_temp.who(n),pg_temp.mail(n),n not in ('unproven','unproven2')) $$;
+-- What a browser reads with a token of this account, through row security.
+create function pg_temp.sees(n text, t text, claims jsonb default '{}') returns integer language plpgsql as $$
+declare k integer;
+begin
+  perform set_config('request.jwt.claim.sub',pg_temp.who(n)::text,true),
+    set_config('request.jwt.claims',(jsonb_build_object('sub',pg_temp.who(n),'role','authenticated')||claims)::text,true);
+  set local role authenticated;
+  execute format('select count(*) from public.%I x where to_jsonb(x)->>''deleted_at'' is null',t) into k;
+  set local role project_admin;
+  return k;
+end $$;
 select pg_temp.signs_up('admin'), pg_temp.signs_up('tester');
 update public.account_gate set approval_status='approved' where user_id in (pg_temp.who('admin'),pg_temp.who('tester'));
 update public.account_gate set role='admin' where user_id=pg_temp.who('admin');
@@ -49,6 +60,9 @@ begin
   assert public.flow_access(boss,'approve',jsonb_build_object('id',pg_temp.who('stranger')))#>>'{person,state}'='approved';
   assert pg_temp.status('stranger')='approved';
 
+  assert jsonb_array_length(public.flow_access(boss,'admin_list','{"limit":1}')->'people')=1 and public.flow_access(boss,'admin_list','{"limit":1}')->>'more'='true';
+  assert public.flow_access(boss,'admin_list','{}')->>'more'='false' and public.flow_access(boss,'admin_list','{"limit":0}')->>'error'='validation';
+
   -- Approving an email without an account makes it pre-approved. It gets in once it is verified.
   assert public.flow_access(boss,'approve',jsonb_build_object('email',' '||upper(pg_temp.mail('listed'))))#>>'{person,state}'='approved';
   perform pg_temp.signs_up('listed');
@@ -58,6 +72,22 @@ begin
   perform public.flow_access(boss,'preapprove_email',jsonb_build_object('email',pg_temp.mail('unproven')));
   perform pg_temp.signs_up('unproven');
   assert public.flow_access(zero,'admit',jsonb_build_object('id',pg_temp.who('unproven')))='{"admitted":false}', 'a verified email only';
+  -- The other order: the unverified account is there first. A yes is about the email. The gate opens at the check.
+  foreach o in array array['approve','preapprove_email'] loop
+    r := public.flow_access(boss,o,jsonb_build_object('email',pg_temp.mail('unproven')));
+    assert r#>>'{person,state}'='approved' and r#>>'{person,verified}'='false', o;
+    assert pg_temp.status('unproven')='pending', o||' opened an unverified account';
+  end loop;
+  r := public.flow_access(boss,'approve',jsonb_build_object('id',pg_temp.who('unproven')));
+  assert pg_temp.status('unproven')='pending' and pg_temp.sees('unproven','profiles')=0, 'no profile through row security';
+  update auth.users set email_verified=true where id=pg_temp.who('unproven');
+  assert public.flow_access(zero,'admit',jsonb_build_object('id',pg_temp.who('unproven')))='{"admitted":true}';
+  assert pg_temp.sees('unproven','profiles')=1;
+  -- Declined, still unverified, then a yes: again it waits for the check.
+  perform pg_temp.signs_up('unproven2');
+  perform public.flow_access(boss,'decline',jsonb_build_object('id',pg_temp.who('unproven2')));
+  perform public.flow_access(boss,'approve',jsonb_build_object('id',pg_temp.who('unproven2')));
+  assert pg_temp.status('unproven2')='pending';
 
   -- Declined stays out: before an account, after one, on the list, and with the old setting's write.
   perform public.flow_access(boss,'preapprove_email',jsonb_build_object('email',pg_temp.mail('both')));
@@ -105,6 +135,7 @@ declare
   me jsonb := jsonb_build_object('id',pg_temp.who('robot'));
   s1 text := repeat('1',64);
   s2 text := repeat('2',64);
+  old jsonb := '{"iat":1000,"exp":9000000000}';
   r jsonb;
   t text;
 begin
@@ -133,7 +164,7 @@ begin
   r := public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s1,'device','Chrome on Linux','hash',pg_temp.hash('one')));
   assert r->>'ok'='true' and jsonb_array_length(r#>'{visit,targets}')=1 and r#>>'{visit,targets,0,endpoint}' like '%/admin';
   assert not public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x')) ? 'visit', 'one alert for one visit';
-  update public.agent_accounts set seen_at=seen_at-1800001;
+  update public.agent_visits set seen_at=seen_at-1800001;
   assert public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','Chrome on Linux')) ? 'visit', 'again after quiet';
   assert not public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x')) ? 'visit';
   assert (select count(*) from public.agent_visits where user_id=bot)=2;
@@ -164,10 +195,10 @@ begin
   assert r->>'ok'='true';
   assert public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.006))='{"ok":false}';
   perform public.ai_budget('release',r);
-  r := public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.006));
+  r := public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.006,'session',s1));
   perform public.ai_budget('record',jsonb_build_object('user_id',bot,'hold',r->'hold','provider','x','model','y','cost_usd',0.004));
   assert public.access_agent_spent(bot)=0.004;
-  assert public.ai_budget('record',jsonb_build_object('user_id',bot,'provider','fake','model','fake','cost_usd',0,'estimate',0.006))->>'ok'='true';
+  assert public.ai_budget('record',jsonb_build_object('user_id',bot,'provider','fake','model','fake','cost_usd',0,'estimate',0.006,'session',s1))->>'ok'='true';
   assert public.ai_budget('record',jsonb_build_object('user_id',bot,'provider','fake','model','fake','cost_usd',0,'estimate',0.0001))='{"ok":false}';
   assert public.access_agent_spent(bot)=0.01;
   assert (public.ai_budget('spent_today','{}')->>'usd')::numeric=0.004, 'fake charges are not the site''s';
@@ -193,6 +224,44 @@ begin
   assert public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s2,'device','x'))='{"ok":false}';
   assert public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s2,'device','x','hash',pg_temp.hash('one')))='{"ok":false}';
 
+  -- The data itself ends with the session, also after the account opens again.
+  perform public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s1,'device','x','hash',pg_temp.hash('two')));
+  assert pg_temp.sees('robot','tasks',old)=0, 'a token that no open session showed';
+  perform public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x','token',old));
+  assert pg_temp.sees('robot','tasks',old)=3 and pg_temp.sees('robot','tasks')=0, 'only the token of the open session';
+  foreach t in array array['agent_sign_out_all','agent_set_password','agent_switch'] loop
+    perform public.flow_access(boss,t,me||jsonb_build_object('on',false,'hash',pg_temp.hash('two')));
+    assert pg_temp.sees('robot','tasks',old)=0, t;
+    perform public.flow_access(boss,'agent_switch',me||'{"on":true}');
+    s1 := encode(sha256(t::bytea),'hex');
+    perform public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s1,'device','x','hash',pg_temp.hash('two')));
+    assert pg_temp.sees('robot','tasks',old)=0, 'an old token woke up after '||t;
+    -- A session from an emailed code: a good token, and no password behind it.
+    assert pg_temp.sees('robot','tasks','{"iat":3000,"exp":9000000000}')=0, 'emailed code';
+    old := jsonb_build_object('iat',(old->>'iat')::bigint+1000,'exp',9000000000);
+    perform public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x','token',old));
+    assert pg_temp.sees('robot','tasks',old)=3;
+  end loop;
+
+  -- Two devices at once: each has its own money and its own last moment.
+  perform public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s2,'device','Second','hash',pg_temp.hash('two')));
+  update public.agent_visits set seen_at=seen_at-1000000 where user_id=bot and is_open;
+  r := public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.02,'session',s1));
+  perform public.ai_budget('record',jsonb_build_object('user_id',bot,'hold',r->'hold','provider','x','model','y','cost_usd',0.011));
+  perform public.ai_budget('record',jsonb_build_object('user_id',bot,'provider','fake','model','fake','estimate',0.007,'session',s2));
+  perform public.ai_budget('record',jsonb_build_object('user_id',bot,'provider','fake','model','fake','estimate',0.003));
+  perform public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x'));
+  r := public.flow_access(boss,'agent_visits','{}');
+  assert (select (v->>'costUsd')::numeric from jsonb_array_elements(r->'visits') v where v->>'id'=(select id::text from public.agent_visits where session_hash=s1 and is_open))=0.011;
+  assert (select (v->>'costUsd')::numeric from jsonb_array_elements(r->'visits') v where v->>'device'='Second')=0.007;
+  assert (r#>>'{agents,0,backgroundUsd}')::numeric=0.003, 'work without a visit is not somebody''s';
+  assert (select max(seen_at) filter (where session_hash=s1)-max(seen_at) filter (where session_hash=s2) from public.agent_visits where is_open)>=1000000;
+  -- The quiet of one device is not broken by the other.
+  update public.agent_visits set seen_at=seen_at-1800001 where session_hash=s1;
+  perform public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s2,'device','Second'));
+  assert public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x')) ? 'visit';
+  assert not public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s2,'device','Second')) ? 'visit';
+
   -- Made-up data goes back to the start, and only the agent's.
   insert into public.tasks(user_id,title,status,priority,created_at,updated_at) values
     (bot,'Left over','todo','low',1,1),(pg_temp.who('tester'),'Mine','todo','low',1,1);
@@ -208,7 +277,7 @@ end $$;
 do $$
 declare t text; f record;
 begin
-  foreach t in array array['access_emails','access_attempts','agent_accounts','agent_visits','agent_holds'] loop
+  foreach t in array array['access_emails','access_attempts','agent_accounts','agent_visits','agent_tokens','agent_holds'] loop
     assert not has_table_privilege('anon','public.'||t,'select,insert,update,delete'), t;
     assert not has_table_privilege('authenticated','public.'||t,'select,insert,update,delete'), t;
     assert (select relrowsecurity from pg_class where oid=('public.'||t)::regclass), t;

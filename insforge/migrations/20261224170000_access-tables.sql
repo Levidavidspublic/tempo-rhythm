@@ -48,10 +48,22 @@ create table public.agent_visits (
 create index agent_visits_owner on public.agent_visits(user_id,started_at desc);
 create index agent_visits_session on public.agent_visits(session_hash) where is_open;
 
+-- The InsForge tokens an open session showed to Tempo's own door. Row security lets an agent account's token read data
+-- only when it is one of these, so a token from an emailed code, or from before a sign-out, reads nothing.
+create table public.agent_tokens (
+  user_id uuid not null references public.agent_accounts(user_id) on delete cascade,
+  session_hash text not null check (session_hash ~ '^[0-9a-f]{64}$'),
+  -- When it was issued, when it ends, and its own id when it has one. Never the token.
+  token_key text not null check (length(token_key) between 3 and 200),
+  expires_at bigint not null,
+  primary key (user_id,token_key,session_hash)
+);
+
 -- Money set aside while a model call runs. A call that never comes back keeps its share until the day ends.
 create table public.agent_holds (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   user_id uuid not null references public.agent_accounts(user_id) on delete cascade,
+  visit_id uuid references public.agent_visits(id) on delete set null,
   day date not null,
   usd numeric(10,4) not null check (usd > 0),
   created_at bigint not null,
@@ -60,10 +72,15 @@ create table public.agent_holds (
 create index agent_holds_open on public.agent_holds(user_id,day) where closed_at is null;
 create index if not exists ai_usage_user_day on public.ai_usage(user_id,day);
 
+-- Which visit of an agent account a model call belongs to. Null for everyone else, and for work in the background.
+alter table public.ai_usage add column visit_id uuid references public.agent_visits(id) on delete set null;
+create index ai_usage_visit on public.ai_usage(visit_id) where visit_id is not null;
+
 alter table public.access_emails enable row level security;
 alter table public.access_attempts enable row level security;
 alter table public.agent_accounts enable row level security;
 alter table public.agent_visits enable row level security;
+alter table public.agent_tokens enable row level security;
 alter table public.agent_holds enable row level security;
 revoke all on public.access_emails, public.access_attempts, public.agent_accounts, public.agent_visits,
-  public.agent_holds from public, anon, authenticated;
+  public.agent_tokens, public.agent_holds from public, anon, authenticated;

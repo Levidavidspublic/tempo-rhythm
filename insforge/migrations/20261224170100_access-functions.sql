@@ -10,6 +10,45 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
   select exists(select from public.agent_accounts where user_id=u)
 $$;
 
+-- The part of a token that tells it from the account's other tokens. Null when the token does not say when it was issued.
+create function public.access_token_key(claims jsonb) returns text
+language sql immutable set search_path = pg_catalog, pg_temp as $$
+  select case when claims->>'iat' ~ '^[0-9]{1,15}$' and claims->>'exp' ~ '^[0-9]{1,15}$'
+    then (claims->>'iat')||':'||(claims->>'exp')||':'||left(coalesce(claims->>'jti',''),150) end
+$$;
+
+-- True when the caller's own token came through an open password session.
+create function public.access_agent_token(u uuid) returns boolean
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select exists(select from public.agent_tokens t join public.agent_visits v
+      on v.user_id=t.user_id and v.session_hash=t.session_hash and v.is_open
+    where t.user_id=u and t.token_key=public.access_token_key(nullif(current_setting('request.jwt.claims',true),'')::jsonb))
+$$;
+
+-- Every row rule asks this function. For everyone but an agent account it answers as in 20261127030000.
+create or replace function public.account_is_active()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.account_gate
+    where user_id = auth.uid()
+      and deleted_at is null
+      and coalesce(is_active, true)
+      and approval_status = 'approved'
+  ) and (not public.access_is_agent(auth.uid()) or public.access_agent_token(auth.uid()));
+$$;
+
+-- The visit a session is on now.
+create function public.access_agent_current(u uuid, session text) returns uuid
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select id from public.agent_visits where user_id=u and session_hash=session and is_open order by started_at desc,id limit 1
+$$;
+
 -- A declined email is out from the first moment of its account, whatever list it is on.
 create function public.access_gate_guard() returns trigger
 language plpgsql set search_path = pg_catalog, pg_temp as $$
@@ -61,7 +100,7 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
 $$;
 
 -- The usage ledger of 20261221010000_tempo-ai-usage.sql, with a limit for each agent account.
--- reserve: a = {user_id, usd}. Sets money aside before a call. {ok:false} when it does not fit.
+-- reserve: a = {user_id, usd, session?}. The session names the visit that pays. Sets money aside before a call. {ok:false} when it does not fit.
 -- release: a = {hold}. The call failed, so the money is free again.
 -- record:  as before. With a hold, the real cost takes the hold's place. With an estimate (the fake model, which has
 --          no real cost) the check and the row are one step, and an agent account is charged the estimate.
@@ -74,15 +113,17 @@ declare today date := (clock_timestamp() at time zone 'utc')::date;
  want numeric;
  g public.agent_accounts;
  held uuid;
+ visit uuid;
 begin
  if op='reserve' or (op='record' and a ? 'estimate' and not own) then
    -- Two calls at one moment wait for each other here.
    select * into g from public.agent_accounts where user_id=who for update;
    if found then
+     visit := public.access_agent_current(who,a->>'session');
      want := greatest(round((a->>(case op when 'reserve' then 'usd' else 'estimate' end))::numeric,4),0.0001);
      if want is null or not public.access_agent_fits(g,want) then return jsonb_build_object('ok',false); end if;
      if op='reserve' then
-       insert into public.agent_holds(user_id,day,usd,created_at) values(who,today,want,public.access_ms()) returning id into held;
+       insert into public.agent_holds(user_id,visit_id,day,usd,created_at) values(who,visit,today,want,public.access_ms()) returning id into held;
      else
        cost := want;
      end if;
@@ -93,11 +134,15 @@ begin
    update public.agent_holds set closed_at=public.access_ms() where id=(a->>'hold')::uuid and closed_at is null;
    return jsonb_build_object('ok',true);
  elsif op='record' then
-   update public.agent_holds set closed_at=public.access_ms() where id=(a->>'hold')::uuid and closed_at is null;
-   insert into public.ai_usage(user_id,app,provider,model,tokens_in,tokens_out,cost_usd,byok,price_known)
+   -- The visit that set the money aside pays, whichever device was busy since.
+   if a->>'hold' is not null then
+     update public.agent_holds set closed_at=public.access_ms() where id=(a->>'hold')::uuid and user_id=who and closed_at is null
+       returning visit_id into visit;
+   end if;
+   insert into public.ai_usage(user_id,app,provider,model,tokens_in,tokens_out,cost_usd,byok,price_known,visit_id)
    values(who,coalesce(a->>'app','tempo'),a->>'provider',a->>'model',
      greatest(coalesce((a->>'tokens_in')::integer,0),0),greatest(coalesce((a->>'tokens_out')::integer,0),0),
-     cost,own,coalesce((a->>'price_known')::boolean,true));
+     cost,own,coalesce((a->>'price_known')::boolean,true),visit);
    return jsonb_build_object('ok',true);
  elsif op='spent_today' then
    -- The fake model costs nothing, so its made-up charges never use up the site's day.
@@ -107,12 +152,13 @@ begin
  raise invalid_parameter_value;
 end $$;
 
--- Signs an agent account out everywhere: its sessions close, and every road reads the closed gate.
+-- Signs an agent account out everywhere. Its sessions close for good, and with them their tokens. The gate closes too.
 create function public.access_agent_close(u uuid) returns void
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 declare stamp bigint := public.access_ms();
 begin
   update public.agent_visits set is_open=false where user_id=u and is_open;
+  delete from public.agent_tokens where user_id=u;
   update public.account_gate set is_active=false,updated_at=greatest(updated_at+1,stamp) where user_id=u;
 end $$;
 
@@ -185,15 +231,18 @@ begin
 end $$;
 
 -- One line of the admin's list. A person with an account, or an email that has none yet.
-create function public.access_people() returns table(id uuid,email text,source text,state text,at bigint)
+create function public.access_people() returns table(id uuid,email text,source text,state text,verified boolean,at bigint)
 language sql stable set search_path = pg_catalog, pg_temp as $$
   select g.user_id,lower(x.email),'account',
-      case g.approval_status when 'pending' then 'waiting' when 'approved' then 'approved' else 'declined' end,g.created_at
+      case when g.approval_status = 'approved' then 'approved' when g.approval_status = 'revoked' then 'declined'
+        -- The email has its yes, and waits for its check.
+        when not x.email_verified and exists(select from public.access_emails y where y.email=lower(x.email) and y.state='approved')
+          then 'approved' else 'waiting' end,x.email_verified,g.created_at
     from public.account_gate g join auth.users x on x.id=g.user_id
     where g.deleted_at is null and g.role is distinct from 'admin' and not public.access_is_agent(g.user_id)
   union all
   select null,coalesce(e.email,w.email),case when w.email is null then 'added' else 'list' end,
-      coalesce(e.state,'waiting'),coalesce(w.at,e.created_at)
+      coalesce(e.state,'waiting'),false,coalesce(w.at,e.created_at)
     from public.access_emails e full join (select lower(email) as email,
         max(floor(extract(epoch from created_at)*1000))::bigint as at from public.waitlist_signups group by 1) w on w.email=e.email
     where not exists(select from auth.users x where lower(x.email)=coalesce(e.email,w.email))
@@ -254,10 +303,18 @@ begin
         return jsonb_build_object('ok',false);
       end if;
       update public.agent_accounts set seen_at=stamp,updated_at=stamp where user_id=agent.user_id;
-      if op = 'agent_seen' and coalesce(agent.seen_at,0) > stamp - 1800000 then
-        update public.agent_visits set seen_at=stamp where id=(select id from public.agent_visits
-          where user_id=agent.user_id order by started_at desc,id limit 1);
-        return jsonb_build_object('ok',true);
+      if op = 'agent_seen' then
+        -- From here on this token may read the account's data. Tokens that have ended make room.
+        delete from public.agent_tokens where expires_at < stamp;
+        if public.access_token_key(a->'token') is not null then
+          insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
+            values(agent.user_id,a->>'session',public.access_token_key(a->'token'),(a#>>'{token,exp}')::bigint*1000)
+            on conflict do nothing;
+        end if;
+        -- Each device has its own quiet.
+        update public.agent_visits set seen_at=stamp where id=public.access_agent_current(agent.user_id,a->>'session')
+          and seen_at > stamp-1800000;
+        if found then return jsonb_build_object('ok',true); end if;
       end if;
       return jsonb_build_object('ok',true,'visit',public.access_agent_visit(agent.user_id,
         case op when 'agent_open' then 'sign-in' else 'again' end,a->>'session',a->>'device'));
@@ -277,9 +334,12 @@ begin
   if me.role is distinct from 'admin' or public.access_is_agent(u) then return jsonb_build_object('error','forbidden'); end if;
 
   if op = 'admin_list' then
+    n := coalesce((a->>'limit')::integer,200);
+    if n not between 1 and 5000 then raise invalid_parameter_value; end if;
     return jsonb_build_object('waiting',(select count(*) from public.access_people() p where p.state='waiting'),
-      'people',(select coalesce(jsonb_agg(jsonb_build_object('id',p.id,'email',p.email,'from',p.source,'state',p.state,'at',p.at)
-        order by p.at desc,p.email),'[]') from (select * from public.access_people() q order by q.at desc,q.email limit 500) p));
+      'more',(select count(*) from public.access_people()) > n,
+      'people',(select coalesce(jsonb_agg(jsonb_build_object('id',p.id,'email',p.email,'from',p.source,'state',p.state,'verified',p.verified,'at',p.at)
+        order by p.at desc,p.email),'[]') from (select * from public.access_people() q order by q.at desc,q.email limit n) p));
   end if;
 
   if op in ('approve','decline','preapprove_email') then
@@ -298,7 +358,9 @@ begin
       -- Adding an email never brings a declined person back. Approve on their own line does.
       if op = 'preapprove_email' and g.approval_status = 'revoked' then return jsonb_build_object('error','conflict'); end if;
       select lower(email) into mail from auth.users where id=g.user_id;
-      update public.account_gate set approval_status=case op when 'decline' then 'revoked' else 'approved' end,
+      -- A yes is about the email. An account whose email is not verified yet waits, and 'admit' lets it in at the check.
+      update public.account_gate set approval_status=case when op='decline' then 'revoked'
+          when exists(select from auth.users x where x.id=g.user_id and x.email_verified) then 'approved' else 'pending' end,
         approval_updated_by=u::text,approval_updated_at=stamp,updated_at=greatest(updated_at+1,stamp) where user_id=g.user_id;
     elsif op = 'preapprove_email' and exists(select from public.access_emails where email=mail and state='declined') then
       return jsonb_build_object('error','conflict');
@@ -306,22 +368,23 @@ begin
     insert into public.access_emails as e(email,state,decided_by,created_at,updated_at)
       values(mail,case op when 'decline' then 'declined' else 'approved' end,u,stamp,stamp)
       on conflict (email) do update set state=excluded.state,decided_by=u,updated_at=stamp;
-    return jsonb_build_object('person',(select jsonb_build_object('id',p.id,'email',p.email,'from',p.source,'state',p.state,'at',p.at)
+    return jsonb_build_object('person',(select jsonb_build_object('id',p.id,'email',p.email,'from',p.source,'state',p.state,'verified',p.verified,'at',p.at)
       from public.access_people() p where p.email=mail limit 1));
   end if;
 
   if op = 'agent_visits' then
     return jsonb_build_object('agents',(select coalesce(jsonb_agg(jsonb_build_object('id',t.user_id,'email',x.email,
         'on',t.switched_on,'limitUsd',t.limit_usd,'spentTodayUsd',public.access_agent_spent(t.user_id),'seenAt',t.seen_at,
+        'backgroundUsd',(select coalesce(sum(m.cost_usd),0) from public.ai_usage m where m.user_id=t.user_id and not m.byok
+          and m.visit_id is null and m.day=(clock_timestamp() at time zone 'utc')::date),
         'signedIn',exists(select from public.agent_visits v where v.user_id=t.user_id and v.is_open)) order by t.created_at,t.user_id),'[]')
         from public.agent_accounts t join auth.users x on x.id=t.user_id),
       'visits',(select coalesce(jsonb_agg(jsonb_build_object('id',v.id,'agentId',v.user_id,'email',v.email,'kind',v.kind,'device',v.device,
         'startedAt',v.started_at,'seenAt',v.seen_at,'spentTodayUsd',v.spent_usd,
-        'costUsd',(select coalesce(sum(m.cost_usd),0) from public.ai_usage m where m.user_id=v.user_id and not m.byok
-          and m.created_at >= to_timestamp(v.started_at/1000.0) and (v.next_at is null or m.created_at < to_timestamp(v.next_at/1000.0))))
+'costUsd',(select coalesce(sum(m.cost_usd),0) from public.ai_usage m where m.visit_id=v.id and not m.byok))
         order by v.started_at desc,v.id),'[]')
-        from (select w.*,x.email,lead(w.started_at) over (partition by w.user_id order by w.started_at,w.id) as next_at
-          from public.agent_visits w join auth.users x on x.id=w.user_id order by w.started_at desc,w.id limit 50) v));
+        from (select w.*,x.email from public.agent_visits w join auth.users x on x.id=w.user_id
+          order by w.started_at desc,w.id limit 50) v));
   end if;
 
   if op = 'agent_set_password' then
@@ -376,6 +439,9 @@ end $$;
 revoke execute on function
   public.access_ms(),
   public.access_is_agent(uuid),
+  public.access_token_key(jsonb),
+  public.access_agent_token(uuid),
+  public.access_agent_current(uuid,text),
   public.access_gate_guard(),
   public.access_agent_refused(),
   public.access_agent_spent(uuid),
