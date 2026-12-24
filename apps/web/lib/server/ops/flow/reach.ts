@@ -27,6 +27,8 @@ async function work(db: Rpc, op: "tick" | "job" | "gone", a: Record<string, unkn
  * SQL saves a message as sent before it is handed over here, so a crash loses a browser message and never doubles it.
  */
 export async function reachTick(now: number, db: Rpc = rpc, push = pushTo): Promise<void> {
+  // A server with no database at all has nobody to write to. With only half of the settings it must fail aloud.
+  if (db === rpc && !process.env.NEXT_PUBLIC_INSFORGE_URL && !process.env.INSFORGE_API_KEY) return;
   const out = await work(db, "tick", { now });
   const sent = out.sent as (ReachItem & { subscriptions: PushTarget[] })[];
   const gone: string[] = [];

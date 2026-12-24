@@ -165,6 +165,22 @@ describe("the tick", () => {
     expect(told).toBe(1);
     await expect(reachTick(1, async () => ({ error: "validation" }))).rejects.toThrow();
   });
+  test("fails aloud when the database is only half set up", async () => {
+    const names = ["NEXT_PUBLIC_INSFORGE_URL", "INSFORGE_API_KEY"];
+    const saved = names.map((name) => process.env[name]);
+    try {
+      for (const name of names) {
+        for (const each of names) delete process.env[each];
+        process.env[name] = name === names[0] ? "https://127.0.0.1:1" : "invented";
+        await expect(reachTick(1), name).rejects.toThrow();
+      }
+    } finally {
+      names.forEach((name, i) => {
+        if (saved[i] === undefined) delete process.env[name];
+        else process.env[name] = saved[i];
+      });
+    }
+  });
   test("the jobs area can leave a message", async () => {
     const { calls, db: rpc } = db({ job: { queued: true } });
     expect(await announceJob(rpc, A, { key: "run:done", body: "Your job is done." })).toEqual({ queued: true });
