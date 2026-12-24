@@ -52,6 +52,29 @@ async function step(w: AreaWalk) {
 	return (await shown.locator("h2").textContent()) ?? "";
 }
 
+/** The server's own chat code on the real database. Only the call to the provider is caught: `got.sent` is what it was given. */
+function direct(w: AreaWalk) {
+	const got = { sent: "" };
+	const call = async (name: string, op: unknown, a: unknown) => {
+		const [row] = await w.rows`select ${w.rows(name)}(${w.user.id}::uuid,${op}::text,${JSON.stringify(a ?? {})}::text::jsonb) as r`;
+		return row.r;
+	};
+	const db = async (name: string, args: Record<string, unknown>) =>
+		["flow_coach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
+	const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+	const provider = {
+		env,
+		sleep: async () => {},
+		resolveUserEndpoint: async () => null,
+		fetch: async (_url: string, init?: RequestInit) => {
+			got.sent = (JSON.parse(String(init?.body)).messages as { content: string }[]).map((m) => m.content).join("\n");
+			return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
+		},
+	};
+	const ledger = { spentToday: async () => 0, record: async () => {} };
+	return { got, call, db, env, provider, ledger };
+}
+
 export const steps: AreaStep[] = [
 	{
 		name: "stuck",
@@ -290,25 +313,7 @@ export const steps: AreaStep[] = [
 		name: "the AI is not sent an almost equal old fact",
 		needs: ["no old wording comes back"],
 		async run(w) {
-			// The server's own chat code on the real database. Only the call to the provider is caught.
-			const call = async (name: string, op: unknown, a: unknown) => {
-				const [row] = await w.rows`select ${w.rows(name)}(${w.user.id}::uuid,${op}::text,${JSON.stringify(a ?? {})}::text::jsonb) as r`;
-				return row.r;
-			};
-			const db = async (name: string, args: Record<string, unknown>) =>
-				["flow_coach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
-			const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
-			let sent = "";
-			const provider = {
-				env,
-				sleep: async () => {},
-				resolveUserEndpoint: async () => null,
-				fetch: async (_url: string, init?: RequestInit) => {
-					sent = (JSON.parse(String(init?.body)).messages as { content: string }[]).map((m) => m.content).join("\n");
-					return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
-				},
-			};
-			const ledger = { spentToday: async () => 0, record: async () => {} };
+			const { got, call, db, env, provider, ledger } = direct(w);
 			for (const [old, next, q] of [
 				["my username is sam_smith", "my username is samsmith", "username"],
 				["my login is sam.smith", "my login is samsmith", "login"],
@@ -347,13 +352,13 @@ export const steps: AreaStep[] = [
 					if (phase === "corrected") last = (await call("flow_coach", "remember", { content: next, replaces: first })).memory.id;
 					if (phase === "forgotten") await w.rows`update memories set deleted_at = 1 where id = ${last}`;
 					for (const chatId of [id, null]) {
-						sent = "";
+						got.sent = "";
 						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db, env, provider, ledger });
-						const all = fold(sent);
+						const all = fold(got.sent);
 						// The new fact may hold the old words. Then they may be there only as a part of it, once.
 						const holds = fold(next).includes(fold(old));
 						const rest = holds ? all.replace(fold(next), "") : all;
-						if (phase === "corrected") assert(sent.split("\n").some((line) => /^\[M\d+\] /.test(line) && line.endsWith(`] ${next}`)), `${next} is given`);
+						if (phase === "corrected") assert(got.sent.split("\n").some((line) => /^\[M\d+\] /.test(line) && line.endsWith(`] ${next}`)), `${next} is given`);
 						assert.deepEqual([rest.includes(fold(old)), all.includes(fold(next))], wanted, `${old}, ${phase}, ${chatId ? "same chat" : "new chat"}`);
 						if (phase === "live") continue;
 						// The same question and a search when the old wordings cannot be read: nothing saved goes out.
@@ -361,9 +366,9 @@ export const steps: AreaStep[] = [
 							if (args.op === "retired") throw Error("down");
 							return db(name, args);
 						};
-						sent = "";
+						got.sent = "";
 						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db: down, env, provider, ledger });
-						assert(sent && !fold(sent).includes(fold(old)) && !fold(sent).includes(fold(next)) && !sent.includes("<<<MEMORY"), `${old}, ${phase}, lookup down`);
+						assert(got.sent && !fold(got.sent).includes(fold(old)) && !fold(got.sent).includes(fold(next)) && !got.sent.includes("<<<MEMORY"), `${old}, ${phase}, lookup down`);
 						const found = await chatOp(w.user.id, { op: "threads", q }, { db: down, env, provider, ledger });
 						assert.deepEqual("chats" in found && found.chats, []);
 					}
@@ -375,6 +380,40 @@ export const steps: AreaStep[] = [
 			await w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title like 'my % is %'`;
 			await w.rows`update notes set deleted_at = 1 where user_id = ${w.user.id} and title like 'my % is %'`;
 			await w.rows`update sources set archived_at = 1 where user_id = ${w.user.id} and archived_at is null`;
+		},
+	},
+	{
+		name: "a correction excuses only its own old words",
+		needs: ["the AI is not sent an almost equal old fact"],
+		async run(w) {
+			const { got, call, db, env, provider, ledger } = direct(w);
+			const save = async (content: string, replaces?: string): Promise<string> =>
+				(await call("flow_coach", "remember", { content, ...(replaces ? { replaces } : {}) })).memory.id;
+			const hide = (id: string) => w.rows`update memories set deleted_at = 1 where id = ${id}`;
+			// Two histories side by side, and each new fact is quoted by a third fact that replaced something else.
+			const all = [];
+			for (const [old, next] of [["I am Will", "I am Will from Brighton"], ["I don't eat meat", "I don't eat meat or fish"]]) {
+				const first = await save(old);
+				const card = await save(`Contact card quotes ${next}`, await save(`The old contact entry about ${next.split(" ").at(-1)}`));
+				all.push({ next, card, last: await save(next, first) });
+			}
+			/** Exactly these facts, in both outputs: the prompt of a chat, and the coach's own `context` operation. */
+			const given = async (facts: string[]) => {
+				await chatOp(w.user.id, { op: "ask", text: "What about my brighton and my fish?", chatId: null, cards: true }, { db, env, provider, ledger });
+				const lines = [...got.sent.matchAll(/^\[M\d+\] (.+)$/gm)].map((m) => m[1]);
+				assert.deepEqual(lines.sort(), [...facts].sort());
+				assert(!got.sent.includes("Contact card"));
+				const { status, data } = await w.api("coach", "context", { text: "brighton fish" });
+				assert.equal(status, 200);
+				assert.deepEqual(data.memories.map((m: { content: string }) => m.content).sort(), [...facts].sort());
+			};
+			await given(all.map((one) => one.next));
+			await hide(all[0].last);
+			await given([all[1].next]);
+			await hide(all[1].last);
+			await given([]);
+			for (const one of all) await hide(one.card);
+			assert.deepEqual(await contents(w), []);
 		},
 	},
 	{
