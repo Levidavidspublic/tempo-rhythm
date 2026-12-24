@@ -43,12 +43,13 @@ create table public.self_items (
 );
 create index self_items_ref on public.self_items(ref);
 
--- What the last plan of a day used: the ids only, so a forgotten fact is not kept here.
+-- What the last plan of a day used, and its cards: the ids only, so a forgotten fact is not kept here.
 create table public.self_plans (
   user_id uuid not null references auth.users(id) on delete cascade,
   local_date date not null,
   memories uuid[] not null,
   skills uuid[] not null,
+  proposals uuid[] not null,
   created_at bigint not null,
   primary key (user_id, local_date)
 );
@@ -258,13 +259,15 @@ begin
   end if;
 
   if op = 'plan' then
-    -- Read from the live rows each time, so a fact that was forgotten since then is not shown.
+    -- Read from the live rows each time, so a fact that was forgotten since then is not shown. Nothing when every card
+    -- of the plan was refused or undone.
     return (select jsonb_build_object(
       'memories',coalesce((select jsonb_agg(jsonb_build_object('id',m.id,'text',m.content) order by array_position(p.memories,m.id))
         from public.memories m where m.user_id=u and m.id=any(p.memories) and m.deleted_at is null),'[]'),
       'skills',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'text',c.name) order by array_position(p.skills,c.id))
         from public.connect_skills c where c.user_id=u and c.id=any(p.skills) and c.deleted_at is null),'[]'))
-      from (select 1) one left join public.self_plans p on p.user_id=u and p.local_date=d);
+      from (select 1) one left join public.self_plans p on p.user_id=u and p.local_date=d
+        and exists(select from public.flow_proposals f where f.user_id=u and f.id=any(p.proposals) and f.status in ('pending','accepted')));
   end if;
 
   if op = 'save_plan' then
@@ -309,10 +312,12 @@ begin
     end loop;
     made := public.flow_proposal(u,'propose',jsonb_build_object('from',source_ref,'items',made));
     if made ? 'error' then return made; end if;
-    insert into public.self_plans(user_id,local_date,memories,skills,created_at)
+    insert into public.self_plans(user_id,local_date,memories,skills,proposals,created_at)
       values(u,d,array(select x::uuid from jsonb_array_elements_text(a->'memories') x),
-        array(select x::uuid from jsonb_array_elements_text(a->'skills') x),stamp)
-      on conflict(user_id,local_date) do update set memories=excluded.memories,skills=excluded.skills,created_at=stamp;
+        array(select x::uuid from jsonb_array_elements_text(a->'skills') x),
+        array(select (x->>'id')::uuid from jsonb_array_elements(made->'proposals') x),stamp)
+      on conflict(user_id,local_date) do update
+        set memories=excluded.memories,skills=excluded.skills,proposals=excluded.proposals,created_at=stamp;
     return made;
   end if;
   raise invalid_parameter_value;

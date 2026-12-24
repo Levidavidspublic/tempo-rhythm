@@ -258,7 +258,10 @@ export const steps: AreaStep[] = [
       assert(data.proposals.every((p: { kind: string; status: string }) => p.kind === "block" && p.status === "pending"));
       assert.equal(await count(w, "time_blocks"), blocks);
       for (const op of ["save_plan", "words", "memories"]) assert.equal((await call(w, op)).status, 400);
+      assert.equal((await call(w, "plan", { date: cal.date() })).data.skills[0]?.text, name);
       for (const p of data.proposals) await w.api("coach", "proposals.reject", { id: p.id });
+      // A plan with no card left says nothing about what it used.
+      assert.deepEqual((await call(w, "plan", { date: cal.date() })).data, { memories: [], skills: [] });
       assert.equal((await call(w, "undo", { id })).status, 200);
     },
   },
