@@ -1493,3 +1493,36 @@ This is narrower than the decision asks. The conditions alone would still let "R
 - Neighbours of my own, more than ten, all refused: "Enjoy a trimester reading.", "Read a fortnight.", "Read past sundown.", "Read overnight.", "Sit a spell.", "Begin next Christmas.", "Read through Ramadan.", "Read to sunset.", "Read for a minute past bedtime.", "Read for one minute and finish come teatime.", "Hibernate.", "Read a page an evening."
 
 **Refused now, passed before:** "Read the first line, then stop.", "Pick one minute to breathe.", "Read for a minute, then stop.", "Don't close the file, just look at it.", "Wait for two minutes.", "Take a minute to breathe." and "Open the file and then stop." Their test lines moved from the accepted to the refused list. Each breaks a condition of the decision. A step also cannot use a task's own name ("Open the lighthouse report."), only a thing on the list. How often a real model needs the fallback is UNKNOWN.
+
+## Checks of fix round 2
+
+Bun 1.3.9, `AI_PROVIDER=fake`, no key set, one heavy command at a time through the lock.
+
+| Command | Exit | Result |
+|---|---|---|
+| `bun run lint`, `bun run typecheck` | 0 each | 5 of 5 tasks each |
+| `env -u CLAUDECODE bun test` on `wave-coach`, `tempo-chat-history`, `tempo-source-search`, `tempo-chat-artifacts` | 0 | 97 pass, 0 fail, 6,249 assertions |
+| the same on the 11 other files that import `chat.ts`, `coach.ts` or `lib/ai`: `tempo-ai-keys`, `tempo-read-aloud`, `tempo-room-brief`, `tempo-room-engine`, `tempo-universal-chat`, `tempo-wave-base`, `wave-capture`, `wave-jobs`, `wave-pages`, `wave-reach`, `wave-today` | 0 | 134 pass, 0 fail |
+| the three scans and `check:notices` | 0 | |
+| `scratch/coach3/pg.sh`, fresh Postgres on 55540 | 0 | 48 migrations, 29 fixtures, undo and reapply twice, the fixtures again, and the M1 runs above |
+| account B | 0 | 0 rows through B's coach, 0 with B's own session |
+| the coach walk with the route's ports | 0 | 17 of 17 coach steps PASS at 1280 and at 390, first run, no retry. New step: "a correction excuses only its own old words", two histories side by side in both outputs. Two database errors at each width come from the step that breaks the lookup on purpose. Screenshots, not committed: `playwright-report/tempo-walk-n2BJmt/` |
+
+`wave-coach.test.tsx` has 47 tests, 44 before. None is removed or skipped. `tempo-chat-artifacts.test.tsx` has the lead's patch and nothing else: two added lines, alone in 3c64d47. The account "admin" was not touched.
+
+## Commits
+
+| Part | Commits, in order | Alone on e5ad9cc |
+|---|---|---|
+| A, the test double | 3c64d47 | needed by both, since e5ad9cc fails without it |
+| M1 | 911caf4, 29abc33, eff624f, and the docs in 8576202 | `wave-coach.test.tsx` 45 pass, 0 fail |
+| M3 | bbbece3, 9e4c9c1, and the docs in 5d0a654 | `wave-coach.test.tsx` 46 pass, 0 fail |
+
+This last section is one more docs commit. It touches no code.
+
+## Notes for the lead
+
+- **Your call: a second correction that repeats the first wording is held back** (see M1c). If you want it given, the exception must cover the whole chain of one fact's own corrections.
+- **A step cannot use a task's own name** (see M3b). More words can go into `STEP_WORDS` one by one.
+- A replacing fact is also held back when it holds the whole message that the old fact came from, if that message is not the same as the old fact.
+- UNKNOWN: hosted InsForge and real model answers. The full suite and a separate build are yours.
