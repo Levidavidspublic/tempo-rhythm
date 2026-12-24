@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 12:18 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 12:24 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -21,12 +21,13 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave2/tempo-today re-reviewing 20f16b0 (fix round 1 DONE: Accept sends only the id, works across zones at 390 and 1280; 34 today walk steps pass; Opus re-review running)
   wave2/tempo-jobs fixing 9580e53 (Cursor review FAIL 4: paying, files never given and most mail goals get no plain limit; direct SQL stores a step outside the approved list; fix round 1, attempt 2 of 3; Astra)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
-  wave3/tempo-base reviewing 41104c5 (follow-up DONE: frozen-file commit 85a2759, /rooms/<id> and /needs-you for approved sessions only, empty updates tick, decisions marked confirmed; walk 300 PASS, 4 FAIL = the known 4; Astra review waits for memory)
+  wave3/tempo-base re-judging 41104c5 (Astra review FAIL 1, on a bar the lead wrote wrong: signed-out 307 to sign-in is intended; Astra re-judges under the corrected bar and checks the redirect stays on this site)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
 TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the private address at 390 and 1280 (sign-in, brain dump, Suggest my day, bad day, chat, stuck, morning message, a job). Memory fails: fixed in coach. Pages not tried yet
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+12:24 wave3/tempo-base Astra review: FAIL 1, signed-out GET and HEAD on /rooms/<id> and /needs-you give 307 to sign-in instead of 404. That bar was my error: the builder's route said 404 for pending and revoked only, and every Workspace screen sends a signed-out person to sign-in, so a room link works after sign-in. Correction given; Astra re-judges at 41104c5 and checks there is no open redirect. Should fix (one shared room id matcher) goes to the rooms builder. Access merge-proof: install true, rest running
 12:18 wave2/tempo-access PASS (Astra re-review 2, head ec9bc1b): no must fix. Should fix for later: confirm hosted InsForge gives a distinct jti at sign-in and refresh before agent accounts are switched on there (without it the agent account reads nothing, by design). merge-proof started: review, own files (40), migration numbers and a clean merge are true; install, lint, typecheck, full test, scans, build, test counts, migrations, undo and reapply, SQL fixtures and the walk running in the trial tree
 12:11 first Cursor job done: review of wave2/tempo-jobs in 14 minutes, tree untouched, FAIL 4 with exact repros (pay my electricity bill, a file never uploaded, email my landlord: no limit line; a crafted direct SQL call stores "Search the web"). Cursor lane works. DECISIONS for fix round 1: every plan shows one fixed line of what the job can and cannot do, built from the tool list, before the yes, plus the specific line where a goal clearly needs a missing tool; each step is stored with its action id and the database refuses any id outside the approved list, however it is called
 12:07 supervising chat 12:02: coach's two items are independent; if a review passes one and fails the other, the passed one goes to its own branch, is reviewed and merged alone. First after coach M1 merges: "I'll remember" only with a saved row, and the coach knows the time, proved in a new chat with the real model. Known limit for Monday: a step in Hebrew always gets the safe fallback. Merge order when things pass: today, jobs, pages, access, base; once two are merged and the tree passes merge-proof, the link moves. Heavy stays at two. Access last round DONE at ec9bc1b, Astra re-review 2 running. Today fix DONE at 20f16b0, Opus re-review running
