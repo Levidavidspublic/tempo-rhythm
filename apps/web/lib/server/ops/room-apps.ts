@@ -79,7 +79,8 @@ export async function appCall(deps: AppDeps, ctx: Context, call: AppRequest) {
     return "I put the change up for review.";
   }
   if (result.allowed !== true) fail("forbidden");
-  return (await send(deps, tool.path, { [tool.field]: call.value })).slice(0, 8000);
+  const returned = await send(deps, tool.path, { [tool.field]: call.value });
+  return `From ${tool.path.split(".")[1]}, as it came.\n${returned.slice(0, 8000)}`;
 }
 
 export async function answerChange(deps: AppDeps, input: Input) {

@@ -6,7 +6,7 @@
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
-import type { ChatInput } from "../../ai/provider";
+import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
 import {
   type ApprovalRow,
@@ -334,6 +334,11 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
   const from = sender.kind === "agent" ? sender.handle : HUMAN;
   const { setStatus, system, approval } = roomTools(ctx);
   const handle = agent.handle;
+  const removed = async (): Promise<TargetOutcome> => {
+    const text = `@${handle} was removed before it answered.`;
+    await system(text);
+    return { handle, outcome: "failed", text };
+  };
   // 4. Rule table: needs approval → a card, no adapter call.
   if (!skip.rules && needsApproval(snap.rules, from, handle, verb)) {
     const reason = asReason(verb, "send");
@@ -431,9 +436,9 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
         );
         body = body.slice(0, 10000) + "\n" + note;
       } catch {
+        if ((await setStatus(handle, "failed")).ok === false) return removed();
         const text = `@${handle} could not use that app. Check its access and connection.`;
         await system(text);
-        await setStatus(handle, "failed");
         return { handle, outcome: "failed", text };
       }
     }
@@ -453,6 +458,7 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
       },
       db
     );
+    if (posted.error === "unknown_sender") return removed();
     await setStatus(handle, "idle");
     return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply };
   } catch {
@@ -489,7 +495,10 @@ async function dispatch(
 ): Promise<PostResult> {
   const ctx: RunCtx = { u, snap, message, sender, hop, deps };
   // Mentioned agents run in parallel.
-  const results = await Promise.all(pickTargets(snap, known, sender).map((a) => runAgent(ctx, a)));
+  const targets = pickTargets(snap, known, sender);
+  if (sender.kind === "human" && !targets.length && !known.length)
+    await roomTools(ctx).system("Nobody was asked. Use @ to choose.");
+  const results = await Promise.all(targets.map((a) => runAgent(ctx, a)));
   const followUps = await passOn(u, snap, results, deps);
   return { ok: true, message, ignored: unknown, results, followUps };
 }
@@ -887,7 +896,7 @@ export function liveAdapters(
 ) {
   const chat = liveChat(db, env);
   return {
-    builtin: builtinAdapter({ userId: u, chat, tools: reviewedTools(env) }),
+    builtin: builtinAdapter({ userId: u, chat, fake: isFakeMode(env), tools: reviewedTools(env) }),
     executor: executorAdapter({ userId: u, db }),
     webhook: webhookAdapter({ resolve: async () => null }),
   } satisfies EngineDeps["adapters"];

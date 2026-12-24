@@ -67,18 +67,47 @@ export type ApprovalCardProps = {
   onDecide: (item: NeedsYouItem, decision: Decision) => void;
 };
 
+function ChangeFields({ input }: { input: string }) {
+  try {
+    const entries = Object.entries(JSON.parse(input));
+    if (entries.length === 1 && typeof entries[0][1] === "string") {
+      const [name] = entries[0];
+      return (
+        <>
+          <strong>{name}</strong>
+          {"\n"}
+          <bdi>{entries[0][1]}</bdi>
+        </>
+      );
+    }
+  } catch {
+    // Older cards may have plain text.
+  }
+  return <>{input}</>;
+}
+
 export function ChangePreview({ change }: { change: Change }) {
   return (
-    <dl className="room-change">
-      <dt>App</dt>
-      <dd>{change.app}</dd>
-      <dt>Action</dt>
-      <dd>{change.action}</dd>
-      <dt>Before</dt>
-      <dd>{change.before ?? "The current value is unknown."}</dd>
-      <dt>After</dt>
-      <dd dir="ltr">{change.after}</dd>
-    </dl>
+    <div className="room-change">
+      <dl>
+        <dt>App</dt>
+        <dd>{change.app}</dd>
+        <dt>Action</dt>
+        <dd>{change.action}</dd>
+        <dt>Before</dt>
+        <dd>{change.before ?? "The current value is unknown."}</dd>
+        <dt>After</dt>
+        <dd>
+          <ChangeFields input={change.after} />
+        </dd>
+      </dl>
+      <details>
+        <summary>Show exact input</summary>
+        <code dir="ltr" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {change.after}
+        </code>
+      </details>
+    </div>
   );
 }
 

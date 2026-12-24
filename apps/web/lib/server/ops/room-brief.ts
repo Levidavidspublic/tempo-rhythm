@@ -4,6 +4,7 @@
 // User edits win (see lib/rooms/brief.ts). Writes use the brief's version, so two writers never
 // overwrite each other: on a clash we read the newest brief and apply again.
 // The owner id `u` only ever comes from the server session.
+import { isFakeMode } from "../../ai/provider";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../ai/provider";
 import {
   applyAutoPatch,
@@ -70,7 +71,11 @@ export async function saveUserBrief(
 }
 
 /** The model messages for one patch. The fake provider answers the `[[tool:room-brief]]` tag. */
-export function briefPrompt(brief: Brief, messages: readonly RoundMessage[]): ChatMessage[] {
+export function briefPrompt(
+  brief: Brief,
+  messages: readonly RoundMessage[],
+  fake = isFakeMode(process.env)
+): ChatMessage[] {
   const shown = {
     purpose: brief.purpose,
     roles: Object.fromEntries(brief.roles.map((r) => [r.handle, r.duty])),
@@ -85,7 +90,8 @@ export function briefPrompt(brief: Brief, messages: readonly RoundMessage[]): Ch
     {
       role: "system",
       content:
-        "[[tool:room-brief]] You keep the brief of a Tempo room up to date. " +
+        (fake ? "[[tool:room-brief]] " : "") +
+        "You keep the brief of a Tempo room up to date. " +
         "Read the brief and the new messages. Return one JSON object and nothing else, with only these keys: " +
         '{"purpose"?: string, "roles"?: {"handle": "duty"}, "decisions_add"?: string[], ' +
         '"questions_add"?: string[], "questions_done"?: string[]}. ' +
