@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 10:18 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 10:25 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -11,12 +11,12 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
   wave2/tempo-pages building 19e8a2e (Milkdown editor, keeps links, daily page, proposals, restore; Astra; review Opus)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
-  wave2/tempo-coach re-review waiting 98a36bd (fix round 1 DONE under the stricter rules; Astra re-review starts when load is under 16)
+  wave2/tempo-coach re-reviewing 98a36bd (fix round 1 DONE under the stricter rules; Astra re-review running)
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
-  wave2/tempo-access reviewing 31f6daa (goals 13, 14 built; Astra review running)
+  wave2/tempo-access fixing 31f6daa (Astra review FAIL 8: unverified pre-approval, agent sessions that do not end, the cap estimate, counter errors, overlapping visits, shared test lists; fix round 1 of 2 left; Opus)
   wave2/tempo-today building 1626feb (stuck button, small-day words, dates in words, times from startsAtMs, Suggest my day by the coach and never in the past; Astra; review Opus)
   wave2/tempo-jobs waiting (the planner knows its tools and says what it cannot do; Astra; review Opus)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
@@ -26,6 +26,7 @@ TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the pri
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+10:25 access review FAIL 8. DECISIONs: pre-approval opens the gate only at verification; agent sign-out, password change and switch-off end every earlier session for data too; the cap reserves an upper bound before the call (characters/2 + 200, full max_tokens) and refuses before dispatch; a counter error never lets a code through; spend follows the visit id. One separate commit may register access in the shared test lists (walk, e2e, SQL denial matrix, preview smoke), never loosening a check. Fix round 1 and the coach re-review started when load fell under 16
 10:18 Amit's new rules read (151866d): merging as a proof, no new worker over load 16, nine workers once Cursor is signed in (six until then), one CodeRabbit review per merged wave. ~/w/merge-proof.sh written: review PASS for exactly the head, files in its own row, migration numbers free, merge into a trial tree, then install, lint, typecheck, full test, scans, build, test count and skips, every migration, the branch's undo and reapply, every SQL fixture, walk at both widths (a timed-out area is run again alone once). The wave branch moves only when every line is true. Coach fix round 1 DONE at 98a36bd; its re-review waits for load under 16 (now 23)
 10:07 supervising chat tried the link: the front fix works. Seven findings placed by owner: today (stuck button, small-day words, dates, time zone shift, plan never in the past), jobs (planner knows its tools), coach (no "I'll remember" without a row, knows the time now, one step with the real model). wave2/tempo-access DONE at 31f6daa, Astra review running. wave2/tempo-today started; wave2/tempo-jobs next free slot. Craft pass (contract 5a9c11f) after wave 3 base, keys, rooms, updates start
 09:59 link up on 610b2b6. Coach review FAIL 2: each round a new spelling slips past a rule that tries to read English. DECISION: refuse too much, never too little. Wording compares only case and spaces, nothing else mapped. A step passes only as one sentence, no list shape, no repeat word, one time amount of 2 minutes or less; anything else retries, then the safe fallback. Fix round 1 started. Walk on 5d9134d: timeouts on different today/reach steps each run at load 19 to 22; treated as load, recheck when quieter
