@@ -3,12 +3,12 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 00:17 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 00:25 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
-  wave1/tempo-today building b472e7f (Astra; review Opus)
+  wave1/tempo-today reviewing 017af6d (Astra builder DONE; Opus review running)
   wave1/tempo-capture building b472e7f (Opus; review Astra)
-  wave1/tempo-pages reviewing f61f7c0 (Astra builder DONE; Opus review running)
+  wave1/tempo-pages fixing f61f7c0 (Opus review FAIL 3 must-fix: typing loses or misplaces words in checklists, code fences, after Enter; fix round 1 of 3, Astra)
   wave1/tempo-coach building b472e7f (Opus; review Astra)
   wave1/tempo-reach building b472e7f (Opus; review Astra)
   wave1/tempo-jobs reviewing 39c6a54 (Astra builder DONE; Opus review running)
@@ -19,6 +19,9 @@ TEST LINK none
 NEEDS AMIT none
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+00:25 pages fix round 1 started: editor typing, coach may rewrite a page, pending proposal survives reload, no rows from browsing days (~/w/routes/fix1-wave1-tempo-pages.md); Milkdown left for wave 2 (DECISION)
+00:25 Opus review of pages: FAIL, 3 must-fix in the editor (real key presses lose words); data, privacy and proposals hold (~/w/reports/review-wave1-tempo-pages.md)
+00:17 wave1/tempo-today builder DONE at 017af6d: walk exit 0 at both widths (proposals, drag persistence, stale conflict, mood, Later, undo, B isolation), unit 5,149 pass (~/w/reports/wave1-tempo-today.md); Opus review started
 00:16 heavy queue had 21 waiting commands; added ~/w/heavy (two slots, slot 1 is the old lock, so never more than two heavy jobs at once); reviews now run lint, typecheck, own tests and the area walk, and the full suite runs once on the merged tree. Load 60 was mostly boat's own disk snapshot (ps on boat)
 00:03 wave1/tempo-jobs builder DONE at 39c6a54: unit 5,151 pass, 261 browser pass, migrations+undo exit 0, walk 10 goal checks at both widths, B 0 runs (~/w/reports/wave1-tempo-jobs.md); Opus review started; card-times fix started (Astra)
 23:57 test-link builder started in the free slot (route ~/w/routes/wave1-tempo-link.md); Opus review of pages started
