@@ -376,16 +376,44 @@ After each merge the lead runs install, lint, typecheck, tests, scans, build, ev
 
 **Goal 15 (LATER):** a cloud computer for each person, where agents work and the person can watch and take over. It costs money for each person, so it needs Amit's yes on a provider and a price.
 
-## 12. Later
+## 12. After the web app works (AMIT, 24 December)
+
+In this order. Each stage starts when the one before it passes on the test link.
+
+**Benchmark.** [tempo-benchmark.md](tempo-benchmark.md): Thymer, then Notion.
+
+**Chat and artifacts.** The web app already renders blocks with OpenUI (`@openuidev/react-lang`, MIT). AMIT wants it polished the way OmniAgent's chat was:
+- One message box with one row of controls. At 1366 x 768 it is at most 150 pixels high when empty. It stays in view.
+- The answer is plain text on the page, not in a card. Only the person's own message has a soft background. One reading column.
+- Three blocks work and look right in the chat first: checklist, plan for the day, table. Then a small chart and a form. A broken block shows as plain text. No raw HTML.
+- A larger result, such as a page or a job's draft, opens beside the chat, and can be saved, changed and undone.
+- `@openuidev/react-ui` has ready chat layouts and parts, MIT. The lead reads its licence file and tries it in one branch. It comes in only if it can wear our own look and passes the keyboard and screen reader checks.
+- Other open libraries: MIT, Apache 2.0, BSD or ISC only, with a line in `THIRD-PARTY-NOTICES.md`.
+
+**Stage A, the phone app.** The web app is already React 19 on Next.js, written in TypeScript. Nothing is rewritten. `apps/mobile` is an Expo app that still talks to the old Convex backend. **AMIT opens `apps/mobile` for this stage.** Until the stage starts it stays off limits.
+- First branch: sign-in with InsForge, Today, brain dump, coach chat, settings. Logic shared through `packages/core`. Screens are native, not a web page in a frame.
+- Settings are the same list on web and phone: name, times, quiet hours, what the coach remembers, AI providers, export, delete my account.
+- Proof: a development build runs, signs in to a local backend, and a task made on the phone shows on the web. No store build and no paid build service without his yes.
+
+**Stage B, host it yourself.** Starts as soon as stage A works.
+- One command starts all of it on an own server: Tempo's web app (it already builds as a standalone server), InsForge with Postgres, and the clock that runs jobs and messages. Same migrations as the hosted app.
+- Then a Railway template and a Hostinger guide. InsForge has a template for Railway and an install page on Hostinger. Use those, do not make our own backend image.
+- All secrets are made at install and never shipped. The first person to sign up is the owner. Sign-up is then closed until the owner opens it. No waiting list. Nothing calls home.
+- Proof: a clean machine, only the guide, a stranger's steps, under 30 minutes. Sign in, make a task, restart everything, the task is still there. Back up and restore works.
+- **Claude Code on the person's own server:** they install the real, unmodified program and sign in inside it, themselves. Tempo hands it jobs through the program and reads the results. Tempo never asks for, sees or stores that sign-in. This is only for someone's own server and their own use.
+- **Licence: OPEN.** The repo is under the Business Source License 1.1. That already allows anyone to host Tempo for themselves. It is not MIT. Nobody changes `LICENSE` before Amit has answered, section 15.
+
+## 13. Later
 
 Habits and routines, tone check and rewrite, reminders with more personality, Notion-style databases and tables, DeerFlow as the job engine.
 
-## 13. Not this weekend
+## 14. Not this weekend
 
-Payments, live two-way voice calls, study tools, the guide controlling a computer, deploys, store builds, `apps/mobile`, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
+Payments, live two-way voice calls, study tools, the guide controlling a computer, deploys, store builds, `apps/mobile` before stage A, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
 
-## 14. Open for Amit
+## 15. Open for Amit
 
+0. The licence: may other people sell a hosted Tempo? MIT lets them. The present licence does not.
 1. ANSWERED 24 December: testers open the regular Tempo site. Sign-up is open to anyone, through the waiting list. Putting it live still needs his yes, once it has passed.
 1. ANSWERED 24 December: the agent features he meant are OpenMan's, section 11.
 1. Which one of the NEXT rows in section 11 comes first.
