@@ -319,3 +319,15 @@ export function draftToEdit(d: BriefDraft): { edit: BriefEdit } | { badRoleLine:
     },
   };
 }
+
+/** Only a person can resolve a field changed on both sides. */
+export function rebaseBrief(base: BriefDraft, typed: BriefDraft, latest: Brief) {
+  const saved = briefToDraft(latest);
+  const draft = { ...typed };
+  const conflicts: Partial<BriefDraft> = {};
+  for (const key of Object.keys(saved) as (keyof BriefDraft)[]) {
+    if (typed[key] === base[key]) draft[key] = saved[key];
+    else if (saved[key] !== base[key] && typed[key] !== saved[key]) conflicts[key] = saved[key];
+  }
+  return { draft, conflicts };
+}
