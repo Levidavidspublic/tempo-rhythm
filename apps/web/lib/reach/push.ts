@@ -1,6 +1,6 @@
 // Server only: sends one browser message with web-push (MPL-2.0). Encrypts here, then uses fetch.
 import { generateRequestDetails } from "web-push";
-import { type PushTarget, type ReachItem, reachPaths } from "./types";
+import { PUSH_LINE, type PushTarget, type ReachItem } from "./types";
 
 /** Null when a setting is missing or not usable. Then messages stay inside the app. */
 export function vapid(env: Record<string, string | undefined> = process.env) {
@@ -28,7 +28,7 @@ export type Pushed = "sent" | "gone" | "failed";
 /** Never throws and never tries again: a message must not arrive twice, and it is in the app anyway. */
 export async function pushTo(
   target: PushTarget,
-  item: Pick<ReachItem, "id" | "kind" | "body">,
+  item: Pick<ReachItem, "id" | "kind">,
   details = vapid(),
   send: (url: string, init: RequestInit) => Promise<Response> = fetch
 ): Promise<Pushed> {
@@ -36,7 +36,8 @@ export async function pushTo(
   try {
     const { method, headers, body, endpoint } = generateRequestDetails(
       { endpoint: target.endpoint, keys: target.keys },
-      JSON.stringify({ id: item.id, kind: item.kind, body: item.body, url: reachPaths[item.kind] }),
+      // Never the person's own words, and nothing about the kind of message: browsers are shared.
+      JSON.stringify({ id: item.id, body: PUSH_LINE }),
       {
         vapidDetails: details,
         // "Start now" is no use an hour later.

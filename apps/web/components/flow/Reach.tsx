@@ -3,10 +3,12 @@ import { fail, ulid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import {
-  currentPush,
+  askPush,
+  checkPush,
   type PushProblem,
   pushProblem,
   pushWords,
+  stopPush,
   subscribePush,
 } from "@/lib/reach/browser";
 import type { ReachItem, ReachKind, ReachSettings } from "@/lib/reach/types";
@@ -21,11 +23,15 @@ const said: Record<ReachKind, { from: string; open: string; screen: Screen; late
   job: { from: "From a job", open: "Open jobs", screen: "jobs", later: 60 },
 };
 
+const dropPush = (push: PushSubscriptionJSON) => callFlow("reach", "unsubscribe", { ...push });
+
 /** The coach's messages. Looks again every minute, on return to the page, and when a browser message comes in. */
 function useReach() {
   const { mock, cal } = useFlow();
   const [reach, setReach] = useState<Reach>();
   const [lost, setLost] = useState(false);
+  /** This browser gets the messages of the signed-in person. */
+  const [here, setHere] = useState(false);
   const turn = useRef(0);
   const zone = cal.timeZone;
   const load = useCallback(async () => {
@@ -47,6 +53,13 @@ function useReach() {
     } catch {
       if (mine === turn.current) setLost(true);
     }
+    // Someone else may have used this browser before. Then it stops getting their messages.
+    const ours = await checkPush(
+      async (endpoint) =>
+        (await callFlow<{ here: boolean }>("reach", "settings", { endpoint })).here === true,
+      dropPush
+    ).catch(() => null);
+    if (ours !== null && mine === turn.current) setHere(ours);
   }, [zone]);
   useEffect(() => {
     if (mock) return;
@@ -65,7 +78,7 @@ function useReach() {
       worker?.removeEventListener("message", look);
     };
   }, [mock, load]);
-  return { reach, lost, load };
+  return { reach, lost, load, here };
 }
 
 /** One tap: quiet until tomorrow, or back again. */
@@ -130,7 +143,7 @@ function Newest({ reach, load }: { reach?: Reach; load: () => void }) {
   const paused = (reach?.settings.pausedUntil ?? 0) > Date.now();
   return (
     // The box is always there, so a screen reader hears a message that arrives later.
-    <div className="reach" aria-live="polite">
+    <div className="reach" aria-live="polite" data-loaded={reach ? "" : undefined}>
       {reach && (item || paused) && (
         <section className="reach-card">
           {item && (
@@ -271,20 +284,20 @@ const states: Record<ReachItem["state"], string> = {
   skipped: "Skipped",
 };
 
-function BrowserMessages({ settings, load }: { settings: ReachSettings; load: () => void }) {
+export function BrowserMessages({
+  settings,
+  here,
+  load,
+}: {
+  settings: ReachSettings;
+  here: boolean;
+  load: () => void;
+}) {
   const { run } = useFlow();
-  const [here, setHere] = useState<string | null>();
   const [problem, setProblem] = useState<PushProblem | null>(null);
   const { pushKey } = settings;
-  useEffect(() => {
-    let live = true;
-    setProblem(pushProblem(pushKey));
-    void currentPush().then((push) => live && setHere(push?.endpoint ?? null));
-    return () => {
-      live = false;
-    };
-  }, [pushKey]);
-  const on = !!here && settings.browserOn;
+  useEffect(() => setProblem(pushProblem(pushKey)), [pushKey]);
+  const on = here && settings.browserOn;
   return (
     <section>
       <h2>Messages from this browser</h2>
@@ -295,37 +308,21 @@ function BrowserMessages({ settings, load }: { settings: ReachSettings; load: ()
       </p>
       {problem && <p className="quiet">{pushWords[problem]}</p>}
       {on ? (
-        <Button
-          onClick={() =>
-            run(
-              async () => {
-                const push = await currentPush();
-                await callFlow("reach", "unsubscribe", { endpoint: here });
-                await push?.unsubscribe();
-              },
-              () => {
-                setHere(null);
-                load();
-              }
-            )
-          }
-        >
-          Turn off here
-        </Button>
+        <Button onClick={() => run(() => stopPush(dropPush), load)}>Turn off here</Button>
       ) : (
         (!problem || problem === "failed") &&
         pushKey && (
           <Button
             onClick={async () => {
-              const push = await subscribePush(pushKey);
-              if (typeof push === "string") return setProblem(push);
-              setProblem(null);
+              const refused = await askPush(pushKey);
+              setProblem(refused);
+              if (refused) return;
               run(
-                () => callFlow("reach", "subscribe", { ...push.toJSON() }),
-                () => {
-                  setHere(push.endpoint);
-                  load();
-                }
+                async () =>
+                  setProblem(
+                    await subscribePush(pushKey, (push) => callFlow("reach", "subscribe", { ...push }))
+                  ),
+                load
               );
             }}
           >
@@ -395,7 +392,7 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
 
 export function Notifications() {
   const { rows, run, uid, client, mock, cal, day } = useFlow();
-  const { reach, lost, load } = useReach();
+  const { reach, lost, load, here } = useReach();
   const waiting = newest(reach);
   const earlier = reach?.items.filter((i) => i !== waiting) ?? [];
   const when = (ms: number) => (cal.date(ms) === day ? "" : `${cal.date(ms)} `) + cal.time(ms);
@@ -455,7 +452,7 @@ export function Notifications() {
         </section>
       ))}
       {reach && <CoachSettings settings={reach.settings} load={load} />}
-      {reach && <BrowserMessages settings={reach.settings} load={load} />}
+      {reach && <BrowserMessages settings={reach.settings} here={here} load={load} />}
     </>
   );
 }

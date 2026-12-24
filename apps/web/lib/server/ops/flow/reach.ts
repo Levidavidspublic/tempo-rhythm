@@ -11,7 +11,7 @@ export const reach: AreaHandler = async ({ u, op, input, db }) => {
   if (op === "subscribe" && !pushService(input.endpoint)) fail("validation");
   const out = await flowSql(db, "flow_reach", u, op, input);
   if (op !== "settings") return out;
-  return { settings: { ...(out.settings as object), pushKey: vapid()?.publicKey ?? null } };
+  return { ...out, settings: { ...(out.settings as object), pushKey: vapid()?.publicKey ?? null } };
 };
 
 /** Stands for the server itself. No account has this id, so no signed-in person can ask for its work. */

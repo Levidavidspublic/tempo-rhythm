@@ -332,7 +332,10 @@ begin
         quiet_from=s.quiet_from,quiet_to=s.quiet_to,max_per_day=s.max_per_day,browser_on=s.browser_on,
         paused_until=s.paused_until,updated_at=stamp where user_id=u;
     end if;
-    return jsonb_build_object('settings',public.reach_settings_json(s));
+    -- A browser that names its address also hears whether its messages are for this person.
+    return jsonb_build_object('settings',public.reach_settings_json(s)) || case when jsonb_typeof(a->'endpoint') = 'string'
+      then jsonb_build_object('here',exists(select from public.push_subscriptions
+        where user_id=u and endpoint=a->>'endpoint' and deleted_at is null)) else '{}' end;
   end if;
 
   if op = 'answer' then
@@ -377,9 +380,11 @@ begin
     return jsonb_build_object('on',true);
   end if;
 
-  -- unsubscribe: this browser, or every browser when none is named.
-  update public.push_subscriptions set deleted_at=stamp where user_id=u and deleted_at is null
-    and (a->>'endpoint' is null or endpoint=a->>'endpoint');
+  -- unsubscribe: this browser, or every browser of this person when none is named. Someone else may have used this
+  -- browser before. Only the browser itself knows the keys as well, so with both it is dropped for them too.
+  update public.push_subscriptions set deleted_at=stamp where deleted_at is null
+    and case when a->>'endpoint' is null then user_id=u else endpoint=a->>'endpoint' and (user_id=u
+      or keys=jsonb_build_object('p256dh',a #>> '{keys,p256dh}','auth',a #>> '{keys,auth}')) end;
   s.browser_on := exists(select from public.push_subscriptions where user_id=u and deleted_at is null);
   update public.outreach_settings set browser_on=s.browser_on,updated_at=stamp where user_id=u;
   return jsonb_build_object('on',s.browser_on);

@@ -25,26 +25,72 @@ export async function currentPush(): Promise<PushSubscription | null> {
   return (await registration?.pushManager?.getSubscription().catch(() => null)) ?? null;
 }
 
-/** Asks the person, then the browser. Call it from a tap. */
-export async function subscribePush(pushKey: string): Promise<PushSubscription | PushProblem> {
+/** One change at a time in this browser, also across tabs. So no tab drops what another is just turning on. */
+function alone<T>(work: () => Promise<T>): Promise<T> {
+  return navigator.locks ? navigator.locks.request("tempo-reach-push", work) : work();
+}
+
+/** Asks the person. Call it from a tap. Null means yes. */
+export async function askPush(pushKey: string): Promise<PushProblem | null> {
   const problem = pushProblem(pushKey);
   if (problem) return problem;
   const answer = await Notification.requestPermission();
   // "default" means the question was closed without an answer.
-  if (answer !== "granted") return answer === "denied" ? "blocked" : "failed";
-  try {
-    const registration = await navigator.serviceWorker.register("/sw.js");
-    await navigator.serviceWorker.ready;
-    const old = await registration.pushManager.getSubscription();
-    // Details made with an older key no longer work.
-    if (old && keyOf(old) !== pushKey) await old.unsubscribe();
-    return await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: pushKey,
-    });
-  } catch {
-    return "failed";
-  }
+  return answer === "granted" ? null : answer === "denied" ? "blocked" : "failed";
+}
+
+/** Turns this browser on and saves it for the signed-in person. `save` may throw. */
+export function subscribePush(
+  pushKey: string,
+  save: (push: PushSubscriptionJSON) => Promise<unknown>
+): Promise<PushProblem | null> {
+  return alone(async () => {
+    let push: PushSubscription;
+    try {
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      const old = await registration.pushManager.getSubscription();
+      // Details made with an older key no longer work.
+      if (old && keyOf(old) !== pushKey) await old.unsubscribe();
+      push = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: pushKey,
+      });
+    } catch {
+      return "failed";
+    }
+    await save(push.toJSON());
+    return null;
+  });
+}
+
+/** Turns this browser off. When the server cannot be told, nothing changes and the person can try again. */
+export function stopPush(drop: (push: PushSubscriptionJSON) => Promise<unknown>): Promise<void> {
+  return alone(async () => {
+    const push = await currentPush();
+    if (!push) return;
+    await drop(push.toJSON());
+    await push.unsubscribe();
+  });
+}
+
+/**
+ * Does this browser get the messages of the signed-in person? When it is still set to someone else, it is turned
+ * off here and on the server. Throws when `mine` cannot tell, and then nothing changes.
+ */
+export function checkPush(
+  mine: (endpoint: string) => Promise<boolean>,
+  drop: (push: PushSubscriptionJSON) => Promise<unknown>
+): Promise<boolean> {
+  return alone(async () => {
+    const push = await currentPush();
+    if (!push) return false;
+    if (await mine(push.endpoint)) return true;
+    // Here first: from now on nothing arrives, even if the server cannot be told.
+    await push.unsubscribe();
+    await drop(push.toJSON()).catch(() => {});
+    return false;
+  });
 }
 function keyOf(subscription: PushSubscription) {
   const key = subscription.options.applicationServerKey;

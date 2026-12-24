@@ -299,6 +299,17 @@ begin
   perform pg_temp.ok((select count(*) from public.push_subscriptions where user_id = pg_temp.who('b') and deleted_at is null) = 1, 'B still has it');
   perform pg_temp.ok(pg_temp.r('a', 'unsubscribe', jsonb_build_object('endpoint', other->>'endpoint')) = '{"on":false}', 'off');
   perform pg_temp.ok((select count(*) from public.push_subscriptions) = 3, 'nothing is deleted');
+  -- Is this browser mine? Only its own person hears yes.
+  perform pg_temp.ok(not pg_temp.r('b', 'settings') ? 'here', 'without a browser there is nothing to say');
+  perform pg_temp.ok(pg_temp.r('b', 'settings', jsonb_build_object('endpoint', sub->>'endpoint'))->'here' = 'true'
+    and pg_temp.r('a', 'settings', jsonb_build_object('endpoint', sub->>'endpoint'))->'here' = 'false', 'here');
+  -- Signed in as A in the browser of B: the browser itself holds the keys, so the server drops it. A guess does not.
+  perform pg_temp.r('a', 'unsubscribe', jsonb_set(sub, '{keys,auth}', to_jsonb(repeat('C', 22))));
+  perform pg_temp.ok((select count(*) from public.push_subscriptions where user_id = pg_temp.who('b') and deleted_at is null) = 1, 'wrong keys drop nothing');
+  perform pg_temp.r('a', 'unsubscribe', sub);
+  perform pg_temp.ok((select count(*) from public.push_subscriptions where user_id = pg_temp.who('b') and deleted_at is null) = 0, 'the browser with its keys is dropped');
+  perform pg_temp.r('a', 'unsubscribe', sub);
+  perform pg_temp.r('b', 'subscribe', sub);
   -- A browser that is gone.
   select s.id into id from public.push_subscriptions s where s.user_id = pg_temp.who('b') and s.deleted_at is null;
   perform pg_temp.ok(pg_temp.r('b', 'gone', jsonb_build_object('ids', jsonb_build_array(id))) = '{"error":"validation"}', 'server only');

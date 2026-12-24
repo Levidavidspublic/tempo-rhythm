@@ -28,10 +28,5 @@ export type ReachSettings = {
 export type PushKeys = { p256dh: string; auth: string };
 export type PushTarget = { id: string; endpoint: string; keys: PushKeys };
 
-/** Where "open" leads. The same place from the app and from a browser message. */
-export const reachPaths: Record<ReachKind, string> = {
-  morning: "/plan",
-  start: "/tracking",
-  evening: "/daily-note",
-  job: "/jobs",
-};
+/** All that a browser message says. Someone else may be looking at the screen, so the real words wait in the app. */
+export const PUSH_LINE = "Tempo has a message for you";
