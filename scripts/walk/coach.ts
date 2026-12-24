@@ -23,6 +23,12 @@ async function say(w: AreaWalk, text: string) {
 	await fits(w);
 	return (await answers(w).last().textContent()) ?? "";
 }
+/** Presses Accept on the newest card and waits until it is saved. */
+async function accept(w: AreaWalk) {
+	await card(w, "ProposalCard").getByRole("button", { name: "Accept", exact: true }).click();
+	await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "accepted");
+}
+const contents = async (w: AreaWalk) => (await live(w)).map((m: { content: string }) => m.content);
 async function newChat(w: AreaWalk) {
 	await w.navigate("chat");
 	await w.button("New chat").click();
@@ -142,8 +148,17 @@ export const steps: AreaStep[] = [
 			// The other tester's rows, asked for with this tester's session, and this tester's rows for the other one.
 			const [theirs] = await w.rows`select flow_coach(${w.other.id},'remember',${JSON.stringify({ content: `Private harbour ${w.width}` })}::text::jsonb) as r`;
 			const id = theirs.r.memory.id;
-			const { data } = await w.api("coach", "context", { text: "Private harbour", u: w.other.id, userId: w.other.id });
-			assert(!JSON.stringify(data).includes(`Private harbour ${w.width}`));
+			const secret = `Private harbour ${w.width}`;
+			// Each check first shows that the owner's own content is there, so an empty answer cannot pass.
+			const [own] = await w.rows`select flow_coach(${w.other.id},'context',${JSON.stringify({ text: secret })}::text::jsonb) as r`;
+			assert(JSON.stringify(own.r).includes(secret));
+			const { status, data } = await w.api("coach", "context", { text: secret, u: w.other.id, userId: w.other.id });
+			assert.equal(status, 200);
+			assert.deepEqual(data.memories.map((m: { content: string }) => m.content), [mine.content]);
+			assert(!JSON.stringify(data).includes(secret));
+			// What our own server code uses is not an operation of the route.
+			for (const [op, input] of [["clean", { turns: [] }], ["stuck", { text: null }]] as const)
+				assert.deepEqual(await w.api("coach", op, input), { status: 400, data: { error: "validation" } });
 			assert.deepEqual(await w.api("coach", "remember", { content: "x", replaces: id }), { status: 404, data: { error: "missing" } });
 			const [task] = await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
 				values(${w.other.id},'Private harbour task','done','low',1,1) returning id`;
@@ -151,7 +166,11 @@ export const steps: AreaStep[] = [
 			const [seen] = await w.rows`select flow_coach(${w.other.id},'context','{"text":"Who is my dentist?"}'::text::jsonb) as r`;
 			assert(!JSON.stringify(seen.r).includes(mine.content));
 			await w.navigate("memory");
-			await expect(w.page.getByText(`Private harbour ${w.width}`)).toHaveCount(0);
+			const fields = w.page.locator("textarea[name=text]");
+			await expect(fields.first()).toHaveValue(mine.content);
+			const shown = await fields.evaluateAll((all) => all.map((f) => (f as HTMLTextAreaElement).value));
+			assert.deepEqual(shown, [mine.content]);
+			await expect(w.page.getByText(secret)).toHaveCount(0);
 			// Leave the other account as it was for its own walk.
 			await w.rows`update memories set deleted_at = 1 where id = ${id}`;
 		},
@@ -174,8 +193,71 @@ export const steps: AreaStep[] = [
 			}
 			const [found] = await w.rows`select source_context(${w.user.id},'dentist','{}'::text::jsonb) as r`;
 			assert(!/Levi|Cohen|Peretz/.test(JSON.stringify(found.r)));
+			// The screenshot of this step is the answer in the new chat.
+			await answers(w).last().scrollIntoViewIfNeeded();
+			await expect(answers(w).last()).toBeInViewport();
+		},
+	},
+	{
+		name: "memory is empty after forget",
+		needs: ["forget it"],
+		async run(w) {
 			await w.navigate("memory");
+			await w.button("Remember").waitFor();
 			await expect(w.page.locator("textarea[name=text]")).toHaveCount(0);
+		},
+	},
+	{
+		name: "forget a fact that got more detail",
+		needs: ["forget it"],
+		async run(w) {
+			await newChat(w);
+			await say(w, "Remember that my doctor is Levin");
+			await accept(w);
+			await say(w, "Actually, my doctor is Dr Levin at River Clinic");
+			await accept(w);
+			assert.deepEqual(await contents(w), ["my doctor is Dr Levin at River Clinic"]);
+			await newChat(w);
+			assert.match(await say(w, "Who is my doctor?"), /River Clinic/);
+			await say(w, "Forget who my doctor is");
+			await w.button("Forget it").click();
+			await expect(card(w, "ForgetCard")).toHaveAttribute("data-status", "gone");
+			assert.deepEqual(await contents(w), []);
+			// Both paths that feed the AI: the search over past chats, and the turns of a chat.
+			const [found] = await w.rows`select source_context(${w.user.id},'doctor Levin','{}'::text::jsonb) as r`;
+			assert(!/Levin|River/.test(JSON.stringify(found.r)));
+			const turns = await w.rows`select content, created_at::float8 as at from messages
+				where user_id = ${w.user.id} and content ~ 'Levin' order by created_at limit 50`;
+			assert(turns.length >= 3);
+			const [clean] = await w.rows`select flow_coach(${w.user.id},'clean',${JSON.stringify({ turns: [...turns] })}::text::jsonb) as r`;
+			assert(clean.r.keep.length === turns.length && clean.r.keep.every((keep: boolean) => !keep));
+			await newChat(w);
+			assert(!/Levin|River/.test(await say(w, "Who is my doctor?")));
+		},
+	},
+	{
+		name: "a saved card keeps its undo",
+		needs: ["forget a fact that got more detail"],
+		async run(w) {
+			const reopen = () => w.page.locator('button[title="Remember that my plant gets water on Monday"]').first().click();
+			await newChat(w);
+			await say(w, "Remember that my plant gets water on Monday");
+			await accept(w);
+			await say(w, "Actually, my plant gets water on Friday");
+			await accept(w);
+			assert.deepEqual(await contents(w), ["my plant gets water on Friday"]);
+			const undo = card(w, "ProposalCard").getByRole("button", { name: "Undo", exact: true });
+			await newChat(w);
+			await expect(card(w, "ProposalCard")).toHaveCount(0);
+			await reopen();
+			await undo.waitFor();
+			await w.page.reload();
+			await reopen();
+			await undo.click();
+			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "undone");
+			assert.deepEqual(await contents(w), ["my plant gets water on Monday"]);
+			await fits(w);
+			await w.rows`update memories set deleted_at = 1 where user_id = ${w.user.id} and deleted_at is null`;
 		},
 	},
 	{
