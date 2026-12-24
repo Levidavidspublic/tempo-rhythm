@@ -1307,3 +1307,198 @@ Independent review and the lead's merged checks.
 #### UNKNOWN
 
 Successful integrated coach reply, real model, full suite, standalone build and hosted behavior.
+
+### Wave 2 · Today trim · attempt 1 of 3
+
+WALK · 2026-12-24 · `wave2/tempo-today-trim` · base `cac8910` · tests `da4acae`, `e053e04` · code head ebee39020e6278797c88071eef2646c63ab2ff86
+
+Status is locally-tested, awaiting independent review. This run used local fixtures only.
+
+#### Reviewer cases
+
+| Screen | Plan | Setting | 390 and 1280 |
+|---|---|---|---|
+| Plan | Europe/Paris | Europe/London | No Day picker. Both zone names visible. Invalid duration retained. Corrected title, Start and Minutes saved together, HTTP 200, one more block after reload. |
+| Today | Europe/Paris | Europe/London | No Day picker. Both zone names visible. Invalid duration retained. Corrected title, Start and Minutes saved together, HTTP 200, one more block after reload. |
+| Plan | Europe/Paris | Europe/Paris | Day visible. Tomorrow saved, HTTP 200, one more block and the accepted card showed tomorrow on reload. |
+
+D1-out keeps the original date as a hidden form value when the zones differ. The shared card has no field customization hook. DayCard watches its own form, turns the picker into a hidden input and shows a plain explanation in its place. The explanation names both zones and tells the person how to move the block after accepting. The shared editor still constructs the payload with the plan calendar. With matching zones, the original Day picker stays in place. The saved plan and preference display rules remain unchanged.
+
+An open editor survives the suggested start time. Closing the form restores the usual expiry rule. A duration outside the existing 5 to 720 minute range gives a message in the card before any request. The walk checks that a two-minute entry, the changed title and the changed start remain visible, then corrects the minutes and saves. The message stays visible until the next submit or Cancel. The walk exercises client validation. It does not simulate a network failure. No SQL, shared card, deployment, remote or access changes. The admin account was untouched.
+
+#### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy commands ran serially through `/home/user/w/heavy`. Tests use `AI_PROVIDER=fake`.
+
+| Gate | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse HEAD`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean assigned branch at cac8910 before edits |
+| P2 | `git diff --name-only cac8910..HEAD` compared with `/home/user/w/allow/wave2-tempo-today.txt` | 0 | All changed paths allowed |
+| P3 | `ls insforge/migrations` | 0 | Existing 20261224110000 and undo only |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | No new settings |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | Four UNSET |
+| S0, S1 | Direct unit declarations at cac8910, then Q1 unit command with the new tests before implementation | 0, 1 | 1028 declarations, 25 Today cases at base. Red run 24 passed, 3 failed |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0 | 1.3.9, 2456 packages |
+| Q1 | `bun run lint` | 0 | 5 tasks, 65 web warnings |
+| Q1 | `bun run typecheck` | 0 | 5 successful tasks |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 | 27 passed, 0 failed, 142 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four exited 0 |
+| Q2 | `git grep -hE '^\s*(it\|test)\(' "$ref" -- tests/unit \| wc -l` | 0 | 1028 to 1029 direct declarations, 25 to 27 Today cases. No test removed or skipped |
+| Q3 | `bash /tmp/todayW2/postgres` | 0 | Fresh Postgres 16, temporary socket, 55510. Apply, undo and reapply the existing Wave 2 Today migration |
+| Q4 | Separate owner read by ID and instant in the same script | 0 | A=1 |
+| Q5 | Second owner's open_day in the same script | 0 | B=0 |
+| Q6 | `git diff --stat cac8910..HEAD`, `git diff --check cac8910..HEAD` | 0 | See below |
+| Q7 | Walk below | 0 | 62 PASS lines including 44 Today steps. No timeouts or retries |
+
+#### Items and screenshots
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE TZ=UTC AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+```
+
+Screenshots in `playwright-report/tempo-walk-b9SrlA/` use both `390-` and `1280-` prefixes.
+
+- D1-out · `today-suggestion-day-on-plan.jpg`, `today-suggestion-day-on-today.jpg`, `today-suggestion-day-on-tomorrow.jpg`. Editor screenshots in `playwright-report/trim-{390,1280}-{plan,today,tomorrow}.jpg`.
+- R1 and S1 · `today-edit-title-on-Plan.jpg` and `today-saved-edits-across-zones.jpg`. Title alone on Plan, agreement of card and agenda on reload, and separate SQL reads for title, minutes and Start in Paris/London and UTC/Etc/GMT-1 both ways.
+- T1 · `today-one-small-start.jpg`, `today-start-and-reload.jpg`. One first step and timer with the local fallback.
+- T2 · `today-three-small-things.jpg`, `today-open-small-task.jpg`. Original task titles with a separate small step.
+- T3 · `today-plan-in-words.jpg`, `today-calendar-in-words.jpg`. Local day and clock wording.
+- T4 and M1 · `today-other-zone-card.jpg`, `today-accept-after-zone-change.jpg`. Repair and ID-only Accept retain the displayed instant.
+- T5 · `today-three-times.jpg`. Three future times on five-minute boundaries, no block before acceptance.
+
+```text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+1280 UTC to Etc/GMT-1 200 3 to 4 5:15 PM
+PASS 1280 today: accept after zone change
+1280 Europe/Paris Europe/London 200 4 to 5 today 5:45 PM – 6:10 PM (Europe/Paris)
+PASS 1280 today: edit title on Plan
+1280 plan Europe/Paris Europe/London 200 5 to 6 2026-12-24
+PASS 1280 today: suggestion day on plan
+1280 today Europe/Paris Europe/London 200 6 to 7 2026-12-24
+PASS 1280 today: suggestion day on today
+1280 tomorrow Europe/Paris Europe/Paris 200 7 to 8 2026-12-25
+PASS 1280 today: suggestion day on tomorrow
+1280 Europe/Paris Europe/London SQL title, minutes, start saved
+1280 Europe/London Europe/Paris SQL title, minutes, start saved
+1280 UTC Etc/GMT-1 SQL title, minutes, start saved
+1280 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 1280 today: saved edits across zones
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+390 Etc/GMT-1 to UTC 200 4 to 5 4:15 PM
+PASS 390 today: accept after zone change
+390 Europe/Paris Europe/London 200 5 to 6 today 5:45 PM – 6:10 PM (Europe/Paris)
+PASS 390 today: edit title on Plan
+390 plan Europe/Paris Europe/London 200 6 to 7 2026-12-24
+PASS 390 today: suggestion day on plan
+390 today Europe/Paris Europe/London 200 7 to 8 2026-12-24
+PASS 390 today: suggestion day on today
+390 tomorrow Europe/Paris Europe/Paris 200 8 to 9 2026-12-25
+PASS 390 today: suggestion day on tomorrow
+390 Europe/Paris Europe/London SQL title, minutes, start saved
+390 Europe/London Europe/Paris SQL title, minutes, start saved
+390 UTC Etc/GMT-1 SQL title, minutes, start saved
+390 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 390 today: saved edits across zones
+playwright-report/tempo-walk-b9SrlA
+```
+
+#### Failure tails
+
+Expected red unit run before the fix, last 20 lines. No Q failures.
+
+```text
+213 |       payload: { title: "Read", localDate: "2026-12-24", startMinute: 735,
+214 |         durationMinutes: 15, startsAtMs, endsAtMs: startsAtMs + 900000 },
+215 |     };
+216 |     const plan = "Europe/Paris";
+217 |     const away = dayProposal(card, plan, "Europe/London", screen);
+218 |     expect(away.dayNote).toContain("Europe/Paris");
+                               ^
+error: Received value must be an array type, or both received and expected values must be strings.
+      at <anonymous> (/home/user/w/wave2-tempo-today-trim/tests/unit/wave-today.test.tsx:218:26)
+(fail) today keeps the plan day across zones and allows tomorrow in the same zone [2.00ms]
+
+3 tests failed:
+(fail) a pending card expires at its start while an accepted card keeps its undo window [1.00ms]
+(fail) plan keeps the plan day across zones and allows tomorrow in the same zone [3.00ms]
+(fail) today keeps the plan day across zones and allows tomorrow in the same zone [2.00ms]
+
+ 24 pass
+ 3 fail
+ 126 expect() calls
+Ran 27 tests across 1 file. [848.00ms]
+```
+
+#### Scope against cac8910
+
+At the code head before this report commit.
+
+```text
+apps/web/components/flow/Plan.tsx        | 75 ++++++++++++++++++++++++----
+ apps/web/components/flow/areas/today.css | 11 +++++
+ scripts/walk/today.ts                    | 85 ++++++++++++++++++++++++++++++++
+ tests/unit/wave-today.test.tsx           | 33 +++++++++++++
+ 4 files changed, 195 insertions(+), 9 deletions(-)
+```
+
+#### Done
+
+WALK · Local implementation and checks. Independent review belongs to the reviewer.
+
+#### Needs me
+
+The lead runs the merged full suite and standalone build.
+
+#### UNKNOWN
+
+Independent review, merged checks, hosted behavior, real provider responses and the coach integration on the merged branch. N1, the brief missing range after save before refresh, remains outside this trim.
