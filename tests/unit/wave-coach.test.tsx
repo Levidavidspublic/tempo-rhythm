@@ -87,6 +87,7 @@ test("only the three operations of the contract, and no bad input, reach the dat
     });
   const bad: [string, Input][] = [
     ["clean", { turns: [{ content: "x", at: 1 }] }],
+    ["retired", {}],
     ["anything", {}],
     ["", {}],
     ["stuck", {}],
@@ -696,7 +697,8 @@ describe("chat", () => {
   test("no block of the prompt, and no search result, holds a retired wording", async () => {
     for (const old of ["my username is sam_smith", "my filename is O’Neil.txt", "my branch is devʼs", "my mailbox is jo+dev", "my city is Zürich"]) {
       const spelled = `Copy: ${old.toUpperCase().replace(" is ", "\u2003is ").replace(/ /, "  ")}`.normalize("NFD");
-      const retired = { gone: [{ said: old, source: null }], live: ["I like tea"] };
+      const guarded = 1;
+      let down = false;
       const prompts: string[] = [];
       const item = (id: string, name: string, content: string, kind = "file") => ({ id, kind, name, content });
       const db: Rpc = async (name, args) => {
@@ -704,17 +706,21 @@ describe("chat", () => {
           return {
             hits: [item("1", "a.txt", spelled), item("2", spelled, "words"), item("3", spelled, "words", "chat"), item("4", "ok.txt", "kept hit")],
             failed: [{ url: spelled }],
-            retired,
+            guarded,
           };
         if (name === "chat_thread" && args.op === "search")
           return { chats: [{ id: CHAT, title: spelled, updated_at: 1 }, { id: M1, title: "kept chat", updated_at: 2 }] };
         if (name === "chat_thread" && args.op === "open")
           return { chat: { id: CHAT, title: "t", messages: [{ id: M1, role: "user", content: spelled, created_at: 1 }, { id: M2, role: "assistant", content: "kept turn", created_at: 2 }] } };
-        if (name === "flow_coach" && args.op === "clean") return { keep: [true, true], retired };
+        if (name === "flow_coach" && args.op === "clean") return { keep: [true, true], guarded };
+        if (name === "flow_coach" && args.op === "retired") {
+          if (down) throw new Error("down");
+          return { gone: [{ said: old, source: null }], live: ["I like tea"] };
+        }
         if (name === "flow_coach" && args.op === "context")
-          return { memories: [{ id: M1, content: "I like tea" }], tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }], notes: [{ id: M1, title: spelled }, { id: M2, title: "kept page" }], retired };
+          return { memories: [{ id: M1, content: "I like tea" }], tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }], notes: [{ id: M1, title: spelled }, { id: M2, title: "kept page" }], guarded };
         if (name === "flow_coach" && args.op === "stuck")
-          return { task: { id: TASK, title: "kept task", description: spelled, checklist: [{ text: spelled }, { text: "kept item" }] }, retired };
+          return { task: { id: TASK, title: "kept task", description: spelled, checklist: [{ text: spelled }, { text: "kept item" }] }, guarded };
         return {};
       };
       const deps = {
@@ -742,6 +748,13 @@ describe("chat", () => {
       const context = (await coach({ u: A, op: "context", input: { text: "x" }, db })) as { tasks: unknown[]; notes: unknown[] };
       expect([context.tasks, context.notes]).toEqual([[{ id: M2, title: "kept task" }], [{ id: M2, title: "kept page" }]]);
       expect(Object.keys(context).sort()).toEqual(["memories", "notes", "tasks"]);
+      // The wordings cannot be read: nothing that they would have to be checked against goes out.
+      down = true;
+      await chatOp(A, { op: "ask", text: "What do you know?", chatId: CHAT, cards: true }, deps);
+      const last = prompts.at(-1) ?? "";
+      expect(last).toContain("I like tea");
+      for (const row of ["kept hit", "kept turn", "kept task", "kept page"]) expect(last, row).not.toContain(row);
+      expect(fold(last).includes(fold(old)), old).toBe(false);
     }
   });
   test("when that check fails, no old turn reaches the AI", async () => {

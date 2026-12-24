@@ -166,7 +166,7 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(data.memories.map((m: { content: string }) => m.content), [mine.content]);
 			assert(!JSON.stringify(data).includes(secret));
 			// What our own server code uses is not an operation of the route.
-			for (const [op, input] of [["clean", { turns: [] }], ["stuck", { text: null }]] as const)
+			for (const [op, input] of [["clean", { turns: [] }], ["retired", {}], ["stuck", { text: null }]] as const)
 				assert.deepEqual(await w.api("coach", op, input), { status: 400, data: { error: "validation" } });
 			assert.deepEqual(await w.api("coach", "remember", { content: "x", replaces: id }), { status: 404, data: { error: "missing" } });
 			const [task] = await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
