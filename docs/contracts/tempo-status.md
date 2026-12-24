@@ -12,7 +12,7 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave2/tempo-pages PARKED at 8429889 after three tries (re-review 2 FAIL 3: indented checklist loses its box, web-page paste loses an outer space, a dragged task breaks). wave2/tempo-pages-trim from 8429889 (attempt 1 of 3, Astra): take out the outer-space code, a drag holding a task does nothing and says "Use cut and paste", a double task id gets a new id on save
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
   wave2/tempo-coach parked c67c01d (three tries used; Astra final re-review FAIL 2: memories bypass the wording guard and search admits everything when the lookup fails; five step inputs pass: mixed Hebrew, Markdown inside a word, 1/0, a trailing line break)
-  wave3/tempo-coach fix round 2 DONE at f02d2ca (each correction excused only from the wording it replaced; a closed shape for the first step; artifacts double fixed); Astra re-review 2 running, M1 and M3 apart. A third version of a fact hidden is a known limit for wave3/tempo-self
+  wave3/tempo-coach PASS at f02d2ca (Astra re-review 2: M1 PASS, M3 PASS; both halves merge together). Merge proof queued right after the link-access proof. Known limit for wave3/tempo-self: a third version of a corrected fact is hidden
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
@@ -27,6 +27,7 @@ TEST LINK up on fe155b5 (private; moved 15:13 after the jobs merge, same address
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+15:16 COACH PASS (M1 and M3, f02d2ca); its proof runs after link-access. After coach and today merge, wave3/tempo-self starts
 15:13 link up on fe155b5 (key in no log). fix/tempo-link-access Astra review PASS, merge proof running; the link moves again after it passes. Base sync3 DONE (f6da6ea), Astra review running
 15:10 link moving to fe155b5 (jobs merged; backup link/backups/live-20261224-1504). Demo people (Cursor) running. Today trim review FAIL 1, fix round 1 started
 15:04 MERGED wave2/tempo-jobs (fe155b5). Proof: install, lint, typecheck, build, tests 4534 to 4548, skips 33 to 33, 58 migrations, undo 2/2, 27 fixtures, walk 280 PASS; "test exits 0" was false once (tempo-habit-goal-templates passed its 5 s limit under load, the rest lost their browser); run alone on the same tree: 22 pass, so every line true (supervising chat rule). Pages PARKED, pages-trim started. Coach fix 2 DONE, Astra final re-review running. Supervising chat 14:59 read: capture should fixes queued (a dropped thought twice says "you already have this"; old cards under "From before"); per-tester mailbox before Saturday 15:00
