@@ -275,6 +275,10 @@ function zoned(saved: unknown, sent: unknown): Cal {
   return calendar("UTC");
 }
 
+/** Two cards are the same only when Accept would save the same thing. The database keeps no order of fields. */
+const saves = ({ kind, payload }: ProposalItem) =>
+  JSON.stringify([kind, ...Object.entries(payload).sort(([a], [b]) => (a < b ? -1 : 1))]);
+
 async function split(db: Rpc, u: string, input: Input) {
   if (typeof input.text !== "string" || !input.text.trim() || input.text.length > MAX_TEXT)
     return fail("validation");
@@ -292,10 +296,10 @@ async function split(db: Rpc, u: string, input: Input) {
   const { items, later } = readSplit(await think(db, u, system, text, 6000), text, { cal, today, projects });
   // Sorting the same text again shows the cards that already wait, not a second copy of them.
   const from: ProposalSource = { area: "capture", id: null };
-  const same = (a: ProposalItem, b: ProposalItem) =>
-    a.kind === b.kind && a.title.trim().toLowerCase() === b.title.trim().toLowerCase();
-  const old = (await waiting(db, u, from)).filter((p) => items.some((item) => same(item, p)));
-  const fresh = items.filter((item) => !old.some((p) => same(item, p)));
+  const wanted = new Set(items.map(saves));
+  const old = (await waiting(db, u, from)).filter((p) => wanted.has(saves(p)));
+  const here = new Set(old.map(saves));
+  const fresh = items.filter((item) => !here.has(saves(item)));
   const made = fresh.length ? (await propose(db, u, { items: fresh, from })).proposals : [];
   return { proposals: [...old, ...made], later };
 }

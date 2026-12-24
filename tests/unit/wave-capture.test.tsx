@@ -129,6 +129,38 @@ describe("split", () => {
     expect(again.proposals.map((p: Proposal) => p.id)).toEqual(first.proposals.map((p: Proposal) => p.id));
     expect(rows).toHaveLength(first.proposals.length);
   });
+  test("a database that gives the fields back in another order still counts as the same card", async () => {
+    const first = await call("split", { text: messyText });
+    // jsonb sorts the keys its own way.
+    for (const row of rows) row.payload = Object.fromEntries(Object.entries(row.payload).reverse());
+    const again = await call("split", { text: messyText });
+    expect(again.proposals.map((p: Proposal) => p.id).sort()).toEqual(first.proposals.map((p: Proposal) => p.id).sort());
+    expect(rows).toHaveLength(7);
+  });
+  test("the same title with another date, project or text is a new card, and the old one stays", async () => {
+    const sort = async (item: Record<string, unknown>, text: string) => {
+      replies["tool:capture-split"] = JSON.stringify({ items: [{ title: "Dentist", quote: text, confidence: 1, ...item }] });
+      return (await call("split", { text })) as { proposals: Proposal[]; later: string[] };
+    };
+    const pairs: [Record<string, unknown>, string, Record<string, unknown>, string][] = [
+      [{ kind: "event", day: "2027-02-01", start: "10:00" }, "dentist 1 feb", { kind: "event", day: "2027-02-08", start: "10:00" }, "dentist 8 feb"],
+      [{ kind: "task", day: "2027-02-01" }, "dentist on the 1st", { kind: "task", day: "2027-02-02" }, "dentist on the 2nd"],
+      [{ kind: "task", project: "home" }, "dentist home", { kind: "task", project: "work" }, "dentist work"],
+      [{ kind: "note" }, "dentist was kind", { kind: "note" }, "dentist was late"],
+    ];
+    for (const [one, oneText, two, twoText] of pairs) {
+      rows = [];
+      const first = await sort(one, oneText);
+      const second = await sort(two, twoText);
+      expect(second.proposals).toHaveLength(1);
+      expect(second.proposals[0].id).not.toBe(first.proposals[0].id);
+      expect(second.proposals[0].payload).not.toEqual(first.proposals[0].payload);
+      expect(second.later).toEqual([]);
+      expect(rows.map((p) => p.status)).toEqual(["pending", "pending"]);
+      expect((await sort(two, twoText)).proposals.map((p) => p.id)).toEqual([second.proposals[0].id]);
+      expect(rows).toHaveLength(2);
+    }
+  });
   test("refuses an empty text, a text that is too long and anything that is not text", async () => {
     for (const text of ["", " \n ", "x".repeat(MAX_TEXT + 1), 5, null, undefined, ["a"]])
       await expect(call("split", { text })).rejects.toMatchObject({ code: "validation" });
