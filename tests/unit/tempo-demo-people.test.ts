@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL } from "bun";
+import { backlinksFor, findWikiLinks } from "../../packages/utils/src/wiki-links";
 
 const tree = resolve(import.meta.dir, "../..");
 const PG_BIN = process.env.PG_BIN ?? "/usr/lib/postgresql/16/bin";
@@ -185,6 +186,79 @@ describe("demo people refusals", () => {
 			await db.close();
 		}
 	});
+
+	test("a missing Unix socket exits 2 and runs no query", async () => {
+		const db = connect();
+		try {
+			const before = await db`select count(*)::int as n from auth.users`;
+			const result = runSeed(["--db", `postgres://postgres@localhost:${PORT}/${DB}?host=/tmp/nonexistent-demo-sock`]);
+			expect(result.exitCode).toBe(2);
+			expect(textOf(result).split("\n")).toHaveLength(1);
+			const after = await db`select count(*)::int as n from auth.users`;
+			expect(after[0].n).toBe(before[0].n);
+		} finally {
+			await db.close();
+		}
+	});
+
+	test("PGHOST cannot redirect a missing socket to another server", async () => {
+		const db = connect();
+		try {
+			const before = await db`select count(*)::int as n from auth.users`;
+			const result = runSeed(["--db", `postgres://postgres@127.0.0.1:1/${DB}?host=/tmp/nonexistent-demo-sock`], {
+				PGHOST: "127.0.0.1",
+				PGPORT: String(PORT),
+			});
+			expect(result.exitCode).toBe(2);
+			expect(textOf(result).split("\n")).toHaveLength(1);
+			const after = await db`select count(*)::int as n from auth.users`;
+			expect(after[0].n).toBe(before[0].n);
+		} finally {
+			await db.close();
+		}
+	});
+
+	test("PGHOSTADDR, PGSERVICE, or a remote PGHOST exits 2 before a query", async () => {
+		const db = connect();
+		try {
+			const before = await db`select count(*)::int as n from auth.users`;
+			for (const extra of [{ PGHOST: "10.255.255.1" }, { PGHOSTADDR: "10.255.255.1" }, { PGSERVICE: "hosted" }]) {
+				const result = runSeed(["--db", LOCAL], extra);
+				expect(result.exitCode).toBe(2);
+				expect(textOf(result).split("\n")).toHaveLength(1);
+			}
+			const after = await db`select count(*)::int as n from auth.users`;
+			expect(after[0].n).toBe(before[0].n);
+		} finally {
+			await db.close();
+		}
+	});
+
+	test("repo key names from review and SLOTS exit 2 and print the name only", async () => {
+		const db = connect();
+		try {
+			const before = await db`select count(*)::int as n from auth.users`;
+			const dummy = "dummy-not-a-real-key";
+			for (const name of [
+				"VERCEL_TOKEN",
+				"INSFORGE_PRODUCTION_API_KEY",
+				"CONVEX_DEPLOY_KEY_LIVE",
+				"HOSTINGER_PRODUCTION_READ_TOKEN",
+				"MISTRAL_API_KEY",
+				"DEEPINFRA_API_KEY",
+			]) {
+				const result = runSeed(["--db", LOCAL], { [name]: dummy });
+				expect(result.exitCode).toBe(2);
+				expect(textOf(result).split("\n")).toHaveLength(1);
+				expect(textOf(result)).toContain(name);
+				expect(textOf(result)).not.toContain(dummy);
+			}
+			const after = await db`select count(*)::int as n from auth.users`;
+			expect(after[0].n).toBe(before[0].n);
+		} finally {
+			await db.close();
+		}
+	});
 });
 
 describe("demo people seed", () => {
@@ -223,12 +297,16 @@ describe("demo people seed", () => {
 			expect(mix.today).toBeGreaterThan(0);
 
 			const pages = await db`
-				select n.title, n.body from public.notes n
+				select n.id, n.title, n.body from public.notes n
 				join auth.users u on u.id = n.user_id
 				where u.email = ${EMAILS.busy} and n.deleted_at is null`;
 			expect(pages.every((page: { body: string }) => page.body.includes("#") && page.body.includes("- ["))).toBe(true);
-			const linked = pages.filter((page: { body: string }) => /\[.+\]\(.+\)/.test(page.body));
-			expect(linked.length).toBeGreaterThanOrEqual(1);
+			const page1 = pages.find((page: { title: string }) => page.title === "Busy page 1");
+			const page2 = pages.find((page: { title: string }) => page.title === "Busy page 2");
+			expect(page1).toBeTruthy();
+			expect(page2).toBeTruthy();
+			expect(findWikiLinks(page1.body).map((link: { title: string }) => link.title)).toEqual(["Busy page 2"]);
+			expect(backlinksFor("Busy page 2", page2.id, pages).map((hit: { title: string }) => hit.title)).toEqual(["Busy page 1"]);
 
 			const [corrected] = await db`
 				select count(*)::int as n from public.memories m
@@ -257,6 +335,42 @@ describe("demo people seed", () => {
 			const result = runSeed(["--db", LOCAL]);
 			expect(result.exitCode).toBe(0);
 			expect(await counts(db)).toEqual(before);
+		} finally {
+			await db.close();
+		}
+	});
+
+	test("a run with one demo account missing remakes it and does not double busy rows", async () => {
+		const db = connect();
+		try {
+			const before = await counts(db);
+			psql(DB, [
+				"-c",
+				`do $$
+				declare r record;
+				begin
+					-- Cascade from auth.users runs as the child table owner (project_admin),
+					-- and some of those tables revoke DELETE. Replica skips those cascades
+					-- after this block deletes the missing person's own rows.
+					perform set_config('session_replication_role', 'replica', true);
+					for r in
+						select c.relname as table_name
+						from pg_class c
+						join pg_namespace n on n.oid = c.relnamespace
+						join pg_attribute a on a.attrelid = c.oid
+						where n.nspname = 'public' and c.relkind = 'r' and a.attname = 'user_id' and not a.attisdropped
+					loop
+						execute format('delete from public.%I where user_id = (select id from auth.users where email = %L)', r.table_name, '${EMAILS.new}');
+					end loop;
+					delete from auth.users where email = '${EMAILS.new}';
+				end $$;`,
+			]);
+			const result = runSeed(["--db", LOCAL]);
+			expect(result.exitCode).toBe(0);
+			const after = await counts(db);
+			expect(after).toEqual(before);
+			const [users] = await db`select count(*)::int as n from auth.users where email like 'demo-%@example.invalid'`;
+			expect(users.n).toBe(3);
 		} finally {
 			await db.close();
 		}
