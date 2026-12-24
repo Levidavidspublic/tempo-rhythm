@@ -97,4 +97,90 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  {
+    name: "decline plan",
+    async run({ page, flow, width, tick, rows, user }) {
+      const later = "Plan for later " + width;
+      await flow("jobs");
+      await page.getByLabel("What can I work on?").fill(later);
+      await page.getByRole("button", { name: "Plan this job" }).click();
+      const job = page.getByRole("region", { name: later });
+      await job.getByRole("button", { name: "Not now" }).click();
+      await job.getByText("Stopped", { exact: true }).waitFor();
+      expect((await tick(clock + 240000)).status).toBe(200);
+      await page.reload();
+      await job.getByRole("button", { name: "Review plan" }).waitFor();
+      const [row] = await rows`select status, completed from harness_runs
+        where user_id=${user.id} and goal=${later}`;
+      expect(row).toMatchObject({ status: "stopped", completed: 0 });
+    },
+  },
+  {
+    name: "stop during a tick",
+    needs: ["decline plan"],
+    async run({ page, width, tick }) {
+      const job = page.getByRole("region", { name: "Plan for later " + width });
+      await job.getByRole("button", { name: "Review plan" }).click();
+      await job.getByRole("button", { name: "Approve plan" }).click();
+      const stop = job.getByRole("button", { name: "Stop", exact: true });
+      await stop.waitFor();
+      let attempts = 0;
+      const path = "**/api/flow/jobs";
+      await page.route(path, async (route) => {
+        if (route.request().postDataJSON().op === "stop" && ++attempts === 1)
+          await tick(clock + 300000);
+        await route.continue();
+      });
+      try {
+        await stop.click();
+        await job.getByText("Stopped", { exact: true }).waitFor();
+        await job.getByText("1 of 2 steps finished").waitFor();
+        expect(attempts).toBe(2);
+      } finally {
+        await page.unroute(path);
+      }
+    },
+  },
+  {
+    name: "check paused",
+    needs: ["stop during a tick"],
+    async run({ page, width, user, rows, flow }) {
+      const name = "Plan for later " + width;
+      const job = page.getByRole("region", { name });
+      await job.getByRole("button", { name: "Resume" }).click();
+      await job.getByRole("button", { name: "Stop", exact: true }).waitFor();
+      // Simulate a failed check through the worker RPCs. No model call in this fixture.
+      const [run] = await rows`select id from harness_runs where user_id=${user.id} and goal=${name}`;
+      const [claim] = await rows`select item->>'lease' as lease from jsonb_array_elements(
+        flow_jobs('00000000-0000-0000-0000-000000000000','_claim','{"now":1800000360000}')->'work'
+      ) item where item->>'id'=${run.id}::text`;
+      const work = { id: run.id, lease: claim.lease };
+      const save = JSON.stringify({ ...work, result: "Water the dry pots." });
+      const pause = JSON.stringify({ ...work, reason: "The draft needs a watering schedule." });
+      await rows`select flow_jobs(${user.id},'_save',${save}::text::jsonb)`;
+      await rows`select flow_jobs(${user.id},'_pause',${pause}::text::jsonb)`;
+      await flow("jobs");
+      await job.getByText("The draft needs a watering schedule.").waitFor();
+      await job.getByText("2 of 2 steps finished").waitFor();
+    },
+  },
+  {
+    name: "retry check only",
+    needs: ["check paused"],
+    async run({ page, width, user, rows, flow, tick }) {
+      const name = "Plan for later " + width;
+      const job = page.getByRole("region", { name });
+      const answers = () => rows`select s.id, s.finished_at, s.result from harness_steps s
+        join harness_runs r on r.id=s.run_id where r.user_id=${user.id} and r.goal=${name} order by s.position`;
+      const before = await answers();
+      expect(before).toHaveLength(2);
+      expect(before[1].result).toBe("Water the dry pots.");
+      await job.getByRole("button", { name: "Resume" }).click();
+      await job.getByRole("button", { name: "Stop", exact: true }).waitFor();
+      expect((await tick(clock + 420000)).status).toBe(200);
+      await flow("jobs");
+      await job.getByRole("button", { name: "Accept", exact: true }).waitFor();
+      expect([...(await answers())]).toEqual([...before]);
+    },
+  },
 ];

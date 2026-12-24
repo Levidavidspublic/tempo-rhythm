@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Proposal } from "@/lib/insforge/flow/contract";
+import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Empty, Field, Form, useFlow } from "./ui";
@@ -8,7 +8,7 @@ const labels = {
   waiting: "Waiting for your yes",
   running: "Working in the background",
   stopped: "Stopped",
-  paused: "I paused here. You can try this step again.",
+  paused: "Paused",
   done: "Draft complete",
 };
 type Job = {
@@ -19,6 +19,8 @@ type Job = {
   version: number;
   plan: string[];
   completed: number;
+  pauseReason?: string;
+  deferred?: boolean;
 };
 
 export function Jobs() {
@@ -66,9 +68,16 @@ function JobList() {
     return () => window.clearInterval(timer);
   }, [working, refresh]);
 
-  async function change(op: string, input: Record<string, unknown>) {
+  async function change(op: string, input: Record<string, unknown>, status?: Job["status"]) {
     try {
-      const { run: updated } = await callFlow<{ run: Job }>("jobs", op, input);
+      const send = (data: Record<string, unknown>) => callFlow<{ run: Job }>("jobs", op, data);
+      const { run: updated } = await send(input).catch(async (error) => {
+        if (op !== "stop" || reason(error) !== "stale") throw error;
+        const fresh = await callFlow<{ run: Job }>("jobs", "get", { id: input.id });
+        // A decline must never stop a plan approved in another tab.
+        if (fresh.run.status !== status) return fresh;
+        return send({ id: input.id, version: fresh.run.version });
+      });
       generation.current++;
       setJobs((items) => [updated, ...(items ?? []).filter((j) => j.id !== updated.id)]);
     } finally {
@@ -114,11 +123,17 @@ function JobList() {
       {jobs?.length === 0 && <Empty>Your plans will appear here.</Empty>}
       {jobs?.map((job) => {
         const { id, version, status, plan, completed } = job;
-        const act = (op: string) => run(() => change(op, { id, version }));
+        const act = (op: string) => run(() => change(op, { id, version }, status));
         return (
           <section className="job" key={id} aria-label={job.goal}>
             <div>
               <output className="job-state">{labels[status]}</output>
+              {status === "paused" && (
+                <output>
+                  <bdi>{job.pauseReason || "I couldn’t finish this job."}</bdi>{" "}
+                  {completed === plan.length && "Resume to check the saved answers again."}
+                </output>
+              )}
               <h2 dir="auto">{job.goal}</h2>
               {job.doneWhen && <p dir="auto">{job.doneWhen}</p>}
             </div>
@@ -136,13 +151,18 @@ function JobList() {
               </p>
             )}
             {status === "waiting" && (
-              <Button className="primary" onClick={() => act("approve")}>
-                Approve plan
-              </Button>
+              <>
+                <Button className="primary" onClick={() => act("approve")}>
+                  Approve plan
+                </Button>
+                <Button onClick={() => act("stop")}>Not now</Button>
+              </>
             )}
             {status === "running" && <Button onClick={() => act("stop")}>Stop</Button>}
             {(status === "stopped" || status === "paused") && (
-              <Button onClick={() => act("resume")}>Resume</Button>
+              <Button onClick={() => act("resume")}>
+                {job.deferred ? "Review plan" : "Resume"}
+              </Button>
             )}
             {cards
               .filter((card) => card.from.id === id)
