@@ -53,7 +53,11 @@ const original = "Hello\n\n- [x] tea\n\n" + tempoFence(call) + "\nTail\n";
 const fragment = "Hello\n\n" + tempoFence(call) + "\nTail\n";
 const intoItem = ["seed", "select tail", "Control+x", "item"];
 const copyEnd = ["seed", "Control+a", "Control+c", "ArrowRight", "Enter"];
+const dragSource = "- [ ] item\n\n" + fragment;
 const pasteCases = [
+	{ name: "drag", source: dragSource, keys: ["seed", "select tail", "drag"] },
+	{ name: "drag copy", source: dragSource, keys: ["seed", "select tail", "drag copy"] },
+	{ name: "double", source: original, keys: ["seed", "double source"] },
 	{ name: "cut", source: "- [ ] item\n\n" + fragment, keys: [...intoItem, "Control+v"] },
 	{ name: "empty cut", source: "- [ ] item\n\n" + fragment, keys: [...intoItem, "Enter", "Control+v"] },
 	{ name: "copy", source: fragment + "\n- [ ] item\n", keys: ["seed", "Control+a", "Control+c", "item", "Control+v"] },
@@ -63,15 +67,30 @@ const pasteCases = [
 	{ name: "twice", source: original, keys: [...copyEnd, "Control+v", "Control+End", "Enter", "Control+v"] },
 	{ name: "undo cut", source: original, keys: ["seed", "Control+a", "Control+x", "Control+z", "Control+End", "Enter", "Control+v"] },
 ];
+const indented = [
+	{ text: "  - [x] tea\n  - [ ] milk", selector: "ul li p", words: ["tea", "milk"], boxes: [true, false] },
+	{ text: "  - [x] tea", selector: "ul li p", words: ["tea"], boxes: [true] },
+	{ text: "  ## Head", selector: "h2", words: ["Head"], boxes: [] },
+	{ text: "  - a", selector: "ul li p", words: ["a"], boxes: [] },
+	{ text: " 1. one", selector: "ol li p", words: ["one"], boxes: [] },
+];
 const cases = [
+	...indented.flatMap(({text, words, boxes}) => [true, false].map(empty => ({
+		name: "Indent " + words.join(" ") + (empty ? " page" : " line"),
+		keys: [...(empty ? [] : ["Before", "Enter"]), "clip:" + text],
+		lines: empty ? words : ["Before", ...words], boxes,
+	}))),
+	{ name: "Space HTML", keys: ["tea", "html"], lines: ["teaand milk"] },
+	{ name: "Space HTML item", keys: ["- [ ] tea", "html"], lines: ["teaand milk"], boxes: [false] },
+	{ name: "Drag words", keys: ["item", "Enter", "Hello", "drag words"], lines: ["itemHello"] },
 	...pasteCases.map(({name, keys}) => ({ name: "Task " + name, keys, lines: [] as string[] })),
 	{ name: "S1 check identifier", keys: ["- [ ] __init__"], lines: ["__init__"], boxes: [false] },
 	{ name: "S1 check arithmetic", keys: ["- [ ] 5 * 3 * 2 = 30"], lines: ["5 * 3 * 2 = 30"], boxes: [false] },
 	{ name: "Space between", keys: ["Hello", "clip: big world ", "Z"], lines: ["Hello big world Z"] },
 	{ name: "Space checklist", keys: ["- [ ] tea", "clip: and milk"], lines: ["tea and milk"], boxes: [false] },
 	{ name: "Space only", keys: ["clip:    "], lines: ["    "] },
-	{ name: "Space marked", keys: ["clip: **bold** "], lines: [" bold "] },
-	{ name: "Space multiline", keys: ["clip: first\n\nlast "], lines: [" first", "last "] },
+	{ name: "Space marked", keys: ["clip: **bold** "], lines: ["bold"] },
+	{ name: "Space multiline", keys: ["clip: first\n\nlast "], lines: ["first", "last"] },
 	{ name: "Heading in checklist", keys: ["- [ ] tea", "paste"], lines: ["tea", "tea", "milk", "a\n\nb", "Tail"], boxes: [false, false, true] },
 	{ name: "M1 Markdown", keys: ["paste"], lines: ["tea", "milk", "a\n\nb", "Tail"], boxes: [false, true] },
 	{ name: "M1 in code", keys: [fence, "Enter", "paste"], lines: [pasted] },
@@ -137,9 +156,48 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 		}
 		const taskCase = pasteCases.find(c => name === "Task " + c.name);
 		const source = taskCase?.source ?? original;
-		const count = name === "Task twice" ? 3 : name.startsWith("Task ") && name.endsWith("cut") && !name.includes("undo") ? 1 : 2;
-		if (taskCase || name.startsWith("Space") || keys.includes("paste") || name.startsWith("M")) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+		const indent = indented.find(entry => keys.includes("clip:" + entry.text));
+		const refused = name.startsWith("Task drag");
+		const count = refused ? 1 : name === "Task twice" ? 3 : name.startsWith("Task ") && name.endsWith("cut") && !name.includes("undo") ? 1 : 2;
+		if (indent || taskCase || name.startsWith("Space") || keys.includes("paste") || name.startsWith("M")) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 		for (const key of keys) {
+			if (key === "html") {
+				await page.evaluate(async () => {
+					await navigator.clipboard.write([new ClipboardItem({
+						"text/plain": new Blob([" and milk"], { type: "text/plain" }),
+						"text/html": new Blob(["<span> and milk</span>"], { type: "text/html" }),
+					})]);
+				});
+				expect(await page.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain("text/html");
+				await press("Control+v");
+				continue;
+			}
+			if (key === "double source") {
+				await page.getByLabel("Edit the whole page").click();
+				await press("Control+a");
+				await press("Control+c");
+				await press("Control+End");
+				await press("Control+v");
+				continue;
+			}
+			if (key.startsWith("drag")) {
+				if (!refused) await press("Shift+Home");
+				const start = editor.getByText("Hello", {exact: true});
+				const target = editor.getByText("item", {exact: true});
+				await editor.scrollIntoViewIfNeeded();
+				if (key === "drag copy") await page.keyboard.down("Control");
+				try {
+					await start.dragTo(target, {sourcePosition: {x: 10, y: 20}, targetPosition: {x: 55, y: 20}});
+				} finally {
+					if (key === "drag copy") await page.keyboard.up("Control");
+				}
+				const notice = page.getByText("Use cut and paste to move a task.", { exact: true });
+				if (refused) {
+					await expect(notice).toBeVisible();
+					await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+				} else await expect(notice).toHaveCount(0);
+				continue;
+			}
 			if (key.startsWith("clip:")) {
 				await page.evaluate(value => navigator.clipboard.writeText(value), key.slice(5));
 				await press("Control+v");
@@ -210,7 +268,20 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 		}
 		async function check() {
 			await expect(editor).toHaveCount(1, { timeout: 40000 });
+			if (indent) {
+				await expect(editor.locator(indent.selector)).toHaveText(indent.words);
+				await expect(editor.locator("p, h2")).toHaveText(lines);
+				expect(await editor.locator("li input").evaluateAll(nodes =>
+					nodes.map(node => (node as HTMLInputElement).checked))).toEqual(boxes);
+				return;
+			}
+			if (name === "Drag words") {
+				await expect(editor.locator("p").first()).toHaveText(lines[0]);
+				expect(await editor.textContent()).toBe(lines[0]);
+				return;
+			}
 			if (taskCase) {
+				if (refused) await expect(editor.locator("li input")).not.toBeChecked();
 				await expect(editor.locator(":scope > .page-tempo")).toHaveText(Array(count).fill("Call"));
 				await expect(editor.locator("pre, li .page-tempo")).toHaveCount(0);
 				for (const text of ["Hello", "Tail"]) await expect(editor.getByText(text, {exact: true})).toHaveCount(count);
@@ -240,6 +311,7 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 		await check();
 		await save(area);
 		const saved = await read();
+		if (refused) expect(saved).toBe(dragSource);
 		if (name === "M1 Markdown") {
 			expect(saved).toContain(fence + "js\na\n\nb\n" + fence);
 			expect(saved).not.toMatch(/\\|&#x20;/);
@@ -256,6 +328,7 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 			const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), match => match[1]);
 			expect(ids).toHaveLength(count);
 			expect(new Set(ids).size).toBe(count);
+			if (name === "Task double") expect(saved.replace(ids[1], call.id)).toBe(original + original);
 			expect(ids[0]).toBe(call.id);
 		}
 		if (lines.includes("code")) expect(saved).toContain(fence + (keys.includes("js") ? "js" : "") + "\ncode\n" + fence);

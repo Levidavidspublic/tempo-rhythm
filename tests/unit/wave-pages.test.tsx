@@ -227,3 +227,55 @@ for (const [name, initial] of [
 		}
 	});
 }
+
+import { uniqueTaskIds, toggleBlock } from "../../apps/web/lib/insforge/flow/markdown";
+import { hasTask } from "../../apps/web/components/flow/editor/page-editor";
+
+test("save repairs every repeated task id without rewriting its neighbours", () => {
+	const source = "Before\n" + task + "\n" + task.replace("Call", "Read") + task + "After";
+	const saved = uniqueTaskIds(source);
+	const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), m => m[1]);
+	expect(ids).toHaveLength(3);
+	expect(new Set(ids).size).toBe(3);
+	expect(saved.startsWith("Before\n" + task)).toBe(true);
+	expect(saved.replace(ids[1], ids[0]).replace(ids[2], ids[0])).toBe(source);
+	expect(uniqueTaskIds(saved)).toBe(saved);
+	expect(toggleBlock(saved, ids[1]).split('"status":"done"')).toHaveLength(2);
+});
+
+for (const [source, kind, checks] of [
+	["  - [x] tea\n  - [ ] milk", "bullet_list", [true, false]],
+	["  - [x] tea", "bullet_list", [true]],
+	["  ## Head", "heading", []],
+	["  - a", "bullet_list", []],
+	[" 1. one", "ordered_list", []],
+] as const) {
+	for (const initial of ["", "Before\n"]) test("indented clipboard " + initial + source, async () => {
+		const editor = await createPageEditor(initial).enableView(false).create();
+		try {
+			editor.action(ctx => {
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const state = ctx.get<State>("editorState");
+				expect(pagePaste(state, source, null, new Set(), parse)).toBeNull();
+				const block = parse(source).firstChild!;
+				expect(block.type.name).toBe(kind);
+				expect(block.children.map(n => n.attrs.checked).filter(v => typeof v === "boolean")).toEqual(checks);
+			});
+		} finally {
+			await editor.destroy();
+		}
+	});
+}
+
+test("drag guard distinguishes task selections from ordinary text", async () => {
+	const editor = await createPageEditor("").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const parse = ctx.get<(s: string) => State["doc"]>("parser");
+			expect(hasTask(parse("Hello\n\n" + task + "Tail").content)).toBe(true);
+			expect(hasTask(parse("Hello").content)).toBe(false);
+		});
+	} finally {
+		await editor.destroy();
+	}
+});
