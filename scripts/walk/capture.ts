@@ -438,7 +438,7 @@ export const steps: AreaStep[] = [
   {
     name: "a second dump names what is already there and starts unticked",
     async run(walk) {
-      const { page, navigate, button, rows, user, width } = walk;
+      const { page, button, rows, user, width } = walk;
       const title = `Buy masking tape`;
       const stamp = Date.now();
       await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
@@ -446,14 +446,14 @@ export const steps: AreaStep[] = [
       await rows`insert into tasks (user_id, title, status, priority, created_at, updated_at)
         values (${user.id}, ${title}, 'todo', 'medium', ${stamp}, ${stamp})`;
       const before = await counts(walk);
-      await navigate("dump");
+      await walk.flow("brain-dump");
       await type(page, page.getByLabel("What’s on your mind?"), messyText);
       await button("Sort it for me").click();
       const rowBuy = page.locator(".capture-cards li").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
       await rowBuy.getByText("You already have this: Buy masking tape").waitFor();
       const tick = rowBuy.getByRole("checkbox", { name: "Save this" });
       await expect(tick).not.toBeChecked();
-      await expect(page.locator('[data-component="ProposalCard"]')).toHaveCount(7);
+      await page.getByText("Waiting for your yes: 7.").waitFor();
       assert.deepEqual(await counts(walk), before);
       await button("Accept all").click();
       await state(page, "Measure the wall", "accepted");
@@ -484,7 +484,7 @@ export const steps: AreaStep[] = [
         [{ kind: "task", title: oldTitle, payload: { title: oldTitle }, confidence: 1, why: null }],
         { area: "capture", id: null }
       );
-      await navigate("dump");
+      await walk.flow("brain-dump");
       await card(page, oldTitle).waitFor();
       await expect(page.getByText(/^From before/)).toHaveCount(0);
       await type(page, page.getByLabel("What’s on your mind?"), messyText);
@@ -497,7 +497,9 @@ export const steps: AreaStep[] = [
       await heading.click();
       await expect(fold).toHaveAttribute("open", "");
       await card(page, oldTitle).getByRole("button", { name: "Accept", exact: true }).waitFor();
-      await expect(page.locator(".capture-cards").getByRole("heading", { name: "Buy masking tape", exact: true })).toBeVisible();
+      const tape = page.locator(".capture-cards").getByRole("heading", { name: "Buy masking tape", exact: true });
+      await tape.scrollIntoViewIfNeeded();
+      await expect(tape).toBeVisible();
       const waiting = await rows`select title from flow_proposals where user_id = ${user.id} and from_area = 'capture' and status = 'pending' and title = ${oldTitle}`;
       assert.equal(waiting.length, 1);
       await fits(page);
@@ -515,7 +517,7 @@ export const steps: AreaStep[] = [
       await rows`insert into tasks (user_id, title, status, priority, created_at, updated_at)
         values (${other.id}, ${theirs}, 'todo', 'medium', ${stamp}, ${stamp})`;
       try {
-        await navigate("dump");
+        await walk.flow("brain-dump");
         await type(page, page.getByLabel("What’s on your mind?"), messyText);
         await button("Sort it for me").click();
         await page.getByText("Waiting for your yes:").waitFor();
