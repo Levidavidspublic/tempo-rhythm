@@ -52,3 +52,6 @@
 .tf[data-tempo-flow] .access-link {
   align-self: flex-start;
 }
+.tf[data-tempo-flow] .access-form button {
+  align-self: flex-end;
+}
