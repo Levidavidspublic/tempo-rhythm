@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { GripVertical } from "lucide-react";
-import { markdownBlocks, moveBlock, pageLink } from "@/lib/insforge/flow/markdown";
+import { insideFence, markdownBlocks, moveBlock, pageLink } from "@/lib/insforge/flow/markdown";
 import { Area, Button, Field, Select, To, useFlow } from "../ui";
 
 export function Blocks({ body, change }: { body: string; change: (text: string) => void }) {
@@ -118,8 +118,9 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                     return;
                   }
                   if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-                  e.preventDefault();
                   const { selectionStart, selectionEnd } = e.currentTarget;
+                  if (insideFence(text, selectionStart)) return;
+                  e.preventDefault();
                   const next = blocks.slice();
                   next.splice(i, 1, text.slice(0, selectionStart), text.slice(selectionEnd));
                   change(next.join("\n\n"));

@@ -38,10 +38,47 @@ export function emptyPage(pageType: "plain" | "project" | "daily" | "weekly", da
   );
 }
 
-// Keep fenced code as one block even when it contains examples of checklist syntax.
+function opening(line: string) {
+  return /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+}
+
+function closes(line: string, marker: string) {
+  const end = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+  return !!end && end.startsWith(marker);
+}
+
+// Let the textarea handle Enter until the caret has passed the closing fence.
+export function insideFence(text: string, offset: number) {
+  const lines = text.split("\n");
+  const marker = opening(lines[0]);
+  return !!marker && (offset < text.length || lines.length === 1 || !closes(lines[lines.length - 1], marker));
+}
+
 export function markdownBlocks(body: string) {
-  if (/^`{3}|^~{3}/m.test(body)) return [body];
-  return body.split(/\n\n|\n(?=- \[[ xX]\] )/);
+  const lines = body.split("\n");
+  const blocks: string[] = [];
+  let start = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const marker = opening(lines[i]);
+    if (marker) {
+      if (i > start) blocks.push(lines.slice(start, i).join("\n"));
+      start = i;
+      while (++i < lines.length && !closes(lines[i], marker)) {
+        // Blank lines and list markers are literal inside a fence.
+      }
+      blocks.push(lines.slice(start, i + 1).join("\n"));
+      if (lines[i + 1] === "" && i + 2 < lines.length) i++;
+      start = i + 1;
+    } else if (i > start && lines[i] === "" && i + 1 < lines.length) {
+      blocks.push(lines.slice(start, i).join("\n"));
+      start = i + 1;
+    } else if (i > start && /^- \[[ xX]\] /.test(lines[i])) {
+      blocks.push(lines.slice(start, i).join("\n"));
+      start = i;
+    }
+  }
+  if (start < lines.length) blocks.push(lines.slice(start).join("\n"));
+  return blocks;
 }
 
 export function moveBlock(blocks: string[], from: number, to: number) {
