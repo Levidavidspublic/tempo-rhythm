@@ -123,7 +123,9 @@ describe("the accountability dial", () => {
   });
 
   /** The system messages the Coach screen's operation sends for a saved dial. */
-  async function fromScreen(saved: Input) {
+  async function fromScreen(saved: Input, reserve: Input = { ok: true, hold: M1 }, budget: unknown[] = []) {
+    // The database function `ai_budget`: a question is sent only after money is set aside for it.
+    const answers: Input = { reserve, record: { ok: true }, release: { ok: true } };
     const env = { ...process.env };
     const real = globalThis.fetch;
     const sent: string[] = [];
@@ -140,7 +142,13 @@ describe("the accountability dial", () => {
         u: A,
         op: "stuck",
         input: { taskId: TASK },
-        db: async (name, args) => (args.op === "retired" ? NONE : name === "flow_coach" ? { task: { id: TASK, title: "Report" }, ...saved } : {}),
+        db: async (name, args) => {
+          if (name === "ai_budget") {
+            budget.push(args.op);
+            return answers[String(args.op)] as Input;
+          }
+          return args.op === "retired" ? NONE : name === "flow_coach" ? { task: { id: TASK, title: "Report" }, ...saved } : {};
+        },
       });
     } finally {
       globalThis.fetch = real;
@@ -156,6 +164,9 @@ describe("the accountability dial", () => {
     expect(low).toContain("dial: 1 / 10");
     expect(high).toContain("dial: 9 / 10");
     expect(low).not.toBe(high);
+    // No room in the budget: it asks for the money once, and nothing goes to the model.
+    const budget: unknown[] = [];
+    expect([await fromScreen({}, { ok: false }, budget), budget]).toEqual(["", ["reserve"]]);
   });
 });
 

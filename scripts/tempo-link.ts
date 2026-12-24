@@ -1,12 +1,14 @@
 // Serves one checkout as a private test link, on one port, with a throwaway local database.
 //   bun scripts/tempo-link.ts [tree]           start it (Ctrl-C stops it). The test data is kept
 //   bun scripts/tempo-link.ts [tree] --fresh   start empty. The old data is moved aside, never deleted
-//   bun scripts/tempo-link.ts [tree] --check   start on separate data, sign in with a browser, exit 0 or 1
+//   bun scripts/tempo-link.ts [tree] --check   start on separate data, sign up and sign in with a browser, exit 0 or 1
 // Do not put it behind the machine's lock: it stays up. It waits for its turn by itself, for the build only.
 // Optional: TEMPO_LINK_DIR (the data folder), and TEMPO_LINK_ORIGIN for a forwarder that hides the public
-// address. DEEPINFRA_API_KEY switches the real model on. The link always listens on 127.0.0.1 only.
+// address. TEMPO_LINK_PORT, TEMPO_LINK_APP_PORT, TEMPO_LINK_INSFORGE_PORT and TEMPO_LINK_PG_PORT move the ports for a
+// test beside a running link; then TEMPO_LINK_DIR must be a folder of its own. DEEPINFRA_API_KEY switches the real
+// model on. The link always listens on 127.0.0.1 only.
 import { serve, type SQL, type Subprocess } from "bun";
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { CRON_HEADER } from "../apps/web/lib/surface";
 import { aiEnv, DAILY_USD, hasRealModel, proveBudget, REAL_MODEL } from "./link/ai";
@@ -15,10 +17,13 @@ import { addressOf, migrate, seed, startPostgres, stopPostgres } from "./link/da
 import { INBOX_PATH, makeFront, openDoor, toSameOrigin } from "./link/front";
 import { git } from "./link/git";
 import { makeInbox, makeInsforge } from "./link/insforge";
+import { portProblem, ports, portsMoved } from "./link/ports";
+import { readState } from "./link/state";
 
-const PORT = 3200;
-const APP = "http://127.0.0.1:47301";
-const INSFORGE = "https://127.0.0.1:47300";
+const PORT = ports.front;
+const APP = `http://127.0.0.1:${ports.app}`;
+const INSFORGE = `https://127.0.0.1:${ports.insforge}`;
+const USUAL_DIR = "/home/user/w/link";
 
 const flags = process.argv.slice(2).filter((arg) => arg.startsWith("--"));
 const [treeArg = ".", ...extra] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
@@ -28,7 +33,14 @@ if (extra.length || flags.some((flag) => !["--fresh", "--check"].includes(flag))
 }
 const checking = flags.includes("--check");
 const tree = resolve(treeArg);
-const base = resolve(process.env.TEMPO_LINK_DIR ?? "/home/user/w/link");
+const base = resolve(process.env.TEMPO_LINK_DIR ?? USUAL_DIR);
+// The port keeps a second copy away from the running link's database. On other ports only the folder can.
+const realPath = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+const problem = portProblem() ?? (portsMoved && realPath(base) === realPath(USUAL_DIR) ? "moved ports need their own data folder: set TEMPO_LINK_DIR" : null);
+if (problem) {
+	console.error(problem);
+	process.exit(2);
+}
 // A check uses its own data, so it never touches what a person saved.
 const dir = join(base, checking ? "check" : "live");
 const origin = `http://localhost:${PORT}`;
@@ -81,17 +93,6 @@ async function stopChildren() {
 			await child.exited;
 		}
 	}
-}
-
-type State = { run: string; inboxKey: string; byokKey: string };
-/** The invented names and keys of this data folder. They stay the same until --fresh. */
-function readState(): State {
-	const path = join(dir, "state.json");
-	if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8"));
-	const hex = (bytes: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("hex");
-	const state = { run: hex(4), inboxKey: hex(16), byokKey: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64") };
-	writeFileSync(path, JSON.stringify(state), { mode: 0o600 });
-	return state;
 }
 
 /** The stand-in speaks HTTPS to the app's server only, because the app refuses a plain address. */
@@ -182,14 +183,14 @@ async function main() {
 		say("Starting empty. The old data is in " + aside);
 	}
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const state = readState();
+	const state = readState(dir);
 	const tls = certificate();
 	const env = {
 		PATH: process.env.PATH,
 		HOME: dir,
 		NEXT_TELEMETRY_DISABLED: "1",
 		TEMPO_SURFACE: "invite-beta",
-		// Must not be empty. It holds no test account, so the pending one stays pending.
+		// Must not be empty. The stand-in refuses the call that would approve this address, so everyone waits for the admin.
 		BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 		NEXT_PUBLIC_DATA_BACKEND: "insforge",
 		NEXT_PUBLIC_INSFORGE_URL: INSFORGE,
@@ -213,14 +214,14 @@ async function main() {
 	say(added ? `Database ready: ${added} new SQL files.` : "Database ready, with the data from last time.");
 	const accounts = await seed(db, state.run);
 
-	const service = crypto.randomUUID();
+	const service = state.serviceKey;
 	const inbox = makeInbox(accounts.map((account) => account.email));
-	const insforge = await makeInsforge(db, accounts, inbox, service, (line) => console.error(line));
-	const standIn = listen(47300, () => serve({ hostname: "127.0.0.1", port: 47300, tls: { cert: tls.cert, key: tls.key }, fetch: (req) => insforge(req, new URL(req.url)) }));
+	const insforge = await makeInsforge(db, inbox, service, (line) => console.error(line));
+	const standIn = listen(ports.insforge, () => serve({ hostname: "127.0.0.1", port: ports.insforge, tls: { cert: tls.cert, key: tls.key }, fetch: (req) => insforge(req, new URL(req.url)) }));
 	closers.push(() => standIn.stop(true));
 
 	const cron = crypto.randomUUID();
-	if (await fetch(APP).then(() => true, () => false)) throw Error("port 47301 is in use. Stop the program that has it");
+	if (await fetch(APP).then(() => true, () => false)) throw Error(`port ${ports.app} is in use. Stop the program that has it`);
 	const web = start(
 		["apps/web/node_modules/.bin/next", "start", "apps/web", "--hostname", "127.0.0.1", "-p", new URL(APP).port],
 		{ ...env, ...aiEnv(process.env), INSFORGE_API_KEY: service, TEMPO_CRON_SECRET: cron, BYOK_ENCRYPTION_KEY: state.byokKey },
@@ -271,7 +272,9 @@ Through a forwarded address, use the same paths. Ctrl-C stops everything.
 
 	if (checking) {
 		if (!firstTick.startsWith("200 ")) throw Error("the tick answered " + firstTick);
-		await check({ origin, inboxUrl, email: addressOf("a", state.run), shots: join(base, "shots"), real }, (close) => closers.push(close));
+		const gate = async (email: string): Promise<string | undefined> =>
+			(await db`select g.approval_status from public.account_gate g join auth.users x on x.id = g.user_id where x.email = ${email}`)[0]?.approval_status;
+		await check({ origin, inboxUrl, email: addressOf("a", state.run), admin: addressOf("admin", state.run), gate, shots: join(base, "shots"), real }, (close) => closers.push(close));
 		return;
 	}
 	await web.exited;

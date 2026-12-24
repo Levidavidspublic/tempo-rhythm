@@ -22,7 +22,7 @@ test("returning to capture or a note preserves edits until a confirmed save", as
           : route.abort()
       );
       await page.goto("http://127.0.0.1/");
-      await page.addScriptTag({ content: built.stdout.toString() });
+      await page.addScriptTag({ type: "module", content: built.stdout.toString() });
       await page.waitForFunction(() => window.reviewFixture);
       const open = async (path: string, screen: string) => {
         await page.evaluate((path) => window.reviewFixture.open(path), path);
@@ -50,13 +50,19 @@ test("returning to capture or a note preserves edits until a confirmed save", as
       const title = page.getByLabel("Title", { exact: true });
       await title.fill("Edited note");
       // This fixture has a task block immediately after the Markdown.
-      await text.fill("Keep these words");
-      expect(await text.inputValue()).toBe("Keep these words\n");
+      const source = page.getByLabel("Edit the whole page");
+      await page.getByText("Markdown source", { exact: true }).click();
+      await source.focus();
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.press("Shift+End");
+      await page.keyboard.type("Keep these words");
+      const beforeTask = async () => (await source.inputValue()).split("```json tempo")[0];
+      expect(await beforeTask()).toBe("Keep these words\n");
       await open("/command", "command");
       expect(await unload()).toBe(false);
       await open("/note", "page");
       expect(await title.inputValue()).toBe("Edited note");
-      expect(await text.inputValue()).toBe("Keep these words\n");
+      expect(await beforeTask()).toBe("Keep these words\n");
       expect(await page.getByLabel("Toggle").count()).toBe(1);
       await page.getByText("Unsaved changes").waitFor();
       await page.evaluate(() => window.reviewFixture.release());

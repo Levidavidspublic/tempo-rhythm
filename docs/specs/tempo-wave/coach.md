@@ -1526,3 +1526,203 @@ This last section is one more docs commit. It touches no code.
 - **A step cannot use a task's own name** (see M3b). More words can go into `STEP_WORDS` one by one.
 - A replacing fact is also held back when it holds the whole message that the old fact came from, if that message is not the same as the old fact.
 - UNKNOWN: hosted InsForge and real model answers. The full suite and a separate build are yours.
+
+# Sync round (after the review, not a feature round)
+
+The branch passed its review at f02d2ca. This round merges the wave branch and repairs one test double. No product code of the coach changed.
+
+## Cause
+
+The cause is the one the lead named, and it is in the test, not in product code.
+
+- After the merge, `tests/unit/wave-coach.test.tsx` gives 46 pass, 1 fail: "the Coach screen sends the saved dial, and another dial changes the instruction". The three other files of mine pass.
+- `payFirst` in `apps/web/lib/ai/budget.ts` asks `ai_budget` to `reserve` before each call, and needs `{ ok: true, hold: "<id>" }`. The stand-in answered `{}`, so the call was refused before it was sent. `stuckStep` then gives its own safe step, as it should.
+- Tried directly on the merged code, before the repair, with only the reserve answer different:
+
+| Answer to reserve | Budget steps | Sent to the model | The person gets |
+|---|---|---|---|
+| `{}` | reserve | 0 | the fallback step |
+| `{ ok: true, hold: "h" }` | reserve, record | 1 | the model's step |
+
+## The repair
+
+- The stand-in answers reserve, record and release. The four old assertions are unchanged, and nothing is skipped.
+- One new assertion: when reserve is refused, it is asked once and nothing goes to the model.
+
+## The same gap elsewhere
+
+None found. With a temporary log line in `chatWithBudget` (removed again), over the four test files this branch changed:
+
+| File | Calls | Ledger |
+|---|---|---|
+| `wave-coach` | 4 real | the database one, all from the dial test: 3 sent, 1 refused on purpose |
+| `wave-coach` | 140 real | the test's own ledger, so `ai_budget` is not asked |
+| `wave-coach` | 2 fake | the database one, in fake mode |
+| `tempo-chat-artifacts`, `tempo-chat-history`, `tempo-source-search` | 7, 11, 3 fake | the test's own ledger |
+
+`scripts/walk/coach.ts` also passes its own ledger where it catches the provider call. That was read, not run: the walk was not part of this round.
+
+## Commits
+
+- 3fdf609 merge of `proto/tempo-wave-20261223` at 2c03955, no conflicts
+- ecbdbbd test(coach): the dial test's stand-in database answers the budget step
+- one docs commit with this section
+
+## Checks
+
+Bun 1.3.9, at ecbdbbd, through `/home/user/w/heavy`, one at a time.
+
+| Command | Exit | Result |
+|---|---|---|
+| `bun install --frozen-lockfile` | 0 | |
+| `bun run lint` | 0 | |
+| `bun run typecheck` | 0 | |
+| `env -u CLAUDECODE bun run test`, the whole command, one run | 1 | all 14 browser suites 0 fail; then the unit group: 5,357 pass, 1 fail, 3 todo, 5,361 tests in 449 files |
+| `wave-coach.test.tsx` alone | 0 | 47 pass, 0 fail, 5,995 assertions |
+
+The exit 1 comes from the one allowed failure: `tests/unit/wave-jobs.test.tsx`, "a corrected retry keeps the explanation and uses the corrected steps".
+
+## git diff --stat f02d2ca..HEAD
+
+Mine:
+
+```
+ tests/unit/wave-coach.test.tsx | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+```
+
+and this section in `docs/specs/tempo-wave/coach.md`.
+
+Came with the merge:
+
+```
+ .env.example                                            |    5 +
+ LICENSE                                                 |  168 +-------
+ README.md                                               |   14 +-
+ THIRD-PARTY-NOTICES.md                                  |    4 +-
+ apps/web/.env.example                                   |    5 +
+ apps/web/app/sign-in/access/route.ts                    |   31 ++
+ apps/web/app/sign-in/insforge-actions.ts                |   60 ++-
+ apps/web/app/sign-in/page.tsx                           |   20 +-
+ apps/web/app/sign-up/layout.tsx                         |   21 +
+ apps/web/components/Footer.tsx                          |    2 +-
+ apps/web/components/auth/AgentSignIn.tsx                |  100 +++++
+ apps/web/components/auth/SignInForm.tsx                 |   29 +-
+ apps/web/components/auth/SignUpForm.tsx                 |    3 +
+ apps/web/components/auth/use-waiting.ts                 |   26 ++
+ apps/web/components/flow/Access.tsx                     |  382 +++++++++++++++++
+ apps/web/components/flow/Calendar.tsx                   |  250 ++++++++---
+ apps/web/components/flow/Capture.tsx                    |  261 ++++++++++--
+ apps/web/components/flow/Jobs.tsx                       |  191 ++++++++-
+ apps/web/components/flow/Plan.tsx                       |  260 ++++++++++--
+ apps/web/components/flow/ProposalCard.browser.ts        |    2 +-
+ apps/web/components/flow/ProposalCard.tsx               |   37 +-
+ apps/web/components/flow/Reach.tsx                      |  365 ++++++++++++++--
+ apps/web/components/flow/Tasks.tsx                      |  160 ++++++-
+ apps/web/components/flow/Today.tsx                      |   74 +++-
+ apps/web/components/flow/areas/access.css               |   57 +++
+ apps/web/components/flow/areas/capture.css              |   38 ++
+ apps/web/components/flow/areas/jobs.css                 |   30 +-
+ apps/web/components/flow/areas/reach.css                |   45 ++
+ apps/web/components/flow/areas/today.css                |   61 +++
+ apps/web/components/flow/registry.tsx                   |   17 +-
+ apps/web/components/flow/routes.ts                      |    3 +-
+ apps/web/lib/access/agent.ts                            |  103 +++++
+ apps/web/lib/access/attempts.ts                         |   41 ++
+ apps/web/lib/access/client.ts                           |   42 ++
+ apps/web/lib/access/db.ts                               |   39 ++
+ apps/web/lib/access/flow-access.sql                     |  327 ++++++++++++++
+ apps/web/lib/access/password.ts                         |   37 ++
+ apps/web/lib/access/session.ts                          |  119 ++++++
+ apps/web/lib/access/visit.ts                            |   16 +
+ apps/web/lib/ai/budget.ts                               |  154 +++++--
+ apps/web/lib/ai/fakes/access.ts                         |    6 +
+ apps/web/lib/ai/fakes/capture.ts                        |   32 +-
+ apps/web/lib/ai/fakes/jobs.ts                           |   13 +-
+ apps/web/lib/ai/prices.ts                               |    2 +
+ apps/web/lib/ai/provider.test.ts                        |    6 +
+ apps/web/lib/harness/coach.ts                           |  117 +++++
+ apps/web/lib/harness/jobs-undo.sql                      |   12 +
+ apps/web/lib/harness/jobs.sql                           |  113 +++++
+ apps/web/lib/harness/planner.ts                         |   92 ++++
+ apps/web/lib/insforge/beta-admission.test.ts            |    8 +-
+ apps/web/lib/insforge/beta-admission.ts                 |   15 +
+ apps/web/lib/landing-copy.ts                            |    2 +-
+ apps/web/lib/reach/browser.ts                           |  102 +++++
+ apps/web/lib/reach/flow-reach.sql                       |  351 +++++++++++++++
+ apps/web/lib/reach/push.ts                              |   67 +++
+ apps/web/lib/reach/types.ts                             |   32 ++
+ apps/web/lib/reach/web-push.d.ts                        |   14 +
+ apps/web/lib/server/ops/flow/access.ts                  |   50 +++
+ apps/web/lib/server/ops/flow/capture.ts                 |  431 ++++++++++++++++++-
+ apps/web/lib/server/ops/flow/jobs.ts                    |   54 ++-
+ apps/web/lib/server/ops/flow/reach.ts                   |   57 ++-
+ apps/web/lib/server/ops/flow/today.ts                   |   12 +-
+ apps/web/lib/surface.ts                                 |    9 +
+ apps/web/proxy.ts                                       |   43 +-
+ apps/web/public/sw.js                                   |   53 +++
+ docs/CURSOR_RULES.md                                    |    4 +-
+ docs/HARD_RULES.md                                      |    4 +-
+ docs/PRD.md                                             |    4 +-
+ docs/contracts/look/tempo.html                          |  125 ++++++
+ docs/contracts/tempo-benchmark.md                       |   72 ++++
+ docs/contracts/tempo-run.md                             |   27 +-
+ docs/contracts/tempo-status.md                          |  116 ++++-
+ docs/contracts/tempo-wave.md                            |  196 ++++++++-
+ docs/contracts/tempo-weekend-loop.md                    |   55 ++-
+ docs/specs/tempo-wave/access.md                         |  235 ++++++++++
+ docs/specs/tempo-wave/capture.md                        |  353 +++++++++++++++
+ docs/specs/tempo-wave/jobs.md                           | 1038 +++++++++++++++++++++++++++++++++++++++++++++
+ docs/specs/tempo-wave/lead.md                           |   33 ++
+ docs/specs/tempo-wave/link.md                           |  155 +++++++
+ docs/specs/tempo-wave/reach.md                          |  174 ++++++++
+ docs/specs/tempo-wave/today.md                          |  645 ++++++++++++++++++++++++++++
+ insforge/migrations/20261223110000_today-day.sql        |  298 +++++++++++++
+ insforge/migrations/20261223120000_capture-tasks.sql    |  111 +++++
+ insforge/migrations/20261223120100_capture-undo.sql     |   36 ++
+ insforge/migrations/20261223150000_reach-tables.sql     |   57 +++
+ insforge/migrations/20261223150100_reach-functions.sql  |  412 ++++++++++++++++++
+ insforge/migrations/20261223160000_jobs-harness.sql     |  135 ++++++
+ insforge/migrations/20261223160100_jobs-checkpoint.sql  |   74 ++++
+ insforge/migrations/20261224160000_jobs-limits.sql      |   32 ++
+ insforge/migrations/20261224160100_jobs-actions.sql     |   72 ++++
+ insforge/migrations/20261224170000_access-tables.sql    |   97 +++++
+ insforge/migrations/20261224170100_access-functions.sql |  478 +++++++++++++++++++++
+ insforge/tests/tempo-flow.sql                           |    1 +
+ insforge/undo/access_functions.sql                      |   57 +++
+ insforge/undo/access_tables.sql                         |   13 +
+ insforge/undo/capture_tasks.sql                         |   62 +++
+ insforge/undo/capture_undo.sql                          |   24 ++
+ insforge/undo/jobs_actions.sql                          |   12 +
+ insforge/undo/jobs_checkpoint.sql                       |    8 +
+ insforge/undo/jobs_harness.sql                          |   16 +
+ insforge/undo/jobs_limits.sql                           |   10 +
+ insforge/undo/reach_functions.sql                       |   18 +
+ insforge/undo/reach_tables.sql                          |   14 +
+ insforge/undo/today_day.sql                             |   18 +
+ scripts/link/ai.ts                                      |   57 +++
+ scripts/link/check.ts                                   |  114 +++++
+ scripts/link/database.ts                                |  111 +++++
+ scripts/link/front.ts                                   |  177 ++++++++
+ scripts/link/git.ts                                     |    3 +
+ scripts/link/insforge.ts                                |  168 ++++++++
+ scripts/tempo-link.ts                                   |  292 +++++++++++++
+ scripts/tempo-walk.ts                                   |    1 +
+ scripts/walk/access.ts                                  |  688 ++++++++++++++++++++++++++++++
+ scripts/walk/capture.ts                                 |  437 ++++++++++++++++++-
+ scripts/walk/jobs.ts                                    |  230 +++++++++-
+ scripts/walk/reach.ts                                   |  361 +++++++++++++++-
+ scripts/walk/today.ts                                   |  344 ++++++++++++++-
+ tests/e2e/flow-insforge.ts                              |    1 +
+ tests/e2e/flow-local.sh                                 |    4 +-
+ tests/e2e/flow-local.ts                                 |    2 +
+ tests/e2e/preview-smoke.spec.ts                         |   16 +-
+ tests/unit/tempo-link.test.ts                           |  487 +++++++++++++++++++++
+ tests/unit/tempo-wave-base.test.tsx                     |   45 +-
+ tests/unit/wave-access.test.tsx                         |  656 ++++++++++++++++++++++++++++
+ tests/unit/wave-capture.test.tsx                        |  532 ++++++++++++++++++++++-
+ tests/unit/wave-jobs.test.tsx                           |  248 +++++++++++
+ tests/unit/wave-reach.test.tsx                          |  548 +++++++++++++++++++++++-
+ tests/unit/wave-today.test.tsx                          |   57 +++
+ 128 files changed, 15682 insertions(+), 480 deletions(-)
+```
