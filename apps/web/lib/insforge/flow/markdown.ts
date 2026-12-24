@@ -81,6 +81,39 @@ export function markdownBlocks(body: string) {
   return blocks;
 }
 
+export function checklist(text: string) {
+  return /^[-*] \[([ xX])\] ([^\n]*)(\n?)$/.exec(text);
+}
+
+// Parse only the field that changed. An unfinished fence must never see its neighbours.
+export function markdownEdit(previous: string, value: string, cursor: number) {
+  const marker = opening(previous.split("\n", 1)[0]);
+  // Typing the closing line by hand completes the existing pair.
+  if (
+    marker && value.slice(cursor) === "\n" + marker &&
+    value.slice(0, cursor).endsWith("\n" + marker) &&
+    previous.endsWith("\n" + marker) && previous.length + 1 === value.length
+  ) {
+    value = value.slice(0, cursor);
+  }
+  const parts = markdownBlocks(value);
+  let index = 0;
+  let start = 0;
+  for (let i = 1; i < parts.length; i++) {
+    // A soft split uses one newline and a paragraph break uses two.
+    const next = value.indexOf(parts[i], start + parts[i - 1].length + 1);
+    if (next > cursor) break;
+    start = next;
+    index = i;
+  }
+  const last = parts[parts.length - 1];
+  if (insideFence(last, last.length)) {
+    parts[parts.length - 1] += "\n" + opening(last);
+  }
+  const prefix = checklist(parts[index]) ? 6 : 0;
+  return { parts, index, offset: Math.max(0, cursor - start - prefix) };
+}
+
 export function moveBlock(blocks: string[], from: number, to: number) {
   const next = [...blocks];
   if (from >= 0 && from < next.length && to >= 0 && to < next.length) {

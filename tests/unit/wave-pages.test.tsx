@@ -21,7 +21,7 @@ test("pages sends its operations to its own SQL function, for the owner it was g
 		expect(key).toStartWith("tool:pages-");
 });
 
-import { markdownBlocks, moveBlock, pageLink } from "../../apps/web/lib/insforge/flow/markdown";
+import { checklist, markdownEdit, markdownBlocks, moveBlock, pageLink } from "../../apps/web/lib/insforge/flow/markdown";
 
 const target = "11111111-1111-4111-8111-111111111111";
 test("move keeps multiline Markdown and checked items intact", () => {
@@ -100,4 +100,28 @@ test("adjacent checklist markers split outside code", () => {
 test("a page link remains intact beside a checklist", () => {
 	const link = pageLink(target, "One [two]");
 	expect(markdownBlocks(link + "\n\n- [ ] Visit")).toEqual([link, "- [ ] Visit"]);
+});
+
+test("edited fences close locally and reuse the closing line when typed", () => {
+	for (const marker of ["~~~", "```"]) {
+		const value = "See\n" + marker;
+		expect(markdownEdit("See\n" + marker.slice(1), value, value.length)).toEqual({
+			parts: ["See", marker + "\n" + marker], index: 1, offset: 3,
+		});
+		const closed = marker + "js\ncode\n" + marker;
+		expect(markdownEdit(closed.slice(0, -1) + "\n" + marker, closed + "\n" + marker, closed.length)).toEqual({
+			parts: [closed], index: 0, offset: closed.length,
+		});
+	}
+});
+
+test("caret follows a split into a checklist even before existing text", () => {
+	const value = "Buy\n- [ ] tea\n";
+	expect(markdownEdit("Buy\n- [ ]tea\n", value, 10)).toEqual({
+		parts: ["Buy", "- [ ] tea\n"], index: 1, offset: 0,
+	});
+	for (const bullet of ["-", "*"]) {
+		expect(checklist(bullet + " [ ] tea\n")?.[2]).toBe("tea");
+		expect(checklist(bullet + " [ ] tea\nmore")).toBeNull();
+	}
 });

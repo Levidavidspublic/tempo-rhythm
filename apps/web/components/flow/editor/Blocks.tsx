@@ -1,10 +1,18 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { GripVertical } from "lucide-react";
-import { insideFence, markdownBlocks, moveBlock, pageLink } from "@/lib/insforge/flow/markdown";
+import { checklist, insideFence, markdownBlocks, markdownEdit, moveBlock, pageLink } from "@/lib/insforge/flow/markdown";
 import { Area, Button, Field, Select, To, useFlow } from "../ui";
 
 export function Blocks({ body, change }: { body: string; change: (text: string) => void }) {
-  const blocks = markdownBlocks(body);
+  // While typing, "a\n" followed by "b" must keep the soft break in the first
+  // field even though joining the fields produces three consecutive newlines.
+  const [local, setLocal] = useState<{ body: string; parts: string[] }>();
+  const blocks = local?.body === body ? local.parts : markdownBlocks(body);
+  function commit(parts: string[]) {
+    const next = parts.join("\n\n");
+    setLocal({ body: next, parts });
+    change(next);
+  }
   const root = useRef<HTMLDivElement>(null);
   const caret = useRef<{ index: number; offset: number } | null>(null);
   useLayoutEffect(() => {
@@ -20,21 +28,21 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
   const [target, aim] = useState<number>();
   function move(from: number, to: number) {
     if (to < 0 || to >= blocks.length || from === to) return;
-    change(moveBlock(blocks, from, to).join("\n\n"));
+    commit(moveBlock(blocks, from, to));
     announce(`Block moved to position ${to + 1}.`);
     root.current?.querySelectorAll<HTMLButtonElement>(".page-grip")[to]?.focus();
   }
-  function edit(index: number, value: string) {
+  function edit(index: number, ...parts: string[]) {
     const next = blocks.slice();
-    next[index] = value;
-    change(next.join("\n\n"));
+    next.splice(index, 1, ...parts);
+    commit(next);
   }
   return (
     <div ref={root} className="page-sheet">
       <small>Drag a handle or use its arrow keys.</small>
       <output>{announcement}</output>
       {blocks.map((text, i) => {
-        const check = /^[-*] \[([ xX])\] (.*)$/.exec(text);
+        const check = checklist(text);
         return (
           <div className="page-block" key={i} data-block={i} data-target={target === i}>
             <Button
@@ -72,7 +80,7 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                   aria-label={check[2] || "Mark done"}
                   checked={check[1] !== " "}
                   onChange={(e) =>
-                    edit(i, text[0] + " [" + (e.target.checked ? "x" : " ") + "] " + check[2])
+                    edit(i, text[0] + " [" + (e.target.checked ? "x" : " ") + "] " + check[2] + check[3])
                   }
                 />
                 <Field
@@ -90,10 +98,10 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                       const left = check[2].slice(0, selectionStart ?? check[2].length);
                       const right = check[2].slice(selectionEnd ?? check[2].length);
                       caret.current = { index: i + 1, offset: 0 };
-                      edit(i, text.slice(0, 6) + left + "\n\n" + text[0] + " [ ] " + right);
+                      edit(i, text.slice(0, 6) + left, text[0] + " [ ] " + right + check[3]);
                     }
                   }}
-                  onChange={(e) => edit(i, text.slice(0, 6) + e.target.value)}
+                  onChange={(e) => edit(i, text.slice(0, 6) + e.target.value + check[3])}
                 />
               </>
             ) : (
@@ -104,15 +112,16 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                 value={text}
                 onChange={(e) => {
                   const { value, selectionStart } = e.currentTarget;
-                  if (/^[-*] \[[ xX]\] .*$/.test(value)) {
-                    caret.current = { index: i, offset: Math.max(0, selectionStart - 6) };
+                  const result = markdownEdit(text, value, selectionStart);
+                  if (result.parts.length > 1 || checklist(value) || result.parts[0] !== value) {
+                    caret.current = { index: i + result.index, offset: result.offset };
                   }
-                  edit(i, value);
+                  edit(i, ...result.parts);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Backspace" && !text && blocks.length > 1) {
                     e.preventDefault();
-                    change(blocks.filter((_, index) => index !== i).join("\n\n"));
+                    commit(blocks.filter((_, index) => index !== i));
                     return;
                   }
                   if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -122,7 +131,7 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                   const next = blocks.slice();
                   next.splice(i, 1, text.slice(0, selectionStart), text.slice(selectionEnd));
                   caret.current = { index: i + 1, offset: 0 };
-                  change(next.join("\n\n"));
+                  commit(next);
                 }}
               />
             )}
