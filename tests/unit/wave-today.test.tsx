@@ -138,3 +138,20 @@ test("fake suggestions ignore client-supplied choices and zones", async () => {
     },
   });
 });
+
+test("changing preferences leaves the saved plan's proposal valid in either direction", async () => {
+  const { dayPreview } = await import("../../apps/web/components/flow/Plan");
+  const startsAtMs = Date.parse("2026-12-24T11:15Z");
+  for (const [plan, preference, minute, shown] of [
+    ["UTC", "Etc/GMT-1", 675, "12:15"],
+    ["Etc/GMT-1", "UTC", 735, "11:15"],
+  ] as const) {
+    const payload = { startsAtMs, endsAtMs: startsAtMs + 900000,
+      localDate: "2026-12-24", startMinute: minute, durationMinutes: 15 };
+    const preview = dayPreview(payload, plan, preference);
+    expect(preview.repair).toBe(false);
+    expect(preview.when).toContain(shown);
+    expect(payload.startMinute).toBe(minute);
+    expect(dayPreview({ ...payload, startMinute: minute - 60 }, plan, preference).repair).toBe(true);
+  }
+});

@@ -4,10 +4,11 @@ import { calendar, clock, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
 const cards = "[data-component=ProposalCard][data-status=pending]";
-async function displayedTime(page: Page, ms: number) {
-  return page.evaluate((at) => new Intl.DateTimeFormat(undefined, {
+async function displayedTime(page: Page, ms: number, timeZone?: string) {
+  return page.evaluate(({ at, zone }) => new Intl.DateTimeFormat(undefined, {
+    timeZone: zone,
     hour: "numeric", minute: "2-digit",
-  }).format(at).replace(/^0/, "").replace(/\s/g, " "), ms);
+  }).format(at).replace(/^0/, "").replace(/\s/g, " "), { at: ms, zone: timeZone });
 }
 
 const ready = ".tf .content > fieldset[aria-busy=false]";
@@ -207,6 +208,7 @@ export const steps: AreaStep[] = [
       try {
         await second.goto(page.url());
         await second.getByRole("button", { name: "Move " + title }).waitFor();
+        await second.locator(cards).first().waitFor();
         await drag(second, title);
         await second.getByText("Time moved.", { exact: true }).waitFor();
         const version = async () =>
@@ -488,6 +490,74 @@ export const steps: AreaStep[] = [
       await page.locator(ready).waitFor();
       await button("Pause").waitFor();
       await expect(page.locator(".hero h2")).toHaveText(label);
+    },
+  },
+  {
+    name: "accept after zone change",
+    needs: ["rest and Later"],
+    async run({ page, width, user, rows, flow, button, api }) {
+      // Keep both clocks on the same day even when this runs near UTC midnight.
+      const zones = new Date().getUTCHours() < 21 ? ["UTC", "Etc/GMT-1"] : ["Etc/GMT+3", "Etc/GMT+2"];
+      const [plan, preference] = width === 1280 ? zones : zones.reverse();
+      const date = calendar(plan).date();
+      const source = "today:" + date;
+      for (const { id } of await rows`select id from flow_proposals
+        where user_id=${user.id} and from_id=${source} and status='pending'`)
+        assert.equal((await api("today", "proposals.reject", { id })).status, 200);
+      // The earlier mood step already made today's plan. Start it in the fixture zone.
+      await rows`update day_plans set timezone=${plan} where user_id=${user.id} and local_date=${date}`;
+      await rows`insert into user_preferences(user_id,time_zone) values(${user.id},${plan})
+        on conflict do nothing`;
+      await rows`update user_preferences set time_zone=${plan} where user_id=${user.id}`;
+      await flow("plan");
+      await button("Commit plan").click();
+      await page.locator(".tf output.saved").waitFor();
+      await flow("settings/preferences");
+      const field = page.locator("input[name=zone]");
+      await expect(field).toHaveValue(plan);
+      await field.selectText();
+      await page.keyboard.type(preference, { delay: 50 });
+      await page.locator("form").filter({ has: field }).getByRole("button", { name: "Save" }).click();
+      await page.locator(".tf output.saved").waitFor();
+      await flow("today");
+      const [state] = await rows`select p.timezone, p.status, f.time_zone from day_plans p
+        join user_preferences f using(user_id) where p.user_id=${user.id} and p.local_date=${date}`;
+      assert.equal(state.timezone, plan);
+      assert.equal(state.status, "committed");
+      assert.equal(state.time_zone, preference);
+      const count = async () => (await rows`select count(*)::int as n from time_blocks
+        where user_id=${user.id} and deleted_at is null`)[0].n;
+      const before = await count();
+      await page.locator(".day-ideas > small").waitFor();
+      await button("Suggest my day").click();
+      await page.locator(cards).first().waitFor();
+      const [idea] = await rows`select id,title,payload from flow_proposals
+        where user_id=${user.id} and from_id=${source} and status='pending'
+        order by (payload->>'startsAtMs')::bigint desc limit 1`;
+      assert.equal(await count(), before);
+      const card = page.locator(cards).filter({ hasText: idea.title });
+      const time = await displayedTime(page, idea.payload.startsAtMs, preference);
+      await expect(card).toContainText("today " + time, { useInnerText: true });
+      const response = page.waitForResponse(r => r.url().endsWith("/api/flow/today") &&
+        r.request().postDataJSON().op === "proposals.accept");
+      await card.locator("..").getByRole("button", { name: "Accept", exact: true }).click();
+      const result = await response;
+      assert.equal(result.status(), 200);
+      assert.deepEqual(result.request().postDataJSON(), { op: "proposals.accept", id: idea.id });
+      assert.equal(await count(), before + 1);
+      const [saved] = await rows`select b.id,b.starts_at_ms,b.ends_at_ms,b.start_minute
+        from time_blocks b join flow_proposals p on p.saved_id=b.id
+        where b.user_id=${user.id} and p.id=${idea.id} and p.status='accepted'`;
+      assert.equal(Number(saved.starts_at_ms), idea.payload.startsAtMs);
+      assert.equal(Number(saved.ends_at_ms), idea.payload.endsAtMs);
+      assert.equal(saved.start_minute, idea.payload.startMinute);
+      const row = page.locator("[data-move-id='" + saved.id + "']");
+      await expect(row).toContainText("today " + time);
+      await page.reload();
+      await page.locator(ready).waitFor();
+      await expect(row).toContainText("today " + time);
+      await row.scrollIntoViewIfNeeded();
+      console.log(width, plan, "to", preference, result.status(), before, "to", before + 1, time);
     },
   },
 ];
