@@ -26,6 +26,8 @@ Every control that `components/flow/ui.tsx` and `ProposalCard.tsx` draw is a sha
 - Not added: the registry's `cn`, `next-themes` and `date-fns` as our own dependencies. The app has its own class helper and theme.
 - The registry's sidebar writes a cookie by itself. Ours does not: the shell decides what it remembers.
 - Colour does not fade. When it did, a change of theme left dark text on dark for seconds on a slow machine.
+- `Progress` takes `value` and `max` (100 when left out). No `value` means waiting. 0 of 0 is an empty bar.
+- `Slider` with no value starts at its lowest one and sends one entry. With two handles each sends one, under `name[]`: read them with `getAll("name[]")`. One that is off sends nothing.
 - A press beside a sheet does not close it, as before, so typed text is safe. Escape and Close do.
 
 ### The bar
