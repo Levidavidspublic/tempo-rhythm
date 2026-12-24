@@ -1,15 +1,33 @@
-// `--check`: account A signs in with a code from the inbox page and opens the Workspace, at 390 and 1280.
+// `--check`, at 390 and 1280: a new person signs up with a code from the inbox page and waits, the admin approves them
+// and they get in; an agent account signs in with its password; account A signs in and opens the Workspace.
 // The browser may use the link's own origin and nothing else.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, type Page } from "@playwright/test";
 import { FAKE_MODEL, REAL_MODEL } from "./ai";
 import { INBOX_PATH, isInsforgeCall } from "./front";
 
-type CheckOptions = { origin: string; inboxUrl: string; email: string; shots: string; real: boolean };
+type CheckOptions = {
+	origin: string;
+	inboxUrl: string;
+	/** Account A. */
+	email: string;
+	admin: string;
+	/** The approval saved in the database for this email. */
+	gate: (email: string) => Promise<string | undefined>;
+	shots: string;
+	real: boolean;
+};
 
-export async function check({ origin, inboxUrl, email, shots, real }: CheckOptions, onBrowser: (close: () => Promise<void>) => void) {
+/** The status of a call this page makes to the app, with its own session. */
+const ask = (page: Page, path: string, body: Record<string, unknown>) =>
+	page.evaluate(
+		async ([path, body]) => (await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body })).status,
+		[path, JSON.stringify(body)] as const,
+	);
+
+export async function check({ origin, inboxUrl, email, admin, gate, shots, real }: CheckOptions, onBrowser: (close: () => Promise<void>) => void) {
 	mkdirSync(shots, { recursive: true });
 	const pass = (line: string) => console.log("PASS " + line);
 	assert.equal((await fetch(origin + INBOX_PATH)).status, 403);
@@ -26,57 +44,122 @@ export async function check({ origin, inboxUrl, email, shots, real }: CheckOptio
 	});
 	onBrowser(() => browser.close());
 	for (const width of [390, 1280]) {
-		const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, serviceWorkers: "block" });
-		context.setDefaultTimeout(20_000);
 		const blocked = new Set<string>();
 		let dataCalls = 0;
-		await context.route("**/*", (route) => {
-			const url = new URL(route.request().url());
-			if (url.origin === origin) return route.continue();
-			blocked.add(url.origin);
-			return route.abort();
-		});
-		await context.routeWebSocket("**/*", (socket) => {
-			blocked.add(new URL(socket.url()).origin);
-			socket.close();
-		});
-		const page = await context.newPage();
-		page.on("response", (response) => {
-			if (isInsforgeCall(response.request().method(), new URL(response.url()).pathname) && response.ok()) dataCalls++;
-		});
-		const mail = await context.newPage();
-		const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
-		const shot = async (name: string) => {
+		/** A browser of its own for each person. */
+		async function person() {
+			const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, serviceWorkers: "block" });
+			context.setDefaultTimeout(20_000);
+			await context.route("**/*", (route) => {
+				const url = new URL(route.request().url());
+				if (url.origin === origin) return route.continue();
+				blocked.add(url.origin);
+				return route.abort();
+			});
+			await context.routeWebSocket("**/*", (socket) => {
+				blocked.add(new URL(socket.url()).origin);
+				socket.close();
+			});
+			const page = await context.newPage();
+			page.on("response", (response) => {
+				if (isInsforgeCall(response.request().method(), new URL(response.url()).pathname) && response.ok()) dataCalls++;
+			});
+			return page;
+		}
+		const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).first();
+		const shoot = async (page: Page, name: string) => {
 			const path = join(shots, `${width}-${name}.png`);
-			await page.screenshot({ path });
+			await page.screenshot({ path, mask: [page.locator("input[type=password]")] });
 			console.log("SHOT " + path);
 		};
-
-		const stranger = `stranger-${crypto.randomUUID()}@example.invalid`;
-		for (const address of [stranger, email]) {
-			await page.goto(origin + "/sign-in?lang=en");
+		const mail = await person();
+		async function signIn(page: Page, path: string, address: string) {
+			await page.goto(origin + path);
 			await page.locator("input[type=email]").fill(address);
-			await button("Request sign-in code").click();
+			await press(page, "Request sign-in code").click();
 			await page.locator("#otp-code").waitFor();
 			await mail.goto(inboxUrl);
-			if (address === stranger) {
-				await expect(mail.locator("li")).toHaveCount(4);
-				await expect(mail.getByText(stranger)).toHaveCount(0);
+			const code = await mail.locator("li").filter({ hasText: address }).locator("strong").innerText();
+			await page.locator("#otp-code").fill(code);
+			await press(page, "Verify code").click();
+			await page.waitForURL((url) => url.pathname !== "/sign-in/verify");
+		}
+		/** The first sign-in asks for a name. A kept account goes straight to its day. */
+		async function reachesToday(page: Page) {
+			const name = page.locator(".tf input[name=name]");
+			const today = page.locator(".tf[data-screen=today]");
+			await name.or(today).first().waitFor();
+			if (await name.isVisible()) {
+				await name.fill("Link check");
+				await press(page, "Start my day").click();
 			}
+			await today.waitFor();
 		}
-		pass(`${width} the inbox shows nothing for an address outside the test accounts`);
-		const code = await mail.locator("li").filter({ hasText: email }).locator("strong").innerText();
-		await page.locator("#otp-code").fill(code);
-		await button("Verify code").click();
-		// The first sign-in asks for a name. A kept account goes straight to its day.
-		const name = page.locator(".tf input[name=name]");
-		const today = page.locator(".tf[data-screen=today]");
-		await name.or(today).first().waitFor();
-		if (await name.isVisible()) {
-			await name.fill("Link check");
-			await button("Start my day").click();
+
+		const run = crypto.randomUUID().slice(0, 8);
+		const newcomer = `new-${run}@example.invalid`;
+		const newPage = await person();
+		await signIn(newPage, "/sign-up?lang=en", newcomer);
+		await newPage.getByTestId("approval-waiting").waitFor();
+		assert.equal(await gate(newcomer), "pending");
+		await newPage.goto(origin + "/today");
+		await newPage.getByTestId("approval-waiting").waitFor();
+		await expect(newPage.locator(".tf")).toHaveCount(0);
+		await shoot(newPage, "waiting");
+		pass(`${width} a new address signed up with the inbox code and sees the waiting screen`);
+
+		const adminPage = await person();
+		await signIn(adminPage, "/sign-in?lang=en", admin);
+		await reachesToday(adminPage);
+		await adminPage.goto(origin + "/admin/approvals");
+		const line = adminPage.locator(".access-list li").filter({ hasText: newcomer });
+		await expect(line).toContainText("Waiting");
+		await press(adminPage, `Approve ${newcomer}`).click();
+		await expect(line).toContainText("Approved");
+		assert.equal(await gate(newcomer), "approved");
+		await shoot(adminPage, "approvals");
+		// The waiting screen looks again when the person comes back to it.
+		await newPage.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+		await reachesToday(newPage);
+		await shoot(newPage, "new-person-today");
+		pass(`${width} the admin approved them, and they reached Today`);
+
+		const robot = `agent-${run}@example.invalid`;
+		const password = crypto.randomUUID();
+		// The screen offers the form for the first agent account only. After that the admin's own call makes one.
+		const form = adminPage.getByLabel("Email", { exact: true });
+		if (await form.count()) {
+			await form.fill(robot);
+			await adminPage.getByLabel(/^Password, 12/).fill(password);
+			await press(adminPage, "Make agent account").click();
+			await adminPage.getByRole("status").filter({ hasText: "The agent account is ready" }).waitFor();
+		} else assert.equal(await ask(adminPage, "/api/flow/access", { op: "agent_set_password", email: robot, password }), 200);
+		const agentPage = await person();
+		const refused = agentPage.getByRole("alert").filter({ hasText: "don't open an agent account" });
+		for (const word of [password + "x", password]) {
+			await agentPage.goto(origin + "/sign-in?lang=en");
+			await press(agentPage, "Sign in as an agent").click();
+			await agentPage.locator("#agent-email").fill(robot);
+			await agentPage.locator("#agent-password").fill(word);
+			await press(agentPage, "Sign in with password").click();
+			if (word !== password) await refused.waitFor();
 		}
-		await today.waitFor();
+		await reachesToday(agentPage);
+		// Its own made-up tasks. The database shows them only to a token it knows.
+		await agentPage.getByText("Water the office plants").first().waitFor();
+		await shoot(agentPage, "agent-today");
+		assert.equal((await agentPage.goto(origin + "/admin/approvals"))?.status(), 404);
+		await agentPage.goto(origin + "/today");
+		assert.equal(await ask(agentPage, "/api/flow/access", { op: "admin_list" }), 403);
+		assert.equal(await ask(agentPage, "/api/ai-keys", { op: "list" }), 404);
+		pass(`${width} an agent account signed in with its password only, and is no admin`);
+		for (const page of [newPage, adminPage, agentPage]) await page.context().close();
+
+		const page = await person();
+		const button = (name: string) => press(page, name);
+		const shot = (name: string) => shoot(page, name);
+		await signIn(page, "/sign-in?lang=en", email);
+		await reachesToday(page);
 		await page.goto(origin + "/today");
 		await page.locator(".tf[data-screen=today] .content > fieldset[aria-busy=false]").waitFor();
 		await expect(page.locator(".tf [role=alert]")).toHaveCount(0);
@@ -109,6 +192,6 @@ export async function check({ origin, inboxUrl, email, shots, real }: CheckOptio
 		assert(dataCalls > 0, "the browser made no InsForge call through the link");
 		assert.deepEqual([...blocked], [], "the browser tried another origin: " + [...blocked].join(", "));
 		pass(`${width} the browser used ${origin} only (${dataCalls} InsForge calls through it)`);
-		await context.close();
+		for (const one of [page, mail]) await one.context().close();
 	}
 }

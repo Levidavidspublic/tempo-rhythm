@@ -4,16 +4,278 @@ import { pagesReplies } from "../../apps/web/lib/ai/fakes/pages";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 
 test("pages sends its operations to its own SQL function, for the owner it was given", async () => {
-  const calls: unknown[] = [];
-  await pages({
-    u: "owner",
-    op: "anything",
-    input: { id: "1" },
-    db: async (name, args) => {
-      calls.push([name, args]);
-      return {};
-    },
-  });
-  expect(calls).toEqual([["flow_pages", { u: "owner", op: "anything", a: { id: "1" } }]]);
-  for (const key of Object.keys(pagesReplies)) expect(key).toStartWith("tool:pages-");
+	const calls: unknown[] = [];
+	await pages({
+		u: "owner",
+		op: "anything",
+		input: { id: "1" },
+		db: async (name, args) => {
+			calls.push([name, args]);
+			return {};
+		},
+	});
+	expect(calls).toEqual([
+		["flow_pages", { u: "owner", op: "anything", a: { id: "1" } }],
+	]);
+	for (const key of Object.keys(pagesReplies))
+		expect(key).toStartWith("tool:pages-");
+});
+
+import { checklist, markdownEdit, markdownBlocks, moveBlock, pageLink } from "../../apps/web/lib/insforge/flow/markdown";
+
+const target = "11111111-1111-4111-8111-111111111111";
+test("move keeps multiline Markdown and checked items intact", () => {
+	expect(moveBlock(["First\nline", "- [x] Done", "Last"], 0, 2)).toEqual([
+		"- [x] Done",
+		"Last",
+		"First\nline",
+	]);
+	expect(moveBlock(["First", "Last"], 0, -1)).toEqual(["First", "Last"]);
+});
+
+test("page links use stable IDs and escape title delimiters", () => {
+	expect(pageLink(target, "One [two]")).toBe(
+		"[One \\[two\\]](/notes/" + target + ")",
+	);
+});
+
+test("a draft uses the owner's saved text and makes only a page proposal", async () => {
+	const calls: string[] = [];
+	const result = await pages({
+		u: "owner",
+		op: "draft",
+		input: { noteId: target, ask: "Replace with a garden checklist", before: "forged" },
+		db: async (name, args) => {
+			calls.push(name);
+			if (name === "ai_budget") return {};
+			expect(args.u).toBe("owner");
+			if (name === "flow_pages")
+				return { note: { id: target, title: "Garden", body: "Seeds" } };
+			const { items } = args.a as { items: unknown[] };
+			return { proposals: items };
+		},
+	});
+	expect(calls).toEqual(["flow_pages", "ai_budget", "flow_proposal"]);
+	expect(result).toMatchObject({
+		proposal: {
+			kind: "page",
+			payload: {
+				noteId: target,
+				before: "Seeds",
+				after: "## Garden\n\n- [ ] Label the pots\n",
+			},
+		},
+	});
+});
+
+test("missing page never reaches propose", async () => {
+	await expect(
+		pages({
+			u: "owner",
+			op: "draft",
+			input: { noteId: target, ask: "Add labels" },
+			db: async () => ({ error: "missing" }),
+		}),
+	).rejects.toMatchObject({ code: "missing" });
+});
+
+test("fences keep blank lines and literal checklists inside a single block", () => {
+	for (const marker of ["~~~", "\x60\x60\x60"]) {
+		const code = marker + "js\n\n- [ ] literal\n" + marker;
+		expect(markdownBlocks("Intro\n" + code + "\n- [x] End")).toEqual([
+			"Intro", code, "- [x] End",
+		]);
+		expect(markdownBlocks("Intro\n\n" + marker + "\n\n")).toEqual([
+			"Intro", marker + "\n\n",
+		]);
+	}
+});
+
+test("adjacent checklist markers split outside code", () => {
+	expect(markdownBlocks("- [x] First\n* [ ] Second\n- [ ] Last")).toEqual([
+		"- [x] First", "* [ ] Second", "- [ ] Last",
+	]);
+});
+
+test("a page link remains intact beside a checklist", () => {
+	const link = pageLink(target, "One [two]");
+	expect(markdownBlocks(link + "\n\n- [ ] Visit")).toEqual([link, "- [ ] Visit"]);
+});
+
+test("edited fences close locally and reuse the closing line when typed", () => {
+	for (const marker of ["~~~", "```"]) {
+		const value = "See\n" + marker;
+		expect(markdownEdit("See\n" + marker.slice(1), value, value.length)).toEqual({
+			parts: ["See", marker + "\n" + marker], index: 1, offset: 3,
+		});
+		const closed = marker + "js\ncode\n" + marker;
+		expect(markdownEdit(closed.slice(0, -1) + "\n" + marker, closed + "\n" + marker, closed.length)).toEqual({
+			parts: [closed], index: 0, offset: closed.length,
+		});
+	}
+});
+
+test("caret follows a split into a checklist even before existing text", () => {
+	const value = "Buy\n- [ ] tea\n";
+	expect(markdownEdit("Buy\n- [ ]tea\n", value, 10)).toEqual({
+		parts: ["Buy", "- [ ] tea\n"], index: 1, offset: 0,
+	});
+	for (const bullet of ["-", "*"]) {
+		expect(checklist(bullet + " [ ] tea\n")?.[2]).toBe("tea");
+		expect(checklist(bullet + " [ ] tea\nmore")).toBeNull();
+	}
+});
+
+import { createPageEditor, pageMarkdown, pagePaste } from "../../apps/web/components/flow/editor/page-editor";
+import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
+
+const task = tempoFence(newTaskBlock("Call"));
+for (const [name, source] of [
+	["clipboard", "## Head\n- [ ] tea\n- [x] milk\n```js\na\n\nb\n```\nTail"],
+	["arithmetic", "5 * 3 * 2 = 30"],
+	["identifier", "__init__"],
+	["tilde fence", "~~~js\ncode\n~~~"],
+	["mixed", "## Day\n\n- one\n- two\n\n* [ ] tea\n* [x] milk\n\n```js\ncode\n```\n\n" + pageLink(target, "Garden") + "\n" + task + "\n"],
+	["wave one", "Hello\n\n* [ ] tea\n" + task + "\n"],
+	["trailing line", "Hello\n"],
+	["no trailing line", "Hello"],
+	["nested tasks", "- [ ] tea\n  - [x] milk\n"],
+	["literal task in code", "~~~~\n- [ ] tea\n~~~~\n"],
+]) {
+	test("Milkdown reads and writes exact Markdown twice: " + name, async () => {
+		let body = source;
+		for (let pass = 0; pass < 2; pass++) {
+			const editor = await createPageEditor(body).enableView(false).create();
+			try {
+				body = editor.action(pageMarkdown);
+				expect(body).toBe(source);
+			} finally {
+				await editor.destroy();
+			}
+		}
+	});
+}
+
+
+type State = Parameters<typeof pagePaste>[0];
+for (const [name, initial, input, expected] of [
+	["identifier", "", "__init__", "__init__"],
+	["check identifier", "- [ ] tea", "__init__", "__init__"],
+	["check arithmetic", "- [ ] tea", "5 * 3 * 2 = 30", "5 * 3 * 2 = 30"],
+	["spaces", "Hello", " big world ", " big world "],
+	["check spaces", "- [ ] tea", " and milk", " and milk"],
+	["only spaces", "", "    ", "    "],
+]) {
+	test("typed or pasted characters survive serialization: " + name, async () => {
+		const editor = await createPageEditor(initial).enableView(false).create();
+		try {
+			editor.action(ctx => {
+				const state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const pasted = name.includes("spaces");
+				const tr = pasted
+					? pagePaste(state, input, null, new Set(), parse)!
+					: state.tr.insertText(input, state.selection.from, state.selection.$from.end());
+				expect(tr.doc.textContent).toBe(expected + (pasted ? state.doc.textContent : ""));
+				expect(parse(serialize(tr.doc)).textContent).toBe(tr.doc.textContent);
+				expect(parse("__Important__").firstChild?.firstChild?.marks[0]?.type.name).toBe("strong");
+			});
+		} finally {
+			await editor.destroy();
+		}
+	});
+}
+
+for (const [name, initial] of [
+	["cut", "- [ ] item"], ["empty cut", "- [ ] "], ["copy", "- [ ] item\n\n" + task],
+	["nested", "- outer\n  - item"], ["plain", task + "\nTail"], ["source", task + "\nTail"],
+	["twice", task + "\nTail"], ["undo cut", task + "\nTail"],
+]) {
+	test("pasted task stays independent at the root: " + name, async () => {
+		const editor = await createPageEditor(initial).enableView(false).create();
+		try {
+			editor.action(ctx => {
+				let state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const payload = parse(task).firstChild!.attrs.payload;
+				const cut = new Set<string>(name.includes("cut") ? [payload] : []);
+				if (name === "nested") {
+					const selection = state.selection.constructor as {
+						near(pos: State["selection"]["$from"]): State["selection"];
+					};
+					state = state.apply(state.tr.setSelection(selection.near(state.doc.resolve(11))));
+					expect(state.selection.$from.depth).toBe(5);
+				}
+				for (let i = 0; i < (name === "twice" ? 2 : 1); i++) {
+					const value = "Hello\n\n" + task + "\nTail";
+					const rich = ["plain", "source"].includes(name) ? null : parse(value).slice(0);
+					state = state.apply(pagePaste(state, value, rich, cut, parse)!);
+				}
+				const saved = serialize(state.doc);
+				const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), m => m[1]);
+				expect(ids.length).toBe(Number(initial.includes(task)) + (name === "twice" ? 2 : 1));
+				expect(new Set(ids).size).toBe(ids.length);
+				expect(saved.includes(payload)).toBe(initial.includes(task) || name.endsWith("cut"));
+				const reloaded = parse(saved);
+				expect(reloaded.children.filter(n => n.type.name === "tempo")).toHaveLength(ids.length);
+				expect(serialize(reloaded)).toBe(saved);
+			});
+		} finally {
+			await editor.destroy();
+		}
+	});
+}
+
+import { uniqueTaskIds, toggleBlock } from "../../apps/web/lib/insforge/flow/markdown";
+import { hasTask } from "../../apps/web/components/flow/editor/page-editor";
+
+test("save repairs every repeated task id without rewriting its neighbours", () => {
+	const source = "Before\n" + task + "\n" + task.replace("Call", "Read") + task + "After";
+	const saved = uniqueTaskIds(source);
+	const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), m => m[1]);
+	expect(ids).toHaveLength(3);
+	expect(new Set(ids).size).toBe(3);
+	expect(saved.startsWith("Before\n" + task)).toBe(true);
+	expect(saved.replace(ids[1], ids[0]).replace(ids[2], ids[0])).toBe(source);
+	expect(uniqueTaskIds(saved)).toBe(saved);
+	expect(toggleBlock(saved, ids[1]).split('"status":"done"')).toHaveLength(2);
+});
+
+for (const [source, kind, checks] of [
+	["  - [x] tea\n  - [ ] milk", "bullet_list", [true, false]],
+	["  - [x] tea", "bullet_list", [true]],
+	["  ## Head", "heading", []],
+	["  - a", "bullet_list", []],
+	[" 1. one", "ordered_list", []],
+] as const) {
+	for (const initial of ["", "Before\n"]) test("indented clipboard " + initial + source, async () => {
+		const editor = await createPageEditor(initial).enableView(false).create();
+		try {
+			editor.action(ctx => {
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const state = ctx.get<State>("editorState");
+				expect(pagePaste(state, source, null, new Set(), parse)).toBeNull();
+				const block = parse(source).firstChild!;
+				expect(block.type.name).toBe(kind);
+				expect(block.children.map(n => n.attrs.checked).filter(v => typeof v === "boolean")).toEqual(checks);
+			});
+		} finally {
+			await editor.destroy();
+		}
+	});
+}
+
+test("drag guard distinguishes task selections from ordinary text", async () => {
+	const editor = await createPageEditor("").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const parse = ctx.get<(s: string) => State["doc"]>("parser");
+			expect(hasTask(parse("Hello\n\n" + task + "Tail").content)).toBe(true);
+			expect(hasTask(parse("Hello").content)).toBe(false);
+		});
+	} finally {
+		await editor.destroy();
+	}
 });

@@ -1,6 +1,24 @@
 import { parseTempoBlocks, serializeTempoBlocks } from "@tempo/utils";
-import { tempoFence } from "@/lib/editor/markdown-model";
+import { newBlockId, tempoFence } from "@/lib/editor/markdown-model";
 import { fail, ulid } from "./contract";
+
+// The codec flags later copies as broken. Validate each in isolation so
+// unrelated damaged fences and every byte outside the copies stay intact.
+export function uniqueTaskIds(body: string) {
+  const segments = parseTempoBlocks(body);
+  const taken = new Set(segments.flatMap(part => part.kind === "valid" ? [part.block.id] : []));
+  for (const part of segments) {
+    if (part.kind !== "broken" || part.errorCode !== "duplicate_id") continue;
+    const [copy] = parseTempoBlocks(part.source);
+    if (copy?.kind !== "valid" || copy.block.type !== "task") continue;
+    let id = newBlockId();
+    while (taken.has(id)) id = newBlockId();
+    taken.add(id);
+    const ending = part.source.match(/(\r\n?|\n)$/)?.[0] ?? "";
+    part.source = tempoFence({ ...copy.block, id }).trimEnd() + ending;
+  }
+  return serializeTempoBlocks(segments);
+}
 
 export function toggleBlock(body: string, id: string) {
   const segments = parseTempoBlocks(body);
@@ -36,4 +54,92 @@ export function emptyPage(pageType: "plain" | "project" | "daily" | "weekly", da
       data: { pageType, date, tags: [] },
     }) + "\n"
   );
+}
+
+function opening(line: string) {
+  return /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+}
+
+function closes(line: string, marker: string) {
+  const end = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+  return !!end && end.startsWith(marker);
+}
+
+// Let the textarea handle Enter until the caret has passed the closing fence.
+export function insideFence(text: string, offset: number) {
+  const lines = text.split("\n");
+  const marker = opening(lines[0]);
+  return !!marker && (offset < text.length || lines.length === 1 || !closes(lines[lines.length - 1], marker));
+}
+
+export function markdownBlocks(body: string) {
+  const lines = body.split("\n");
+  const blocks: string[] = [];
+  let start = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const marker = opening(lines[i]);
+    if (marker) {
+      if (i > start) blocks.push(lines.slice(start, i).join("\n"));
+      start = i;
+      while (++i < lines.length && !closes(lines[i], marker)) {
+        // Blank lines and list markers are literal inside a fence.
+      }
+      blocks.push(lines.slice(start, i + 1).join("\n"));
+      if (lines[i + 1] === "" && i + 2 < lines.length) i++;
+      start = i + 1;
+    } else if (i > start && lines[i] === "" && i + 1 < lines.length) {
+      blocks.push(lines.slice(start, i).join("\n"));
+      start = i + 1;
+    } else if (i > start && /^[-*] \[[ xX]\] /.test(lines[i])) {
+      blocks.push(lines.slice(start, i).join("\n"));
+      start = i;
+    }
+  }
+  if (start < lines.length) blocks.push(lines.slice(start).join("\n"));
+  return blocks;
+}
+
+export function checklist(text: string) {
+  return /^[-*] \[([ xX])\] ([^\n]*)(\n?)$/.exec(text);
+}
+
+// Parse only the field that changed. An unfinished fence must never see its neighbours.
+export function markdownEdit(previous: string, value: string, cursor: number) {
+  const marker = opening(previous.split("\n", 1)[0]);
+  // Typing the closing line by hand completes the existing pair.
+  if (
+    marker && value.slice(cursor) === "\n" + marker &&
+    value.slice(0, cursor).endsWith("\n" + marker) &&
+    previous.endsWith("\n" + marker) && previous.length + 1 === value.length
+  ) {
+    value = value.slice(0, cursor);
+  }
+  const parts = markdownBlocks(value);
+  let index = 0;
+  let start = 0;
+  for (let i = 1; i < parts.length; i++) {
+    // A soft split uses one newline and a paragraph break uses two.
+    const next = value.indexOf(parts[i], start + parts[i - 1].length + 1);
+    if (next > cursor) break;
+    start = next;
+    index = i;
+  }
+  const last = parts[parts.length - 1];
+  if (insideFence(last, last.length)) {
+    parts[parts.length - 1] += "\n" + opening(last);
+  }
+  const prefix = checklist(parts[index]) ? 6 : 0;
+  return { parts, index, offset: Math.max(0, cursor - start - prefix) };
+}
+
+export function moveBlock(blocks: string[], from: number, to: number) {
+  const next = [...blocks];
+  if (from >= 0 && from < next.length && to >= 0 && to < next.length) {
+    next.splice(to, 0, ...next.splice(from, 1));
+  }
+  return next;
+}
+
+export function pageLink(id: string, title: string) {
+  return "[" + title.replace(/[\\[\]]/g, "\\$&").replace(/[\r\n]/g, " ") + "](/notes/" + id + ")";
 }
