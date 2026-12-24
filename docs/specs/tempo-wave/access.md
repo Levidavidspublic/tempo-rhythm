@@ -1,11 +1,62 @@
 # Wave 2 access: results
 
-status: fix round 1 done, waiting for review
-branch: wave2/tempo-access  head: 8221b78846617efc7dec560c8894358bf89ca698 (code; the commit that updates this file follows it)
+status: fix round 2 done, waiting for review
+branch: wave2/tempo-access  head: 30f7ac31559c5621ec11f6d0d625a0ae3720554f (code; the commit that updates this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
 Patch (lead's decision, not a fix round): new code head b2328e8be91f20c3474cc0146931c408be8d0536. The approved patch to `beta-admission.test.ts` is applied, 4 of 4 pass, so the note below that asks for it is done.
+
+## Fix round 2 (attempt 3 of 3)
+
+The re-review is `rereview-wave2-tempo-access.md`, FAIL 3 on 860a523. Where an older section says something else about sessions or money, this one counts.
+
+**Before this goes live, look at one hosted token.** The lead's rule is fail closed: a token without its own id (`jti`) reads nothing. Whether InsForge puts a `jti` in its tokens is UNKNOWN; nothing here could check it. If it does not, the agent account can sign in and sees empty screens. Nobody else is affected. Then something else unique has to be registered at sign-in.
+
+| Item | What changed | Proof |
+|---|---|---|
+| M2, one id | Only `jti` tells a session's token from another. No falling back to times. A missing, empty, null or very short id is never registered | `flow-access.sql`: for each of sign out everywhere, new password and switch off, the ended token, an emailed code's token and a token without an id read 0 tasks and 0 notes, all with the same `iat` and `exp` as the new one. Failed on the old code |
+| M2, sign-out | An ordinary sign-out first ends this device's session in the database, then asks InsForge. Another device stays in. If the database cannot do it (tried twice), sign-out fails and keeps the cookies, so the screen says it could not be confirmed, with Retry | unit test with 503 from InsForge and with a dead database; walk step `an ordinary sign-out, and InsForge does not answer`: InsForge still takes the token, and it reads 0 tasks and 0 notes |
+| M3, both limits | One SQL call locks the site's day and the agent's row, always in that order, and checks both. The money set aside counts for both, for every account (`ai_holds`, `ai_budget_days`) | 20 real connections, room for 3: 3 passed, once for the site and once for the account. The table below |
+| M3, the most a call can cost | One token for each byte of the whole request, plus the full answer, rounded up. The real cost is charged after, and the rest is free | the same |
+| R3 | The helper gives the caller's role back | the file exits 0 as `postgres` and as `project_admin` |
+
+The reviewer's table, with the real `chatWithBudget`, `rpcLedger` and Postgres, and an invented provider. The prompt is 2,000 characters, and the most one call can cost is $0.0059:
+
+| Start | Case | Dispatches | Site ends at |
+|---|---|---:|---:|
+| $4.9940 | just under | 1 | $4.9996 |
+| $4.9941 | exact | 1 | $4.9997 |
+| $4.9942 | over | 0 | $4.9942 |
+| $4.9960 | your higher input case | 0 | $4.9960 |
+| $4.9941 | higher input, and it fits | 1 | $4.9987 |
+| $4.9941 | two calls, account has room for one | 1 | $4.9997 |
+| $4.9941 | two calls, site has room for one | 1 | $4.9997 |
+| $4.9960 | your two calls on the site | 0 | $4.9960 |
+| $4.9823 | eight calls, site has room for three | 3 | $4.9991 |
+
+**Three more leaks I found on the way, closed too:**
+- One question can be sent several times: again after a timeout, or to the second provider. Money is now set aside for each send. What the provider refused is given back. What may have been answered keeps its money until the day ends.
+- An answer without a token count was charged $0. Now it is charged all that was set aside.
+- A call that begins before midnight UTC and ends after it is charged to the day that made room for it.
+
+**What this costs:** the byte rule sets aside about four times what a plain English prompt uses, until the answer is there. Near the limit a call can be refused that would have fitted. A long run of timeouts uses up the site's day without answers.
+
+### Checks
+
+| Check | Exit | Result |
+|---|---|---|
+| Q1 install, lint, typecheck, three scans, notices | 0 each | no full suite, as you said. The walk made its own build |
+| `bun test` on the changed test file, with budget, admission, sign-out and link tests | 0 | 59 pass, 0 fail |
+| `bun test` on `apps/web/lib` and 10 area files | 1, then 0 | 2,163 pass, 1 fail under load: reach's `two people in one browser`. That file alone, twice: 26 pass, 0 fail |
+| Q2 | | `wave-access.test.tsx` has 29 tests, as before. The old limit tests are replaced by stricter ones; none is skipped |
+| Q3 all 53 migrations, both undo files and migrations twice, and once more with rows | 0 | |
+| `flow-access.sql` as `postgres` and as `project_admin`; `insforge/tests/tempo-flow.sql` and every other fixture | 0 | |
+| Q4, Q5 | 0 | 6 emails and 12 visits by a second connection. Account B: `forbidden`, and `permission denied` directly |
+| Q7 the walk at both widths | 0 | 49 PASS, 0 FAIL, first run, no step repeated. Screenshots in `playwright-report/tempo-access-hVmrNH` |
+
+A database that ran an earlier version of the two access migrations must undo that version first.
+`embed()` calls are still outside every limit, as before this branch.
 
 ## Fix round 1 (attempt 2 of 3)
 
@@ -141,7 +192,7 @@ On a real Postgres, 20 reservations at one moment with room for 3: exactly 3 pas
 
 ```
  apps/web/app/sign-in/access/route.ts               |  31 +
- apps/web/app/sign-in/insforge-actions.ts           |  49 +-
+ apps/web/app/sign-in/insforge-actions.ts           |  60 +-
  apps/web/app/sign-in/page.tsx                      |  20 +-
  apps/web/app/sign-up/layout.tsx                    |  21 +
  apps/web/components/auth/AgentSignIn.tsx           | 100 +++
@@ -152,32 +203,33 @@ On a real Postgres, 20 reservations at one moment with room for 3: exactly 3 pas
  apps/web/components/flow/areas/access.css          |  57 ++
  apps/web/components/flow/registry.tsx              |  17 +-
  apps/web/components/flow/routes.ts                 |   3 +-
- apps/web/lib/access/agent.ts                       | 103 ++++
+ apps/web/lib/access/agent.ts                       | 103 +++
  apps/web/lib/access/attempts.ts                    |  41 ++
  apps/web/lib/access/client.ts                      |  42 ++
  apps/web/lib/access/db.ts                          |  39 ++
- apps/web/lib/access/flow-access.sql                | 288 +++++++++
+ apps/web/lib/access/flow-access.sql                | 327 ++++++++++
  apps/web/lib/access/password.ts                    |  37 ++
  apps/web/lib/access/session.ts                     | 119 ++++
  apps/web/lib/access/visit.ts                       |  16 +
- apps/web/lib/ai/budget.ts                          | 107 +++-
+ apps/web/lib/ai/budget.ts                          | 154 ++++-
  apps/web/lib/ai/fakes/access.ts                    |   6 +
+ apps/web/lib/insforge/beta-admission.test.ts       |   8 +-
  apps/web/lib/insforge/beta-admission.ts            |  15 +
  apps/web/lib/server/ops/flow/access.ts             |  50 ++
  apps/web/lib/surface.ts                            |   9 +
  apps/web/proxy.ts                                  |  40 +-
- docs/specs/tempo-wave/access.md                    | 125 ++++
- .../migrations/20261224170000_access-tables.sql    |  86 +++
- .../migrations/20261224170100_access-functions.sql | 455 ++++++++++++++
+ docs/specs/tempo-wave/access.md                    | 183 ++++++
+ .../migrations/20261224170000_access-tables.sql    |  97 +++
+ .../migrations/20261224170100_access-functions.sql | 478 ++++++++++++++
  insforge/tests/tempo-flow.sql                      |   1 +
- insforge/undo/access_functions.sql                 |  58 ++
- insforge/undo/access_tables.sql                    |  12 +
+ insforge/undo/access_functions.sql                 |  57 ++
+ insforge/undo/access_tables.sql                    |  13 +
  scripts/tempo-walk.ts                              |   1 +
- scripts/walk/access.ts                             | 669 +++++++++++++++++++++
+ scripts/walk/access.ts                             | 688 +++++++++++++++++++++
  tests/e2e/flow-insforge.ts                         |   1 +
  tests/e2e/flow-local.sh                            |   4 +-
  tests/e2e/flow-local.ts                            |   2 +
  tests/e2e/preview-smoke.spec.ts                    |  16 +-
- tests/unit/wave-access.test.tsx                    | 604 +++++++++++++++++++
- 39 files changed, 3633 insertions(+), 51 deletions(-)
+ tests/unit/wave-access.test.tsx                    | 656 ++++++++++++++++++++
+ 40 files changed, 3892 insertions(+), 60 deletions(-)
 ```
