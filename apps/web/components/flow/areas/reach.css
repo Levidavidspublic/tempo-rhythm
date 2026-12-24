@@ -22,23 +22,23 @@
 .tf[data-tempo-flow] .reach-times {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--tp-space-4);
 }
 .tf[data-tempo-flow] .reach-grid {
   display: grid;
-  gap: 12px;
+  gap: var(--tp-space-3);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
 }
 .tf[data-tempo-flow] .reach-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--tp-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .tf[data-tempo-flow] .reach-list li {
-  padding-block-end: 12px;
+  padding-block-end: var(--tp-space-3);
   border-block-end: 1px solid var(--tp-line);
 }
 .tf[data-tempo-flow] .reach-list li:last-child {
