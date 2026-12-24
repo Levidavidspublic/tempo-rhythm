@@ -78,7 +78,8 @@ export const steps: AreaStep[] = [
     async run(w) {
       // The steps of other areas may have left things in this day.
       const user = w.user.id;
-      await w.rows`update user_preferences set time_zone = ${zone} where user_id = ${user}`;
+      const set = await w.rows`update user_preferences set time_zone = ${zone} where user_id = ${user} and deleted_at is null returning id`;
+      if (!set.length) await w.rows`insert into user_preferences(user_id,time_zone,created_at,updated_at) values(${user},${zone},1,1)`;
       for (const table of ["tasks", "time_blocks", "calendar_events", "memories", "day_plans"])
         await w.rows`update ${w.rows(table)} set deleted_at = 1 where user_id = ${user} and deleted_at is null`;
       await w.rows`update flow_proposals set status = 'rejected' where user_id = ${user} and status = 'pending'`;
@@ -86,6 +87,8 @@ export const steps: AreaStep[] = [
         await w.rows`insert into tasks(user_id,title,status,priority,time_estimate,created_at,updated_at) values(${user},${t.title},'todo','high',${t.minutes},${i},${i})`;
       await w.rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
         values(${user},'Kiln visit',${cal.at(cal.date(), "11:00")},${cal.at(cal.date(), "12:00")},1,1)`;
+      // It has to be morning for the app too. In the evening no plan can break "not before 10:00".
+      assert.equal((await w.api("today", "open_day", { date: cal.date() })).data.plan.timezone, zone);
       const items = await plan(w);
       const breaks = broken(items);
       console.log(`INFO ${w.width} without the import it breaks ${breaks.length} facts`);
@@ -234,7 +237,7 @@ export const steps: AreaStep[] = [
       const given = data.memories.map((m: { content: string }) => m.content);
       assert(given.includes(last) && !given.some((text: string) => text.includes("old card")));
       await w.flow("settings/memory");
-      await w.page.getByLabel("Search").fill("pier nine");
+      await w.page.locator(".tf .content input[type=search]").fill("pier nine");
       await expect(w.page.locator("textarea[name=text]")).toHaveCount(2);
       const note = w.page.locator(".self-held");
       await expect(note).toHaveCount(1);
