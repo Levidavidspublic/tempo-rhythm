@@ -226,7 +226,7 @@ export const steps: AreaStep[] = [
 			// Both paths that feed the AI: the search over past chats, and the turns of a chat.
 			const [found] = await w.rows`select source_context(${w.user.id},'doctor Levin','{}'::text::jsonb) as r`;
 			assert(!/Levin|River/.test(JSON.stringify(found.r)));
-			const turns = await w.rows`select content, created_at::float8 as at from messages
+			const turns = await w.rows`select content, id from messages
 				where user_id = ${w.user.id} and content ~ 'Levin' order by created_at limit 50`;
 			assert(turns.length >= 3);
 			const [clean] = await w.rows`select flow_coach(${w.user.id},'clean',${JSON.stringify({ turns: [...turns] })}::text::jsonb) as r`;
@@ -236,8 +236,49 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
-		name: "a saved card keeps its undo",
+		name: "no old wording comes back",
 		needs: ["forget a fact that got more detail"],
+		async run(w) {
+			const memory = () => w.page.locator("textarea[name=text]");
+			// What the AI would get: names and texts from the search, and the turns of the chat itself.
+			const given = async (q: string) => {
+				const [found] = await w.rows`select source_context(${w.user.id},${q},'{}'::text::jsonb) as r`;
+				const turns = await w.rows`select m.content, m.id from messages m where m.user_id = ${w.user.id}
+					and m.role = 'user' and m.content ilike ${`%${q}%`} order by m.created_at desc limit 50`;
+				const [clean] = await w.rows`select flow_coach(${w.user.id},'clean',${JSON.stringify({ turns: [...turns] })}::text::jsonb) as r`;
+				return JSON.stringify([found.r.hits, turns.filter((_: unknown, i: number) => clean.r.keep[i])]);
+			};
+			for (const [old, next, q] of [
+				["I am Will", "I am Will from Brighton", "Remember"],
+				["my blood type is A", "my blood type is B", "blood"],
+				["Alice manages Bob", "Bob manages Alice", "Alice"],
+			]) {
+				await newChat(w);
+				await say(w, `Remember that ${old}`);
+				await accept(w);
+				const [saved] = await w.rows`select m.content from memories f join messages m on m.id = f.source_message_id
+					where f.user_id = ${w.user.id} and f.content = ${old} and f.deleted_at is null`;
+				assert.equal(saved?.content, `Remember that ${old}`);
+				assert((await given(q)).includes(old), "a live fact may be found");
+				await w.navigate("memory");
+				await expect(memory()).toHaveValue(old);
+				await memory().fill(next);
+				await w.button("Save correction").click();
+				await expect(w.page.locator(".saved")).toHaveText("Saved");
+				assert.deepEqual(await contents(w), [next]);
+				assert(!(await given(q)).includes(`that ${old}`), "corrected");
+				w.page.once("dialog", (d) => void d.accept());
+				await w.page.getByRole("button", { name: "Forget", exact: true }).click();
+				await expect(memory()).toHaveCount(0);
+				assert.deepEqual(await contents(w), []);
+				assert(!(await given(q)).includes(old), "forgotten");
+				await fits(w);
+			}
+		},
+	},
+	{
+		name: "a saved card keeps its undo",
+		needs: ["no old wording comes back"],
 		async run(w) {
 			const reopen = () => w.page.locator('button[title="Remember that my plant gets water on Monday"]').first().click();
 			await newChat(w);

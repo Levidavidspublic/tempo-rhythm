@@ -193,6 +193,32 @@ describe("stuck", () => {
     "Give it half an hour",
     "Work on it for two days",
     "קראו שמונה דקות",
+    // The second review's three, then more of each form.
+    "Read for five uninterrupted minutes.",
+    "Read for 2½ minutes.",
+    "Wait for a day.",
+    "Read for 2 1/2 minutes",
+    "Read for 2.5 minutes",
+    "Read for 2,5 minutes",
+    "Read for five good, quiet minutes",
+    "Read for 5 more minutes",
+    "Read 5min",
+    "Take a five-minute walk",
+    "Wait 1,000 seconds",
+    "Set a timer for ten",
+    "Set a timer for 5:00",
+    "Read for a minute or five",
+    "Read for more than two minutes",
+    "Read for minutes",
+    "Work for an hour",
+    "Wait for one whole quiet day",
+    "Work for a week",
+    "Rest all afternoon",
+    "Wait until tomorrow",
+    "Do three 1-minute rounds",
+    "Read for a minute and a half, three times",
+    "קראו שתי דקות וחצי",
+    "חכו יום",
   ];
   const lists = [
     "1. Open the file\n2. Write the title",
@@ -202,6 +228,25 @@ describe("stuck", () => {
     "First, open the file, then write the title",
     "Step 1: open the file",
     "Open the file; write the title",
+    // The second review's one, then every mark, on one line and on its own.
+    "1: Open the file. 2: Write the title.",
+    "1) Open the file 2) Write the title",
+    "1.Open the file 2.Write the title",
+    "1 - Open the file 2 - Write the title",
+    "(1) Open the file (2) Write the title",
+    "#1 Open the file #2 Write the title",
+    "a) Open the file b) Write the title",
+    "a. Open the file b. Write the title",
+    "a: Open the file b: Write the title",
+    "- Open the file - Write the title",
+    "* Open the file * Write the title",
+    "• Open the file • Write the title",
+    "Open the file • Write the title",
+    "Open the file 2) Write the title",
+    "1: Open the file",
+    "①Open the file",
+    "One: open the file. Two: write the title",
+    "First open the file, then write the title",
   ];
   test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
     for (const step of [...tooLong, ...lists]) expect(parseStep(answer(step), []), step).toBeNull();
@@ -212,23 +257,30 @@ describe("stuck", () => {
       "Wait for 30 seconds.",
       "Open the meeting minutes.",
       "Pick one minute to breathe.",
+      "Write a plan for the day.",
+      "Open a file from last week.",
+      "Open the form (page 2) and look.",
+      "Open the file - only open it.",
+      "Write ten words in one minute.",
     ])
       expect(parseStep(answer(step), []), step).toEqual({ step, minutes: 1 });
     // The time on the screen is not shorter than the one in the words.
-    expect(parseStep(answer("Set a timer for two minutes."), [])?.minutes).toBe(2);
+    for (const step of ["Set a timer for two minutes.", "Read for 1.5 minutes", "Read for 1½ minutes", "Read for a minute and a half", "קראו שתי דקות"])
+      expect(parseStep(answer(step), [])?.minutes, step).toBe(step.startsWith("קראו") ? 1 : 2);
   });
   test("after such a step it asks once more, then gives a step of its own", async () => {
     const input = { task: { title: "Report" }, dial: 5, text: "", done: [], tooBig: [] };
-    for (const bad of ["Read for eight minutes.", "Wait for 180 seconds.", "1. Open the file\n2. Write the title"]) {
+    for (const bad of [...tooLong, ...lists]) {
       let asked = 0;
       const again = await stuckStep(input, async () => answer(asked++ ? "Open the report" : bad));
-      expect([asked, again.firstStep]).toEqual([2, "Open the report"]);
+      expect([asked, again.firstStep], bad).toEqual([2, "Open the report"]);
       asked = 0;
       const own = await stuckStep(input, async () => {
         asked++;
         return answer(bad);
       });
-      expect(asked).toBe(2);
+      expect(asked, bad).toBe(2);
+      expect(own.firstStep).toBe("Open what you need for this. Only open it.");
       expect(parseStep(answer(own.firstStep, own.minutes), []), own.firstStep).not.toBeNull();
     }
   });
@@ -397,7 +449,7 @@ describe("chat", () => {
             id: CHAT,
             title: "t",
             messages: [
-              { id: "1", role: "user", content: "My dentist is Dr Levi", created_at: 1 },
+              { id: M1, role: "user", content: "My dentist is Dr Levi", created_at: 1 },
               { id: "2", role: "assistant", content: "Noted.", created_at: 2 },
             ],
           },
@@ -455,6 +507,18 @@ describe("chat", () => {
     await ask("Who is my dentist?", { chatId: CHAT });
     expect(JSON.stringify(prompts)).not.toContain("Dr Levi");
     expect(JSON.stringify(prompts)).toContain("Noted.");
+  });
+  test("the check gets each old turn with the id of its message, and none for a turn from the browser", async () => {
+    const saved = setup([], [true, true]);
+    await saved.ask("Who is my dentist?", { chatId: CHAT });
+    const own = setup([], [true]);
+    await own.ask("Who is my dentist?", { history: [{ role: "user", content: "I am Will", id: M1 }] });
+    const turns = ({ calls }: typeof own) => (calls.find((c) => c.args.op === "clean")?.args.a as Input).turns;
+    expect(turns(saved)).toEqual([
+      { content: "My dentist is Dr Levi", id: M1 },
+      { content: "Noted.", id: null },
+    ]);
+    expect(turns(own)).toEqual([{ content: "I am Will", id: null }]);
   });
   test("when that check fails, no old turn reaches the AI", async () => {
     const { ask, prompts } = setup([]);
