@@ -3,11 +3,11 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 08:26 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 08:27 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
-  wave1/tempo-capture fixing 9863ea0 (Astra re-review FAIL 3: Undo lost for an older card past 200 history rows, same-title notes with different links merged, unsure words dropped under a broad quote; fix round 2 of 3, the last, Opus)
+  wave1/tempo-capture re-reviewing 8425d47 (fix round 2 DONE: Undo kept past 200 rows, case kept in links, unsure words come back; Astra re-review running)
   wave1/tempo-pages fixing 075b1c0 (Opus re-review FAIL 3: a fence typed above other blocks swallows them, Shift+Enter puts words in the wrong block, last checklist item loses its box after a line break; fix round 2 of 3, the last, Astra)
   wave1/tempo-coach re-reviewing de14ad8 (fix round 1 DONE: replaced or forgotten facts kept out, undo survives reload, stuck step capped, only the three ops, tone dial used; Astra re-review running)
   wave1/tempo-reach re-reviewing 14b1ea3 (fix round 1 DONE: no private text in a push, unsubscribe on account change, /sw.js through the gate, pace rule on job messages; Astra re-review running)
@@ -17,8 +17,9 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
 TEST LINK none
 NEEDS AMIT none (boat plan paid 07:41; thank you)
-UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
+UNKNOWN none
 LOG
+08:27 capture fix round 2 DONE at 8425d47; Astra re-review started. DEEPINFRA_API_KEY = SET on boat (supervising chat, 07:59; only the link start script reads it, budget $5 a day)
 08:26 merged wave1/tempo-today at 211784e (13bff8f; Opus re-review PASS). Merged-tree checks started at 13bff8f (wave 0, card times, jobs, link, today; ~/w/reports/merge-13bff8f.md)
 08:19 coach fix round 1 DONE at de14ad8 (~/w/reports/wave1-tempo-coach.md); Astra re-review started. One old test changed by design: it expected any op name to reach SQL, which M4 now forbids
 08:16 reach fix round 1 DONE at 14b1ea3 (~/w/reports/wave1-tempo-reach.md); Astra re-review started
