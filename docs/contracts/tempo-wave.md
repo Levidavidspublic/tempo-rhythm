@@ -255,6 +255,25 @@ No new dependency without the lead.
 - Widths: 390 and 1280. Nothing cut off, nothing scrolls sideways, keyboard focus is visible.
 - State is shown in words, not only in colour.
 
+### Motion references (AMIT, 24 December)
+
+[Open UI, 21ar/open-ui](https://github.com/21ar/open-ui) is a gallery of about 2,400 recorded interactions from real apps, each with a short guide at `guides/references/<code>/DESIGN.md`. It is not a component library, and it has no licence file. So: look, learn how the movement works, and build our own. Copy no code, image, video, icon, mascot, text or layout from it, add no package, and commit no file from it. Fetch single guides, never the whole repo: the recordings are very large.
+
+The polish trees use these, two for each screen at most:
+
+| Tempo screen | Reference codes | What to learn |
+|---|---|---|
+| Today and Calendar, moving a block | 1847992053 (Amie), 1926076783 (Things 3) | One thing stays in place while the rest moves. Letting go outside cancels |
+| How are you feeling? | 1423619683 (How We Feel) | Choosing a feeling can feel gentle. Keep our five steps, with words |
+| Accepting something big | 1590015945 (Opal, hold to commit) | A held press for what is hard to undo. Always with a normal button too |
+| When the coach may speak | 1414418684 (LookUp, time picker) | Setting times by hand on one line |
+| How hard it thinks | 1226705455 (ChatGPT, slider) | One control, three clear stops |
+| The guide, goal 12 | 1641945550 (Bevel), 1779835124 (ChatGPT) | A character that reacts and then rests. Ours is our own drawing |
+| Voice, listening | 1334528278 (ChatGPT) | Listening, thinking and speaking look different |
+| First five minutes | 1337030421 (Tiimo) | One idea on each screen |
+
+The rules above win over any reference: calm ink and paper, nothing that repeats in a regular rhythm, no confetti, streaks or reward sounds, a keyboard way for every gesture, and no movement when reduced motion is on.
+
 ## 9. Test accounts
 
 All local, all invented, on a throwaway database.
