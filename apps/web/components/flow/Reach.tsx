@@ -403,6 +403,7 @@ export function Notifications() {
     <>
       <Newest reach={reach} load={load} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
+      {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}
       {lost && !reach && (
         <section>
           <p>The coach’s messages didn’t load.</p>

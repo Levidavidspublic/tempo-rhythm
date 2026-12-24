@@ -303,11 +303,11 @@ describe("public/sw.js", () => {
 });
 
 describe("on the screen", () => {
-  const show = (node: ReactNode) =>
+  const show = (node: ReactNode, mock = true) =>
     renderToStaticMarkup(
       createElement(
         Context.Provider,
-        { value: { cal: calendar("Europe/Berlin"), mock: true, rows: { nags: [], notifications: [] }, answers: {} } as unknown as View },
+        { value: { cal: calendar("Europe/Berlin"), mock, rows: { nags: [], notifications: [] }, answers: {} } as unknown as View },
         node
       )
     );
@@ -323,6 +323,10 @@ describe("on the screen", () => {
   });
   test("practice says that the coach does not write first", () => {
     expect(show(createElement(Notifications))).toContain("does not write first in practice");
+  });
+  test("says that it is loading, so a slow answer is never a blank screen", () => {
+    expect(show(createElement(Notifications), false)).toContain("Loading the coach’s messages…");
+    expect(show(createElement(Notifications))).not.toContain("Loading");
   });
   test("a browser message opens the same page as the button in the app", () => {
     const paths = Object.values(routes).map((r) => r.path);
