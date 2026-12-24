@@ -4,7 +4,18 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { addCards, Capture, dayWords, openCards, sortedWords } from "../../apps/web/components/flow/Capture";
+import {
+  addCards,
+  alreadyNote,
+  Capture,
+  dayWords,
+  fromBeforeCards,
+  newResultCards,
+  openCards,
+  sortedWords,
+  startsTicked,
+  tickedToSave,
+} from "../../apps/web/components/flow/Capture";
 import { editedSteps, StepsCard } from "../../apps/web/components/flow/Tasks";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
@@ -19,6 +30,7 @@ import {
   readJson,
   readSplit,
   readSteps,
+  sameCaptureThing,
 } from "../../apps/web/lib/server/ops/flow/capture";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -514,4 +526,144 @@ test("the migration adds only a day, and its undo keeps the data", () => {
   expect(up).toContain("add column do_on date");
   for (const sql of [up, undo]) expect(sql).not.toMatch(/\bdrop (table|column|index)\b|\bdelete from\b|\btruncate\b/i);
   expect(undo).toContain("rename column do_on");
+});
+
+describe("already have this", () => {
+  const matches: [string, string][] = [
+    ["Call bank about card", "call the bank about the card"],
+    ["call the bank about the card", "Call bank about card"],
+    ["Buy milk", "buy milk"],
+    ["BUY MILK!", "buy milk"],
+    ["pay rent", "Pay the rent"],
+    ["email Sam", "Email Sam."],
+    ["call mum about rent", "Call mum about the rent"],
+    ["order seeds", "Order the seeds"],
+    ["write the welcome page", "Write welcome page"],
+    ["measure the wall", "Measure wall"],
+    ["ask Noor for photos", "Ask Noor for the photos"],
+    ["buy masking tape", "Buy the masking tape"],
+    ["  Call   bank  about card  ", "call the bank about the card"],
+  ];
+  const differ: [string, string][] = [
+    ["call the bank", "email the bank"],
+    ["buy milk", "buy oat milk for Dana"],
+    ["pay rent", "pay the rent friday"],
+    ["dentist tuesday 15:30", "dentist tuesday 16:00"],
+    ["dentist 2027-02-01", "dentist 2027-02-08"],
+    ["meet Sam at 10:00", "meet Sam at 11:00"],
+    ["call mum", "call dad"],
+    ["buy tape", "buy tapes"],
+    ["order seeds", "order soil"],
+    ["write the welcome page", "read the welcome page"],
+    ["ask Noor for photos", "ask Noor for paint"],
+    ["measure the wall", "paint the wall"],
+    ["Call bank about card", "Call bank about loan"],
+  ];
+  test("at least 12 pairs match, and small words, case, punctuation and word order do not matter", () => {
+    expect(matches.length).toBeGreaterThanOrEqual(12);
+    for (const [a, b] of matches) expect(sameCaptureThing(a, b), `${a} ~ ${b}`).toBe(true);
+    expect(sameCaptureThing("card about bank Call", "call the bank about the card")).toBe(true);
+  });
+  test("at least 12 pairs do not match, including different verbs, extra words, times and dates", () => {
+    expect(differ.length).toBeGreaterThanOrEqual(12);
+    for (const [a, b] of differ) expect(sameCaptureThing(a, b), `${a} !~ ${b}`).toBe(false);
+  });
+  test("other scripts match only after case and spaces", () => {
+    expect(sameCaptureThing("שלום עולם", "שלום עולם")).toBe(true);
+    expect(sameCaptureThing("  שלום   עולם ", "שלום עולם")).toBe(true);
+    expect(sameCaptureThing("שלום עולם", "עולם שלום")).toBe(false);
+    expect(sameCaptureThing("שלום", "שלום עולם")).toBe(false);
+  });
+  test("a new card that matches an open task is kept, named, and not merged", async () => {
+    context = {
+      timeZone: zone,
+      projects: [],
+      openTasks: [{ id: TASK, title: "call the bank about the card", status: "todo" }],
+    };
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "Call bank about card", quote: "Call bank about card", confidence: 1 }],
+    });
+    const out = await call("split", { text: "Call bank about card" });
+    expect(out.proposals).toHaveLength(1);
+    expect(out.proposals[0].title).toBe("Call bank about card");
+    expect(out.proposals[0].status).toBe("pending");
+    expect(out.already).toEqual([{ id: out.proposals[0].id, title: "call the bank about the card" }]);
+    expect(rows).toHaveLength(1);
+    expect(calls.some(({ args }) => args.op === "accept")).toBe(false);
+  });
+  test("a new card that matches a waiting card is kept and named, not dropped", async () => {
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "call the bank about the card", quote: "call the bank about the card", confidence: 1 }],
+    });
+    const first = await call("split", { text: "call the bank about the card" });
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "Call bank about card", quote: "Call bank about card", confidence: 1 }],
+    });
+    const second = await call("split", { text: "Call bank about card" });
+    expect(second.proposals).toHaveLength(1);
+    expect(second.proposals[0].id).not.toBe(first.proposals[0].id);
+    expect(second.already).toEqual([{ id: second.proposals[0].id, title: "call the bank about the card" }]);
+    expect(rows.filter((p) => p.status === "pending")).toHaveLength(2);
+  });
+  test("a done task is not a match, and the new card is a normal card", async () => {
+    context = {
+      timeZone: zone,
+      projects: [],
+      openTasks: [{ id: TASK, title: "pay rent", status: "done" }],
+    };
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "pay rent", quote: "pay rent", confidence: 1 }],
+    });
+    const out = await call("split", { text: "pay rent" });
+    expect(out.proposals).toHaveLength(1);
+    expect(out.already ?? []).toEqual([]);
+  });
+  test("the note uses this owner's saved rows only", async () => {
+    context = { timeZone: zone, projects: [], openTasks: [] };
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "Call bank about card", quote: "Call bank about card", confidence: 1 }],
+    });
+    const out = await call("split", { text: "Call bank about card" });
+    expect(out.already ?? []).toEqual([]);
+    for (const { name, args } of calls) if (name !== "ai_budget") expect(args.u).toBe("owner");
+  });
+  test("two times that differ are not the same thing, even with one title", () => {
+    expect(
+      sameCaptureThing("Dentist", "Dentist", { startsAtMs: cal.at("2027-02-01", "15:30") }, { startsAtMs: cal.at("2027-02-01", "16:00") })
+    ).toBe(false);
+    expect(
+      sameCaptureThing("Dentist", "Dentist", { startsAtMs: cal.at("2027-02-01", "15:30") }, { startsAtMs: cal.at("2027-02-01", "15:30") })
+    ).toBe(true);
+  });
+});
+
+describe("the second dump on the screen", () => {
+  const p = (id: string, status: Proposal["status"] = "pending") => ({ id, status, title: id }) as Proposal;
+  test("the note is plain and names the one they already have", () => {
+    expect(alreadyNote("call the bank about the card")).toBe("You already have this: call the bank about the card");
+  });
+  test("a matching card starts unticked, and Accept all saves only the ticked ones", () => {
+    expect(startsTicked("new", { new: "Buy masking tape" })).toBe(false);
+    expect(startsTicked("fresh", {})).toBe(true);
+    expect(tickedToSave(["a", "b", "c"], { a: true, b: false, c: true })).toEqual(["a", "c"]);
+  });
+  test("old unanswered cards leave the new result as soon as a new text is sent", () => {
+    const cards = [p("old"), p("kept", "accepted"), p("new")];
+    expect(fromBeforeCards(cards, ["old", "kept"]).map((c) => c.id)).toEqual(["old"]);
+    expect(newResultCards(cards, ["old", "kept"]).map((c) => c.id)).toEqual(["kept", "new"]);
+    expect(fromBeforeCards(cards, null).map((c) => c.id)).toEqual([]);
+    expect(newResultCards(cards, null).map((c) => c.id)).toEqual(["old", "kept", "new"]);
+  });
+});
+
+test("split reads this owner's open tasks, and its undo is the function from before", () => {
+  const read = (path: string) => readFileSync(join(ROOT, "insforge", path), "utf8");
+  const body = (sql: string) => sql.slice(sql.indexOf("create or replace function public.flow_capture(")).trim();
+  const up = read("migrations/20261224120000_capture-already.sql");
+  expect(up).toContain("openTasks");
+  expect(up).toContain("user_id=u");
+  expect(up).toContain("status in ('todo','in_progress')");
+  expect(up).toContain("language plpgsql stable");
+  expect(up).not.toMatch(/\b(insert|update|delete|drop|truncate|alter)\b(?!_)/i);
+  expect(body(read("undo/capture_already.sql"))).toBe(body(read("migrations/20261223120100_capture-undo.sql")));
 });

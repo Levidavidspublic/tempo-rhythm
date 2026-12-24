@@ -435,4 +435,94 @@ export const steps: AreaStep[] = [
       await ask("undo", { id: first.proposals[0].id });
     },
   },
+  {
+    name: "a second dump names what is already there and starts unticked",
+    async run(walk) {
+      const { page, navigate, button, rows, user, width } = walk;
+      const title = `Buy masking tape`;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await rows`insert into tasks (user_id, title, status, priority, created_at, updated_at)
+        values (${user.id}, ${title}, 'todo', 'medium', ${stamp}, ${stamp})`;
+      const before = await counts(walk);
+      await navigate("dump");
+      await type(page, page.getByLabel("What’s on your mind?"), messyText);
+      await button("Sort it for me").click();
+      const cardBuy = card(page, title);
+      await cardBuy.getByText("You already have this: Buy masking tape").waitFor();
+      const tick = cardBuy.getByRole("checkbox", { name: "Save this" });
+      await expect(tick).not.toBeChecked();
+      await expect(page.locator('[data-component="ProposalCard"]')).toHaveCount(7);
+      assert.deepEqual(await counts(walk), before);
+      await button("Accept all").click();
+      await expect(cardBuy).toHaveAttribute("data-status", "pending");
+      const still = await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
+      assert.equal(still.length, 1);
+      await tick.check();
+      await button("Accept all").click();
+      await state(page, title, "accepted");
+      const saved = await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
+      assert.equal(saved.length, 2);
+      await act(page, title, "Undo");
+      await state(page, title, "undone");
+      assert.equal((await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`).length, 1);
+      await fits(page);
+      await rows`update tasks set deleted_at = ${Date.now()} where user_id = ${user.id} and title = ${title} and created_at = ${stamp}`;
+      void width;
+    },
+  },
+  {
+    name: "old unanswered cards sit under From before while a new text is sorted",
+    async run(walk) {
+      const { page, navigate, button, propose, rows, user, width } = walk;
+      const oldTitle = `Old card ${width}`;
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${Date.now()}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await propose(
+        [{ kind: "task", title: oldTitle, payload: { title: oldTitle }, confidence: 1, why: null }],
+        { area: "capture", id: null }
+      );
+      await navigate("dump");
+      await card(page, oldTitle).waitFor();
+      await expect(page.getByText(/^From before/)).toHaveCount(0);
+      await type(page, page.getByLabel("What’s on your mind?"), messyText);
+      await button("Sort it for me").click();
+      const heading = page.getByText(/^From before \(\d+\)$/);
+      await heading.waitFor();
+      const fold = page.locator("details.capture-from-before");
+      await expect(fold).not.toHaveAttribute("open", "");
+      await expect(fold.getByRole("heading", { name: oldTitle, exact: true })).toBeHidden();
+      await heading.click();
+      await expect(fold).toHaveAttribute("open", "");
+      await card(page, oldTitle).getByRole("button", { name: "Accept", exact: true }).waitFor();
+      await expect(page.locator(".capture-cards").getByRole("heading", { name: "Buy masking tape", exact: true })).toBeVisible();
+      const waiting = await rows`select title from flow_proposals where user_id = ${user.id} and from_area = 'capture' and status = 'pending' and title = ${oldTitle}`;
+      assert.equal(waiting.length, 1);
+      await fits(page);
+      await act(page, oldTitle, "Reject");
+    },
+  },
+  {
+    name: "another account's task is not a match",
+    async run(walk) {
+      const { page, navigate, button, rows, user, other, width } = walk;
+      const theirs = `Private bank ${width}`;
+      const stamp = Date.now();
+      await rows`insert into tasks (user_id, title, status, priority, created_at, updated_at)
+        values (${other.id}, ${theirs}, 'todo', 'medium', ${stamp}, ${stamp})`;
+      try {
+        await navigate("dump");
+        await type(page, page.getByLabel("What’s on your mind?"), messyText);
+        await button("Sort it for me").click();
+        await page.getByText("Waiting for your yes:").waitFor();
+        await expect(page.getByText(theirs)).toHaveCount(0);
+        await expect(page.getByText("You already have this: " + theirs)).toHaveCount(0);
+        const mine = await rows`select 1 from tasks where user_id = ${user.id} and title = ${theirs} and deleted_at is null`;
+        assert.equal(mine.length, 0);
+      } finally {
+        await rows`update tasks set deleted_at = ${Date.now()} where user_id = ${other.id} and title = ${theirs}`;
+      }
+    },
+  },
 ];
