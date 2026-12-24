@@ -403,7 +403,7 @@ In this order. Each stage starts when the one before it passes on the test link.
 - All secrets are made at install and never shipped. The first person to sign up is the owner. Sign-up is then closed until the owner opens it. No waiting list. Nothing calls home.
 - Proof: a clean machine, only the guide, a stranger's steps, under 30 minutes. Sign in, make a task, restart everything, the task is still there. Back up and restore works.
 - **Claude Code on the person's own server:** they install the real, unmodified program and sign in inside it, themselves. Tempo hands it jobs through the program and reads the results. Tempo never asks for, sees or stores that sign-in. This is only for someone's own server and their own use.
-- **Licence: MIT (AMIT, 24 December), so that more people install it.** Every dependency must allow that. No GPL or AGPL code. Before stage A: find where the first files of `apps/mobile` came from (it still has template scripts) and whether that source allows MIT. UNKNOWN until then.
+- **Licence: MIT (AMIT, 24 December), so that more people install it.** Every dependency must allow that. No GPL or AGPL code. `apps/mobile` started from someone else's template, so MIT does not cover it and it will be replaced (AMIT, 24 December). Stage A starts a new app in a new folder from Expo's own MIT starter. Nothing is copied from `apps/mobile`.
 
 ## 13. Later
 

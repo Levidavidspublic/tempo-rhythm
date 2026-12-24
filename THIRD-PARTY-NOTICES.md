@@ -1,6 +1,8 @@
 # Third-Party Notices
 
 Tempo Flow ships under the MIT License (see `LICENSE`).
+Exception: `apps/mobile` started from someone else's template. The MIT License
+does not cover that folder, and it will be replaced.
 The distributed application bundles the third-party packages listed below.
 Each entry names the package, the version in `bun.lock` at the time of writing,
 its SPDX license identifier, and where the full license text lives.

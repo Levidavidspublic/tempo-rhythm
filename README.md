@@ -147,6 +147,8 @@ Third-party plugins built against the public plugin API (published in Tempo 1.5)
 
 MIT. Full text in [`LICENSE`](./LICENSE). Versions published before 24 December 2026 came under the Business Source License 1.1.
 
+The MIT licence does not cover `apps/mobile`. That folder started from someone else's template and will be replaced.
+
 Third-party packages, fonts and agent skills keep their own licences: see [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) and the licence file beside each one. The MIT licence covers the code. It gives no right to use the Tempo Flow name or logo to present another product as Tempo Flow.
 
 Copyright © 2026 Amit Levin.
