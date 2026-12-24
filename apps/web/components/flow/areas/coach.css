@@ -1,2 +1,12 @@
 /* Styles of the coach area only. flow.css loads after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] .coach-step {
+  display: grid;
+  gap: var(--tp-space-2);
+  padding-inline-start: var(--tp-space-4);
+  border-inline-start: 3px solid var(--tp-seal);
+}
+.tf[data-tempo-flow] .coach-stuck ul {
+  margin: 0;
+  padding-inline-start: var(--tp-space-5);
+}

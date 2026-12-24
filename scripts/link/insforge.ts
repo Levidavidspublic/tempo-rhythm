@@ -2,19 +2,27 @@
 // Only sign-in is simulated. Every read, write, grant, function and row rule runs in the throwaway
 // Postgres. Two things differ from the test fixture: sessions are saved, so they outlive a restart,
 // and a call is refused by the database's own grants instead of a list of names in this file.
+// People are the rows of auth.users. The first right code makes one, and the server's key makes one with a password.
 import { randomInt } from "node:crypto";
 import type { SQL } from "bun";
 import { strict as assert } from "node:assert";
-import type { Account } from "./database";
 
 const ACCESS_MS = 12 * 3_600_000;
 const REFRESH_MS = 30 * 86_400_000;
 const CODE_MS = 10 * 60_000;
 const MAX_TRIES = 5;
+/** Codes kept for addresses that are not test accounts. The oldest go first. */
+const MAX_OTHERS = 200;
 
 export type Mail = { code: string; at: number; tries: number };
 
-/** Sign-in codes for the test accounts only. Nothing is ever sent, and other addresses are not kept. */
+/** The address as the app writes it, or null. */
+function addressIn(value: unknown) {
+	const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+	return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
+/** Sign-in codes for any address that asks. Nothing is ever sent. The test accounts are always listed. */
 export function makeInbox(addresses: string[], now = Date.now) {
 	const codes = new Map<string, Mail>();
 	const live = (email: string) => {
@@ -22,8 +30,12 @@ export function makeInbox(addresses: string[], now = Date.now) {
 		return mail && now() - mail.at < CODE_MS && mail.tries < MAX_TRIES ? mail : null;
 	};
 	return {
-		request(email: unknown) {
-			if (typeof email !== "string" || !addresses.includes(email)) return;
+		request(value: unknown) {
+			const email = addressIn(value);
+			if (!email) return;
+			codes.delete(email); // A new code goes to the end of the line.
+			const others = [...codes.keys()].filter((one) => !addresses.includes(one));
+			for (const [i, one] of others.entries()) if (!live(one) || i <= others.length - MAX_OTHERS) codes.delete(one);
 			codes.set(email, { code: String(randomInt(1_000_000)).padStart(6, "0"), at: now(), tries: 0 });
 		},
 		/** True once for the right code. */
@@ -37,7 +49,14 @@ export function makeInbox(addresses: string[], now = Date.now) {
 			codes.delete(email);
 			return true;
 		},
-		list: () => addresses.map((email) => ({ email, mail: live(email) })),
+		/** The test accounts, then everyone else with a code that still works, newest first. */
+		list: () => [
+			...addresses.map((email) => ({ email, mail: live(email) })),
+			...[...codes.keys()]
+				.reverse()
+				.filter((email) => !addresses.includes(email) && live(email))
+				.map((email) => ({ email, mail: live(email) })),
+		],
 	};
 }
 export type Inbox = ReturnType<typeof makeInbox>;
@@ -94,57 +113,100 @@ export function toSql(url: URL, method: string, body: Record<string, unknown>) {
 	return { sql: `with rows as (${statement}) select coalesce(json_agg(rows),'[]'::json) as result from rows`, params };
 }
 
-export async function makeInsforge(db: SQL, accounts: Account[], inbox: Inbox, service: string, log: (line: string) => void) {
+type User = { id: string; email: string; email_verified: boolean };
+
+export async function makeInsforge(db: SQL, inbox: Inbox, service: string, log: (line: string) => void) {
 	// The app's own roles have no right to this schema.
 	await db`create table if not exists link.sessions(token text primary key, kind text not null, login uuid not null, user_id uuid not null, expires_at timestamptz not null)`;
-	const publicUser = ({ id, email }: Account) => ({ id, email, emailVerified: true });
+	await db`create table if not exists link.passwords(user_id uuid primary key references auth.users(id) on delete cascade, hash text not null)`;
+	const publicUser = ({ id, email, email_verified }: User) => ({ id, email, emailVerified: email_verified });
+
+	/** The person a right code belongs to. The code proves the email, and the first one makes the account. */
+	async function proven(email: string): Promise<User> {
+		const [made] = await db`insert into auth.users(email, email_verified) values(${email}, true) on conflict (email) do nothing returning id, email, email_verified`;
+		if (made) return made;
+		// Written only when it changes, so an account that is already proven stays exactly as it is.
+		await db`update auth.users set email_verified = true where email = ${email} and not email_verified`;
+		const [user] = await db`select id, email, email_verified from auth.users where email = ${email}`;
+		return user;
+	}
+	/** Null when someone has this email already. The password is kept as a hash only. */
+	async function withPassword(email: string, password: string): Promise<User | null> {
+		const hash = await Bun.password.hash(password);
+		return db.begin(async (tx) => {
+			const [made] = await tx`insert into auth.users(email, email_verified) values(${email}, true) on conflict (email) do nothing returning id, email, email_verified`;
+			if (made) await tx`insert into link.passwords values(${made.id}, ${hash})`;
+			return made ?? null;
+		});
+	}
+	async function byPassword(email: string, password: unknown): Promise<User | null> {
+		if (typeof password !== "string" || !password) return null;
+		const [row] = await db`select u.id, u.email, u.email_verified, p.hash from auth.users u join link.passwords p on p.user_id = u.id where u.email = ${email}`;
+		return row && (await Bun.password.verify(password, row.hash)) ? row : null;
+	}
 
 	async function issue(kind: "access" | "refresh", login: string, userId: string) {
 		const expires = Date.now() + (kind === "access" ? ACCESS_MS : REFRESH_MS);
-		const payload = Buffer.from(JSON.stringify({ sub: userId, exp: Math.floor(expires / 1000) })).toString("base64url");
+		// The token's own id matters: an agent account's data opens only for a token that has one.
+		const claims = { sub: userId, role: "authenticated", jti: crypto.randomUUID(), iat: Math.floor(Date.now() / 1000), exp: Math.floor(expires / 1000) };
+		const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
 		const token = `e30.${payload}.${crypto.randomUUID()}`;
 		await db`insert into link.sessions values(${token}, ${kind}, ${login}, ${userId}, ${new Date(expires)})`;
 		return token;
 	}
 	async function session(kind: "access" | "refresh", token: unknown) {
 		if (typeof token !== "string" || !token) return null;
-		const [row] = await db`select login, user_id from link.sessions where token = ${token} and kind = ${kind} and expires_at > now()`;
-		const account = row && accounts.find((a) => a.id === row.user_id);
-		return account ? { account, login: row.login as string } : null;
+		const [row] = await db`select s.login, u.id, u.email, u.email_verified from link.sessions s join auth.users u on u.id = s.user_id
+			where s.token = ${token} and s.kind = ${kind} and s.expires_at > now()`;
+		if (!row) return null;
+		// Only tokens that were issued here are in the table, so what this one says is true.
+		return { user: row as User, login: row.login as string, claims: Buffer.from(token.split(".")[1]!, "base64url").toString() };
 	}
 
 	/** Answers one SDK call. `url` has no prefix: /api/auth/... or /api/database/... */
 	return async function insforge(req: Request, url: URL): Promise<Response> {
 		const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "no-store" } });
 		try {
-			const body = await req.json().catch(() => ({}));
+			const body = (await req.json().catch(() => null)) ?? {};
+			const token = req.headers.get("authorization")?.slice(7) ?? "";
 			const route = req.method + " " + url.pathname;
 			if (route === "POST /api/auth/email/send-otp") {
 				inbox.request(body.email);
 				return json({ success: true });
 			}
+			// Making an account needs the server's own key, and makes one whose email counts as proven.
+			if (route === "POST /api/auth/users") {
+				if (token !== service || body.autoConfirm !== true) return json({}, 403);
+				const email = addressIn(body.email);
+				if (!email || typeof body.password !== "string" || !body.password) return json({}, 400);
+				const user = await withPassword(email, body.password);
+				return user ? json({ user: publicUser(user), accessToken: null }) : json({}, 409);
+			}
 			if (route === "POST /api/auth/sessions") {
-				const account = accounts.find((a) => a.email === body.email);
-				if (!account || body.method !== "otp" || !inbox.use(account.email, body.otp)) return json({}, 401);
+				const email = addressIn(body.email);
+				let user: User | null = null;
+				if (email && body.method === "otp") user = inbox.use(email, body.otp) ? await proven(email) : null;
+				// The SDK's own password sign-in names no method.
+				else if (email && (body.method === "password" || body.method === undefined)) user = await byPassword(email, body.password);
+				if (!user) return json({}, 401);
 				const login = crypto.randomUUID();
 				return json({
-					user: publicUser(account),
-					accessToken: await issue("access", login, account.id),
-					refreshToken: await issue("refresh", login, account.id),
+					user: publicUser(user),
+					accessToken: await issue("access", login, user.id),
+					refreshToken: await issue("refresh", login, user.id),
 				});
 			}
 			if (route === "POST /api/auth/refresh") {
-				const token = body.refresh_token ?? body.refreshToken;
-				const found = await session("refresh", token);
+				const refresh = body.refresh_token ?? body.refreshToken;
+				const found = await session("refresh", refresh);
 				if (!found) return json({ message: "signed out" }, 401);
 				// The refresh token stays the same, so two tabs that refresh at once both keep their session.
-				return json({ user: publicUser(found.account), accessToken: await issue("access", found.login, found.account.id), refreshToken: token });
+				return json({ user: publicUser(found.user), accessToken: await issue("access", found.login, found.user.id), refreshToken: refresh });
 			}
-			const token = req.headers.get("authorization")?.slice(7) ?? "";
 			const admin = token === service && url.pathname.startsWith("/api/database/rpc/");
 			const found = admin ? null : await session("access", token);
 			if (!admin && !found) return json({ message: "signed out" }, 401);
-			if (found && url.pathname === "/api/auth/sessions/current" && req.method === "GET") return json({ user: publicUser(found.account) });
+			if (found && url.pathname === "/api/auth/sessions/current" && req.method === "GET") return json({ user: publicUser(found.user) });
 			if (found && (route === "POST /api/auth/logout" || route === "DELETE /api/auth/sessions/current")) {
 				await db`delete from link.sessions where login = ${found.login}`;
 				return json({ success: true });
@@ -153,7 +215,8 @@ export async function makeInsforge(db: SQL, accounts: Account[], inbox: Inbox, s
 			const result = await db.begin(async (tx) => {
 				if (found) {
 					await tx`set local role authenticated`;
-					await tx`select set_config('request.jwt.claim.sub', ${found.account.id}, true), set_config('request.jwt.claim.role', 'authenticated', true)`;
+					await tx`select set_config('request.jwt.claim.sub', ${found.user.id}, true), set_config('request.jwt.claim.role', 'authenticated', true),
+						set_config('request.jwt.claims', ${found.claims}, true)`;
 				} else await tx`set local role project_admin`;
 				const [row] = await tx.unsafe(sql, params);
 				return row.result;

@@ -181,6 +181,9 @@ export function sameOriginSignOut(request: Request) {
     !request.headers.has("next-action");
 }
 
+/** The wave 3 areas, each with its own POST /api/flow/<area> (docs/specs/tempo-wave/wave3.md). */
+export const wave3Areas = ["rooms", "updates", "keys", "guide"] as const;
+
 /**
  * The API paths an approved beta session may POST to. Exact paths only. Each route checks the
  * session again itself. Everything else stays closed (docs/contracts/tempo-wave.md section 3).
@@ -190,7 +193,24 @@ export const BETA_API_POSTS: ReadonlySet<string> = new Set([
   "/api/chat",
   "/api/sources/upload",
   "/api/sources/link",
+  ...wave3Areas.map((area) => `/api/flow/${area}`),
+  "/api/rooms",
+  "/api/ai-keys",
 ]);
+
+/** Signed in but not approved: these screens answer 404, so the person is not told that they exist. */
+export const HIDDEN_FROM_PENDING: ReadonlySet<string> = new Set([
+  "/chat",
+  "/jobs",
+  "/rooms",
+  "/needs-you",
+  "/agents",
+  "/settings/ai-keys",
+  "/guide",
+]);
+
+/** One room's address, an id and nothing else. Hidden in the same way. */
+export const ROOM_PATH = /^\/rooms\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /**
  * The access area. Its handler lives beside the sign-in pages, so the proxy sends this address there.

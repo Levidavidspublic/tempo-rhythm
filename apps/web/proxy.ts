@@ -2,7 +2,7 @@ import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server
 import { betaRoute } from "./components/flow/routes";
 import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
-import { isAccessAdmin, readBetaIdentity } from "./lib/access/session";
+import { isAccessAdmin, isAgent, readBetaIdentity } from "./lib/access/session";
 import { betaAccess, type BetaIdentity } from "./lib/insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "./lib/insforge/server-session";
 import {
@@ -29,8 +29,10 @@ import {
   cronAllowed,
   decideComingSoon,
   decideLaunchRequest,
+  HIDDEN_FROM_PENDING,
   isBetaStaticAsset,
   requestSurface,
+  ROOM_PATH,
   TICK_PATH,
 } from "./lib/surface";
 
@@ -150,6 +152,10 @@ function publicSurfaceResponse(request: NextRequest, decision: ComingSoonDecisio
 const PAID_PATH =
   /^\/(?:checkout|success|billing|pricing|premium|upgrade|plans|subscription|settings\/(?:billing|subscription))(?:\/|$)|^\/api\/checkout/i;
 
+/** The agent account works alone on made-up data: no rooms, no approvals in them, no keys and no paying. */
+const CLOSED_TO_AGENT =
+  /^\/(?:rooms|needs-you|settings\/ai-keys|billing|api\/(?:rooms|ai-keys|flow\/(?:rooms|keys)))(?:\/|$)/;
+
 export async function betaProxy(
   request: NextRequest,
   read: (request: NextRequest) => Promise<BetaIdentity> = readBetaIdentity
@@ -227,7 +233,8 @@ export async function betaProxy(
   }
   if (access !== "approved") {
     // Someone who is signed in but not approved is not told that these screens exist.
-    if (access !== "signed-out" && (pathname === "/chat" || pathname === "/jobs")) return closed();
+    if (access !== "signed-out" && (HIDDEN_FROM_PENDING.has(pathname) || ROOM_PATH.test(pathname)))
+      return closed();
     const response =
       reading && !apiRequest
         ? NextResponse.redirect(
@@ -238,6 +245,8 @@ export async function betaProxy(
     return response;
   }
 
+  // The same 404 as the admin's screen below gives it, for every method.
+  if (isAgent(identity) && CLOSED_TO_AGENT.test(pathname)) return closed();
   if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return closed();
 
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.

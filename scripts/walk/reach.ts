@@ -36,7 +36,7 @@ async function twice(walk: AreaWalk, ahead: number, time: string) {
 	const now = (await clock(walk)).at(ahead, time);
 	const before = await walk.rows`select id from coach_outreach where user_id = ${walk.user.id} and sent_at = ${now}`;
 	assert.equal(before.length, 0);
-	for (let i = 0; i < 2; i++) assert.deepEqual((await walk.tick(now)).data, { ok: true, reach: "ok", jobs: "ok" });
+	for (let i = 0; i < 2; i++) assert.deepEqual((await walk.tick(now)).data, { ok: true, reach: "ok", jobs: "ok", updates: "ok" });
 	return walk.rows`select id, kind, body, state from coach_outreach where user_id = ${walk.user.id} and sent_at = ${now}`;
 }
 /** Opens a screen and waits until the coach's messages are on it. Before that, "nothing there" proves nothing. */
