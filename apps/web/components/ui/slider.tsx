@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import type * as React from "react";
 import { cn } from "@/lib/utils";
 import { Slider as SliderPrimitive } from "radix-ui";
 
@@ -10,14 +10,15 @@ function Slider({
   value,
   min = 0,
   max = 100,
+  name,
+  disabled,
   "aria-label": label,
   "aria-labelledby": labelledBy,
+  "aria-describedby": describedBy,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root>) {
-  const _values = React.useMemo(
-    () => (Array.isArray(value) ? value : Array.isArray(defaultValue) ? defaultValue : [min, max]),
-    [value, defaultValue, min, max]
-  );
+  // One handle for each value. With no value Radix starts at the lowest one, so that is one handle.
+  const handles = (value ?? defaultValue ?? [min]).length;
 
   return (
     <SliderPrimitive.Root
@@ -26,6 +27,9 @@ function Slider({
       value={value}
       min={min}
       max={max}
+      disabled={disabled}
+      // Radix sends the value of a slider that is off. A form must not: no name, no entry.
+      name={disabled ? undefined : name}
       className={cn(
         "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col",
         className
@@ -45,13 +49,14 @@ function Slider({
           )}
         />
       </SliderPrimitive.Track>
-      {Array.from({ length: _values.length }, (_, index) => (
+      {Array.from({ length: handles }, (_, index) => (
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
           key={index}
           // The handle is what a screen reader meets, so it gets the name.
           aria-label={label}
           aria-labelledby={labelledBy}
+          aria-describedby={describedBy}
           className="block size-6 shrink-0 cursor-grab rounded-full border-2 border-primary bg-card shadow-raise ring-ring/50 transition-shadow hover:ring-4 disabled:pointer-events-none disabled:opacity-50"
         />
       ))}

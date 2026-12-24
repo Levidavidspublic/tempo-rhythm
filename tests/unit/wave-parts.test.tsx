@@ -74,20 +74,112 @@ const fixture = `
   createRoot(document.querySelector("main")).render(<All />);
 `;
 
+// Every part that has a value, by itself: one form for each, one that is off, and one inside a fieldset that is off.
+const values = `
+  /** @jsxRuntime classic */
+  /** @jsx React.createElement */
+  /** @jsxFrag React.Fragment */
+  import React, { useState } from "${web}/node_modules/react";
+  import { createRoot } from "${web}/node_modules/react-dom/client";
+  import { Context, Field, Select as List } from "${flow}/ui";
+  import { Checkbox } from "${web}/components/ui/checkbox";
+  import { Combobox } from "${web}/components/ui/combobox";
+  import { DatePicker } from "${web}/components/ui/date-picker";
+  import { Progress } from "${web}/components/ui/progress";
+  import { RadioGroup, RadioGroupItem } from "${web}/components/ui/radio-group";
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "${web}/components/ui/select";
+  import { Slider } from "${web}/components/ui/slider";
+  import { Switch } from "${web}/components/ui/switch";
+  import { Tabs, TabsContent, TabsList, TabsTrigger } from "${web}/components/ui/tabs";
+  import { ToggleGroup, ToggleGroupItem } from "${web}/components/ui/toggle-group";
+  const towns = [{ value: "haifa", label: "Haifa" }, { value: "eilat", label: "Eilat" }];
+  const Town = (p) => { const [v, set] = useState("haifa"); return <Combobox label="Town" name="town" items={towns} value={v} onValueChange={set} {...p} />; };
+  const Day = (p) => { const [v, set] = useState("2026-12-24"); return <DatePicker label="Day" name="day" value={v} onValueChange={set} {...p} />; };
+  const Held = (p) => { const [v, set] = useState(4); return <Field label="Held" name="held" type="range" min={0} max={10} value={v} onChange={(e) => set(Number(e.target.value))} {...p} />; };
+  const parts = {
+    range: (p) => <Field label="Range" name="range" type="range" min={2} max={8} {...p} />,
+    set: (p) => <Field label="Set" name="set" type="range" min={0} max={10} defaultValue={7} {...p} />,
+    held: (p) => <Held {...p} />,
+    plain: (p) => <Slider aria-label="Plain" name="plain" {...p} />,
+    pair: (p) => <Slider aria-label="Pair" name="pair" defaultValue={[20, 60]} {...p} />,
+    list: (p) => <List label="List" name="list" items={{ a: "Ann", b: "Ben" }} defaultValue="b" {...p} />,
+    select: (p) => <Select name="select" defaultValue="b" {...p}><SelectTrigger aria-label="Select"><SelectValue /></SelectTrigger>
+      <SelectContent><SelectItem value="a">Ann</SelectItem><SelectItem value="b">Ben</SelectItem></SelectContent></Select>,
+    ticked: (p) => <Checkbox aria-label="Ticked" name="ticked" value="yes" defaultChecked {...p} />,
+    empty: (p) => <Checkbox aria-label="Empty" name="empty" {...p} />,
+    on: (p) => <Switch aria-label="On" name="on" defaultChecked {...p} />,
+    off: (p) => <Switch aria-label="Off" name="off" {...p} />,
+    radio: (p) => <RadioGroup aria-label="Radio" name="radio" defaultValue="b" {...p}><RadioGroupItem value="a" aria-label="Ann" /><RadioGroupItem value="b" aria-label="Ben" /></RadioGroup>,
+    unset: (p) => <RadioGroup aria-label="Unset" name="unset" {...p}><RadioGroupItem value="a" aria-label="Ann" /><RadioGroupItem value="b" aria-label="Ben" /></RadioGroup>,
+    town: (p) => <Town {...p} />,
+    day: (p) => <Day {...p} />,
+  };
+  function Values() {
+    return <Context.Provider value={{ screen: "tasks", mock: true }}><div className="content">
+      {Object.entries(parts).map(([name, draw]) => <React.Fragment key={name}>
+        <form id={name}>{draw({})}</form>
+        <form id={name + "-off"}>{draw({ disabled: true })}</form>
+        <form id={name + "-shut"}><fieldset disabled>{draw({})}</fieldset></form>
+      </React.Fragment>)}
+      <form id="none"><Tabs defaultValue="b"><TabsList><TabsTrigger value="a">Ann</TabsTrigger><TabsTrigger value="b">Ben</TabsTrigger><TabsTrigger value="c" disabled>Cat</TabsTrigger></TabsList>
+        <TabsContent value="a">About Ann</TabsContent><TabsContent value="b">About Ben</TabsContent></Tabs>
+        <Field label="Odd" id="odd" className="mine" dir="rtl" aria-describedby="why" type="range" min={0} max={5} step={2} />
+        <ToggleGroup type="single" defaultValue="b" aria-label="Toggles"><ToggleGroupItem value="a">One</ToggleGroupItem><ToggleGroupItem value="b">Two</ToggleGroupItem></ToggleGroup></form>
+      <Progress aria-label="Some" value={2} max={4} /><Progress aria-label="Percent" value={30} />
+      <Progress aria-label="Under" value={-3} max={4} /><Progress aria-label="Over" value={9} max={4} />
+      <Progress aria-label="Zero" value={0} max={4} /><Progress aria-label="No tasks" value={0} max={0} />
+      <Progress aria-label="Waiting" max={4} /><Progress aria-label="Null" value={null} />
+    </div></Context.Provider>;
+  }
+  createRoot(document.querySelector("main")).render(<Values />);
+`;
+
+// The Workspace itself, with a save and a reload that take their time.
+const slow = `
+  /** @jsxRuntime classic */
+  /** @jsx React.createElement */
+  import React from "${web}/node_modules/react";
+  import { createRoot } from "${web}/node_modules/react-dom/client";
+  import { LocaleProvider } from "${web}/components/providers/LocaleProvider";
+  import { ThemeProvider } from "${web}/components/providers/ThemeProvider";
+  import { Workspace } from "${flow}/App";
+  import { practice } from "${web}/lib/insforge/flow/practice";
+  const { client, account, signOut } = practice();
+  const uid = account.user.id;
+  account.profile = await client.updateProfile(uid, { onboardedAt: 1 });
+  for (const title of ["First", "Second", "Third"])
+    await client.create(uid, "tasks", { id: crypto.randomUUID(), title, status: "todo", priority: "medium", dueAt: Date.now() });
+  const { update, list } = client;
+  const wait = () => new Promise((done) => setTimeout(done, 400));
+  client.update = async (...a) => { await wait(); return update(...a); };
+  client.list = async (...a) => { if (window.saving) await wait(); if (window.broken) throw new Error("offline"); return list(...a); };
+  window.saving = true;
+  createRoot(document.querySelector("main")).render(<LocaleProvider><ThemeProvider>
+    <Workspace session={{ status: "approved", client, account }} mock path="/tasks" exit={signOut} invalidate={signOut} />
+  </ThemeProvider></LocaleProvider>);
+`;
+
 let browser: Browser;
 let js = "";
+let valuesJs = "";
+let slowJs = "";
 let css = "";
 beforeAll(async () => {
   // Bundled in its own process, so it shares nothing with the other tests of this run.
   const folder = mkdtempSync(join(tmpdir(), "wave-parts-"));
-  try {
-    writeFileSync(join(folder, "fixture.tsx"), fixture);
+  const bundle = (source: string) => {
+    writeFileSync(join(folder, "fixture.tsx"), source);
     const made = spawnSync([
       process.execPath, "build", join(folder, "fixture.tsx"), "--target", "browser", "--minify",
-      "--define", 'process.env={"NODE_ENV":"production"}',
+      "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text",
     ]);
     if (!made.success) throw new Error(made.stderr.toString());
-    js = made.stdout.toString();
+    return made.stdout.toString();
+  };
+  try {
+    js = bundle(fixture);
+    valuesJs = bundle(values);
+    slowJs = bundle(slow);
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -118,7 +210,7 @@ type Win = {
   setPair: (pair: { items: Record<string, string>; value: string }) => void;
 };
 
-async function open(width = 1280, theme = "light") {
+async function open(width = 1280, theme = "light", script = js) {
   const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390 });
   page.setDefaultTimeout(15000);
   const errors: string[] = [];
@@ -134,8 +226,8 @@ async function open(width = 1280, theme = "light") {
   );
   await page.goto("http://127.0.0.1/");
   await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: js, type: "module" });
-  await page.getByRole("button", { name: "Open sheet" }).waitFor();
+  await page.addScriptTag({ content: script, type: "module" });
+  await page.locator(".content button").first().waitFor();
   return {
     page,
     log: () => page.evaluate(() => (window as unknown as Win).log),
@@ -164,6 +256,7 @@ describe("what the server draws", () => {
     expect(renderToStaticMarkup(h(Area, { label: "A" }))).toMatch(/dir="auto" rows="5"|rows="5" dir="auto"/);
     expect(renderToStaticMarkup(h(Empty, null, "No plans yet."))).toContain("No plans yet.");
     expect(renderToStaticMarkup(h(Empty))).not.toContain("<button");
+    expect(renderToStaticMarkup(h(Empty)).match(/[.!?](?=\s|<)/g)).toHaveLength(1);
   });
   test("the parts use tokens, one primitive base and no second theme", () => {
     const folder = join(web, "components/ui");
@@ -366,6 +459,84 @@ describe("the sheet", () => {
   }, 60000);
 });
 
+describe("the focus after a sheet, with a save that takes its time", () => {
+  for (const width of [390, 1280])
+    for (const by of ["keyboard", "thumb"] as const) {
+      const start = async () => {
+        const t = await open(width, "light", slowJs);
+        const row = (name: string) => t.page.locator(".row").getByRole("button", { name, exact: true });
+        const sheet = t.page.getByRole("dialog", { name: "Task details" });
+        const press = async (what: ReturnType<Page["locator"]>) => {
+          if (by === "thumb") return width === 390 ? what.tap() : what.click();
+          await what.focus();
+          await t.page.keyboard.press("Enter");
+        };
+        const show = async (name: string) => {
+          await press(row(name));
+          await sheet.waitFor();
+        };
+        const choose = async (list: string, name: string) => {
+          await press(sheet.getByRole("combobox", { name: list, exact: true }));
+          await press(option(t.page, name));
+          await option(t.page, name).waitFor({ state: "detached" });
+        };
+        const save = async () => {
+          await press(sheet.getByRole("button", { name: "Save", exact: true }));
+          await sheet.waitFor({ state: "detached" });
+          // The list still loads: what opened the sheet is off, so this is the moment that went wrong.
+          expect(await t.page.locator(".content > fieldset").getAttribute("aria-busy")).toBe("true");
+        };
+        const rested = () => t.page.locator(".content > fieldset[aria-busy=false]").waitFor();
+        return { ...t, row, sheet, press, show, choose, save, rested };
+      };
+      test(`${width}, ${by}: back on the task after a save, Escape and Close`, async () => {
+        const t = await start();
+        await t.show("Second");
+        await t.choose("Priority", "Low");
+        await t.save();
+        await seen(t.row("Second")).toBeFocused();
+        await t.show("Second");
+        await t.page.keyboard.press("Escape");
+        await seen(t.row("Second")).toBeFocused();
+        await t.show("Second");
+        await t.press(t.sheet.getByRole("button", { name: "Close", exact: true }));
+        await seen(t.row("Second")).toBeFocused();
+        await t.close();
+      }, 60000);
+      test(`${width}, ${by}: a task marked done gives the focus to the next one, and the last to the heading`, async () => {
+        const t = await start();
+        for (const [name, next] of [["Second", "Third"], ["Third", ""], ["First", ""]]) {
+          await t.show(name);
+          await t.choose("Status", "Done");
+          await t.save();
+          await seen(next ? t.row(next) : t.page.getByRole("heading", { name: /^Open ·/ })).toBeFocused();
+        }
+        await t.close();
+      }, 60000);
+      test(`${width}, ${by}: who went somewhere else stays there`, async () => {
+        const t = await start();
+        await t.show("First");
+        await t.save();
+        const skip = t.page.getByRole("link", { name: "Skip to content" });
+        await skip.focus();
+        await t.rested();
+        await t.page.waitForTimeout(200);
+        await seen(skip).toBeFocused();
+        await t.close();
+      }, 60000);
+    }
+  test("a list that could not load again gives the focus to the page, not to nothing", async () => {
+    const t = await open(1280, "light", slowJs);
+    await t.page.getByRole("button", { name: "First", exact: true }).press("Enter");
+    await t.page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).press("Enter");
+    await t.page.getByRole("dialog").waitFor({ state: "detached" });
+    await t.page.evaluate(() => Object.assign(window, { broken: true }));
+    await t.page.getByRole("alert").waitFor();
+    await seen(t.page.locator("#flow-content")).toBeFocused();
+    await t.close();
+  }, 60000);
+});
+
 test("the search list and the day picker work by keyboard, and refuse a day before the first", async () => {
   const t = await open();
   await t.page.getByRole("combobox", { name: "City: Haifa" }).focus();
@@ -385,6 +556,202 @@ test("the search list and the day picker work by keyboard, and refuse a day befo
   expect(await t.page.locator("input[name=planned]").inputValue()).toBe("2026-12-25");
   await t.close();
 }, 60000);
+
+/** What a form would send, in order. */
+const entries = (page: Page, form: string) =>
+  page.locator(`form#${form}`).evaluate((el) => [...new FormData(el as HTMLFormElement)].map(([key, value]) => `${key}=${value}`));
+const sends = (page: Page, form: string, wanted: string[]) => seen.poll(() => entries(page, form)).toEqual(wanted);
+const reset = (page: Page, form: string) => page.locator(`form#${form}`).evaluate((el) => (el as HTMLFormElement).reset());
+
+describe("a value is drawn, said and sent the same", () => {
+  for (const width of [390, 1280])
+    test(`progress at ${width}: the bar is as long as the value says, and no value looks like waiting`, async () => {
+      const t = await open(width, "light", valuesJs);
+      const bar = async (name: string) => {
+        const el = t.page.getByRole("progressbar", { name, exact: true });
+        return el.evaluate((root) => {
+          const [all, part] = [root, root.firstElementChild!].map((e) => e.getBoundingClientRect());
+          const shown = Math.max(0, Math.min(all.right, part.right) - Math.max(all.left, part.left));
+          return [Math.round((shown / all.width) * 100), root.getAttribute("aria-valuenow"), root.getAttribute("aria-valuemax"), root.getAttribute("data-state")];
+        });
+      };
+      await t.page.waitForFunction(() => document.getAnimations().every((a) => a.playState === "finished" || a.effect?.getTiming().iterations === Infinity));
+      expect(await bar("Some")).toEqual([50, "2", "4", "loading"]);
+      expect(await bar("Percent")).toEqual([30, "30", "100", "loading"]);
+      expect(await bar("Under")).toEqual([0, "0", "4", "loading"]);
+      expect(await bar("Zero")).toEqual([0, "0", "4", "loading"]);
+      expect(await bar("Over")).toEqual([100, "4", "4", "complete"]);
+      // "0 of 0 tasks" is an empty bar, not an error.
+      expect(await bar("No tasks")).toEqual([0, "0", "100", "loading"]);
+      for (const name of ["Waiting", "Null"]) {
+        const [shown, now, , state] = await bar(name);
+        expect([now, state]).toEqual([null, "indeterminate"]);
+        expect(shown).toBeGreaterThan(5);
+        expect(await t.page.getByRole("progressbar", { name, exact: true }).locator("*").evaluate((el) => getComputedStyle(el).animationName)).not.toBe("none");
+      }
+      expect(await t.page.getByRole("progressbar", { name: "Some" }).getAttribute("aria-valuetext")).toBe("2 of 4");
+      expect(await t.page.getByRole("progressbar", { name: "Percent" }).getAttribute("aria-valuetext")).toBe("30%");
+      await t.close();
+    }, 60000);
+
+  test("each part sends one entry, the one a person sees, and nothing when it is off", async () => {
+    const t = await open(1280, "light", valuesJs);
+    const start: Record<string, string[]> = {
+      range: ["range=5"], set: ["set=7"], held: ["held=4"], plain: ["plain=0"], pair: ["pair[]=20", "pair[]=60"],
+      list: ["list=b"], select: ["select=b"], ticked: ["ticked=yes"], empty: [], on: ["on=on"], off: [],
+      radio: ["radio=b"], unset: [], town: ["town=haifa"], day: ["day=2026-12-24"], none: [],
+    };
+    const wrong: string[] = [];
+    for (const [form, wanted] of Object.entries(start))
+      for (const [id, want] of [[form, wanted], [`${form}-off`, []], [`${form}-shut`, []]] as const) {
+        if (form === "none" && id !== form) continue;
+        const got = await entries(t.page, id);
+        if (String(got) !== String(want)) wrong.push(`${id}: ${got}`);
+      }
+    expect(wrong).toEqual([]);
+    await t.close();
+  }, 60000);
+
+  test("a range field with no value starts where the browser's own does, and keeps what the screen gave it", async () => {
+    const t = await open(1280, "light", valuesJs);
+    const native = await t.page.evaluate(() =>
+      [[2, 8, 1], [0, 5, 2]].map(([min, max, step]) => {
+        const box = document.createElement("div");
+        box.innerHTML = `<input type="range" min="${min}" max="${max}" step="${step}">`;
+        return box.querySelector("input")!.value;
+      })
+    );
+    const odd = t.page.getByRole("slider", { name: "Odd" });
+    expect([(await entries(t.page, "range"))[0], await odd.getAttribute("aria-valuenow")]).toEqual([`range=${native[0]}`, native[1]]);
+    expect(await odd.getAttribute("aria-describedby")).toBe("why");
+    const root = t.page.locator("#odd");
+    expect(await root.getAttribute("dir")).toBe("rtl");
+    await seen(root).toHaveClass(/\bmine\b/);
+    await t.close();
+  }, 60000);
+
+  for (const width of [390, 1280])
+    test(`a slider at ${width}: by key, by thumb and after a reset, one entry for each handle`, async () => {
+      const t = await open(width, "light", valuesJs);
+      const handles = (form: string) => t.page.locator(`form#${form} [role=slider]:visible`);
+      const said = (form: string) => handles(form).evaluateAll((all) => all.map((el) => el.getAttribute("aria-valuenow")));
+      const both = async (form: string, name: string, wanted: string[]) => {
+        await sends(t.page, form, wanted.map((v) => `${name}=${v}`));
+        await seen.poll(() => said(form)).toEqual(wanted);
+      };
+      for (const [form, first, next, last] of [["range", "5", "6", "8"], ["set", "7", "8", "10"], ["plain", "0", "1", "100"]]) {
+        expect(await t.page.locator(`form#${form} [role=slider]`).count()).toBe(1);
+        await handles(form).focus();
+        await t.page.keyboard.press("ArrowRight");
+        await both(form, form, [next]);
+        const track = (await t.page.locator(`form#${form} [data-slot=slider]`).boundingBox())!;
+        const y = track.y + track.height / 2;
+        await t.page.mouse.move(track.x + 12, y);
+        await t.page.mouse.down();
+        await t.page.mouse.move(track.x + track.width - 1, y, { steps: 4 });
+        await t.page.mouse.up();
+        await both(form, form, [last]);
+        await reset(t.page, form);
+        await both(form, form, [first]);
+      }
+      await handles("pair").first().focus();
+      await t.page.keyboard.press("ArrowRight");
+      await both("pair", "pair[]", ["21", "60"]);
+      await handles("pair").last().focus();
+      await t.page.keyboard.press("End");
+      await both("pair", "pair[]", ["21", "100"]);
+      await reset(t.page, "pair");
+      await both("pair", "pair[]", ["20", "60"]);
+      await handles("held").focus();
+      await t.page.keyboard.press("ArrowRight");
+      await both("held", "held", ["5"]);
+      await t.close();
+    }, 60000);
+
+  test("a finger beside a small box still reaches it", async () => {
+    const t = await open(390, "light", valuesJs);
+    const reach = (what: ReturnType<Page["locator"]>, up: number) =>
+      what.evaluate((el, up) => {
+        // By itself, as in a row 44 high: the forms of this page stand closer than that.
+        for (const form of document.querySelectorAll("form")) form.style.margin = form.contains(el) ? "60px 20px" : "0";
+        el.scrollIntoView({ block: "center" });
+        const box = el.getBoundingClientRect();
+        return [-up, up].every((by) => document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2 + by) === el);
+      }, up);
+    expect(await reach(t.page.locator("form#ticked button"), 21)).toBe(true);
+    expect(await reach(t.page.locator("form#on button"), 21)).toBe(true);
+    // Two in a column share the room between them, so neither takes the other's press.
+    expect(await reach(t.page.locator("form#radio").getByRole("radio", { name: "Ann" }), 15)).toBe(true);
+    expect(await reach(t.page.locator("form#radio").getByRole("radio", { name: "Ben" }), 15)).toBe(true);
+    await t.close();
+  }, 60000);
+
+  test("the other parts: changed, said and put back", async () => {
+    const t = await open(1280, "light", valuesJs);
+    const at = (form: string) => t.page.locator(`form#${form}`);
+    for (const [form, value] of [["ticked", "yes"], ["on", "on"], ["empty", "on"], ["off", "on"]]) {
+      const control = at(form).locator("button");
+      const starts = form === "ticked" || form === "on";
+      const is = async (on: boolean) => {
+        await seen(control).toHaveAttribute("aria-checked", String(on));
+        await sends(t.page, form, on ? [`${form}=${value}`] : []);
+      };
+      await is(starts);
+      await control.press("Space");
+      await is(!starts);
+      await reset(t.page, form);
+      await is(starts);
+    }
+    for (const [form, starts] of [["radio", ["radio=b"]], ["unset", []]] as const) {
+      await at(form).getByRole("radio", { name: "Ann" }).click();
+      await seen(at(form).getByRole("radio", { name: "Ann" })).toHaveAttribute("aria-checked", "true");
+      await seen(at(form).getByRole("radio", { name: "Ben" })).toHaveAttribute("aria-checked", "false");
+      await sends(t.page, form, [`${form}=a`]);
+      await reset(t.page, form);
+      await seen(at(form).getByRole("radio", { name: "Ben" })).toHaveAttribute("aria-checked", String(form === "radio"));
+      await sends(t.page, form, [...starts]);
+    }
+    for (const form of ["list", "select"]) {
+      const list = at(form).locator("[data-slot=select-trigger]");
+      await seen(list).toHaveText("Ben");
+      await list.click();
+      await seen(option(t.page, "Ben")).toHaveAttribute("aria-selected", "true");
+      await option(t.page, "Ann").click();
+      await seen(list).toHaveText("Ann");
+      await sends(t.page, form, [`${form}=a`]);
+      await reset(t.page, form);
+      await seen(list).toHaveText("Ben");
+      await sends(t.page, form, [`${form}=b`]);
+    }
+    // The screen holds these two, so clearing the form leaves them, and what is seen is still what is sent.
+    await at("town").getByRole("combobox", { name: "Town: Haifa" }).click();
+    await option(t.page, "Eilat").click();
+    await sends(t.page, "town", ["town=eilat"]);
+    await reset(t.page, "town");
+    await at("town").getByRole("combobox", { name: "Town: Eilat" }).waitFor();
+    await sends(t.page, "town", ["town=eilat"]);
+    await at("day").getByRole("button").click();
+    await t.page.locator("[data-slot=calendar] td[data-day='2026-12-25'] button").click();
+    await at("day").getByRole("button", { name: /^Day: Fri/ }).waitFor();
+    await sends(t.page, "day", ["day=2026-12-25"]);
+    await reset(t.page, "day");
+    await sends(t.page, "day", ["day=2026-12-25"]);
+
+    const tab = (name: string) => t.page.getByRole("tab", { name });
+    await seen(tab("Ben")).toHaveAttribute("aria-selected", "true");
+    await tab("Ben").focus();
+    await t.page.keyboard.press("ArrowRight");
+    await seen(tab("Ann")).toHaveAttribute("aria-selected", "true");
+    await seen(tab("Ben")).toHaveAttribute("aria-selected", "false");
+    await seen(t.page.getByRole("tabpanel", { name: "Ann" })).toHaveText("About Ann");
+    expect(await tab("Cat").isDisabled()).toBe(true);
+    await t.page.getByRole("radio", { name: "One" }).click();
+    await seen(t.page.getByRole("radio", { name: "One" })).toHaveAttribute("aria-checked", "true");
+    await seen(t.page.getByRole("radio", { name: "Two" })).toHaveAttribute("aria-checked", "false");
+    await sends(t.page, "none", []);
+    await t.close();
+  }, 60000);
+});
 
 /** Contrast of every text on the page against what is really behind it. */
 function faint() {
