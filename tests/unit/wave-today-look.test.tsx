@@ -93,6 +93,10 @@ describe("the wooden rule", () => {
     expect(parts.map((p) => p.name)).toEqual(["Morning", "Afternoon", "Evening"]);
     expect(parts.map((p) => p.placed.map((x) => x.id))).toEqual([["a"], [], ["b"]]);
     expect(cal.time(parts[1].start) + "-" + cal.time(parts[1].end)).toBe("12:00-18:00");
+    // What is free around the drawn hours is said too.
+    expect([parts[0].freeBefore, parts[0].freeAfter]).toEqual([undefined, at("12:00") - 3600000 === parts[0].end ? at("12:00") : undefined]);
+    expect(cal.time(parts[2].freeBefore!)).toBe("19:00");
+    expect(parts[2].freeAfter).toBe(cal.startOfDay("2026-12-28"));
     // A part of the day that is over is not drawn again.
     expect(rule([], at("19:10"), { inParts: true }).parts.map((p) => p.name)).toEqual(["Evening"]);
     // Something that runs past noon stays whole, in the part where it starts.

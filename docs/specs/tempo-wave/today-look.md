@@ -1,0 +1,68 @@
+# Today, the look
+
+Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wave4/tempo-today-look`, on the shared parts. Awaiting independent review. No operation, table or migration changed.
+
+## Where things are
+
+| File | What |
+|---|---|
+| `components/flow/Today.tsx` | The page: the coach's word, three things, the day, the rest. And the small day |
+| `components/flow/Plan.tsx` | `useDay` (mood, ideas, small day; Plan uses it too), `SmallSteps`, the block editor |
+| `components/today/rule.ts` | Where everything stands on the rule. No screen, no clock of its own |
+| `components/today/DayRule.tsx` | The rule on the screen, and moving a block |
+| `components/today/coach-word.ts` | The coach's one or two sentences. No model is asked |
+| `components/today/three.ts` | Which three things, and that they keep their place |
+| `components/today/TaskLine.tsx`, `MoodPick.tsx`, `use-message.ts` | A task row and its ink stroke, the five feelings, whether a message waits |
+
+### The rule in another day view
+
+```tsx
+<DayRule day="2026-12-27" cal={calendar(zone)} items={items} open={(item) => …} move={(item, startsAtMs) => …} />
+```
+
+`items` are `RuleItem`s: id, title, start and end as instants, `kind`, `status`. Without `move` nothing can be moved. `inParts` gives morning, afternoon and evening; by default that is so below 1180 pixels.
+
+## The bar
+
+| Bar | How it works now | Checked by |
+|---|---|---|
+| B1 | One or two sentences with a reason: the small day, the running timer, all three done, an idea that waits, what is on now, the free time before the next thing, the mood, the next task. With nothing: "What’s one small step?" | `wave-today-look`: ten scenes, each at most two sentences |
+| B2 | Rows with thin lines. The first unfinished one is open: its step, Start, "I'm stuck". The step is the saved one, else the next item of its checklist, else a plain one. "2 more" opens the rest. What was added in the last ten minutes stays in sight as "just added" | same file, in a browser |
+| B3 | Below | same file, and the walk |
+| B4 | One filled button: Start. With no task it is "Add task". The feeling is one small button with five words in it. The small day shows one thing and one step; "Pick another small thing" shows the other two. Under it: "The coach left you a message", "A reminder is waiting", "1 more thing is waiting", and "Show the full day" | same file, and the walk |
+| B5 | All there, below the three things or beside them | the walk's older steps |
+| B6 | One stroke on each line of the title, drawn once when it is ticked. The rows keep their places. Reduced motion shows it without drawing it | same file |
+| B7 | A grey shape until the day is read, on Today and on Plan. Then the small day or the full one. The numbers are in the report | same file |
+| B8 | Below | same file, and the walk |
+
+**B3, the rule.** A card starts at its time and is as long as its time. A very short one needs room for its words, so its card is taller; the blue line on the wood then still shows the true length. Things at the same time stand side by side, never on each other. The rule begins an hour before the page was opened, and it does not jump at the next hour. What ended before that is under "Earlier today". Pressing a block opens its editor with Finish, Skip, Reopen and Remove. An event opens the calendar, as before. To move: drag the handle by quarter hours, or press it (or Enter) and type a time. Escape lets go without a move. All places come from instants, so days of 23 and 25 hours are right.
+
+**B8.** S1: `range`, an operation that was there, reads the day on the screen's clock when the plan has another one. The first step then shows on a small day too. S2: a walk step moves a block by keyboard with two zones. A small day waits while a form is open, also when the answer to a low mood comes late, and says so.
+
+## What moved
+
+| Before | Now |
+|---|---|
+| Mood 1 to 5 | "Feeling okay": very low, low, okay, good, very good |
+| "1 or 2 keeps it small. 3 to 5 shows the full plan." and the other lines about it | the same in words, inside that button; beside it when a form is open or the mood could not be read |
+| "Next up" | the first of "Three things today" |
+| "Start this step", "Close" | "Start". The new step takes the place of the old one, so there is nothing to close |
+| chips: minutes, energy, project; description | minutes in the row; the rest under the step |
+| "Steady" and "Resting" under the metronome | gone from the page. The drawing says it, and "Steady" is still in the bar at the top |
+| "Agenda", a block opened Plan | "Your day", a block opens its editor here. "Plan my day" is beside the heading |
+| "Drag Move up or down by 15 minutes, or tap to choose a time." | "Drag ⇕ by 15 minutes, or tap it to choose a time." |
+| "Planned" on a block | said to a screen reader. On the screen a block has a word only when it is now, over, done or skipped |
+| "Intention", "Energy" as sections | one line under "Three things today" |
+| "Tasks" | "Three things today", "2 more" |
+| "Later" | "Left over from before". New beside "Bring to today": Tomorrow, No date, Let it go |
+| "Three main things", with Suggest my day | "Ideas for your day". Plan keeps the old heading |
+| "Three small things", "Pick any one. It’s fine to stop there." | "One small thing", "It’s fine to stop there." With the others open it is the old sentence |
+| a small day hid messages and new tasks | said in words, see B4 |
+
+New: "Earlier today", "Show the full day", "Back to the small day".
+
+## Choices
+
+- "Show the full day" does not change the feeling, because the person did not say it changed. It lasts until the page is loaded again. To keep it, there would have to be an operation.
+- The filled buttons in the coach's message and in the ideas are quiet on Today only, in `today.css`.
+- The rule makes nine hours fit at 1366 by 768. A longer day scrolls inside its own sheet.

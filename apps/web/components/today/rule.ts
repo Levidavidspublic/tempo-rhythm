@@ -37,6 +37,9 @@ export type Part = {
   placed: Placed[];
   free: { start: number; end: number; top: number; height: number }[];
   now?: number;
+  /** Free time before and after what is drawn, up to this moment. Only in parts, where the rule is short. */
+  freeBefore?: number;
+  freeAfter?: number;
 };
 
 const MINUTE = 60000;
@@ -168,7 +171,12 @@ export function ruleDay({
     }
     const a = hourOf(Math.max(start, Math.min(here[0].start, inside ? now : here[0].start)));
     const b = Math.max(until, inside ? hourAfter(now + 1) : 0);
-    parts.push(part(name, a, b, here, 72, 46));
+    const half = 30 * MINUTE;
+    parts.push({
+      ...part(name, a, b, here, 72, 46),
+      ...(a - (live ? Math.max(start, since) : start) >= half && { freeBefore: a }),
+      ...(end - b >= half && { freeAfter: end }),
+    });
     begun = Math.max(end, b);
   }
   return { earlier, parts };

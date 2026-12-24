@@ -226,13 +226,15 @@ function RulePart({ part, cal, live, item }: {
   item: (placed: Part["placed"][number]) => ReactNode;
 }) {
   const dates = words(cal.timeZone);
-  if (part.name && !part.placed.length)
-    return (
-      <div className="rule-free rule-empty">
-        {part.now === undefined && !live ? "Free" : `Free until ${part.name === "Evening" ? "the end of the day" : dates.time(part.end)}`}
-      </div>
-    );
+  const freeUntil = (ms: number) => (
+    <div className="rule-free rule-empty">
+      Free until {part.name === "Evening" && ms === part.end ? "the end of the day" : dates.time(ms)}
+    </div>
+  );
+  if (part.name && !part.placed.length) return live ? freeUntil(part.end) : <div className="rule-free rule-empty">Free</div>;
   return (
+    <>
+    {part.freeBefore !== undefined && freeUntil(part.freeBefore)}
     <div className="rule" data-rule data-long={part.height} data-hour={part.scale} style={{ height: long(part.height) }}>
       <div aria-hidden="true">
         <span className="rule-wood" />
@@ -258,6 +260,9 @@ function RulePart({ part, cal, live, item }: {
         </div>
       )}
     </div>
+    {part.freeAfter !== undefined &&
+      (part.name === "Evening" ? <div className="rule-free rule-empty">Free until the end of the day</div> : freeUntil(part.freeAfter))}
+    </>
   );
 }
 
