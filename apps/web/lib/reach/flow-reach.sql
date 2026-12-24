@@ -225,6 +225,26 @@ begin
   perform pg_temp.ok(jsonb_array_length(sent) = 1 and sent #>> '{0,body}' = 'Your job is done.', 'in the morning');
 end $$;
 
+-- A moved block never fires its old time, also when its message was snoozed.
+do $$
+declare id text; b uuid; sent jsonb;
+begin
+  b := pg_temp.block('a', 'Moved later', '2027-04-05 10:00', 60);
+  perform pg_temp.tick('2027-04-05 08:30');
+  id := pg_temp.tick('2027-04-05 10:00') #>> '{0,id}';
+  perform pg_temp.r('a', 'answer', jsonb_build_object('id', id, 'action', 'snooze', 'minutes', 10));
+  update public.time_blocks set starts_at_ms = pg_temp.at('2027-04-05 15:00'), ends_at_ms = pg_temp.at('2027-04-05 16:00') where time_blocks.id = b;
+  perform pg_temp.ok(pg_temp.tick('2027-04-05 10:10') = '[]', 'the old time is not said again');
+  sent := pg_temp.tick('2027-04-05 15:00');
+  perform pg_temp.ok(jsonb_array_length(sent) = 1 and sent #>> '{0,id}' <> id and sent #>> '{0,body}' like '%15:00%', 'only the new time');
+  -- Snoozed again, moved, and both due in one tick: one message, with the new time.
+  id := sent #>> '{0,id}';
+  perform pg_temp.r('a', 'answer', jsonb_build_object('id', id, 'action', 'snooze', 'minutes', 30));
+  update public.time_blocks set starts_at_ms = pg_temp.at('2027-04-05 15:30'), ends_at_ms = pg_temp.at('2027-04-05 16:30') where time_blocks.id = b;
+  sent := pg_temp.tick('2027-04-05 15:30');
+  perform pg_temp.ok(jsonb_array_length(sent) = 1 and sent #>> '{0,body}' like '%15:30%', 'one message with the new time');
+end $$;
+
 -- Browsers: one owner per browser, soft delete, and only the owner's messages reach it.
 do $$
 declare sub jsonb; other jsonb; sent jsonb; id uuid;

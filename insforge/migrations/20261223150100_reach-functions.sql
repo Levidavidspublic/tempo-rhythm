@@ -166,10 +166,12 @@ begin
   closes := public.reach_ms((day+1)::timestamp at time zone zone);
 
   -- What the person asked to hear again. It is the same message, so it takes no new place in the day.
+  -- A block that was moved has a new moment of its own, so its old time is never said again.
   for c in select * from public.coach_outreach where user_id=u and state='snoozed' and due_at <= now_ms order by due_at,id loop
     if c.sent_at < opens or (c.kind = 'start' and not exists(
         select from public.time_blocks x left join public.tasks t on t.user_id=u and t.id=x.task_id
-        where x.user_id=u and x.id=split_part(c.once_key,':',2)::uuid and x.deleted_at is null and x.status='planned'
+        where x.user_id=u and x.id=split_part(c.once_key,':',2)::uuid
+          and x.starts_at_ms=split_part(c.once_key,':',3)::bigint and x.deleted_at is null and x.status='planned'
           and (t.id is null or (t.deleted_at is null and t.status in ('todo','in_progress'))))) then
       -- Its moment is over. Close it without a word.
       update public.coach_outreach set state='opened',updated_at=now_ms where id=c.id;
