@@ -9,6 +9,34 @@ import { cardDeadline, SmallSteps, suggestionState } from "../../apps/web/compon
 import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
 import { dragMinutes } from "../../apps/web/components/flow/Calendar";
 
+import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
+import { suggestionClock } from "../../scripts/walk/today";
+
+test("walk suggestions fit both clocks at every half hour and before 21, 22 and 23 UTC", () => {
+  const samples = Array.from({ length: 48 }, (_, i) => i * 30);
+  for (const hour of [21, 22, 23])
+    for (let i = 10; i > 0; i--) samples.push(hour * 60 - i);
+  for (const minute of [...samples, 1439]) {
+    const now = Date.UTC(2026, 11, 24, 0, minute, 59, 999);
+    const { plan, preference, date, start, edit, twelveHourKeys } = suggestionClock(now);
+    const cal = calendar(plan);
+    const person = calendar(preference);
+    const proposed = cal.at(date, start);
+    const edited = cal.at(date, edit);
+    expect(proposed).toBeGreaterThan(now + 2 * 3600000);
+    expect(edited - proposed).toBe(15 * 60000);
+    expect(person.at(date, start) - proposed).toBe(3600000);
+    for (const zone of [cal, person]) {
+      for (const at of [now, now + 41 * 60000, proposed, edited, edited + 20 * 60000])
+        expect(zone.date(at)).toBe(date);
+    }
+    const tomorrow = shift(date, 1);
+    expect(cal.date(cal.at(tomorrow, start) + 15 * 60000)).toBe(tomorrow);
+    const hour = Number(twelveHourKeys.slice(0, 2)) % 12 + (twelveHourKeys.endsWith("p") ? 12 : 0);
+    expect(String(hour).padStart(2, "0") + ":" + twelveHourKeys.slice(2, 4)).toBe(edit);
+  }
+});
+
 test("today sends its operations to its own SQL function, for the owner it was given", async () => {
   const calls: unknown[] = [];
   await today({
