@@ -40,6 +40,7 @@ export const steps: AreaStep[] = [
       await button("Edit brief").click();
       await page.getByLabel("Purpose", { exact: true }).fill(brief);
       await button("Save brief").click();
+      await button("Edit brief").waitFor();
       await page.getByText(brief, { exact: true }).waitFor();
       const rooms = await rows`select r.id,b.purpose from rooms r join room_briefs b on r.id=b.room_id
         where r.user_id=${user.id} and r.title=${title(width)}`;

@@ -138,3 +138,18 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.tf[data-tempo-flow] [data-component="RoomView"] > section,
+.tf[data-tempo-flow] [data-component="RoomView"] .room-editor {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  padding-inline: 0;
+}
+.tf[data-tempo-flow] .room-member > span:first-child {
+  min-width: 7rem;
+}
+@media (max-width: 36rem) {
+  .tf[data-tempo-flow] .room-member > span:first-child {
+    flex-basis: 100%;
+  }
+}
