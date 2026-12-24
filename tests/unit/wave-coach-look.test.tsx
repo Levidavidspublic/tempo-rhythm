@@ -16,7 +16,7 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
     import {createRoot} from "${web}/node_modules/react-dom/client";
     import {Context} from "${web}/components/flow/ui";
     import {Coach, Chat} from "${web}/components/flow/Coach";
-    const view={uid:"local",id:"",mock:location.pathname==="/practice",rows:{coach_settings:[]},client:{list:async()=>[]}};
+    const view={uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
     const Screen=location.pathname==="/chat"?Chat:Coach;
     createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Screen/></Context.Provider>);
   `,
@@ -90,6 +90,10 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
       await box.press("Shift+Enter");
       await open("chat");
       await check(box).toHaveValue("שלום\n");
+      const settings = page.getByRole("button", { name: "Settings", exact: true });
+      await settings.click();
+      await check(page.getByText("Coach intensity · 7")).toBeVisible();
+      await settings.click();
       await box.press("Enter");
       await check(box).toHaveValue("שלום\n");
       await page.getByRole("button", { name: "Try again", exact: true }).click();

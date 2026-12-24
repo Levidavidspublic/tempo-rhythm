@@ -195,11 +195,31 @@ export function Coach() {
 
 function Conversation({ storageKey }: { storageKey: string }) {
   const { mock, id, rows, run, create, update, day, cal, client, uid } = useFlow();
-  const settings = rows.coach_settings[0];
+  // Only /coach preloads this table. The other address uses the same account-scoped read.
+  const [loadedId, setLoadedId] = useState<string | null>();
+  const [loadError, setLoadError] = useState(false);
+  const settings = rows.coach_settings?.[0];
+  const settingsId = settings?._id ?? loadedId;
   const [dial, set] = useState(settings?.dial ?? 5);
   const [text, draft] = useState("");
   const [proposal, review] = useState("");
   const [panel, show] = useState(id && !mock ? "step" : "");
+  useEffect(() => {
+    if (rows.coach_settings || loadedId !== undefined || panel !== "options") return;
+    let live = true;
+    setLoadError(false);
+    client.list(uid, "coach_settings").then(
+      (list) => {
+        if (!live) return;
+        setLoadedId(list[0]?._id ?? null);
+        set(list[0]?.dial ?? 5);
+      },
+      () => live && setLoadError(true)
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, uid, panel, rows.coach_settings, loadedId]);
   const [ids, renew] = useState<string[]>([]);
   const [storageError, warn] = useState(false);
   useEffect(() => {
@@ -334,32 +354,39 @@ function Conversation({ storageKey }: { storageKey: string }) {
             <To screen="history" />
           </div>
           <h2>Coach intensity</h2>
-          <Mascot pose={dial < 4 ? "leaning" : "steady"} />
-          <Field
-            label={`${"Coach intensity"} · ${dial}`}
-            type="range"
-            min={0}
-            max={10}
-            value={dial}
-            onChange={(e) => set(Number(e.target.value))}
-          />
-          <div className="line">
-            <Button onClick={() => set(Math.max(0, dial - 2))}>
-              Bad day · {dial} → {Math.max(0, dial - 2)}
-            </Button>
-            <Button
-              onClick={() =>
-                run(() =>
-                  settings
-                    ? update("coach_settings", settings._id, { dial })
-                    : create("coach_settings", { dial })
-                )
-              }
-            >
-              Save dial
-            </Button>
-          </div>
-
+          {loadError ? (
+            <p role="alert">Coach intensity didn’t load. Reopen Settings to try again.</p>
+          ) : !rows.coach_settings && loadedId === undefined ? (
+            <output>Loading coach intensity…</output>
+          ) : (
+            <>
+              <Mascot pose={dial < 4 ? "leaning" : "steady"} />
+              <Field
+                label={`${"Coach intensity"} · ${dial}`}
+                type="range"
+                min={0}
+                max={10}
+                value={dial}
+                onChange={(e) => set(Number(e.target.value))}
+              />
+              <div className="line">
+                <Button onClick={() => set(Math.max(0, dial - 2))}>
+                  Bad day · {dial} → {Math.max(0, dial - 2)}
+                </Button>
+                <Button
+                  onClick={() =>
+                    run(async () => {
+                      if (settingsId) return update("coach_settings", settingsId, { dial });
+                      const saved = await create("coach_settings", { dial });
+                      if (!rows.coach_settings) setLoadedId(saved);
+                    })
+                  }
+                >
+                  Save dial
+                </Button>
+              </div>
+            </>
+          )}
           {!mock && <Nowledge />}
         </>
       )}
