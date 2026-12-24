@@ -1,7 +1,9 @@
-import { Fragment, type Node } from "@milkdown/kit/prose/model";
-import { parserCtx, defaultValueCtx, Editor, editorViewCtx, editorViewOptionsCtx, preserveSourceCtx, rootCtx } from "@milkdown/kit/core";
-import { commonmark } from "@milkdown/kit/preset/commonmark";
-import { gfm, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
+import { Fragment, type Node, Slice } from "@milkdown/kit/prose/model";
+import { remarkStringifyOptionsCtx, parserCtx, defaultValueCtx, Editor, editorViewCtx, editorViewOptionsCtx, preserveSourceCtx, rootCtx } from "@milkdown/kit/core";
+import { commonmark, emphasisStarInputRule, emphasisUnderscoreInputRule, strongInputRule } from "@milkdown/kit/preset/commonmark";
+import { strikethroughInputRule, gfm, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
+import { clipboard } from "@milkdown/kit/plugin/clipboard";
+import { newBlockId } from "../../../lib/editor/markdown-model";
 import { history } from "@milkdown/kit/plugin/history";
 import { listener, listenerConfigCtx, listenerCtx } from "@milkdown/kit/plugin/listener";
 import { $node, $remark, replaceAll, getMarkdown } from "@milkdown/kit/utils";
@@ -10,6 +12,19 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { parseTempoBlocks } from "@tempo/utils";
 
+
+// Reserve standalone Python-style names for literal text. Other strong
+// spans, including **bold**, still use the Markdown parser.
+const identifier = /^__[A-Za-z]\w*__$/;
+const literalNames = $remark("literalNames", () => () => (tree, file) => {
+  for (const paragraph of tree.children) {
+    if (paragraph.type !== "paragraph" || paragraph.children.length !== 1) continue;
+    const child = paragraph.children[0];
+    if (child.type !== "strong" || !child.position) continue;
+    const value = String(file).slice(child.position.start.offset, child.position.end.offset);
+    if (identifier.test(value)) paragraph.children = [{ type: "text", value }];
+  }
+});
 
 // Only a root json tempo fence belongs to the page. A code example in a
 // quote or a list stays code. Keep the payload out of the editable DOM.
@@ -36,7 +51,11 @@ const tempo = $node("tempo", () => ({
       state.addNode("code", undefined, node.attrs.payload, { lang: "json", meta: "tempo" });
     },
   },
-  toDOM: () => ["div", "Tempo block"],
+  toDOM: node => ["div", { "data-tempo": node.attrs.payload }],
+  parseDOM: [{
+    tag: "div[data-tempo]",
+    getAttrs: dom => ({ payload: dom.getAttribute("data-tempo") }),
+  }],
 }));
 
 function taskView(payload: string, tick?: (id: string) => void) {
@@ -66,6 +85,41 @@ function taskView(payload: string, tick?: (id: string) => void) {
   return { dom, stopEvent: () => true };
 }
 
+// A cut transfers each task identity once. Copies (including a second
+// paste or a paste after undoing the cut) must be independently tickable.
+function taskClipboard() {
+  const cut = new Set<string>();
+  return {
+    handleDOMEvents: {
+      copy() { cut.clear(); return false; },
+      cut(view: EditorView) {
+        cut.clear();
+        view.state.selection.content().content.descendants(node => {
+          if (node.type.name === "tempo") cut.add(node.attrs.payload);
+        });
+        return false;
+      },
+    },
+    transformPasted(slice: Slice, view: EditorView) {
+      const blocks: Node[] = [];
+      view.state.doc.descendants(node => {
+        if (node.type.name === "tempo") cut.delete(node.attrs.payload);
+      });
+      slice.content.forEach(node => {
+        if (node.type.name === "tempo" && !cut.delete(node.attrs.payload)) {
+          const [part, extra] = parseTempoBlocks("```json tempo\n" + node.attrs.payload + "\n```");
+          if (!extra && part?.kind === "valid" && part.block.type === "task") {
+            const payload = JSON.stringify({ ...JSON.parse(node.attrs.payload), id: newBlockId() });
+            node = node.type.create({ payload });
+          }
+        }
+        blocks.push(node);
+      });
+      return new Slice(Fragment.from(blocks), slice.openStart, slice.openEnd);
+    },
+  };
+}
+
 export const pageMarkdown = getMarkdown();
 
 export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void) {
@@ -73,10 +127,23 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
     .config(ctx => {
       ctx.set(defaultValueCtx, body);
       ctx.set(preserveSourceCtx, true);
+      ctx.update(remarkStringifyOptionsCtx, options => {
+        const text = options.handlers!.text!;
+        return { ...options, handlers: { ...options.handlers,
+          text(node, parent, state, info) {
+            // Neither a spaced multiplication sign nor a standalone
+            // identifier needs escaping in our paragraph grammar.
+            if (parent?.type === "paragraph" && parent.children.length === 1 &&
+                (identifier.test(node.value) || /^\d+(?: \* \d+)+(?: = \d+)?$/.test(node.value))) return node.value;
+            return text(node, parent, state, info);
+          },
+        } };
+      });
     })
-    .use(commonmark).use(gfm).use(tempoFences).use(tempo).use(history);
+    .use(commonmark.filter(rule => rule !== emphasisStarInputRule && rule !== emphasisUnderscoreInputRule && rule !== strongInputRule))
+    .use(gfm.filter(rule => rule !== strikethroughInputRule)).use(literalNames).use(tempoFences).use(tempo).use(history);
   if (!root) return editor;
-  return editor.use(taskCheckboxPlugin).use(listener).config(ctx => {
+  return editor.use(clipboard).use(taskCheckboxPlugin).use(listener).config(ctx => {
     ctx.set(rootCtx, root);
     ctx.set(listenerConfigCtx, { debounce: 0 });
     ctx.get(listenerCtx).markdownUpdated((ctx, text) => {
@@ -88,6 +155,7 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
     });
     ctx.set(editorViewOptionsCtx, {
       attributes: { "aria-label": "Page content" },
+      ...taskClipboard(),
       handleKeyDown: pageKey,
       handleTextInput: pageInput,
       nodeViews: {
@@ -123,10 +191,20 @@ function pageKey(view: EditorView, event: KeyboardEvent) {
     }
     return false;
   }
-  if (parent.type.name !== "paragraph" || $from.depth !== 1) return false;
+  if (parent.type.name !== "paragraph") return false;
   const before = parent.textBetween(0, $from.parentOffset, "", "\n");
   const marker = /(?:^|\n)(?:```|~~~)([\w.+-]*)$/.exec(before);
   if (!marker) return false;
+  if ($from.depth !== 1) {
+    if ($from.depth !== 3 || $from.node(-1).type.name !== "list_item" || marker.index ||
+        $from.parentOffset !== parent.content.size || $from.parent !== $from.node(-1).firstChild) return false;
+    return liftListItem(schema.nodes.list_item)(view.state, lifted => {
+      const start = lifted.selection.$from.before();
+      const block = schema.node("code_block", { language: marker[1] });
+      lifted.replaceWith(start, lifted.selection.$from.after(), block);
+      view.dispatch(lifted.setSelection(TextSelection.create(lifted.doc, start + 1)).scrollIntoView());
+    });
+  }
   // Until Enter the opener is ordinary text, so Backspace has nothing
   // synthetic to undo. Replace just this paragraph, including a soft split.
   const start = $from.before();
