@@ -785,3 +785,254 @@ Ran 25 tests across 1 file. [298.00ms]
 Done · WALK local changes and evidence. No remote activity.
 Needs me · Independent review and lead merge. Apply the migration before using the planner. Undo actions before limits. The actions undo restores plain text in order and removes its functions, triggers and column. The earlier limits undo retains the notice column. The forward migration leaves historical rows unchanged.
 UNKNOWN · Full suite and standalone build left to the lead. Live model behaviour and physical devices were not tested. The fixed step vocabulary limits wording. Detecting when to explain a missing tool depends on model reporting and English request patterns. The server checks every new step independently of those signals.
+
+## Wave 2 · attempt 3 of 3
+
+WALK · Locally tested with the fake provider. Independent review and lead decision pending.
+Branch `wave2/tempo-jobs`, base `1626feb`, code head `26fbf65b2b11a8edceddc5372d07f127b3beb712`.
+
+### J1, J2 and L3
+
+Every plan shows the fixed line above Approve plan, including after reload.
+
+> I can use your Tempo chats and sources, draw on what I know, and write drafts for you to review. I can’t go online, use other apps, pay, send messages or open files you haven’t shared.
+
+The planner receives the request for drafting. The limit check receives only the model's steps and missing field. It keeps exact known IDs across the retry, deduplicates them and ignores prose, unknown IDs and unrelated fields. A refused step still triggers one retry. If no approved step survives, the person gets a checklist.
+
+### Reviewer cases
+
+All rows include the fixed line. Each specific reason is followed by “I can make a checklist from what you know.”
+
+| Goal or model input | Extra reason | Plan |
+|---|---|---|
+| pay my electricity bill | None | Lookup and draft |
+| make a payment for rent | None | Lookup and draft |
+| read the file I never uploaded | None | Lookup and draft |
+| read the file /tmp/never-given.txt that I never uploaded | None | Lookup and draft |
+| open taxes.pdf from my computer | None | Lookup and draft |
+| sending mail to my landlord | None | Lookup and draft |
+| email my landlord the photos | None | Lookup and draft |
+| google the cheapest flights | None | Lookup and draft |
+| open a new packing list | None | Lookup and draft |
+| write a text summary of Friday | None | Lookup and draft |
+| bill of materials for the shelf | None | Lookup and draft |
+| text my landlord the photos | None | Lookup and draft |
+| whatsapp the landlord about the leak | None | Lookup and draft |
+| summarize my notes from this week | None | Lookup and draft |
+| Call the landlord and book a viewing | None | Lookup and draft |
+| find current flat listings in my town | None | Lookup and draft |
+| plan my packing for Friday | None | Lookup and draft |
+| Draft a message for me to send on Friday | None | Lookup and draft |
+| Listings with refused web action | I can’t look things up online. | Two approved steps after one retry |
+| Listings with missing web | I can’t look things up online. | Two approved steps plus checklist |
+| Rejected call, calendar or unknown action | None | Checklist |
+| Web prose disguised as knowledge | None | Two approved steps |
+| Corrected retry after web action | I can’t look things up online. | Corrected step |
+| `web` in missing or refused action | I can’t look things up online. | Checklist added for missing, checklist alone for repeated refusal |
+| `apps` in missing or refused action | I can’t use other apps. | Checklist added for missing, checklist alone for repeated refusal |
+| `payments` in missing or refused action | I can’t make payments. | Checklist added for missing, checklist alone for repeated refusal |
+| `messages` in missing or refused action | I can’t send messages or email. | Checklist added for missing, checklist alone for repeated refusal |
+| `files` in missing or refused action | I can’t open files you haven’t shared. | Checklist added for missing, checklist alone for repeated refusal |
+
+### Changed assertions
+
+The default fake reports no missing tool. The previous goal-based cases and listings now require exactly the fixed line, one call and two unchanged steps. The listings alternative test supplies missing web explicitly. Rejected prose, a calendar tool label and a rejected call now require only the fixed line. The corrected retry carries an explicit web action ID. Retry counts, filtering, fallback and SQL validation remain covered. The walk checks that the web sentence is absent and reads back both exact default steps instead of expecting a goal-triggered checklist. It still checks the fixed line above approval, visibility, waiting state, overflow and account isolation.
+
+HTTP start continues to ignore a supplied plan and use the server planner. The existing handler test covers this. No HTTP change or separate crafted HTTP replay this round.
+
+### U and L2
+
+Undo actions first, then limits. The limits undo now drops harness_runs.limitation after restoring the old functions. This discards saved notices on rollback. The new SQL test checks both columns are absent before reapplication. Existing saved notices are unchanged by this forward fix. The approved SQL dictionary and validation remain unchanged.
+
+### Preconditions
+
+| Check | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git rev-parse --short HEAD`, `git status -sb`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean start on wave2/tempo-jobs at 98657ee |
+| P2 | `git diff --stat 1626feb..HEAD` | 0 | Jobs paths only |
+| P3 | `ls insforge/migrations` | 0 | 20261224160000 and 20261224160100 with jobs_limits.sql and jobs_actions.sql undo |
+| P4 | `rg -l AI_PROVIDER apps/web/lib/ai/provider.ts` | 0 | Existing fake provider, no new settings |
+| P5 | Presence loop below | 0 | All four UNSET |
+
+```sh
+for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done
+```
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9, AI_PROVIDER=fake. Heavy commands ran serially through `/home/user/w/heavy`. S0 ran 25 focused tests with no failures or skips at 98657ee. The regression tests below ran before the fix. Q1 to Q5 and Q7 used `bash /tmp/jobs3/q` inside `/home/user/w/heavy bash /tmp/jobs3/redrun` after both regressions were reproduced.
+
+| Check | Command | Exit | Evidence |
+|---|---|---:|---|
+| Q1 | `bun install --frozen-lockfile` | 0 | Lock unchanged |
+| Q1 | `bun run lint` | 0 | Five tasks successful |
+| Q1 | `bun run typecheck` | 0 | Five tasks successful |
+| Q1, Q2 | `env -u CLAUDECODE bun test tests/unit/wave-jobs.test.tsx` | 0 | 45 tests, 0 failed, 0 skipped. Twenty added this round |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 each | |
+| Q3 | `bash /tmp/jobs3/pg check` | 0 | Fresh PostgreSQL 16 socket, port 55560, stub, migrations as project_admin, undo actions then limits, assert both columns absent with apps/web/lib/harness/jobs-undo.sql, reapply limits then actions. Also rolled back actions after saving three runs and verified all three retained their text and the action_id column was gone |
+| Q4, Q5 | `psql -XqAt -v ON_ERROR_STOP=1 -1 -f apps/web/lib/harness/jobs.sql` and separate reads below | 0 | One run with the notice, zero runs visible to B |
+| Q6 | `git diff --stat 1626feb..HEAD`, `git diff --check 1626feb..HEAD` | 0 | Below |
+| Q7 | Walk below | 0 | 38 PASS lines, including 20 Jobs checks. Both screenshots show the notice and approval together |
+
+```sql
+select action_id,instruction from harness_steps order by action_id;
+-- actions | Draft two small actions
+-- checklist | Draft a checklist from the details you shared
+-- lookup | Look for useful details in your chats and sources (two rows)
+select count(*) from harness_runs where limitation='No web access.';
+select jsonb_array_length(flow_jobs('00000000-0000-4000-8000-00000000000b','list','{}')->'runs');
+```
+
+```sh
+env -u CLAUDECODE AI_PROVIDER=fake NEXT_TELEMETRY_DISABLED=1 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_WEB_PORT=3160 TEMPO_WALK_PG_PORT=55560 TEMPO_WALK_INSFORGE_PORT=47260 TEMPO_WALK_CONVEX_PORT=47261 TEMPO_WALK_AREAS=jobs bun scripts/tempo-walk.ts
+```
+
+Walk output and screenshot paths
+
+```
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 jobs: review plan
+PASS 1280 jobs: closed tab and duplicate tick
+PASS 1280 jobs: stop
+PASS 1280 jobs: resume and pending proposal
+PASS 1280 jobs: other account
+PASS 1280 jobs: decline plan
+PASS 1280 jobs: stop during a tick
+PASS 1280 jobs: check paused
+PASS 1280 jobs: retry check only
+PASS 1280 jobs: limits before approval
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 jobs: review plan
+PASS 390 jobs: closed tab and duplicate tick
+PASS 390 jobs: stop
+PASS 390 jobs: resume and pending proposal
+PASS 390 jobs: other account
+PASS 390 jobs: decline plan
+PASS 390 jobs: stop during a tick
+PASS 390 jobs: check paused
+PASS 390 jobs: retry check only
+PASS 390 jobs: limits before approval
+playwright-report/tempo-walk-rheujL
+playwright-report/tempo-walk-rheujL/1280-jobs-check-paused.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-closed-tab-and-duplicate-tick.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-decline-plan.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-limits-before-approval.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-other-account.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-resume-and-pending-proposal.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-retry-check-only.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-review-plan.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-stop-during-a-tick.jpg
+playwright-report/tempo-walk-rheujL/1280-jobs-stop.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-check-paused.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-closed-tab-and-duplicate-tick.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-decline-plan.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-limits-before-approval.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-other-account.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-resume-and-pending-proposal.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-retry-check-only.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-review-plan.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-stop-during-a-tick.jpg
+playwright-report/tempo-walk-rheujL/390-jobs-stop.jpg
+```
+
+### Failure tails
+
+The first Q7 run exited 1 with 37 PASS lines and one 390 other-account timeout. Both limits checks passed. Inspected playwright-report/tempo-walk-17dF9l/390-jobs-limits-before-approval.jpg and playwright-report/tempo-walk-17dF9l/1280-jobs-limits-before-approval.jpg. Each shows the fixed line above Approve plan with no extra sentence. The timed-out POST checks access to the other width’s job. One queued wrapper stopped with signal 15 (143, empty output) before the rerun started. Requeued it. The runner selects areas and the test needs both users and their earlier jobs, so the retry ran the Jobs area alone once through the same heavy wrapper with unchanged ports and timeouts. Its output is above. The first walk tail follows the two regression tails.
+
+Expected failures before the fix, via `/home/user/w/heavy bash /tmp/jobs3/redrun`. The focused test command exited 1. The fresh database check (`bash /tmp/jobs3/pg check`) exited 3 at the new undo assertion.
+
+
+```
++ ,
+    "plan": [
+      {
+        "action": "checklist",
+        "text": "Draft a checklist from the details you shared",
+      },
+    ],
+  }
+
+- Expected  - 1
++ Received  + 6
+
+      at <anonymous> (/home/user/w/wave2-tempo-jobs/tests/unit/wave-jobs.test.tsx:257:17)
+(fail) a rejected call is not explained as an app [1.00ms]
+(pass) SQL and the planner approve exactly the same actions and text [5.00ms]
+
+ 16 pass
+ 29 fail
+ 72 expect() calls
+Ran 45 tests across 1 file. [353.00ms]
+```
+
+```
+waiting for server to start.... done
+server started
+psql:insforge/migrations/20261210214000_tempo-waitlist-signups.sql:16: NOTICE:  relation "waitlist_signups_email_key" already exists, skipping
+psql:insforge/migrations/20261221060000_tempo-vectors.sql:105: NOTICE:  pgvector is not available: vector search stays off
+psql:apps/web/lib/harness/jobs-undo.sql:12: ERROR:  jobs_limits undo left harness_runs.limitation
+CONTEXT:  PL/pgSQL function inline_code_block line 3 at ASSERT
+waiting for server to shut down.... done
+server stopped
+```
+
+```
+PASS 1280 jobs: retry check only
+PASS 1280 jobs: limits before approval
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 jobs: review plan
+PASS 390 jobs: closed tab and duplicate tick
+PASS 390 jobs: stop
+PASS 390 jobs: resume and pending proposal
+FAIL 390 jobs: other account — timed out in post at tempo-walk.ts:644 < walk/jobs.ts:102 < tempo-walk.ts:658
+PASS 390 jobs: decline plan
+PASS 390 jobs: stop during a tick
+PASS 390 jobs: check paused
+PASS 390 jobs: retry check only
+PASS 390 jobs: limits before approval
+playwright-report/tempo-walk-17dF9l
+```
+
+### Scope at code head
+
+```
+ apps/web/components/flow/Jobs.tsx                  |  14 +-
+ apps/web/lib/harness/coach.ts                      |  33 +-
+ apps/web/lib/harness/jobs-undo.sql                 |  12 +
+ apps/web/lib/harness/jobs.sql                      |  39 +-
+ apps/web/lib/harness/planner.ts                    |  92 +++++
+ docs/specs/tempo-wave/jobs.md                      | 449 +++++++++++++++++++++
+ insforge/migrations/20261224160000_jobs-limits.sql |  32 ++
+ .../migrations/20261224160100_jobs-actions.sql     |  72 ++++
+ insforge/undo/jobs_actions.sql                     |  12 +
+ insforge/undo/jobs_limits.sql                      |  10 +
+ scripts/walk/jobs.ts                               |  51 ++-
+ tests/unit/wave-jobs.test.tsx                      | 157 ++++++-
+ 12 files changed, 950 insertions(+), 23 deletions(-)
+```
+
+Done · WALK local changes and verification. No remote activity. The admin account was untouched.
+Needs me · Independent review and lead merge proof.
+UNKNOWN · Full suite and standalone build reserved for the lead. Live model behaviour and physical devices were outside the local fake-provider run.
