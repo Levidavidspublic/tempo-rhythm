@@ -18,6 +18,7 @@ import { pushService, pushTo, vapid } from "../../apps/web/lib/reach/push";
 import { type ReachItem, type ReachKind, reachPaths } from "../../apps/web/lib/reach/types";
 import type { Input } from "../../apps/web/lib/server/ops/connect";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
+import { betaProxy } from "../../apps/web/proxy";
 import { announceJob, reach, reachTick, SERVER } from "../../apps/web/lib/server/ops/flow/reach";
 
 // What a browser does with the message. It comes with web-push.
@@ -130,6 +131,36 @@ describe("the reach route", () => {
       "https://wns2-am3p.notify.windows.com/w/?token=x",
     ])
       expect(pushService(endpoint), endpoint).toBe(true);
+  });
+});
+
+describe("the beta gate", () => {
+  const ask = (path: string, method: string, status?: string) =>
+    betaProxy(new NextRequest(`https://beta.example.invalid${path}`, { method }), async () =>
+      status
+        ? {
+            user: { id: A, email: "a@example.invalid", emailVerified: true },
+            gate: { user_id: A, approval_status: status, is_active: true, deleted_at: null },
+          }
+        : null
+    );
+  test("any visitor can read the message worker, and only that", async () => {
+    for (const status of [undefined, "pending", "revoked", "approved"]) {
+      const worker = await ask("/sw.js", "GET", status);
+      expect([worker.status, worker.headers.get("x-middleware-next")]).toEqual([200, "1"]);
+      for (const method of ["POST", "PUT", "DELETE"]) expect((await ask("/sw.js", method, status)).ok).toBe(false);
+      for (const path of ["/sw.js/x", "/sw.js.map", "/SW.js", "/x/sw.js"])
+        expect((await ask(path, "GET", status)).ok, path).toBe(false);
+    }
+  });
+  test("a pending account is still refused on an app page", async () => {
+    for (const path of ["/today", "/notifications"]) {
+      const page = await ask(path, "GET", "pending");
+      expect(page.status).toBe(307);
+      expect(new URL(page.headers.get("location")!).pathname).toBe("/sign-in");
+    }
+    expect((await ask("/api/flow/reach", "POST", "pending")).status).toBe(403);
+    expect((await ask("/today", "GET", "approved")).headers.get("x-middleware-next")).toBe("1");
   });
 });
 
