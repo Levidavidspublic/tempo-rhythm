@@ -27,3 +27,7 @@ export function words(zone: string, now = Date.now(), locale?: string) {
     "by " + (ms === cal.startOfDay(cal.date(ms)) ? day(cal.date(ms)) : when(ms));
   return { day, time, when, range, due };
 }
+
+export function zoneLabel(text: string, zone: string, preference: string) {
+  return zone === preference ? text : `${text} (${zone})`;
+}

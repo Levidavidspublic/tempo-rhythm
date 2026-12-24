@@ -73,3 +73,15 @@
 .tf[data-tempo-flow] .day-start {
   margin-block: var(--tp-space-3);
 }
+
+/* Keep the zone inside the shared Start label, before its full-width input. */
+.tf[data-tempo-flow] .day-ideas .proposal-card label:has(> input[name="time"]) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.tf[data-tempo-flow] .day-ideas .proposal-card label:has(> input[name="time"])::after {
+  content: var(--tp-start-zone, none);
+}
+.tf[data-tempo-flow] .day-ideas .proposal-card input[name="time"] {
+  order: 1;
+}

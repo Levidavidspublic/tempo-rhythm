@@ -1,5 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
-import { words } from "@/lib/time/words";
+import { words, zoneLabel } from "@/lib/time/words";
 import { usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
@@ -126,6 +126,7 @@ export function Agenda({
   const zone = block && rows.day_plans.find((plan) => plan.localDate === day)?.timezone;
   const cal = zone ? calendar(zone) : current;
   const dates = words(cal.timeZone);
+  const labelled = (text: string) => zoneLabel(text, cal.timeZone, current.timeZone);
   const events = rows.calendar_events
     .filter((e) => cal.intersects(e, day))
     .sort((a, b) => (a.startsAtMs ?? 0) - (b.startsAtMs ?? 0));
@@ -141,7 +142,7 @@ export function Agenda({
       {events.map((e) => (
         <Movable key={e._id} item={e} cal={cal}>
           <Button className="text grow" onClick={() => (edit ? edit(e) : go("calendar"))}>
-            <small dir="auto">{e.startsAtMs != null ? dates.when(e.startsAtMs) : "All day"}</small>
+            <small dir="auto">{e.startsAtMs != null ? labelled(dates.when(e.startsAtMs)) : "All day"}</small>
             <bdi>{e.title}</bdi>
           </Button>
         </Movable>
@@ -153,7 +154,7 @@ export function Agenda({
             onClick={() => (block ? block(b) : go("plan", b.localDate))}
           >
             <small dir="ltr">
-              {dates.range(b.startsAtMs, b.endsAtMs)}
+              {labelled(dates.range(b.startsAtMs, b.endsAtMs))}
             </small>
             <bdi>{b.title}</bdi> ·{" "}
             {b.status === "done" ? "Done" : b.status === "skipped" ? "Skipped" : "Planned"}

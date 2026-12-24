@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import {
   type Proposal,
   type Details,
@@ -6,12 +6,12 @@ import {
   type Row,
   uuid,
 } from "@/lib/insforge/flow/contract";
-import { words } from "@/lib/time/words";
+import { words, zoneLabel } from "@/lib/time/words";
 import { calendar, minutes } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
-import { Button, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
+import { Button, Context, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
 
 // Match the Workspace clock before a preference has been saved, keeping the JSON contract intact.
 export function callToday<T = Record<string, unknown>>(op: string, input: Record<string, unknown>) {
@@ -46,28 +46,45 @@ export function localBlock(payload: Proposal["payload"], zone: string) {
   };
 }
 
-export function dayPreview(payload: Proposal["payload"], planZone: string, preference: string) {
+export function dayPreview(payload: Proposal["payload"], planZone: string, displayZone: string) {
   const saved = localBlock(payload, planZone);
   return {
-    when: words(preference).range(Number(payload.startsAtMs), Number(payload.endsAtMs)),
+    durationMinutes: saved.durationMinutes,
+    when: words(displayZone).range(Number(payload.startsAtMs), Number(payload.endsAtMs)),
     repair: saved.startMinute !== payload.startMinute || saved.localDate !== payload.localDate,
   };
 }
 
+export function dayProposal(card: Proposal, planZone: string, preference: string, screen: string) {
+  const zone = screen === "plan" ? planZone : preference;
+  const preview = dayPreview(card.payload, planZone, zone);
+  const { kind, taskId } = card.payload;
+  const why = [zoneLabel(preview.when, zone, preference), preview.durationMinutes + " min", kind,
+    taskId && "linked to a task", card.why].filter(Boolean).join(" · ");
+  // The shared editor reads wall fields from the stored payload and converts
+  // a changed start with its calendar. Both must use the saved plan's zone.
+  return {
+    proposal: { ...card, why },
+    cal: calendar(planZone),
+    repair: card.status === "pending" && preview.repair,
+  };
+}
+
 function DayCard({ card, planZone }: { card: Proposal; planZone: string }) {
-  const { cal, run } = useFlow();
-  const zone = cal.timeZone;
-  const { proposal, repair } = useMemo(() => {
-    const preview = dayPreview(card.payload, planZone, zone);
-    // Only the shared editor needs local wall fields. Plain Accept uses the stored proposal.
-    const payload = localBlock(card.payload, zone);
-    const why = [preview.when, payload.durationMinutes + " min", card.payload.kind,
-      card.payload.taskId && "linked to a task", card.why].filter(Boolean).join(" · ");
-    return { proposal: { ...card, payload, why }, repair: card.status === "pending" && preview.repair };
-  }, [card, planZone, zone]);
+  const flow = useFlow();
+  const { cal: { timeZone: preference }, screen, run } = flow;
+  const { proposal, cal, repair } = useMemo(
+    () => dayProposal(card, planZone, preference, screen),
+    [card, planZone, preference, screen]
+  );
+  const style = planZone === preference ? undefined : {
+    "--tp-start-zone": JSON.stringify(`(${planZone})`),
+  } as CSSProperties;
   return (
-    <div className={repair ? "day-repair" : undefined}>
-      <ProposalCard area="today" proposal={proposal} />
+    <div className={repair ? "day-repair" : undefined} style={style}>
+      <Context.Provider value={{ ...flow, cal }}>
+        <ProposalCard area="today" proposal={proposal} />
+      </Context.Provider>
       {repair && (
         <Button className="primary" onClick={() => run(() => callToday("accept_repaired_block", {
           id: card.id,
