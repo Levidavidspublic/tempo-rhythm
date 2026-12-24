@@ -1,18 +1,46 @@
 // Operations of the coach area (docs/contracts/tempo-wave.md section 6): stuck, context, remember.
+// Every other name is refused here, also the ones our own server code uses in SQL (clean).
 // SQL: insforge/migrations/20261223140000_coach-memory.sql.
 import "../../../ai/fakes/coach";
+import { fail, validId } from "../../../insforge/flow/contract";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
 import { readStuck, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
 import { liveProvider } from "../chat";
+import type { Input } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
 
+/** A text from the input. Absent and null both mean "not given". Blank counts as not given too. */
+function given(input: Input, key: string, longest: number): string | undefined {
+  const value = input[key] ?? undefined;
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length > longest) return fail("validation");
+  return value.trim() ? value : undefined;
+}
+const needed = (input: Input, key: string, longest: number) => given(input, key, longest) ?? fail("validation");
+function givenId(input: Input, key: string) {
+  const id = given(input, key, 36)?.toLowerCase();
+  return id === undefined || validId(id) ? id : fail("validation");
+}
+
 export const coach: AreaHandler = async ({ u, op, input, db }) => {
-  if (op !== "stuck" || (input.text !== undefined && typeof input.text !== "string"))
-    return flowSql(db, "flow_coach", u, op, input);
+  if (op === "context") {
+    const text = needed(input, "text", 8000);
+    const { memories, tasks, notes } = await flowSql(db, "flow_coach", u, op, { text });
+    return { memories, tasks, notes };
+  }
+  if (op === "remember") {
+    const replaces = givenId(input, "replaces");
+    const content = needed(input, "content", 2000);
+    return flowSql(db, "flow_coach", u, op, { content, ...(replaces ? { replaces } : {}) });
+  }
+  if (op !== "stuck") return fail("validation");
+
   // The steps so far travel in the text. Only the person's own words look for a task.
-  const state = readStuck((input.text as string | undefined) ?? "");
-  const { task, dial } = await flowSql(db, "flow_coach", u, op, { ...input, text: state.text });
+  const taskId = givenId(input, "taskId");
+  const state = readStuck(given(input, "text", 20000) ?? "");
+  if ((!taskId && !state.text) || state.text.length > 4000) return fail("validation");
+  const { task, dial } = await flowSql(db, "flow_coach", u, op, { ...(taskId ? { taskId } : {}), text: state.text });
   return stuckStep({ ...state, task: task as StuckTask | null, dial: readDial(dial) }, async (messages) => {
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages },
