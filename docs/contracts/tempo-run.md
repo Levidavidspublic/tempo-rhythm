@@ -14,7 +14,7 @@
 | The Claude chat Amit talks to | Brainstorming and supervising. It reads this branch and the boat machine. It does not merge |
 
 - VPS to boat: `~/work/tempo-orch/boat "<command>"`. The address is in `~/work/tempo-orch/endpoint`.
-- Boat's trial stops a machine after two hours. **Renew it at least every 60 minutes** with `~/work/tempo-orch/renew.sh`. It also brings a stopped machine back, with its disk, and rewrites the address. Never create a machine, never pay.
+- Boat's trial stops a machine after two hours. Renew it with `~/work/tempo-orch/renew.sh`. It also brings a stopped machine back, with its disk, and rewrites the address. Never create a machine, never pay.
 - The boat builders have no write access to GitHub, on purpose. Code moves by git over SSH: the VPS pushes branches to `~/w/hub.git` on boat (remote `boat`) and fetches them back. Only the orchestrator pushes to GitHub.
 - **24 December:** Amit paid for boat's $20 plan. The machine came back as `large`, 8 cores and 16 GB, at a new address. The plan has about 555 hours of a default machine a month, shared with OmniAgent's. Stay inside it: extra hours cost money. Amit moves to the $100 plan on 28 December.
 - Until 24 December boat had 4 cores, 8 GB of memory and 12 GB of swap. Heavy commands (install, build, typecheck, full test, walk) run one at a time: `flock ~/w/heavy.lock <command>`.
@@ -34,7 +34,21 @@
 - Cursor runs with its own program, `cursor-agent`, on Amit's Cursor plan, with `HOME` set to `~/w/whome`. Workhorse model: Grok 4.7. Never a Claude or OpenAI model through Cursor. Read the plan's usage before each batch. If it cannot be read, say UNKNOWN and run at most three jobs, then ask. Stop at the end of the included usage. No on-demand spending.
 - The reviewer is always from another company than the builder.
 - Nine may write or review at once. **Heavy commands stay at three at a time**, through `~/w/heavy`. Measured at 13:34: a writer uses under 2% of the processor, and one build or browser walk uses most of it. So load does not stop a writer or a reviewer from starting. Free memory does: at least 2.5 GB available before each start. A walk that times out while the machine is busy runs again alone before anyone calls it a bug.
-- No second machine. The plan's hours are shared with OmniAgent.
+
+### Up to eighteen workers (AMIT, 24 December, 18:32)
+
+His words: "work throughout the weekends and use if the computer needs to be bigger, bigger on boat.dev and if necessary double the amount of agents per thing. So it's ... Claude six Codex and six Cursor."
+
+- **Six on Opus 5.6, six on Astra, six on Cursor**, reviewers included. This replaces nine. The other rules above stay: another company reviews, 2.5 GB free before each start, Cursor inside its included usage.
+- **The machine decides how many run now.** Measured at 18:32: the processor peaked at 96% over the last hour with six workers and the tests. Boat gives the next size (xlarge, 16 cores, 32 GB) only on the $100 plan, which only Amit can buy. Until then: at most twelve, and heavy commands stay at two or three at a time.
+- **Making it bigger** is a route. P: the plan allows xlarge; the lead wrote READY TO RESIZE; every worker's work is committed; the link's data is backed up; a finished snapshot is newer than the last commit. S: the supervising chat stops `bx_4a6a3bz6` and resumes the same ID as xlarge. Q: 16 cores, the same worktrees and commits, Postgres and the link answer, the address file is new. R: if xlarge does not start, resume as large and go on. Afterwards: heavy slots six.
+- No second machine: it would use the shared hours up before Sunday evening.
+
+### Without Amit's computer
+
+- The lead on the VPS, the builders on boat and the supervising chat all run in the cloud. The chat steers through boat's own connector: it reads, writes notes, tests the link, and can extend, stop and resume the machine.
+- Only one thing goes through his computer: a direct look at the VPS. When it is off, the chat uses the notes on boat.
+- Since 18:36 the machine is renewed for two days at a time. If the lead is silent for 90 minutes, the supervising chat can start `~/w/backup-lead.sh` on boat. Never two leads.
 
 ### Merging as a proof
 
