@@ -643,3 +643,1087 @@ None. The lead should apply the revised Today migration on the merged tree. A da
 ### UNKNOWN
 
 Independent review, merged full suite and standalone build, and hosted behavior.
+
+## Wave 2
+
+WALK · 2026-12-24 · `wave2/tempo-today` · BASE `1626feb` · code head `28437ecb54a8f668653f52b0f490c880dd5966d9`
+
+Status is STUCK. Q7 failed after three attempts. The coach integration is blocked at BASE. The other model reviews and the lead decides whether to merge. No remote activity.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy checks ran serially through `/home/user/w/heavy` with `AI_PROVIDER=fake`.
+
+| Gate | Command | Exit | Observation |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse --short HEAD`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean assigned branch at BASE before edits |
+| P2 | `git diff --name-only 1626feb..HEAD` | 0 | Only assigned files, including this spec |
+| P3 | `ls insforge/migrations` | 0 | 20261224110000 in the Today block with matching undo |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | Existing settings only |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | All four UNSET |
+| S0 | `git show 1626feb:tests/unit/wave-today.test.tsx \| grep -c '^test('` | 0 | 6 Today tests counted before editing. The red run executed all 6 originals successfully and failed all 6 additions. |
+| S1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx`, `bash /tmp/todayW2/pg` | 1, 3 | Expected failures before implementation. The SQL assertion for the first chosen task failed on the original scheduler. |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0, 0 | 1.3.9, 2456 packages |
+| Q1 | `bun run lint`, `bun run typecheck` | 0, 0 | 5 successful tasks each |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 | 12 passed, 0 failed, 41 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four exited 0 |
+| Q2 | `git grep -hE '^\s*(it\|test)\(' "$ref" -- tests/unit \| wc -l` | 0 | Direct declarations 1020 → 1026, Today 6 → 12. Existing skip/only/todo references in tests stayed at 29. Full suite count awaits the lead. |
+| Q3 | `/home/user/w/heavy bash /tmp/todayW2/postgres` | 0 | PostgreSQL 16, fresh initdb, temporary socket only, port 55510. Loaded local stub and migrations as project_admin. Applied Today, undid it, applied again. An earlier scratch command redirected its own script to an empty log and proved nothing. |
+| Q4 | Same script, separate psql query for saved ID, owner and exact proposed start | 0 | A=1 |
+| Q5 | Same script, B's `jsonb_array_length(flow_today(...,'open_day',...)->'blocks')` | 0 | B=0 |
+| Q6 | `git diff --stat 1626feb..HEAD`, `git diff --check 1626feb..HEAD` | 0 | See code diff below |
+| Q7 | Walk below | 143, 1, 1 | FAIL. First process ended by signal 15. Its temporary Postgres was stopped. Reran in a separate terminal session. Attempt 2 completed 390 but timed out on the 1280 three-card count after reload. Attempt 3 waits for the Workspace and refreshed day before asserting the same count. The 390 stale-event POST timed out. |
+
+The last run printed 49 PASS lines, including 31 of 32 Today steps. The timeout at scripts/walk/today.ts line 382 was the second move with the old version, after the first move returned 200. This step completed at 390 on attempt 2 and at 1280 on attempt 3. No fourth run. The full last run below includes its failure tail.
+
+### Items and evidence
+
+Screenshots live under `playwright-report/tempo-walk-LT41AR/`. The Private1280 fixture belongs to the second account in its walk. Each filename below exists with both `1280-` and `390-` prefixes.
+
+- T1 · `today-one-small-start.jpg`, `today-start-and-reload.jpg`. One tap sends the task ID to coach. The response reader keeps the step and minutes and discards the next question. Start opens a linked focus timer that survives reload. An existing timer is preserved. The unit test supplied a successful reply. At BASE the actual local coach returned HTTP 400 for stuck at both widths. The walk exercised the saved step or local fallback.
+- T2 · `today-three-small-things.jpg`, `today-open-small-task.jpg`. The original title comes first. The small day uses a current coach reply, a linked block's first step or “two minutes to start”. The walk reloads the mood, tick and task.
+- T3 · `today-plan-in-words.jpg`, `today-calendar-in-words.jpg`. One helper handles local dates, ranges, and date-only due days. The browser chose 12-hour time. Local midnight is treated as a date-only task deadline because the task has no separate time flag. Unit examples cover 24-hour time as well.
+- T4 · `today-other-zone-card.jpg`, `today-drag-and-reload.jpg`. Chromium used a non-UTC zone and the server used UTC. The walk gave an 18:15 block a 17:15 wall minute, checked Edit, accepted, reloaded and compared both instants and the saved local minute. The shared card normally submits only its ID. For mismatched fields the Today wrapper submits the corrected payload through the same acceptance operation. The scoped styles depend on the shared card's current markup.
+- T5 · `today-three-times.jpg`. All three starts were future five-minute marks on the local day. No block existed before acceptance. SQL checked yesterday and tomorrow, ranked picks, durations, reasons and ownership. The non-fake branch sends up to 40 available tasks through the budgeted provider. It may select up to three with 5–60 minute estimates. Invalid replies, errors and fake mode use the existing rule. Busy days may yield shorter or fewer blocks.
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE TZ=UTC AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+```
+
+```text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+FAIL 390 today: owner and version checks — timed out in post at tempo-walk.ts:644 < walk/today.ts:382 < tempo-walk.ts:658
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+playwright-report/tempo-walk-LT41AR
+```
+
+### Failure tails
+
+S1 unit, SQL, then Q7 attempts 1 and 2. Attempt 1 screenshots are in playwright-report/tempo-walk-GXJreP. Attempt 2 is in playwright-report/tempo-walk-kx5xeP. Up to 20 lines each.
+
+```text
+
+  {
+    "date": "2026-12-24",
++   "picks": [
++     1,
++   ],
+  }
+
+- Expected  - 0
++ Received  + 3
+
+      at db (/home/user/w/wave2-tempo-today/tests/unit/wave-today.test.tsx:136:22)
+      at flowSql (/home/user/w/wave2-tempo-today/apps/web/lib/server/ops/flow/proposals.ts:23:21)
+      at <anonymous> (/home/user/w/wave2-tempo-today/tests/unit/wave-today.test.tsx:133:9)
+(fail) fake suggestions ignore client-supplied choices and zones [4.00ms]
+
+ 6 pass
+ 6 fail
+ 22 expect() calls
+Ran 12 tests across 1 file. [930.00ms]
+
+waiting for server to start.... done
+server started
+psql:insforge/migrations/20261210214000_tempo-waitlist-signups.sql:16: NOTICE:  relation "waitlist_signups_email_key" already exists, skipping
+psql:insforge/migrations/20261221060000_tempo-vectors.sql:105: NOTICE:  pgvector is not available: vector search stays off
+1
+ERROR:  division by zero
+waiting for server to shut down.... done
+server stopped
+
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+
+FAIL 1280 today: three times — timed out in toHaveCount on locator('[data-component=ProposalCard][data-status=pending]') at walk/today.ts:102 < tempo-walk.ts:658 < tempo-walk.ts:720
+...
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+playwright-report/tempo-walk-kx5xeP
+```
+
+### Code diff before this report
+
+```text
+apps/web/components/flow/Calendar.tsx              |  14 +-
+ apps/web/components/flow/Plan.tsx                  |  66 ++++-
+ apps/web/components/flow/Today.tsx                 |  84 +++++-
+ apps/web/components/flow/areas/today.css           |  12 +
+ apps/web/lib/server/ops/flow/today.ts              |  66 ++++-
+ apps/web/lib/time/words.ts                         |  29 +++
+ .../20261224110000_today-suggestions.sql           | 289 +++++++++++++++++++++
+ insforge/undo/today_suggestions.sql                | 280 ++++++++++++++++++++
+ scripts/walk/today.ts                              | 164 +++++++++++-
+ tests/unit/wave-today.test.tsx                     |  64 +++++
+ 10 files changed, 1033 insertions(+), 35 deletions(-)
+```
+
+### Done
+
+WALK · Local implementation and evidence for independent review.
+
+### Needs me
+
+Lead to investigate the 390 stale-event timeout on the merged tree, integrate the coach area's stuck operation and rerun T1. The request is for the coach owner to supply the stuck operation through apps/web/lib/server/ops/flow/coach.ts. The BASE handler delegates to the empty flow_coach function in 20261223100100_lead-areas.sql. No coach file or shared handler was changed.
+
+### UNKNOWN
+
+Successful integrated coach reply, live model choices, merged suite and standalone build, independent review and hosted behavior.
+
+### Fix round 1 · attempt 2 of 3
+
+WALK · 2026-12-24 · `wave2/tempo-today` · BASE `1626feb` · reviewed `f1c5c62` · code head 95a316dccc92524f550af1d32d152f2ac123ae6a
+
+Status is DONE for independent review. This entry supersedes the earlier T4 description and check results. Independent review and the merge decision belong to the reviewer and lead. Local fixtures only, no remote activity.
+
+#### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy commands ran one at a time through `/home/user/w/heavy` with `AI_PROVIDER=fake`.
+
+| Gate | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse --short HEAD`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean assigned branch at f1c5c62 before editing |
+| P2 | `git diff --name-only 1626feb..HEAD` | 0 | Only assigned paths |
+| P3 | `ls insforge/migrations` | 0 | Existing Today migration 20261224110000 and undo today_suggestions.sql |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | No new settings |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | All four UNSET |
+| S0, S1 | `grep -c '^test(' tests/unit/wave-today.test.tsx`, then the Q1 unit command | 0, 1 | 12 original tests succeeded, new two-direction case failed before implementation. Walk with SQL assertions committed first in 78d0876. |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0, 0 | 1.3.9, no package changes |
+| Q1 | `bun run lint`, `bun run typecheck` | 0, 2 then 0, 0 | 5 of 5 tasks each after reading kind and taskId from the original proposal |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 twice | 13 passed, 0 failed, 49 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 twice | All four exited 0 |
+| Q2 | `git grep -hE '^\s*(it\|test)\(' "$ref" -- tests/unit \| wc -l` | 0 | Direct declarations 1020 at BASE, 1026 at review, 1027 now. Today 6 → 12 → 13. No removals or skips. |
+| Q3 | `/home/user/w/heavy bash /tmp/todayW2/postgres` | 0 | PostgreSQL 16, fresh initdb, temporary socket, port 55510. Loaded local stub and migrations, applied Today, undid and reapplied it. |
+| Q4 | Same script, separate SQL read by owner, saved ID and exact start | 0 | A=1 |
+| Q5 | Same script, second owner's open_day block count | 0 | B=0 |
+| Q6 | `git diff --stat 1626feb..HEAD`, `git diff --check 1626feb..HEAD` | 0 | 11 paths in scope |
+| Q7 | Walk below | 143, 0 | Second run printed 52 PASS lines, including all 34 Today steps. |
+
+#### Items and evidence
+
+Screenshots in `playwright-report/tempo-walk-u0Dag3/` use both `390-` and `1280-` prefixes.
+
+- T1 · `today-one-small-start.jpg`, `today-start-and-reload.jpg`. One coach request, one action with minutes and a timer after reload. The local base coach still returns 400 for stuck. The walk checks the fallback and a unit test supplies a successful response.
+- T2 · `today-three-small-things.jpg`, `today-open-small-task.jpg`. Titles stay in the person's words, with a saved first step or the two-minute prompt.
+- T3 · `today-plan-in-words.jpg`, `today-calendar-in-words.jpg`. Local agenda and due dates in words.
+- T4 · `today-accept-after-zone-change.jpg`. The walk commits a plan, changes the preference through Settings, requests suggestions, and checks the exact ID-only proposals.accept request. SQL verifies the count, both instants and the saved minute. The agenda has the card's local time before and after reload. Runner output was `1280 UTC to Etc/GMT-1 200 3 to 4 2:10 PM 390 Etc/GMT-1 to UTC 200 4 to 5 1:45 PM`.
+- T4 · `today-other-zone-card.jpg`. A separate fixture has inconsistent stored wall fields even in the plan zone. For this case only, the replacement Accept sends the ID to accept_repaired_block. SQL derives the wall fields from the stored instant in the saved zone and delegates to flow_proposal for the decision. Account B gets missing. Expired cards still leave the list and the scheduler uses the plan clock for replacements.
+- T5 · `today-three-times.jpg`. Three future five-minute starts, no block before acceptance. No task selection changes.
+
+The first walk ended on signal 15 after the 390 keyboard move, with no failed assertion. Load averages at interruption were 30.16, 25.13, 22.56. Screenshots are in `playwright-report/tempo-walk-D6NZe6/`. Stopped only that temporary Postgres and reran in a separate session. No isolated step timed out. The uptime lines below record load at the start and end of the rerun.
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE TZ=UTC AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+```
+
+```text
+ 11:52:10 up  4:25,  6 users,  load average: 21.55, 21.96, 21.75
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+1280 UTC to Etc/GMT-1 200 3 to 4 2:10 PM
+PASS 1280 today: accept after zone change
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+390 Etc/GMT-1 to UTC 200 4 to 5 1:45 PM
+PASS 390 today: accept after zone change
+playwright-report/tempo-walk-u0Dag3
+ 11:57:59 up  4:31,  4 users,  load average: 41.49, 28.69, 24.39
+exit=0
+```
+
+#### Failure tails
+
+S1 before implementation, Q1 before the type correction and Q7 first run, last 20 lines each.
+
+```text
+(pass) small days keep the original words and prefer a saved action [1.00ms]
+(pass) dates use local day boundaries and the browser clock convention [49.00ms]
+(pass) the proposal and its editor derive every wall field from both instants [2.00ms]
+(pass) coach choices must cover distinct available tasks with lengths and one short reason [1.00ms]
+(pass) fake suggestions ignore client-supplied choices and zones
+146 |     ["UTC", "Etc/GMT-1", 675, "12:15"],
+147 |     ["Etc/GMT-1", "UTC", 735, "11:15"],
+148 |   ] as const) {
+149 |     const payload = { startsAtMs, endsAtMs: startsAtMs + 900000,
+150 |       localDate: "2026-12-24", startMinute: minute, durationMinutes: 15 };
+151 |     const preview = dayPreview(payload, plan, preference);
+                          ^
+TypeError: dayPreview is not a function. (In 'dayPreview(payload, plan, preference)', 'dayPreview' is undefined)
+      at <anonymous> (/home/user/w/wave2-tempo-today/tests/unit/wave-today.test.tsx:151:21)
+(fail) changing preferences leaves the saved plan's proposal valid in either direction [2.00ms]
+
+ 12 pass
+ 1 fail
+ 41 expect() calls
+Ran 13 tests across 1 file. [1.51s]
+```
+
+```text
+@tempo/types:typecheck: cache hit, replaying logs 2ac4824b7b5de1e1
+@tempo/types:typecheck: $ tsc --noEmit
+@tempo/utils:typecheck: cache hit, replaying logs 6ac9f7035c61a619
+@tempo/utils:typecheck: $ tsc --noEmit
+@tempo/ui:typecheck: cache hit, replaying logs 6e6c6c3682a3ad22
+@tempo/ui:typecheck: $ tsc --noEmit
+tempo-rhythm-web:typecheck: cache miss, executing 8eef4eccb46d2e66
+tempo-rhythm-mobile:typecheck: cache hit, replaying logs 6c84cbc9d1910f34
+tempo-rhythm-mobile:typecheck: $ tsc --noEmit
+tempo-rhythm-web:typecheck: $ tsc --noEmit
+tempo-rhythm-web:typecheck: components/flow/Plan.tsx(64,74): error TS2339: Property 'kind' does not exist on type '{ localDate: string; startMinute: number; durationMinutes: number; }'.
+tempo-rhythm-web:typecheck: components/flow/Plan.tsx(65,15): error TS2339: Property 'taskId' does not exist on type '{ localDate: string; startMinute: number; durationMinutes: number; }'.
+ ERROR  tempo-rhythm-web#typecheck: command (/home/user/w/wave2-tempo-today/apps/web) /home/user/w/bun139/bin/bun run typecheck exited (2)
+
+ Tasks:    4 successful, 5 total
+Cached:    4 cached, 5 total
+  Time:    39.709s
+Failed:    tempo-rhythm-web#typecheck
+
+ ERROR  run failed: command  exited (2)
+```
+
+```text
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+1280 UTC to Etc/GMT-1 200 3 to 4 2:00 PM
+PASS 1280 today: accept after zone change
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+```
+
+#### Scope at code head
+
+```text
+ apps/web/components/flow/Calendar.tsx              |  14 +-
+ apps/web/components/flow/Plan.tsx                  |  80 +++++-
+ apps/web/components/flow/Today.tsx                 |  84 +++++-
+ apps/web/components/flow/areas/today.css           |  12 +
+ apps/web/lib/server/ops/flow/today.ts              |  66 ++++-
+ apps/web/lib/time/words.ts                         |  29 ++
+ docs/specs/tempo-wave/today.md                     | 207 ++++++++++++++
+ .../20261224110000_today-suggestions.sql           | 307 +++++++++++++++++++++
+ insforge/undo/today_suggestions.sql                | 280 +++++++++++++++++++
+ scripts/walk/today.ts                              | 242 +++++++++++++++-
+ tests/unit/wave-today.test.tsx                     |  81 ++++++
+ 11 files changed, 1364 insertions(+), 38 deletions(-)
+```
+
+#### Done
+
+WALK · ID-only acceptance and local evidence for M1. No changes to the admin account, shared proposal handler, access checks or model selection.
+
+#### Needs me
+
+Lead to integrate the coach operation and run the merged suite and build. Independent review remains with the other model.
+
+#### UNKNOWN
+
+Successful integrated coach reply, real model, merged suite, standalone build and hosted behavior.
+
+### Fix round 2 · attempt 3 of 3
+
+WALK · 2026-12-24 · `wave2/tempo-today` · BASE `1626feb` · review head `20f16b0` · tests `42bf681` · code head 3eacdee08bdd0845dcde113ae314d106b96383b5
+
+Status is locally-tested, awaiting independent review. This entry supersedes the earlier Plan display rule. Local fixtures only. No remote, hosted services or admin account access.
+
+#### Reviewer cases
+
+R1 covers title alone, minutes alone and Start alone. All 12 unit cases exercised both screens. Each cell shows the separate PostgreSQL read after the shared editor's payload went through flow_proposal. Times below are wall times in the saved plan. The SQL assertions check exact milliseconds at both ends and the saved start minute.
+
+| Saved plan | Preference | Title only | Minutes only | Start only |
+|---|---|---|---|---|
+| Europe/Paris | Europe/London | Draw, 11:15–11:30 | Read, 11:15–11:35 | Read, 11:25–11:40 |
+| Europe/London | Europe/Paris | Draw, 11:15–11:30 | Read, 11:15–11:35 | Read, 11:25–11:40 |
+| UTC | Etc/GMT-1 | Draw, 11:15–11:30 | Read, 11:15–11:35 | Read, 11:25–11:40 |
+| Etc/GMT-1 | UTC | Draw, 11:15–11:30 | Read, 11:15–11:35 | Read, 11:25–11:40 |
+
+S1 uses the saved plan zone for both ranges on Plan. Today still displays the preference zone. For valid suggestions the shared editor uses the original payload and the saved calendar on both screens. Start names that calendar when the two zones differ. Plain Accept still sends the ID alone, with the existing repair path for inconsistent wall fields.
+
+#### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy commands ran serially through `/home/user/w/heavy` with `AI_PROVIDER=fake`.
+
+| Gate | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse --short HEAD`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean assigned branch at 20f16b0 before edits |
+| P2 | `git diff --name-only 1626feb..HEAD` | 0 | All 11 paths match the allow list |
+| P3 | `ls insforge/migrations` | 0 | Existing 20261224110000 and undo only |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | No new setting |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | Four UNSET |
+| S0, S1 | `grep -c '^test(' tests/unit/wave-today.test.tsx`, then the Q1 unit command | 0, 1 | 13 existing cases. Twelve new cases failed before implementation |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0 | 1.3.9 |
+| Q1 | `bun run lint`, `bun run typecheck` | 0, interrupted, 0 | Lint completed 5 tasks with 65 web warnings. The heavy process received signal 15 during typecheck. Typecheck completed 5 tasks on restart |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 | 25 passed, 0 failed, 125 assertions after repair. First run 25 passed, 121 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four exited 0 |
+| Q2 | `git grep -hE '^\s*(it\|test)\(' "$ref" -- tests/unit \| wc -l` | 0 | Direct declarations 1020 at BASE, 1027 at review, 1028 now. Today 6 → 13 → 25 including the matrix. No tests removed or skipped |
+| Q3 | `bash /tmp/todayW2/postgres` | 0 | Fresh local PostgreSQL 16, temporary socket, port 55510. Apply, undo and reapply |
+| Q4 | Same script, separate owner read by ID and instant | 0 | A=1 |
+| Q5 | Same script, second owner's open_day | 0 | B=0 |
+| Q6 | `git diff --stat 1626feb..HEAD`, `git diff --check 1626feb..HEAD` | 0 | 11 paths within P2 |
+| Q7 | Walk below | 1, 0 | Second run printed 56 PASS lines including 38 Today steps |
+
+#### Items and screenshots
+
+Screenshots under `playwright-report/tempo-walk-FDxNEb/` use both `390-` and `1280-` prefixes.
+
+- T1 · `today-one-small-start.jpg`, `today-start-and-reload.jpg`. One coach request and a timed first step. The base coach returns 400, so the browser exercises the fallback. A unit fixture covers a successful reply.
+- T2 · `today-three-small-things.jpg`, `today-open-small-task.jpg`. Original titles and a saved action or two-minute prompt.
+- T3 · `today-plan-in-words.jpg`, `today-calendar-in-words.jpg`. Local day and time wording.
+- T4 · `today-other-zone-card.jpg`, `today-accept-after-zone-change.jpg`. Repair and ID-only acceptance with exact instants after changing Settings.
+- R1 and S1 · `today-edit-title-on-Plan.jpg`. Suggest my day, Edit, type a title, Save and accept. The card and agenda show the same labelled range before and after reload.
+- T5 · `today-three-times.jpg`. Three future suggestions on five-minute boundaries, no block before acceptance.
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE TZ=UTC AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+```
+
+```text
+ 12:49:16 up  5:22,  6 users,  load average: 11.78, 25.96, 37.48
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+1280 UTC to Etc/GMT-1 200 3 to 4 3:10 PM
+PASS 1280 today: accept after zone change
+1280 Europe/Paris Europe/London 200 4 to 5 today 3:50 PM – 4:15 PM (Europe/Paris)
+PASS 1280 today: edit title on Plan
+1280 Europe/Paris Europe/London SQL title, minutes, start saved
+1280 Europe/London Europe/Paris SQL title, minutes, start saved
+1280 UTC Etc/GMT-1 SQL title, minutes, start saved
+1280 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 1280 today: saved edits across zones
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+390 Etc/GMT-1 to UTC 200 4 to 5 2:40 PM
+PASS 390 today: accept after zone change
+390 Europe/Paris Europe/London 200 5 to 6 today 4:10 PM – 4:35 PM (Europe/Paris)
+PASS 390 today: edit title on Plan
+390 Europe/Paris Europe/London SQL title, minutes, start saved
+390 Europe/London Europe/Paris SQL title, minutes, start saved
+390 UTC Etc/GMT-1 SQL title, minutes, start saved
+390 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 390 today: saved edits across zones
+playwright-report/tempo-walk-FDxNEb
+ 12:54:35 up  5:28,  6 users,  load average: 11.52, 16.95, 30.08
+```
+
+#### Failure tails
+
+Run 1 recorded two failed value assertions in other zone card. The 1280 screenshot in `playwright-report/tempo-walk-Pe4DY0/` shows the editor at 5:15 PM and the card at 6:15 PM. The timeouts were reproducible value mismatches at both widths. No step had a timeout alone. Commit 3eacdee restores inconsistent fields in the saved plan zone only. Only inconsistent wall fields are rebuilt for editing, using the plan calendar. The original Start assertion and plain repair checks ran again unchanged. The later typecheck interruption occurred outside the walk. The restart used a separate process session through the heavy wrapper.
+
+First walk start and end, then interrupted check start, from uptime.
+
+```text
+ 12:39:14 up  5:12,  5 users,  load average: 53.87, 59.29, 47.19
+ 12:45:36 up  5:19,  6 users,  load average: 18.43, 40.80, 44.24
+ 12:45:45 up  5:19,  6 users,  load average: 15.91, 39.52, 43.78
+```
+
+S1 before implementation, exit 1
+
+```text
+179 |         const { proposal, cal } = dayProposal(card, plan, preference, screen);
+                                        ^
+TypeError: dayProposal is not a function. (In 'dayProposal(card, plan, preference, screen)', 'dayProposal' is undefined)
+      at <anonymous> (/home/user/w/wave2-tempo-today/tests/unit/wave-today.test.tsx:179:35)
+(fail) Etc/GMT-1 plan, UTC preference, edit only minutes
+174 |         id: "idea", kind: "block", title: payload.title, payload,
+175 |         from: { area: "coach", id: "today" }, confidence: 0.75, why: null,
+176 |         createdAt: 1, status: "pending", undoUntil: null,
+177 |       };
+178 |       for (const screen of ["today", "plan"] as const) {
+179 |         const { proposal, cal } = dayProposal(card, plan, preference, screen);
+                                        ^
+TypeError: dayProposal is not a function. (In 'dayProposal(card, plan, preference, screen)', 'dayProposal' is undefined)
+      at <anonymous> (/home/user/w/wave2-tempo-today/tests/unit/wave-today.test.tsx:179:35)
+(fail) Etc/GMT-1 plan, UTC preference, edit only time
+
+ 13 pass
+ 12 fail
+ 49 expect() calls
+Ran 25 tests across 1 file. [844.00ms]
+```
+
+Q7 first walk, exit 1
+
+```text
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+FAIL 390 today: other zone card — timed out in toHaveValue on locator('[data-component=ProposalCard][data-status=pending]').filter({ hasText: 'Draw390' }).getByLabel('Start', { exact: true }) at walk/today.ts:437 < tempo-walk.ts:658 < tempo-walk.ts:720
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+390 Etc/GMT-1 to UTC 200 3 to 4 2:30 PM
+PASS 390 today: accept after zone change
+390 Europe/Paris Europe/London 200 4 to 5 today 4:00 PM – 4:25 PM (Europe/Paris)
+PASS 390 today: edit title on Plan
+390 Europe/Paris Europe/London SQL title, minutes, start saved
+390 Europe/London Europe/Paris SQL title, minutes, start saved
+390 UTC Etc/GMT-1 SQL title, minutes, start saved
+390 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 390 today: saved edits across zones
+playwright-report/tempo-walk-Pe4DY0
+```
+
+Q1 interrupted wrapper, exit 143
+
+```text
+$ turbo run typecheck
+• turbo 2.9.6
+
+   • Packages in scope: @tempo/config, @tempo/types, @tempo/ui, @tempo/utils, tempo-rhythm-mobile, tempo-rhythm-web
+   • Running typecheck in 6 packages
+   • Remote caching disabled, using shared worktree cache
+
+@tempo/utils:typecheck: cache hit, replaying logs 6ac9f7035c61a619
+@tempo/utils:typecheck: $ tsc --noEmit
+@tempo/types:typecheck: cache hit, replaying logs 2ac4824b7b5de1e1
+@tempo/types:typecheck: $ tsc --noEmit
+@tempo/ui:typecheck: cache hit, replaying logs 6e6c6c3682a3ad22
+@tempo/ui:typecheck: $ tsc --noEmit
+tempo-rhythm-web:typecheck: cache miss, executing 1f8d0f1402369829
+tempo-rhythm-mobile:typecheck: cache hit, replaying logs 6c84cbc9d1910f34
+tempo-rhythm-mobile:typecheck: $ tsc --noEmit
+tempo-rhythm-web:typecheck: $ tsc --noEmit
+```
+
+#### Scope at code head
+
+```text
+ apps/web/components/flow/Calendar.tsx              |  15 +-
+ apps/web/components/flow/Plan.tsx                  | 102 ++++-
+ apps/web/components/flow/Today.tsx                 |  84 ++++-
+ apps/web/components/flow/areas/today.css           |  24 ++
+ apps/web/lib/server/ops/flow/today.ts              |  66 +++-
+ apps/web/lib/time/words.ts                         |  33 ++
+ docs/specs/tempo-wave/today.md                     | 418 +++++++++++++++++++++
+ .../20261224110000_today-suggestions.sql           | 307 +++++++++++++++
+ insforge/undo/today_suggestions.sql                | 280 ++++++++++++++
+ scripts/walk/today.ts                              | 340 ++++++++++++++++-
+ tests/unit/wave-today.test.tsx                     | 123 ++++++
+ 11 files changed, 1753 insertions(+), 39 deletions(-)
+```
+
+#### Done
+
+WALK · Saved-zone editing and Plan time labels. Shared proposal code, migration and access checks unchanged this round.
+
+#### Needs me
+
+Independent review and the lead's merged checks.
+
+#### UNKNOWN
+
+Successful integrated coach reply, real model, full suite, standalone build and hosted behavior.
+
+### Wave 2 · Today trim · attempt 1 of 3
+
+WALK · 2026-12-24 · `wave2/tempo-today-trim` · base `cac8910` · tests `da4acae`, `e053e04` · code head ebee39020e6278797c88071eef2646c63ab2ff86
+
+Status is locally-tested, awaiting independent review. This run used local fixtures only.
+
+#### Reviewer cases
+
+| Screen | Plan | Setting | 390 and 1280 |
+|---|---|---|---|
+| Plan | Europe/Paris | Europe/London | No Day picker. Both zone names visible. Invalid duration retained. Corrected title, Start and Minutes saved together, HTTP 200, one more block after reload. |
+| Today | Europe/Paris | Europe/London | No Day picker. Both zone names visible. Invalid duration retained. Corrected title, Start and Minutes saved together, HTTP 200, one more block after reload. |
+| Plan | Europe/Paris | Europe/Paris | Day visible. Tomorrow saved, HTTP 200, one more block and the accepted card showed tomorrow on reload. |
+
+D1-out keeps the original date as a hidden form value when the zones differ. The shared card has no field customization hook. DayCard watches its own form, turns the picker into a hidden input and shows a plain explanation in its place. The explanation names both zones and tells the person how to move the block after accepting. The shared editor still constructs the payload with the plan calendar. With matching zones, the original Day picker stays in place. The saved plan and preference display rules remain unchanged.
+
+An open editor survives the suggested start time. Closing the form restores the usual expiry rule. A duration outside the existing 5 to 720 minute range gives a message in the card before any request. The walk checks that a two-minute entry, the changed title and the changed start remain visible, then corrects the minutes and saves. The message stays visible until the next submit or Cancel. The walk exercises client validation. It does not simulate a network failure. No SQL, shared card, deployment, remote or access changes. The admin account was untouched.
+
+#### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy commands ran serially through `/home/user/w/heavy`. Tests use `AI_PROVIDER=fake`.
+
+| Gate | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse HEAD`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean assigned branch at cac8910 before edits |
+| P2 | `git diff --name-only cac8910..HEAD` compared with `/home/user/w/allow/wave2-tempo-today.txt` | 0 | All changed paths allowed |
+| P3 | `ls insforge/migrations` | 0 | Existing 20261224110000 and undo only |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | No new settings |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | Four UNSET |
+| S0, S1 | Direct unit declarations at cac8910, then Q1 unit command with the new tests before implementation | 0, 1 | 1028 declarations, 25 Today cases at base. Red run 24 passed, 3 failed |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0 | 1.3.9, 2456 packages |
+| Q1 | `bun run lint` | 0 | 5 tasks, 65 web warnings |
+| Q1 | `bun run typecheck` | 0 | 5 successful tasks |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 | 27 passed, 0 failed, 142 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four exited 0 |
+| Q2 | `git grep -hE '^\s*(it\|test)\(' "$ref" -- tests/unit \| wc -l` | 0 | 1028 to 1029 direct declarations, 25 to 27 Today cases. No test removed or skipped |
+| Q3 | `bash /tmp/todayW2/postgres` | 0 | Fresh Postgres 16, temporary socket, 55510. Apply, undo and reapply the existing Wave 2 Today migration |
+| Q4 | Separate owner read by ID and instant in the same script | 0 | A=1 |
+| Q5 | Second owner's open_day in the same script | 0 | B=0 |
+| Q6 | `git diff --stat cac8910..HEAD`, `git diff --check cac8910..HEAD` | 0 | See below |
+| Q7 | Walk below | 0 | 62 PASS lines including 44 Today steps. No timeouts or retries |
+
+#### Items and screenshots
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE TZ=UTC AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+```
+
+Screenshots in `playwright-report/tempo-walk-b9SrlA/` use both `390-` and `1280-` prefixes.
+
+- D1-out · `today-suggestion-day-on-plan.jpg`, `today-suggestion-day-on-today.jpg`, `today-suggestion-day-on-tomorrow.jpg`. Editor screenshots in `playwright-report/trim-{390,1280}-{plan,today,tomorrow}.jpg`.
+- R1 and S1 · `today-edit-title-on-Plan.jpg` and `today-saved-edits-across-zones.jpg`. Title alone on Plan, agreement of card and agenda on reload, and separate SQL reads for title, minutes and Start in Paris/London and UTC/Etc/GMT-1 both ways.
+- T1 · `today-one-small-start.jpg`, `today-start-and-reload.jpg`. One first step and timer with the local fallback.
+- T2 · `today-three-small-things.jpg`, `today-open-small-task.jpg`. Original task titles with a separate small step.
+- T3 · `today-plan-in-words.jpg`, `today-calendar-in-words.jpg`. Local day and clock wording.
+- T4 and M1 · `today-other-zone-card.jpg`, `today-accept-after-zone-change.jpg`. Repair and ID-only Accept retain the displayed instant.
+- T5 · `today-three-times.jpg`. Three future times on five-minute boundaries, no block before acceptance.
+
+```text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+1280 UTC to Etc/GMT-1 200 3 to 4 5:15 PM
+PASS 1280 today: accept after zone change
+1280 Europe/Paris Europe/London 200 4 to 5 today 5:45 PM – 6:10 PM (Europe/Paris)
+PASS 1280 today: edit title on Plan
+1280 plan Europe/Paris Europe/London 200 5 to 6 2026-12-24
+PASS 1280 today: suggestion day on plan
+1280 today Europe/Paris Europe/London 200 6 to 7 2026-12-24
+PASS 1280 today: suggestion day on today
+1280 tomorrow Europe/Paris Europe/Paris 200 7 to 8 2026-12-25
+PASS 1280 today: suggestion day on tomorrow
+1280 Europe/Paris Europe/London SQL title, minutes, start saved
+1280 Europe/London Europe/Paris SQL title, minutes, start saved
+1280 UTC Etc/GMT-1 SQL title, minutes, start saved
+1280 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 1280 today: saved edits across zones
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+390 Etc/GMT-1 to UTC 200 4 to 5 4:15 PM
+PASS 390 today: accept after zone change
+390 Europe/Paris Europe/London 200 5 to 6 today 5:45 PM – 6:10 PM (Europe/Paris)
+PASS 390 today: edit title on Plan
+390 plan Europe/Paris Europe/London 200 6 to 7 2026-12-24
+PASS 390 today: suggestion day on plan
+390 today Europe/Paris Europe/London 200 7 to 8 2026-12-24
+PASS 390 today: suggestion day on today
+390 tomorrow Europe/Paris Europe/Paris 200 8 to 9 2026-12-25
+PASS 390 today: suggestion day on tomorrow
+390 Europe/Paris Europe/London SQL title, minutes, start saved
+390 Europe/London Europe/Paris SQL title, minutes, start saved
+390 UTC Etc/GMT-1 SQL title, minutes, start saved
+390 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 390 today: saved edits across zones
+playwright-report/tempo-walk-b9SrlA
+```
+
+#### Failure tails
+
+Expected red unit run before the fix, last 20 lines. No Q failures.
+
+```text
+213 |       payload: { title: "Read", localDate: "2026-12-24", startMinute: 735,
+214 |         durationMinutes: 15, startsAtMs, endsAtMs: startsAtMs + 900000 },
+215 |     };
+216 |     const plan = "Europe/Paris";
+217 |     const away = dayProposal(card, plan, "Europe/London", screen);
+218 |     expect(away.dayNote).toContain("Europe/Paris");
+                               ^
+error: Received value must be an array type, or both received and expected values must be strings.
+      at <anonymous> (/home/user/w/wave2-tempo-today-trim/tests/unit/wave-today.test.tsx:218:26)
+(fail) today keeps the plan day across zones and allows tomorrow in the same zone [2.00ms]
+
+3 tests failed:
+(fail) a pending card expires at its start while an accepted card keeps its undo window [1.00ms]
+(fail) plan keeps the plan day across zones and allows tomorrow in the same zone [3.00ms]
+(fail) today keeps the plan day across zones and allows tomorrow in the same zone [2.00ms]
+
+ 24 pass
+ 3 fail
+ 126 expect() calls
+Ran 27 tests across 1 file. [848.00ms]
+```
+
+#### Scope against cac8910
+
+At the code head before this report commit.
+
+```text
+apps/web/components/flow/Plan.tsx        | 75 ++++++++++++++++++++++++----
+ apps/web/components/flow/areas/today.css | 11 +++++
+ scripts/walk/today.ts                    | 85 ++++++++++++++++++++++++++++++++
+ tests/unit/wave-today.test.tsx           | 33 +++++++++++++
+ 4 files changed, 195 insertions(+), 9 deletions(-)
+```
+
+#### Done
+
+WALK · Local implementation and checks. Independent review belongs to the reviewer.
+
+#### Needs me
+
+The lead runs the merged full suite and standalone build.
+
+#### UNKNOWN
+
+Independent review, merged checks, hosted behavior, real provider responses and the coach integration on the merged branch. N1, the brief missing range after save before refresh, remains outside this trim.
+
+### Fix round 1 · attempt 2 of 3
+
+WALK · 2026-12-24 · `wave2/tempo-today-trim` · starting head `5aaae3d` · tests `d4da0e2`
+
+#### L1 and the other buttons
+
+Plan and Today share the same suggestion section. Opening a form now puts the card ID in React state immediately, including before the first keystroke. The clock still tracks the original starts. An open draft stays mounted when its start passes, even across a refresh after another write. The last editor to close restores the usual rule for suggesting a day.
+
+| Control | What happens during an edit |
+|---|---|
+| Suggest my day | Absent while any editor is open. Available after the last closes if a suggestion has expired or none are pending. |
+| Edit | Another card can have its own draft. Closing one leaves the others protected. |
+| Accept and Reject | The edited card hides both. The separate Accept for repaired times is also hidden during editing. On a different card these actions decide only that card. |
+| Undo | Reverses the accepted card it belongs to. Other cards keep their IDs and open forms during the refresh. |
+| Cancel | Explicitly discards only this edit. A past suggestion then disappears. |
+| Save and accept | Saves the edited fields and closes this form on success. A validation error leaves the fields in place. |
+| Mood 1 and 2 | These used to unmount the entire section. Both are disabled with a short explanation until all suggestion forms close. |
+| Mood 3 to 5 | Still available. Saving the mood refreshes the day and keeps the editor. |
+
+The browser check exercises Edit, expiry, Cancel, a second edit with Suggest already available, expiry again, the small-day guard, Mood 4, Reject on a sibling, Save and accept, and the saved title and instant after reload. The multi-draft case is covered by the unit test. Sibling Accept and Undo during an edit were checked in code. The shared card, SQL and D1-out behavior are unchanged. No remote, hosted service or admin account used.
+
+Status is locally-tested at code head d3363a707899cfff55c9ba48bfff45765a4be0f8, awaiting independent review.
+
+#### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Each heavy command ran alone through `/home/user/w/heavy` with the fake provider.
+
+| Gate | Command | Exit | Result |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse HEAD`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean assigned branch at 5aaae3d before edits |
+| P2 | `git diff --name-only 1626feb..HEAD` compared with the route allow list | 0 | All paths allowed |
+| P3 | `ls insforge/migrations` | 0 | Existing 20261224110000 only in the Wave 2 Today range |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | No new settings |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | All four unset |
+| S0, S1 | Q1 unit command before the fix | 1 | Missing helper, then 27 passed and L1 failed with the old visibility condition |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0 | 1.3.9, no changes |
+| Q1 | `bun run lint` | 0 | 5 successful tasks, 65 web warnings |
+| Q1 | `bun run typecheck` | 0 | 5 successful tasks |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 | 28 passed, 0 failed, 150 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | Four checks |
+| Q2 | `git grep -hE '^\s*(it\|test)\(' "$ref" -- tests/unit \| wc -l` | 0 | 1029 to 1030 declarations, 27 to 28 Today cases. No removals or skips |
+| Q3 | `bash /tmp/todayW2/postgres` | 0 | Fresh local Postgres 16 on 55510, applied, undid and reapplied the existing migration |
+| Q4, Q5 | Separate reads in the same script | 0 | A=1 by saved ID and instant, B=0 via open_day |
+| Q6 | `git diff --check 1626feb..HEAD`, `git diff --stat cac8910..HEAD` | 0 | See scope below |
+| Q7 | Walk below | 0 | 64 PASS lines, 46 Today steps across both widths. No timeouts or retries |
+
+#### Walk and screenshots
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE TZ=UTC AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+```
+
+L1 screenshots are in `playwright-report/draft-{390,1280}-{plan,today}.jpg`. The walk saved the following screenshots in `playwright-report/tempo-walk-uUk9TS/` with both `390-` and `1280-` prefixes.
+
+- L1 · `today-open-drafts-past-start-on-Plan-and-Today.jpg` shows the reloaded result.
+- D1-out · `today-suggestion-day-on-{plan,today,tomorrow}.jpg`. Paris/London kept Day hidden and saved the other three fields on both screens. Paris/Paris allowed tomorrow on Plan.
+- R1 and S1 · `today-edit-title-on-Plan.jpg`, `today-saved-edits-across-zones.jpg`. Agenda and card agree. SQL checked each field separately across four zone pairs.
+- T1 and T2 · `today-one-small-start.jpg`, `today-start-and-reload.jpg`, `today-three-small-things.jpg`. Local fallback, timer and small steps.
+- T3 · `today-plan-in-words.jpg`, `today-calendar-in-words.jpg`. Dates and times in words.
+- T4 and M1 · `today-other-zone-card.jpg`, `today-accept-after-zone-change.jpg`. The saved instant matches the displayed time.
+- T5 · `today-three-times.jpg`. Three future suggestions before acceptance.
+
+~~~text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+1280 UTC to Etc/GMT-1 200 3 to 4 6:35 PM
+PASS 1280 today: accept after zone change
+1280 Europe/Paris Europe/London 200 4 to 5 today 7:05 PM – 7:30 PM (Europe/Paris)
+PASS 1280 today: edit title on Plan
+1280 plan Europe/Paris Europe/London 200 5 to 6 2026-12-24
+PASS 1280 today: suggestion day on plan
+1280 today Europe/Paris Europe/London 200 6 to 7 2026-12-24
+PASS 1280 today: suggestion day on today
+1280 tomorrow Europe/Paris Europe/Paris 200 7 to 8 2026-12-25
+PASS 1280 today: suggestion day on tomorrow
+1280 plan draft retained past start, Cancel restored suggestions, save 200
+1280 today draft retained past start, Cancel restored suggestions, save 200
+PASS 1280 today: open drafts past start on Plan and Today
+1280 Europe/Paris Europe/London SQL title, minutes, start saved
+1280 Europe/London Europe/Paris SQL title, minutes, start saved
+1280 UTC Etc/GMT-1 SQL title, minutes, start saved
+1280 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 1280 today: saved edits across zones
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+390 Etc/GMT-1 to UTC 200 4 to 5 5:40 PM
+PASS 390 today: accept after zone change
+390 Europe/Paris Europe/London 200 5 to 6 today 7:10 PM – 7:35 PM (Europe/Paris)
+PASS 390 today: edit title on Plan
+390 plan Europe/Paris Europe/London 200 6 to 7 2026-12-24
+PASS 390 today: suggestion day on plan
+390 today Europe/Paris Europe/London 200 7 to 8 2026-12-24
+PASS 390 today: suggestion day on today
+390 tomorrow Europe/Paris Europe/Paris 200 8 to 9 2026-12-25
+PASS 390 today: suggestion day on tomorrow
+390 plan draft retained past start, Cancel restored suggestions, save 200
+390 today draft retained past start, Cancel restored suggestions, save 200
+PASS 390 today: open drafts past start on Plan and Today
+390 Europe/Paris Europe/London SQL title, minutes, start saved
+390 Europe/London Europe/Paris SQL title, minutes, start saved
+390 UTC Etc/GMT-1 SQL title, minutes, start saved
+390 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 390 today: saved edits across zones
+playwright-report/tempo-walk-uUk9TS
+~~~
+
+#### Failure tails
+
+Two expected red runs before the fix. All Q commands exited 0.
+
+~~~text
+bun test v1.3.9 (cf6cdbbb)
+
+tests/unit/wave-today.test.tsx:
+
+# Unhandled error between tests
+-------------------------------
+1 | })
+2 | {
+    ^
+SyntaxError: Export named 'suggestionState' not found in module '/home/user/w/wave2-tempo-today-trim/apps/web/components/flow/Plan.tsx'.
+      at loadAndEvaluateModule (2:1)
+-------------------------------
+
+
+ 0 pass
+ 1 fail
+ 1 error
+Ran 1 test across 1 file. [453.00ms]
+~~~
+
+~~~text
+241 |   const list = [idea, later];
+242 |   const drafts = new Set([idea.id, later.id]);
+243 |   expect(suggestionState(list, drafts, 1000).cards).toEqual(list);
+244 |   expect(suggestionState(list, drafts, 1000).canSuggest).toBe(false);
+                                                               ^
+error: expect(received).toBe(expected)
+
+Expected: false
+Received: true
+
+      at <anonymous> (/home/user/w/wave2-tempo-today-trim/tests/unit/wave-today.test.tsx:244:58)
+(fail) an expired suggestion cannot replace any open draft, even on another card
+
+1 tests failed:
+(fail) an expired suggestion cannot replace any open draft, even on another card
+
+ 27 pass
+ 1 fail
+ 144 expect() calls
+Ran 28 tests across 1 file. [1217.00ms]
+~~~
+
+#### Scope against cac8910 at the code head
+
+~~~text
+ apps/web/components/flow/Plan.tsx        | 113 ++++++++++++++----
+ apps/web/components/flow/areas/today.css |  11 ++
+ docs/specs/tempo-wave/today.md           | 195 +++++++++++++++++++++++++++++++
+ scripts/walk/today.ts                    | 153 +++++++++++++++++++++++-
+ tests/unit/wave-today.test.tsx           |  56 ++++++++-
+ 5 files changed, 503 insertions(+), 25 deletions(-)
+~~~
+
+#### Done
+
+WALK · Local implementation, regression coverage and checks. No change to D1-out. The earlier review notes on moving a block between days, a different zone tomorrow and screen-reader order remain for the lead.
+
+#### Needs me
+
+The lead runs the merged full suite and standalone build.
+
+#### UNKNOWN
+
+Independent review, merged checks, hosted behavior, real provider responses and the merged coach operation. The walk used the local fallback for the stuck step.
