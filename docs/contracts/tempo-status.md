@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 13:00 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 13:18 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -17,16 +17,17 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
-  wave2/tempo-access proving ec9bc1b (Astra re-review 2 PASS; merge-proof rerun after a bug in my proof script)
+  wave2/tempo-access merged ec9bc1b (merge 36bf7c5; Astra re-review 2 PASS; merge-proof PASS: every line true, walk 267 PASS with today run again alone 40 PASS)
   wave2/tempo-today re-reviewing cac8910 (last try DONE: editor in the plan zone with the zone named, one zone per screen on Plan; Opus re-review 2 running; FAIL means parked)
-  wave2/tempo-jobs re-reviewing 98657ee (fix round 1 DONE: fixed can-and-cannot line on every plan, steps stored with action ids the database checks; Cursor re-review running)
+  wave2/tempo-jobs fixing 98657ee (Cursor re-review FAIL 1: words in ordinary goals give a wrong specific reason; fix round 2 of 2, the last; Astra)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
-  wave3/tempo-base proof queued 41104c5 (Astra re-judge PASS; merge-proof runs right after access)
+  wave3/tempo-base syncing 41104c5 (Astra re-judge PASS; merge-proof stopped at a conflict in scripts/tempo-walk.ts with access; Opus merges the wave branch in, keeps both sides, reruns checks; then a short Astra check of the resolution and the proof)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
 TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the private address at 390 and 1280 (sign-in, brain dump, Suggest my day, bad day, chat, stuck, morning message, a job). Memory fails: fixed in coach. Pages not tried yet
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+13:18 MERGED wave2/tempo-access at ec9bc1b (36bf7c5) through merge-proof: review, own files, migration numbers, clean merge, install, lint, typecheck, full test, scans, build, tests 4505 to 4534, skips 33 to 33, 56 migrations, its undo and reapply, 27 SQL fixtures, walk at 390 and 1280 (today timed out once, 40 PASS alone). First merge since 09:47. Status commits rebased on top. wave3/tempo-base proof: merge conflict in scripts/tempo-walk.ts (access registered itself there too); Opus merges the wave branch in and keeps both sides. Jobs re-review FAIL 1. DECISION for its last round: no more guessing from goal words; every plan shows the fixed line, and a specific line only from a structured signal (a refused step's action id or the model's missing field); undo drops the column it added. The link moves after the second merge passes its proof
 13:00 wave3/tempo-coach review FAIL 2 (both halves, so no split merge yet). DECISIONS: the row that replaced an old fact is found through the replacement link and always shown while live, forgetting ends it, everything else quoting old wording stays held; a lookup outage sends no sources at all, built-in guide text included; any number must be followed by minute(s) and be 1 or 2, any other time word refuses, single letters as list marks refuse; the reviewer's frozen-test patch (empty lookup answers in two shared test doubles) applied as its own commit. Access proof: migrations (56), its undo and reapply, 27 SQL fixtures all true; walk running
 12:57 today last fix round DONE at cac8910; Opus re-review 2 started. Access proof past install, lint, typecheck again (test, build, database, walk running)
 12:44 access merge-proof said false at "every migration applies": my script's fault, not the branch's (initdb has no -q, so Postgres never started; and the SQL steps did not match the repo harness: migrations as project_admin in one transaction, fixtures need two seeded users and owner_id/other_id). Fixed, the database part tested alone on the wave branch (54 migrations, 27 fixtures, all true), both proofs restarted at 12:42 (access, then base). Everything before it was true: install, lint, typecheck, full test, scans, build, tests 4505 to 4534, skips 33 to 33. Pages re-review FAIL 4 (close neighbours of the fixed cases). DECISIONS for the last round: tasks always land at the top level; new ids on every paste path at any depth, never a duplicate id saved; characters through Milkdown's normal escapes, the bar being that typed text reads back as typed everywhere; plain text keeps its outer spaces; one setup line in the drafts test may change
