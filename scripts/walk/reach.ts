@@ -303,7 +303,8 @@ export const steps: AreaStep[] = [
 			const sent = (await twice(walk, 8, "10:00")).filter((r: { kind: string }) => r.kind === "start");
 			assert.equal(sent.length, 1);
 			await sees(walk, sent[0].body);
-			await walk.rows`update time_blocks set ends_at_ms = ${Date.now() - 1} where user_id = ${walk.user.id} and title = ${title}`;
+			const ended = Date.now();
+			await walk.rows`update time_blocks set starts_at_ms = ${ended - 60_000}, ends_at_ms = ${ended - 1} where user_id = ${walk.user.id} and title = ${title}`;
 			await opens(walk, "today");
 			await expect(card(walk).locator(".reach-said").filter({ hasText: sent[0].body })).toHaveCount(0);
 			await opens(walk, "notifications");

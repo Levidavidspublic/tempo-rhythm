@@ -59,7 +59,7 @@ function spyProvider(got: { sent: string }): ProviderDeps {
 
 function chatDb(zone: { saved?: boolean; timeZone?: string } | ((u: string) => { saved?: boolean; timeZone?: string })): Rpc {
   return async (name, args) => {
-    if (name === "flow_clock") {
+    if (name === "flow_reach" && args.op === "zone") {
       const row = typeof zone === "function" ? zone(String(args.u)) : zone;
       return row;
     }
@@ -113,7 +113,7 @@ async function withJobsEnv<T>(run: () => Promise<T>): Promise<T> {
 
 function jobsDb(got: { sent: string }, zone: { saved?: boolean; timeZone?: string } = { saved: true, timeZone: "Asia/Jerusalem" }): Rpc {
   return async (name, args) => {
-    if (name === "flow_clock") return zone;
+    if (name === "flow_reach" && args.op === "zone") return zone;
     if (name === "ai_budget" && args.op === "reserve") return { ok: true, hold: "h" };
     if (name === "ai_budget") return { ok: true };
     if (name === "source_context") return { hits: [] };

@@ -55,7 +55,7 @@ export function nowLine(ms: number, zone: string, known = true): string {
 export async function readClock(db: ClockDb, u: string, browser: unknown): Promise<string> {
   let row: { saved?: boolean; timeZone?: string | null } = { saved: false, timeZone: null };
   try {
-    const out = await db("flow_clock", { u, op: "zone", a: {} });
+    const out = await db("flow_reach", { u, op: "zone", a: {} });
     row = {
       saved: out.saved === true,
       timeZone: typeof out.timeZone === "string" ? out.timeZone : null,

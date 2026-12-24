@@ -1,21 +1,6 @@
 -- Undo with insforge/undo/clock_zone.sql.
 -- The coach reads this person's saved zone. Inbox start cards learn whether the block still runs.
 
-create function public.flow_clock(u uuid, op text, a jsonb) returns jsonb
-language plpgsql stable set search_path = pg_catalog, pg_temp as $$
-declare
-  z text;
-  found boolean := false;
-begin
-  if u is null then raise insufficient_privilege; end if;
-  if op is distinct from 'zone' then return jsonb_build_object('error','validation'); end if;
-  select p.time_zone, true into z, found
-    from public.user_preferences p
-    where p.user_id = u and p.deleted_at is null;
-  return jsonb_build_object('saved', found, 'timeZone', z);
-end $$;
-revoke execute on function public.flow_clock(uuid,text,jsonb) from public, anon, authenticated;
-
 alter function public.flow_jobs(uuid,text,jsonb) rename to jobs_clock_base;
 create function public.flow_jobs(u uuid, op text, a jsonb) returns jsonb
 language plpgsql set search_path = pg_catalog, pg_temp as $$
@@ -39,13 +24,23 @@ alter function public.flow_reach(uuid,text,jsonb) rename to reach_clock_base;
 create function public.flow_reach(u uuid, op text, a jsonb) returns jsonb
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 declare
-  reply jsonb := public.reach_clock_base(u, op, a);
+  reply jsonb;
   items jsonb := '[]';
   item jsonb;
   extra jsonb;
   bid uuid;
   due bigint;
+  z text;
+  found boolean := false;
 begin
+  if u is null then raise insufficient_privilege; end if;
+  if op = 'zone' then
+    select p.time_zone, true into z, found
+      from public.user_preferences p
+      where p.user_id = u and p.deleted_at is null;
+    return jsonb_build_object('saved', found, 'timeZone', z);
+  end if;
+  reply := public.reach_clock_base(u, op, a);
   if op is distinct from 'inbox' or reply ? 'error' then return reply; end if;
   for item in select value from jsonb_array_elements(coalesce(reply->'items','[]')) loop
     extra := item;
