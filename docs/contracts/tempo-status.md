@@ -3,22 +3,23 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 07:57 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 08:01 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today fixing dd57517 (Opus re-review FAIL 1: a ticked small thing is not saved; fix round 2 of 3, the last, Astra)
   wave1/tempo-capture fixing ba940c1, resumed (fix round 1; Astra review FAIL 3: Undo lost after leaving, steps not editable, same-title cards merged; fix round 1 of 3, Opus)
   wave1/tempo-pages re-reviewing 075b1c0 (fix round 1 DONE: typing keeps words in checklists, code fences, after Enter, with 30 ms key presses; Opus re-review running)
   wave1/tempo-coach fixing 6a16ec7, resumed (fix round 1; Astra review FAIL 5: corrected fact can leak back, undo lost on reload, stuck step can exceed 2 min, internal op exposed, tone dial ignored; fix round 1 of 3, Opus)
-  wave1/tempo-reach reviewing cfc68bb (Opus builder DONE; Astra review running)
+  wave1/tempo-reach fixing cfc68bb (Astra review FAIL 5: service worker blocked on beta, push could show one person's text to the next on a shared browser, job messages skip the pace rule, raw spacing; fix round 1 of 3, Opus)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up stopped mid-run: keep finished step answers, a 'no' for plans)
-  wave1/tempo-link fixing 4f7af03 (Astra review FAIL 2: bind address can be changed from 127.0.0.1, key checked by value not by name; fix round 1 of 3, Opus)
+  wave1/tempo-link re-reviewing 7c6422c (fix round 1 DONE: loopback only, key by name only; Astra re-review running)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
 TEST LINK none
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+08:01 Astra review of reach: FAIL 5 (~/w/reports/review-wave1-tempo-reach.md). Fix round 1 started. DECISIONS: a push carries no private text, only a generic line; the lead lets exactly /sw.js through the beta gate (separate commit, frozen-file exception); reach keeps its owner-filtered direct reads for wave 1, owner operations in wave 2; the jobs-to-reach wiring is done after merge. Link fix round 1 DONE at 7c6422c; Astra re-review started
 07:57 pages fix round 1 at 075b1c0: M1-M3 and S1-S4, S6-S9 fixed with typing walk; builder ended STUCK only on a task-views browser test (/tasks/energy reload timeout under load, not a pages file). Lead: send to Opus re-review, which reruns that spec once (~/w/reports/wave1-tempo-pages.md)
 07:53 Opus re-review of today: FAIL 1, M1/S1/S2/S3/S6 fixed, the tick on a bad-day small thing is not saved (~/w/reports/rereview-wave1-tempo-today.md). Fix round 2 started (last try). DECISION: a tick marks the step done for that day, it does not finish the task
 07:50 wave1/tempo-reach builder DONE at cfc68bb (~/w/reports/wave1-tempo-reach.md); Astra review started. Astra review of link: FAIL 2 must-fix (bind address override, key read by value), 2 should-fix; fix round 1 started (~/w/reports/review-wave1-tempo-link.md)
