@@ -152,7 +152,11 @@ test("changing preferences leaves the saved plan's proposal valid in either dire
     expect(preview.repair).toBe(false);
     expect(preview.when).toContain(shown);
     expect(payload.startMinute).toBe(minute);
-    expect(dayPreview({ ...payload, startMinute: minute - 60 }, plan, preference).repair).toBe(true);
+    const inconsistent = { ...payload, startMinute: minute - 60 };
+    const repaired = dayPreview(inconsistent, plan, preference);
+    expect(repaired.repair).toBe(true);
+    expect(repaired.editorPayload).toEqual(payload);
+    expect(inconsistent.startMinute).toBe(minute - 60);
   }
 });
 

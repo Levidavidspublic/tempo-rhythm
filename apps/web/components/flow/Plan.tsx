@@ -48,10 +48,13 @@ export function localBlock(payload: Proposal["payload"], zone: string) {
 
 export function dayPreview(payload: Proposal["payload"], planZone: string, displayZone: string) {
   const saved = localBlock(payload, planZone);
+  const repair = saved.startMinute !== payload.startMinute || saved.localDate !== payload.localDate;
   return {
+    // Only inconsistent legacy cards need wall fields restored from the saved instants.
+    editorPayload: repair ? saved : payload,
+    repair,
     durationMinutes: saved.durationMinutes,
     when: words(displayZone).range(Number(payload.startsAtMs), Number(payload.endsAtMs)),
-    repair: saved.startMinute !== payload.startMinute || saved.localDate !== payload.localDate,
   };
 }
 
@@ -64,7 +67,7 @@ export function dayProposal(card: Proposal, planZone: string, preference: string
   // The shared editor reads wall fields from the stored payload and converts
   // a changed start with its calendar. Both must use the saved plan's zone.
   return {
-    proposal: { ...card, why },
+    proposal: { ...card, payload: preview.editorPayload, why },
     cal: calendar(planZone),
     repair: card.status === "pending" && preview.repair,
   };
