@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 18:16 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-24 18:23 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -31,10 +31,11 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-link-access MERGED at 5083a16 (Astra PASS)
   fix/tempo-demo-people MERGED at 0e95310 (merge c50c1fd; Opus PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK moving to 4399d40 (private; same address and data, backup live-20261224-1812): sign-up, waiting list, agent account and the new Coach
+TEST LINK up on 4399d40 (private; same address and data, moved 18:17). Tried on it with invented people: sign-up with a mailbox code, the waiting screen, the admin approvals screen, Today and Coach at 390 and 1280, all without an error. The screens still have the old look; the new one comes with wave4/tempo-craft-base
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+18:23 link up on 4399d40, key in no log, tick ok, $5 daily limit holds
 18:16 MERGED the second train as one tree, 4399d40: jobs fix, link-access, base, demo people, coach. Proof, every line true: reviews for exactly these heads, own files, migration numbers, install, lint, typecheck, whole test command on the first run, scans, build, tests 4548 to 4629, skips 33 to 33, 60 migrations, undo 2 of 2, 27 SQL fixtures, walk 325 PASS at 390 and 1280 (one today step timed out under load, 40 PASS alone). Link moving. New building goes to Codex and Cursor (account 1 at 49%, Codex 38%, account 2 at 2%); stage 2 of the look and habits move from Opus to Astra, with Opus review
 17:34 First train FAILED its proof at the whole test command (twice, same two Flow browser tests); each commit of the train tested alone: only today-trim fails. Today taken out, coach and demo people put in, new proof running: all merge checks, install, lint, typecheck true so far. Long heavy commands had a 40 minute queue with memory free, so three slots now instead of two. Reviewers now also run the Flow browser test
 16:45 fix/tempo-jobs-after-access committed (ea69ef8, six added lines in the test double; whole test command passed on it), Opus review running; PASS sends the first train (jobs fix, link-access, base; coach, today and pages if ready). Supervising chat 16:28, 16:36, 16:42 read: craft-base stage 1 and self started; routes for goals 17, 18, 19 written. Short commands got their own heavy slot, long ones keep two. Up to twelve workers until the machine is bigger; memory 3.1 GB free now, so starts wait
