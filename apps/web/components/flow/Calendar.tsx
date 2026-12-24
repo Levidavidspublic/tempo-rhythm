@@ -1,4 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
+import { words } from "@/lib/time/words";
 import { usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
@@ -85,7 +86,7 @@ function Movable({
             if (!e.detail) edit(!editing);
           }}
         >
-          {offset ? cal.time(next) : "↕ Move"}
+          {offset ? words(cal.timeZone).time(next) : "↕ Move"}
         </Button>
       </div>
       {editing && (
@@ -124,6 +125,7 @@ export function Agenda({
   // A saved plan keeps its original day and wall times after a preference change.
   const zone = block && rows.day_plans.find((plan) => plan.localDate === day)?.timezone;
   const cal = zone ? calendar(zone) : current;
+  const dates = words(cal.timeZone);
   const events = rows.calendar_events
     .filter((e) => cal.intersects(e, day))
     .sort((a, b) => (a.startsAtMs ?? 0) - (b.startsAtMs ?? 0));
@@ -139,7 +141,7 @@ export function Agenda({
       {events.map((e) => (
         <Movable key={e._id} item={e} cal={cal}>
           <Button className="text grow" onClick={() => (edit ? edit(e) : go("calendar"))}>
-            <small dir="auto">{e.startsAtMs != null ? cal.time(e.startsAtMs) : "All day"}</small>
+            <small dir="auto">{e.startsAtMs != null ? dates.when(e.startsAtMs) : "All day"}</small>
             <bdi>{e.title}</bdi>
           </Button>
         </Movable>
@@ -151,7 +153,7 @@ export function Agenda({
             onClick={() => (block ? block(b) : go("plan", b.localDate))}
           >
             <small dir="ltr">
-              {cal.time(b.startsAtMs)} – {cal.time(b.endsAtMs)}
+              {dates.range(b.startsAtMs, b.endsAtMs)}
             </small>
             <bdi>{b.title}</bdi> ·{" "}
             {b.status === "done" ? "Done" : b.status === "skipped" ? "Skipped" : "Planned"}
@@ -187,11 +189,7 @@ export function Calendar() {
   const [event, edit] = useState<EventRow | null>();
   const [block, schedule] = useState<Block | null>();
   const plan = screen === "plan";
-  const localDate = new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "full",
-    timeZone: "UTC",
-  });
-  const describe = (day: string) => localDate.format(new Date(day));
+  const describe = words(cal.timeZone).day;
   const month = `${day.slice(0, 7)}-01`;
   const start = mode === "day" ? day : week(mode === "month" ? month : day, prefs.weekStartsOn);
   const days = Array.from({ length: mode === "month" ? 42 : 7 }, (_, i) => shift(start, i));

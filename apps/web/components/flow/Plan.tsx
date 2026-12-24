@@ -6,7 +6,8 @@ import {
   type Row,
   uuid,
 } from "@/lib/insforge/flow/contract";
-import { calendar, clock, minutes } from "@/lib/insforge/flow/dates";
+import { words } from "@/lib/time/words";
+import { calendar, minutes } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
@@ -23,6 +24,7 @@ export function callToday<T = Record<string, unknown>>(op: string, input: Record
 }
 
 type DayState = {
+  blocks: { taskId: string | null; firstStep: string | null; status: string }[];
   tasks: { id: string; title: string }[];
   plan: { date: string; doneKeys: string[]; mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
   load: { minutes: number; limit: number };
@@ -34,8 +36,42 @@ export function cardDeadline(p: Proposal) {
   return p.status === "accepted" ? p.undoUntil ?? 0 : 0;
 }
 
+// Wall fields are compatibility fields for the shared editor and SQL validator.
+export function localBlock(payload: Proposal["payload"], zone: string) {
+  const cal = calendar(zone);
+  const start = Number(payload.startsAtMs);
+  return {
+    ...payload, localDate: cal.date(start), startMinute: minutes(cal.time(start)),
+    durationMinutes: (Number(payload.endsAtMs) - start) / 60000,
+  };
+}
+
+function DayCard({ card }: { card: Proposal }) {
+  const { cal, run } = useFlow();
+  const payload = localBlock(card.payload, cal.timeZone);
+  const dates = words(cal.timeZone);
+  const when = dates.range(Number(card.payload.startsAtMs), Number(card.payload.endsAtMs));
+  const line = [when, payload.durationMinutes + " min", card.payload.kind,
+    card.payload.taskId && "linked to a task", card.why].filter(Boolean).join(" · ");
+  // Plain Accept normally sends just the ID. An older card from another zone
+  // needs the same corrected fields that Save and accept sends.
+  const repair = card.status === "pending" && (payload.startMinute !== card.payload.startMinute ||
+    payload.localDate !== card.payload.localDate || payload.durationMinutes !== card.payload.durationMinutes);
+  return (
+    <div className={repair ? "day-repair" : undefined}>
+      <ProposalCard area="today" proposal={{ ...card, payload, why: line }} />
+      {repair && (
+        <Button className="primary" onClick={() => run(() => callToday("proposals.accept", {
+          id: card.id, payload,
+        }))}>Accept</Button>
+      )}
+    </div>
+  );
+}
+
 export function useDay(date: string) {
-  const { mock, rows, run } = useFlow();
+  const { mock, rows, run, day: today, cal } = useFlow();
+  const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
   const [cards, show] = useState<Proposal[]>([]);
   const [expired, setExpired] = useState(false);
@@ -55,7 +91,8 @@ export function useDay(date: string) {
         failed(false);
         const now = Date.now();
         setExpired(list.proposals.some((p) => p.status === "pending" && cardDeadline(p) <= now));
-        show(list.proposals.filter((p) => cardDeadline(p) > now));
+        show(list.proposals.filter((p) => cardDeadline(p) > now &&
+          (p.status !== "pending" || (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today))));
       })
       .catch(() => {
         if (active) failed(true);
@@ -63,7 +100,7 @@ export function useDay(date: string) {
     return () => {
       active = false;
     };
-  }, [date, mock, rows.tasks]);
+  }, [date, mock, rows.tasks, today, zone]);
   useEffect(() => {
     if (!cards.length) return;
     const next = Math.min(...cards.map(cardDeadline));
@@ -131,7 +168,7 @@ export function useDay(date: string) {
       </small>
     </section>
   );
-  const proposals = !mock && !small && (
+  const proposals = !mock && !small && today === date && (
     <section className="day-ideas">
       <h2>Three main things</h2>
       {state && (
@@ -155,14 +192,16 @@ export function useDay(date: string) {
       )}
       {full && !pending && <p>There’s little room left. You can move a block to make space.</p>}
       {cards.map((p) => (
-        <ProposalCard key={p.id} area="today" proposal={p} />
+        <DayCard key={p.id} card={p} />
       ))}
     </section>
   );
   return {
-    mood, proposals, undo,
+    mood, proposals, undo, state,
     small: small && (
       <SmallSteps
+        firstSteps={state.tasks.slice(0, 3).map(t =>
+          state.blocks.find(b => b.taskId === t.id && b.status !== "skipped" && b.firstStep)?.firstStep)}
         titles={state.tasks.map((t) => t.title)}
         taskIds={state.tasks.map((t) => t.id)}
         doneKeys={state.plan.doneKeys}
@@ -175,13 +214,14 @@ export function useDay(date: string) {
 
 type StepProps = {
   titles: string[];
+  firstSteps?: (string | null | undefined)[];
   taskIds?: string[];
   doneKeys: string[];
   saving?: { key: string; done: boolean };
   onStep: (key: string, done: boolean) => void;
 };
 
-export function SmallSteps({ titles, taskIds, doneKeys, saving, onStep }: StepProps) {
+export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onStep }: StepProps) {
   const defaults = ["Take a sip of water", "Rest your eyes for a moment", "Take one slow breath"];
   return (
     <section className="hero">
@@ -200,7 +240,7 @@ export function SmallSteps({ titles, taskIds, doneKeys, saving, onStep }: StepPr
                   onChange={(e) => onStep(key, e.target.checked)}
                 />
                 <span>
-                  {titles[i] ? <>Spend two minutes on <bdi>{titles[i]}</bdi></> : step}
+                  {titles[i] ? <><bdi>{titles[i]}</bdi>: {firstSteps?.[i] || "two minutes to start"}</> : step}
                   {saving?.key === key ? " · Saving…" : done && " · Done for today"}
                 </span>
               </label>
@@ -220,6 +260,7 @@ export function SmallSteps({ titles, taskIds, doneKeys, saving, onStep }: StepPr
 type Block = Row<"time_blocks">;
 export function Plan({ day }: { day: string }) {
   const { rows, cal, create, update } = useFlow();
+  const dates = words(cal.timeZone);
   const plan = rows.day_plans.find((p) => p.localDate === day);
   const intention = usePlannerText("plan:" + day, plan?.intention ?? "", "", {
     energy: plan?.energy ?? "medium",
@@ -269,6 +310,7 @@ export function Plan({ day }: { day: string }) {
                 }
               />
               {r.title}
+              {r.dueAt != null && <small> · {dates.due(r.dueAt)}</small>}
             </label>
           ))}
         {!rows.tasks.length && <To screen="tasks" />}
@@ -290,8 +332,8 @@ export function BlockEditor({
   const zone = rows.day_plans.find((plan) => plan.localDate === date)?.timezone ?? cal.timeZone;
   const [id] = useState(uuid);
   const text = usePlannerText("block:" + (b?._id ?? day), b?.title, "", {
-    time: clock(b?.startMinute ?? 540),
-    minutes: String(b?.durationMinutes ?? 25),
+    time: b ? calendar(zone).time(b.startsAtMs) : "09:00",
+    minutes: String(b ? (b.endsAtMs - b.startsAtMs) / 60000 : 25),
     kind: b?.kind ?? "focus",
     link: b?.taskId ?? b?.habitId ?? "",
   });

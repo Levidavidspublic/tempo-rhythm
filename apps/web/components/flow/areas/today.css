@@ -61,3 +61,15 @@
     margin-block-end: var(--tp-space-1);
   }
 }
+
+/* The shared card's default block line is an ISO wall time. DayCard includes
+   the local range and all the same details in the visible explanation. */
+.tf[data-tempo-flow] .day-ideas .proposal-card[data-kind="block"] h3 + p:not(.quiet),
+.tf[data-tempo-flow] .day-repair .proposal-card > .line > button.primary,
+.tf[data-tempo-flow] .day-repair:has(form) > button,
+.tf[data-tempo-flow] .day-repair:has([data-status]:not([data-status="pending"])) > button {
+  display: none;
+}
+.tf[data-tempo-flow] .day-start {
+  margin-block: var(--tp-space-3);
+}
