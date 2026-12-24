@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 09:04 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 09:32 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -23,6 +23,7 @@ TEST LINK up on 13bff8f (private; real model, $5 a day). Works on the machine it
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+09:32 merged-tree check 5d9134d: install, lint, typecheck, full test, scans, build exit 0; walk 258 PASS, 7 FAIL, 17 NOT RUN. Besides the 4 known: reach start (both widths) and today two tabs (1280), with the machine at load 17 to 22 on 8 cores. Rerunning only today and reach to tell load from a bug. Supervising chat 09:33: motion references (contract section 8) are ideas for wave 3 polish only
 09:04 coach re-review 2 FAIL 2 on its last try, parked like pages; wave2/tempo-coach started from f4081f2 for the two items left. The supervising chat tried the link: works on the machine (sign-in, tasks, Suggest my day, a real DeepSeek answer), but through the private HTTPS address sign-in ends on "We couldn't verify access" because InsForge calls go without the address's cookie. fix/tempo-link-front started (also books DeepSeek at its real price, not the safe fallback). Merged-tree check 5d9134d: install to build exit 0, walk running
 08:59 pages parked: re-review 2 FAIL 3 on the last try, so the rule says stop. I had merged it as the lead's call (e5685f5); reverted at a9f1917, so the proto tree is 5d9134d again. wave2/tempo-pages started from 19e8a2e with Milkdown: every failed sequence is a real-key-press walk step (K1-K7) at 390 and 1280, plus a byte-for-byte Markdown round trip. Test link up on 13bff8f (private address with the supervising chat). Coach fix round 2 DONE at f4081f2, Astra re-review 2 running. Merged-tree check at 5d9134d running
 08:50 merged-tree checks at 13bff8f DONE: install, lint, typecheck, full test, scans, build exit 0; walk 216 PASS, 4 FAIL = the 4 known (OTP alone and diagnostics at both widths). First merged tree that passes: the test link starts on it (real model, $5 a day, limit proved first). Merged the jobs follow-up at 2ea19b7 (5d9134d; Opus review PASS). Merged-tree checks started at 5d9134d (adds reach, capture, jobs follow-up)
