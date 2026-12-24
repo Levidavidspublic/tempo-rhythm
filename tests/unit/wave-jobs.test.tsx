@@ -51,7 +51,7 @@ test("planning uses the session and ignores a supplied plan, status and owner", 
     },
   });
   expect(calls).toEqual([{ u: "owner", op: "start", a: {
-    goal: "Draft a list", plan: JSON.parse(jobsReplies["tool:jobs-plan"]).steps
+    goal: "Draft a list", plan: ordinarySteps, limitation: fixed
   } }]);
 });
 
@@ -136,25 +136,28 @@ async function planned(goal: string, replies: unknown[] = []) {
   }
 }
 
-const webLimit = "I can’t look things up online. I can make a checklist from what you know.";
-const ordinarySteps = JSON.parse(jobsReplies["tool:jobs-plan"]).steps;
+const fixed = "I can use your Tempo chats and sources, draw on what I know, and write drafts for you to review. I can’t go online, use other apps, pay, send messages or open files you haven’t shared.";
+const webLimit = fixed + "\nI can’t look things up online. I can make a checklist from what you know.";
+const replies: string[] = JSON.parse(jobsReplies["tool:jobs-plan"]).steps;
+const ordinarySteps = [{ action: "lookup", text: replies[0] }, { action: "actions", text: replies[1] }];
+const checklist = { action: "checklist", text: "Draft a checklist from the details you shared" };
 
 test("current flat listings get an honest alternative before approval", async () => {
   const goal = "find current flat listings in my town";
   const { saved } = await planned(goal);
   expect(saved).toMatchObject({ goal, limitation: webLimit });
-  expect((saved as { plan: string[] }).plan).toContain("Draft a checklist from the details you shared");
+  expect(saved).toMatchObject({ plan: [...ordinarySteps, checklist] });
 });
 
 test("Friday packing keeps the original steps without a retry or warning", async () => {
   const goal = "plan my packing for Friday";
-  expect(await planned(goal)).toEqual({ calls: 1, saved: { goal, plan: ordinarySteps } });
+  expect(await planned(goal)).toEqual({ calls: 1, saved: { goal, plan: ordinarySteps, limitation: fixed } });
 });
 
 test("a fake web step is retried once and removed even when labelled as knowledge", async () => {
   const goal = "Help me move";
-  const bad = { steps: [ordinarySteps[0], "Search the web for current listings", ordinarySteps[1]] };
-  const again = { steps: [ordinarySteps[0], { tool: "knowledge", text: "Browse the web" }, ordinarySteps[1]] };
+  const bad = { steps: [replies[0], "Search the web for current listings", replies[1]] };
+  const again = { steps: [replies[0], { tool: "knowledge", text: "Browse the web" }, replies[1]] };
   expect(await planned(goal, [bad, again])).toEqual({
     calls: 2, saved: { goal, plan: ordinarySteps, limitation: webLimit },
   });
@@ -162,7 +165,7 @@ test("a fake web step is retried once and removed even when labelled as knowledg
 
 test("a corrected retry keeps the explanation and uses the corrected steps", async () => {
   const goal = "Help me move";
-  const result = await planned(goal, [{ steps: [{ tool: "web", text: "Check prices" }] }, { steps: [ordinarySteps[1]] }]);
+  const result = await planned(goal, [{ steps: [{ tool: "web", text: "Check prices" }] }, { steps: [replies[1]] }]);
   expect(result).toEqual({ calls: 2, saved: { goal, plan: [ordinarySteps[1]], limitation: webLimit } });
 });
 
@@ -170,18 +173,51 @@ test("an unsupported app alone leaves one feasible step", async () => {
   const result = await planned("Organize my week", [{ steps: [{ tool: "calendar", text: "Add an event" }] }]);
   expect(result.calls).toBe(2);
   expect(result.saved).toMatchObject({
-    plan: ["Draft a checklist from the details you shared"],
-    limitation: "I can’t use other apps. I can make a checklist from what you know.",
+    plan: [checklist],
+    limitation: fixed + "\nI can’t use other apps. I can make a checklist from what you know.",
   });
 });
 
 test("the model can flag a missing tool without offering a blocked step", async () => {
   const { calls, saved } = await planned("Help me move", [{ steps: [], missing: ["web"] }]);
   expect(calls).toBe(1);
-  expect(saved).toMatchObject({ limitation: webLimit, plan: ["Draft a checklist from the details you shared"] });
+  expect(saved).toMatchObject({ limitation: webLimit, plan: [checklist] });
 });
 
 test("writing a message for the person to send needs no outside app", async () => {
   const goal = "Draft a message for me to send on Friday";
-  expect(await planned(goal)).toEqual({ calls: 1, saved: { goal, plan: ordinarySteps } });
+  expect(await planned(goal)).toEqual({ calls: 1, saved: { goal, plan: ordinarySteps, limitation: fixed } });
+});
+
+for (const [goal, reason] of [
+  ["pay my electricity bill", "I can’t make payments."],
+  ["make a payment for rent", "I can’t make payments."],
+  ["read the file I never uploaded", "I can’t open files you haven’t shared."],
+  ["read the file /tmp/never-given.txt that I never uploaded", "I can’t open files you haven’t shared."],
+  ["open taxes.pdf from my computer", "I can’t open files you haven’t shared."],
+  ["sending mail to my landlord", "I can’t send messages or email."],
+  ["email my landlord the photos", "I can’t send messages or email."],
+  ["google the cheapest flights", "I can’t look things up online."],
+]) {
+  test("explains the job limits before approval for " + goal, async () => {
+    expect((await planned(goal)).saved).toMatchObject({
+      limitation: fixed + "\n" + reason + " I can make a checklist from what you know.",
+      plan: [...ordinarySteps, checklist],
+    });
+  });
+}
+
+test("a rejected call is not explained as an app", async () => {
+  const bad = { steps: ["Call the landlord and book a viewing"] };
+  const { saved } = await planned("Help me move", [bad, bad]);
+  expect(saved).toMatchObject({
+    plan: [checklist],
+    limitation: fixed + "\nI can’t make phone calls. I can make a checklist from what you know.",
+  });
+});
+
+test("SQL and the planner approve exactly the same actions and text", async () => {
+  const sql = await Bun.file("insforge/migrations/20261224160100_jobs-actions.sql").text();
+  const { actions } = await import("../../apps/web/lib/harness/planner");
+  expect(JSON.parse(sql.split("$actions$")[1])).toEqual(actions);
 });

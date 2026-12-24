@@ -15,15 +15,35 @@ declare
  old jsonb;
 begin
  assert public.flow_jobs(owner_a,'start','{"goal":"test","plan":[]}')->>'error' = 'validation';
- r := public.flow_jobs(owner_a,'start','{"goal":"Draft a page","plan":["Read","Write"]}')->'run';
+ assert public.flow_jobs(owner_a,'start','{"goal":"crafted","plan":["Search the web for current listings"]}')->>'error' = 'validation';
+ assert public.flow_jobs(owner_a,'start','{"goal":"crafted","plan":[{"text":"Draft two small actions"}]}')->>'error' = 'validation';
+ assert public.flow_jobs(owner_a,'start','{"goal":"crafted","plan":[{"action":"web","text":"Draft two small actions"}]}')->>'error' = 'validation';
+ assert public.flow_jobs(owner_a,'start','{"goal":"crafted","plan":[{"action":"actions","text":"Search the web"}]}')->>'error' = 'validation';
+ assert public.jobs_base(owner_a,'start','{"goal":"crafted","plan":["Search the web"]}')->>'error' = 'validation';
+ assert not exists(select from public.harness_runs where goal='crafted');
+ r := public.flow_jobs(owner_a,'start','{"goal":"Draft a page","plan":[{"action":"lookup","text":"Look for useful details in your chats and sources"},{"action":"actions","text":"Draft two small actions"}]}')->'run';
  assert r->>'status' = 'waiting';
+ assert r#>>'{plan,1,action}' = 'actions';
+ assert public.flow_jobs(owner_a,'get',r)#>>'{steps,1,instruction}' = 'Draft two small actions';
+ begin
+   update public.harness_runs set plan='["Search the web"]' where id=(r->>'id')::uuid;
+   raise exception 'invalid plan was stored';
+ exception when invalid_parameter_value then null;
+ end;
  assert jsonb_array_length(public.flow_jobs(owner_a,'get',r)->'steps') = 2;
  assert public.flow_jobs(owner_a,'start','{"goal":"test","plan":["1","2","3","4","5","6"]}')->>'error' = 'validation';
+ assert public.flow_jobs(owner_a,'start',jsonb_build_object('goal','Too many',
+   'plan',(r->'plan') || (r->'plan') || (r->'plan')))->>'error' = 'validation';
+ begin
+   update public.harness_steps set action_id='web' where run_id=(r->>'id')::uuid;
+   raise exception 'invalid action was stored';
+ exception when invalid_parameter_value then null;
+ end;
  assert public.flow_jobs(scheduler,'_claim','{"now":1}')->'work' = '[]'::jsonb;
  assert public.flow_jobs(owner_a,'resume',r)->>'error' = 'conflict';
  assert public.flow_jobs(owner_b,'get',r)->>'error' = 'missing';
  assert public.flow_jobs(owner_b,'approve',r)->>'error' = 'missing';
- old := public.flow_jobs(owner_a,'start','{"goal":"Later","plan":["Read"]}')->'run';
+ old := public.flow_jobs(owner_a,'start','{"goal":"Later","plan":[{"action":"lookup","text":"Look for useful details in your chats and sources"}]}')->'run';
  old := public.flow_jobs(owner_a,'stop',old)->'run';
  assert old->>'status' = 'stopped';
  assert public.flow_jobs(scheduler,'_claim','{"now":1}')->'work' = '[]'::jsonb;
@@ -83,7 +103,7 @@ declare
  b uuid := '00000000-0000-4000-8000-00000000000b';
  r jsonb;
 begin
- r := public.flow_jobs(a,'start','{"goal":"Find listings","plan":["Draft a checklist"],"limitation":"No web access."}')->'run';
+ r := public.flow_jobs(a,'start','{"goal":"Find listings","plan":[{"action":"checklist","text":"Draft a checklist from the details you shared"}],"limitation":"No web access."}')->'run';
  assert r->>'limitation' = 'No web access.';
  assert public.flow_jobs(a,'get',r)#>>'{run,limitation}' = 'No web access.';
  assert public.flow_jobs(b,'get',r)->>'error' = 'missing';
