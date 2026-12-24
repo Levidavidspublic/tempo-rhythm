@@ -405,25 +405,39 @@ describe("stuck", () => {
     // Lists that need no other sign.
     ...["1 Open the file.", "1, open the file.", "One, open the file.", "A, open the file, B, write the title.", "A open the file b write the title.", "Step one open the file.", "Firstly open the file.", "- Open the file.", "Open the file and write the title and close it.", "Open the file, then write the title and close it.", "Read on and on.", "Read until one o'clock.", "Read o'clock."],
   ];
+  // The review of wave 3: a time only in the allowed words, and no letter that stands alone as a list mark.
+  const durations = [
+    ...["Wait for two schooldays.", "Read for a minute to prepare for a millisecond.", "Wait for a millisecond.", "Wait for two millennia.", "Wait for two Sundays.", "Wait for two milliseconds.", "Wait for a long weekend."],
+    ...["Read for two minutes to rest for a second.", "Read for one minute and pause for a minute.", "Read for two minutes or so.", "Read for 1-2 minutes.", "Read ag'ain.", "Read for a minute, then stop.\u2028"],
+    ...["A.", "I.", "a)", "A) Open the file.", "(a) Open the file.", "Open A.", "Open the file and I.", "A Open the file.", "I open the file."],
+    // Every number stands right before "minute" or "minutes", and is a 1 or a 2.
+    ...["Write one rough sentence.", "Open 1 file.", "Read two pages.", "Open file 2.", "Read one.", "Read two's page.", "Read one's own page.", "Read a trio of pages.", "Read a single page for one minute."],
+    // Other time words, also where they are no amount.
+    ..."second secondary nanosecond hour hourly day today Monday holiday birthday weekdays week month year yearlong moment instant while awhile night morning decade century millennium eon era epoch season winter jiffy day's hour's".split(" ").map((word) => `Read the ${word} page.`),
+    // A time that no list of words can hold: it always comes after "for", or after a word for waiting.
+    ...["Read for a blink.", "Wait for a song.", "Rest a winter.", "Wait a bit.", "Wait.", "Sleep.", "Work on the report.", "Read through lunch.", "Read during lunch.", "Read once."],
+  ];
   const passing: [string, number][] = [
     ["Read for one minute.", 1],
     ["Open the file and write the title.", 1],
     ["Read the heading for one minute.", 1],
     ["Open the report.", 1],
-    ["Open the second file.", 1],
     ["Read the first line, then stop.", 1],
     ["Pick one minute to breathe.", 1],
     ["Read for 1 minute.", 1],
     ["Read for a minute, then stop.", 1],
     ["Don't close the file, just look at it.", 1],
-    ["Write one rough sentence.", 1],
+    ["Write a rough sentence.", 1],
+    ["Stretch.", 1],
+    ["Wait for two minutes.", 2],
+    ["Take a minute to breathe.", 1],
     ["Open the file and then stop.", 1],
     ["Open your to-do list.", 1],
     // The time on the screen is not shorter than the one in the words.
     ["Set a timer for two minutes.", 2],
     ["Read for 2 minutes.", 2],
   ];
-  const all = [...tooLong, ...lists, ...strict, ...refused, ...reviewed, ...shape];
+  const all = [...tooLong, ...lists, ...strict, ...refused, ...reviewed, ...shape, ...durations, "Open the second file."];
   test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
     for (const step of all) {
       expect(parseStep(answer(step), []), step).toBeNull();
@@ -646,14 +660,17 @@ describe("the guard for retired facts", () => {
   test("asks once for each request, and gives null when the answer fails or cannot be read", async () => {
     let asked = 0;
     const guard = retiredGuard(async () => (asked++, { gone: [{ said: "I like Plums", source: null }], live: [] }));
-    expect([await guard(), await guard(), asked]).toEqual([["i like plums"], ["i like plums"], 1]);
+    const known = { wordings: ["i like plums"], current: new Set() };
+    expect([await guard(), await guard(), asked]).toEqual([known, known, 1]);
+    expect((await retiredGuard(async () => ({ ...NONE, current: [M2] }))()).current).toEqual(new Set([M2]));
     const failing: (() => Promise<unknown>)[] = [
       async () => Promise.reject(new Error("down")),
       () => { throw new Error("down"); },
       async () => ({}),
       async () => Promise.reject({ code: "validation" }),
     ];
-    for (const load of failing) expect(await retiredGuard(load)()).toBeNull();
+    failing.push(async () => ({ ...NONE, current: "x" }));
+    for (const load of failing) expect(await retiredGuard(load)()).toEqual({ wordings: null, current: new Set() });
   });
 });
 
@@ -850,6 +867,74 @@ describe("chat", () => {
         const context = await coach({ u: A, op: "context", input: { text: "username" }, db });
         expect(context).toEqual({ memories: rows.slice(1), tasks: [], notes: [] });
       }
+  });
+  test("the live fact that replaced an old one is given as it is, and nothing else that holds the old words", async () => {
+    for (const [old, next] of [["I am Will", "I am Will from Brighton"], ["I don't eat meat", "I don't eat meat or fish"]]) {
+      const quote = `She wrote ${next} there`;
+      const row = { id: M1, content: next };
+      for (const [phase, down] of [["corrected", false], ["corrected", true], ["forgotten", false]] as const)
+        for (const chatId of [CHAT, null]) {
+          const prompts: string[] = [];
+          const on = phase === "corrected";
+          const memories = [...(on ? [row] : []), { id: M2, content: quote }];
+          const db: Rpc = async (name, args) => {
+            if (args.op === "retired") {
+              if (down) throw new Error("down");
+              const gone = [{ said: old, source: null }, ...(on ? [] : [{ said: next, source: null }])];
+              return { gone, live: memories.map((m) => m.content), current: on ? [M1] : [] };
+            }
+            if (args.op === "context") return { memories, tasks: [{ id: TASK, title: next }], notes: [{ id: TASK, title: quote }] };
+            if (args.op === "clean") return { keep: [true] };
+            if (name === "source_context") return { hits: [{ id: "1", kind: "file", name: "a.txt", content: next }], failed: [] };
+            if (name === "chat_thread" && args.op === "search") return { chats: [{ id: CHAT, title: next, updated_at: 1 }] };
+            if (name === "chat_thread" && args.op === "open") return { chat: { id: CHAT, title: "t", messages: [{ id: M1, role: "user", content: next, created_at: 1 }] } };
+            return {};
+          };
+          const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+          const provider: ProviderDeps = {
+            env,
+            sleep: async () => {},
+            resolveUserEndpoint: async () => null,
+            fetch: async (_url, init) => {
+              prompts.push((JSON.parse(String(init?.body)).messages as ChatMessage[]).map((m) => m.content).join("\n"));
+              return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
+            },
+          };
+          const deps = { db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } };
+          await chatOp(A, { op: "ask", text: "What do you know?", chatId, cards: true }, deps);
+          const at = `${next} ${phase} ${down} ${chatId}`;
+          expect(prompts.length).toBe(1);
+          // Exactly once, as its own line.
+          expect(prompts[0].split("\n").includes(`[M1] ${next}`), at).toBe(on && !down);
+          expect(prompts[0].split(old).length - 1, at).toBe(on && !down ? 1 : 0);
+          expect(await coach({ u: A, op: "context", input: { text: "x" }, db }), at).toEqual({ memories: on && !down ? [row] : [], tasks: [], notes: [] });
+          expect(await chatOp(A, { op: "threads", q: "x" }, deps), at).toMatchObject({ chats: [] });
+        }
+    }
+  });
+  test("with the lookup down, no guide of Tempo goes along either", async () => {
+    for (const down of [false, true]) {
+      let sent = "";
+      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+      const db: Rpc = async (_name, args) => {
+        if (args.op !== "retired") return {};
+        if (down) throw new Error("down");
+        return NONE;
+      };
+      const provider: ProviderDeps = {
+        env,
+        sleep: async () => {},
+        resolveUserEndpoint: async () => null,
+        fetch: async (_url, init) => {
+          sent = String(init?.body);
+          return Response.json({ choices: [{ message: { content: "Okay. [S1]" } }], usage: {} });
+        },
+      };
+      const out = await chatOp(A, { op: "ask", text: "What about my bad day?" }, { db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } });
+      expect(sent.includes("A plan for a bad day")).toBe(!down);
+      expect(sent.includes("<<<SOURCES")).toBe(!down);
+      expect("sources" in out && out.sources.length).toBe(down ? 0 : 1);
+    }
   });
   test("an earlier text that tells a retired fact does not go along with the next step", async () => {
     const env = { ...process.env };
