@@ -6,8 +6,12 @@ begin
 end $$;
 
 -- Retain the original data for recovery.
-alter table public.today_fresh rename to _to_delete_today_fresh;
-alter table public.day_plans rename column mood to _to_delete_mood;
-alter table public.day_plans rename column mode to _to_delete_mode;
-alter table public.time_blocks rename column buffer_minutes to _to_delete_buffer_minutes;
-alter table public.time_blocks rename column first_step to _to_delete_first_step;
+do $$
+declare tag text := to_char(clock_timestamp(),'YYYYMMDDHH24MISSUS');
+begin
+  execute format('alter table public.today_fresh rename to %I','_to_delete_today_fresh_'||tag);
+  execute format('alter table public.day_plans rename column mood to %I','_to_delete_mood_'||tag);
+  execute format('alter table public.day_plans rename column mode to %I','_to_delete_mode_'||tag);
+  execute format('alter table public.time_blocks rename column buffer_minutes to %I','_to_delete_buffer_minutes_'||tag);
+  execute format('alter table public.time_blocks rename column first_step to %I','_to_delete_first_step_'||tag);
+end $$;
