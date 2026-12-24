@@ -412,8 +412,13 @@ describe("ProposalCard", () => {
   });
 });
 
+// The six of waves 0 and 1. The wave 3 areas have the same checks in tempo-wave3-base.test.tsx.
+const areas0 = ["today", "capture", "pages", "coach", "reach", "jobs"] as const;
 describe("one set of files per area", () => {
-  test.each([...flowAreas])("%s has a handler, a route, canned replies, a stylesheet, a test, a walk file and a function", (area) => {
+  test("the six are still areas", () => {
+    for (const area of areas0) expect(flowAreas).toContain(area);
+  });
+  test.each([...areas0])("%s has a handler, a route, canned replies, a stylesheet, a test, a walk file and a function", (area) => {
     const areas = readFileSync(join(ROOT, "insforge/migrations/20261223100100_lead-areas.sql"), "utf8");
     for (const path of [
       `apps/web/lib/server/ops/flow/${area}.ts`,
@@ -427,7 +432,7 @@ describe("one set of files per area", () => {
     expect(areas).toContain(`create function public.flow_${area}(u uuid, op text, a jsonb) returns jsonb`);
     expect(readFileSync(join(ROOT, "apps/web/components/flow/flow.css"), "utf8")).toContain(`areas/${area}.css`);
   });
-  test.each([...flowAreas])("%s loads its canned replies with its handler", (area) => {
+  test.each([...areas0])("%s loads its canned replies with its handler", (area) => {
     expect(readFileSync(join(ROOT, `apps/web/lib/server/ops/flow/${area}.ts`), "utf8")).toContain(
       `import "../../../ai/fakes/${area}";`
     );
