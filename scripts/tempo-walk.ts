@@ -13,8 +13,11 @@ import { join } from "node:path";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { betaScreens, routes, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
-import { CRON_HEADER } from "../apps/web/lib/surface";
+import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
+
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas])];
+type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
 export type AreaWalk = {
@@ -35,7 +38,7 @@ export type AreaWalk = {
 	/** Reads saved rows back from the database: rows`select title from tasks where user_id = ${user.id}`. */
 	rows: SQL;
 	/** POST /api/flow/<area> from the browser, with the tester's own session. */
-	api: (area: FlowArea, op: string, input?: Record<string, unknown>) => Promise<{ status: number; data: any }>;
+	api: (area: WalkArea, op: string, input?: Record<string, unknown>) => Promise<{ status: number; data: any }>;
 	/** Puts proposals in front of the tester, as the server would after an AI answer. */
 	propose: (items: ProposalItem[], from?: Proposal["from"]) => Promise<Proposal[]>;
 	/** Wakes the coach. Pass a time to move the clock. */
@@ -60,10 +63,10 @@ const ports = {
 	convex: port("TEMPO_WALK_CONVEX_PORT", 47120),
 };
 const wanted = (process.env.TEMPO_WALK_AREAS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-const unknown = wanted.filter((name) => !flowAreas.some((area) => area === name));
+const unknown = wanted.filter((name) => !walkAreas.some((area) => area === name));
 if (unknown.length) throw Error("requires known areas in TEMPO_WALK_AREAS, not " + unknown.join(", "));
-const areaSteps: { area: FlowArea; label: string; step: AreaStep }[] = [];
-for (const area of flowAreas) {
+const areaSteps: { area: WalkArea; label: string; step: AreaStep }[] = [];
+for (const area of walkAreas) {
 	if (wanted.length && !wanted.includes(area)) continue;
 	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
 	for (const step of steps) areaSteps.push({ area, label: `${area}: ${step.name}`, step });
@@ -172,7 +175,7 @@ const serviceFunctions = new Set([
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
-	...flowAreas.map((area) => "flow_" + area),
+	...walkAreas.map((area) => "flow_" + area),
 ]);
 const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
 const functions = new Set([
@@ -528,8 +531,10 @@ const beta = `http://localhost:${ports.web}`,
 const destinations = [...betaScreens].filter(
 	(key) => key !== "onboarding" && !routes[key].path.includes(":"),
 );
-// "chat" is also a step of the older shell below, so the Workspace's two new screens get their own names.
-const menuLabel = (key: Screen) => (key === "chat" || key === "jobs" ? "menu " + key : routes[key].path.slice(1));
+/** Screens that a pending account gets 404 for. */
+const hidden: Screen[] = ["chat", "jobs", "rooms", "agentMap", "aiKeys", "guide"];
+// Some are also steps of the older shell below, so here they get their own names.
+const menuLabel = (key: Screen) => (hidden.includes(key) ? "menu " + routes[key].path.slice(1) : routes[key].path.slice(1));
 const screens = destinations.map(menuLabel);
 const steps = wanted.length ? [
 	"sign-in",
@@ -540,6 +545,7 @@ const steps = wanted.length ? [
 ] : [
 	"pending",
 	"pending chat and jobs",
+	"pending wave 3",
 	"replay form",
 	"sign-in",
 	"verify",
@@ -556,9 +562,11 @@ const steps = wanted.length ? [
 	...screens,
 	"beta chat",
 	"beta chat answer",
-	"closed rooms",
+	"beta rooms",
+	"beta settings/ai-keys",
 	"closed needs-you",
-	"closed settings/ai-keys",
+	"closed room page",
+	"wave 3 unknown op",
 	"tick",
 	"proposal accept",
 	"proposal undo",
@@ -765,6 +773,22 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"pending",
 	);
+	if (!wanted.length) await step(
+		"pending wave 3",
+		async () => {
+			// Still signed in as the pending account from the step above.
+			for (const key of hidden.slice(2)) {
+				const response = await page.goto(beta + routes[key].path);
+				if (response?.status() !== 404) throw Error("HTTP " + response?.status() + " " + routes[key].path);
+				await expect(page.locator(".tf")).toHaveCount(0);
+			}
+			for (const path of ["/api/rooms", "/api/ai-keys", ...wave3Areas.map((key) => "/api/flow/" + key)]) {
+				const { status } = await post(path, { op: "list" });
+				if (status !== 403) throw Error("HTTP " + status + " " + path);
+			}
+		},
+		"pending chat and jobs",
+	);
 	await page.context().clearCookies();
 	// Keep an independent verification form open before requesting the final code.
 	await step("replay form", () => request(replay, name));
@@ -887,12 +911,29 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"beta chat",
 	);
-	// These open in the wave 3 base. Until then an approved tester must get 404.
-	for (const path of ["rooms", "needs-you", "settings/ai-keys"])
-		await step("closed " + path, async () => {
+	// The two that call the server when they open: they load, and their API answers.
+	await step("beta rooms", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rooms");
+		await flow("rooms");
+		assert.equal((await answered).status(), 200);
+		await button("New room").waitFor();
+	});
+	await step("beta settings/ai-keys", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/ai-keys");
+		await flow("settings/ai-keys");
+		assert.equal((await answered).status(), 200);
+		await page.getByTestId("aik-empty").waitFor();
+	});
+	for (const [label, path] of [["needs-you", "needs-you"], ["room page", "rooms/" + crypto.randomUUID()]])
+		await step("closed " + label, async () => {
 			const response = await page.goto(beta + "/" + path);
 			if (response?.status() !== 404) throw Error("HTTP " + response?.status());
 		});
+	await step("wave 3 unknown op", async () => {
+		await flow("today");
+		for (const key of wave3Areas)
+			assert.deepEqual(await area.api(key, "nope", { u: other.id }), { status: 400, data: { error: "validation" } });
+	});
 	await step("tick", async () => {
 		await flow("today");
 		const refused = await page.request.post(beta + "/api/flow/tick");
