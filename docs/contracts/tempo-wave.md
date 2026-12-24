@@ -274,6 +274,52 @@ The polish trees use these, two for each screen at most:
 
 The rules above win over any reference: calm ink and paper, nothing that repeats in a regular rhythm, no confetti, streaks or reward sounds, a keyboard way for every gesture, and no movement when reduced motion is on.
 
+### The craft pass (AMIT, 24 December)
+
+**AMIT:** take the screens from Notion and others on Mobbin, keep the right architecture, and make it look less "AI vibe coded". Once the features are built, put texture, layers and shadows on top. [Thymer](https://thymer.com/docs/) is very close to what he wants.
+
+**DECISION, what "take the screens" means:** we learn how a screen is arranged and how it behaves, and build it with our own parts, words, colours and drawings. We copy no code, text, logo, icon, picture, mascot or brand colour. Mobbin pictures are never saved in this repo.
+
+**Why it looks machine-made now** (seen on the test link, 24 December): every section is the same outlined box; boxes sit inside boxes, up to four deep in Chat; one narrow column holds everything while half the screen is empty; the small grey text is in a code font; the menu is a list of words with no icons and no grouping; three radio buttons and a model list push Send far below the message; dates look like `2026-12-24 11:55`.
+
+**Step 1, arrangement.** Branch `wave4/tempo-craft-base`: the shell and the shared parts only.
+
+| Screen | Learn from | What Tempo does |
+|---|---|---|
+| Shell, 1280 | Notion ([page and side chat](https://mobbin.com/screens/fa353249-a50d-499c-9c72-ffc28f1bd0f0)) | Menu, page, and the coach in a panel that opens beside the page and closes. Menu rows are lower, have an icon, and sit in groups. The menu can fold |
+| Side by side | Thymer, panels and peek | Any page opens beside the one you are on. On a phone, one at a time |
+| Today, 1280 | Amie ([list and calendar](https://mobbin.com/screens/0352d620-9a82-4c67-aaa0-4ac09eed18af)) | Three main things on the left, the day as a timeline on the right, with a line for now |
+| Today, 390 | Tiimo ([today](https://mobbin.com/screens/ba0d1fd1-f9dd-4d60-8ad2-5b475604091a)), Structured ([timeline](https://mobbin.com/screens/5e644756-2f41-4b88-90c2-2c4aab56667b)) | Morning, afternoon, evening. The length of a block shows how long it takes |
+| Tasks | Todoist ([today](https://mobbin.com/screens/8514ba3e-5372-4b61-ab79-e11ef6ea7121)) | Plain rows with thin lines, no box for each row. Details appear when needed |
+| Chat | Notion ([chat](https://mobbin.com/screens/fe636b00-83ba-4864-82ed-02cfb03d40fc)) | One line to write in, at the bottom, always in view. The model and how hard it thinks sit in one small menu inside it |
+| Pages | Notion ([page](https://mobbin.com/screens/f496e09a-815b-4c2e-9253-3db3b53db191)), Thymer | Text on the sheet itself, no box around it. Handles show on hover and on focus. The coach's change is marked in the text, with keep and undo |
+
+**From Thymer, how it works, in this order. Only what is missing:**
+1. A task lives on the page where it was written and also shows on its day. A tick in one place is a tick in both.
+2. The deadline and the day you plan to do it are two different things. Tempo has both (`due_at`, `do_on`): say them in different words.
+3. Nothing moves to tomorrow by itself. The evening wrap-up offers each open task: tomorrow, later, or let it go.
+4. One key opens a box that goes anywhere and makes anything.
+5. Focus mode: one page, everything else hidden.
+
+**Step 2, material.** On top of step 1, after the wave 3 merge. Tokens first (`--tp-*`), then screens.
+
+- **Paper:** a very fine grain on the desk and a lighter one on the sheet. Our own, made in code, one small file. It never sits under small text strongly enough to lower contrast, and it does not move.
+- **Layers, four and no more:** desk, sheet, card, and what floats (menus, dialogs, a dragged block). Each has its own tone, edge and shadow. A card never sits inside a card.
+- **Light:** one light, from above left. Every shadow is two parts: a tight one where it touches and a soft one further out, in warm ink and not grey. A dragged block lifts, and its shadow grows.
+- **Edges:** a thin light line on the top edge and a thin dark one below, instead of the same grey outline everywhere. Most sections lose their box: a heading, space and a thin line do the job.
+- **Ink:** the seal-red mark, the metronome and brush lines are drawn by hand in SVG. A finished task gets one ink stroke, once.
+- **Type:** headings in the serif, everything else in the sans. The code font only for code and shortcuts. Dates in words: "today 11:55", "by Friday".
+- **Corners:** small on rows, medium on cards, large on sheets. Not one size for all.
+- **Dark:** the same four layers. Higher means lighter, not only a shadow.
+
+**DONE when**
+- Contrast is at least 4.5 to 1 for text, measured with the texture on. Focus is visible on every layer.
+- No card inside a card on Today, Tasks, Chat, Pages, Jobs. The walk counts it.
+- At 1280 x 900, Today shows the three things and the timeline without scrolling, and Chat shows the message box. At 390 nothing scrolls sideways.
+- Today loads no slower: at most 40 KB more in total. No texture on a layer that scrolls repaints it.
+- Every earlier walk step still passes. No feature is lost, renamed or hidden.
+- Before and after pictures of those five screens, both widths, light and dark, are in the report. **The other model reviews them, then the supervising chat looks, then Amit decides.**
+
 ## 9. Test accounts
 
 All local, all invented, on a throwaway database.
@@ -330,16 +376,44 @@ After each merge the lead runs install, lint, typecheck, tests, scans, build, ev
 
 **Goal 15 (LATER):** a cloud computer for each person, where agents work and the person can watch and take over. It costs money for each person, so it needs Amit's yes on a provider and a price.
 
-## 12. Later
+## 12. After the web app works (AMIT, 24 December)
+
+In this order. Each stage starts when the one before it passes on the test link.
+
+**Benchmark.** [tempo-benchmark.md](tempo-benchmark.md): Thymer, then Notion.
+
+**Chat and artifacts.** The web app already renders blocks with OpenUI (`@openuidev/react-lang`, MIT). AMIT wants it polished the way OmniAgent's chat was:
+- One message box with one row of controls. At 1366 x 768 it is at most 150 pixels high when empty. It stays in view.
+- The answer is plain text on the page, not in a card. Only the person's own message has a soft background. One reading column.
+- Three blocks work and look right in the chat first: checklist, plan for the day, table. Then a small chart and a form. A broken block shows as plain text. No raw HTML.
+- A larger result, such as a page or a job's draft, opens beside the chat, and can be saved, changed and undone.
+- `@openuidev/react-ui` has ready chat layouts and parts, MIT. The lead reads its licence file and tries it in one branch. It comes in only if it can wear our own look and passes the keyboard and screen reader checks.
+- Other open libraries: MIT, Apache 2.0, BSD or ISC only, with a line in `THIRD-PARTY-NOTICES.md`.
+
+**Stage A, the phone app.** The web app is already React 19 on Next.js, written in TypeScript. Nothing is rewritten. `apps/mobile` is an Expo app that still talks to the old Convex backend. **AMIT opens `apps/mobile` for this stage.** Until the stage starts it stays off limits.
+- First branch: sign-in with InsForge, Today, brain dump, coach chat, settings. Logic shared through `packages/core`. Screens are native, not a web page in a frame.
+- Settings are the same list on web and phone: name, times, quiet hours, what the coach remembers, AI providers, export, delete my account.
+- Proof: a development build runs, signs in to a local backend, and a task made on the phone shows on the web. No store build and no paid build service without his yes.
+
+**Stage B, host it yourself.** Starts as soon as stage A works.
+- One command starts all of it on an own server: Tempo's web app (it already builds as a standalone server), InsForge with Postgres, and the clock that runs jobs and messages. Same migrations as the hosted app.
+- Then a Railway template and a Hostinger guide. InsForge has a template for Railway and an install page on Hostinger. Use those, do not make our own backend image.
+- All secrets are made at install and never shipped. The first person to sign up is the owner. Sign-up is then closed until the owner opens it. No waiting list. Nothing calls home.
+- Proof: a clean machine, only the guide, a stranger's steps, under 30 minutes. Sign in, make a task, restart everything, the task is still there. Back up and restore works.
+- **Claude Code on the person's own server:** they install the real, unmodified program and sign in inside it, themselves. Tempo hands it jobs through the program and reads the results. Tempo never asks for, sees or stores that sign-in. This is only for someone's own server and their own use.
+- **Licence: MIT (AMIT, 24 December), so that more people install it.** Every dependency must allow that. No GPL or AGPL code. Before stage A: find where the first files of `apps/mobile` came from (it still has template scripts) and whether that source allows MIT. UNKNOWN until then.
+
+## 13. Later
 
 Habits and routines, tone check and rewrite, reminders with more personality, Notion-style databases and tables, DeerFlow as the job engine.
 
-## 13. Not this weekend
+## 14. Not this weekend
 
-Payments, live two-way voice calls, study tools, the guide controlling a computer, deploys, store builds, `apps/mobile`, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
+Payments, live two-way voice calls, study tools, the guide controlling a computer, deploys, store builds, `apps/mobile` before stage A, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
 
-## 14. Open for Amit
+## 15. Open for Amit
 
+0. ANSWERED 24 December: the licence is MIT.
 1. ANSWERED 24 December: testers open the regular Tempo site. Sign-up is open to anyone, through the waiting list. Putting it live still needs his yes, once it has passed.
 1. ANSWERED 24 December: the agent features he meant are OpenMan's, section 11.
 1. Which one of the NEXT rows in section 11 comes first.

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
+import { Access, AccessLink, AgentAlerts } from "./Access";
 import { AgentMap } from "./AgentMap";
 import { AiKeys } from "./AiKeys";
 import { Calendar } from "./Calendar";
@@ -97,7 +98,21 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "nags":
       return <Nags />;
     case "notifications":
-      return <Notifications />;
+      return (
+        <>
+          <AgentAlerts />
+          <Notifications />
+        </>
+      );
+    case "approvals":
+      return <Access />;
+    case "settings":
+      return (
+        <>
+          <AccessLink />
+          <Settings />
+        </>
+      );
     case "history":
       return <Personal />;
     case "activity":

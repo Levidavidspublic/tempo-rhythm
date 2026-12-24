@@ -204,7 +204,8 @@ export const betaScreens = new Set<Screen>([
 
 export function betaRoute(path: string) {
   const match = resolve(path);
-  if (!match?.valid || !betaScreens.has(match.screen)) return null;
+  // The admin's screen is not a beta screen: the proxy asks for a proven admin first.
+  if (!match?.valid || !(betaScreens.has(match.screen) || match.screen === "approvals")) return null;
   const canonical = routes[match.screen].path.replace(":id", match.id);
   if (
     path === canonical ||

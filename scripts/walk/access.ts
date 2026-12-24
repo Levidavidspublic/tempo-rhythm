@@ -1,0 +1,688 @@
+// Browser walk of the access area: open sign-up, the waiting list, and the agent test account.
+//
+//   PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_WEB_PORT=3170 TEMPO_WALK_PG_PORT=55570 \
+//   TEMPO_WALK_INSFORGE_PORT=47270 TEMPO_WALK_CONVEX_PORT=47271 bun scripts/walk/access.ts
+//
+// It runs by itself, because people here have no account when it starts: scripts/tempo-walk.ts signs in as a tester who
+// exists. Its own stand-in for InsForge makes accounts from a code, and checks passwords. Only sign-in is simulated.
+// Every read, write, grant, function and row rule runs in a throwaway Postgres. TEMPO_WALK_KEEP_BUILD=1 uses the last build.
+import assert from "node:assert/strict";
+import { createHmac, randomBytes, randomInt } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, chromium, expect as strict, type Locator, type Page } from "@playwright/test";
+import { SQL, serve } from "bun";
+import { betaScreens, routes } from "../../apps/web/components/flow/routes";
+import { flowAreas } from "../../apps/web/lib/insforge/flow/contract";
+import { toSql } from "../link/insforge";
+import type { AreaStep } from "../tempo-walk";
+
+// A busy machine draws a screen later than five seconds.
+const expect = strict.configure({ timeout: 20_000 });
+
+/** For scripts/tempo-walk.ts, once `flowAreas` names this area: an approved tester is still not an admin. */
+export const steps: AreaStep[] = [
+	{
+		name: "a tester is no admin",
+		async run({ page, beta, api }) {
+			assert.deepEqual(await api("access" as never, "me"), { status: 200, data: { state: "in", admin: false } });
+			for (const op of ["admin_list", "agent_visits"])
+				assert.deepEqual(await api("access" as never, op), { status: 403, data: { error: "forbidden" } });
+			assert.equal((await page.request.get(beta + "/admin/approvals")).status(), 404);
+		},
+	},
+];
+
+if (import.meta.main) await main();
+
+type User = { id: string; email: string; emailVerified: boolean };
+
+async function main() {
+	const port = (name: string, fallback: number) => Number(process.env[name] || fallback);
+	const ports = {
+		web: port("TEMPO_WALK_WEB_PORT", 3170),
+		pg: port("TEMPO_WALK_PG_PORT", 55570),
+		insforge: port("TEMPO_WALK_INSFORGE_PORT", 47270),
+		convex: port("TEMPO_WALK_CONVEX_PORT", 47271),
+	};
+	const root = mkdtempSync(join(tmpdir(), "tempo-access-"));
+	const output = join("playwright-report", root.split("/").at(-1)!);
+	mkdirSync(output, { recursive: true });
+	const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool) : tool);
+	const service = crypto.randomUUID();
+	const beta = `http://localhost:${ports.web}`;
+	const env = {
+		PATH: process.env.PATH,
+		HOME: root,
+		NEXT_TELEMETRY_DISABLED: "1",
+		TEMPO_SURFACE: "invite-beta",
+		BETA_ALLOWLIST_EMAILS: "local@example.invalid",
+		NEXT_PUBLIC_DATA_BACKEND: "insforge",
+		NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
+		NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
+		NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
+		AI_PROVIDER: "fake",
+		NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
+	};
+	function run(...cmd: string[]) {
+		const result = Bun.spawnSync(cmd, { env, stdout: "pipe", stderr: "pipe" });
+		if (!result.success) throw Error(`${cmd.slice(0, 5).join(" ")} exited ${result.exitCode}`);
+	}
+	const connect = (database: string, max = 1) =>
+		new SQL({ adapter: "postgres", path: `${root}/.s.PGSQL.${ports.pg}`, username: "postgres", database, max });
+
+	async function database() {
+		run(pg("initdb"), "-D", root + "/data", "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8");
+		run(pg("pg_ctl"), "-D", root + "/data", "-l", root + "/pg.log", "-o", `-k '${root}' -h '' -p ${ports.pg}`, "-w", "start");
+		const first = connect("postgres");
+		await first`create database tempo_test`;
+		await first.close();
+		const db = connect("tempo_test");
+		await db.unsafe(await Bun.file("scripts/insforge-local/stub.sql").text()).simple();
+		await db`set role project_admin`;
+		for (const name of readdirSync("insforge/migrations").filter((n) => n.endsWith(".sql")).sort())
+			await db.unsafe(await Bun.file("insforge/migrations/" + name).text()).simple();
+		await db.close();
+		return connect("tempo_test", 8);
+	}
+
+	/** Sign-in as InsForge does it: a code makes a verified account, and the server's key makes one with a password. */
+	async function insforge(db: SQL) {
+		const users = new Map<string, User>();
+		const passwords = new Map<string, string>();
+		const sessions = new Map<string, User>();
+		const inbox = new Map<string, string>();
+		const errors: string[] = [];
+		/** People whose sign-out InsForge does not answer. Their tokens stay good there. */
+		const stuck = new Set<string>();
+		async function add(email: string) {
+			const user = { id: crypto.randomUUID(), email, emailVerified: true };
+			await db`insert into auth.users(id,email,email_verified) values(${user.id},${email},true)`;
+			users.set(email, user);
+			return user;
+		}
+		function issue(user: User) {
+			const payload = Buffer.from(JSON.stringify({ sub: user.id, role: "authenticated", jti: crypto.randomUUID(), iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+			const token = `e30.${payload}.${crypto.randomUUID()}`;
+			sessions.set(token, user);
+			return { user, accessToken: token, refreshToken: crypto.randomUUID() };
+		}
+		const server = serve({
+			hostname: "127.0.0.1",
+			port: ports.insforge,
+			tls: { cert: await Bun.file(env.NODE_EXTRA_CA_CERTS).text(), key: await Bun.file(root + "/local.key").text() },
+			async fetch(req) {
+				const url = new URL(req.url);
+				const headers = {
+					"Access-Control-Allow-Origin": beta,
+					"Access-Control-Allow-Headers": req.headers.get("access-control-request-headers") || "authorization,content-type",
+					"Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+				};
+				const json = (value: unknown, status = 200) => Response.json(value, { headers, status });
+				if (req.method === "OPTIONS") return new Response(null, { headers, status: 204 });
+				const token = req.headers.get("authorization")?.slice(7) ?? "";
+				try {
+					const body = await req.json().catch(() => ({}));
+					const road = `${req.method} ${url.pathname}`;
+					if (road === "POST /api/auth/email/send-otp") {
+						inbox.set(body.email, String(randomInt(1_000_000)).padStart(6, "0"));
+						return json({ success: true });
+					}
+					if (road === "POST /api/auth/users") {
+						if (token !== service || body.autoConfirm !== true) return json({}, 403);
+						if (users.has(body.email)) return json({}, 409);
+						passwords.set(body.email, body.password);
+						return json({ user: await add(body.email), accessToken: null });
+					}
+					if (road === "POST /api/auth/sessions") {
+						const right =
+							body.method === "otp"
+								? inbox.has(body.email) && inbox.get(body.email) === body.otp
+								: passwords.has(body.email) && passwords.get(body.email) === body.password;
+						if (!right) return json({}, 401);
+						if (body.method === "otp") inbox.delete(body.email);
+						return json(issue(users.get(body.email) ?? (await add(body.email))));
+					}
+					const user = sessions.get(token);
+					const admin = token === service && url.pathname.startsWith("/api/database/rpc/");
+					if (!user && !admin) return json({ message: "signed out" }, 401);
+					if (user && url.pathname === "/api/auth/sessions/current") return json({ user });
+					if (user && road === "POST /api/auth/logout") {
+						if (stuck.has(user.email)) return json({}, 503);
+						sessions.delete(token);
+						return json({ success: true });
+					}
+					const { sql, params } = toSql(url, req.method, body);
+					const result = await db.begin(async (tx) => {
+						if (admin) await tx`set local role project_admin`;
+						else {
+							await tx`set local role authenticated`;
+							await tx`select set_config('request.jwt.claim.sub',${user!.id},true), set_config('request.jwt.claim.role','authenticated',true),
+								set_config('request.jwt.claims',${Buffer.from(token.split(".")[1], "base64url").toString()},true)`;
+						}
+						const [row] = await tx.unsafe(sql, params);
+						return row.result;
+					});
+					return json(req.headers.get("accept")?.includes("vnd.pgrst.object") ? result[0] : result);
+				} catch (error) {
+					errors.push(`${req.method} ${url.pathname} ${(error as Error).name}`);
+					return json({ message: "local database error" }, 400);
+				}
+			},
+		});
+		return { users, passwords, sessions, inbox, errors, stuck, add, server };
+	}
+	type Local = Awaited<ReturnType<typeof insforge>>;
+
+	const results: [string, string][] = [];
+	let failed = false;
+	/** Every password that was typed, to look for in the log at the end. In memory only. */
+	const typed: string[] = [];
+	function report(name: string, problem = "") {
+		results.push([name, problem || "PASS"]);
+		if (problem) failed = true;
+		console.log(problem ? `FAIL ${name} — ${problem}` : `PASS ${name}`);
+	}
+	/** Where it failed. Never the values: they can be a code or a password. */
+	function where(error: unknown) {
+		const { message = "", stack = "" } = error as Error;
+		const lines = [...stack.matchAll(/access\.ts:(\d+)/g)].map((m) => m[1]).slice(0, 3).join(" < ");
+		const target = /(?:waiting for|Locator:)\s*(.+)/.exec(message.replaceAll(/\x1b\[[0-9;]*m/g, ""))?.[1].slice(0, 140);
+		const status = /^(HTTP|closed|overflow|focus|status) .*/.exec(message)?.[0];
+		const late = /Timeout \d+ms exceeded/.exec(message)?.[0];
+		return [status ?? late ?? "failed", target && `on ${target}`, `at line ${lines}`].filter(Boolean).join(" ");
+	}
+
+	async function walk(width: number, db: SQL, local: Local, browser: Browser) {
+		const made: Page[] = [];
+		let admin: Page;
+		/** Pages that must stay as they are between two steps. */
+		const keep = new Set<Page>();
+		let visitor = width === 390 ? 0 : 100;
+		/** A person with their own browser, and their own address on the network. */
+		async function person() {
+			const context = await browser.newContext({
+				ignoreHTTPSErrors: true,
+				viewport: { width, height: width === 390 ? 844 : 900 },
+				reducedMotion: "reduce",
+				serviceWorkers: "block",
+				extraHTTPHeaders: { "x-forwarded-for": `192.0.2.${++visitor % 250}, 198.51.100.${visitor % 250}` },
+			});
+			context.setDefaultTimeout(30_000);
+			await context.route("**/*", (r) =>
+				[beta, env.NEXT_PUBLIC_INSFORGE_URL].includes(new URL(r.request().url()).origin) ? r.continue() : r.abort(),
+			);
+			const page = await context.newPage();
+			page.on("pageerror", (error) => report(`${width} page error`, error.name));
+			made.push(page);
+			return page;
+		}
+		const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true }).first();
+		/** One key after the other, as a person types. */
+		async function types(page: Page, field: Locator, text: string) {
+			await field.click();
+			await page.keyboard.press("ControlOrMeta+A");
+			await page.keyboard.type(text, { delay: 25 });
+		}
+		let stopped = "";
+		async function step(name: string, page: Page, action: () => Promise<unknown>) {
+			// Every step builds on the ones before it.
+			if (stopped) return report(`${width} ${name}`, `NOT RUN, after "${stopped}"`);
+			let problem = "";
+			try {
+				await action();
+				if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow sideways");
+			} catch (error) {
+				problem = where(error);
+			}
+			const path = join(output, `${width}-${name.replaceAll(/[^a-z0-9]+/gi, "-")}.jpg`);
+			await page
+				.screenshot({ path, quality: 82, fullPage: true, mask: [page.locator("#otp-code,input[type=password]")] })
+				.catch(() => (problem ||= "no screenshot"));
+			report(`${width} ${name}`, problem);
+			if (problem) stopped = name;
+			// Drawing pages nobody looks at slows the whole walk. The session stays.
+			for (const idle of made) if (idle !== page && idle !== admin && !keep.has(idle)) await idle.goto("about:blank").catch(() => {});
+		}
+		/**
+		 * A call with this browser's own cookies. Playwright's own request client, run by Bun, now and then waits for an
+		 * answer that never comes, on any address. Plain fetch on the same server does not.
+		 */
+		async function call(page: Page, path: string, body?: Record<string, unknown>) {
+			const cookies = (await page.context().cookies(beta)).map((c) => `${c.name}=${c.value}`).join("; ");
+			return fetch(beta + path, {
+				method: body ? "POST" : "GET",
+				headers: { cookie: cookies, "x-tempo-session": "1", ...(body && { "content-type": "application/json" }) },
+				body: body && JSON.stringify(body),
+				redirect: "manual",
+				signal: AbortSignal.timeout(30_000),
+			}).catch(() => {
+				throw Error(`closed or late ${path}`);
+			});
+		}
+		async function post(page: Page, path: string, body: Record<string, unknown>) {
+			const response = await call(page, path, body);
+			return { status: response.status, data: await response.json().catch(() => null) };
+		}
+		async function refused(page: Page, path: string, op: string, input: Record<string, unknown> = {}) {
+			const { status } = await post(page, path, { ...input, op });
+			if (status !== 403) throw Error(`closed ${path} ${status}`);
+		}
+		const access = (page: Page, op: string, input: Record<string, unknown> = {}) => post(page, "/api/flow/access", { ...input, op });
+		async function code(page: Page, email: string, path = "/sign-up") {
+			await page.goto(beta + path);
+			await types(page, page.locator("input[type=email]"), email);
+			await button(page, "Request sign-in code").click();
+			await page.locator("#otp-code").waitFor();
+			await types(page, page.locator("#otp-code"), local.inbox.get(email)!);
+			await button(page, "Verify code").click();
+			await page.waitForURL((url) => url.pathname !== "/sign-in/verify");
+		}
+		async function named(page: Page, name: string) {
+			await page.locator(".tf input[name=name]").waitFor();
+			await types(page, page.locator(".tf input[name=name]"), name);
+			await button(page, "Start my day").click();
+			await page.locator("[data-screen=today] fieldset[aria-busy=false]").waitFor();
+		}
+		const waiting = (page: Page) => page.getByTestId("approval-waiting");
+		const gate = async (email: string) =>
+			(await db`select g.approval_status from account_gate g join auth.users x on x.id=g.user_id where x.email=${email}`)[0]?.approval_status;
+		const tokenOf = async (page: Page) =>
+			(await page.context().cookies()).find((c) => c.name === "insforge_access_token")?.value;
+		/** What a token reads from the data itself, past Tempo's own door. */
+		async function reads(token: string, table = "tasks", column = "id") {
+			const answer = await fetch(`${env.NEXT_PUBLIC_INSFORGE_URL}/api/database/records/${table}?select=${column}`, {
+				headers: { authorization: `Bearer ${token}` },
+				tls: { rejectUnauthorized: false },
+			} as RequestInit);
+			assert.equal(answer.status, 200);
+			return (await answer.json()) as Record<string, string>[];
+		}
+		/** Every screen, every area and the data itself refuse this session. */
+		async function closed(page: Page, email: string) {
+			for (const screen of [...betaScreens, "approvals"] as const) {
+				const path = routes[screen].path.replace(":id", crypto.randomUUID());
+				const { status } = await call(page, path);
+				if (![307, 404].includes(status)) throw Error(`closed ${path} ${status}`);
+			}
+			for (const path of [...flowAreas.map((area) => "/api/flow/" + area), "/api/chat", "/api/sources/link", "/api/sources/upload"])
+				for (const op of ["list", "proposals.list", "models"]) await refused(page, path, op);
+			for (const op of ["admin_list", "approve", "proposals.list", "agent_visits"]) await refused(page, "/api/flow/access", op, { email });
+			const token = await tokenOf(page);
+			if (token) for (const [table, column] of [["tasks", "id"], ["notes", "id"], ["profiles", "user_id"]]) assert.deepEqual(await reads(token, table, column), []);
+		}
+		const mail = (name: string) => `${name}-${width}-${root.split("-").at(-1)!.toLowerCase()}@example.invalid`;
+
+		const boss = await local.add(mail("admin"));
+		await db`update account_gate set approval_status='approved',role='admin' where user_id=${boss.id}`;
+		admin = await person();
+		await step("admin signs in", admin, async () => {
+			await code(admin, boss.email, "/sign-in");
+			await named(admin, "Admin");
+		});
+		async function approvals() {
+			await admin.goto(beta + "/settings");
+			await button(admin, "Approvals and agent account").click();
+			await admin.locator(".access").waitFor();
+			await expect(admin).toHaveURL(beta + "/admin/approvals");
+		}
+		const line = (email: string) => admin.locator(".access-list li").filter({ hasText: email });
+
+		const stranger = await person();
+		keep.add(stranger);
+		await step("stranger signs up", stranger, async () => {
+			await stranger.goto(beta + "/sign-in");
+			await stranger.getByRole("link", { name: "Create one" }).click();
+			await stranger.getByRole("heading", { name: "Create your account" }).waitFor();
+			await code(stranger, mail("stranger"));
+			await waiting(stranger).waitFor();
+			assert.equal(await gate(mail("stranger")), "pending");
+		});
+		await step("stranger is refused everywhere", stranger, async () => {
+			const { status, data } = await access(stranger, "me");
+			if (status !== 200) throw Error(`status ${status} ${JSON.stringify(data)} for someone who waits`);
+			assert.deepEqual(data, { state: "waiting", admin: false });
+			await closed(stranger, mail("stranger"));
+			await stranger.goto(beta + "/today");
+			await waiting(stranger).waitFor();
+			await expect(stranger.locator(".tf")).toHaveCount(0);
+			await stranger.goto(beta + "/sign-up");
+			await waiting(stranger).waitFor();
+		});
+		await step("admin approves on the one screen", admin, async () => {
+			await db`insert into waitlist_signups(email,source) values(${mail("listed")},'coming-soon')`;
+			await approvals();
+			// Newest first, whichever list they are on.
+			const order = (await admin.locator(".access-list li").allTextContents()).map((text) => [mail("listed"), mail("stranger")].findIndex((one) => text.includes(one)));
+			assert.deepEqual(order.filter((n) => n >= 0), [0, 1]);
+			await expect(line(mail("stranger"))).toContainText("Waiting");
+			await button(admin, `Approve ${mail("stranger")}`).click();
+			await expect(line(mail("stranger"))).toContainText("Approved");
+			assert.equal(await gate(mail("stranger")), "approved");
+			await button(admin, `Approve ${mail("listed")}`).click();
+			await expect(line(mail("listed"))).toContainText("Gets in at sign-up");
+		});
+		await step("stranger gets in by itself", stranger, async () => {
+			// The waiting screen looks when the person comes back to it.
+			await stranger.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+			await named(stranger, "Stranger");
+			keep.delete(stranger);
+			assert.equal((await stranger.goto(beta + "/admin/approvals"))?.status(), 404);
+			await stranger.goto(beta + "/settings");
+			await stranger.locator(".settings-list").waitFor();
+			await expect(button(stranger, "Approvals and agent account")).toHaveCount(0);
+			for (const op of ["admin_list", "approve", "agent_visits", "agent_set_password"])
+				await refused(stranger, "/api/flow/access", op, { email: mail("stranger") });
+		});
+		const early = await person();
+		await step("pre-approved email gets in at once", early, async () => {
+			await types(admin, admin.getByLabel("Let an email in early"), mail("early"));
+			await button(admin, "Approve email").click();
+			await expect(line(mail("early"))).toContainText("Gets in at sign-up");
+			await code(early, mail("early"));
+			await named(early, "Early");
+			const listed = await person();
+			await code(listed, mail("listed"));
+			await listed.locator(".tf input[name=name]").waitFor();
+		});
+		const declined = await person();
+		await step("declined stays out", declined, async () => {
+			// Pre-approved first, then declined, and only then an account.
+			await types(admin, admin.getByLabel("Let an email in early"), mail("declined"));
+			await button(admin, "Approve email").click();
+			await button(admin, `Decline ${mail("declined")}`).click();
+			await expect(line(mail("declined"))).toContainText("Declined");
+			await types(admin, admin.getByLabel("Let an email in early"), mail("declined"));
+			await button(admin, "Approve email").click();
+			await admin.getByRole("alert").filter({ hasText: "already has an answer" }).waitFor();
+			await code(declined, mail("declined"));
+			await declined.getByRole("heading", { name: "Tempo isn’t open for this account" }).waitFor();
+			assert.equal(await gate(mail("declined")), "revoked");
+			await closed(declined, mail("declined"));
+			await refused(declined, "/api/flow/access", "me");
+		});
+		const many = await person();
+		await step("too many tries", many, async () => {
+			// The same words for an email that has an account and for one that has none.
+			const said: (string | null)[] = [];
+			for (const email of [mail("stranger"), mail("nobody")]) {
+				for (let i = 0; i < 8; i++) {
+					await many.goto(beta + "/sign-up");
+					await types(many, many.locator("input[type=email]"), email);
+					await button(many, "Request sign-in code").click();
+					const refused = many.getByRole("alert").filter({ hasText: "a lot of tries" });
+					await many.locator("#otp-code").or(refused).waitFor();
+					if (await refused.count()) {
+						said.push(await refused.textContent());
+						assert(i >= 5, "too soon");
+						break;
+					}
+				}
+			}
+			assert.equal(said.length, 2);
+			assert.equal(said[0], said[1]);
+			// One address with many emails.
+			const address = createHmac("sha256", service).update(`tempo:attempt-address:198.51.100.${visitor % 250}`).digest("hex");
+			assert.equal((await db`update access_attempts set tries=40 where bucket='code' and key=${address} returning 1`).length, 1);
+			await many.goto(beta + "/sign-up");
+			await types(many, many.locator("input[type=email]"), mail("other"));
+			await button(many, "Request sign-in code").click();
+			await many.getByRole("alert").filter({ hasText: "a lot of tries" }).waitFor();
+			assert(!local.inbox.has(mail("other")));
+		});
+
+		// ---- The agent account ----
+		const secret = randomBytes(15).toString("base64url");
+		typed.push(secret);
+		const robot = mail("robot");
+		const agent = await person();
+		await step("admin makes the agent account", admin, async () => {
+			await approvals();
+			// The other width made one before. There can be more than one, but the screen offers the first only.
+			if (await admin.getByLabel("Email", { exact: true }).count()) {
+				await types(admin, admin.getByLabel("Email", { exact: true }), robot);
+				await types(admin, admin.getByLabel(/^Password, 12/), secret);
+				await button(admin, "Make agent account").click();
+				await admin.getByRole("status").filter({ hasText: "The agent account is ready" }).waitFor();
+			} else assert.equal((await access(admin, "agent_set_password", { email: robot, password: secret })).status, 200);
+			await admin.reload();
+			await admin.locator(".access-agent").filter({ hasText: robot }).waitFor();
+			assert(!(await admin.content()).includes(secret));
+			const [row] = await db`select a.password_hash,a.limit_usd::float as cap from agent_accounts a join auth.users x on x.id=a.user_id where x.email=${robot}`;
+			assert(row.password_hash.startsWith("scrypt$") && !row.password_hash.includes(secret) && row.cap === 5);
+			// InsForge has another secret, so its own door does not know this password.
+			assert(local.passwords.get(robot) !== secret);
+		});
+		const card = admin.locator(".access-agent").filter({ hasText: robot });
+		const id = () => local.users.get(robot)!.id;
+		async function password(page: Page, email: string, word: string) {
+			await page.goto(beta + "/sign-in");
+			await button(page, "Sign in as an agent").click();
+			await types(page, page.locator("#agent-email"), email);
+			await types(page, page.locator("#agent-password"), word);
+			await button(page, "Sign in with password").click();
+		}
+		const visits = () => db`select kind,device from agent_visits where user_id=${id()} order by started_at`;
+		await step("a wrong password and a person's account are refused alike", agent, async () => {
+			for (const [email, word] of [[robot, secret + "x"], [mail("stranger"), secret], [mail("nobody"), secret]]) {
+				await password(agent, email, word);
+				await agent.getByRole("alert").filter({ hasText: "don't open an agent account" }).waitFor();
+			}
+			assert(!(await agent.context().cookies()).some((c) => c.name.startsWith("insforge")));
+			assert.equal((await visits()).length, 0);
+		});
+		await step("agent signs in with email and password", agent, async () => {
+			await password(agent, robot, secret);
+			await named(agent, "Agent");
+			await agent.getByText("Water the office plants").first().waitFor();
+			assert.deepEqual([...(await visits())], [{ kind: "sign-in", device: "Chrome on Linux" }]);
+			await agent.reload();
+			assert.equal((await visits()).length, 1);
+		});
+		await step("one alert line for the admin", admin, async () => {
+			await admin.goto(beta + "/notifications");
+			const alert = admin.locator("section").filter({ has: admin.locator("#access-alerts") });
+			await expect(alert.locator("li").filter({ hasText: robot }).first()).toContainText("Agent account signed in");
+			await expect(alert.locator("li").filter({ hasText: robot }).first()).toContainText("Chrome on Linux");
+			await expect(alert.locator("li").filter({ hasText: robot }).first()).toContainText("$0.00 spent");
+			await agent.goto(beta + "/notifications");
+			await agent.locator(".reach-times").waitFor();
+			await expect(agent.locator("#access-alerts")).toHaveCount(0);
+		});
+		await step("used again after 30 minutes of quiet", admin, async () => {
+			await db`update agent_visits set seen_at=seen_at-1800001 where user_id=${id()}`;
+			await agent.goto(beta + "/today");
+			await agent.goto(beta + "/tasks");
+			assert.deepEqual((await visits()).map((v: { kind: string }) => v.kind), ["sign-in", "again"]);
+			await admin.reload();
+			await admin.locator(".access-list li").filter({ hasText: robot }).filter({ hasText: "Agent account in use again" }).waitFor();
+		});
+		await step("agent is no admin and sees nobody else", agent, async () => {
+			assert.equal((await agent.goto(beta + "/admin/approvals"))?.status(), 404);
+			for (const op of ["admin_list", "agent_visits", "agent_switch", "approve"])
+				await refused(agent, "/api/flow/access", op, { id: id(), on: true, email: robot });
+			const keys = await post(agent, "/api/connect/tokens", { op: "create", name: "x" });
+			assert(keys.status >= 400);
+			for (const path of ["/rooms", "/settings/ai-keys", "/billing"]) assert.equal((await call(agent, path)).status, 404);
+			const [other] = await db`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+				values(${local.users.get(mail("stranger"))!.id},'Private to a person','todo','low',1,1) returning id`;
+			await agent.goto(beta + "/tasks");
+			await agent.getByText("Book a pretend room").first().waitFor();
+			await expect(agent.getByText("Private to a person")).toHaveCount(0);
+			const rows = await reads((await tokenOf(agent))!);
+			assert(rows.length === 3 && !rows.some((row) => row.id === other.id));
+		});
+		const ask = () => post(agent, "/api/chat", { op: "ask", text: "Hello", intensity: "think" });
+		const spent = async () =>
+			(await db`select coalesce(sum(cost_usd),0)::float as usd from ai_usage where user_id=${id()}`)[0].usd as number;
+		await step("two calls at one moment, room for one", agent, async () => {
+			assert.equal((await ask()).status, 200);
+			const one = await spent();
+			assert(one > 0);
+			assert.equal((await access(admin, "agent_switch", { id: id(), limitUsd: Number((one * 2.4).toFixed(4)) })).status, 200);
+			const both = await Promise.all([ask(), ask()]);
+			assert.deepEqual(both.map((r) => r.status).sort(), [200, 429]);
+			assert.equal((await db`select 1 from ai_usage where user_id=${id()}`).length, 2);
+		});
+		const second = await person();
+		await step("two devices at once, each with its own visit", second, async () => {
+			assert.equal((await access(admin, "agent_switch", { id: id(), limitUsd: 5 })).status, 200);
+			await password(second, robot, secret);
+			await second.locator(".tf[data-screen=today]").waitFor();
+			const before = await db`select v.id,coalesce(sum(u.cost_usd),0)::float as usd from agent_visits v left join ai_usage u on u.visit_id=v.id where v.user_id=${id()} group by v.id`;
+			// The first device asks after the second one came in.
+			assert.equal((await ask()).status, 200);
+			const after = await db`select v.id,v.started_at,coalesce(sum(u.cost_usd),0)::float as usd from agent_visits v left join ai_usage u on u.visit_id=v.id where v.user_id=${id()} group by v.id order by v.started_at desc`;
+			const usd = (one: string) => before.find((v: { id: string }) => v.id === one)?.usd as number;
+			assert.equal(after[0].usd, 0);
+			assert(after[1].usd > usd(after[1].id));
+		});
+		await step("limit of one cent", agent, async () => {
+			assert.equal((await access(admin, "agent_switch", { id: id(), limitUsd: 5 })).status, 200);
+			while ((await spent()) < 0.01) assert.equal((await ask()).status, 200);
+			await approvals();
+			await types(admin, card.getByLabel("Daily limit in dollars"), "0.01");
+			await card.getByRole("button", { name: "Save limit" }).click();
+			await admin.getByRole("status").filter({ hasText: "Limit saved" }).waitFor();
+			const before = await spent();
+			assert.deepEqual((await Promise.all([ask(), ask()])).map((r) => r.status), [429, 429]);
+			assert.equal(await spent(), before);
+			await agent.goto(beta + "/chat");
+			await types(agent, agent.locator("[data-component=Composer] textarea"), "Good morning");
+			await button(agent, "Send").click();
+			await agent.getByText(/AI budget is used up/).first().waitFor();
+			// Everyone else goes on.
+			assert.equal((await post(stranger, "/api/chat", { op: "ask", text: "Hello" })).status, 200);
+		});
+		await step("the approvals screen", admin, async () => {
+			await approvals();
+			await expect(card).toContainText("On. Signed in.");
+			await expect(card).toContainText("of $0.01 used today");
+			await admin.keyboard.press("Tab");
+			await card.getByRole("button", { name: "Switch off" }).focus();
+			await admin.keyboard.press("Shift+Tab");
+			await admin.keyboard.press("Tab");
+			const ring = await card.getByRole("button", { name: "Switch off" }).evaluate((node) => {
+				const style = getComputedStyle(node);
+				return style.outlineStyle !== "none" || style.boxShadow !== "none";
+			});
+			if (!ring) throw Error("focus is not visible");
+		});
+		await step("reset puts the made-up data back", admin, async () => {
+			await db`update tasks set title='Changed by the agent' where user_id=${id()} and title='Book a pretend room'`;
+			admin.once("dialog", (dialog) => dialog.accept());
+			await card.getByRole("button", { name: "Reset data" }).click();
+			await admin.getByRole("status").filter({ hasText: "back to the start" }).waitFor();
+			const titles = (await db`select title from tasks where user_id=${id()} and deleted_at is null order by title`).map((t: { title: string }) => t.title);
+			assert.deepEqual(titles, ["Book a pretend room", "Water the office plants", "Write the made-up report"]);
+			assert.equal((await db`select 1 from tasks where title='Private to a person' and deleted_at is null and user_id=${local.users.get(mail("stranger"))!.id}`).length, 1);
+		});
+		await step("signed out everywhere", agent, async () => {
+			const old = (await tokenOf(agent))!;
+			assert((await reads(old)).length > 0);
+			await card.getByRole("button", { name: "Sign out everywhere" }).click();
+			await admin.getByRole("status").filter({ hasText: "Signed out everywhere" }).waitFor();
+			await closed(agent, robot);
+			await password(agent, robot, secret);
+			await agent.locator(".tf[data-screen=today]").waitFor();
+			// The account is open again. The new session reads the data, and the old one never will.
+			assert((await reads((await tokenOf(agent))!)).length > 0);
+			assert.deepEqual(await reads(old), []);
+		});
+		await step("an ordinary sign-out, and InsForge does not answer", agent, async () => {
+			const old = (await tokenOf(agent))!;
+			assert((await reads(old)).length > 0 && (await reads(old, "notes")).length > 0);
+			local.stuck.add(robot);
+			await agent.goto(beta + "/today");
+			await agent.locator(".topbar .exit").click();
+			await agent.locator("#sign-in-email").waitFor();
+			// InsForge still takes this token. The data does not.
+			for (const table of ["tasks", "notes"]) assert.deepEqual(await reads(old, table), []);
+			assert.equal((await db`select 1 from agent_visits where user_id=${id()} and is_open`).length, 0);
+			assert.equal(await tokenOf(agent), undefined);
+			local.stuck.delete(robot);
+			await password(agent, robot, secret);
+			await agent.locator(".tf[data-screen=today]").waitFor();
+			assert.deepEqual(await reads(old), []);
+		});
+		await step("switched off, it is out at once", agent, async () => {
+			await card.getByRole("button", { name: "Switch off" }).click();
+			await expect(card).toContainText("Off. Nobody can sign in to it.");
+			await closed(agent, robot);
+			await agent.goto(beta + "/today");
+			await button(agent, "Sign in as an agent").waitFor();
+			await expect(agent.locator(".tf")).toHaveCount(0);
+			await password(agent, robot, secret);
+			await agent.getByRole("alert").filter({ hasText: "don't open an agent account" }).waitFor();
+		});
+		await step("an emailed code is no way into the agent account", agent, async () => {
+			await card.getByRole("button", { name: "Switch on" }).click();
+			await expect(card).toContainText("On. Signed out.");
+			const count = (await visits()).length;
+			await password(agent, robot, secret);
+			await agent.locator(".tf[data-screen=today]").waitFor();
+			assert.equal((await visits()).length, count + 1);
+			// The account is open now, and still a session from a code is not one.
+			const thief = await person();
+			await code(thief, robot, "/sign-in");
+			await expect(thief.locator(".tf")).toHaveCount(0);
+			await closedToApp(thief);
+			assert.deepEqual(await reads((await tokenOf(thief))!), []);
+			assert((await reads((await tokenOf(agent))!)).length > 0);
+		});
+		async function closedToApp(page: Page) {
+			await refused(page, "/api/flow/today", "list");
+			assert.equal((await call(page, "/today")).status, 307);
+		}
+		for (const page of made) await page.context().close();
+	}
+
+	let db: SQL | undefined;
+	let local: Local | undefined;
+	let child: Bun.Subprocess | undefined;
+	let browser: Browser | undefined;
+	try {
+		if (Bun.version !== "1.3.9") throw Error("requires Bun 1.3.9");
+		for (const name of [".env", ".env.local", ".env.production", ".env.production.local"])
+			if (existsSync(join("apps/web", name))) throw Error("use a checkout without apps/web/" + name);
+		run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", root + "/local.key", "-out", env.NODE_EXTRA_CA_CERTS,
+			"-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost");
+		if (!process.env.TEMPO_WALK_KEEP_BUILD) run("bun", "run", "--cwd", "apps/web", "build");
+		db = await database();
+		local = await insforge(db);
+		child = Bun.spawn(["apps/web/node_modules/.bin/next", "start", "apps/web", "--hostname", "127.0.0.1", "-p", String(ports.web)], {
+			env: { ...env, INSFORGE_API_KEY: service },
+			stdout: Bun.file(join(root, "web.log")),
+			stderr: Bun.file(join(root, "web.log")),
+		});
+		for (let i = 0; !(await fetch(beta + "/api/health").then((r) => r.ok, () => false)); i++) {
+			if (child.exitCode !== null || i > 100) throw Error("the web server did not start");
+			await Bun.sleep(300);
+		}
+		report("servers");
+		browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined });
+		// Both widths at once. Each has its own people, so neither can see the other's.
+		await Promise.all([1280, 390].map((width) => walk(width, db!, local!, browser!)));
+		// Nothing secret was written down on the way.
+		const log = await Bun.file(join(root, "web.log")).text();
+		const words = [service, ...local.passwords.values(), ...typed];
+		report("no secret in the server's log", words.some((word) => log.includes(word)) ? "found one" : "");
+		// The walk asks for one refusal by the database itself: a token for the agent account.
+		const errors = local.errors.filter((line) => line !== "POST /api/database/rpc/connect_tokens PostgresError");
+		report("no database errors", [...new Set(errors)].join("; "));
+	} catch (error) {
+		report("walk", (error as Error).message.split("\n")[0].slice(0, 160));
+	} finally {
+		await Bun.write(join(output, "results.json"), JSON.stringify(results, null, 2));
+		console.log(output);
+		await browser?.close();
+		child?.kill();
+		await child?.exited;
+		local?.server.stop(true);
+		await db?.close();
+		if (existsSync(root + "/data/postmaster.pid")) run(pg("pg_ctl"), "-D", root + "/data", "-m", "fast", "stop");
+		rmSync(root, { recursive: true });
+	}
+	process.exit(failed ? 1 : 0);
+}

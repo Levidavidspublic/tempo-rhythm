@@ -41,6 +41,7 @@ declare
     $q$flow_keys(gen_random_uuid(),'list','{}')$q$,
     $q$flow_guide(gen_random_uuid(),'list','{}')$q$,
     $q$flow_proposal(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_access(gen_random_uuid(),'admin_list','{}')$q$,
     $q$flow_proposal_kind('task',gen_random_uuid(),'save',gen_random_uuid(),'{"title":"Denied"}')$q$,
     $q$flow_proposal_task(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
     $q$flow_proposal_event(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,

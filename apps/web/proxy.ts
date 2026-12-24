@@ -2,6 +2,7 @@ import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server
 import { betaRoute } from "./components/flow/routes";
 import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
+import { isAccessAdmin, readBetaIdentity } from "./lib/access/session";
 import { betaAccess, type BetaIdentity } from "./lib/insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "./lib/insforge/server-session";
 import {
@@ -16,6 +17,9 @@ import {
   PUBLIC_ROUTE_PATTERNS,
 } from "./lib/rootEntry";
 import {
+  ACCESS_ADMIN_PATH,
+  ACCESS_PATH,
+  ACCESS_ROUTE,
   appProxyApplies,
   BETA_API_POSTS,
   betaSignOutPath,
@@ -150,7 +154,7 @@ const PAID_PATH =
 
 export async function betaProxy(
   request: NextRequest,
-  read: (request: NextRequest) => Promise<BetaIdentity> = readInsforgeEntryIdentity
+  read: (request: NextRequest) => Promise<BetaIdentity> = readBetaIdentity
 ): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;
   const { method, headers } = request;
@@ -161,7 +165,8 @@ export async function betaProxy(
 
   if (request.nextUrl.buildId || headers.has("x-nextjs-data") || PAID_PATH.test(pathname))
     return closed();
-  if (action) return signIn && method === "POST" ? NextResponse.next() : closed();
+  if (action)
+    return (signIn || pathname === "/sign-up") && method === "POST" ? NextResponse.next() : closed();
 
   // No session here. The route checks the same secret again.
   if (pathname === TICK_PATH)
@@ -188,12 +193,39 @@ export async function betaProxy(
     return response;
   }
 
+  // Open sign-up. Someone who already has an account in this browser does not need the form.
+  if (pathname === "/sign-up") {
+    if (!reading) return closed();
+    const access = betaAccess(await read(request));
+    if (access === "approved") return closed();
+    const response =
+      access === "signed-out"
+        ? NextResponse.next()
+        : NextResponse.redirect(new URL("/sign-in", request.url));
+    response.headers.set("cache-control", "private, no-store");
+    return response;
+  }
+
   const apiRequest = /^\/(?:api|trpc)(?:\/|$)/.test(pathname);
-  const access = betaAccess(await read(request));
+  const identity = await read(request);
+  const access = betaAccess(identity);
   // Even a revoked account can clear its own cookies. Never dispatch a server action here.
   if (pathname === betaSignOutPath) {
     if (method !== "POST") return closed();
     return sameOriginSignOut(request) ? NextResponse.next() : new NextResponse(null, { status: 403 });
+  }
+  if (
+    (pathname === ACCESS_PATH || pathname === ACCESS_ROUTE) &&
+    method === "POST" &&
+    (access === "approved" || access === "pending")
+  ) {
+    // A server that listens on 127.0.0.1 sends the rewritten request through here once more.
+    const response =
+      pathname === ACCESS_ROUTE
+        ? NextResponse.next()
+        : NextResponse.rewrite(new URL(ACCESS_ROUTE, request.url));
+    response.headers.set("cache-control", "private, no-store");
+    return response;
   }
   if (access !== "approved") {
     // Someone who is signed in but not approved is not told that these screens exist.
@@ -208,6 +240,8 @@ export async function betaProxy(
     response.headers.set("cache-control", "no-store");
     return response;
   }
+
+  if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return closed();
 
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
