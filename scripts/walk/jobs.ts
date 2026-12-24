@@ -1,5 +1,100 @@
-// Browser steps of the jobs area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
-// Run only this area: TEMPO_WALK_AREAS=jobs bun scripts/tempo-walk.ts
+import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
 
-export const steps: AreaStep[] = [];
+const goal = (width: number) => `Draft a garden checklist ${width}`;
+const clock = 1800000000000;
+export const steps: AreaStep[] = [
+  {
+    name: "review plan",
+    async run({ page, flow, width, rows, user, tick }) {
+      await flow("jobs");
+      await page.getByLabel("What can I work on?").fill(goal(width));
+      await page.getByLabel("What would feel complete?").fill("Two small actions");
+      await page.getByRole("button", { name: "Plan this job" }).click();
+      await page.getByRole("region", { name: goal(width) }).getByRole("button", { name: "Approve plan" }).waitFor();
+      expect((await tick(clock)).status).toBe(200);
+      const [row] = await rows`select status, plan, completed from harness_runs
+        where user_id=${user.id} and goal=${goal(width)}`;
+      expect(row.status).toBe("waiting");
+      expect(row.plan).toHaveLength(2);
+      expect(row.completed).toBe(0);
+    },
+  },
+  {
+    name: "closed tab and duplicate tick",
+    needs: ["review plan"],
+    async run({ page, beta, flow, tick, rows, user, width, api }) {
+      const [run] = await rows`select id, version from harness_runs where user_id=${user.id} and goal=${goal(width)}`;
+      await flow("today");
+      const tab = await page.context().newPage();
+      await tab.goto(beta + "/jobs");
+      await tab.getByRole("region", { name: goal(width) }).getByRole("button", { name: "Approve plan" }).click();
+      await tab.getByRole("button", { name: "Stop", exact: true }).waitFor();
+      await tab.close();
+      for (const answer of await Promise.all([tick(clock + 60000), tick(clock + 60000)]))
+        expect(answer.status).toBe(200);
+      await flow("jobs");
+      await page.getByText("1 of 2 steps finished").first().waitFor();
+      const stale = await api("jobs", "stop", { id: run.id, version: run.version });
+      expect(stale.status).toBe(409);
+      expect(stale.data.error).toBe("stale");
+      expect(await rows`select id from harness_steps where run_id=${run.id} and result is not null`).toHaveLength(1);
+    },
+  },
+  {
+    name: "stop",
+    needs: ["closed tab and duplicate tick"],
+    async run({ page, button, tick, flow }) {
+      await button("Stop").click();
+      await button("Resume").waitFor();
+      expect((await tick(clock + 120000)).status).toBe(200);
+      await flow("jobs");
+      await button("Resume").waitFor();
+      await page.getByText("1 of 2 steps finished").first().waitFor();
+    },
+  },
+  {
+    name: "resume and pending proposal",
+    needs: ["stop"],
+    async run({ page, button, tick, flow, rows, user, width }) {
+      const [first] = await rows`select s.id, s.result, s.finished_at from harness_steps s join harness_runs r
+        on r.id=s.run_id where r.user_id=${user.id} and r.goal=${goal(width)} and s.result is not null`;
+      await button("Resume").click();
+      await button("Stop").waitFor();
+      for (let i = 0; i < 2; i++) expect((await tick(clock + 180000)).status).toBe(200);
+      await flow("jobs");
+      await button("Accept").scrollIntoViewIfNeeded();
+      await page.getByText("Not saved yet. It waits for your yes.").first().waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const [after] = await rows`select id, result, finished_at from harness_steps where id=${first.id}`;
+      expect(after).toEqual(first);
+      const proposals = await rows`select p.status, p.title from flow_proposals p join harness_runs r
+        on p.from_id=r.id::text and p.user_id=r.user_id where r.user_id=${user.id} and r.goal=${goal(width)}
+        and p.from_area='jobs' and r.status='done' and r.completed=2`;
+      expect(proposals).toHaveLength(1);
+      expect(proposals[0].status).toBe("pending");
+      expect(await rows`select id from notes where user_id=${user.id} and title=${proposals[0].title}`).toHaveLength(0);
+    },
+  },
+  {
+    name: "other account",
+    async run({ page, rows, other, api, flow, width }) {
+      const hidden = "Private outline " + width;
+      const [row] = await rows`select flow_jobs(${other.id},'start',jsonb_build_object(
+        'goal',${hidden}::text,'plan',jsonb_build_array('Draft'))) as answer`;
+      const id = row.answer.run.id;
+      const spoof = { id, u: other.id, userId: other.id };
+      expect((await api("jobs", "get", spoof)).data.error).toBe("missing");
+      expect((await api("jobs", "list", spoof)).data.runs.some((r: { id: string }) => r.id === id)).toBe(false);
+      await flow("jobs");
+      await page.getByText(goal(width), { exact: true }).first().waitFor();
+      await expect(page.getByText(hidden)).toHaveCount(0);
+      if (width === 390) {
+        const [a] = await rows`select id from harness_runs where user_id=${other.id} and goal=${goal(1280)}`;
+        expect((await api("jobs", "get", { id: a.id })).status).toBe(404);
+        expect((await api("jobs", "proposals.list", { from: { area: "jobs", id: a.id } })).data.proposals).toEqual([]);
+        await expect(page.getByText(goal(1280))).toHaveCount(0);
+      }
+    },
+  },
+];
