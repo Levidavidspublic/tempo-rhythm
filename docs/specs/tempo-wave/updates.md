@@ -43,3 +43,72 @@ A working agent says how it is going without being asked: when it starts, every 
 7. An agent in a room that is still marked as working five minutes past its own time limit was left behind by a server that went down. It counts as "did not answer in time". A webhook agent may answer later, so it does not.
 8. Work that was over before this migration gets no update.
 9. While the first answer loads, the empty sentence is in the page but hidden, because `tempo-wave3-base.test.tsx` looks for its words.
+
+## P and Q
+
+Heavy commands went through `/home/user/w/heavy`, one at a time.
+
+| | Command | Exit | Result |
+|---|---|---:|---|
+| P1 | `git merge-base --is-ancestor ebc5e48 HEAD` | 0 | |
+| P2, Q6 | `git diff --stat ebc5e48..HEAD` | 0 | only files of the updates area, below |
+| P5 | names only | | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY`, `GITHUB_TOKEN`, `DEEPINFRA_API_KEY`, `OPENROUTER_API_KEY`: all UNSET |
+| Q1 | `bun install --frozen-lockfile` (Bun 1.3.9) | 0 | |
+| Q1 | `bun run lint` | 0 | warnings and notes only |
+| Q1 | `bun run typecheck` | 0 | |
+| Q1 | `env -u CLAUDECODE bun test` on `wave-updates`, `tempo-wave-base`, `tempo-wave3-base` (every test file that imports a changed file) | 0 | 96 pass, 0 fail |
+| Q1 | migrations, then undo and apply twice, port 55570 | 0 | |
+| Q1 | every SQL fixture, port 55570 | 0 | 28 of 28, `updates-wave3.sql` is new |
+| Q1 | the walk, `TEMPO_WALK_AREAS=updates`, 1280 and 390 | 0 | 34 PASS, 0 FAIL, on the third run |
+| Q1 | the three scans and `check:notices` | 0 | |
+| Q2 | | | no test removed, skipped or loosened. The Postgres tests in `wave-updates.test.tsx` skip on a machine without Postgres |
+
+**The walk ran three times.**
+1. The build stopped with exit 1 before any step. The walk does not print the reason. I had edited the screen after the last typecheck. Reading that edit again showed a type error, and I fixed it. The next typecheck and build passed.
+2. 33 PASS, 1 FAIL: `FAIL 1280 updates: other account — timed out in post at tempo-walk.ts:656 < walk/updates.ts:267 < tempo-walk.ts:670`. A settings save got no answer in 15 seconds. The same step passed at 390. The cause was not found. I read it as load.
+3. Alone, after one change to the walk (it clears the other tester's job also after a failure): all pass.
+
+**Not run, as the route says:** the full unit suite, a separate build, and the full walk with every area.
+
+I also broke the migration on purpose in nine ways, such as no owner check, no `stale`, and counting from the last update. The new fixture caught all nine.
+
+## The bar
+
+"SQL" is `insforge/tests/updates-wave3.sql`, "unit" is `tests/unit/wave-updates.test.tsx`, "walk" is `scripts/walk/updates.ts`.
+
+| Point | Evidence | True |
+|---|---|---|
+| B1 `settings`: 15 by default, 15, 30, 60 or 0 | SQL "U1"; walk "every 30 minutes" | true |
+| B1 `list`: newest first, 50 at most, `before` | SQL "list": pages of 7 without a gap or a double | true |
+| B1 `map`: the shape in wave3.md | SQL "One job", "Rooms"; unit "says each state in words" | true |
+| B1 `_tick`: server only, called by the scheduler | unit "a browser cannot run the scheduler's work", "the tick hands over its own moment"; SQL "_tick"; walk "other account" (400) | true |
+| B2 from saved facts, not by a model | unit "no model is asked"; SQL: the reason of a paused job, which a model wrote, is not repeated | true |
+| B2 never claims work that was not done | SQL: "No step is finished yet", "All 3 steps are finished. I am checking the draft now", "stopped without a new answer", "a lost call" | true |
+| B2 one or two sentences, 280 at most | SQL "The longest saved words still fit"; a check on the column | true |
+| B3 twice, late or beside another tick | SQL: every tick runs twice; "a late tick", "an older moment"; unit on a real Postgres: "eight ticks at once", "a tick beside an unfinished tick", "a tick that breaks off"; walk: two at once and a third in every step | true |
+| B3 missed moments give one update | SQL "missed moments give one", "one for all of that", "Quick one" | true |
+| B3 0 still gives start, needs a yes and done | SQL, from "no updates in between" | true |
+| B3 stopped, paused, failed, undone (U5) | SQL "stopped", "pause", "failed", "offline", "undone", "not now", "removed" | true |
+| B4 jobs and rooms are read only | SQL: a fingerprint of every jobs, rooms, proposal and coach row before and after each tick; unit "eight ticks at once"; "the jobs worker is not held up" | true |
+| B5 one screen, state in words, since when, last sentence | unit "the screen"; walk, all steps at both widths | true |
+| B5 a row opens the job or the room | walk "keyboard" (Jobs), "an agent in a room" (that room) | true |
+| B5 the setting is on this screen | walk "every 30 minutes" | true |
+| B5 one calm empty sentence, no percent, no overdue | unit "does not say that nobody works before it knows", "says each state in words"; walk "nobody works yet" | true |
+| B6 no browser message, not in the coach's five | SQL: no coach row changes at any tick; walk: no `job` row in `coach_outreach` | true |
+| Owner from the session; pending, revoked, agent account | unit "takes the owner from the session"; SQL "A person without access", "The agent test account's reset"; base tests of the proxy, unchanged | true |
+| Account b reads and changes nothing of a | SQL "Account b"; unit "a signed-in person reads neither table directly"; walk "other account" | true |
+| `version` and `stale`, double tap | SQL "U1"; unit "two different choices at once"; walk "every 30 minutes" | true |
+
+## Unknowns
+
+- UNKNOWN: hosted InsForge. Nothing was run against it.
+- UNKNOWN: why one save timed out in the second walk. See above.
+- UNKNOWN: how the updates read with a real model and real waiting times. Every run used the fake provider and a moved clock.
+
+## Notes for the lead
+
+- A row for a job opens the Jobs screen, not that one job. Jobs has no address for a single job.
+- The rooms branch: updates read `room_agents`, `room_messages` and pending `room_approvals` (`payload.to`, or else `payload.from`). If the new change cards live in another table, the agent must have the status `waiting`, or "needs a yes" is missed.
+- Executor jobs that wait for a yes outside a room are not on this screen. They stay on "Needs you".
+- The empty sentence starts with "No agents are working" because `tempo-wave3-base.test.tsx` looks for it.
+- The known test `wave-jobs.test.tsx`, "a corrected retry", was not run here. It imports no file that I changed.
