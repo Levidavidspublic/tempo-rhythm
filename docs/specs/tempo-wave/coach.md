@@ -101,3 +101,177 @@ Screenshots: `playwright-report/tempo-walk-a4gcJl/` (coach only) and `playwright
 - Other areas can open the Coach screen on a task with `go("coach", taskId)`. The task is then already picked.
 - The merge must keep one version of `source_context` and of `flow_proposal_memory`: mine, unless another branch replaced them too.
 - The full test run leaves an untracked `work/` folder. I moved mine to the scratch folder.
+
+---
+
+# Fix round 1 (attempt 2 of 3)
+
+status: done, waiting for review
+branch: wave1/tempo-coach  code head: 6a16ec7c696fffa6417734f401cef53ae397eed6 (the commit that adds this section follows it)
+
+This section wins where it differs from the text above. All AI answers still come from the fake model.
+
+| Item | Commit | What changed | Tests |
+|---|---|---|---|
+| M1 | 730c7c1 | `coach_retired` follows the whole chain of a fact. When its end is forgotten, every version is gone. When its end is live, a text that tells an older version is out, also when the correction only added detail or only said "not". `source_context` and `clean` use the same rule | SQL below: the review's exact case, a chain of three, negation, going back, telling again, Hebrew. Walk: `forget a fact that got more detail` |
+| M2 | 2055556 | An opened chat loads its waiting cards and the saved ones whose undo time is still open | Unit: "an opened chat shows the cards that wait...". Walk: `a saved card keeps its undo` (reopen, reload, reopen, Undo, old fact is back) |
+| M3 | 3be6426 | A step that names more than two minutes in words, digits, seconds or a sum, or that holds a list, is refused before line breaks are joined. Then one retry, then the fallback | Unit: "a step that names a longer time or holds a list..." and "after such a step it asks once more...", with the review's three examples |
+| M4 | 11fbca6 | The route lets only `stuck`, `context` and `remember` through. Input is checked before SQL. `stuck` with no task and no words gives `validation`. The Coach screen sends "I'm stuck" when nothing is filled in, so the button still gives a step | Unit: "only the three operations of the contract..." (17 bad inputs, 0 database calls). Walk: `memory other account` posts `clean` and `stuck` with `text: null`, 400 each |
+| M5 | 0a54823 | New `lib/ai/coach-dial.ts`. Both entry points put the owner's saved dial in the prompt, 5 when there is none. The fixed "kind" words left both prompts; "never shame the person" stays | Unit: "the Coach screen sends the saved dial..." and "an answer and a stuck step in chat both follow the saved dial". SQL: each person's own dial |
+| S1 | 6a16ec7 | The privacy step first proves that the owner's rows exist and that the signed-in person's own fact is on the screen and in the API answer. Then it checks the exact list | Walk: `memory other account` |
+| S2 | none | By the lead's decision: the SQL cases are at the end of this report | |
+| S3 | 6a16ec7 | `forget it` now ends on the answer in the new chat. The empty Memory screen is its own step | Walk: `forget it`, `memory is empty after forget` |
+
+The unit tests for M1 to M5 are in fd669f2. The dial's SQL is in 730c7c1, in the same migration. One old test changed: it expected any operation name to reach SQL, which M4 forbids. It now uses `remember`.
+
+## P1 to P5
+
+P1 `git merge-base --is-ancestor b472e7f HEAD` exit 0. P2 16 files, all allowed; one is new, `apps/web/lib/ai/coach-dial.ts`. P3 still the one migration, changed in place because it has not left this branch. P4 no new setting. P5 all four UNSET.
+
+## Q1 to Q7
+
+Heavy commands ran through `/home/user/w/heavy`, one slot at a time, Bun 1.3.9.
+
+| Q | Command | Exit | Result |
+|---|---|---|---|
+| Q1 | `bun install --frozen-lockfile` | 0 | |
+| Q1 | `bun run typecheck` | 0 | |
+| Q1 | `bun run lint` | 0 | |
+| Q1 | `env -u CLAUDECODE bun run test:unit` | 0 | 5,177 tests: 5,174 pass, 3 todo from before, 0 failures |
+| Q1 | `env -u CLAUDECODE bun run test:browser` | 0 | 0 failures. The same count as the last round |
+| Q1 | `scan:forbidden-tech`, `scan:ram-only-audit`, `scan:design-tokens`, `check:notices` | 0 each | |
+| Q1 | `NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build` | 0 | |
+| Q2 | unit count, S0 / last round / now | | 5,146 / 5,170 / 5,177. None removed or skipped |
+| Q3 | `bash /home/user/w/scratch/coach/pg.sh`, fresh Postgres on 55540 | 0 | 48 migrations, 28 fixtures with mine, undo and apply again twice, all fixtures again |
+| Q4 | the same script, second connection | 0 | 1 row |
+| Q5 | the same script | 0 | 0 rows through B's coach, 0 rows with B's own session |
+| Q6 | `git diff --stat b472e7f..HEAD` | 0 | 16 files, every path in P2 |
+| Q7 | `TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts`, coach ports | 0 | all 13 coach steps PASS at 1280 and at 390 |
+| Q7 | the full walk | **1** | 210 PASS, 4 FAIL, 0 NOT RUN: `OTP alone` and `diagnostics` at each width, the four older failures in `lead.md`. All 26 coach steps pass. An earlier try did not start: an unrelated outgoing connection held port 47240. I stopped that run of mine and ran it once more. The `390 mention` failure of the last round did not come back |
+
+`bun run test` is the browser half and then the unit half. I ran the two halves as separate commands, as in the last round. The unit half ran beside the build.
+
+Screenshots, not committed: `playwright-report/tempo-walk-En0zWQ/` (coach only) and `playwright-report/tempo-walk-SRsPaQ/` (full). The answer after a forget is `1280-coach-forget-it.jpg` and `390-coach-forget-it.jpg`.
+
+## Still open
+
+- The match in M1 is by words. It is stricter now: 40% of the fact's words and at least two, or a text made mostly of them. An older message that says the fact in quite different words can still get through. An older message that only shares words with a forgotten fact can be left out for no reason.
+- Uploaded files are not searched for forgotten facts.
+- Undo of "Forget it" lives in the open page, as for every other removal in the app. A reload loses it. M2 is about accepted cards only.
+- The step check knows English, and Hebrew for minutes and hours. A longer time in another language is not seen.
+- UNKNOWN: how a real model behaves with the dial, the steps and the memory block. UNKNOWN: hosted InsForge.
+
+## SQL cases for insforge/tests (S2)
+
+Run with `-v owner_id=... -v other_id=...`, like the other fixtures. It rolls back.
+
+```sql
+\set ON_ERROR_STOP on
+begin;
+select set_config('test.a', :'owner_id', true), set_config('test.b', :'other_id', true) \gset
+set local role project_admin;
+create function pg_temp.c(who text, op text, a jsonb) returns jsonb language sql as $$ select public.flow_coach(current_setting('test.'||who)::uuid,op,a) $$;
+create function pg_temp.p(who text, op text, a jsonb) returns jsonb language sql as $$ select public.flow_proposal(current_setting('test.'||who)::uuid,op,a) $$;
+create function pg_temp.ok(v boolean, label text) returns void language plpgsql as $$ begin if v is not true then raise exception 'FAILED: %',label; end if; end $$;
+create function pg_temp.facts(who text) returns text language sql as $$ select string_agg(x->>'content','|' order by x->>'content') from jsonb_array_elements(pg_temp.c(who,'context','{"text":"anything"}')->'memories') x $$;
+create function pg_temp.hits(q text) returns text language sql as $$ select coalesce(string_agg((x->>'name')||':'||(x->>'content'),'|'),'') from jsonb_array_elements(public.source_context(current_setting('test.a')::uuid,q,'{}')->'hits') x $$;
+do $$
+declare a1 text; b1 text; c1 text; r jsonb; i uuid; j uuid; chat jsonb;
+begin
+  -- a chat tells the fact, then the person saves it
+  chat := public.chat_thread(current_setting('test.a')::uuid,'save','{"title":"My favourite colour is green","user":"My favourite colour is green","assistant":"Noted, green it is.","model":"m","intensity":"fast","provider":"fake"}');
+  perform public.chat_thread(current_setting('test.a')::uuid,'save',jsonb_build_object('id',chat->>'id','title','x','user','Where is the green folder?','assistant','No idea.','model','m','intensity','fast','provider','fake'));
+  r := pg_temp.c('a','remember','{"content":" My favourite colour is green "}'); a1 := r#>>'{memory,id}';
+  perform pg_temp.ok(r#>>'{memory,content}'='My favourite colour is green','trimmed');
+  perform pg_temp.ok(pg_temp.c('a','remember','{"content":"my favourite  colour is green"}')#>>'{memory,id}'=a1,'same fact, one row');
+  perform pg_temp.ok(pg_temp.hits('favourite colour') like '%colour is green%','a live fact may be found in a past chat');
+  -- correct it
+  r := pg_temp.c('a','remember',jsonb_build_object('content','My favourite colour is blue','replaces',a1)); b1 := r#>>'{memory,id}';
+  perform pg_temp.ok(b1<>a1 and pg_temp.facts('a')='My favourite colour is blue','only the new fact');
+  perform pg_temp.ok((select superseded_by=b1::uuid and valid_to is not null and content='My favourite colour is green' from memories where id=a1::uuid),'history kept');
+  perform pg_temp.ok(pg_temp.c('a','remember',jsonb_build_object('content','My favourite colour is blue','replaces',a1))#>>'{memory,id}'=b1,'double tap');
+  perform pg_temp.ok(pg_temp.c('a','remember',jsonb_build_object('content','Other','replaces',a1))->>'error'='stale','stale');
+  perform pg_temp.ok(pg_temp.hits('favourite colour') = '','the old fact is gone from past chats: '||pg_temp.hits('favourite colour'));
+  perform pg_temp.ok(pg_temp.hits('folder') = 'Past chat:Where is the green folder?','an unrelated message stays, the title is hidden: '||pg_temp.hits('folder'));
+  perform pg_temp.ok(pg_temp.c('a','clean','{"turns":[{"content":"my favourite colour is green","at":1},{"content":"my favourite colour is blue","at":1},{"content":"my favourite colour is green","at":99999999999999},{"content":"hi"}]}')->'keep'='[false,true,true,true]','clean');
+  -- case only is a change
+  r := pg_temp.c('a','remember',jsonb_build_object('content','My favourite colour is Blue','replaces',b1));
+  perform pg_temp.ok(r#>>'{memory,id}'<>b1 and pg_temp.facts('a')='My favourite colour is Blue','case');
+  b1 := r#>>'{memory,id}';
+  -- other account
+  perform pg_temp.ok(pg_temp.facts('b') is null,'B sees nothing');
+  perform pg_temp.ok(pg_temp.c('b','remember',jsonb_build_object('content','x','replaces',b1))->>'error'='missing','B cannot correct');
+  perform pg_temp.ok(pg_temp.c('b','clean','{"turns":[{"content":"my favourite colour is green","at":1}]}')->'keep'='[true]','B is not told what A forgot');
+  -- forget
+  update memories set deleted_at=floor(extract(epoch from clock_timestamp())*1000) where id=b1::uuid;
+  perform pg_temp.ok(pg_temp.facts('a') is null and pg_temp.hits('favourite colour')='','forgotten');
+  perform pg_temp.ok(pg_temp.c('a','clean','{"turns":[{"content":"Your favourite colour is blue.","at":1}]}')->'keep'='[false]','forgotten in the same chat');
+  -- proposal that corrects, and its undo
+  c1 := pg_temp.c('a','remember','{"content":"I live in Haifa"}')#>>'{memory,id}';
+  r := pg_temp.p('a','propose',jsonb_build_object('from','{"area":"coach","id":null}'::jsonb,'items',jsonb_build_array(jsonb_build_object('kind','memory','title','t','confidence',0.9,'why',null,'payload',jsonb_build_object('content','I live in Jaffa','replaces',c1)))));
+  perform pg_temp.ok(pg_temp.facts('a')='I live in Haifa','propose saves nothing');
+  i := (r#>>'{proposals,0,id}')::uuid;
+  perform pg_temp.p('a','accept',jsonb_build_object('id',i));
+  perform pg_temp.ok(pg_temp.facts('a')='I live in Jaffa','accept corrects');
+  perform pg_temp.p('a','undo',jsonb_build_object('id',i));
+  perform pg_temp.ok(pg_temp.facts('a')='I live in Haifa','undo brings the old one back');
+  -- a correction of something forgotten meanwhile
+  r := pg_temp.p('a','propose',jsonb_build_object('from','{"area":"coach","id":null}'::jsonb,'items',jsonb_build_array(jsonb_build_object('kind','memory','title','t','confidence',0.9,'why',null,'payload',jsonb_build_object('content','I live in Jaffa','replaces',c1)))));
+  update memories set deleted_at=1 where id=c1::uuid;
+  perform pg_temp.ok(pg_temp.p('a','accept',jsonb_build_object('id',r#>>'{proposals,0,id}'))->>'error'='stale' and pg_temp.facts('a') is null,'stale correction saves nothing');
+  perform pg_temp.ok(pg_temp.p('b','propose',jsonb_build_object('from','{"area":"coach","id":null}'::jsonb,'items',jsonb_build_array(jsonb_build_object('kind','memory','title','t','confidence',0.9,'why',null,'payload',jsonb_build_object('content','x','replaces','nope')))))->>'error'='validation','bad id');
+  -- stuck finds the task
+  insert into tasks(user_id,title,status,priority,created_at,updated_at) values(current_setting('test.a')::uuid,'Write the tax report','todo','low',1,1) returning id into j;
+  perform pg_temp.ok(pg_temp.c('a','stuck','{"text":"I''m stuck on the report"}')#>>'{task,id}'=j::text,'by words');
+  perform pg_temp.ok(pg_temp.c('a','stuck','{"text":"I''m stuck"}')='{"task":null,"dial":5}','no guess');
+  perform pg_temp.ok(pg_temp.c('a','stuck',jsonb_build_object('taskId',j))#>>'{task,title}'='Write the tax report','by id');
+  perform pg_temp.ok(pg_temp.c('b','stuck',jsonb_build_object('taskId',j))->>'error'='missing','B has no such task');
+  perform pg_temp.ok(jsonb_array_length(pg_temp.c('a','context','{"text":"the report"}')->'tasks')=1 and jsonb_array_length(pg_temp.c('b','context','{"text":"the report"}')->'tasks')=0,'tasks');
+  perform pg_temp.ok(pg_temp.c('a','remember','{"content":"x","user_id":"y"}')->>'error'='validation' and pg_temp.c('a','remember','{"content":"  "}')->>'error'='validation' and pg_temp.c('a','context','{}')->>'error'='validation' and pg_temp.c('a','nope','{}')->>'error'='validation','validation');
+end $$;
+
+-- Fix round 1. One helper for each case: say it in a chat, save it, correct it, forget it, and look in both paths.
+create function pg_temp.say(words text) returns void language sql as $$ select public.chat_thread(current_setting('test.a')::uuid,'save',jsonb_build_object('title',words,'user',words,'assistant','Okay.','model','m','intensity','fast','provider','fake')) $$;
+create function pg_temp.keep(words text) returns boolean language sql as $$ select (pg_temp.c('a','clean',jsonb_build_object('turns',jsonb_build_array(jsonb_build_object('content',words,'at',1))))#>>'{keep,0}')::boolean $$;
+create function pg_temp.save(words text, old text default null) returns text language sql as $$ select pg_temp.c('a','remember',jsonb_build_object('content',words,'replaces',old))#>>'{memory,id}' $$;
+create function pg_temp.forget(k text) returns void language sql as $$ update memories set deleted_at=floor(extract(epoch from clock_timestamp())*1000) where id=k::uuid $$;
+do $$
+declare x text; y text; z text;
+begin
+  -- The review's case: a correction that only adds detail, then forget.
+  perform pg_temp.say('Remember my dentist is Levi');
+  x := pg_temp.save('my dentist is Levi');
+  perform pg_temp.ok(pg_temp.keep('Remember my dentist is Levi') and pg_temp.hits('dentist') like '%Levi%','control: a live fact is found');
+  y := pg_temp.save('my dentist is Dr Levi at River Dental',x);
+  perform pg_temp.ok(not pg_temp.keep('Remember my dentist is Levi') and pg_temp.hits('dentist')='','replaced: the old version is out of both paths');
+  perform pg_temp.ok(pg_temp.keep('My dentist is Dr Levi at River Dental'),'replaced: the new version stays');
+  perform pg_temp.forget(y);
+  perform pg_temp.ok(pg_temp.facts('a') is null,'nothing live');
+  perform pg_temp.ok(pg_temp.hits('dentist')='' and pg_temp.hits('Levi')='','forgotten: source_context: '||pg_temp.hits('dentist'));
+  perform pg_temp.ok(not pg_temp.keep('Remember my dentist is Levi') and not pg_temp.keep('Your dentist is Dr Levi at River Dental.') and not pg_temp.keep('Levi'),'forgotten: clean');
+  perform pg_temp.ok(pg_temp.keep('I went for a walk by the river') and pg_temp.keep('Okay.') and pg_temp.keep('What should I cook tonight?'),'other turns stay');
+  -- A chain of three, forgotten at its end. The first and the second version are gone too, also when told after the first correction.
+  x := pg_temp.save('my doctor is Cohen'); y := pg_temp.save('my doctor is Peretz',x); perform pg_temp.say('My doctor was Cohen, right?');
+  z := pg_temp.save('my doctor is Mizrahi on Herzl street',y); perform pg_temp.forget(z);
+  perform pg_temp.ok(not pg_temp.keep('my doctor is Cohen') and not pg_temp.keep('my doctor is Peretz') and not pg_temp.keep('my doctor is Mizrahi') and pg_temp.hits('doctor')='','the whole chain: '||pg_temp.hits('doctor'));
+  -- Negation.
+  x := pg_temp.save('I eat meat'); y := pg_temp.save('I don''t eat meat',x);
+  perform pg_temp.ok(not pg_temp.keep('I eat meat') and pg_temp.keep('I do not eat meat'),'a correction that only says no');
+  -- Back to the first version: it is true again.
+  z := pg_temp.save('I eat meat',y);
+  perform pg_temp.ok(pg_temp.keep('I eat meat') and not pg_temp.keep('I don''t eat meat'),'and back');
+  -- Told again after it was forgotten.
+  perform pg_temp.forget(z); perform pg_temp.ok(not pg_temp.keep('I eat meat'),'forgotten');
+  z := pg_temp.save('I eat meat'); perform pg_temp.ok(pg_temp.keep('I eat meat'),'told again');
+  -- Hebrew.
+  x := pg_temp.save('אני אוכל בשר'); y := pg_temp.save('אני לא אוכל בשר',x);
+  perform pg_temp.ok(not pg_temp.keep('אני אוכל בשר') and pg_temp.keep('אני לא אוכל בשר'),'Hebrew');
+  perform pg_temp.ok(pg_temp.c('b','clean','{"turns":[{"content":"my dentist is Levi","at":1}]}')->'keep'='[true]','B learns nothing');
+  -- The dial.
+  insert into coach_settings(user_id,dial,created_at,updated_at) values(current_setting('test.a')::uuid,9,1,1) on conflict (user_id) where deleted_at is null do update set dial=9;
+  perform pg_temp.ok(pg_temp.c('a','context','{"text":"x"}')->>'dial'='9' and pg_temp.c('a','stuck','{"text":"x"}')->>'dial'='9' and pg_temp.c('b','stuck','{"text":"x"}')->>'dial'='5','each person has their own dial, 5 when not set');
+  update coach_settings set deleted_at=2 where user_id=current_setting('test.a')::uuid;
+  perform pg_temp.ok(pg_temp.c('a','context','{"text":"x"}')->>'dial'='5','a hidden setting does not count');
+end $$;
+rollback;
+```
