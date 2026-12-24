@@ -50,7 +50,7 @@ export function ruleDay({
   now,
   since = now,
   inParts = false,
-  fit = 590,
+  fit = 500,
 }: {
   cal: ReturnType<typeof calendar>;
   day: string;
