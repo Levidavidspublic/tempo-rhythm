@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 08:34 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 08:37 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -11,7 +11,7 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-pages re-reviewing 19e8a2e (fix round 2 DONE: fence above other blocks, Shift+Enter, trailing line break; Opus re-review running)
   wave1/tempo-coach fixing de14ad8 (Astra re-review FAIL 2: an old fact can still reach the model in its first wording, some long steps and colon lists pass; fix round 2 of 3, the last, Opus)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
-  wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up running again: keep finished step answers, a 'no' for plans)
+  wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up at 2ea19b7 in Opus review: answers saved before check, 'Not now' for plans, merge room, stale Stop retried)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave2/tempo-access building e2e2d06 (goals 13, 14: open sign-up with a waiting list, agent test account; Opus; review Astra)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
@@ -20,6 +20,7 @@ TEST LINK none
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+08:37 jobs follow-up ended at 2ea19b7 with S1, S2, S3, S6 done; it marked itself STUCK only on the task-views browser test (/tasks/energy reload timeout), the same one pages hit, not a jobs file. Opus review started; it reruns that spec once. If the merged-tree test shows it too, it gets its own diagnosis
 08:34 Astra re-review of coach: FAIL 2 (M2, M4, M5, S1, S3 fixed; M1 retired facts still pass by stem matching, M3 some long steps and colon lists pass). Fix round 2 started. DECISION: retired facts are kept out by their source message and by exact original wording, not by stems
 08:31 wave2/tempo-access builder started from e2e2d06 in the free slot (route ~/w/routes/wave2-tempo-access.md; ports 3170/55570/47270/47271; frozen files opened in one separate first commit, reviewed by Astra)
 08:31 merged wave1/tempo-reach at 14b1ea3 (e8ad1e8; Astra re-review PASS: 34 reach steps pass, two accounts in one browser see no one else's text). Three notification-answer tests replaced by one, as the M2 decision retired them; the reviewer found no lost coverage. One 390 sign-in replay step timed out in the walk, cause unconfirmed, to watch on the merged tree. Merged-tree checks at 13bff8f: install, lint, typecheck exit 0, test running
