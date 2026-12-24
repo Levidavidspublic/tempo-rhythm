@@ -43,7 +43,7 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   const state = readStuck(given(input, "text", 20000) ?? "");
   if ((!taskId && !state.text) || state.text.length > 4000) return fail("validation");
   const { task, dial } = await flowSql(db, "flow_coach", u, op, { ...(taskId ? { taskId } : {}), text: state.text });
-  const out = await guard();
+  const { wordings: out } = await guard();
   // With a first step the text is what the person writes now. After that it is an earlier text that the screen kept.
   const earlier = state.done.length + state.tooBig.length > 0;
   const guarded = {

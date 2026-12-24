@@ -101,13 +101,16 @@ begin
   return false;
 end $$;
 -- What our server code needs to keep retired facts away from the AI (apps/web/lib/ai/retired-guard.ts): the wording of
--- every replaced or forgotten fact and of its message, and the live facts. Nothing is compared here, because lower()
+-- every replaced or forgotten fact and of its message, the live facts, and the ids of the live facts that replaced one
+-- (current). Nothing is compared here, because lower()
 -- and [[:space:]] depend on the locale of the database.
 create function public.coach_gone(u uuid) returns jsonb
 language sql stable set search_path = pg_catalog, pg_temp as $$
   select jsonb_build_object(
     'gone',coalesce(jsonb_agg(jsonb_build_object('said',o.content,'source',m.content)) filter (where o.deleted_at is not null),'[]'),
-    'live',coalesce(jsonb_agg(o.content) filter (where o.deleted_at is null),'[]'))
+    'live',coalesce(jsonb_agg(o.content) filter (where o.deleted_at is null),'[]'),
+    'current',coalesce(jsonb_agg(o.id) filter (where o.deleted_at is null
+      and exists(select from public.memories p where p.user_id=u and p.superseded_by=o.id)),'[]'))
   from public.memories o left join public.messages m on m.id=o.source_message_id and m.user_id=u
   where o.user_id=u and o.room_id is null
 $$;
@@ -173,7 +176,7 @@ begin
 end $$;
 
 -- Server only. u is the owner the server read from the session. A refusal is {error: FailureCode}.
---   retired:  {}                   {gone, live}: the wordings for the guard (coach_gone)
+--   retired:  {}                   {gone, live, current}: what the guard needs (coach_gone)
 --   context:  {text}               {memories, tasks, notes, dial}: what may help to answer text, each with its id
 --   remember: {content, replaces?} {memory}. The person's own words, saved at once. A correction hides the old one
 --   stuck:    {taskId?, text?}     {task, dial}. task is null when none fits. The server asks the AI for the step

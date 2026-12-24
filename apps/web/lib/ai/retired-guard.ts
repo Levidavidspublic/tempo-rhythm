@@ -27,14 +27,26 @@ export function retiredWordings(raw: unknown): string[] | null {
 }
 
 /**
- * One guard for one request. It always asks for the wordings, once. Null when they could not be read: then nothing that
- * was saved may go to the AI or into search results.
+ * What one request needs to know. `wordings` is null when they could not be read: then nothing that was saved may go to
+ * the AI or into search results. `current` has the ids of the live facts that replaced an old one, by the link in the
+ * data. Such a fact is what is true now, so it is given as it is, also when it holds the old words ("I am Will from
+ * Brighton"). Nothing else is excused, and a fact that is forgotten is no longer in it.
  */
+export type Retired = { wordings: string[] | null; current: ReadonlySet<string> };
+const UNKNOWN: Retired = { wordings: null, current: new Set() };
+
+function readRetired(raw: unknown): Retired {
+  const wordings = retiredWordings(raw);
+  const ids = (raw as Record<string, unknown> | null)?.current ?? [];
+  return wordings && Array.isArray(ids) ? { wordings, current: new Set(ids.filter((id) => typeof id === "string")) } : UNKNOWN;
+}
+
+/** One guard for one request. It always asks, once. */
 export function retiredGuard(load: () => Promise<unknown>) {
-  let wordings: Promise<string[] | null> | undefined;
+  let answer: Promise<Retired> | undefined;
   return () => {
-    wordings ??= Promise.resolve().then(load).then(retiredWordings).catch(() => null);
-    return wordings;
+    answer ??= Promise.resolve().then(load).then(readRetired).catch(() => UNKNOWN);
+    return answer;
   };
 }
 

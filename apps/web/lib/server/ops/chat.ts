@@ -11,7 +11,7 @@
 // proposals for new facts and questions about facts to forget; nothing is saved here. "I'm stuck" gets one
 // small step (lib/ai/coach-stuck.ts). Both follow the person's accountability dial (lib/ai/coach-dial.ts). A turn that a corrected or
 // forgotten fact came from, or that holds its wording, stays out of the prompt. So does every file, chat, task and
-// page that holds it, and every other fact that quotes it: lib/ai/retired-guard.ts, right before the messages are built.
+// page that holds it, and every fact that quotes it, except the one that replaced it: lib/ai/retired-guard.ts, right before the messages are built.
 // When the retired wordings cannot be read, nothing saved goes to the AI and a search shows no chats.
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
@@ -233,8 +233,8 @@ async function historyOp(
       const chats = parseThreadSummaries(out.chats);
       if (!q) return { chats };
       // Search results do not bring a retired fact back. The full list still shows every chat.
-      const retired = await retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}))();
-      return retired ? { chats: withoutRetired(chats, retired) } : SEARCH_DOWN;
+      const { wordings } = await retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}))();
+      return wordings ? { chats: withoutRetired(chats, wordings) } : SEARCH_DOWN;
     }
     if (!isChatId(a.id)) return { error: "Pick a chat first.", code: "bad_input" };
     if (a.op === "open") return { chat: await openChat(u, a.id, deps) };
@@ -263,7 +263,7 @@ async function cleanHistory(
     const turns = history.map(({ content }, i) => ({ content, id: ids[i] ?? null }));
     const { keep } = await flowSql(deps.db, "flow_coach", u, "clean", { turns });
     if (!Array.isArray(keep) || keep.length !== history.length) return [];
-    const out = await guard();
+    const { wordings: out } = await guard();
     if (!out) return [];
     return history.map((turn, i) =>
       keep[i] === true && !tellsRetired(turn, out) ? turn : { ...turn, content: HIDDEN_TURN }
@@ -333,7 +333,7 @@ export async function chatOp(
     const given: Record<string, unknown> = await flowSql(deps.db, "flow_coach", u, "stuck", {
       text: stuck.text.slice(0, 4000),
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
-    const task = taskWithoutRetired(given.task as StuckTask | null, await guard());
+    const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial) }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
@@ -342,12 +342,10 @@ export async function chatOp(
   } else {
     // P09: sources that match the question. A failed search just means no sources.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
-    let retired: string[] | null = null;
     const search: Rpc = async (name, args) => {
       const raw = await deps.db(name, args);
-      const out = await guard();
-      retired = out;
-      const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, out) : []);
+      const { wordings } = await guard();
+      const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, wordings) : []);
       return { ...raw, hits: kept(raw.hits), failed: kept(raw.failed) };
     };
     const [sources, { known, dial }] = await Promise.all([
@@ -357,11 +355,9 @@ export async function chatOp(
         () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
       ),
     ]);
-    found = {
-      // Tempo's own guides are the same for everyone, so they stay when the wordings cannot be read.
-      items: retired ? withoutRetired(sources.items, retired) : sources.items.filter((item) => item.kind === "knowledge"),
-      failed: withoutRetired(sources.failed, retired),
-    };
+    // Tempo's own guides too: also their text can say the same as a fact that is gone.
+    const { wordings } = await guard();
+    found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
     const system = [
       SYSTEM,
       dialMessage(dial),
