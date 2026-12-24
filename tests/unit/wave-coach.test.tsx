@@ -41,6 +41,19 @@ const memories = [
   { id: M2, content: "I like short answers" },
 ];
 
+/** Old and new differ only in characters that a loose comparison drops. */
+const nearPairs = [
+  ["my username is sam_smith", "my username is samsmith"],
+  ["my username is sam_smith", "my username is sam.smith"],
+  ["my seat is A-1", "my seat is A1"],
+  ["my seat is A-1", "my seat is A 1"],
+  ["my shoe size is 3.5", "my shoe size is 35"],
+  ["my surname is O'Neil", "my surname is ONeil"],
+  ["my folder is called e-mail", "my folder is called email"],
+  ["my nickname is _sam", "my nickname is sam"],
+  ["my team is called Go!", "my team is called Go"],
+];
+
 test("coach sends its operations to its own SQL function, for the owner it was given", async () => {
   const calls: unknown[] = [];
   await coach({
@@ -219,6 +232,33 @@ describe("stuck", () => {
     "Read for a minute and a half, three times",
     "קראו שתי דקות וחצי",
     "חכו יום",
+    // The third review's two, then more ways to say one time again and again.
+    "Read for 3 blocks of 60 seconds.",
+    "Read for five separate one-minute intervals.",
+    "Read for three blocks of sixty seconds",
+    "Read for 3 whole blocks of 60 seconds",
+    "Read for 3 one-minute blocks",
+    "Do five short, quiet one-minute sessions",
+    "Do 4 sets of 45 seconds",
+    "Do 2 sets of 3 rounds of 30 seconds",
+    "Take five separate one-minute looks",
+    "Take five 60-second looks",
+    "Read 3 pages of one minute",
+    "Read in five intervals, one minute each",
+    "Do 3 stretches, 60 seconds each",
+    "Spend one minute on each shelf",
+    "Read in one-minute intervals",
+    "Read in blocks of 60 seconds",
+    "Read for 60 seconds, 3 times",
+    "Read for 60 seconds x 3",
+    "Read for 3 x 60 seconds",
+    "Read for 3×60 seconds",
+    "Read for 3 * 60 seconds",
+    "Read for one minute, thrice",
+    "Read for one minute. Repeat three times.",
+    "Read for two minutes, then repeat",
+    "Read for **3** blocks of **60** seconds",
+    "קראו דקה, חמש פעמים",
   ];
   const lists = [
     "1. Open the file\n2. Write the title",
@@ -247,6 +287,23 @@ describe("stuck", () => {
     "①Open the file",
     "One: open the file. Two: write the title",
     "First open the file, then write the title",
+    // The third review's one, then marks before, inside and after other Markdown emphasis.
+    "1. **Open the file.** 2. **Write the title.**",
+    "**1.** Open the file. **2.** Write the title.",
+    "**1. Open the file.** **2. Write the title.**",
+    "*1.* Open the file. *2.* Write the title.",
+    "__1)__ Open the file. __2)__ Write the title.",
+    "1. _Open the file._ 2. _Write the title._",
+    "1. `Open the file` 2. `Write the title`",
+    "**1** Open the file **2** Write the title",
+    "**Step 1:** open the file",
+    "a) **Open the file.** b) **Write the title.**",
+    "1\\. Open the file 2\\. Write the title",
+    '1. "Open the file." 2. "Write the title."',
+    "1. [ ] Open the file 2. [ ] Write the title",
+    "### 1. Open the file ### 2. Write the title",
+    "<b>1.</b> Open the file <b>2.</b> Write the title",
+    "Open the file. 2. **Write the title.**",
   ];
   test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
     for (const step of [...tooLong, ...lists]) expect(parseStep(answer(step), []), step).toBeNull();
@@ -262,10 +319,17 @@ describe("stuck", () => {
       "Open the form (page 2) and look.",
       "Open the file - only open it.",
       "Write ten words in one minute.",
+      "Read one block of 60 seconds.",
+      "Do two 30-second rounds.",
+      "Breathe in for 5 seconds, 3 times.",
+      "Open 3 tabs in one minute.",
+      "Open **the file** and look.",
+      "Open file_name_2 and read the title.",
+      "Read page 1. Look at the title.",
     ])
       expect(parseStep(answer(step), []), step).toEqual({ step, minutes: 1 });
     // The time on the screen is not shorter than the one in the words.
-    for (const step of ["Set a timer for two minutes.", "Read for 1.5 minutes", "Read for 1½ minutes", "Read for a minute and a half", "קראו שתי דקות"])
+    for (const step of ["Set a timer for two minutes.", "Read for 1.5 minutes", "Read for 1½ minutes", "Read for a minute and a half", "Read for 2 blocks of 60 seconds", "Read for 1-2 minutes", "קראו שתי דקות"])
       expect(parseStep(answer(step), [])?.minutes, step).toBe(step.startsWith("קראו") ? 1 : 2);
   });
   test("after such a step it asks once more, then gives a step of its own", async () => {
@@ -418,6 +482,13 @@ describe("memory in the prompt and out of the answer", () => {
     for (const answer of ["Sure.\n```tempo-memory\n{oops\n```", 'Sure.\n```tempo-memory\n{"remember":['])
       expect(splitMemory(answer, memories, "hi")).toEqual({ text: "Sure.", items: [], forget: [] });
     expect(splitMemory("Dr Levi [M1].", memories, "hi").text).toBe("Dr Levi.");
+  });
+  test("a correction of one small character still gets its card", () => {
+    for (const [old, next] of nearPairs) {
+      const facts = [{ id: M1, content: old }];
+      const out = splitMemory(block({ remember: [{ content: next, replaces: "M1" }] }), facts, "hi");
+      expect(out.items.map((i) => i.payload), next).toEqual([{ content: next, replaces: M1 }]);
+    }
   });
   test("a plain request works even when the AI makes no block", () => {
     expect(splitMemory("Ok.", memories, "Please remember that I work nights.").items[0].payload.content).toBe(
