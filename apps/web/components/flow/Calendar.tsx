@@ -1,7 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, SmallSteps, useDay } from "./Plan";
-import type { Row } from "@/lib/insforge/flow/contract";
+import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
@@ -30,6 +30,7 @@ function Movable({
   const origin = useRef<number | null>(null);
   const [offset, preview] = useState(0);
   const [editing, edit] = useState(false);
+  const [staleMove, markStale] = useState(false);
   const [moved, saved] = useState(false);
   const start = item.startsAtMs;
   if (mock || start == null) return children;
@@ -42,6 +43,9 @@ function Movable({
       version: item.updatedAt,
       startsAtMs,
       endsAtMs: startsAtMs + duration,
+    }).catch((error) => {
+      markStale(reason(error) === "stale");
+      throw error;
     });
   function finish() {
     edit(false);
@@ -99,6 +103,9 @@ function Movable({
           />
         </Form>
       )}
+      {staleMove && failure === "stale" && (
+        <p role="alert">The time changed in another tab. Reload to see the new time.</p>
+      )}
       {moved && !failure && <output>Time moved.</output>}
     </div>
   );
@@ -113,7 +120,7 @@ export function Agenda({
   edit?: (r: EventRow) => void;
   block?: (b: Block) => void;
 }) {
-  const { cal: current, rows, go, mock, failure } = useFlow();
+  const { cal: current, rows, go, mock } = useFlow();
   // A saved plan keeps its original day and wall times after a preference change.
   const zone = block && rows.day_plans.find((plan) => plan.localDate === day)?.timezone;
   const cal = zone ? calendar(zone) : current;
@@ -126,9 +133,6 @@ export function Agenda({
   if (!events.length && !blocks.length) return <Empty>No plans yet.</Empty>;
   return (
     <>
-      {failure === "stale" && (
-        <p role="alert">The time changed in another tab. Reload to see the new time.</p>
-      )}
       {!mock && (blocks.length > 0 || events.some((e) => e.startsAtMs != null)) && (
         <small>Drag Move up or down by 15 minutes, or tap to choose a time.</small>
       )}
