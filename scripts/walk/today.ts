@@ -193,6 +193,10 @@ export const steps: AreaStep[] = [
     needs: ["keyboard move"],
     async run({ page, width, rows, user }) {
       const second = await page.context().newPage();
+      const session = await page.context().newCDPSession(second);
+      await session.send("Emulation.setTimezoneOverride", {
+        timezoneId: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+      });
       const title = "Sketch" + width;
       try {
         await second.goto(page.url());
@@ -396,6 +400,44 @@ export const steps: AreaStep[] = [
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     },
   })),
+  {
+    name: "other zone card",
+    needs: ["rest and Later"],
+    async run({ page, width, user, other, rows, propose, flow }) {
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const cal = calendar(zone);
+      const date = cal.date();
+      const title = "Draw" + width;
+      const startsAtMs = cal.at(date, "18:15");
+      const endsAtMs = startsAtMs + 900000;
+      const [idea] = await propose([{
+        kind: "block", title, confidence: 0.8, why: "A quiet moment.",
+        payload: { title, localDate: date, startMinute: 1035, durationMinutes: 15, startsAtMs, endsAtMs },
+      }], { area: "coach", id: "today:" + date });
+      await flow("today");
+      const card = page.locator(cards).filter({ hasText: title });
+      const time = await displayedTime(page, startsAtMs);
+      await expect(card).toContainText("today " + time, { useInnerText: true });
+      await card.getByRole("button", { name: "Edit" }).click();
+      await expect(card.getByLabel("Start", { exact: true })).toHaveValue("18:15");
+      await card.getByRole("button", { name: "Cancel" }).click();
+      await card.locator("..").getByRole("button", { name: "Accept", exact: true }).click();
+      await page.getByRole("button", { name: "Move " + title }).waitFor();
+      await page.reload();
+      const [saved] = await rows`select b.id,b.starts_at_ms,b.ends_at_ms,b.start_minute
+        from time_blocks b join flow_proposals p on p.saved_id=b.id
+        where b.user_id=${user.id} and p.id=${idea.id} and p.status='accepted'`;
+      assert.equal(Number(saved.starts_at_ms), startsAtMs);
+      assert.equal(Number(saved.ends_at_ms), endsAtMs);
+      assert.equal(saved.start_minute, 1095);
+      const row = page.locator("[data-move-id='" + saved.id + "']");
+      await expect(row).toContainText("today " + time);
+      await row.scrollIntoViewIfNeeded();
+      const [privateDay] = await rows`select flow_today(${other.id},'open_day',
+        jsonb_build_object('date',${date}::text)) as data`;
+      assert(!JSON.stringify(privateDay.data).includes(saved.id));
+    },
+  },
   {
     name: "one small start",
     needs: ["rest and Later"],
