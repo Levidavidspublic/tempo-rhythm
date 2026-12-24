@@ -257,6 +257,27 @@ describe("reading the AI's answer", () => {
     expect(items.map((i) => i.title)).toEqual(["Call mum"]);
     expect(later).toEqual(["fix the tap", "something odd.", "Buy tea!"]);
   });
+  test("an unsure part of a sentence that also holds a task comes back", () => {
+    const later = (text: string, ...quotes: [string, number, string?][]) =>
+      read(quotes.map(([quote, confidence, project]) => ({ kind: "task", title: quote, quote, confidence, project })), text).later;
+    // The AI said it was not sure.
+    expect(later("buy tape today and maybe the blue thing", ["buy tape today", 0.9], ["maybe the blue thing", 0.2])).toEqual(["maybe the blue thing"]);
+    // Only the words without a card come back.
+    expect(later("buy tape and the blue thing", ["buy tape", 0.9], ["buy tape and the blue thing", 0.2])).toEqual(["and the blue thing"]);
+    // The AI said nothing about it.
+    expect(later("buy milk, eggs, bread. Call Sam", ["buy milk", 0.9], ["Call Sam", 0.9])).toEqual(["eggs", "bread."]);
+    // Words around a task, and the name of its project, are not lost things.
+    expect(later("ok so the shed, need to buy paint today", ["buy paint", 0.9, "shed"])).toEqual([]);
+    // A letter inside another word is not a part of the text.
+    expect(later("buy a tape today", ["buy a tape", 0.9], ["y", 0.1])).toEqual([]);
+  });
+  test("a sure thing after the 20th card comes back, also from inside a sentence", () => {
+    const first = Array.from({ length: 19 }, (_, i) => `item number ${i + 101}`);
+    const text = [...first, "call mum and call dad"].join("\n");
+    const { items, later } = read([...first, "call mum", "call dad"].map((quote) => ({ kind: "task", title: quote, quote, confidence: 1 })), text);
+    expect(items).toHaveLength(20);
+    expect(later).toEqual(["call dad"]);
+  });
   test("an answer with no items, or only unsure ones, makes no cards", () => {
     expect(read([], "hmm")).toEqual({ items: [], later: ["hmm"] });
     expect(read([{ kind: "task", title: "Hmm", quote: "hmm", confidence: 0.1 }], "hmm")).toEqual({ items: [], later: ["hmm"] });

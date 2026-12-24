@@ -43,6 +43,7 @@ Answer with one JSON object: {"items": [...]}. Make one item for each separate t
 A task is something to do. An event happens at a day or time. A note is an idea or a fact to keep.
 Write a day as "today", "tomorrow", a weekday such as "monday" for the next one, or YYYY-MM-DD.
 Give a task the day "today" when the text says today or now, or when it is small and pressing. Else null.
+Every thing in the text must be in the quote of an item, also when it shares a sentence with another thing.
 Never invent a thing, a day, a time or a project. When you are not sure what something is, use a confidence under 0.5.`;
 
 const LEVELS = ["3 big steps", "4 steps", "6 steps", "8 small steps", "12 tiny steps"] as const;
@@ -117,6 +118,39 @@ function pieces(text: string): (Span & { text: string })[] {
   return out;
 }
 
+const inWord = (text: string, at: number) => /^[\p{L}\p{N}]{2}$/u.test(text.slice(at - 1, at + 1));
+
+/**
+ * The words without a card, in the person's own words. A line or sentence without any card comes back whole.
+ * From one that also holds a card come back: `loose`, the parts the AI quoted but made no card for, and each
+ * part between commas that no card touches. A short part around the name of a card's project does not.
+ */
+function leftOver(text: string, covered: Span[], loose: Span[], projects: Span[]) {
+  const meets = (part: Span) => (span: Span) => span.start < part.end && span.end > part.start;
+  const count = (words: string) => words.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+  const unsure = loose.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
+  return pieces(text).flatMap((line) => {
+    if (!covered.some(meets(line))) return [line.text];
+    const back = unsure.filter(meets(line));
+    for (const hit of text.slice(line.start, line.end).matchAll(/(?:[^,;]|[,;](?!\s))+/g)) {
+      const part = { start: line.start + hit.index, end: line.start + hit.index + hit[0].length };
+      const name = projects.find(meets(part));
+      const onlyName = name && count(hit[0]) - count(text.slice(name.start, name.end)) <= 3;
+      if (!covered.some(meets(part)) && !onlyName) back.push(part);
+    }
+    // Letter by letter, so parts that overlap come back once and never repeat the words of a card.
+    let kept = "";
+    for (let i = line.start; i < line.end; i++) {
+      const here = { start: i, end: i + 1 };
+      kept += back.some(meets(here)) && !covered.some(meets(here)) ? text[i] : "\n";
+    }
+    return kept
+      .split(/\n+/)
+      .map((part) => part.replace(/^[\s,;]+|[\s,;]+$/g, ""))
+      .filter((part) => count(part) > 0);
+  });
+}
+
 const said = (quote: string) => {
   const short = words(quote, 160);
   return `You wrote: “${short}${words(quote, 161) === short ? "" : "…"}”`;
@@ -173,12 +207,15 @@ function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: 
 
 /**
  * Turns the AI's answer into items to propose. Every item must quote words that are in the text.
- * Every line without a card goes to `later`. An answer that is not about this text gives one task for each line.
+ * Every line, and every unsure part of a line, without a card goes to `later`.
+ * An answer that is not about this text gives one task for each line.
  */
 export function readSplit(answer: string, text: string, ctx: SplitContext) {
   const list = readJson(answer)?.items;
   const items: ProposalItem[] = [];
   const covered: Span[] = [];
+  const loose: Span[] = [];
+  const named: Span[] = [];
   const seen = new Set<string>();
   let about = Array.isArray(list) && !list.length;
   for (const entry of Array.isArray(list) ? list : []) {
@@ -186,18 +223,25 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     const spans = raw ? locate(text, raw.quote) : [];
     if (!raw || !spans.length) continue;
     about = true;
-    if (sureness(raw) < SURE) continue;
+    if (sureness(raw) < SURE) {
+      loose.push(...spans);
+      continue;
+    }
     const item = toItem(raw, text.slice(spans[0].start, spans[0].end), text, ctx);
     const key = item.kind + JSON.stringify(item.payload).toLowerCase();
     if (!seen.has(key)) {
-      if (items.length === MAX_CARDS) continue;
+      if (items.length === MAX_CARDS) {
+        loose.push(...spans);
+        continue;
+      }
       seen.add(key);
       items.push(item);
     }
     covered.push(...spans);
+    named.push(...locate(text, raw.project));
   }
-  const lines = pieces(text);
-  if (!about)
+  if (!about) {
+    const lines = pieces(text);
     return {
       items: lines.slice(0, MAX_CARDS).map((line): ProposalItem => {
         const title = words(line.text, 200);
@@ -205,12 +249,8 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
       }),
       later: lines.slice(MAX_CARDS).map((line) => line.text),
     };
-  return {
-    items,
-    later: lines
-      .filter((line) => !covered.some((span) => span.start < line.end && span.end > line.start))
-      .map((line) => line.text),
-  };
+  }
+  return { items, later: leftOver(text, covered, loose, named) };
 }
 
 /** The steps in an answer, or null when there are none to show. */
