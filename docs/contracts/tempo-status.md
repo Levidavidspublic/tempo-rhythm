@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 02:21 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 02:58 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today re-reviewing dd57517 (fix round 1 DONE: suggest from now, partial undo, tickable small things; Opus re-review running)
@@ -12,13 +12,15 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-coach fixing 27c834e (Astra review FAIL 5: corrected fact can leak back, undo lost on reload, stuck step can exceed 2 min, internal op exposed, tone dial ignored; fix round 1 of 3, Opus)
   wave1/tempo-reach building b472e7f (Opus; review Astra)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up running: keep finished step answers, a 'no' for plans)
-  wave1/tempo-link building b472e7f (Opus; lead's tool: one-port private test link with test inbox page, throwaway Postgres; review Astra)
+  wave1/tempo-link reviewing 4f7af03 (Opus builder DONE, Astra review running; lead's tool: one-port private test link with test inbox page, throwaway Postgres; review Astra)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
 TEST LINK none
 NEEDS AMIT none
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+02:58 wave1/tempo-link builder DONE at 4f7af03: one port 3200 (127.0.0.1), test inbox behind a key, fake model unless DEEPINFRA_API_KEY is set, $5 budget proved first; worked in a phone-size Chromium through a local HTTPS forwarder (~/w/reports/wave1-tempo-link.md). Astra review started
+02:56 merged-tree check at b2e39fd: install, lint, typecheck, full test, scans, build exit 0; walk 192 PASS, 6 FAIL = the 4 known (OTP alone, diagnostics) + 2 timeouts under load (1280 notes/new, 390 pending chat and jobs); to rerun when load drops (~/w/reports/merge-b2e39fd.md)
 02:21 capture and coach fix rounds started (six building: reach, link, pages, jobs, coach, capture)
 02:14 Astra review of capture: FAIL 3 (~/w/reports/review-wave1-tempo-capture.md)
 02:05 Astra review of coach: FAIL 5 (~/w/reports/review-wave1-tempo-coach.md)
