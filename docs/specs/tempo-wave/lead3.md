@@ -1,11 +1,40 @@
 # Wave 3 base: results
 
-status: blocked on one decision. The wave branch is merged, and the access walk fails because this branch opens rooms and AI keys to the agent account
-branch: wave3/tempo-base  code: 42635e7 (the merge; the commit with this file follows it)
+status: ready for review. The wave branch is merged, the agent account is refused rooms, keys and billing, and the access walk passes
+branch: wave3/tempo-base  code: 7e1cb7e (the commit with this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
 **The lead answered every note. What was done is in "Lead follow-up".** Everything after that section is the first report, at `5711ea7`. Notes 1, 2 and the updates line of note 4 are out of date.
+
+## The agent account: decided and done
+
+**Lead's decision, 24 December:** refuse the agent account in `apps/web/proxy.ts`, the way access refuses it elsewhere. Done in `7e1cb7e`. This answers "I need a decision" below, and the access walk's failure there is out of date.
+
+| Path | Agent account | Approved person and admin |
+|---|---|---|
+| `/rooms`, `/rooms/<id>`, `/needs-you`, `/settings/ai-keys` | 404 | open, as before |
+| `/billing` and below | 404 | 404, as before: the beta closes it for everyone |
+| `/api/rooms`, `/api/flow/rooms`, `/api/ai-keys`, `/api/flow/keys`, and any path under them | 404, every method | POST open, as before |
+
+- The refusal is the proxy's plain 404, the same one the agent account gets on `/admin/approvals`.
+- The proxy knows the account by access's own `isAgent` (`lib/access/session.ts`). There is no second check. No access file and no walk file changed.
+- **One path you did not name: `/api/flow/keys`.** I closed it too, because `tempo-wave.md` says that this account cannot add keys. The area is still empty, so nothing is lost today.
+- The check is in the proxy only. The routes themselves do not ask.
+- The menu and Settings are not changed, so the agent account still sees links to these screens and gets a 404 there.
+
+All through `/home/user/w/heavy`, one at a time, on the tree of `7e1cb7e`:
+
+| Command | Exit | Result |
+|---|---:|---|
+| `tempo-wave3-base` before the change in `proxy.ts` | 1 | 9 of the 10 new tests fail, as they should. The tenth is `/billing`, which was closed already |
+| `bun run lint` | 0 | |
+| `bun run typecheck` | 0 | |
+| `env -u CLAUDECODE bun test` on the three files | 0 | 107 pass, 0 fail |
+| `bun scripts/walk/access.ts` | 0 | 49 PASS, 0 FAIL, 0 NOT RUN |
+| walk, `rooms,updates,keys,guide,reach` | 0 | 52 PASS, 0 FAIL, 0 NOT RUN |
+
+No step timed out, so nothing was run again. The full walk, the full unit suite, the scans and a separate build were not on the list and were not run. The wave branch was not merged again. Screenshots in `playwright-report/` (not committed): `tempo-access-mJeomb`, `tempo-walk-oKaX12`.
 
 ## Sync with the wave branch
 
@@ -406,7 +435,7 @@ A pending or revoked session gets 404 on the screens and 403 on the API paths. `
 - **updates:** nothing calls it on a timer. `app/api/flow/tick/run.ts` wakes only `reach` and `jobs`, and it is frozen. It needs a third entry for `updates`, and the walk's `tick` step then needs the new answer.
 - **guide:** `ChatMessage` in `lib/ai/provider.ts` holds text only, and the guide branch does not own that file. It needs a picture part, and a model that can read pictures. UNKNOWN which one. `flowRoute` takes 512 KB at most.
 - **keys:** `BYOK_ENCRYPTION_KEY` must be set on the test link. Without it, adding a key answers `no_server_key`.
-- **access (wave 2):** goal 14 says the agent account cannot add keys. `/api/ai-keys` is now open to every approved account, so that check must be in the route.
+- **access (wave 2):** goal 14 says the agent account cannot add keys. Done in the proxy in `7e1cb7e`, see the top.
 - **rooms:** the list has its own `h1`, so the screen shows "Rooms" twice.
 - **rooms and keys:** the older screens use the older shell's words. With Hebrew saved they may show Hebrew, and new Workspace text is English only. Not tested.
 - Do not start a helper function's name with `flow_`: `insforge/tests/tempo-flow.sql` counts them. Use `<area>_...` and revoke execute from public, anon and authenticated.
