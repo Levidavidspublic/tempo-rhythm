@@ -1436,3 +1436,36 @@ Screenshots, not committed: `playwright-report/tempo-walk-0l7IjJ/`.
 - The note in the Wave 3 text that a correction which only adds words hides itself is no longer true. "Forget ..." in chat finds such a fact again.
 - The step rules now refuse common good steps with any number or "for", such as "Open page 2." or "Look for a pen." The fallback may show often with a real model. How often is UNKNOWN.
 - UNKNOWN: hosted InsForge and real model answers. The full suite and a separate build are yours.
+
+# Wave 3, fix round 2 (attempt 3 of 3)
+
+status: done, waiting for review. The builder does not mark this work as passed.
+branch: wave3/tempo-coach  base: c67c01d  start of this round: e5ad9cc
+
+This answers `rereview-wave3-tempo-coach.md` (FAIL 2 on e5ad9cc) and follows `fix2-wave3-tempo-coach.md`. It wins where it differs from the text above. M1 and M3 can be merged apart: no commit touches both.
+
+## M1c: each exception belongs to its own replacement
+
+- The lookup `coach_gone` now gives, with every retired wording, `by`: the id of the live fact that directly replaced it. The old list `current` is gone. The link is `superseded_by`, which was already there, so there is no new migration; `20261223140000_coach-memory.sql` is changed in place and its undo needs no change.
+- The guard checks a replacing fact against every retired wording except the one it replaced itself. That includes wordings retired by other corrections, wordings forgotten later, and the messages the old facts came from. Any other fact is checked against all of them.
+- When the replacing fact is forgotten or undone, its pair is gone.
+- Both outputs, the chat prompt and the `context` operation, use this one function.
+
+| Input | At e5ad9cc | Now |
+|---|---|---|
+| "I am Will" → "I am Will from Brighton", with "Contact card quotes I am Will from Brighton" that replaced "The old contact entry" | both sent | only "I am Will from Brighton" |
+| the same, after forgetting the Will fact | the quote still sent | neither |
+| "I don't eat meat" → "I don't eat meat or fish", with the same kind of quote, corrected and forgotten | the quote sent in both | only the correction, then neither |
+| both histories side by side, then one forgotten, then both | quotes sent | both corrections, then one, then none |
+| a part of the correction is forgotten later as its own fact ("from Brighton") | still sent | held back |
+
+**A second correction can be held back.** After "I am Will" → "I am Will from Brighton" → "I am Will from Brighton and Hove", the last fact replaced only the second one, but it also holds the first wording. By the rule it is held back, so the coach does not know it, although the Memory screen shows it. In round 1 it was given. A second correction that does not repeat the first wording is given as before.
+
+On real SQL, fresh Postgres on 55540 with `--locale=C -E UTF8`, before the undo and after the reapply, 0 wrong on both sides:
+
+| Script | Each side |
+|---|---|
+| the reviewer's `other.ts`, the case that leaked | 12 prompts, 6 `context` answers |
+| `independent.ts`, new: accepted cards and typed facts, both histories, quote, undone, forgotten later, forgotten | 140 checks |
+| the reviewer's `fields.ts` and `more.ts` | 384 prompts, 192 `context`, search, task and page checks, 256 outages |
+| `current.ts` (the second correction is now expected to be held back), `quotes.ts`, `blocks.ts` | 126, 1,302 and 378 checks |
