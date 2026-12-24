@@ -161,6 +161,50 @@ describe("the beta proxy", () => {
   });
 });
 
+describe("the agent account", () => {
+  // The mark that SQL gives it (lib/access/session.ts, isAgent). It is approved, like a person.
+  const as = (gate: Record<string, unknown>) => async () => ({
+    user,
+    gate: { user_id: A, approval_status: "approved", is_active: true, deleted_at: null, ...gate },
+  });
+  const agent = as({ legacy_convex_id: `agent:${A}` });
+  const others = { person: as({ role: "user", legacy_convex_id: "k57abc" }), admin: as({ role: "admin" }) };
+  const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+
+  test.each(["/rooms", `/rooms/${A}`, "/needs-you", "/settings/ai-keys"])(
+    "%s is 404 for it, and open for a person and the admin",
+    async (path) => {
+      for (const method of methods)
+        expect((await betaProxy(request(path, method), agent)).status, method).toBe(404);
+      for (const [who, session] of Object.entries(others))
+        for (const method of ["GET", "HEAD"])
+          expect(passed(await betaProxy(request(path, method), session)), who + method).toBe(true);
+    }
+  );
+  test.each(["/api/rooms", "/api/flow/rooms", "/api/ai-keys", "/api/flow/keys"])(
+    "%s is 404 for it with every method, and open for a person and the admin",
+    async (path) => {
+      for (const method of methods)
+        for (const extra of ["", "/", "/x", "/agent-reply"])
+          expect((await betaProxy(request(path + extra, method), agent)).status, method + extra).toBe(404);
+      for (const [who, session] of Object.entries(others))
+        expect(passed(await betaProxy(request(path, "POST"), session)), who).toBe(true);
+    }
+  );
+  test("/billing stays 404 for everyone in the beta, so for it too", async () => {
+    for (const session of [agent, others.person, others.admin])
+      for (const path of ["/billing", "/billing/trial-end"])
+        expect((await betaProxy(request(path), session)).status, path).toBe(404);
+  });
+  test("it keeps the rest", async () => {
+    for (const path of ["/today", "/tasks", "/chat", "/jobs", "/agents", "/guide", "/settings", "/notifications"])
+      expect(passed(await betaProxy(request(path), agent)), path).toBe(true);
+    const closed = ["/api/rooms", "/api/flow/rooms", "/api/ai-keys", "/api/flow/keys"];
+    for (const path of BETA_API_POSTS)
+      expect(passed(await betaProxy(request(path, "POST"), agent)), path).toBe(!closed.includes(path));
+  });
+});
+
 const handlers: Record<(typeof wave3Areas)[number], AreaHandler> = { rooms, updates, keys, guide };
 describe("one set of files per area", () => {
   const sql = read("insforge/migrations/20261225100000_lead3-areas.sql");
