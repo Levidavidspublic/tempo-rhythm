@@ -553,6 +553,8 @@ describe("already have this", () => {
     ["meet Sam at 10:00", "meet Sam at 11:00"],
     ["call mum", "call dad"],
     ["buy tape", "buy tapes"],
+    ["call the bank", "call the bank back"],
+    ["do not call Dana", "call Dana"],
     ["order seeds", "order soil"],
     ["write the welcome page", "read the welcome page"],
     ["ask Noor for photos", "ask Noor for paint"],
