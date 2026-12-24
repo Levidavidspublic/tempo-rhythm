@@ -6,6 +6,8 @@ import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import {
   addCards,
+  groupCards,
+  selectedCards,
   alreadyNote,
   Capture,
   dayWords,
@@ -672,4 +674,115 @@ test("split reads this owner's open tasks, and its undo is the function from bef
   expect(up).toContain("language plpgsql stable");
   expect(up).not.toMatch(/\b(insert|update|delete|drop|truncate|alter)\b(?!_)/i);
   expect(body(read("undo/capture_already.sql"))).toBe(body(read("migrations/20261223120100_capture-undo.sql")));
+});
+
+describe("capture review pairs", () => {
+  const same = [
+    ["Call bank about card", "call the bank about the card"],
+    ["Reply to Noor", "reply Noor"],
+    ["Book a flight to Rome", "book flight to Rome"],
+    ["water the plants", "Water plants."],
+    ["Renew my passport", "renew passport"],
+    ["Fix the kitchen tap!", "fix kitchen tap"],
+    ["Send Dana the photos", "send photos to Dana"],
+    ["pick up the parcel", "Pick up parcel"],
+    ["Order cat food", "order cat-food"],
+    ["PAY THE GAS BILL", "pay gas bill"],
+    ["Buy 12 eggs", "buy 12 eggs"],
+    ["Email Sam about the lease", "email Sam - lease"],
+    ["Clean out the fridge", "clean out fridge"],
+    ["Dentist 15:30", "dentist at 15:30"],
+    ["return library books", "Return the library books"],
+    ["Café booking", "café booking"],
+    ["Sign the school form", "sign school form"],
+    ["call mum", "Call Mum :)"],
+    ["don't forget the keys", "Don't forget keys"],
+    ["wash the car on friday", "friday wash car"],
+  ];
+  const different = [
+    ["call the bank", "call the bank back"],
+    ["call Dana", "don't call Dana"],
+    ["never email Sam", "email Sam"],
+    ["cancel the gym", "join the gym"],
+    ["call Dan", "call Dana"],
+    ["buy bread", "bake bread"],
+    ["call Noor at 3pm", "call Noor at 5pm"],
+    ["log in to the portal", "log out of the portal"],
+    ["pay rent monday", "pay rent tuesday"],
+    ["buy milk", "buy milk and eggs"],
+    ["turn the heating on", "turn the heating off"],
+    ["book room 101", "book room 102"],
+    ["take 1 pill", "take 2 pills"],
+    ["lunch with Dana 12:00", "lunch with Dana 13:00"],
+    ["buy 2 tickets", "buy 3 tickets"],
+    ["read chapter 3", "read chapter 4"],
+    ["pay invoice 12", "pay invoice 13"],
+    ["dentist 3 January", "dentist 4 January"],
+    ["meet Sam at 3", "meet Sam at 5"],
+    ["pay Sam $20", "pay Sam $30"],
+    ["dentist 15.30", "dentist 16.30"],
+    ["dentist on 3/1", "dentist on 4/1"],
+    ["get the money from Dana", "get the money to Dana"],
+    ["buy tickets", "buy 2 tickets"],
+    ["dentist on 3/1", "dentist on 1/3"],
+    ["pay $3.15", "pay $15.3"],
+    ["buy 2 pens and 3 books", "buy 3 pens and 2 books"],
+  ];
+  for (const [a, b] of same) test(`${a} matches ${b}`, () => expect(sameCaptureThing(a, b)).toBe(true));
+  for (const [a, b] of different) test(`${a} differs from ${b}`, () => expect(sameCaptureThing(a, b)).toBe(false));
+
+  test("events and tasks compare local days, even across UTC midnight", () => {
+    const local = calendar("Pacific/Kiritimati");
+    const timed = { startsAtMs: local.at("2027-01-05", "10:00") };
+    const sameDay = (other: Input) => sameCaptureThing("Dentist", "Dentist", timed, other, local);
+    expect(sameDay({ startDate: "2027-01-12" })).toBe(false);
+    expect(sameDay({ startDate: "2027-01-04" })).toBe(false);
+    expect(sameDay({ doOn: "2027-01-04" })).toBe(false);
+    expect(sameDay({ startDate: "2027-01-05" })).toBe(true);
+    expect(sameDay({ doOn: "2027-01-05" })).toBe(true);
+  });
+});
+
+test("old and new matches keep the note on reload and retry", async () => {
+  context.openTasks = [{ title: "call the bank", status: "todo" }, { title: "Buy soap", status: "todo" }];
+  const first = await call("split", { text: "Call bank" });
+  const both = await call("split", { text: "Call bank\nBuy soap" });
+  const notes = [{ id: first.proposals[0].id, title: "call the bank" }, { id: both.proposals[1].id, title: "Buy soap" }];
+  expect(both.already).toEqual(notes);
+  expect((await call("waiting", {})).already).toEqual(notes);
+  expect((await call("split", { text: "Call bank\nBuy soap" })).already).toEqual(notes);
+  expect(rows).toHaveLength(2);
+});
+
+test("a bulk save excludes open forms, including after another card is saved", () => {
+  const ids = ["soap", "bread", "milk"];
+  const chosen = selectedCards(ids, { milk: "Milk" }, {}, ["soap"]);
+  expect(chosen.save).toEqual(["bread"]);
+  expect(selectedCards(["soap", "milk"], { milk: "Milk" }, {}, ["soap"]).save).toEqual([]);
+  expect(selectedCards(ids, { milk: "Milk" }, { milk: true, bread: false }, []).save).toEqual(["soap", "milk"]);
+});
+
+test("a late load only adds old cards to From before and defaults agree with saved ids", () => {
+  const cards = ["new", "old"].map((id) => ({ id, status: "pending" }) as Proposal);
+  const decided = { id: "saved", status: "accepted" } as Proposal;
+  expect(groupCards([...cards, decided], ["new"])).toEqual({ fresh: [cards[0]], before: [cards[1]], decided: [decided] });
+  expect(groupCards(cards, []).before).toEqual(cards);
+  expect(groupCards(cards, null).fresh).toEqual(cards);
+  expect(selectedCards(["new"], {}, {}, [])).toEqual({ ticks: { new: true }, save: ["new"] });
+});
+
+test("only the second occurrence is flagged, also on retry and reload", async () => {
+  for (const second of ["Call bank about card", "call the bank about the card"]) {
+    rows = [];
+    const lines = ["call the bank about the card", second, "buy 2 tickets", "buy 3 tickets"];
+    replies["tool:capture-split"] = JSON.stringify({ items: lines.map((title) => ({ kind: "task", title, quote: title })) });
+    const text = lines.join("\n");
+    const first = await call("split", { text });
+    expect(rows).toHaveLength(4);
+    for (const out of [first, await call("waiting", {}), await call("split", { text })]) {
+      expect(out.proposals.map((p: Proposal) => p.id)).toEqual(rows.map((p) => p.id));
+      expect(out.already).toEqual([{ id: rows[1].id, title: rows[0].title, twice: true }]);
+    }
+    expect(rows).toHaveLength(4);
+  }
 });
