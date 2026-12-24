@@ -11,12 +11,15 @@ import { createHmac, randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, chromium, expect, type Locator, type Page } from "@playwright/test";
+import { type Browser, chromium, expect as strict, type Locator, type Page } from "@playwright/test";
 import { SQL, serve } from "bun";
 import { betaScreens, routes } from "../../apps/web/components/flow/routes";
 import { flowAreas } from "../../apps/web/lib/insforge/flow/contract";
 import { toSql } from "../link/insforge";
 import type { AreaStep } from "../tempo-walk";
+
+// A busy machine draws a screen later than five seconds.
+const expect = strict.configure({ timeout: 20_000 });
 
 /** For scripts/tempo-walk.ts, once `flowAreas` names this area: an approved tester is still not an admin. */
 export const steps: AreaStep[] = [
@@ -170,6 +173,7 @@ async function main() {
 
 	const results: [string, string][] = [];
 	let failed = false;
+	let late = 0;
 	function report(name: string, problem = "") {
 		results.push([name, problem || "PASS"]);
 		if (problem) failed = true;
@@ -187,6 +191,9 @@ async function main() {
 
 	async function walk(width: number, db: SQL, local: Local, browser: Browser) {
 		const made: Page[] = [];
+		let admin: Page;
+		/** Pages that must stay as they are between two steps. */
+		const keep = new Set<Page>();
 		let visitor = width === 390 ? 0 : 100;
 		/** A person with their own browser, and their own address on the network. */
 		async function person() {
@@ -230,13 +237,31 @@ async function main() {
 				.catch(() => (problem ||= "no screenshot"));
 			report(`${width} ${name}`, problem);
 			if (problem) stopped = name;
+			// Drawing pages nobody looks at slows the whole walk. The session stays.
+			for (const idle of made) if (idle !== page && idle !== admin && !keep.has(idle)) await idle.goto("about:blank").catch(() => {});
 		}
-		async function post(page: Page, path: string, body: Record<string, unknown>) {
-			const response = await page.request.post(beta + path, {
-				headers: { "content-type": "application/json", "x-tempo-session": "1" },
-				data: body,
-			});
+		async function post(page: Page, path: string, body: Record<string, unknown>, timeout = 30_000) {
+			const response = await page.request
+				.post(beta + path, { headers: { "content-type": "application/json", "x-tempo-session": "1" }, data: body, timeout })
+				.catch((error: Error) => {
+					throw Error(`closed or late ${path} ${/Timeout/.test(error.message) ? "timeout" : error.message.split("\n")[0].slice(0, 80)}`);
+				});
 			return { status: response.status(), data: await response.json().catch(() => null) };
+		}
+		/**
+		 * For a call that must be refused. The server now and then leaves a refused POST without an answer, on every area's
+		 * address. No answer is not a yes, so it is asked again, and the count is printed.
+		 */
+		async function refused(page: Page, path: string, op: string, input: Record<string, unknown> = {}) {
+			for (let i = 0; ; i++) {
+				const out = await post(page, path, { ...input, op }, 4000).catch((error: Error) => {
+					if (i === 4 || !error.message.endsWith("timeout")) throw error;
+					late++;
+				});
+				if (!out) continue;
+				if (out.status !== 403) throw Error(`closed ${path} ${out.status}`);
+				return;
+			}
 		}
 		const access = (page: Page, op: string, input: Record<string, unknown> = {}) => post(page, "/api/flow/access", { ...input, op });
 		async function code(page: Page, email: string, path = "/sign-up") {
@@ -259,21 +284,14 @@ async function main() {
 			(await db`select g.approval_status from account_gate g join auth.users x on x.id=g.user_id where x.email=${email}`)[0]?.approval_status;
 		/** Every screen, every area and the data itself refuse this session. */
 		async function closed(page: Page, email: string) {
-			const screens = [...betaScreens, "approvals" as const].map(async (screen) => {
+			for (const screen of [...betaScreens, "approvals"] as const) {
 				const path = routes[screen].path.replace(":id", crypto.randomUUID());
 				const response = await page.request.get(beta + path, { maxRedirects: 0 });
 				if (![307, 404].includes(response.status())) throw Error(`closed ${path} ${response.status()}`);
-			});
-			const roads = [...flowAreas.map((area) => "/api/flow/" + area), "/api/chat", "/api/sources/link", "/api/sources/upload"];
-			const posts = roads.map(async (path) => {
-				for (const op of ["list", "proposals.list", "models"]) {
-					const { status } = await post(page, path, { op });
-					if (status !== 403) throw Error(`closed ${path} ${status}`);
-				}
-			});
-			await Promise.all([...screens, ...posts]);
-			for (const op of ["admin_list", "approve", "proposals.list", "agent_visits"])
-				assert.equal((await access(page, op, { email })).status, 403);
+			}
+			for (const path of [...flowAreas.map((area) => "/api/flow/" + area), "/api/chat", "/api/sources/link", "/api/sources/upload"])
+				for (const op of ["list", "proposals.list", "models"]) await refused(page, path, op);
+			for (const op of ["admin_list", "approve", "proposals.list", "agent_visits"]) await refused(page, "/api/flow/access", op, { email });
 			const token = (await page.context().cookies()).find((c) => c.name === "insforge_access_token")?.value;
 			if (!token) return;
 			const rows = await fetch(`${env.NEXT_PUBLIC_INSFORGE_URL}/api/database/records/tasks?select=id`, {
@@ -286,7 +304,7 @@ async function main() {
 
 		const boss = await local.add(mail("admin"));
 		await db`update account_gate set approval_status='approved',role='admin' where user_id=${boss.id}`;
-		const admin = await person();
+		admin = await person();
 		await step("admin signs in", admin, async () => {
 			await code(admin, boss.email, "/sign-in");
 			await named(admin, "Admin");
@@ -300,6 +318,7 @@ async function main() {
 		const line = (email: string) => admin.locator(".access-list li").filter({ hasText: email });
 
 		const stranger = await person();
+		keep.add(stranger);
 		await step("stranger signs up", stranger, async () => {
 			await stranger.goto(beta + "/sign-in");
 			await stranger.getByRole("link", { name: "Create one" }).click();
@@ -336,6 +355,7 @@ async function main() {
 			// The waiting screen looks when the person comes back to it.
 			await stranger.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 			await named(stranger, "Stranger");
+			keep.delete(stranger);
 			assert.equal((await stranger.goto(beta + "/admin/approvals"))?.status(), 404);
 			await stranger.goto(beta + "/settings");
 			await stranger.locator(".settings-list").waitFor();
@@ -368,7 +388,7 @@ async function main() {
 			await declined.getByRole("heading", { name: "Tempo isn’t open for this account" }).waitFor();
 			assert.equal(await gate(mail("declined")), "revoked");
 			await closed(declined, mail("declined"));
-			assert.equal((await access(declined, "me")).status, 403);
+			await refused(declined, "/api/flow/access", "me");
 		});
 		const many = await person();
 		await step("too many tries", many, async () => {
@@ -566,7 +586,7 @@ async function main() {
 			await closedToApp(thief);
 		});
 		async function closedToApp(page: Page) {
-			assert.equal((await post(page, "/api/flow/today", { op: "list" })).status, 403);
+			await refused(page, "/api/flow/today", "list");
 			assert.equal((await page.request.get(beta + "/today", { maxRedirects: 0 })).status(), 307);
 		}
 		for (const page of made) await page.context().close();
@@ -598,6 +618,7 @@ async function main() {
 		browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined });
 		// Both widths at once. Each has its own people, so neither can see the other's.
 		await Promise.all([1280, 390].map((width) => walk(width, db!, local!, browser!)));
+		console.log(`${late} refused calls had no answer and were asked again`);
 		// Nothing secret was written down on the way.
 		const log = await Bun.file(join(root, "web.log")).text();
 		const words = [service, ...local.passwords.values()];

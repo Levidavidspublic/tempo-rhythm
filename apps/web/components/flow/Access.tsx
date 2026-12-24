@@ -326,23 +326,34 @@ export function AgentAlerts() {
 }
 function AgentLines() {
   const [visits, setVisits] = useState<Visit[]>([]);
+  const [lost, setLost] = useState(false);
   useEffect(() => {
     let gone = false;
     const look = () =>
       callAccess<Agents>("agent_visits").then(
-        (out) => !gone && setVisits(out.visits.slice(0, 5)),
-        () => {}
+        (out) => {
+          if (gone) return;
+          setVisits(out.visits.slice(0, 5));
+          setLost(false);
+        },
+        () => !gone && setLost(true)
       );
     void look();
+    const back = () => {
+      if (document.visibilityState === "visible") void look();
+    };
+    document.addEventListener("visibilitychange", back);
     const worker = navigator.serviceWorker;
     worker?.addEventListener("message", look);
     return () => {
       gone = true;
+      document.removeEventListener("visibilitychange", back);
       worker?.removeEventListener("message", look);
     };
   }, []);
   return (
     <div aria-live="polite">
+      {lost && <p className="quiet">We couldn’t load the agent account’s last visits. They are on the Approvals screen.</p>}
       {visits.length > 0 && (
         <section aria-labelledby="access-alerts">
           <h2 id="access-alerts">Agent account</h2>
