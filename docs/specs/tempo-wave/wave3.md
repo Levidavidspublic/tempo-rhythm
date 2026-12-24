@@ -1,7 +1,7 @@
 # Wave 3 operations
 
 > Written by the wave 3 base builder from the wave 3 part of [tempo-wave.md](../../contracts/tempo-wave.md) section 7 and goals 9 to 12 of [tempo-weekend-loop.md](../../contracts/tempo-weekend-loop.md). tempo-wave.md wins where they differ.
-> **DECISION** = the base builder had to choose. The lead confirms or changes it before a builder relies on it. **UNKNOWN** = not checked.
+> **DECISION** = the base builder had to choose. All of them (R1 to R6, U1 to U7, K1 to K5, G1 to G6, and the names and addresses below) are confirmed by the lead, 24 December. **UNKNOWN** = not checked.
 > Nothing here is built yet. Every new operation below answers `{ "error": "validation" }` today.
 
 ## Rules for all four
@@ -12,6 +12,19 @@
 - An operation whose name starts with `_` is for our server only. The handler refuses it from a browser with `validation`, as `flow_jobs` does.
 - Anything the AI wants to save into Tempo becomes a proposal (tempo-wave.md section 5). `from.area` has `rooms`, and no `updates`, `keys` or `guide`.
 - An op that changes a row takes the `version` it saw. If the row changed since, the answer is `stale`.
+
+## Names and addresses
+
+DECISION (confirmed by the lead, 24 December). All open for an approved session only. Pending and revoked accounts get 404.
+
+| Screen | Address | Name |
+|---|---|---|
+| `rooms` | `/rooms` | Rooms |
+| `room` | `/rooms/<id>` | Room |
+| `needsYou` | `/needs-you` | Needs you |
+| `agentMap` | `/agents` | Who is doing what |
+| `aiKeys` | `/settings/ai-keys` | AI providers |
+| `guide` | `/guide` | Guide |
 
 ## rooms (goal 9)
 
@@ -50,7 +63,7 @@ Rules from the contract:
 - Reading and writing are separate. An app with `read` only can never write, also when the model asks for it. The server checks this at the call, not the screen.
 - The card shows the exact change before a yes. The yes runs that change once.
 
-DECISIONs (lead to confirm):
+DECISIONs (confirmed by the lead, 24 December):
 - **R1.** New work goes to `/api/flow/rooms` and the old operations stay at `/api/rooms`. Nothing is moved.
 - **R2.** An agent belongs to one room, as `room_agents` does now. "The same agent" in two rooms means the same `kind` and `connection_ref`. Role, instructions and apps are set per room.
 - **R3.** `write` needs `read`. A new agent has no apps, and every write waits for a yes, whatever the room's rules say.
@@ -66,6 +79,8 @@ DECISIONs (lead to confirm):
 | `list` | `{ before?, limit? }`, 50 at most | `{ updates: Update[] }`, newest first |
 | `map` | `{ }` | `{ agents: AgentNow[] }`: the one screen of who is doing what |
 | `_tick` | `{ now }`, server only | `{ made }`: how many updates it wrote |
+
+The scheduler's tick already calls `updatesTick(now)` in `lib/server/ops/flow/updates.ts`, next to `reach` and `jobs`. It is empty: the updates branch fills it. It must be safe to run twice.
 
 ```ts
 type Who = { kind: "job" | "room"; id: string; handle: string | null; name: string };
@@ -88,7 +103,7 @@ Rules from the contract:
 - Four moments: when it starts, every 15 minutes while it works, when it needs a yes, and when it is done. Nobody has to ask.
 - The person can change how often. One screen shows who is doing what.
 
-DECISIONs (lead to confirm):
+DECISIONs (confirmed by the lead, 24 December):
 - **U1.** `everyMinutes` is 15, 30, 60 or 0. 15 is the default. 0 means no updates in between: start, needs a yes and done still come.
 - **U2.** `working` is due every `everyMinutes` after the start, not after the last update. Moments missed while Tempo was off give one update, not several.
 - **U3.** Every update has a key that is unique per person (`<who>:<run>:<kind>:<moment>`), so a tick that runs twice writes nothing twice. The same idea as `once_key` in `coach_outreach`.
@@ -123,7 +138,7 @@ Rules from the contract:
 - OpenRouter stays out, also as a custom address. `BANNED_HOSTS` in `byok.ts` already refuses it.
 - `sign_in` appears only for a provider that offers it to other apps and only when it works. For OpenAI and Anthropic it does not appear. For xAI: no page of theirs that allows it, no button.
 
-DECISIONs (lead to confirm):
+DECISIONs (confirmed by the lead, 24 December):
 - **K1.** `replace` lives at `/api/ai-keys`, so a key never passes through a second address.
 - **K2.** `replace` tests nothing by itself, as `add` does today. If sealing or saving fails, the old key stays.
 - **K3.** "Whose key" comes from `messages.byok` and `messages.provider`, which are saved with each chat answer. The chat already shows "your key". `answered` gives the same facts for screens that do not have them.
@@ -158,7 +173,7 @@ Rules from the contract:
 - On a phone, which cannot share its screen, the person sends a picture instead. The operation is the same.
 - The character is our own drawing. `three` and `@pixiv/three-vrm` need the lead first. Voice starts with the browser's own voice and push to talk.
 
-DECISIONs (lead to confirm):
+DECISIONs (confirmed by the lead, 24 December):
 - **G1.** The server keeps no guide session. The browser holds the ask and the steps so far, and sends them each time. There is then nothing to clean up, and no place for a picture to be left behind.
 - **G2.** The words on the screen are always on. Only the voice can be turned off.
 - **G3.** The browser makes the picture smaller first: 1,280 pixels on the long side and 350 KB at most. `flowRoute` refuses a body over 512 KB, and base64 adds a third.
