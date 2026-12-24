@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   type Proposal,
   type Details,
@@ -26,7 +26,7 @@ export function callToday<T = Record<string, unknown>>(op: string, input: Record
 type DayState = {
   blocks: { taskId: string | null; firstStep: string | null; status: string }[];
   tasks: { id: string; title: string }[];
-  plan: { date: string; doneKeys: string[]; mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
+  plan: { date: string; timezone: string; doneKeys: string[]; mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
   load: { minutes: number; limit: number };
 };
 type Cards = { proposals: Proposal[] };
@@ -46,23 +46,31 @@ export function localBlock(payload: Proposal["payload"], zone: string) {
   };
 }
 
-function DayCard({ card }: { card: Proposal }) {
+export function dayPreview(payload: Proposal["payload"], planZone: string, preference: string) {
+  const saved = localBlock(payload, planZone);
+  return {
+    when: words(preference).range(Number(payload.startsAtMs), Number(payload.endsAtMs)),
+    repair: saved.startMinute !== payload.startMinute || saved.localDate !== payload.localDate,
+  };
+}
+
+function DayCard({ card, planZone }: { card: Proposal; planZone: string }) {
   const { cal, run } = useFlow();
-  const payload = localBlock(card.payload, cal.timeZone);
-  const dates = words(cal.timeZone);
-  const when = dates.range(Number(card.payload.startsAtMs), Number(card.payload.endsAtMs));
-  const line = [when, payload.durationMinutes + " min", card.payload.kind,
-    card.payload.taskId && "linked to a task", card.why].filter(Boolean).join(" · ");
-  // Plain Accept normally sends just the ID. An older card from another zone
-  // needs the same corrected fields that Save and accept sends.
-  const repair = card.status === "pending" && (payload.startMinute !== card.payload.startMinute ||
-    payload.localDate !== card.payload.localDate || payload.durationMinutes !== card.payload.durationMinutes);
+  const zone = cal.timeZone;
+  const { proposal, repair } = useMemo(() => {
+    const preview = dayPreview(card.payload, planZone, zone);
+    // Only the shared editor needs local wall fields. Plain Accept uses the stored proposal.
+    const payload = localBlock(card.payload, zone);
+    const why = [preview.when, payload.durationMinutes + " min", card.payload.kind,
+      card.payload.taskId && "linked to a task", card.why].filter(Boolean).join(" · ");
+    return { proposal: { ...card, payload, why }, repair: card.status === "pending" && preview.repair };
+  }, [card, planZone, zone]);
   return (
     <div className={repair ? "day-repair" : undefined}>
-      <ProposalCard area="today" proposal={{ ...card, payload, why: line }} />
+      <ProposalCard area="today" proposal={proposal} />
       {repair && (
-        <Button className="primary" onClick={() => run(() => callToday("proposals.accept", {
-          id: card.id, payload,
+        <Button className="primary" onClick={() => run(() => callToday("accept_repaired_block", {
+          id: card.id,
         }))}>Accept</Button>
       )}
     </div>
@@ -191,8 +199,8 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
         </Button>
       )}
       {full && !pending && <p>There’s little room left. You can move a block to make space.</p>}
-      {cards.map((p) => (
-        <DayCard key={p.id} card={p} />
+      {state && cards.map((p) => (
+        <DayCard key={p.id} card={p} planZone={state.plan.timezone} />
       ))}
     </section>
   );

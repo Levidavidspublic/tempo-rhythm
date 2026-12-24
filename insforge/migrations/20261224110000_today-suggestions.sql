@@ -42,6 +42,24 @@ begin
     where user_id=u and deleted_at is null),
     (select name from pg_timezone_names where name=a->>'browserZone'),'UTC') into zone;
 
+  -- A legacy Today card can have a wall minute inconsistent with its stored
+  -- instant even in the plan zone. Take only its ID and use the shared decision
+  -- transaction for all validation, ownership checks, saving and undo.
+  if op='accept_repaired_block' then
+    key_id := (a->>'id')::uuid;
+    select payload,substring(from_id from 7)::date into strict card,d
+      from public.flow_proposals where user_id=u and id=key_id and kind='block'
+        and from_area='coach' and from_id like 'today:%' for update;
+    select coalesce((select timezone from public.day_plans where user_id=u
+      and local_date=d and deleted_at is null),zone) into zone;
+    s := public.flow_proposal_int(card,'startsAtMs');
+    wall := to_timestamp(s/1000.0) at time zone zone;
+    if wall::date<>d then raise invalid_parameter_value; end if;
+    minute := extract(hour from wall)*60+extract(minute from wall);
+    return public.flow_proposal(u,'accept',jsonb_build_object('id',key_id,
+      'payload',card || jsonb_build_object('localDate',d,'startMinute',minute)));
+  end if;
+
   if op='move' then
     key_id := (a->>'id')::uuid;
     ver := public.flow_proposal_int(a,'version');

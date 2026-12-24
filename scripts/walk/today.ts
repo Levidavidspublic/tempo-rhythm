@@ -436,7 +436,15 @@ export const steps: AreaStep[] = [
       await card.getByRole("button", { name: "Edit" }).click();
       await expect(card.getByLabel("Start", { exact: true })).toHaveValue("18:15");
       await card.getByRole("button", { name: "Cancel" }).click();
+      const [denied] = await rows`select flow_today(${other.id},'accept_repaired_block',
+        jsonb_build_object('id',${idea.id}::text)) as data`;
+      assert.equal(denied.data.error, "missing");
+      const accepted = page.waitForResponse(r => r.url().endsWith("/api/flow/today") &&
+        r.request().postDataJSON().op === "accept_repaired_block");
       await card.locator("..").getByRole("button", { name: "Accept", exact: true }).click();
+      const decision = await accepted;
+      assert.equal(decision.status(), 200);
+      assert.deepEqual(decision.request().postDataJSON(), { op: "accept_repaired_block", id: idea.id });
       await page.getByRole("button", { name: "Move " + title }).waitFor();
       await page.reload();
       await page.locator(ready).waitFor();
