@@ -82,3 +82,13 @@
   border-block-start: 1px solid var(--tp-line);
   padding-block: 1rem;
 }
+.tf[data-tempo-flow] .page-source summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 0.75rem;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .page-source textarea {
+  font-family: var(--tp-font-mono);
+  min-height: 12rem;
+}

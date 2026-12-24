@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GripVertical } from "lucide-react";
 import { pageLink } from "@/lib/insforge/flow/markdown";
-import { Button, Select, To, useFlow } from "../ui";
+import { Area, Button, Select, To, useFlow } from "../ui";
 import type { mountPage } from "./page-editor";
 
 type PageEditor = Awaited<ReturnType<typeof mountPage>>;
@@ -16,6 +16,7 @@ export function Blocks({ body, change, tick }: {
   const root = useRef<HTMLDivElement>(null);
   const editor = useRef<PageEditor | null>(null);
   const source = useRef(body);
+  const editingSource = useRef(false);
   const [offsets, layout] = useState<(number | null)[]>([]);
   const [announcement, announce] = useState("");
   const [target, aim] = useState<number>();
@@ -56,7 +57,8 @@ export function Blocks({ body, change, tick }: {
     if (source.current === body) return;
     const previous = source.current;
     source.current = body;
-    editor.current?.load(body, previous);
+    editor.current?.load(body, editingSource.current ? null : previous);
+    editingSource.current = false;
     if (editor.current) layout(editor.current.handles());
   }, [body]);
 
@@ -111,6 +113,19 @@ export function Blocks({ body, change, tick }: {
         <Button disabled={!offsets.length} onClick={() => editor.current?.add(false)}>Text block</Button>
         <Button disabled={!offsets.length} onClick={() => editor.current?.add(true)}>Checklist</Button>
       </div>
+      <details className="page-source">
+        <summary>Markdown source</summary>
+        <Area
+          label="Edit the whole page"
+          spellCheck={false}
+          value={body}
+          onChange={event => {
+            editingSource.current = true;
+            change(event.target.value);
+          }}
+        />
+        <small>Keep the JSON fences to keep your Tempo blocks.</small>
+      </details>
     </div>
   );
 }

@@ -197,10 +197,10 @@ export async function mountPage(body: string, root: HTMLElement, change: (value:
   return {
     destroy: () => editor.destroy(),
     add: (check: boolean) => appendBlock(editor, check),
-    load(value: string, previous: string) {
+    load(value: string, previous: string | null) {
       // The page picker and task button append Markdown. Insert parsed nodes
       // so even an empty paragraph before a task remains available to type in.
-      if (value.startsWith(previous + "\n")) {
+      if (previous !== null && value.startsWith(previous + "\n")) {
         const extra = editor.action(ctx => ctx.get(parserCtx)(value.slice(previous.length)));
         const { tr, doc } = view.state;
         const typingArea = doc.lastChild?.type.name === "paragraph" && !doc.lastChild.content.size &&
