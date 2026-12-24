@@ -61,6 +61,10 @@ test("a pending card expires at its start while an accepted card keeps its undo 
     createdAt: 1, status: "pending", undoUntil: null,
   };
   expect(cardDeadline(card)).toBe(1000);
+  const drafts = new Set([card.id]);
+  expect(cardDeadline(card, drafts)).toBe(Infinity);
+  expect(cardDeadline({ ...card, id: "other" }, drafts)).toBe(1000);
+  expect(cardDeadline({ ...card, status: "accepted", undoUntil: 2000 }, drafts)).toBe(2000);
   expect(cardDeadline({ ...card, status: "accepted", undoUntil: 2000 })).toBe(2000);
   expect(cardDeadline({ ...card, status: "rejected" })).toBe(0);
 });

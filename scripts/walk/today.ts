@@ -683,8 +683,8 @@ export const steps: AreaStep[] = [
         await page.keyboard.type(twelve ? "1030p" : "2230", { delay: 90 });
         await minutes.selectText();
         await page.keyboard.type("2", { delay: 50 });
-        assert.equal(await save(), 400);
-        await expect(page.locator("#flow-error")).toBeVisible();
+        await card.getByRole("button", { name: "Save and accept" }).click();
+        await expect(card.getByRole("alert")).toContainText("5 to 720");
         await expect(name).toHaveValue(revised);
         await expect(start).toHaveValue("22:30");
         await expect(minutes).toHaveValue("2");
@@ -692,6 +692,7 @@ export const steps: AreaStep[] = [
         await minutes.selectText();
         await page.keyboard.type("20", { delay: 50 });
       }
+      await card.screenshot({ path: `playwright-report/trim-${width}-${scenario}.jpg` });
       assert.equal(await save(), 200);
       assert.equal(await count(), before + 1);
       await page.reload();
