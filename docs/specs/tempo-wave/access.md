@@ -1,15 +1,63 @@
 # Wave 2 access: results
 
-status: done, waiting for review
-branch: wave2/tempo-access  head: cb78032cb236e3fd17155306b1dd092128d0bbc9 (code; the commit that adds this file follows it)
+status: fix round 1 done, waiting for review
+branch: wave2/tempo-access  head: 8221b78846617efc7dec560c8894358bf89ca698 (code; the commit that updates this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
-## Read first: what the merge needs
+## Fix round 1 (attempt 2 of 3)
+
+The review is `review-wave2-tempo-access.md`, FAIL 8 on 31f6daa. The lead's decisions set the scope. This section is the current state. Where a section below says something else, this one counts.
+
+**One thing the merge needs from you: `apps/web/lib/insforge/beta-admission.test.ts`.** Its last test fails with M4, and that file is on no list of mine, so I left it as it is. The test answers the try counter with a 401 and still expects a sign-in, which is exactly what M4 forbids. The patch is ready: `~/w/reports/wave2-tempo-access-beta-admission-test.patch`. It gives the test's stand-in a counter that answers and the request's headers, and changes no expectation. In a scratch copy: 4 of 4 pass. **Without it the full suite in the merge proof fails on this one test.**
+
+| Item | What changed | Failing test first, then green |
+|---|---|---|
+| M1 | A yes is about the email. An account whose email is not verified keeps a closed gate, whichever comes first, and `admit` opens it at the check. The line says "Approved. Gets in once the email is checked" | `flow-access.sql`, both orders, by approve and by preapprove_email, and declined then approved. Before the fix it failed at `approve`. An unverified person reads 0 profile rows |
+| M2 | Row security lets an agent account's token read data only when an open password session showed that token to Tempo's door. `agent_tokens` keeps when the token was issued and ends, never the token. Sign out everywhere, a new password and switch off delete them, for good. `account_is_active` asks this for agent accounts and answers as before for everyone else | `flow-access.sql`: after each of the three, and after a new visit opens, the old token and an emailed-code token read 0 rows. The walk does it with real calls to the data |
+| M3 | Before the call, one token for each two characters plus 200, and the full answer length, rounded up. Size is counted in bytes: the same for English, more for letters that take more tokens. The fake model is asked only after the check | `wave-access.test.tsx`: $4.9974 and 2,000 characters is refused by the account's limit and by the site's, and the model is never called; calls that fit pass and end at $5.00 or less |
+| M4 | A code is checked only when both counts went through. Every counter fault gives the same "try again in a moment" | `wave-access.test.tsx`: error, 401, empty answer, no answer: no call to InsForge's sign-in |
+| M5 | The session goes with the reservation, and the visit that set the money aside pays. Each device has its own last moment and its own 30 minutes. Money that no visit asked for, like a job that goes on by itself, is shown apart as "by jobs in the background" | `flow-access.sql` with two open visits; walk step `two devices at once` |
+| M6 to M8 | One commit, `chore(access): register access in shared test lists`, with only the six files you named | see the table below |
+
+Should fix:
+- **Older waiting people:** the list has "Show older", 200 lines at a time.
+- **Typed passwords** are now looked for in the server's log at the end of the walk.
+- **The forwarded address** on the hosted site is still UNKNOWN.
+
+**A correction.** The first report blamed the server for POSTs that never got an answer. That was wrong. On one server, plain `fetch` left 0 of 4,550 calls without an answer, and Playwright's own request client, run by Bun, left 10 of 4,550, on any address. `scripts/walk/access.ts` now uses plain `fetch` and has no retries. `post` in `scripts/tempo-walk.ts` uses that client (`page.request.post`), which probably explains its changing `timed out in post` failures. The same change there should end them; that file was open to me for one line only.
+
+I changed the two access migrations themselves, since they have been in no merged tree. **A database that already ran the first version must undo it first.**
+
+### Checks
+
+| Check | Exit | Result |
+|---|---|---|
+| Q1 install, lint, typecheck, the three scans, notices | 0 each | The full suite was not run, as you said. The build ran as part of the walk |
+| `bun test` on `apps/web/lib`, `components/flow` and five area test files, with the patch above, in a scratch copy | 0 | 2,118 pass, 0 fail |
+| Q2 | | `wave-access.test.tsx` 26 to 29. No test removed or skipped |
+| Q3 all 53 migrations, both undo files and migrations twice, and once more with rows | 0 | |
+| `insforge/tests/tempo-flow.sql` and every other fixture, `ON_ERROR_STOP=1`, fresh database with every migration | 0 | |
+| Q4, Q5 | 0 | 6 decided emails and 10 visits by a second connection. Account B: `forbidden`, and `permission denied` directly |
+| 20 reservations at one moment, room for 3 | | 3 passed |
+| Q6 `git diff --stat e2e2d06..HEAD` | 0 | the list of the first round, plus `lib/access/visit.ts` and the six shared files |
+| Q7 the walk | 0 | 47 PASS, 0 FAIL, no retries. Screenshots in `playwright-report/tempo-access-caI9fV`. The build is of the final app code |
+| `tests/e2e/flow-local.sh` in a scratch copy, on my ports | **1** | Its five parts pass: facade, pending refused, sign-in and onboarding, Plan, and rows kept after reload. Its last check wants no console errors, and `flow_today`, `flow_proposal` and `flow_reach` were never registered in that fixture, so they answer 503. The base ends the same way: the same five PASS lines, exit 1, the same 503s. I registered `flow_access` only, as you wrote |
+
+### Left open
+
+- Hosted InsForge must hand the token's `iat` and `exp` to the database (`request.jwt.claims`). PostgREST does this; I could not check it there. If it does not, the agent account reads nothing. Nobody else is affected.
+- Two tokens of the agent account issued in the same second look alike, unless InsForge gives tokens an id. An emailed-code session would have to start in that very second.
+- After its token is renewed, the agent's screen can be empty until its next call to Tempo, a minute at most.
+- `flow_decide_approval`, the older function that the old Settings screen used, still approves without asking about the email. No screen calls it now. It is not in my files.
+- The realtime channel rule (`tempo_owner_subscribe`) looks only at the owner, for every account. An old agent token could still hear that a row changed, with its table and id and no words.
+- `scripts/link/insforge.ts` must also pass the token's claims on, or the agent account reads nothing on the test link.
+
+## Read first: what the merge needs (first round; 1, 2 and 7 are done now)
 
 Without these, the shared walk and a hosted site cannot sign anyone in. A sign-in code is only sent when the try can be counted, on purpose.
 
-1. **`scripts/tempo-walk.ts`** (and `tests/e2e/flow-insforge.ts`, not run here): add `"flow_access",` to `serviceFunctions`. I ran the full shared walk with this one line in a scratch copy: exit 1. `OTP alone` and `diagnostics` fail as in lead.md. Two more failures: `pending chat and jobs` at 1280 is the server fault below (390 passes), and `reach: start` at both widths depends on the time of day. The earlier `tick` step uses the real clock, so after 08:30 it sends a real morning message, and that card is still there. The same failure is in your logs from before this branch. The reach area alone passes `start` on the base and on this branch.
+1. **`scripts/tempo-walk.ts`** (and `tests/e2e/flow-insforge.ts`, not run here): add `"flow_access",` to `serviceFunctions`. I ran the full shared walk with this one line in a scratch copy: exit 1. `OTP alone` and `diagnostics` fail as in lead.md. Two more failures: `pending chat and jobs` at 1280 is the request client described under Fix round 1 (390 passes), and `reach: start` at both widths depends on the time of day. The earlier `tick` step uses the real clock, so after 08:30 it sends a real morning message, and that card is still there. The same failure is in your logs from before this branch. The reach area alone passes `start` on the base and on this branch.
 2. **`insforge/tests/tempo-flow.sql`**: add `$q$flow_access(gen_random_uuid(),'list','{}')$q$` to the list of denied calls. With that line, all fixtures pass on a fresh database.
 3. **Hosted order:** the migrations go on before the code. `INSFORGE_API_KEY` must be set. `TEMPO_SURFACE=invite-beta` still needs one email in `BETA_ALLOWLIST_EMAILS`, or the site falls back to the launch page.
 4. **`app/api/flow/access/route.ts` was not on my list.** `proxy.ts` rewrites `POST /api/flow/access` to `app/sign-in/access/route.ts`. If you want the usual place, move that file and drop the rewrite.
@@ -19,7 +67,7 @@ Without these, the shared walk and a hosted site cannot sign anyone in. A sign-i
 8. The landing page has no link to `/sign-up`. Its files are not on my list. The sign-in page has one.
 9. SQL fixture: `apps/web/lib/access/flow-access.sql`. Copy it to `insforge/tests/` if CI should run it.
 
-**A server fault I met, not in this area:** `next start` sometimes never answers a POST that the proxy refuses, when many arrive close together. I saw it on `/api/flow/today` and `/api/flow/pages`, which this branch does not change. The untouched base does it too: under the same load, 1 round in 12 on the base and 0 in 12 on this branch, though an earlier run here hung as well. `~/w/logs` has the same timeouts from before. In the walk, a refused call without an answer is asked again and counted: 2 in the last full run.
+(A paragraph here blamed the server for unanswered POSTs. See the correction under Fix round 1.)
 
 ## Goal checks
 
@@ -91,35 +139,43 @@ On a real Postgres, 20 reservations at one moment with room for 3: exactly 3 pas
 
 ```
  apps/web/app/sign-in/access/route.ts               |  31 +
- apps/web/app/sign-in/insforge-actions.ts           |  44 +-
+ apps/web/app/sign-in/insforge-actions.ts           |  49 +-
  apps/web/app/sign-in/page.tsx                      |  20 +-
  apps/web/app/sign-up/layout.tsx                    |  21 +
- apps/web/components/auth/AgentSignIn.tsx           | 100 ++++
+ apps/web/components/auth/AgentSignIn.tsx           | 100 +++
  apps/web/components/auth/SignInForm.tsx            |  29 +-
  apps/web/components/auth/SignUpForm.tsx            |   3 +
  apps/web/components/auth/use-waiting.ts            |  26 +
- apps/web/components/flow/Access.tsx                | 369 ++++++++++++
+ apps/web/components/flow/Access.tsx                | 382 ++++++++++++
  apps/web/components/flow/areas/access.css          |  57 ++
  apps/web/components/flow/registry.tsx              |  17 +-
  apps/web/components/flow/routes.ts                 |   3 +-
  apps/web/lib/access/agent.ts                       | 103 ++++
  apps/web/lib/access/attempts.ts                    |  41 ++
- apps/web/lib/access/client.ts                      |  38 ++
+ apps/web/lib/access/client.ts                      |  42 ++
  apps/web/lib/access/db.ts                          |  39 ++
- apps/web/lib/access/flow-access.sql                | 219 +++++++
+ apps/web/lib/access/flow-access.sql                | 288 +++++++++
  apps/web/lib/access/password.ts                    |  37 ++
- apps/web/lib/access/session.ts                     | 104 ++++
- apps/web/lib/ai/budget.ts                          |  71 ++-
+ apps/web/lib/access/session.ts                     | 119 ++++
+ apps/web/lib/access/visit.ts                       |  16 +
+ apps/web/lib/ai/budget.ts                          | 107 +++-
  apps/web/lib/ai/fakes/access.ts                    |   6 +
  apps/web/lib/insforge/beta-admission.ts            |  15 +
  apps/web/lib/server/ops/flow/access.ts             |  50 ++
  apps/web/lib/surface.ts                            |   9 +
  apps/web/proxy.ts                                  |  40 +-
- .../migrations/20261224170000_access-tables.sql    |  69 +++
- .../migrations/20261224170100_access-functions.sql | 389 +++++++++++++
- insforge/undo/access_functions.sql                 |  38 ++
- insforge/undo/access_tables.sql                    |   9 +
- scripts/walk/access.ts                             | 643 +++++++++++++++++++++
- tests/unit/wave-access.test.tsx                    | 484 ++++++++++++++++
- 31 files changed, 3085 insertions(+), 39 deletions(-)
+ docs/specs/tempo-wave/access.md                    | 125 ++++
+ .../migrations/20261224170000_access-tables.sql    |  86 +++
+ .../migrations/20261224170100_access-functions.sql | 455 ++++++++++++++
+ insforge/tests/tempo-flow.sql                      |   1 +
+ insforge/undo/access_functions.sql                 |  58 ++
+ insforge/undo/access_tables.sql                    |  12 +
+ scripts/tempo-walk.ts                              |   1 +
+ scripts/walk/access.ts                             | 669 +++++++++++++++++++++
+ tests/e2e/flow-insforge.ts                         |   1 +
+ tests/e2e/flow-local.sh                            |   4 +-
+ tests/e2e/flow-local.ts                            |   2 +
+ tests/e2e/preview-smoke.spec.ts                    |  16 +-
+ tests/unit/wave-access.test.tsx                    | 604 +++++++++++++++++++
+ 39 files changed, 3633 insertions(+), 51 deletions(-)
 ```
