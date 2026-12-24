@@ -5,9 +5,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { Coach } from "../../apps/web/components/flow/Coach";
+import { Coach, openCards } from "../../apps/web/components/flow/Coach";
 import { Memories } from "../../apps/web/components/flow/Memory";
 import { Context, type View } from "../../apps/web/components/flow/ui";
+import { dialMessage, readDial } from "../../apps/web/lib/ai/coach-dial";
 import { memoryMessage, parseCoachContext, splitMemory } from "../../apps/web/lib/ai/coach-memory";
 import {
   ASK_NAME,
@@ -24,6 +25,7 @@ import {
 import { fakeChat } from "../../apps/web/lib/ai/fake-provider";
 import { coachReplies } from "../../apps/web/lib/ai/fakes/coach";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
+import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -43,15 +45,109 @@ test("coach sends its operations to its own SQL function, for the owner it was g
   const calls: unknown[] = [];
   await coach({
     u: "owner",
-    op: "anything",
-    input: { id: "1" },
+    op: "remember",
+    input: { content: "I like tea", replaces: null, u: "someone else" },
     db: async (name, args) => {
       calls.push([name, args]);
       return {};
     },
   });
-  expect(calls).toEqual([["flow_coach", { u: "owner", op: "anything", a: { id: "1" } }]]);
+  expect(calls).toEqual([["flow_coach", { u: "owner", op: "remember", a: { content: "I like tea" } }]]);
   for (const key of Object.keys(coachReplies)) expect(key).toStartWith("tool:coach-");
+});
+
+test("only the three operations of the contract, and no bad input, reach the database", async () => {
+  const calls: Input[] = [];
+  const call = (op: string, input: Input) =>
+    coach({
+      u: A,
+      op,
+      input,
+      db: async (_name, args) => {
+        calls.push(args);
+        return { memories: [], tasks: [], notes: [], dial: 7 };
+      },
+    });
+  const bad: [string, Input][] = [
+    ["clean", { turns: [{ content: "x", at: 1 }] }],
+    ["anything", {}],
+    ["", {}],
+    ["stuck", {}],
+    ["stuck", { text: null }],
+    ["stuck", { text: null, taskId: null }],
+    ["stuck", { text: "  " }],
+    ["stuck", { text: 3 }],
+    ["stuck", { text: ["x"], taskId: TASK }],
+    ["stuck", { taskId: "nope" }],
+    ["stuck", { taskId: 7, text: "x" }],
+    ["stuck", { text: "x".repeat(4001) }],
+    ["context", {}],
+    ["context", { text: null }],
+    ["remember", { content: " " }],
+    ["remember", { content: "x".repeat(2001) }],
+    ["remember", { content: "x", replaces: "nope" }],
+  ];
+  for (const [op, input] of bad)
+    await expect(call(op, input), `${op} ${JSON.stringify(input).slice(0, 60)}`).rejects.toMatchObject({ code: "validation" });
+  expect(calls).toEqual([]);
+  // The dial is for our own prompt. The answer has the contract's three lists only.
+  expect(await call("context", { text: "tea" })).toEqual({ memories: [], tasks: [], notes: [] });
+});
+
+describe("the accountability dial", () => {
+  test("5 when there is none, or when it is not a whole number from 0 to 10", () => {
+    for (const value of [undefined, null, "9", -1, 11, 2.5, Number.NaN]) expect(readDial(value)).toBe(5);
+    for (const value of [0, 5, 10]) expect(readDial(value)).toBe(value);
+    expect(dialMessage(8)).toContain("Current accountability dial: 8 / 10. Match tone accordingly.");
+  });
+
+  /** The system messages the Coach screen's operation sends for a saved dial. */
+  async function fromScreen(saved: Input) {
+    const env = { ...process.env };
+    const real = globalThis.fetch;
+    const sent: string[] = [];
+    // The real provider path up to the network.
+    const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" };
+    Object.assign(process.env, set);
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
+      sent.push(...messages.filter((m) => m.role === "system").map((m) => m.content));
+      return Response.json({ choices: [{ message: { content: '{"step":"Open it","minutes":1}' } }], usage: {} });
+    }) as unknown as typeof fetch;
+    try {
+      await coach({
+        u: A,
+        op: "stuck",
+        input: { taskId: TASK },
+        db: async (name) => (name === "flow_coach" ? { task: { id: TASK, title: "Report" }, ...saved } : {}),
+      });
+    } finally {
+      globalThis.fetch = real;
+      for (const key of Object.keys(set))
+        if (env[key] === undefined) delete process.env[key];
+        else Object.assign(process.env, { [key]: env[key] });
+    }
+    return sent.join("\n");
+  }
+  test("the Coach screen sends the saved dial, and another dial changes the instruction", async () => {
+    const [none, low, high] = [await fromScreen({}), await fromScreen({ dial: 1 }), await fromScreen({ dial: 9 })];
+    expect(none).toContain("dial: 5 / 10");
+    expect(low).toContain("dial: 1 / 10");
+    expect(high).toContain("dial: 9 / 10");
+    expect(low).not.toBe(high);
+  });
+});
+
+test("an opened chat shows the cards that wait and the ones that can still be undone", () => {
+  const made = (id: string, status: Proposal["status"], undoUntil: number | null) => ({ id, status, undoUntil }) as Proposal;
+  const all = [
+    made("waits", "pending", null),
+    made("just saved", "accepted", 1001),
+    made("too late", "accepted", 1000),
+    made("no", "rejected", null),
+    made("undone", "undone", 5000),
+  ];
+  expect(openCards(all, 1000).map((p) => p.id)).toEqual(["waits", "just saved"]);
 });
 
 describe("stuck", () => {
@@ -85,6 +181,58 @@ describe("stuck", () => {
     expect(step("Set a timer for 2 minutes", 2)).not.toBeNull();
   });
 
+  const answer = (step: string, minutes = 1) => JSON.stringify({ step, minutes });
+  const tooLong = [
+    "Read for eight minutes.",
+    "Wait for 180 seconds.",
+    "Write for two and a half minutes",
+    "Read for ten full minutes",
+    "Rest for one hundred and eighty seconds",
+    "Tidy for 1-5 minutes",
+    "Sit for 2 minutes and 30 seconds",
+    "Give it half an hour",
+    "Work on it for two days",
+    "קראו שמונה דקות",
+  ];
+  const lists = [
+    "1. Open the file\n2. Write the title",
+    "1. Open the file 2. Write the title",
+    "- Open the file\n- Write the title",
+    "Open the file\nWrite the title",
+    "First, open the file, then write the title",
+    "Step 1: open the file",
+    "Open the file; write the title",
+  ];
+  test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
+    for (const step of [...tooLong, ...lists]) expect(parseStep(answer(step), []), step).toBeNull();
+    for (const step of [
+      "Open the second file.",
+      "Open chapter 1. Read the title.",
+      "Read the first line, then stop.",
+      "Wait for 30 seconds.",
+      "Open the meeting minutes.",
+      "Pick one minute to breathe.",
+    ])
+      expect(parseStep(answer(step), []), step).toEqual({ step, minutes: 1 });
+    // The time on the screen is not shorter than the one in the words.
+    expect(parseStep(answer("Set a timer for two minutes."), [])?.minutes).toBe(2);
+  });
+  test("after such a step it asks once more, then gives a step of its own", async () => {
+    const input = { task: { title: "Report" }, dial: 5, text: "", done: [], tooBig: [] };
+    for (const bad of ["Read for eight minutes.", "Wait for 180 seconds.", "1. Open the file\n2. Write the title"]) {
+      let asked = 0;
+      const again = await stuckStep(input, async () => answer(asked++ ? "Open the report" : bad));
+      expect([asked, again.firstStep]).toEqual([2, "Open the report"]);
+      asked = 0;
+      const own = await stuckStep(input, async () => {
+        asked++;
+        return answer(bad);
+      });
+      expect(asked).toBe(2);
+      expect(parseStep(answer(own.firstStep, own.minutes), []), own.firstStep).not.toBeNull();
+    }
+  });
+
   test("asks the AI again once, then gives a safe small step of its own", async () => {
     const prompts: ChatMessage[][] = [];
     const answers = ['{"step":"Write the whole report","minutes":45}', '{"step":"Open the report","minutes":1}'];
@@ -92,7 +240,7 @@ describe("stuck", () => {
       prompts.push(messages);
       return answers[prompts.length - 1] ?? "";
     };
-    const input = { task: { title: "Write the report" }, text: "", done: [], tooBig: [] };
+    const input = { task: { title: "Write the report" }, dial: 5, text: "", done: [], tooBig: [] };
     expect(await stuckStep(input, ask)).toEqual({ firstStep: "Open the report", minutes: 1, askNext: ASK_NEXT });
     expect(prompts.length).toBe(2);
 
@@ -108,7 +256,7 @@ describe("stuck", () => {
   });
 
   test("with nothing named, it asks for the name and calls no AI", async () => {
-    const out = await stuckStep({ task: null, text: "I'm stuck on this", done: [], tooBig: [] }, async () => {
+    const out = await stuckStep({ task: null, dial: 5, text: "I'm stuck on this", done: [], tooBig: [] }, async () => {
       throw new Error("must not be called");
     });
     expect(out.askNext).toBe(ASK_NAME);
@@ -230,18 +378,18 @@ describe("memory in the prompt and out of the answer", () => {
 });
 
 describe("chat", () => {
-  function setup(known: { id: string; content: string }[], keep?: boolean[]) {
+  function setup(known: { id: string; content: string }[], keep?: boolean[], saved: Input = {}) {
     const calls: { name: string; args: Input }[] = [];
     const prompts: ChatMessage[][] = [];
     const db: Rpc = async (name, args) => {
       calls.push({ name, args });
       const a = args.a as Input;
-      if (name === "flow_coach" && args.op === "context") return { memories: known, tasks: [], notes: [] };
+      if (name === "flow_coach" && args.op === "context") return { memories: known, tasks: [], notes: [], ...saved };
       if (name === "flow_coach" && args.op === "clean") {
         if (!keep) throw new Error("down");
         return { keep };
       }
-      if (name === "flow_coach" && args.op === "stuck") return { task: null };
+      if (name === "flow_coach" && args.op === "stuck") return { task: null, ...saved };
       if (name === "chat_thread" && args.op === "save") return { id: CHAT };
       if (name === "chat_thread" && args.op === "open")
         return {
@@ -325,6 +473,19 @@ describe("chat", () => {
     expect(out.text).toContain(ASK_NEXT);
     expect(out.text).toMatch(/About [12] minutes?\./);
     expect(calls.find((c) => c.name === "chat_thread")?.args).toMatchObject({ a: { assistant: out.text } });
+  });
+  test("an answer and a stuck step in chat both follow the saved dial", async () => {
+    for (const text of ["Good morning", "I'm stuck on the report"]) {
+      const system = async (saved: Input) => {
+        const { ask, prompts } = setup([], undefined, saved);
+        await ask(text);
+        return prompts[0].filter((m) => m.role === "system").map((m) => m.content).join("\n");
+      };
+      const [none, low, high] = [await system({}), await system({ dial: 0 }), await system({ dial: 10 })];
+      expect(none).toContain("dial: 5 / 10");
+      expect(low).toContain("dial: 0 / 10");
+      expect(high).toContain("dial: 10 / 10");
+    }
   });
   test("the fake answers as before when there is nothing to remember", () => {
     const messages: ChatMessage[] = [{ role: "user", content: "Good morning" }];
