@@ -396,6 +396,8 @@ In this order. Each stage starts when the one before it passes on the test link.
 - Proof: a development build runs, signs in to a local backend, and a task made on the phone shows on the web. No store build and no paid build service without his yes.
 
 **Stage B, host it yourself.** Starts as soon as stage A works.
+
+- **Why this stage matters for our own site too:** InsForge has announced that its hosted service closes on 31 March 2027 (read 24 December in a public copy of its email; its backend stays open source). So the steps for hosting it yourself must also be able to move tempoflow.dev: database, sign-in, files and jobs, with a tested copy and a way back. Nothing moves without Amit's yes.
 - One command starts all of it on an own server: Tempo's web app (it already builds as a standalone server), InsForge with Postgres, and the clock that runs jobs and messages. Same migrations as the hosted app.
 - Then a Railway template and a Hostinger guide. InsForge has a template for Railway and an install page on Hostinger. Use those, do not make our own backend image.
 - All secrets are made at install and never shipped. The first person to sign up is the owner. Sign-up is then closed until the owner opens it. No waiting list. Nothing calls home.
