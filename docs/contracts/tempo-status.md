@@ -3,13 +3,13 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 20:19 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-24 20:49 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
   wave1/tempo-capture merged 8425d47 (merge 260f620; Astra re-review PASS after fix round 2)
   wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
-  wave2/tempo-pages PARKED at 8429889 after three tries (re-review 2 FAIL 3: indented checklist loses its box, web-page paste loses an outer space, a dragged task breaks). wave2/tempo-pages-trim 6dbda93: Opus review PASS (5 should fixes), in the merge proof now
+  wave2/tempo-pages PARKED at 8429889 after three tries (re-review 2 FAIL 3: indented checklist loses its box, web-page paste loses an outer space, a dragged task breaks). wave2/tempo-pages-trim MERGED at 6dbda93 (merge 7beaba2; Opus PASS). wave4/tempo-pages-keep building (Astra): checkboxes from web pages, dragging a task by its handle, one task in three places, looking at a page from the list
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
   wave2/tempo-coach parked c67c01d (three tries used; Astra final re-review FAIL 2: memories bypass the wording guard and search admits everything when the lookup fails; five step inputs pass: mixed Hebrew, Markdown inside a word, 1/0, a trailing line break)
   wave3/tempo-coach MERGED at 04e14d1 (merge 4399d40; Astra PASS). Known limit for wave3/tempo-self: a third version of a corrected fact is hidden
@@ -26,16 +26,17 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave3/tempo-updates DONE at a3dc052 (Opus); Astra review FAIL 4 (an answer between two ticks is missed; a done sentence offers a draft already answered; the chosen job is not brought into view; old stopped jobs vanish from the map). No cross-account result. Fix round 1 running. wave3/tempo-keys DONE at 0c71877 (Opus): xAI, Kimi, MiniMax, Z.ai, Meta and Ollama Cloud added, no real provider tried; Astra review running
   wave3/tempo-self building (Opus), stacked on base + coach f02d2ca + today ea72435
   wave4/tempo-craft-base stage 1 building (Opus): shadcn parts in our look, ui.tsx draws them; own review, then calendar (Astra), habits (Opus), projects (Cursor) start from it; stage 2 is the menu, coach panel and layers
-  fix/tempo-link-mailbox BUILT at dfb2f4c (Cursor): own mailbox link for each tester; its last browser check only ran out of time on an old step. Opus review running (Codex's provider refuses security reviews of sign-in code)
+  fix/tempo-link-mailbox at dfb2f4c (Cursor): own mailbox link for each tester. Opus review FAIL 2: the admin's form empties itself every five seconds, and the link can carry the wrong address behind a forwarder; every attempt to read another person's code failed. Fix round 1 running
   fix/tempo-capture-again fix round 1 running (Cursor): the two parts work; one new walk step counts wrong
-  fix/tempo-coach-clock BUILT, last checks running (Cursor; Astra reviews): the coach knows the date, time and zone, and an old "Time to start" card leaves Today. First in line
+  fix/tempo-coach-clock DONE at 91c59a7 (Cursor; whole test command 5436 pass), Astra review running: the coach knows the date, time and zone, and an old "Time to start" card leaves Today. First in line
   fix/tempo-link-access MERGED at 5083a16 (Astra PASS)
   fix/tempo-demo-people MERGED at 0e95310 (merge c50c1fd; Opus PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK up on 4399d40 (private; same address and data, moved 18:17). Tried on it with invented people: sign-up with a mailbox code, the waiting screen, the admin approvals screen, Today and Coach at 390 and 1280, all without an error. The screens still have the old look; the new one comes with wave4/tempo-craft-base
+TEST LINK up on 049e329 (private; same address and data, moved 20:43). Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+20:49 MERGED the pages editor (7beaba2). Proof on tempo-ci, every line true: whole test command on the second run (first: one reach browser test over its 5 s limit), walk 466 PASS and none left out on the second run (first: two timeouts), tests 4629 to 4643, skips 33 to 33, 61 migrations, undo and again, 27 fixtures, sign-up walk 49 PASS. Link moved and tried; model key in no log, $5 limit holds, data backed up first. Goal 6 has its editor
 20:19 PAGES in its proof on tempo-ci: build, SQL, scans, sign-up walk true; first whole test run had one failure (a browser message test in reach, 5 s limit) and the walk two timeouts, none in pages files, so test and walk both run again in full, by the rule. Today finished its last try, final review running. Keys finished, review running. New routes ready to start after the shared parts pass: Today and Coach in the approved look (wave4/tempo-today-look, wave4/tempo-coach-look), and wave4/tempo-pages-keep (web checkboxes, dragging a task, one task in three places). LEAD ERROR repaired: the calendar, habits and projects routes still left the whole test command out. DECISION: "planned for" is do_on, "must be done by" is due_at; planning buttons never set a deadline (gap G3). DECISION: OpenCode Go stays out of own keys, its rules want coding-agent traffic. Small day hides coach messages: goes into the Today look. Usage: Claude account 2 9%, account 1 54%; nine workers, 7.4 GB free, load 19
 19:34 The supervising chat tried the link with the real model: sign-up, memory, Suggest my day, I'm stuck and a job PASS; the coach does not know the time: FAIL. LEAD ERROR: that point was placed at 10:07 and never put into a route; fix/tempo-coach-clock is first in line. Second machine tempo-ci for the final checks (510 s instead of 45 minutes); the next train uses it. Walks now use Playwright's own headless browser: 29 PASS against 24 on the same walk under the same load. Reviews: rooms FAIL 2, updates FAIL 4, all being fixed. Pages review in its last two runs
 18:23 link up on 4399d40, key in no log, tick ok, $5 daily limit holds
