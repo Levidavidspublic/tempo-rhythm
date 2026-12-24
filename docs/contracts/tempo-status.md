@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 12:31 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 12:38 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -12,7 +12,7 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave2/tempo-pages re-reviewing dac3316 (fix round 1 DONE: paste through Milkdown clipboard, inline task kept on cut and copy, text keeps every character, ~~~ fences; walk 86 PASS, 0 FAIL; full test 5,163 pass; Opus re-review running)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
   wave2/tempo-coach parked c67c01d (three tries used; Astra final re-review FAIL 2: memories bypass the wording guard and search admits everything when the lookup fails; five step inputs pass: mixed Hebrew, Markdown inside a word, 1/0, a trailing line break)
-  wave3/tempo-coach building from c67c01d (own three tries; Opus 5.6 new session, Astra reviews; M1 and M3 merge separately if only one passes)
+  wave3/tempo-coach reviewing 900a3e0 (attempt 1 DONE: one guard for every source, nothing goes out when it cannot check, one strict step shape; coach walk 16 of 16 at both widths first run; Astra review running, M1 and M3 judged separately)
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
@@ -27,6 +27,7 @@ TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the pri
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+12:38 wave3/tempo-coach DONE at 900a3e0. Side effect it reported: a correction that only adds words ("I am Will" to "I am Will from Brighton") hid the new fact from the coach. CLARIFICATION for the review: the live fact that replaced an old one is the current truth and always goes to the model; every other row quoting old wording stays held back. Astra reviews M1 and M3 separately so a passing half can merge alone (supervising chat 12:02). Known limit: steps are English only
 12:31 wave3/tempo-base PASS on re-judge (41104c5); its proof runs after access. Today re-review FAIL 1: Edit then "Save and accept" sends times rewritten into the person's zone. DECISIONS for the last round: the editor gets the stored payload and the plan's calendar, with the zone named beside Start; on the Plan screen card and agenda both show the plan's zone, labelled when it differs (Today keeps the person's zone). Jobs fix round 1 DONE at 98657ee, Cursor re-review running. Access proof: install, lint, typecheck true; test, build and walk running
 12:24 wave3/tempo-base Astra review: FAIL 1, signed-out GET and HEAD on /rooms/<id> and /needs-you give 307 to sign-in instead of 404. That bar was my error: the builder's route said 404 for pending and revoked only, and every Workspace screen sends a signed-out person to sign-in, so a room link works after sign-in. Correction given; Astra re-judges at 41104c5 and checks there is no open redirect. Should fix (one shared room id matcher) goes to the rooms builder. Access merge-proof: install true, rest running
 12:18 wave2/tempo-access PASS (Astra re-review 2, head ec9bc1b): no must fix. Should fix for later: confirm hosted InsForge gives a distinct jti at sign-in and refresh before agent accounts are switched on there (without it the agent account reads nothing, by design). merge-proof started: review, own files (40), migration numbers and a clean merge are true; install, lint, typecheck, full test, scans, build, test counts, migrations, undo and reapply, SQL fixtures and the walk running in the trial tree
