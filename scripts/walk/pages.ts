@@ -57,6 +57,52 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "typing",
+		async run({ flow, page, button, width }) {
+			await flow("notes/new");
+			await page.locator("input[name=title]").fill("Typing " + width);
+			await button("Start blank").click();
+			const text = page.getByLabel("Markdown");
+			const items = page.getByLabel("Checklist item");
+			const type = (value: string) => page.keyboard.type(value, { delay: 30 });
+			await text.first().click();
+			await type("Hello there");
+			await page.keyboard.press("Enter");
+			await type("Second line");
+			await expect(text.nth(0)).toHaveValue("Hello there");
+			await expect(text.nth(1)).toHaveValue("Second line");
+			await page.keyboard.press("Enter");
+			await type("- [ ] milk and eggs");
+			await expect(items.first()).toHaveValue("milk and eggs");
+			await page.keyboard.press("Enter");
+			await type("bread");
+			await expect(items.nth(1)).toHaveValue("bread");
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("Backspace");
+			const fence = "\x60\x60\x60";
+			await type(fence);
+			await page.keyboard.press("Enter");
+			await type("ab");
+			await page.keyboard.press("Enter");
+			await type(fence);
+			await page.keyboard.press("ArrowUp");
+			await page.keyboard.press("Home");
+			await page.keyboard.press("ArrowRight");
+			await page.keyboard.press("Enter");
+			await type("c");
+			await expect(text.nth(2)).toHaveValue(fence + "\na\ncb\n" + fence);
+			await page.keyboard.press("Control+End");
+			await page.keyboard.press("Enter");
+			await type("* [ ] tea");
+			await expect(items.nth(2)).toHaveValue("tea");
+			await expect(items.first()).toHaveValue("milk and eggs");
+			await expect(page.locator(".page-grip")).toHaveCount(6);
+			await expect(page.locator(".page-block input[type=checkbox]")).toHaveCount(3);
+			await button("Save page").click();
+			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+		},
+	},
+	{
 		name: "blocks",
 		async run({ flow, page, button, width, user, rows }) {
 			for (const title of ["Garden", "Planting"]) {

@@ -21,7 +21,7 @@ test("pages sends its operations to its own SQL function, for the owner it was g
 		expect(key).toStartWith("tool:pages-");
 });
 
-import { moveBlock, pageLink } from "../../apps/web/lib/insforge/flow/markdown";
+import { markdownBlocks, moveBlock, pageLink } from "../../apps/web/lib/insforge/flow/markdown";
 
 const target = "11111111-1111-4111-8111-111111111111";
 test("move keeps multiline Markdown and checked items intact", () => {
@@ -77,4 +77,27 @@ test("missing page never reaches propose", async () => {
 			db: async () => ({ error: "missing" }),
 		}),
 	).rejects.toMatchObject({ code: "missing" });
+});
+
+test("fences keep blank lines and literal checklists inside a single block", () => {
+	for (const marker of ["~~~", "\x60\x60\x60"]) {
+		const code = marker + "js\n\n- [ ] literal\n" + marker;
+		expect(markdownBlocks("Intro\n" + code + "\n- [x] End")).toEqual([
+			"Intro", code, "- [x] End",
+		]);
+		expect(markdownBlocks("Intro\n\n" + marker + "\n\n")).toEqual([
+			"Intro", marker + "\n\n",
+		]);
+	}
+});
+
+test("adjacent checklist markers split outside code", () => {
+	expect(markdownBlocks("- [x] First\n* [ ] Second\n- [ ] Last")).toEqual([
+		"- [x] First", "* [ ] Second", "- [ ] Last",
+	]);
+});
+
+test("a page link remains intact beside a checklist", () => {
+	const link = pageLink(target, "One [two]");
+	expect(markdownBlocks(link + "\n\n- [ ] Visit")).toEqual([link, "- [ ] Visit"]);
 });
