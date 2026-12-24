@@ -7,7 +7,7 @@ import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const card = (page: AreaWalk["page"], title: string) =>
-  page.locator('[data-component="ProposalCard"]').filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+  page.locator('.proposal-card').filter({ has: page.getByRole("heading", { name: title, exact: true }) });
 const act = (page: AreaWalk["page"], title: string, name: string) =>
   card(page, title).getByRole("button", { name, exact: true }).click();
 const state = (page: AreaWalk["page"], title: string, status: string) =>
@@ -82,6 +82,9 @@ export const steps: AreaStep[] = [
       await page.getByText("For today", { exact: true }).first().waitFor();
       await act(page, "Buy masking tape", "Accept");
       await state(page, "Buy masking tape", "accepted");
+      // The line above the cards no longer says that nothing is saved.
+      await page.getByText("Sorted. Your cards are below. Saved: 1.").waitFor();
+      await expect(page.getByText("Nothing is saved yet")).toHaveCount(0);
       const saved = await rows`select title, status, do_on::text as day, project_name, due_at from tasks
         where user_id = ${user.id} and title = 'Buy masking tape' and deleted_at is null`;
       assert.deepEqual([...saved].map((r) => ({ ...r })), [
@@ -95,8 +98,37 @@ export const steps: AreaStep[] = [
     },
   },
   {
-    name: "edit, reject, undo, an event and a note",
+    name: "Undo is still there after leaving and coming back",
     needs: ["one Accept puts a task on Today"],
+    async run({ page, flow, navigate, rows, user }) {
+      const live = async () =>
+        (await rows`select 1 from tasks where user_id = ${user.id} and title = 'Order seeds' and deleted_at is null`).length;
+      const undo = (title: string) => card(page, title).getByRole("button", { name: "Undo", exact: true });
+      // From Today, where the step before this one ended.
+      await navigate("dump");
+      await state(page, "Buy masking tape", "accepted");
+      await undo("Buy masking tape").waitFor();
+      await act(page, "Order seeds", "Accept");
+      await state(page, "Order seeds", "accepted");
+      assert.equal(await live(), 1);
+      await navigate("tasks");
+      await navigate("dump");
+      await undo("Order seeds").waitFor();
+      await flow("brain-dump");
+      await undo("Order seeds").scrollIntoViewIfNeeded();
+      await undo("Order seeds").click();
+      await state(page, "Order seeds", "undone");
+      assert.equal(await live(), 0);
+      await fits(page);
+      // Undone is over, so it does not come back. The accepted one does.
+      await flow("brain-dump");
+      await undo("Buy masking tape").waitFor();
+      await expect(card(page, "Order seeds")).toHaveCount(0);
+    },
+  },
+  {
+    name: "edit, reject, undo, an event and a note",
+    needs: ["Undo is still there after leaving and coming back"],
     async run(walk) {
       const { page, rows, user } = walk;
       await walk.flow("brain-dump");
@@ -106,9 +138,6 @@ export const steps: AreaStep[] = [
       await state(page, "Measure the long wall", "accepted");
       await act(page, "Ask Noor for photos", "Reject");
       await state(page, "Ask Noor for photos", "rejected");
-      await act(page, "Order seeds", "Accept");
-      await act(page, "Order seeds", "Undo");
-      await state(page, "Order seeds", "undone");
       for (const title of ["Dentist", "Glaze colours named after teas"]) {
         await act(page, title, "Accept");
         await state(page, title, "accepted");
@@ -146,6 +175,61 @@ export const steps: AreaStep[] = [
       await state(page, "Measure the long wall", "undone");
       assert.deepEqual(await checklist(), []);
       await page.getByText("Start here:").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "edit the steps, save, leave, come back and undo",
+    needs: ["break a task into steps"],
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const title = "Measure the long wall";
+      const saved = async () => {
+        const [row] = await rows`select checklist from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
+        return ((row.checklist ?? []) as { text: string }[]).map((s) => s.text);
+      };
+      const reopen = async () => {
+        await walk.flow("tasks");
+        await button(title).click();
+      };
+      const undo = card(page, title).getByRole("button", { name: "Undo", exact: true });
+      const mine = ["Find the tape measure first", "Measure the width and write it down", "Put the note on the fridge"];
+      await reopen();
+      await button("Show me steps").click();
+      await act(page, title, "Edit");
+      const step = (n: number) => card(page, title).getByLabel(`Step ${n}`, { exact: true });
+      await step(1).fill("");
+      await step(1).pressSequentially(mine[0], { delay: 15 });
+      await act(page, title, "Remove step 3");
+      await act(page, title, "Add a step");
+      await step(3).pressSequentially(mine[2], { delay: 15 });
+      assert.deepEqual(await saved(), []);
+      await fits(page);
+      await act(page, title, "Save and accept");
+      await state(page, title, "accepted");
+      assert.deepEqual(await saved(), mine);
+      // Close the panel and open it again.
+      await button("Close").click();
+      await expect(page.locator("dialog")).toHaveCount(0);
+      await button(title).click();
+      await undo.waitFor();
+      // A finished task keeps its Undo too.
+      await rows`update tasks set status = 'done' where user_id = ${user.id} and title = ${title}`;
+      await reopen();
+      await undo.waitFor();
+      await expect(page.getByRole("button", { name: "Show me steps" })).toHaveCount(0);
+      await undo.click();
+      await state(page, title, "undone");
+      assert.deepEqual(await saved(), []);
+      await rows`update tasks set status = 'todo' where user_id = ${user.id} and title = ${title}`;
+      // Steps that wait are still there after a reload, ready to edit.
+      await reopen();
+      await button("Show me steps").click();
+      await act(page, title, "Edit");
+      await reopen();
+      await state(page, title, "pending");
+      await act(page, title, "Edit");
+      await step(1).scrollIntoViewIfNeeded();
+      await fits(page);
     },
   },
   {
@@ -247,6 +331,22 @@ export const steps: AreaStep[] = [
       assert.deepEqual(await read(), ["2027-01-06", "0"]);
       await rows`update tasks set title = 'Renamed' where id = ${savedId}`;
       assert.deepEqual(await ask("accept", { id: again.proposals[0].id }), { error: "stale" });
+      // Edited steps: refused when the task has another name now or nothing is left, saved and undone when it matches.
+      const plan = await make({ taskId: savedId, title: "Renamed", checklist: [step("3"), step("4")] });
+      const edit = (title: string, checklist: unknown[]) =>
+        ask("accept", { id: plan.proposals[0].id, payload: { taskId: savedId, title, checklist } });
+      const own = [{ ...step("3"), text: "My words" }, step("5")];
+      await rows`update tasks set title = 'Renamed again' where id = ${savedId}`;
+      assert.deepEqual(await edit("Renamed", own), { error: "stale" });
+      await rows`update tasks set title = 'Renamed' where id = ${savedId}`;
+      assert.deepEqual(await edit("Renamed", []), { error: "validation" });
+      assert.deepEqual(await read(), ["2027-01-06", "0"]);
+      assert.deepEqual((await edit("Renamed", own)).proposal.payload.checklist, own);
+      assert.deepEqual(await read(), ["2027-01-06", "0", "3", "5"]);
+      const [{ checklist: kept }] = await rows`select checklist from tasks where id = ${savedId}`;
+      assert.equal(kept[1].text, "My words");
+      assert.equal((await ask("undo", { id: plan.proposals[0].id })).proposal.status, "undone");
+      assert.deepEqual(await read(), ["2027-01-06", "0"]);
       const gone = await make({ taskId: crypto.randomUUID(), checklist: [step("1")] });
       assert.deepEqual(await ask("accept", { id: gone.proposals[0].id }), { error: "missing" });
       await ask("undo", { id: first.proposals[0].id });
