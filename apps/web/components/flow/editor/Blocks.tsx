@@ -34,7 +34,7 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
       <small>Drag a handle or use its arrow keys.</small>
       <output>{announcement}</output>
       {blocks.map((text, i) => {
-        const check = /^- \[([ xX])\] (.*)$/.exec(text);
+        const check = /^[-*] \[([ xX])\] (.*)$/.exec(text);
         return (
           <div className="page-block" key={i} data-block={i} data-target={target === i}>
             <Button
@@ -72,7 +72,7 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                   aria-label={check[2] || "Mark done"}
                   checked={check[1] !== " "}
                   onChange={(e) =>
-                    edit(i, "- [" + (e.target.checked ? "x" : " ") + "] " + check[2])
+                    edit(i, text[0] + " [" + (e.target.checked ? "x" : " ") + "] " + check[2])
                   }
                 />
                 <Field
@@ -104,7 +104,7 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                 value={text}
                 onChange={(e) => {
                   const { value, selectionStart } = e.currentTarget;
-                  if (/^- \[[ xX]\] .*$/.test(value)) {
+                  if (/^[-*] \[[ xX]\] .*$/.test(value)) {
                     caret.current = { index: i, offset: Math.max(0, selectionStart - 6) };
                   }
                   edit(i, value);

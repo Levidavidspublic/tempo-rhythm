@@ -72,7 +72,7 @@ export function markdownBlocks(body: string) {
     } else if (i > start && lines[i] === "" && i + 1 < lines.length) {
       blocks.push(lines.slice(start, i).join("\n"));
       start = i + 1;
-    } else if (i > start && /^- \[[ xX]\] /.test(lines[i])) {
+    } else if (i > start && /^[-*] \[[ xX]\] /.test(lines[i])) {
       blocks.push(lines.slice(start, i).join("\n"));
       start = i;
     }
