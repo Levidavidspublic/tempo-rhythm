@@ -24,18 +24,38 @@ By Sunday or Monday, also:
 
 9. **Agent rooms.** People and several agents share one conversation, with one brief.
 10. **Progress updates.** A working agent says how it is going without being asked.
-11. **Bring your own key.** Add a key, test it, and see on each answer that it was used.
+11. **Bring your own key.** One page of AI providers, like Ideavo's. Add a key, test it, and see on each answer that it was used. Subscription sign-in only where the provider allows it.
 12. **The guide.** An animated character. The person shares their screen, it sees what they see, and it talks them through one step at a time. It looks and talks. It never clicks or types for them.
+
+Added by Amit on 24 December, for the regular Tempo site, by Monday:
+
+13. **Open sign-up.** Anyone can sign up and lands on a waiting list. Amit approves by hand. A pre-approved email gets in at once.
+14. **An agent test account.** An outside agent such as Cursor signs in with an email and a password. It can spend at most $5 a day, and Amit gets an alert each time it is opened.
+
+16. **It works for its owner.** Amit imports his memories, his words and his skills, and Tempo plans his day with them or directs agents for him. One of the two is enough, and it is the gate for the closed beta. Details: tempo-wave.md, section 11b. (15 is a later goal in tempo-wave.md.)
 
 ## 2. The days
 
 | When | New | Always |
 |---|---|---|
 | Night of Wednesday 23 | Wave 0, then wave 1: goals 1 to 8, then fixes | |
-| Thursday 24 | Amit tries the eight. Wave 2: what he and the tests found, then depth | |
+| Thursday 24 | The machine was off from 05:01 to about 09:40, so the link moves to the evening. Then Amit tries the eight. Wave 2: open sign-up and the agent account (13, 14), what he and the tests found, then depth | |
 | Friday 25 and Saturday 26 | Wave 3: rooms, progress updates, bring your own key, the guide | 1 to 8 still pass |
-| Sunday 27 | A new tester's first five minutes, then polish. Nothing new after noon, except finishing 9 to 12 | everything so far still passes |
+| Sunday 27 | A new tester's first five minutes, then the craft pass (tempo-wave.md, section 8): its arrangement step may start on Friday, its paper, layers and shadows come after the features are merged. Nothing new after noon, except finishing 9 to 12 | everything so far still passes |
 | Monday 28 | Testers get it. Fixes, and anything left of 9 to 12 | everything passes |
+
+**Ideal deadline, AMIT 24 December, 18:09: Sunday morning.** Goals 1 to 14 and goal 16 half A, on the test link and tried by 10:00 Israel time on Sunday 27 December. Getting there earlier is fine. The reviews and the proof stay as they are. If something does not fit, it slips by name: first the guide (12), then goal 16 half B. Sunday is then for Amit's own test, polish and fixes.
+
+**Order of the look:** craft-base with the shadcn parts, then Today and Coach, then Calendar, Habits, Projects, Tasks and Pages. Goals 17, 18 and 19 are in tempo-wave.md, section 8b. The guide (12) and the second half of goal 16 slip before these do.
+
+**Who tries it, and when**
+
+| When | Who | Where | What must be true first |
+|---|---|---|---|
+| Friday 25 | Amit | test link | goals 1 to 8 tried signed in with the real model |
+| Saturday 26, evening | Amit and two or three people he picks | test link, each with an own account he pre-approved | sign-up works on the link, no one sees another's data, the list of known faults is written. The link has a pretend mailbox, so they need a way to get their sign-in code: `fix/tempo-link-access` says how |
+| Sunday 27 | Amit, goal 16 | test link | `wave3/tempo-self` merged |
+| Monday 28 | approved people | the regular site | G is done |
 
 A day that slips does not stop the next one. The miss is named in that day's report.
 
@@ -56,6 +76,34 @@ A day that slips does not stop the next one. The miss is named in that day's rep
 - At least three loops. At most six branches are building at any time.
 - After three rounds with no progress on one item, it is parked and named in the report. Everything else goes on.
 - A merge that fails its checks does not reach the test link. The link stays on the last merge that passed.
+
+### The loop since 24 December, 16:30
+
+```
+A  BUILD    up to nine branches, each with its own files
+              |
+B  REVIEW   a model from another company tries to break it. PASS or FAIL
+              |  FAIL: fix, three tries, then take the failing part out
+C  PROOF    a script merges it into a trial tree and runs every check
+              |  all true: it is in the draft. One false: nothing moved
+D  LINK     after each merge that a tester can notice, at the latest after five
+              |  the private test link moves to that commit
+E  REAL TRY the supervising chat uses it signed in, real AI model, computer and phone,
+              |  reload, read the rows back. A failure goes to the front of A
+              '--> A again, until the goal line works for real
+
+F  LOOK     shell first, then Today, Coach, Pages, Tasks, Jobs. From the drawing.
+              |  Each one goes through B, C, D and E like a feature
+G  LIVE     one pull request into integration, one from there to release, with
+              every required check, CodeRabbit, the database steps of docs/RELEASE.md,
+              a recorded way back, and a signed-in try of the live site afterwards
+```
+
+- A to E run now. F starts with the shell when the wave 3 base is merged. The drawing has Amit's yes. Screens follow as their feature branches merge, so that nobody polishes a file that is still being built.
+- **G has Amit's yes since 24 December, 16:31** ("I approve all of the above", in answer to: deploy to tempoflow.dev and update its live database without asking again, once every check and the supervising chat's real try pass). It holds only when all of this is true: E is green for goals 1 to 8, 13 and 14, goal 16 has passed, every required check is green on the current head, CodeRabbit approved that head, the database steps of docs/RELEASE.md passed with a backup and a tried way back, and nothing unfinished is switched on. The supervising chat says go in the inbox; the lead does not start G alone. Never `--admin`, never a direct push, never a changed check.
+- docs/RELEASE.md keeps two steps for Amit himself: the `release-approved` label and the merge of the release pull request. OPEN: he is asked whether the supervising chat may do those two for him. Until he answers, they are his.
+- "Works with a fake model" is not a pass in E. The fake model must send the same shape as the real one, including its last message that carries only the usage numbers.
+- **Demo people** in the local database: a new one with nothing, a busy one with 40 tasks, 15 pages, a full calendar week, memories and jobs, and an admin. Every polish picture is taken with the busy one and the new one. The script refuses a database that is not local.
 
 ## 4. Who does what, and where
 
@@ -153,7 +201,8 @@ The repo's quiet hours are for tickets that people run by hand. Amit asked for t
 
 | # | What | Blocks |
 |---|---|---|
-| 1 | Where testers open it on Monday, and who they are | Monday |
-| 2 | Yes to that site and its test database | Monday |
+| 1 | Yes to put it on the regular Tempo site and change that site's database, once it has passed | Monday |
+| 2 | The OpenAI interest form, so people can use their ChatGPT plan in Tempo | That sign-in only |
+| 3 | Which OpenMan feature comes first after goals 9 to 14 | Later waves |
 
 Neither blocks the first nights.

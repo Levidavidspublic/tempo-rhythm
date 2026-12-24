@@ -68,6 +68,11 @@ export const routes = {
   coach: route("/coach", "Coach", "אימון", "coach_settings"),
   chat: route("/chat", "Chat", "Chat"),
   jobs: route("/jobs", "Jobs", "Jobs"),
+  rooms: route("/rooms", "Rooms", "Rooms"),
+  room: route("/rooms/:id", "Room", "Room"),
+  needsYou: route("/needs-you", "Needs you", "Needs you"),
+  agentMap: route("/agents", "Who is doing what", "Who is doing what"),
+  guide: route("/guide", "Guide", "Guide"),
   history: route("/history", "Coach history", "שיחות קודמות", "conversations", "messages"),
   memory: route("/settings/memory", "Memory", "זיכרון", "memories"),
   importMemory: route("/settings/memory/import", "Import memory", "ייבוא זיכרונות", "memories"),
@@ -84,6 +89,7 @@ export const routes = {
   settings: route("/settings", "Settings", "הגדרות"),
   profile: route("/settings/profile", "Profile", "פרופיל"),
   preferences: route("/settings/preferences", "Preferences", "העדפות"),
+  aiKeys: route("/settings/ai-keys", "AI providers", "AI providers"),
   integrations: route("/settings/integrations", "Integrations", "חיבורים"),
   privacy: route("/settings/privacy", "Privacy", "פרטיות"),
   founder: route("/ask-founder", "Ask the founder", "שאלה למייסד"),
@@ -169,6 +175,11 @@ export const betaScreens = new Set<Screen>([
   "coach",
   "chat",
   "jobs",
+  "rooms",
+  "room",
+  "needsYou",
+  "agentMap",
+  "guide",
   "history",
   "memory",
   "importMemory",
@@ -185,6 +196,7 @@ export const betaScreens = new Set<Screen>([
   "settings",
   "profile",
   "preferences",
+  "aiKeys",
   "integrations",
   "privacy",
   "founder",
@@ -192,7 +204,8 @@ export const betaScreens = new Set<Screen>([
 
 export function betaRoute(path: string) {
   const match = resolve(path);
-  if (!match?.valid || !betaScreens.has(match.screen)) return null;
+  // The admin's screen is not a beta screen: the proxy asks for a proven admin first.
+  if (!match?.valid || !(betaScreens.has(match.screen) || match.screen === "approvals")) return null;
   const canonical = routes[match.screen].path.replace(":id", match.id);
   if (
     path === canonical ||

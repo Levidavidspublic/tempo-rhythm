@@ -127,7 +127,7 @@ export function ChatHistory(props: ChatHistoryProps) {
         </p>
       ) : null}
       {loading ? <p className="tp-xs tp-muted">{t("uc.loadingChats")}</p> : null}
-      {chats.length === 0 && !loading ? (
+      {chats.length === 0 && error ? null : chats.length === 0 && !loading ? (
         <p className="tp-xs tp-muted">{searching ? t("uc.noMatches") : t("uc.noChats")}</p>
       ) : (
         <ul

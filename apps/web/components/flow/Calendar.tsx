@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { usePlannerText } from "./Pages";
-import { BlockEditor, Plan } from "./Plan";
-import type { Row } from "@/lib/insforge/flow/contract";
+import { callToday, BlockEditor, Plan, useDay } from "./Plan";
+import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
@@ -13,6 +13,104 @@ function duringDay(cal: ReturnType<typeof calendar>, day: string) {
   return (b: Block) => b.startsAtMs < end && b.endsAtMs > start;
 }
 
+export function dragMinutes(pixels: number) {
+  return Math.round(pixels / 24) * 15;
+}
+
+function Movable({
+  item,
+  cal,
+  children,
+}: {
+  item: Block | EventRow;
+  cal: ReturnType<typeof calendar>;
+  children: ReactNode;
+}) {
+  const { run, mock, failure } = useFlow();
+  const origin = useRef<number | null>(null);
+  const [offset, preview] = useState(0);
+  const [editing, edit] = useState(false);
+  const [staleMove, markStale] = useState(false);
+  const [moved, saved] = useState(false);
+  const start = item.startsAtMs;
+  if (mock || start == null) return children;
+  const duration = (item.endsAtMs ?? start + 1800000) - start;
+  const next = start + offset * 60000;
+  const move = (startsAtMs: number) =>
+    callToday("move", {
+      kind: "localDate" in item ? "block" : "event",
+      id: item._id,
+      version: item.updatedAt,
+      startsAtMs,
+      endsAtMs: startsAtMs + duration,
+    }).catch((error) => {
+      markStale(reason(error) === "stale");
+      throw error;
+    });
+  function finish() {
+    edit(false);
+    saved(true);
+  }
+  return (
+    <div className="day-item" data-move-id={item._id}>
+      <div className="line">
+        {children}
+        <Button
+          aria-label={"Move " + item.title}
+          aria-expanded={editing}
+          className="day-handle"
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            origin.current = e.clientY;
+            saved(false);
+          }}
+          onPointerMove={(e) => {
+            if (origin.current !== null && e.isPrimary)
+              preview(dragMinutes(e.clientY - origin.current));
+          }}
+          onPointerCancel={() => {
+            origin.current = null;
+            preview(0);
+          }}
+          onPointerUp={(e) => {
+            if (origin.current === null || !e.isPrimary) return;
+            const minutes = dragMinutes(e.clientY - origin.current);
+            origin.current = null;
+            preview(0);
+            if (minutes) run(() => move(start + minutes * 60000), finish);
+            else edit(!editing);
+          }}
+          onClick={(e) => {
+            if (!e.detail) edit(!editing);
+          }}
+        >
+          {offset ? cal.time(next) : "↕ Move"}
+        </Button>
+      </div>
+      {editing && (
+        <Form
+          label="Move time"
+          after={finish}
+          submit={async (data) => move(cal.at(cal.date(start), value(data, "start")))}
+        >
+          <Field
+            type="time"
+            name="start"
+            required
+            label="New start"
+            defaultValue={cal.time(start)}
+          />
+        </Form>
+      )}
+      {staleMove && failure === "stale" && (
+        <p role="alert">The time changed in another tab. Reload to see the new time.</p>
+      )}
+      {moved && !failure && <output>Time moved.</output>}
+    </div>
+  );
+}
+
 export function Agenda({
   day,
   edit,
@@ -22,7 +120,7 @@ export function Agenda({
   edit?: (r: EventRow) => void;
   block?: (b: Block) => void;
 }) {
-  const { cal: current, rows, go } = useFlow();
+  const { cal: current, rows, go, mock } = useFlow();
   // A saved plan keeps its original day and wall times after a preference change.
   const zone = block && rows.day_plans.find((plan) => plan.localDate === day)?.timezone;
   const cal = zone ? calendar(zone) : current;
@@ -32,38 +130,56 @@ export function Agenda({
   const blocks = rows.time_blocks
     .filter(block ? (b) => b.localDate === day : duringDay(cal, day))
     .sort((a, b) => a.startsAtMs - b.startsAtMs);
-  if (!events.length && !blocks.length)
-    return <Empty>No plans yet.</Empty>;
+  if (!events.length && !blocks.length) return <Empty>No plans yet.</Empty>;
   return (
     <>
+      {!mock && (blocks.length > 0 || events.some((e) => e.startsAtMs != null)) && (
+        <small>Drag Move up or down by 15 minutes, or tap to choose a time.</small>
+      )}
       {events.map((e) => (
-        <Button key={e._id} className="text" onClick={() => (edit ? edit(e) : go("calendar"))}>
-          <small dir="auto">
-            {e.startsAtMs != null ? cal.time(e.startsAtMs) : "All day"}
-          </small>
-          <bdi>{e.title}</bdi>
-        </Button>
+        <Movable key={e._id} item={e} cal={cal}>
+          <Button className="text grow" onClick={() => (edit ? edit(e) : go("calendar"))}>
+            <small dir="auto">{e.startsAtMs != null ? cal.time(e.startsAtMs) : "All day"}</small>
+            <bdi>{e.title}</bdi>
+          </Button>
+        </Movable>
       ))}
       {blocks.map((b) => (
-        <Button
-          className="text"
-          key={b._id}
-          onClick={() => (block ? block(b) : go("plan", b.localDate))}
-        >
-          <small dir="ltr">
-            {cal.time(b.startsAtMs)} – {cal.time(b.endsAtMs)}
-          </small>
-          <bdi>{b.title}</bdi> ·{" "}
-          {b.status === "done"
-            ? "Done"
-            : b.status === "skipped"
-              ? "Skipped"
-              : "Planned"}
-        </Button>
+        <Movable key={b._id} item={b} cal={cal}>
+          <Button
+            className="text grow"
+            onClick={() => (block ? block(b) : go("plan", b.localDate))}
+          >
+            <small dir="ltr">
+              {cal.time(b.startsAtMs)} – {cal.time(b.endsAtMs)}
+            </small>
+            <bdi>{b.title}</bdi> ·{" "}
+            {b.status === "done" ? "Done" : b.status === "skipped" ? "Skipped" : "Planned"}
+          </Button>
+        </Movable>
       ))}
     </>
   );
 }
+function PlainDay({ children }: { children: ReactNode }) {
+  return children;
+}
+
+function DayPlan({ day, children }: { day: string; children: ReactNode }) {
+  const { mood, proposals, small } = useDay(day);
+  return (
+    <>
+      {mood}
+      {small || (
+        <>
+          {proposals}
+          {children}
+        </>
+      )}
+    </>
+  );
+}
+
 export function Calendar() {
   const { screen, day: today, id, prefs, cal, rows } = useFlow();
   const [day, set] = useState(id && validDay(id) ? id : today);
@@ -85,6 +201,7 @@ export function Calendar() {
         ? `${(n > 0 ? shift(month, 32) : shift(month, -1)).slice(0, 7)}-01`
         : shift(day, n * (mode === "week" ? 7 : 1))
     );
+  const Wrapper = plan ? DayPlan : PlainDay;
   return (
     <>
       {!plan && (
@@ -140,25 +257,27 @@ export function Calendar() {
           })}
         </div>
       )}
-      <div className={plan ? "plan-layout" : "stack"}>
-        {plan && <Plan key={day} day={day} />}
-        <section>
-          <h2>
-            <time dateTime={day}>{describe(day)}</time>
-          </h2>
-          <Agenda day={day} edit={plan ? undefined : edit} block={plan ? schedule : undefined} />
-          <div className="line">
-            {plan ? (
-              <Button onClick={() => schedule(null)}>Schedule block</Button>
-            ) : (
-              <Button className="primary" onClick={() => edit(null)}>
-                Add event
-              </Button>
-            )}
-            <To screen={plan ? "calendar" : "plan"} id={day} />
-          </div>
-        </section>
-      </div>
+      <Wrapper day={day} key={day}>
+        <div className={plan ? "plan-layout" : "stack"}>
+          {plan && <Plan key={day} day={day} />}
+          <section>
+            <h2>
+              <time dateTime={day}>{describe(day)}</time>
+            </h2>
+            <Agenda day={day} edit={plan ? undefined : edit} block={plan ? schedule : undefined} />
+            <div className="line">
+              {plan ? (
+                <Button onClick={() => schedule(null)}>Schedule block</Button>
+              ) : (
+                <Button className="primary" onClick={() => edit(null)}>
+                  Add event
+                </Button>
+              )}
+              <To screen={plan ? "calendar" : "plan"} id={day} />
+            </div>
+          </section>
+        </div>
+      </Wrapper>
       {event !== undefined && <EventEditor event={event} day={day} close={() => edit(undefined)} />}
       {block !== undefined && (
         <BlockEditor block={block} day={day} close={() => schedule(undefined)} />
@@ -185,8 +304,16 @@ function EventEditor({
     endTime: e?.endsAtMs != null ? cal.time(e.endsAtMs) : "",
   });
   const all = text.fields.mode === "All day";
-  const finish = () => { text.clear(); close(); };
-  if (text.review) return <Sheet close={close} label="Event">{text.review}</Sheet>;
+  const finish = () => {
+    text.clear();
+    close();
+  };
+  if (text.review)
+    return (
+      <Sheet close={close} label="Event">
+        {text.review}
+      </Sheet>
+    );
   return (
     <Sheet close={close} label="Event">
       <Form
@@ -208,22 +335,23 @@ function EventEditor({
         {text.notice}
         <Field label="Title" required name="title" {...text.title} />
         <label>
-          <input type="checkbox" checked={all} onChange={() => {
-            const { start, end } = text.fields;
-            // All-day dates have an exclusive end. Preserve the same days on a toggle.
-            const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
-            text.change({ mode: all ? "Timed" : "All day", end: nextEnd < start ? start : nextEnd });
-          }} />
+          <input
+            type="checkbox"
+            checked={all}
+            onChange={() => {
+              const { start, end } = text.fields;
+              // All-day dates have an exclusive end. Preserve the same days on a toggle.
+              const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
+              text.change({
+                mode: all ? "Timed" : "All day",
+                end: nextEnd < start ? start : nextEnd,
+              });
+            }}
+          />
           All day
         </label>
         <div className="tiles" key={String(all)}>
-          <Field
-            name="start"
-            type="date"
-            required
-            label="Starts"
-            {...text.field("start")}
-          />
+          <Field name="start" type="date" required label="Starts" {...text.field("start")} />
           {!all && (
             <Field
               name="startTime"

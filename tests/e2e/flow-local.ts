@@ -11,6 +11,8 @@ const cert = process.env.NODE_EXTRA_CA_CERTS!;
 const server = await fixture(
 	readFileSync(cert, "utf8"),
 	readFileSync(cert.replace(/\.crt$/, ".key"), "utf8"),
+	undefined,
+	process.env.INSFORGE_API_KEY,
 );
 const browser = await chromium.launch();
 const page = await browser.newPage({

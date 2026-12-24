@@ -53,7 +53,7 @@ export default function Footer() {
           </div>
         </div>
         <div className="pt-8 border-t text-center text-sm text-muted-foreground">
-          <p>© 2026 Tempo Rhythm. All rights reserved.</p>
+          <p>© 2026 Tempo Rhythm. MIT License.</p>
         </div>
       </div>
     </footer>

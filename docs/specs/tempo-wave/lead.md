@@ -5,6 +5,39 @@ branch: wave0/tempo-base  head: 116810f27e872ac25f3b12f08c9b2238a296469e (code; 
 
 The builder does not mark this work as passed. A reviewer does.
 
+## Fix round 2
+
+Branch `wave0/tempo-card-times` from `b472e7f`. Code and tests at `4a301bd5430627566821ec7bde310472bc75090f`. Local results for independent review, attempt 3 of 3.
+
+| Item | Commit | Change and test |
+|---|---|---|
+| M1 | `4a301bd` | The card shows both UTC offsets when they differ or either endpoint is within a day of a clock change. An open-ended event also shows its offset near a transition. The render tests cover Jerusalem's repeated and skipped hours, a single ambiguous start, winter to summer, and a UTC range from 10:00:05.123 to 10:00:05.456. The mounted browser fixture now requires both fractions at 390 and 1280. |
+| M2 | `4a301bd` | Display and date edits share a remainder in 0–59,999 ms. “Moving both dates across the epoch” checks the UTC preview for −55,000 and −10,000 ms and the full edited instants 86,345,000 and 86,390,000 ms on 1970-01-01. |
+
+### Test results (cloud agent sandbox)
+
+Heavy commands ran under `flock /home/user/w/heavy.lock`. The regression tests ran first against the unchanged component.
+
+| Check | Command | Exit | Result |
+|---|---|---:|---|
+| Q1 | `bun --version` | 0 | 1.3.9 |
+| Q1 | `bun install --frozen-lockfile` | 0 | 1,263 installs checked, no changes |
+| S0 | `env -u CLAUDECODE bun run test:unit` | 0 | 5,146 total, 5,143 passed, 3 existing todos |
+| Regression control | `env -u CLAUDECODE bun test tests/unit/tempo-wave-base.test.tsx -t 'both offsets\|fractional seconds\|across the epoch'` | 1 | All three new tests failed as expected on the old card. Both edited instants were 60,000 ms early. |
+| Focused | `env -u CLAUDECODE bun test tests/unit/tempo-wave-base.test.tsx` | 0 | 43 passed |
+| Q1 | `bun run lint` | 0 | 5/5 tasks |
+| Q1 | `bun run typecheck` | 0 | 5/5 tasks |
+| Q1 | `env -u CLAUDECODE bun run test` | 0 | 261 browser tests across 14 suites, including 8 card tests. Unit tests across 447 files, 5,146 passed, 3 existing todos, 0 failed |
+| Q1 | `bun run scan:forbidden-tech` | 0 | Clean |
+| Q1 | `bun run scan:ram-only-audit` | 0 | 6 hard deletes against baseline 10 |
+| Q1 | `bun run scan:design-tokens` | 0 | Arbitrary hex 2/18, raw hex 2/2 |
+| Q1 | `bun run check:notices` | 0 | 71 documented |
+| Q1 | `NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build` | 0 | Production build completed |
+| Q2 | `test 5149 -ge 5146` | 0 | Three more unit tests, none removed or newly skipped |
+| Q6 | `git diff --stat b472e7f..HEAD` and `git diff --check b472e7f..HEAD` | 0 each | Only ProposalCard.tsx, ProposalCard.browser.ts, tempo-wave-base.test.tsx and this lead report |
+
+The route calls for Q1, Q2 and Q6 in this round. The earlier database and walk results below belong to prior rounds.
+
 ## Fix round 1
 
 The review is `review-wave0-tempo-base.md`, at 450927a. This section is the current state. The sections below it are the first round, kept as they were, except the fixture count (S2).

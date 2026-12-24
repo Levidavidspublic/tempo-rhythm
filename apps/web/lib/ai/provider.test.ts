@@ -195,4 +195,10 @@ describe("prices", () => {
     expect(costOf("no-such-model", 1000, 1000)).toBe(0.004);
     expect(priceFor("fake").known).toBe(true);
   });
+
+  test("DeepSeek V4.1 Flash is booked at its checked price", () => {
+    const model = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+    expect(priceFor(model)).toEqual({ inPer1k: 0.0002, outPer1k: 0.0006, known: true, reasoning: true });
+    expect(costOf(model, 1_000_000, 1_000_000)).toBe(0.8);
+  });
 });

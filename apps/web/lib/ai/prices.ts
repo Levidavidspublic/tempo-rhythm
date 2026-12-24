@@ -17,6 +17,8 @@ export const FALLBACK_PER_1K = 0.002;
 
 export const MODEL_INFO: Readonly<Record<string, ModelInfo>> = {
   fake: { inPer1k: 0, outPer1k: 0, reasoning: true },
+  // DeepInfra, checked on 23 December 2026: $0.20 per million tokens in, $0.60 out.
+  "deepseek-ai/DeepSeek-V4.1-Flash-1214": { inPer1k: 0.0002, outPer1k: 0.0006 },
 };
 
 export type PriceLookup = {

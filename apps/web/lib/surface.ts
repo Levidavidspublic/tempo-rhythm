@@ -181,6 +181,9 @@ export function sameOriginSignOut(request: Request) {
     !request.headers.has("next-action");
 }
 
+/** The wave 3 areas, each with its own POST /api/flow/<area> (docs/specs/tempo-wave/wave3.md). */
+export const wave3Areas = ["rooms", "updates", "keys", "guide"] as const;
+
 /**
  * The API paths an approved beta session may POST to. Exact paths only. Each route checks the
  * session again itself. Everything else stays closed (docs/contracts/tempo-wave.md section 3).
@@ -190,7 +193,33 @@ export const BETA_API_POSTS: ReadonlySet<string> = new Set([
   "/api/chat",
   "/api/sources/upload",
   "/api/sources/link",
+  ...wave3Areas.map((area) => `/api/flow/${area}`),
+  "/api/rooms",
+  "/api/ai-keys",
 ]);
+
+/** Signed in but not approved: these screens answer 404, so the person is not told that they exist. */
+export const HIDDEN_FROM_PENDING: ReadonlySet<string> = new Set([
+  "/chat",
+  "/jobs",
+  "/rooms",
+  "/needs-you",
+  "/agents",
+  "/settings/ai-keys",
+  "/guide",
+]);
+
+/** One room's address, an id and nothing else. Hidden in the same way. */
+export const ROOM_PATH = /^\/rooms\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/**
+ * The access area. Its handler lives beside the sign-in pages, so the proxy sends this address there.
+ * A person who waits may ask here too, and the route tells them only that they wait.
+ */
+export const ACCESS_PATH = "/api/flow/access";
+export const ACCESS_ROUTE = "/sign-in/access";
+/** The admin's one screen. The proxy opens it for a proven admin only, and 404s it for everyone else. */
+export const ACCESS_ADMIN_PATH = "/admin/approvals";
 
 /** The wake-up address. A scheduler calls it, so it has a secret header and no session. */
 export const TICK_PATH = "/api/flow/tick";

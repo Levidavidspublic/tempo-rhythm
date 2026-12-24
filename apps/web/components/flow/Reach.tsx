@@ -1,14 +1,190 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fail, ulid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
-import { Button, Empty, Field, Form, useFlow, value } from "./ui";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import {
+  askPush,
+  checkPush,
+  type PushProblem,
+  pushProblem,
+  pushWords,
+  stopPush,
+  subscribePush,
+} from "@/lib/reach/browser";
+import type { ReachItem, ReachKind, ReachSettings } from "@/lib/reach/types";
+import type { Screen } from "./routes";
+import { Button, Empty, Field, Form, Select, useFlow, value } from "./ui";
+
+type Reach = { items: ReachItem[]; settings: ReachSettings };
+const said: Record<ReachKind, { from: string; open: string; screen: Screen; later: number }> = {
+  morning: { from: "Morning plan", open: "See my plan", screen: "plan", later: 60 },
+  start: { from: "Time to start", open: "Start", screen: "tracking", later: 10 },
+  evening: { from: "Evening wrap-up", open: "Write a line", screen: "daily", later: 60 },
+  job: { from: "From a job", open: "Open jobs", screen: "jobs", later: 60 },
+};
+
+const dropPush = (push: PushSubscriptionJSON) => callFlow("reach", "unsubscribe", { ...push });
+
+/** The coach's messages. Looks again every minute, on return to the page, and when a browser message comes in. */
+function useReach() {
+  const { mock, cal } = useFlow();
+  const [reach, setReach] = useState<Reach>();
+  const [lost, setLost] = useState(false);
+  /** This browser gets the messages of the signed-in person. */
+  const [here, setHere] = useState(false);
+  const turn = useRef(0);
+  const zone = cal.timeZone;
+  const load = useCallback(async () => {
+    const mine = ++turn.current;
+    try {
+      const [{ items }, first] = await Promise.all([
+        callFlow<{ items: ReachItem[] }>("reach", "inbox"),
+        callFlow<{ settings: ReachSettings }>("reach", "settings"),
+      ]);
+      let { settings } = first;
+      // The coach keeps the same clock as the screen.
+      if (settings.timezone !== zone)
+        ({ settings } = await callFlow<{ settings: ReachSettings }>("reach", "settings", {
+          change: { timezone: zone },
+        }));
+      if (mine !== turn.current) return;
+      setReach({ items, settings });
+      setLost(false);
+    } catch {
+      if (mine === turn.current) setLost(true);
+    }
+    // Someone else may have used this browser before. Then it stops getting their messages.
+    const ours = await checkPush(
+      async (endpoint) =>
+        (await callFlow<{ here: boolean }>("reach", "settings", { endpoint })).here === true,
+      dropPush
+    ).catch(() => null);
+    if (ours !== null && mine === turn.current) setHere(ours);
+  }, [zone]);
+  useEffect(() => {
+    if (mock) return;
+    void load();
+    const look = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const timer = setInterval(look, 60_000);
+    const worker = navigator.serviceWorker;
+    document.addEventListener("visibilitychange", look);
+    worker?.addEventListener("message", look);
+    return () => {
+      turn.current++;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+      worker?.removeEventListener("message", look);
+    };
+  }, [mock, load]);
+  return { reach, lost, load, here };
+}
+
+/** One tap: quiet until tomorrow, or back again. */
+function Pause({ settings, done }: { settings: ReachSettings; done: () => void }) {
+  const { run, cal, day } = useFlow();
+  const paused = (settings.pausedUntil ?? 0) > Date.now();
+  const set = (pausedUntil: number | null) =>
+    run(() => callFlow("reach", "settings", { change: { pausedUntil } }), done);
+  return paused ? (
+    <div className="line">
+      <p className="quiet grow">The coach is quiet until tomorrow.</p>
+      <Button onClick={() => set(null)}>Resume</Button>
+    </div>
+  ) : (
+    <Button className="reach-pause" onClick={() => set(cal.startOfDay(shift(day, 1)))}>
+      Pause for today
+    </Button>
+  );
+}
+
+export function CoachMessage({
+  item,
+  answer,
+}: {
+  item: ReachItem;
+  answer: (action: "open" | "snooze" | "skip") => void;
+}) {
+  const { cal } = useFlow();
+  const { from, open, later } = said[item.kind];
+  return (
+    <>
+      <div className="line">
+        <h2 className="eyebrow">{from}</h2>
+        <small>
+          <time dateTime={new Date(item.sentAt).toISOString()}>{cal.time(item.sentAt)}</time>
+        </small>
+      </div>
+      <p dir="auto" className="reach-said">
+        {item.body}
+      </p>
+      <div className="line">
+        <Button className="primary" onClick={() => answer("open")}>
+          {open}
+        </Button>
+        <Button onClick={() => answer("snooze")}>
+          {later === 10 ? "In 10 minutes" : "In an hour"}
+        </Button>
+        <Button onClick={() => answer("skip")}>Skip this one</Button>
+      </div>
+    </>
+  );
+}
+
+/** A message from the last 18 hours that has no answer yet. Older ones only stay in the list. */
+const newest = (reach?: Reach) =>
+  reach?.items.find((i) => i.state === "sent" && i.sentAt > Date.now() - 18 * 3600_000);
+
+/** One message at a time, so it stays calm. */
+function Newest({ reach, load }: { reach?: Reach; load: () => void }) {
+  const { run, go } = useFlow();
+  const item = newest(reach);
+  const paused = (reach?.settings.pausedUntil ?? 0) > Date.now();
+  return (
+    // The box is always there, so a screen reader hears a message that arrives later.
+    <div className="reach" aria-live="polite" data-loaded={reach ? "" : undefined}>
+      {reach && (item || paused) && (
+        <section className="reach-card">
+          {item && (
+            <CoachMessage
+              item={item}
+              answer={(action) =>
+                run(
+                  () =>
+                    callFlow("reach", "answer", {
+                      id: item.id,
+                      action,
+                      ...(action === "snooze" && { minutes: said[item.kind].later }),
+                    }),
+                  () => {
+                    if (action === "open")
+                      go(said[item.kind].screen, (item.kind === "start" && item.targetId) || undefined);
+                    else load();
+                  }
+                )
+              }
+            />
+          )}
+          <Pause settings={reach.settings} done={load} />
+        </section>
+      )}
+    </div>
+  );
+}
 
 export function Reminders() {
   const { rows, answers, answer, cal, day, go } = useFlow();
+  const { reach, load } = useReach();
+  // The coach says a reminder's words when the time comes. Do not say them twice on one screen.
+  const shown = newest(reach)?.body;
   return (
     <>
+      <Newest reach={reach} load={load} />
       {rows.nags.map((n) => {
         const phrase = n.phrases?.find((p) => p.status === "accepted");
         if (!n.enabled || !phrase || (answers[n._id]?.until ?? 0) > Date.now()) return null;
+        if (shown?.startsWith(phrase.text)) return null;
         return (
           <section key={n._id}>
             <p dir="auto">{phrase.text}</p>
@@ -101,17 +277,167 @@ export function Nags() {
     </>
   );
 }
+const states: Record<ReachItem["state"], string> = {
+  sent: "New",
+  snoozed: "Comes back",
+  opened: "Opened",
+  skipped: "Skipped",
+};
+
+export function BrowserMessages({
+  settings,
+  here,
+  load,
+}: {
+  settings: ReachSettings;
+  here: boolean;
+  load: () => void;
+}) {
+  const { run } = useFlow();
+  const [problem, setProblem] = useState<PushProblem | null>(null);
+  const { pushKey } = settings;
+  useEffect(() => setProblem(pushProblem(pushKey)), [pushKey]);
+  const on = here && settings.browserOn;
+  return (
+    <section>
+      <h2>Messages from this browser</h2>
+      <p>
+        {on
+          ? "On. The coach can reach you here when Tempo is closed."
+          : "Off. Turn this on to hear from the coach when Tempo is closed."}
+      </p>
+      {problem && <p className="quiet">{pushWords[problem]}</p>}
+      {on ? (
+        <Button onClick={() => run(() => stopPush(dropPush), load)}>Turn off here</Button>
+      ) : (
+        (!problem || problem === "failed") &&
+        pushKey && (
+          <Button
+            onClick={async () => {
+              const refused = await askPush(pushKey);
+              setProblem(refused);
+              if (refused) return;
+              run(
+                async () =>
+                  setProblem(
+                    await subscribePush(pushKey, (push) => callFlow("reach", "subscribe", { ...push }))
+                  ),
+                load
+              );
+            }}
+          >
+            Turn on here
+          </Button>
+        )
+      )}
+    </section>
+  );
+}
+
+function CoachSettings({ settings, load }: { settings: ReachSettings; load: () => void }) {
+  const { prefs, preferences } = useFlow();
+  const wanted = prefs.inAppNotifications !== false;
+  return (
+    <section>
+      <h2>When the coach writes first</h2>
+      <p id="reach-hint">
+        A morning plan, a nudge when a block starts and an evening wrap-up. Keep the morning and
+        evening outside your quiet hours.
+      </p>
+      {settings.slowed && (
+        <p className="quiet">
+          You get fewer messages for now. Open one, and the usual pace comes back.
+        </p>
+      )}
+      <Pause settings={settings} done={load} />
+      <Form
+        className="reach-times"
+        after={load}
+        submit={async (d) => {
+          await callFlow("reach", "settings", {
+            change: {
+              morningAt: value(d, "morningAt"),
+              eveningAt: value(d, "eveningAt"),
+              quietFrom: value(d, "quietFrom"),
+              quietTo: value(d, "quietTo"),
+              maxPerDay: Number(value(d, "maxPerDay")),
+            },
+          });
+          if (d.has("app") !== wanted) await preferences({ inAppNotifications: d.has("app") });
+        }}
+      >
+        <label>
+          <input type="checkbox" name="app" defaultChecked={wanted} />
+          Let the coach write first
+        </label>
+        <fieldset className="reach-grid" aria-describedby="reach-hint">
+          <Field required type="time" name="morningAt" label="Morning plan" defaultValue={settings.morningAt} />
+          <Field required type="time" name="eveningAt" label="Evening wrap-up" defaultValue={settings.eveningAt} />
+          <Field required type="time" name="quietFrom" label="Quiet from" defaultValue={settings.quietFrom} />
+          <Field required type="time" name="quietTo" label="Quiet until" defaultValue={settings.quietTo} />
+          <Select
+            name="maxPerDay"
+            label="At most in a day"
+            items={{ 1: "1 message", 2: "2 messages", 3: "3 messages", 4: "4 messages", 5: "5 messages" }}
+            defaultValue={settings.maxPerDay}
+          />
+        </fieldset>
+      </Form>
+      <p className="quiet">
+        Times are in <bdi dir="ltr">{settings.timezone}</bdi>.
+      </p>
+    </section>
+  );
+}
+
 export function Notifications() {
-  const { rows, run, uid, client, prefs, preferences } = useFlow();
+  const { rows, run, uid, client, mock, cal, day } = useFlow();
+  const { reach, lost, load, here } = useReach();
+  const waiting = newest(reach);
+  const earlier = reach?.items.filter((i) => i !== waiting) ?? [];
+  const when = (ms: number) => (cal.date(ms) === day ? "" : `${cal.date(ms)} `) + cal.time(ms);
   return (
     <>
-      <Button
-        disabled={!rows.notifications.some((n) => !n.readAt)}
-        onClick={() => run(() => client.markAllNotificationsRead(uid))}
-      >
-        Mark all as read
-      </Button>
-      {!rows.notifications.length && <Empty />}
+      <Newest reach={reach} load={load} />
+      {mock && <p className="quiet">The coach does not write first in practice.</p>}
+      {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}
+      {lost && !reach && (
+        <section>
+          <p>The coach’s messages didn’t load.</p>
+          <Button onClick={() => void load()}>Try again</Button>
+        </section>
+      )}
+      {(!!earlier.length || (reach && !waiting && !rows.notifications.length)) && (
+        <section>
+          <h2>From the coach</h2>
+          {!earlier.length && (
+            <Empty>Nothing yet. The coach writes in the morning, when a block starts and in the evening.</Empty>
+          )}
+          {!!earlier.length && (
+            <ul className="reach-list">
+              {earlier.map((item) => (
+                <li key={item.id}>
+                  <small>
+                    {said[item.kind].from} · {when(item.sentAt)} · {states[item.state]}
+                    {item.state === "snoozed" && ` at ${when(item.dueAt)}`}
+                  </small>
+                  <p dir="auto" className="reach-said">
+                    {item.body}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {!!rows.notifications.length && (
+        <Button
+          disabled={!rows.notifications.some((n) => !n.readAt)}
+          onClick={() => run(() => client.markAllNotificationsRead(uid))}
+        >
+          Mark all as read
+        </Button>
+      )}
       {rows.notifications.map((n) => (
         <section key={n._id}>
           <h3 dir="auto">{n.title}</h3>
@@ -125,25 +451,8 @@ export function Notifications() {
           )}
         </section>
       ))}
-      <section>
-        <h2>Alert preferences</h2>
-        <p>Delivery is off in the prototype.</p>
-        <Form
-          className="set-card"
-          submit={(d) =>
-            preferences({ emailReminders: d.has("email"), inAppNotifications: d.has("app") })
-          }
-        >
-          <label>
-            <input type="checkbox" name="email" defaultChecked={prefs.emailReminders} />
-            Email reminders
-          </label>
-          <label>
-            <input type="checkbox" name="app" defaultChecked={prefs.inAppNotifications} />
-            In-app notifications
-          </label>
-        </Form>
-      </section>
+      {reach && <CoachSettings settings={reach.settings} load={load} />}
+      {reach && <BrowserMessages settings={reach.settings} here={here} load={load} />}
     </>
   );
 }

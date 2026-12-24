@@ -70,6 +70,8 @@ export function editFields({ kind, payload: p }: Proposal, cal: Cal): EditField[
 const inField = (v: string, type?: EditField["type"]) =>
   type === "area" ? v.replace(/\r\n?/g, "\n") : v.replace(/[\r\n]/g, "");
 
+const withinMinute = (ms: number) => ((ms % 60000) + 60000) % 60000;
+
 /** The payload with only the fields the person changed. The database checks it again. */
 export function editedPayload(
   proposal: Proposal,
@@ -108,7 +110,7 @@ export function editedPayload(
   if (kind === "event" && typeof payload.startsAtMs === "number") {
     // The form shows minutes. On another day, an unchanged clock time keeps its seconds too.
     const rest = (time: string, ms: unknown) =>
-      typeof ms === "number" && !changed(time) ? ms % 60000 : 0;
+      typeof ms === "number" && !changed(time) ? withinMinute(ms) : 0;
     if (changed("day", "time"))
       next.startsAtMs = cal.at(values.day, values.time) + rest("time", payload.startsAtMs);
     if (changed("endDay", "endTime")) {
@@ -126,10 +128,32 @@ function heading({ kind, title, payload: p }: Proposal) {
   return (kind === "memory" ? text(p.content).slice(0, 200) : text(p.title)).trim() || title;
 }
 
-/** A day and a time, with the seconds when there are any. */
-function moment(ms: number, cal: Cal) {
-  const seconds = Math.floor(ms / 1000) % 60;
-  return `${cal.date(ms)} ${cal.time(ms)}${seconds ? `:${String(seconds).padStart(2, "0")}` : ""}`;
+function moment(ms: number, cal: Cal, offset = "") {
+  const rest = withinMinute(ms);
+  const seconds = rest ? `:${String(Math.floor(rest / 1000)).padStart(2, "0")}` : "";
+  const fraction = rest % 1000 ? `.${String(rest % 1000).padStart(3, "0")}` : "";
+  return `${cal.date(ms)} ${cal.time(ms)}${seconds}${fraction}${offset}`;
+}
+
+function eventRange(start: number, end: number | null, cal: Cal) {
+  const formatter = new Intl.DateTimeFormat("en", {
+    timeZone: cal.timeZone,
+    timeZoneName: "longOffset",
+  });
+  const offset = (ms: number) =>
+    formatter.formatToParts(ms).find((part) => part.type === "timeZoneName")?.value
+      .replace(/^GMT/, "").replace(/:00$/, "") || "+00";
+
+  // Check both sides of each endpoint, even for an open-ended event or two
+  // instants in the same occurrence of a repeated hour. Shifts can be less than an hour.
+  const nearChange = (ms: number, at: string) =>
+    offset(ms - 86400000) !== at || offset(ms + 86400000) !== at;
+  const first = offset(start);
+  const last = end === null ? first : offset(end);
+  const show = first !== last || nearChange(start, first) || (end !== null && nearChange(end, last));
+  const from = moment(start, cal, show ? ` ${first}` : "");
+  if (end === null) return `${from}, no end time`;
+  return `${from} – ${moment(end, cal, show ? ` ${last}` : "")}`;
 }
 
 /** One line with the rest of what Accept saves: when, how long, and the small fields. */
@@ -141,8 +165,7 @@ function details({ kind, payload: p }: Proposal, cal: Cal) {
       const last = shift(text(p.endDate), -1);
       return `${first === last ? first : `${first} – ${last}`}, all day`;
     }
-    const end = typeof p.endsAtMs === "number" ? ` – ${moment(p.endsAtMs, cal)}` : ", no end time";
-    return moment(p.startsAtMs, cal) + end;
+    return eventRange(p.startsAtMs, typeof p.endsAtMs === "number" ? p.endsAtMs : null, cal);
   }
   const facts =
     kind === "block"
