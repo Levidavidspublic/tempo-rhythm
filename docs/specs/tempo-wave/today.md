@@ -481,3 +481,165 @@ None.
 ### UNKNOWN
 
 Lead review and hosted behavior. Everything here used the local sandbox.
+
+## Fix round 2
+
+WALK · 2026-12-24 · wave1/tempo-today · code head 009f7ac · attempt 3 of 3
+
+M1 (review S4) supersedes round 1's temporary checkbox. The saved choice belongs to the owner and local date. It marks only the two-minute step. The task stays open.
+
+| Commit | Change and test |
+|---|---|
+| d26226a | Added a rendering test for matching a general line by text and walk checks for a task tick, task details, return, reload, database read, privacy and untick. |
+| 5441df4 | Added day_plans.done_keys to the unmerged Today migration and its archival undo. The new flow_today operation set_step takes date, key and done. It updates one key on the owner's small plan. A key is an owned task UUID or one of the three general step texts. open_day returns plan.doneKeys. SQL checked repeat writes, unticking one of two keys and a separate date. |
+| 009f7ac | Today and Calendar share the same controlled checklist. It shows “Saving…” during the write and “Done for today” on confirmation. The existing Workspace write lock protects navigation during the request. |
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9, AI_PROVIDER=fake. Heavy commands ran one at a time through `/home/user/w/heavy`. Q1 used `bash /tmp/todayR2/check` under that wrapper. The lead runs the full suite and build on the merged tree.
+
+| Gate | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1–P5 | Same preflight commands as above, including `git merge-base --is-ancestor b472e7f HEAD` | 0 | Existing branch, scoped paths, 20261223110000, fake provider, four key names unset |
+| Q1 | `bun --version` | 0 | 1.3.9 |
+| Q1 | `bun install --frozen-lockfile` | 0 | No changes |
+| Q1 | `bun run lint` | 0 | 5 successful tasks, web 65 warnings and 71 infos |
+| Q1 | `bun run typecheck` | 0 | 5 successful tasks |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0, 1, 0 | Before 5 passed. New test failed before implementation. After 6 passed, 0 failed, 19 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four exited 0 |
+| Q2 | `git show "$ref:tests/unit/wave-today.test.tsx" \| grep -c '^test('` and `git grep -E '(test\|it\|describe)\.(skip\|only\|todo)\(' "$ref" -- tests \| wc -l` | 0 | b472e7f, dd57517, HEAD had 1, 5, 6 Today tests and 29 skip/only/todo calls each. No other test file changed. Original S0 5,146, previous full run 5,150. Current full count awaits lead. |
+| Q3 | `/home/user/w/heavy bash /tmp/todayR2/pg` | 0 | PostgreSQL 16 socket only, port 55510. Fresh initdb, local stub, 48 migrations, all 17 available undos in reverse, 17 reapplied, then Today undo and reapply again |
+| Q4 | Same script, separate `psql -XqAt -v ON_ERROR_STOP=1` count joining day_plans and tasks on owner with `t.id::text=any(p.done_keys)` and `t.status='todo'` | 0 | A=1 |
+| Q5 | Same script, B's `jsonb_array_length(flow_today(...,'open_day',...)#>'{plan,doneKeys}')` | 0 | B=0 |
+| Q6 | `git diff --stat b472e7f..HEAD`, `git diff --check b472e7f..HEAD`, `git diff --diff-filter=D --name-only b472e7f..HEAD` | 0 | Ten allowed files, no whitespace errors or deletions |
+| Q7 | `/home/user/w/heavy bash /tmp/todayR2/walk` (expanded below) | 0 | 40 PASS lines including 22 Today steps. No failures or skipped steps. |
+
+### Walk and screenshots
+
+At each width the walk ticked Sketch, opened the same task, returned to Today, checked the box state, reloaded and found “Done for today”. A separate database query found the task ID on the day plan and the task still in todo. B's open_day returned no keys and no matching ID. The walk then unticked Sketch and reloaded to verify that both the tick and the words cleared. I inspected the four screenshots below.
+
+```text
+/home/user/w/heavy env -u CLAUDECODE AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 TEMPO_WALK_AREAS=today PG_BIN=/usr/lib/postgresql/16/bin bun scripts/tempo-walk.ts
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+playwright-report/tempo-walk-YZUr8S
+playwright-report/tempo-walk-YZUr8S/1280-today-open-small-task.jpg
+playwright-report/tempo-walk-YZUr8S/1280-today-untick-small-step.jpg
+playwright-report/tempo-walk-YZUr8S/390-today-open-small-task.jpg
+playwright-report/tempo-walk-YZUr8S/390-today-untick-small-step.jpg
+```
+
+### Failure output before the fix
+
+The new unit test on the old UI exited 1. Last 20 lines follow.
+
+```text
+(pass) a pending card expires at its start while an accepted card keeps its undo window
+68 | test("general steps show today's saved completion only on the matching line", () => {
+69 |   const html = renderToStaticMarkup(createElement(SmallSteps, {
+70 |     titles: [], doneKeys: ["Rest your eyes for a moment"], onStep: () => {},
+71 |   }));
+72 |   const lines = html.split("<li>").slice(1);
+73 |   expect(lines[1]).toContain("checked");
+                        ^
+error: expect(received).toContain(expected)
+
+Expected to contain: "checked"
+Received: "<label><input type=\"checkbox\"/>Rest your eyes for a moment</label></li>"
+
+      at <anonymous> (/home/user/w/wave1-tempo-today/tests/unit/wave-today.test.tsx:73:20)
+(fail) general steps show today's saved completion only on the matching line [16.00ms]
+
+ 5 pass
+ 1 fail
+ 17 expect() calls
+Ran 6 tests across 1 file. [836.00ms]
+```
+
+The first scratch SQL harness used the wrong path for the extra Today undo. After correcting that path, the probe reproduced the missing column on the old migration. Both exited 1 before the implementation. The final script exited 0.
+
+```text
+waiting for server to start.... done
+server started
+applied 48
+psql: error: insforge/undo/insforge/migrations/20261223110000_today-day.sql: No such file or directory
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+applied 48
+reapplied
+{"plan": {"id": "1c77bd9a-19ca-45e3-b98a-4a71e20648bf", "date": "2026-12-24", "mode": "small", "mood": 1}}
+{"error": "validation"}
+ERROR:  column p.done_keys does not exist
+LINE 1: ...026-12-24' and t.status='todo' and t.id::text=any(p.done_key...
+                                                             ^
+waiting for server to shut down.... done
+server stopped
+```
+
+### Changed through code head
+
+```text
+ apps/web/components/flow/Calendar.tsx            | 250 +++++++++---
+ apps/web/components/flow/Plan.tsx                | 260 ++++++++++--
+ apps/web/components/flow/Today.tsx               |  74 +++-
+ apps/web/components/flow/areas/today.css         |  61 +++
+ apps/web/lib/server/ops/flow/today.ts            |  12 +-
+ docs/specs/tempo-wave/today.md                   | 483 +++++++++++++++++++++++
+ insforge/migrations/20261223110000_today-day.sql | 298 ++++++++++++++
+ insforge/undo/today_day.sql                      |  18 +
+ scripts/walk/today.ts                            | 344 +++++++++++++++-
+ tests/unit/wave-today.test.tsx                   |  57 +++
+ 10 files changed, 1745 insertions(+), 112 deletions(-)
+```
+
+### Done
+
+WALK · Local implementation and checks recorded for independent review. No push, merge or deployment.
+
+### Needs me
+
+None. The lead should apply the revised Today migration on the merged tree. A database with the earlier draft already applied needs the updated migration before the new client can use it.
+
+### UNKNOWN
+
+Independent review, merged full suite and standalone build, and hosted behavior.
