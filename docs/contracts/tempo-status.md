@@ -18,8 +18,8 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave2/tempo-access merged ec9bc1b (merge 36bf7c5; Astra re-review 2 PASS; merge-proof PASS: every line true, walk 267 PASS with today run again alone 40 PASS)
-  wave2/tempo-today PARKED at cac8910 after three tries (final re-review FAIL 1, only D1: changing the Day in the plan editor when the plan zone differs from the person's). wave2/tempo-today-trim: Opus review FAIL 1 at 5aaae3d (D1-out works; "Suggest my day" still drops an open draft without a word). Fix round 1 (attempt 2 of 3, Astra): no "Suggest my day" while a draft is open
-  wave2/tempo-jobs MERGED at 2c2d1f8 (merge fe155b5): Cursor re-review 2 PASS; merge-proof every line true after one lone rerun of a browser test that ran past its 5 s limit under load (22 pass alone)
+  wave2/tempo-today PARKED at cac8910 after three tries (final re-review FAIL 1, only D1: changing the Day in the plan editor when the plan zone differs from the person's). wave2/tempo-today-trim fix round 1 DONE at ea72435 (no "Suggest my day" while a draft is open); Opus re-review running
+  wave2/tempo-jobs MERGED at 2c2d1f8 (merge fe155b5). LEAD ERROR: one jobs unit test fails on the merged wave branch (wave-jobs.test.tsx, a corrected retry: calls 1 not 2; passes 45/45 on the jobs branch alone, so jobs meeting the merged access code). The jobs proof's habit browser test failed first and stopped the test command before the unit suite; I reran only that file. fix/tempo-jobs-after-access (Astra) running; every proof waits for it
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
   wave3/tempo-base DONE at f6da6ea: the wave branch merged in (three files kept both sides), the agent account refused on rooms, keys and billing in proxy.ts; access walk and area walks pass. Astra review of the merge and refusal running; then the proof
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
@@ -27,6 +27,7 @@ TEST LINK up on fe155b5 (private; moved 15:13 after the jobs merge, same address
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+15:58 link-access proof: every line true but one unit test, a JOBS test that fails alone on the merged wave branch too. My error in the jobs merge (see the jobs line). Fix branch running; merge-proof now lists every failing test, and a rerun after a test failure reruns the whole test command. Link-access and coach proofs wait for the fix. Demo people DONE, Opus review running. Today trim fix 1 DONE, re-review running
 15:16 COACH PASS (M1 and M3, f02d2ca); its proof runs after link-access. After coach and today merge, wave3/tempo-self starts
 15:13 link up on fe155b5 (key in no log). fix/tempo-link-access Astra review PASS, merge proof running; the link moves again after it passes. Base sync3 DONE (f6da6ea), Astra review running
 15:10 link moving to fe155b5 (jobs merged; backup link/backups/live-20261224-1504). Demo people (Cursor) running. Today trim review FAIL 1, fix round 1 started
