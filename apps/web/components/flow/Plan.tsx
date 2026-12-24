@@ -1,4 +1,5 @@
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   type Proposal,
   type Details,
@@ -31,7 +32,8 @@ type DayState = {
 };
 type Cards = { proposals: Proposal[] };
 
-export function cardDeadline(p: Proposal) {
+export function cardDeadline(p: Proposal, drafts?: ReadonlySet<string>) {
+  if (p.status === "pending" && drafts?.has(p.id)) return Infinity;
   if (p.status === "pending") return Number(p.payload.startsAtMs);
   return p.status === "accepted" ? p.undoUntil ?? 0 : 0;
 }
@@ -69,22 +71,71 @@ export function dayProposal(card: Proposal, planZone: string, preference: string
   return {
     proposal: { ...card, payload: preview.editorPayload, why },
     cal: calendar(planZone),
+    dayNote: planZone === preference ? undefined :
+      `Your plan uses ${planZone} time and your setting is ${preference}. To move this to another day, accept it first, then move the block on your plan.`,
     repair: card.status === "pending" && preview.repair,
   };
 }
 
-function DayCard({ card, planZone }: { card: Proposal; planZone: string }) {
+function DayCard({ card, planZone, onEdit }: {
+  card: Proposal;
+  planZone: string;
+  onEdit: (id: string, editing: boolean) => void;
+}) {
   const flow = useFlow();
   const { cal: { timeZone: preference }, screen, run } = flow;
-  const { proposal, cal, repair } = useMemo(
+  const { proposal, cal, repair, dayNote } = useMemo(
     () => dayProposal(card, planZone, preference, screen),
     [card, planZone, preference, screen]
   );
+  const root = useRef<HTMLDivElement>(null);
+  const [form, setForm] = useState<HTMLFormElement | null>(null);
+  const [notice, setNotice] = useState("");
+  // ProposalCard owns the form and has no edit-mode or field customization props.
+  // Keep its original day in FormData for Start and Minutes, without a date picker.
+  useEffect(() => {
+    const node = root.current;
+    if (!node || card.status !== "pending") return;
+    let current: HTMLFormElement | null = null;
+    const sync = () => {
+      const next = node.querySelector("form");
+      const day = next?.querySelector<HTMLInputElement>('input[name="day"][type="date"]');
+      if (dayNote && day) day.type = "hidden";
+      if (current === next) return;
+      current = next;
+      setForm(next);
+      setNotice("");
+      onEdit(card.id, !!next);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(node, { childList: true, subtree: true, attributeFilter: ["type"] });
+    return () => {
+      observer.disconnect();
+      if (current) onEdit(card.id, false);
+    };
+  }, [card.id, card.status, dayNote, onEdit]);
   const style = planZone === preference ? undefined : {
     "--tp-start-zone": JSON.stringify(`(${planZone})`),
   } as CSSProperties;
   return (
-    <div className={repair ? "day-repair" : undefined} style={style}>
+    <div ref={root} className={repair ? "day-repair" : undefined} style={style}
+      onSubmitCapture={(event) => {
+        if (!form) return;
+        const duration = Number(new FormData(form).get("minutes"));
+        if (duration < 5 || duration > 720) {
+          event.preventDefault();
+          event.stopPropagation();
+          setNotice("Choose 5 to 720 minutes, then try again.");
+        } else {
+          setNotice("");
+        }
+      }}
+    >
+      {form && createPortal(<>
+        {dayNote && <p className="day-note">{dayNote}</p>}
+        {notice && <p role="alert">{notice}</p>}
+      </>, form)}
       <Context.Provider value={{ ...flow, cal }}>
         <ProposalCard area="today" proposal={proposal} />
       </Context.Provider>
@@ -102,6 +153,11 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
   const [cards, show] = useState<Proposal[]>([]);
+  const drafts = useRef(new Set<string>());
+  const onEdit = useCallback((id: string, editing: boolean) => {
+    if (editing) drafts.current.add(id);
+    else if (drafts.current.delete(id)) show(previous => [...previous]);
+  }, []);
   const [expired, setExpired] = useState(false);
   const [full, noSpace] = useState(false);
   const [error, failed] = useState(false);
@@ -119,7 +175,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
         failed(false);
         const now = Date.now();
         setExpired(list.proposals.some((p) => p.status === "pending" && cardDeadline(p) <= now));
-        show(list.proposals.filter((p) => cardDeadline(p) > now &&
+        show(list.proposals.filter((p) => cardDeadline(p, drafts.current) > now &&
           (p.status !== "pending" || (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today))));
       })
       .catch(() => {
@@ -131,12 +187,13 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
   }, [date, mock, rows.tasks, today, zone]);
   useEffect(() => {
     if (!cards.length) return;
-    const next = Math.min(...cards.map(cardDeadline));
+    const next = Math.min(...cards.map(p => cardDeadline(p, drafts.current)));
+    if (!Number.isFinite(next)) return;
     const timer = setTimeout(
       () => {
         const now = Date.now();
         if (cards.some((p) => p.status === "pending" && cardDeadline(p) <= now)) setExpired(true);
-        show(cards.filter((p) => cardDeadline(p) > now));
+        show(cards.filter((p) => cardDeadline(p, drafts.current) > now));
       },
       Math.min(2147483647, Math.max(0, next - Date.now()))
     );
@@ -220,7 +277,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
       )}
       {full && !pending && <p>There’s little room left. You can move a block to make space.</p>}
       {state && cards.map((p) => (
-        <DayCard key={p.id} card={p} planZone={state.plan.timezone} />
+        <DayCard key={p.id} card={p} planZone={state.plan.timezone} onEdit={onEdit} />
       ))}
     </section>
   );

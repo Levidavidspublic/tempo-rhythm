@@ -85,3 +85,14 @@
 .tf[data-tempo-flow] .day-ideas .proposal-card input[name="time"] {
   order: 1;
 }
+
+/* Put the day explanation between Title and Start in the shared column form. */
+.tf[data-tempo-flow] .day-ideas label:has(> input[name="day"][type="hidden"]) {
+  display: none;
+}
+.tf[data-tempo-flow] .day-ideas form:has(.day-note) label:has(> input[name="title"]) {
+  order: -2;
+}
+.tf[data-tempo-flow] .day-ideas .day-note {
+  order: -1;
+}
