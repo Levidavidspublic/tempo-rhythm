@@ -42,6 +42,33 @@ export function openCards(waiting: Proposal[], undoable: Proposal[], now: number
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** The plain note on a card that is already an open task or a waiting card. */
+export function alreadyNote(title: string) {
+  return `You already have this: ${title}`;
+}
+
+/** A matching card starts unticked. Every other new card starts ticked. */
+export function startsTicked(id: string, already: Record<string, string>) {
+  return !already[id];
+}
+
+/** Accept all saves only the cards the person left ticked. */
+export function tickedToSave(ids: string[], ticks: Record<string, boolean>) {
+  return ids.filter((id) => ticks[id]);
+}
+
+/** Old unanswered cards, once a new text has been sent. */
+export function fromBeforeCards(cards: Proposal[], held: string[] | null) {
+  if (!held) return [];
+  return cards.filter((p) => p.status === "pending" && held.includes(p.id));
+}
+
+/** The new result, and anything that can still be undone. With no new text, every card as today. */
+export function newResultCards(cards: Proposal[], held: string[] | null) {
+  if (!held) return cards;
+  return cards.filter((p) => p.status !== "pending" || !held.includes(p.id));
+}
+
 /** What the screen says after sorting. It changes with every decision about those cards. */
 export function sortedWords(ids: string[], cards: Proposal[]) {
   if (!ids.length) return "No cards this time. Your words are still here.";
@@ -83,10 +110,24 @@ export function useCards(off: boolean, id: string | null = null) {
   return { cards, add, change, load, failed };
 }
 
-function Cards({ cards, change }: Pick<ReturnType<typeof useCards>, "cards" | "change">) {
+function Cards({
+  cards,
+  change,
+  already,
+  ticks,
+  onTick,
+  onAcceptAll,
+}: Pick<ReturnType<typeof useCards>, "cards" | "change"> & {
+  already?: Record<string, string>;
+  ticks?: Record<string, boolean>;
+  onTick?: (id: string, on: boolean) => void;
+  onAcceptAll?: () => void;
+}) {
   const { day } = useFlow();
   if (!cards.length) return null;
   const left = cards.filter((p) => p.status === "pending").length;
+  const noted = already ?? {};
+  const chosen = ticks ?? {};
   return (
     <section className="capture-cards" aria-labelledby="capture-cards">
       <h2 id="capture-cards">Your cards</h2>
@@ -95,6 +136,44 @@ function Cards({ cards, change }: Pick<ReturnType<typeof useCards>, "cards" | "c
           ? `Waiting for your yes: ${left}. Only what you accept is saved.`
           : "Nothing is waiting. You went through all of them."}
       </output>
+      {onAcceptAll && left > 0 && (
+        <Button className="primary" onClick={onAcceptAll}>
+          Accept all
+        </Button>
+      )}
+      <ul>
+        {cards.map((p) => (
+          <li key={p.id}>
+            {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
+            {noted[p.id] && p.status === "pending" && <p>{alreadyNote(noted[p.id])}</p>}
+            {onTick && p.status === "pending" && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={chosen[p.id] ?? startsTicked(p.id, noted)}
+                  onChange={(e) => onTick(p.id, e.target.checked)}
+                />
+                Save this
+              </label>
+            )}
+            <ProposalCard proposal={p} area="capture" onChange={change} />
+          </li>
+        ))}
+      </ul>
+      {cards.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
+    </section>
+  );
+}
+
+function FromBefore({
+  cards,
+  change,
+}: Pick<ReturnType<typeof useCards>, "cards" | "change">) {
+  const { day } = useFlow();
+  if (!cards.length) return null;
+  return (
+    <details className="capture-from-before">
+      <summary>{`From before (${cards.length})`}</summary>
       <ul>
         {cards.map((p) => (
           <li key={p.id}>
@@ -103,8 +182,7 @@ function Cards({ cards, change }: Pick<ReturnType<typeof useCards>, "cards" | "c
           </li>
         ))}
       </ul>
-      {cards.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
-    </section>
+    </details>
   );
 }
 
@@ -131,24 +209,53 @@ export function Capture() {
   const { cards, add, change, load, failed } = useCards(mock);
   const [sorting, setSorting] = useState(false);
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
+  const [held, setHeld] = useState<string[] | null>(null);
+  const [already, setAlready] = useState<Record<string, string>>({});
+  const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
+  const before = fromBeforeCards(cards, held);
+  const fresh = newResultCards(cards, held);
   // Not through run(): it would say "Saved", and sorting saves nothing.
   async function sort() {
+    setHeld(cards.filter((p) => p.status === "pending").map((p) => p.id));
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<{ proposals: Proposal[]; later: string[] }>("capture", "split", {
+      const out = await callFlow<{
+        proposals: Proposal[];
+        later: string[];
+        already?: { id: string; title: string }[];
+      }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
       add(out.proposals);
+      const notes = Object.fromEntries((out.already ?? []).map((row) => [row.id, row.title]));
+      setAlready(notes);
+      setTicks((was) => {
+        const next = { ...was };
+        for (const p of out.proposals) if (next[p.id] === undefined) next[p.id] = startsTicked(p.id, notes);
+        return next;
+      });
       setSorted({ ids: out.proposals.map((p) => p.id), later: out.later });
     } catch (error) {
       run(() => Promise.reject(error));
     } finally {
       setSorting(false);
     }
+  }
+  async function acceptAll() {
+    const ids = tickedToSave(
+      fresh.filter((p) => p.status === "pending").map((p) => p.id),
+      ticks
+    );
+    run(async () => {
+      for (const id of ids) {
+        const out = await callFlow<{ proposal: Proposal }>("capture", "proposals.accept", { id });
+        change(out.proposal);
+      }
+    });
   }
   function edit(next: string) {
     set(next);
@@ -251,7 +358,15 @@ export function Capture() {
             <Button onClick={() => load()}>Try again</Button>
           </p>
         )}
-        <Cards cards={cards} change={change} />
+        <Cards
+          cards={fresh}
+          change={change}
+          already={already}
+          ticks={ticks}
+          onTick={held ? (id, on) => setTicks((was) => ({ ...was, [id]: on })) : undefined}
+          onAcceptAll={held ? acceptAll : undefined}
+        />
+        <FromBefore cards={before} change={change} />
       </>
     );
   return (

@@ -449,9 +449,9 @@ export const steps: AreaStep[] = [
       await navigate("dump");
       await type(page, page.getByLabel("What’s on your mind?"), messyText);
       await button("Sort it for me").click();
-      const cardBuy = card(page, title);
-      await cardBuy.getByText("You already have this: Buy masking tape").waitFor();
-      const tick = cardBuy.getByRole("checkbox", { name: "Save this" });
+      const rowBuy = page.locator(".capture-cards li").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+      await rowBuy.getByText("You already have this: Buy masking tape").waitFor();
+      const tick = rowBuy.getByRole("checkbox", { name: "Save this" });
       await expect(tick).not.toBeChecked();
       await expect(page.locator('[data-component="ProposalCard"]')).toHaveCount(7);
       assert.deepEqual(await counts(walk), before);

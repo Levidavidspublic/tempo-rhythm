@@ -349,6 +349,91 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
 const waiting = async (db: Rpc, u: string, from: ProposalSource) =>
   (await flowSql(db, "flow_proposal", u, "list", { status: "pending", from })).proposals as Proposal[];
 
+const SMALL = new Set([
+  "a", "an", "the", "to", "of", "for", "and", "or", "in", "on", "at", "about", "my", "me", "our", "your",
+  "with", "from", "by", "is", "it", "this", "that", "as",
+]);
+const DAY_WORD = new Set(["today", "tomorrow", ...WEEKDAYS]);
+const latinOnly = (s: string) => !/[^\p{Script=Latin}\p{N}\p{P}\p{Z}\p{S}]/u.test(s);
+const collapse = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+
+type Marks = { times: string[]; dates: string[] };
+const sortedUnique = (values: string[]) => [...new Set(values)].sort();
+
+/** Clock times and calendar days named in the title or the saved payload. */
+function marksOf(title: string, payload?: Record<string, unknown>): Marks {
+  const times: string[] = [];
+  const dates: string[] = [];
+  for (const hit of title.matchAll(/\b(\d{1,2}):(\d{2})\b/g))
+    times.push(`${hit[1].padStart(2, "0")}:${hit[2]}`);
+  for (const hit of title.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)) dates.push(hit[1]);
+  for (const word of collapse(title).split(/[^\p{L}\p{N}-]+/u)) if (DAY_WORD.has(word)) dates.push(word);
+  if (payload) {
+    if (typeof payload.startsAtMs === "number") times.push(`ms:${payload.startsAtMs}`);
+    if (typeof payload.doOn === "string") dates.push(payload.doOn);
+    if (typeof payload.startDate === "string") dates.push(payload.startDate);
+    if (typeof payload.dueAt === "number") dates.push(`due:${payload.dueAt}`);
+  }
+  return { times: sortedUnique(times), dates: sortedUnique(dates) };
+}
+
+/** Times or dates conflict only when both sides name them and they are not the same. */
+const marksConflict = (a: Marks, b: Marks) =>
+  (a.times.length > 0 && b.times.length > 0 && a.times.join("\0") !== b.times.join("\0")) ||
+  (a.dates.length > 0 && b.dates.length > 0 && a.dates.join("\0") !== b.dates.join("\0"));
+
+/**
+ * True when two titles are the same thing. Small words, case, punctuation and word order do not matter.
+ * Other scripts match only after case and spaces. Times or dates that differ never match.
+ */
+export function sameCaptureThing(
+  a: string,
+  b: string,
+  payloadA?: Record<string, unknown>,
+  payloadB?: Record<string, unknown>
+) {
+  if (marksConflict(marksOf(a, payloadA), marksOf(b, payloadB))) return false;
+  if (!latinOnly(a) || !latinOnly(b)) return collapse(a) === collapse(b);
+  const tokens = (s: string) =>
+    collapse(s)
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .split(/\s+/)
+      .filter((w) => w && !SMALL.has(w) && !/^\d{1,2}$/.test(w))
+      .sort();
+  const left = tokens(a);
+  const right = tokens(b);
+  if (!left.length || !right.length) return collapse(a) === collapse(b);
+  return left.join("\0") === right.join("\0");
+}
+
+type OpenTask = { id?: string; title?: string; status?: string; doOn?: string | null; dueAt?: number | null };
+type Already = { id: string; title: string };
+
+function payloadOf(task: OpenTask): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  if (typeof task.doOn === "string") payload.doOn = task.doOn;
+  if (typeof task.dueAt === "number") payload.dueAt = task.dueAt;
+  return payload;
+}
+
+/** The saved title this new card already is, if any. Prefer missing a match to a wrong one. */
+function alreadyHave(
+  card: Proposal,
+  tasks: OpenTask[],
+  waitingCards: Proposal[]
+): string | null {
+  for (const task of tasks) {
+    if (task.status !== "todo" && task.status !== "in_progress") continue;
+    if (typeof task.title !== "string") continue;
+    if (sameCaptureThing(card.title, task.title, card.payload, payloadOf(task))) return task.title;
+  }
+  for (const old of waitingCards) {
+    if (old.id === card.id || old.status !== "pending") continue;
+    if (sameCaptureThing(card.title, old.title, card.payload, old.payload)) return old.title;
+  }
+  return null;
+}
+
 /** The saved time zone, else the one the browser sent, else UTC. */
 function zoned(saved: unknown, sent: unknown): Cal {
   for (const zone of [saved, sent]) {
@@ -369,6 +454,7 @@ async function split(db: Rpc, u: string, input: Input) {
   const known = await flowSql(db, "flow_capture", u, "split", {});
   const cal = zoned(known.timeZone, input.timeZone);
   const projects = Array.isArray(known.projects) ? (known.projects as SplitContext["projects"]) : [];
+  const openTasks = Array.isArray(known.openTasks) ? (known.openTasks as OpenTask[]) : [];
   const today = cal.date();
   const system = [
     "[[tool:capture-split]]",
@@ -380,11 +466,17 @@ async function split(db: Rpc, u: string, input: Input) {
   // Sorting the same text again shows the cards that already wait, not a second copy of them.
   const from: ProposalSource = { area: "capture", id: null };
   const wanted = new Set(items.map(saves));
-  const old = (await waiting(db, u, from)).filter((p) => wanted.has(saves(p)));
+  const pending = await waiting(db, u, from);
+  const old = pending.filter((p) => wanted.has(saves(p)));
   const here = new Set(old.map(saves));
   const fresh = items.filter((item) => !here.has(saves(item)));
   const made = fresh.length ? (await propose(db, u, { items: fresh, from })).proposals : [];
-  return { proposals: [...old, ...made], later };
+  const already: Already[] = [];
+  for (const card of made) {
+    const title = alreadyHave(card, openTasks, pending);
+    if (title) already.push({ id: card.id, title });
+  }
+  return { proposals: [...old, ...made], later, already };
 }
 
 async function breakDown(db: Rpc, u: string, input: Input) {
