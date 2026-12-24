@@ -38,6 +38,13 @@ export function cardDeadline(p: Proposal, drafts?: ReadonlySet<string>) {
   return p.status === "accepted" ? p.undoUntil ?? 0 : 0;
 }
 
+export function suggestionState(list: Proposal[], drafts: ReadonlySet<string>, now: number) {
+  const cards = list.filter(p => cardDeadline(p, drafts) > now);
+  const pending = cards.some(p => p.status === "pending");
+  const expired = list.some(p => p.status === "pending" && cardDeadline(p) <= now);
+  return { cards, pending, canSuggest: drafts.size === 0 && (!pending || expired) };
+}
+
 // Wall fields are compatibility fields for the shared editor and SQL validator.
 export function localBlock(payload: Proposal["payload"], zone: string) {
   const cal = calendar(zone);
@@ -152,13 +159,19 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
   const { mock, rows, run, day: today, cal } = useFlow();
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
-  const [cards, show] = useState<Proposal[]>([]);
-  const drafts = useRef(new Set<string>());
+  const [list, setList] = useState<Proposal[]>([]);
+  const [now, setNow] = useState(Date.now);
+  const [drafts, setDrafts] = useState<ReadonlySet<string>>(() => new Set());
   const onEdit = useCallback((id: string, editing: boolean) => {
-    if (editing) drafts.current.add(id);
-    else if (drafts.current.delete(id)) show(previous => [...previous]);
+    setDrafts(previous => {
+      if (previous.has(id) === editing) return previous;
+      const next = new Set(previous);
+      if (editing) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   }, []);
-  const [expired, setExpired] = useState(false);
+  const { cards, pending, canSuggest } = suggestionState(list, drafts, now);
   const [full, noSpace] = useState(false);
   const [error, failed] = useState(false);
   useEffect(() => {
@@ -173,10 +186,9 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
         if (!active) return;
         set(day);
         failed(false);
-        const now = Date.now();
-        setExpired(list.proposals.some((p) => p.status === "pending" && cardDeadline(p) <= now));
-        show(list.proposals.filter((p) => cardDeadline(p, drafts.current) > now &&
-          (p.status !== "pending" || (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today))));
+        setNow(Date.now());
+        setList(list.proposals.filter(p => p.status !== "pending" ||
+          (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today)));
       })
       .catch(() => {
         if (active) failed(true);
@@ -186,19 +198,15 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
     };
   }, [date, mock, rows.tasks, today, zone]);
   useEffect(() => {
-    if (!cards.length) return;
-    const next = Math.min(...cards.map(p => cardDeadline(p, drafts.current)));
+    // Track the original start even during editing so closing the form applies expiry immediately.
+    const next = Math.min(...list.map(p => cardDeadline(p)).filter(deadline => deadline > now));
     if (!Number.isFinite(next)) return;
     const timer = setTimeout(
-      () => {
-        const now = Date.now();
-        if (cards.some((p) => p.status === "pending" && cardDeadline(p) <= now)) setExpired(true);
-        show(cards.filter((p) => cardDeadline(p, drafts.current) > now));
-      },
+      () => setNow(Date.now()),
       Math.min(2147483647, Math.max(0, next - Date.now()))
     );
     return () => clearTimeout(timer);
-  }, [cards]);
+  }, [list, now]);
   const undo = state?.plan.undoUntil;
   useEffect(() => {
     if (!undo) return;
@@ -228,7 +236,6 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
       }
     });
   }
-  const pending = cards.some((p) => p.status === "pending");
   const mood = !mock && (
     <section className="day-mood">
       <h2>How are you feeling?</h2>
@@ -236,6 +243,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
         {[1, 2, 3, 4, 5].map((n) => (
           <Button
             key={n}
+            disabled={n <= 2 && drafts.size > 0}
             aria-label={"Mood " + n}
             aria-pressed={state?.plan.mood === n}
             onClick={() => run(() => callToday("set_mood", { date, mood: n }))}
@@ -245,7 +253,9 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
         ))}
       </div>
       <small>
-        {error
+        {drafts.size > 0
+          ? "Save or cancel your edits before choosing 1 or 2."
+          : error
           ? "Couldn’t load your mood. Try again."
           : small
             ? "Small day · Choose 3 or higher for the full plan."
@@ -262,7 +272,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
           less
         </small>
       )}
-      {(!pending || expired) && (
+      {canSuggest && (
         <Button
           className="primary"
           onClick={() =>
