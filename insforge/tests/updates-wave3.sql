@@ -425,6 +425,15 @@ begin
   update public.update_settings set since=0 where user_id=pg_temp.id('b');
 end $$;
 
+-- The agent test account's reset takes its updates along, and the next tick does not bring them back.
+do $$
+begin
+  perform pg_temp.ok(pg_temp.p('b', 'list') <> '{"updates":[]}', 'b has updates before the reset');
+  insert into public.agent_accounts(user_id,password_hash,created_at,updated_at) values(pg_temp.id('b'),'scrypt$1$1$1$made$up',1,1);
+  perform public.access_agent_reset(pg_temp.id('b'));
+  perform pg_temp.ok(pg_temp.tick(5020) = 0 and pg_temp.p('b', 'list') = '{"updates":[]}' and pg_temp.p('b', 'map') = '{"agents":[]}', 'reset');
+end $$;
+
 -- _tick is the server's own work.
 do $$
 declare bad jsonb;
