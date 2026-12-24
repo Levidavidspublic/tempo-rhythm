@@ -62,7 +62,7 @@ test("a draft uses the owner's saved text and makes only a page proposal", async
 			payload: {
 				noteId: target,
 				before: "Seeds",
-				after: "## Garden\n\n- [ ] Label the pots",
+				after: "## Garden\n\n- [ ] Label the pots\n",
 			},
 		},
 	});

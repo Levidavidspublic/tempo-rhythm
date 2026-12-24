@@ -44,7 +44,77 @@ export async function checkPages(rows: AreaWalk["rows"], a: string, b: string) {
 	expect((await links(a)).back).toEqual([]);
 }
 
+const fence = "```";
+const typingCases = [
+	{
+		name: "fence above checklist",
+		keys: ["Intro", "Enter", "Middle", "Enter", "keep me", "Enter", "Tail"],
+		expected: ["Intro", "Middle", fence + "js\ncode\n" + fence, "- [ ] keep me", "Tail"],
+	},
+	{ name: "soft checklist", keys: ["Buy", "Shift+Enter", "- [ ] milk and eggs"], expected: ["Buy", "- [ ] milk and eggs", "Tail"] },
+	{ name: "soft fence", keys: ["See", "Shift+Enter", fence, "Enter", "code"], expected: ["See", fence + "\ncode\n" + fence, "Tail"] },
+	{ name: "soft text", keys: ["Intro", "Shift+Enter", "more"], expected: ["Intro\nmore", "Tail"] },
+	...["-", "*"].map((bullet) => ({
+		name: "final " + (bullet === "-" ? "dash" : "star"),
+		keys: ["tea", "Shift+Enter", "Control+Home", bullet + " [ ] "],
+		expected: [bullet + " [ ] tea\n"],
+	})),
+];
+
+const typingSteps: AreaStep[] = typingCases.map(({ name, keys, expected }) => ({
+	name,
+	async run({ flow, page, button, width, rows, user }) {
+		await flow("notes/new");
+		const title = name + " " + width;
+		await page.locator("input[name=title]").fill(title);
+		await button("Start blank").click();
+		const text = page.getByLabel("Markdown");
+		const type = (value: string) => page.keyboard.type(value, { delay: 30 });
+		const press = (key: string) => page.keyboard.press(key);
+		await text.first().click();
+		if (name.startsWith("soft")) {
+			await press("Enter");
+			await type("Tail");
+			await text.first().click();
+		}
+		for (const key of keys) {
+			if (["Enter", "Shift+Enter", "Control+Home"].includes(key)) await press(key);
+			else await type(key);
+		}
+		if (name === "fence above checklist") {
+			await text.nth(2).focus();
+			await press("Home");
+			await type("- [ ] ");
+			await text.nth(1).focus();
+			await press("End");
+			await press("Enter");
+			await type(fence);
+			await expect(text.nth(2)).toHaveValue(fence + "\n" + fence);
+			await type("js");
+			await press("Enter");
+			await type("code");
+			await press("Enter");
+			await type(fence);
+		}
+		await button("Save page").click();
+		await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+		await page.reload();
+		const blocks = page.locator(".page-block");
+		await expect(blocks).toHaveCount(expected.length);
+		for (const [index, value] of expected.entries()) {
+			const block = blocks.nth(index);
+			if (/^[-*] \[ \] /.test(value)) {
+				await expect(block.getByRole("checkbox")).toBeVisible();
+				await expect(block.getByLabel("Checklist item")).toHaveValue(value.slice(6).trimEnd());
+			} else await expect(block.getByLabel("Markdown")).toHaveValue(value);
+		}
+		const [saved] = await rows`select body from notes where user_id=${user.id} and title=${title}`;
+		expect(saved.body).toBe(expected.join("\n\n"));
+	},
+}));
+
 export const steps: AreaStep[] = [
+	...typingSteps,
 	{
 		name: "daily",
 		async run({ flow, page, rows, user, api, button }) {
@@ -125,6 +195,11 @@ export const steps: AreaStep[] = [
 		async run({ page, button }) {
 			await page.getByLabel("Inline task").fill("Call");
 			await button("Insert").click();
+			await expect(page.getByRole("checkbox", { name: "tea" })).toBeVisible();
+			await button("Save page").click();
+			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await page.reload();
+			await expect(page.getByRole("checkbox", { name: "tea" })).toBeVisible();
 			await expect(page.getByText(/Coach drafts are unavailable/)).toBeVisible();
 		},
 	},
@@ -201,18 +276,20 @@ export const steps: AreaStep[] = [
 				await rows`select payload,body from flow_proposals p join notes n on n.id=(p.payload->>'noteId')::uuid
       where p.user_id=${user.id} and p.kind='page' and p.status='pending' and n.title=${"Planting " + width}`;
 			expect(p.payload.before).toBe(p.body);
-			expect(p.payload.after).toBe("## Garden\n\n- [ ] Label the pots");
+			expect(p.payload.after).toBe("## Garden\n\n- [ ] Label the pots\n");
 		},
 	},
 	{
 		name: "accept",
 		needs: ["proposal"],
-		async run({ button, rows, user, width }) {
+		async run({ page, button, rows, user, width }) {
 			await button("Accept").click();
 			await button("Undo").waitFor();
 			const [n] =
 				await rows`select body from notes where user_id=${user.id} and title=${"Planting " + width}`;
-			expect(n.body).toContain("Label the pots");
+			expect(n.body).toBe("## Garden\n\n- [ ] Label the pots\n");
+			await page.reload();
+			await expect(page.getByRole("checkbox", { name: "Label the pots" })).toBeVisible();
 		},
 	},
 	{
