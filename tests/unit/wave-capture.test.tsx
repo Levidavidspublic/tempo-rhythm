@@ -1,19 +1,517 @@
-// Tests of the capture area. Its wave 1 branch adds to this file.
-import { expect, test } from "bun:test";
-import { captureReplies } from "../../apps/web/lib/ai/fakes/capture";
-import { capture } from "../../apps/web/lib/server/ops/flow/capture";
+// Tests of the capture area: a messy text becomes cards, and nothing is saved before Accept.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { addCards, Capture, dayWords, openCards, sortedWords } from "../../apps/web/components/flow/Capture";
+import { editedSteps, StepsCard } from "../../apps/web/components/flow/Tasks";
+import { Context, type View } from "../../apps/web/components/flow/ui";
+import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
+import { captureReplies, messyText } from "../../apps/web/lib/ai/fakes/capture";
+import type { Proposal, ProposalItem } from "../../apps/web/lib/insforge/flow/contract";
+import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+import type { Input } from "../../apps/web/lib/server/ops/connect";
+import {
+  capture,
+  MAX_TEXT,
+  readDay,
+  readJson,
+  readSplit,
+  readSteps,
+} from "../../apps/web/lib/server/ops/flow/capture";
 
-test("capture sends its operations to its own SQL function, for the owner it was given", async () => {
-  const calls: unknown[] = [];
-  await capture({
-    u: "owner",
-    op: "anything",
-    input: { id: "1" },
-    db: async (name, args) => {
-      calls.push([name, args]);
-      return {};
-    },
-  });
-  expect(calls).toEqual([["flow_capture", { u: "owner", op: "anything", a: { id: "1" } }]]);
+const ROOT = join(import.meta.dir, "../..");
+const TASK = "00000000-0000-4000-8000-0000000000aa";
+const PROJECT = "00000000-0000-4000-8000-0000000000bb";
+const zone = "Asia/Jerusalem";
+const cal = calendar(zone);
+
+/** A stand-in for the database functions. It records every call and keeps the proposals. */
+let calls: { name: string; args: Input }[] = [];
+let rows: Proposal[] = [];
+let context: Input = {};
+const db = async (name: string, args: Input): Promise<Input> => {
+  calls.push({ name, args });
+  if (name === "ai_budget") return { usd: 0 };
+  if (name === "flow_capture") return context;
+  if (name !== "flow_proposal") throw new Error(`unexpected call ${name}`);
+  const a = args.a as Input;
+  if (args.op === "list")
+    return {
+      proposals: rows.filter((p) => p.status === "pending" && p.from.id === (a.from as Proposal["from"]).id),
+    };
+  if (args.op === "reject") {
+    const p = rows.find((row) => row.id === a.id);
+    if (p) p.status = "rejected";
+    return { proposal: p };
+  }
+  const made = (a.items as ProposalItem[]).map((item) => ({
+    ...item,
+    id: crypto.randomUUID(),
+    from: a.from as Proposal["from"],
+    status: "pending" as const,
+    createdAt: 1,
+    undoUntil: null,
+  }));
+  rows.push(...made);
+  return { proposals: made };
+};
+const call = (op: string, input: Input) => capture({ u: "owner", op, input, db }) as Promise<any>;
+const replies = FAKE_REPLIES as Record<string, string>;
+
+beforeEach(() => {
+  calls = [];
+  rows = [];
+  context = { timeZone: zone, projects: [] };
+});
+afterEach(() => {
+  Object.assign(replies, captureReplies);
+});
+
+test("an operation it does not know goes to its own SQL function, for the owner it was given", async () => {
+  await call("anything", { id: "1" });
+  expect(calls).toEqual([{ name: "flow_capture", args: { u: "owner", op: "anything", a: { id: "1" } } }]);
   for (const key of Object.keys(captureReplies)) expect(key).toStartWith("tool:capture-");
+});
+
+describe("split", () => {
+  test("a messy text with three projects gives cards for tasks, events and notes", async () => {
+    const { proposals, later } = await call("split", { text: messyText });
+    const titles = (kind: string) => proposals.filter((p: Proposal) => p.kind === kind).map((p: Proposal) => p.title);
+    expect(titles("task")).toEqual([
+      "Buy masking tape", "Measure the wall", "Write the welcome page", "Ask Noor for photos", "Order seeds",
+    ]);
+    expect(titles("event")).toEqual(["Dentist"]);
+    expect(titles("page")).toEqual(["Glaze colours named after teas"]);
+    expect(new Set(proposals.map((p: Proposal) => p.payload.projectName).filter(Boolean))).toEqual(
+      new Set(["kitchen repaint", "Pottery class website", "garden"])
+    );
+    // What the AI was not sure about comes back as the person's own words, without a card.
+    expect(later).toEqual(["blue thing???"]);
+    expect(proposals.some((p: Proposal) => p.title === "Something nobody wrote")).toBe(false);
+  });
+  test("it only ever calls the proposal functions, and never accepts for the person", async () => {
+    await call("split", { text: messyText, u: "someone else", userId: "someone else" });
+    expect(calls.map(({ name, args }) => `${name} ${args.op}`)).toEqual([
+      "flow_capture split", "ai_budget record", "flow_proposal list", "flow_proposal propose",
+    ]);
+    for (const { name, args } of calls) if (name !== "ai_budget") expect(args.u).toBe("owner");
+    expect((calls.at(-1)?.args.a as Input).from).toEqual({ area: "capture", id: null });
+  });
+  test("a task for today carries today's date in the person's time zone", async () => {
+    const { proposals } = await call("split", { text: messyText });
+    const [tape, , , , seeds] = proposals.filter((p: Proposal) => p.kind === "task");
+    expect(tape.payload).toEqual({
+      title: "Buy masking tape", doOn: cal.date(), priority: "high", energy: "low", projectName: "kitchen repaint",
+    });
+    expect(tape.why).toBe("You wrote: “need to buy masking tape today”");
+    expect(cal.date(seeds.payload.dueAt)).toBe(readDay("friday", cal.date()));
+    expect(seeds.payload.doOn).toBeUndefined();
+  });
+  test("the saved time zone wins, then the browser's, then UTC", async () => {
+    const start = async (saved: unknown, sent?: unknown) => {
+      rows = [];
+      context = { timeZone: saved, projects: [] };
+      const { proposals } = await call("split", { text: messyText, timeZone: sent });
+      return proposals.find((p: Proposal) => p.kind === "event").payload.startsAtMs;
+    };
+    const at = (name: string) => {
+      const c = calendar(name);
+      return c.at(readDay("tuesday", c.date()) as string, "15:30");
+    };
+    expect(await start(zone, "America/New_York")).toBe(at(zone));
+    expect(await start(null, "America/New_York")).toBe(at("America/New_York"));
+    expect(await start(null, "Not/AZone")).toBe(at("UTC"));
+  });
+  test("sorting the same text again gives the waiting cards back, not a second copy", async () => {
+    const first = await call("split", { text: messyText });
+    const again = await call("split", { text: messyText });
+    expect(again.proposals.map((p: Proposal) => p.id)).toEqual(first.proposals.map((p: Proposal) => p.id));
+    expect(rows).toHaveLength(first.proposals.length);
+  });
+  test("a database that gives the fields back in another order still counts as the same card", async () => {
+    const first = await call("split", { text: messyText });
+    // jsonb sorts the keys its own way.
+    for (const row of rows) row.payload = Object.fromEntries(Object.entries(row.payload).reverse());
+    const again = await call("split", { text: messyText });
+    expect(again.proposals.map((p: Proposal) => p.id).sort()).toEqual(first.proposals.map((p: Proposal) => p.id).sort());
+    expect(rows).toHaveLength(7);
+  });
+  test("the same title with another date, project or text is a new card, and the old one stays", async () => {
+    const sort = async (item: Record<string, unknown>, text: string) => {
+      replies["tool:capture-split"] = JSON.stringify({ items: [{ title: "Dentist", quote: text, confidence: 1, ...item }] });
+      return (await call("split", { text })) as { proposals: Proposal[]; later: string[] };
+    };
+    const pairs: [Record<string, unknown>, string, Record<string, unknown>, string][] = [
+      [{ kind: "event", day: "2027-02-01", start: "10:00" }, "dentist 1 feb", { kind: "event", day: "2027-02-08", start: "10:00" }, "dentist 8 feb"],
+      [{ kind: "task", day: "2027-02-01" }, "dentist on the 1st", { kind: "task", day: "2027-02-02" }, "dentist on the 2nd"],
+      [{ kind: "task", project: "home" }, "dentist home", { kind: "task", project: "work" }, "dentist work"],
+      [{ kind: "note" }, "dentist was kind", { kind: "note" }, "dentist was late"],
+    ];
+    for (const [one, oneText, two, twoText] of pairs) {
+      rows = [];
+      const first = await sort(one, oneText);
+      const second = await sort(two, twoText);
+      expect(second.proposals).toHaveLength(1);
+      expect(second.proposals[0].id).not.toBe(first.proposals[0].id);
+      expect(second.proposals[0].payload).not.toEqual(first.proposals[0].payload);
+      expect(second.later).toEqual([]);
+      expect(rows.map((p) => p.status)).toEqual(["pending", "pending"]);
+      expect((await sort(two, twoText)).proposals.map((p) => p.id)).toEqual([second.proposals[0].id]);
+      expect(rows).toHaveLength(2);
+    }
+  });
+  test("two notes with one title and addresses that differ only in a capital stay two cards", async () => {
+    const urls = ["https://example.org/A", "https://example.org/a"];
+    for (const order of [urls, [...urls].reverse()]) {
+      rows = [];
+      // The text has them in one order, the AI answers in both.
+      const text = urls.join("\n");
+      replies["tool:capture-split"] = JSON.stringify({ items: order.map((quote) => ({ kind: "note", title: "Link", quote, confidence: 1 })) });
+      const first = await call("split", { text });
+      expect(first.proposals.map((p: Proposal) => p.payload.body)).toEqual(order);
+      expect(first.later).toEqual([]);
+      // A true retry makes no copy.
+      const again = await call("split", { text });
+      expect(again.proposals.map((p: Proposal) => p.id)).toEqual(first.proposals.map((p: Proposal) => p.id));
+      expect(rows).toHaveLength(2);
+    }
+    // One of them waits already, and the other one is new.
+    rows = [];
+    const one = async (quote: string) => {
+      replies["tool:capture-split"] = JSON.stringify({ items: [{ kind: "note", title: "Link", quote, confidence: 1 }] });
+      return (await call("split", { text: quote })).proposals.map((p: Proposal) => p.payload.body);
+    };
+    expect(await one(urls[0])).toEqual([urls[0]]);
+    expect(await one(urls[1])).toEqual([urls[1]]);
+    expect(rows).toHaveLength(2);
+  });
+  test("refuses an empty text, a text that is too long and anything that is not text", async () => {
+    for (const text of ["", " \n ", "x".repeat(MAX_TEXT + 1), 5, null, undefined, ["a"]])
+      await expect(call("split", { text })).rejects.toMatchObject({ code: "validation" });
+    expect(calls).toEqual([]);
+    expect((await call("split", { text: "x".repeat(MAX_TEXT) })).proposals).toHaveLength(1);
+  });
+  test("an answer nobody can read gives one task for each line, and the rest stay as words", async () => {
+    replies["tool:capture-split"] = "Sorry, I can not do that.";
+    const lines = Array.from({ length: 23 }, (_, i) => `- [ ] thing ${i + 1}`);
+    const { proposals, later } = await call("split", { text: lines.join("\r\n") });
+    expect(proposals.map((p: Proposal) => p.title)).toEqual(lines.slice(0, 20).map((l) => l.slice(6)));
+    expect(later).toEqual(["thing 21", "thing 22", "thing 23"]);
+  });
+  test("a failing AI is a plain failure code, and nothing is proposed", async () => {
+    const broken = async (name: string, args: Input) => {
+      if (name === "ai_budget") throw new Error("private detail");
+      return db(name, args);
+    };
+    await expect(
+      capture({ u: "owner", op: "split", input: { text: "call mum" }, db: broken })
+    ).rejects.toMatchObject({ code: "unavailable" });
+    expect(rows).toEqual([]);
+  });
+});
+
+describe("reading the AI's answer", () => {
+  const today = "2027-01-06"; // a Wednesday
+  const ctx = { cal, today, projects: [{ id: PROJECT, title: "Garden" }] };
+  const read = (items: unknown, text: string) => readSplit(JSON.stringify({ items }), text, ctx);
+
+  test("days are words or dates, and a weekday is the next one", () => {
+    expect(readDay("today", today)).toBe(today);
+    expect(readDay("Tomorrow", today)).toBe("2027-01-07");
+    expect(readDay("thursday", today)).toBe("2027-01-07");
+    expect(readDay("wednesday", today)).toBe("2027-01-13");
+    expect(readDay("2027-02-28", today)).toBe("2027-02-28");
+    for (const bad of ["2027-02-30", "soon", "", null, 5]) expect(readDay(bad, today)).toBeNull();
+  });
+  test("JSON inside words or a code fence is still read", () => {
+    expect(readJson('Here you go:\n```json\n{"items": []}\n```')).toEqual({ items: [] });
+    for (const bad of ["", "no", "{", "}{", "[1]"]) expect(readJson(bad)).toBeNull();
+  });
+  test("an event has times, or the whole day, or becomes a task when it has no day", () => {
+    const text = "party friday 19:00 to 23:30, fair saturday, meet Sam";
+    const { items } = read(
+      [
+        { kind: "event", title: "Party", quote: "party friday 19:00 to 23:30", day: "friday", start: "19:00", end: "23:30", confidence: 1 },
+        { kind: "event", title: "Fair", quote: "fair saturday", day: "saturday", start: "late", confidence: 1 },
+        { kind: "event", title: "Meet Sam", quote: "meet Sam", confidence: 1 },
+      ],
+      text
+    );
+    expect(items.map(({ kind, payload }) => [kind, payload])).toEqual([
+      ["event", { title: "Party", startsAtMs: cal.at("2027-01-08", "19:00"), endsAtMs: cal.at("2027-01-08", "23:30") }],
+      ["event", { title: "Fair", startDate: "2027-01-09", endDate: "2027-01-10" }],
+      ["task", { title: "Meet Sam" }],
+    ]);
+  });
+  test("an end before the start is left out", () => {
+    const [item] = read([{ kind: "event", title: "Late", quote: "late", day: "today", start: "22:00", end: "01:00", confidence: 1 }], "late").items;
+    expect(item.payload).toEqual({ title: "Late", startsAtMs: cal.at(today, "22:00") });
+  });
+  test("a note keeps the person's own words, line ends included", () => {
+    const text = "Idea:  name the\ncolours after teas";
+    const [note] = read([{ kind: "note", title: "Tea colours", quote: "name the colours after teas", confidence: 1 }], text).items;
+    expect(note).toMatchObject({ kind: "page", payload: { title: "Tea colours", body: "name the\ncolours after teas", pageType: "plain" } });
+  });
+  test("a project is one the person has or named, never an invented one", () => {
+    const project = (name: unknown) =>
+      read([{ kind: "task", title: "Dig", quote: "dig", project: name, confidence: 1 }], "dig for the shed").items[0].payload;
+    expect(project("garden")).toEqual({ title: "Dig", projectId: PROJECT, projectName: "Garden" });
+    expect(project("the shed")).toEqual({ title: "Dig", projectName: "the shed" });
+    expect(project("World domination")).toEqual({ title: "Dig" });
+    expect(project(null)).toEqual({ title: "Dig" });
+  });
+  test("bad small fields are left out, and the day is never after the last possible day", () => {
+    const [item] = read(
+      [{ kind: "task", title: " ", quote: "PAY   rent", day: "friday", due: "thursday", minutes: 9999, priority: "urgent", energy: 3 }],
+      "pay rent"
+    ).items;
+    expect(item).toMatchObject({ title: "pay rent", confidence: 0.7 });
+    expect(item.payload).toEqual({ title: "pay rent", doOn: "2027-01-07", dueAt: cal.at("2027-01-07") });
+  });
+  test("no line is lost: every line has a card or comes back", () => {
+    const text = "* call mum\n* fix the tap\n???\n* something odd. Buy tea!";
+    const { items, later } = read(
+      [
+        { kind: "task", title: "Call mum", quote: "call mum", confidence: 0.9 },
+        { kind: "task", title: "Call mum", quote: "call mum", confidence: 0.9 },
+        { kind: "task", title: "Odd", quote: "something odd", confidence: 0.3 },
+      ],
+      text
+    );
+    expect(items.map((i) => i.title)).toEqual(["Call mum"]);
+    expect(later).toEqual(["fix the tap", "something odd.", "Buy tea!"]);
+  });
+  test("an unsure part of a sentence that also holds a task comes back", () => {
+    const later = (text: string, ...quotes: [string, number, string?][]) =>
+      read(quotes.map(([quote, confidence, project]) => ({ kind: "task", title: quote, quote, confidence, project })), text).later;
+    // The AI said it was not sure.
+    expect(later("buy tape today and maybe the blue thing", ["buy tape today", 0.9], ["maybe the blue thing", 0.2])).toEqual(["maybe the blue thing"]);
+    // Only the words without a card come back.
+    expect(later("buy tape and the blue thing", ["buy tape", 0.9], ["buy tape and the blue thing", 0.2])).toEqual(["and the blue thing"]);
+    // The AI said nothing about it.
+    expect(later("buy milk, eggs, bread. Call Sam", ["buy milk", 0.9], ["Call Sam", 0.9])).toEqual(["eggs", "bread."]);
+    // Words around a task, and the name of its project, are not lost things.
+    expect(later("ok so the shed, need to buy paint today", ["buy paint", 0.9, "shed"])).toEqual([]);
+    // A letter inside another word is not a part of the text.
+    expect(later("buy a tape today", ["buy a tape", 0.9], ["y", 0.1])).toEqual([]);
+  });
+  test("unsure words that a card does not save come back, whichever quote is the longer one", () => {
+    const text = "Buy tape and maybe the blue thing";
+    const later = (sure: [string, string, string?], unsure: string, words = text) => {
+      const items = [
+        { kind: sure[2] ?? "task", title: sure[0], quote: sure[1], confidence: 1 },
+        { kind: "task", title: "Blue thing", quote: unsure, confidence: 0.2 },
+      ];
+      const out = read(items, words);
+      // The order of the AI's answer does not matter.
+      expect(read([...items].reverse(), words)).toEqual(out);
+      expect(out.items).toHaveLength(1);
+      return out.later;
+    };
+    expect(later(["Buy tape", "Buy tape"], "maybe the blue thing")).toEqual(["maybe the blue thing"]);
+    // The task quotes the whole sentence, and saves only its title.
+    expect(later(["Buy tape", text], "maybe the blue thing")).toEqual(["maybe the blue thing"]);
+    // The unsure part is the whole sentence.
+    expect(later(["Buy tape", "Buy tape"], text)).toEqual(["and maybe the blue thing"]);
+    expect(later(["Buy tape", text], text)).toEqual(["and maybe the blue thing"]);
+    // They share some words.
+    expect(later(["Buy tape", "Buy tape and maybe"], "and maybe the blue thing")).toEqual(["and maybe the blue thing"]);
+    // A title in other words than the text saves none of these words, so all of them come back.
+    expect(later(["Get some tape", text], text)).toEqual([text]);
+    // Never a cut inside a word, and /A is not /a.
+    const tapes = "Buy tapes and maybe the blue thing";
+    expect(later(["Buy tape", tapes], tapes, tapes)).toEqual([tapes]);
+    const pages = "read example.org/A or read example.org/a";
+    expect(later(["Read example.org/a", pages], "read example.org/A", pages)).toEqual(["read example.org/A"]);
+    // The card saves these words: a title, or a note with the person's own text.
+    expect(later(["Buy tape", text], "tape")).toEqual([]);
+    expect(later(["Shopping", text, "note"], "maybe the blue thing")).toEqual([]);
+    // Also from a quote of two lines.
+    expect(later(["Buy tape", "Buy tape\nmaybe the blue thing"], "maybe the blue thing", "Buy tape\nmaybe the blue thing")).toEqual(["maybe the blue thing"]);
+  });
+  test("the same card from two places in the text is one card, and the other words come back", () => {
+    const task = (quote: string) => ({ kind: "task", title: "Call mum", quote, confidence: 1 });
+    const { items, later } = read([task("call mum about rent"), task("call mum about the trip")], "call mum about rent\ncall mum about the trip");
+    expect(items).toHaveLength(1);
+    expect(later).toEqual(["call mum about the trip"]);
+  });
+  test("a quote belongs to the words that match it exactly", () => {
+    const covers = (quote: string, text: string) => read([{ kind: "note", title: "N", quote, confidence: 1 }], text).later;
+    // Another capital, or the start of a longer word, is another thing.
+    expect(covers("example.org/a", "example.org/A\nexample.org/a")).toEqual(["example.org/A"]);
+    expect(covers("example.org/a", "example.org/about\nexample.org/a")).toEqual(["example.org/about"]);
+    // An AI that changed the capitals still finds the words, and the note keeps the person's own.
+    const [note] = read([{ kind: "note", title: "N", quote: "EXAMPLE.org/a", confidence: 1 }], "see Example.org/A").items;
+    expect(note.payload.body).toBe("Example.org/A");
+  });
+  test("a sure thing after the 20th card comes back, also from inside a sentence", () => {
+    const first = Array.from({ length: 19 }, (_, i) => `item number ${i + 101}`);
+    const text = [...first, "call mum and call dad"].join("\n");
+    const { items, later } = read([...first, "call mum", "call dad"].map((quote) => ({ kind: "task", title: quote, quote, confidence: 1 })), text);
+    expect(items).toHaveLength(20);
+    expect(later).toEqual(["call dad"]);
+  });
+  test("an answer with no items, or only unsure ones, makes no cards", () => {
+    expect(read([], "hmm")).toEqual({ items: [], later: ["hmm"] });
+    expect(read([{ kind: "task", title: "Hmm", quote: "hmm", confidence: 0.1 }], "hmm")).toEqual({ items: [], later: ["hmm"] });
+  });
+  test("20 cards at most, and the rest comes back as words", () => {
+    const lines = Array.from({ length: 25 }, (_, i) => `item number ${i + 101}`);
+    const { items, later } = read(lines.map((quote) => ({ kind: "task", title: quote, quote, confidence: 1 })), lines.join("\n"));
+    expect(items).toHaveLength(20);
+    expect(later).toEqual(lines.slice(20));
+  });
+  test("symbols in a quote are plain words, and a cut never leaves half an emoji", () => {
+    const text = `call (555) .* [x] $5? ${"a".repeat(199)}😀 end`;
+    const { items } = read(
+      [
+        { kind: "task", title: "Call", quote: "(555) .* [x] $5?", confidence: 1 },
+        { kind: "task", title: `${"a".repeat(199)}😀`, quote: "end", confidence: 1 },
+      ],
+      text
+    );
+    expect(items[0].title).toBe("Call");
+    expect(items[1].title).toBe("a".repeat(199));
+  });
+});
+
+describe("break_down", () => {
+  beforeEach(() => {
+    context = { title: "Measure the wall", description: null, checklist: [{ id: "old", text: "Find a pen", completed: true }] };
+  });
+  test("gives steps with minutes and a first step, exactly in the contract's shape", async () => {
+    const out = await call("break_down", { taskId: TASK, level: 3 });
+    expect(Object.keys(out).sort()).toEqual(["firstStep", "steps"]);
+    expect(out.firstStep).toBe("Put the tape measure on the table");
+    expect(out.steps[0]).toEqual({ text: "Put the tape measure on the table", minutesLow: 1, minutesHigh: 2 });
+    expect(out.steps).toHaveLength(3);
+  });
+  test("adding the steps waits as one proposal for that task, and a new answer takes its place", async () => {
+    await call("break_down", { taskId: TASK, level: 1 });
+    await call("break_down", { taskId: TASK, level: 5 });
+    expect(rows.map((p) => p.status)).toEqual(["rejected", "pending"]);
+    const [, card] = rows;
+    expect(card).toMatchObject({ kind: "task", title: "Measure the wall", from: { area: "capture", id: TASK } });
+    expect(Object.keys(card.payload).sort()).toEqual(["checklist", "taskId", "title"]);
+    const steps = card.payload.checklist as { id: string; completed: boolean }[];
+    expect(new Set(steps.map((s) => s.id)).size).toBe(3);
+    expect(steps.every((s) => s.completed === false)).toBe(true);
+    expect(calls.some(({ args }) => args.op === "accept")).toBe(false);
+  });
+  test("refuses a wrong level or task before it asks the AI", async () => {
+    for (const input of [{ taskId: TASK, level: 0 }, { taskId: TASK, level: 6 }, { taskId: TASK, level: 1.5 }, { taskId: TASK, level: "3" }, { level: 3 }])
+      await expect(call("break_down", input)).rejects.toMatchObject({ code: "validation" });
+    context = { error: "missing" };
+    await expect(call("break_down", { taskId: TASK, level: 3 })).rejects.toMatchObject({ code: "missing" });
+    expect(calls.some(({ name }) => name === "ai_budget")).toBe(false);
+  });
+  test("an answer without steps is a plain failure", async () => {
+    replies["tool:capture-break-down"] = '{"steps": []}';
+    await expect(call("break_down", { taskId: TASK, level: 3 })).rejects.toMatchObject({ code: "unavailable" });
+    expect(rows).toEqual([]);
+    expect(readSteps('{"steps":[{"text":"Go","minutes_low":9,"minutes_high":2},{"text":""},7]}')).toEqual({
+      steps: [{ text: "Go", minutesLow: 2, minutesHigh: 9 }],
+      firstStep: "Go",
+    });
+  });
+});
+
+describe("the screen", () => {
+  const draw = (view: Partial<View>) =>
+    renderToStaticMarkup(
+      createElement(
+        Context.Provider,
+        { value: { cal, day: cal.date(), run: () => {}, go: () => {}, screen: "dump", mock: false, rows: {}, ...view } as unknown as View },
+        createElement(Capture)
+      )
+    );
+  test("offers to sort, and still lets the person split it line by line", () => {
+    const html = draw({});
+    expect(html).toContain("Sort it for me");
+    expect(html).toContain("Review tasks");
+    // The practice page has no server, so it only splits by line.
+    expect(draw({ mock: true })).not.toContain("Sort it for me");
+  });
+  test("says in words which day a task is for", () => {
+    const task = (payload: Record<string, unknown>) => dayWords({ kind: "task", payload } as unknown as Proposal, "2027-01-06");
+    expect(task({ doOn: "2027-01-06" })).toBe("For today");
+    expect(task({ doOn: "2027-01-07" })).toBe("For tomorrow");
+    expect(task({ doOn: "2027-02-01" })).toBe("For 2027-02-01");
+    expect(task({})).toBe("No day yet");
+    expect(task({ taskId: TASK })).toBeNull();
+    expect(dayWords({ kind: "event", payload: {} } as unknown as Proposal, "2027-01-06")).toBeNull();
+  });
+  test("a card that is already decided keeps its state when the list loads late", () => {
+    const one = { id: "1", status: "accepted" } as Proposal;
+    const late = [{ id: "1", status: "pending" }, { id: "2", status: "pending" }] as Proposal[];
+    expect(addCards([one], late)).toEqual([one, late[1]]);
+  });
+  test("leaving and coming back shows what waits and what can still be undone", () => {
+    const p = (id: string, status: Proposal["status"], createdAt: number, undoUntil: number | null = null) =>
+      ({ id, status, createdAt, undoUntil }) as Proposal;
+    const all = [
+      p("open", "accepted", 1, 1001), p("wait", "pending", 2), p("closed", "accepted", 3, 1000),
+      p("no", "rejected", 4), p("undone", "undone", 5, 2000),
+    ];
+    const ids = (waiting: Proposal[], list: Proposal[]) => openCards(waiting, list, 1000).map((c) => `${c.id} ${c.status}`);
+    expect(ids([p("old", "pending", 0), all[1]], all)).toEqual(["old pending", "open accepted", "wait pending"]);
+    // Accepted between the two answers: the decision wins.
+    expect(ids([p("open", "pending", 1)], all)).toEqual(["open accepted", "wait pending"]);
+  });
+  test("the line about saving follows what the person decided", () => {
+    const p = (id: string, status: string) => ({ id, status }) as Proposal;
+    const say = (...states: string[]) => sortedWords(["1", "2"], [...states.map((s, i) => p(String(i + 1), s)), p("other", "accepted")]);
+    expect(say("pending", "pending")).toBe("Sorted. Your cards are below. Nothing is saved yet.");
+    expect(say("accepted", "pending")).toBe("Sorted. Your cards are below. Saved: 1.");
+    expect(say("accepted", "accepted")).toBe("Sorted. Your cards are below. Saved: 2.");
+    expect(say("undone", "rejected")).toBe("Sorted. Your cards are below. Nothing is saved.");
+    expect(sortedWords([], [])).toBe("No cards this time. Your words are still here.");
+  });
+  test("a steps card can be edited: the same task, with the person's steps", () => {
+    const step = (id: string, text: string) => ({ id, text, completed: false });
+    const proposal = {
+      id: "p", kind: "task", title: "Dig", why: null, status: "pending", undoUntil: null,
+      payload: { taskId: TASK, title: "Dig", checklist: [step("1", "Find the spade"), step("2", "Dig a hole")] },
+    } as unknown as Proposal;
+    expect(editedSteps(proposal, [step("2", "  Dig a small hole "), step("3", "Rest"), step("4", "  ")])).toEqual({
+      taskId: TASK, title: "Dig", checklist: [step("2", "Dig a small hole"), step("3", "Rest")],
+    });
+    const show = (given: Proposal) =>
+      renderToStaticMarkup(
+        createElement(Context.Provider, { value: { cal, run: () => {} } as unknown as View }, createElement(StepsCard, { proposal: given, onChange: () => {} }))
+      );
+    const html = show(proposal);
+    for (const words of ["Find the spade", "Dig a hole", "Not saved yet", ">Accept<", ">Edit<", ">Reject<"]) expect(html).toContain(words);
+    const accepted = show({ ...proposal, status: "accepted", undoUntil: Date.now() + 60000 });
+    expect(accepted).toContain(">Undo<");
+    expect(accepted).not.toContain(">Edit<");
+  });
+  test("uses the shared parts, the tokens and calm words only", () => {
+    for (const file of ["components/flow/Capture.tsx", "components/flow/Tasks.tsx", "components/flow/areas/capture.css"]) {
+      const source = readFileSync(join(ROOT, "apps/web", file), "utf8");
+      expect(source, file).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|<button|<textarea/);
+      expect(source, file).not.toMatch(/overdue|lazy|you failed|you forgot|behind/i);
+    }
+  });
+});
+
+test("the read of what can be undone changes nothing, and its undo is the function from before", () => {
+  const read = (path: string) => readFileSync(join(ROOT, "insforge", path), "utf8");
+  const body = (sql: string) => sql.slice(sql.indexOf("create or replace function public.flow_capture(")).trim();
+  const up = read("migrations/20261223120100_capture-undo.sql");
+  expect(up).toContain("op = 'undoable'");
+  expect(up).toContain("language plpgsql stable");
+  expect(up).not.toMatch(/\b(insert|update|delete|drop|truncate|alter)\b(?!_)/i);
+  expect(body(read("undo/capture_undo.sql"))).toBe(body(read("migrations/20261223120000_capture-tasks.sql")));
+});
+
+test("the migration adds only a day, and its undo keeps the data", () => {
+  const read = (path: string) => readFileSync(join(ROOT, "insforge", path), "utf8");
+  const up = read("migrations/20261223120000_capture-tasks.sql");
+  const undo = read("undo/capture_tasks.sql");
+  expect(up).toContain("add column do_on date");
+  for (const sql of [up, undo]) expect(sql).not.toMatch(/\bdrop (table|column|index)\b|\bdelete from\b|\btruncate\b/i);
+  expect(undo).toContain("rename column do_on");
 });

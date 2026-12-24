@@ -1,2 +1,40 @@
 /* Styles of the capture area only. flow.css loads after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] .capture-lines {
+  display: grid;
+  gap: var(--tp-space-3);
+  justify-items: start;
+  padding-top: var(--tp-space-4);
+  border-top: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .capture-lines p {
+  margin: 0;
+}
+.tf[data-tempo-flow] :is(.capture, .capture-cards, .break-down) > output {
+  display: block;
+}
+.tf[data-tempo-flow] .capture-cards > ul {
+  display: grid;
+  gap: var(--tp-space-6);
+  margin: var(--tp-space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+.tf[data-tempo-flow] .capture-cards li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] :is(.break-down ol, .capture ul) {
+  margin: var(--tp-space-3) 0;
+  padding-inline-start: var(--tp-space-6);
+}
+.tf[data-tempo-flow] .break-down ol {
+  list-style: decimal;
+}
+.tf[data-tempo-flow] .capture ul {
+  list-style: disc;
+}
+/* One step to edit: the text and its Remove button stand on one line. */
+.tf[data-tempo-flow] .break-down form > .line {
+  align-items: end;
+}
