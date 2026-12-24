@@ -54,6 +54,12 @@ describe("the test inbox", () => {
     expect(await open.text()).toContain(code);
   });
 
+  test("refuses a wrong key with as many characters but more bytes", async () => {
+    const wrong = "é".repeat(KEY.length);
+    expect(wrong).toHaveLength(KEY.length);
+    expect((await front(nothing).get(`/__inbox?key=${encodeURIComponent(wrong)}`)).status).toBe(403);
+  });
+
   test("keeps and shows nothing for an address outside the four accounts", async () => {
     const { get, inbox } = front(nothing);
     inbox.request("stranger@example.invalid");

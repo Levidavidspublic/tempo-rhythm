@@ -21,7 +21,11 @@ export function toSameOrigin(js: string, address: string) {
 	return out;
 }
 
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+/** Compares bytes, not characters: timingSafeEqual throws when the byte lengths differ. */
+function same(a: string, b: string) {
+	const [left, right] = [Buffer.from(a), Buffer.from(b)];
+	return left.length === right.length && timingSafeEqual(left, right);
+}
 const plain = (text: string, status: number) =>
 	new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
