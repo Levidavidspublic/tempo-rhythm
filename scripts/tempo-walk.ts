@@ -567,11 +567,11 @@ const steps = wanted.length ? [
 	"closed needs-you",
 	"closed room page",
 	"wave 3 unknown op",
-	"tick",
 	"proposal accept",
 	"proposal undo",
 	"proposal other account",
 	...areaSteps.map((s) => s.label),
+	"tick",
 	"OTP alone",
 	"paired identity",
 	"chat",
@@ -934,12 +934,6 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		for (const key of wave3Areas)
 			assert.deepEqual(await area.api(key, "nope", { u: other.id }), { status: 400, data: { error: "validation" } });
 	});
-	await step("tick", async () => {
-		await flow("today");
-		const refused = await page.request.post(beta + "/api/flow/tick");
-		if (refused.status() !== 404) throw Error("HTTP " + refused.status());
-		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok" } });
-	});
 	await step("proposal accept", async () => {
 		const title = `Water the plants ${width}`;
 		const [made] = await area.propose([{ kind: "task", title, payload: { title }, confidence: 0.95, why: "You said so" }]);
@@ -981,6 +975,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"proposal accept",
 	);
 	await runAreas();
+	// After the areas: this wakes the coach at the real time, and by day its real message would still be on Today.
+	await step("tick", async () => {
+		await flow("today");
+		const refused = await page.request.post(beta + "/api/flow/tick");
+		if (refused.status() !== 404) throw Error("HTTP " + refused.status());
+		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok" } });
+	});
 	await step("OTP alone", () => open("chat", app));
 	await step("paired identity", async () => {
 		await page.goto(legacyOrigin + "/pair");
