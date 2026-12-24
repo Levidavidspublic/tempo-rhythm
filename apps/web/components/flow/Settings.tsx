@@ -238,6 +238,7 @@ export function Settings() {
         "memory",
         "nags",
         "privacy",
+        "aiKeys",
         "integrations",
         "billing",
         "founder",

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
+import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Empty, Field, Form, useFlow } from "./ui";
@@ -17,7 +18,8 @@ type Job = {
   doneWhen: string | null;
   status: keyof typeof labels;
   version: number;
-  plan: string[];
+  plan: PlanStep[];
+  limitation?: string | null;
   completed: number;
   pauseReason?: string;
   deferred?: boolean;
@@ -123,6 +125,10 @@ function JobList() {
       {jobs?.length === 0 && <Empty>Your plans will appear here.</Empty>}
       {jobs?.map((job) => {
         const { id, version, status, plan, completed } = job;
+        // Older plans only saved the specific warning.
+        const detail = job.limitation?.startsWith(capabilities)
+          ? job.limitation.slice(capabilities.length).trim()
+          : job.limitation;
         const act = (op: string) => run(() => change(op, { id, version }, status));
         return (
           <section className="job" key={id} aria-label={job.goal}>
@@ -137,10 +143,12 @@ function JobList() {
               <h2 dir="auto">{job.goal}</h2>
               {job.doneWhen && <p dir="auto">{job.doneWhen}</p>}
             </div>
+            <p>{capabilities}</p>
+            {detail && <p>{detail}</p>}
             <ol>
               {plan.map((step, i) => (
-                <li key={step + i}>
-                  <bdi>{step}</bdi>
+                <li key={i}>
+                  <bdi>{typeof step === "string" ? step : step.text}</bdi>
                   {i < completed && <strong> · Finished</strong>}
                 </li>
               ))}

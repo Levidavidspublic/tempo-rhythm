@@ -2,16 +2,24 @@ import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
 
 const goal = (width: number) => `Draft a garden checklist ${width}`;
+const fixed = "I can use your Tempo chats and sources, draw on what I know, and write drafts for you to review. I can’t go online, use other apps, pay, send messages or open files you haven’t shared.";
 const clock = 1800000000000;
 export const steps: AreaStep[] = [
   {
     name: "review plan",
     async run({ page, flow, width, rows, user, tick }) {
       await flow("jobs");
-      await page.getByLabel("What can I work on?").fill(goal(width));
-      await page.getByLabel("What would feel complete?").fill("Two small actions");
+      await page.getByLabel("What can I work on?").click();
+      await page.keyboard.type(goal(width), { delay: 35 });
+      await page.getByLabel("What would feel complete?").click();
+      await page.keyboard.type("Two small actions", { delay: 35 });
       await page.getByRole("button", { name: "Plan this job" }).click();
       await page.getByRole("region", { name: goal(width) }).getByRole("button", { name: "Approve plan" }).waitFor();
+      const region = page.getByRole("region", { name: goal(width) });
+      const notice = region.getByText(fixed, { exact: true });
+      const approve = region.getByRole("button", { name: "Approve plan" });
+      await expect(notice).toBeVisible();
+      expect((await notice.boundingBox())!.y).toBeLessThan((await approve.boundingBox())!.y);
       expect((await tick(clock)).status).toBe(200);
       const [row] = await rows`select status, plan, completed from harness_runs
         where user_id=${user.id} and goal=${goal(width)}`;
@@ -81,7 +89,7 @@ export const steps: AreaStep[] = [
     async run({ page, rows, other, api, flow, width }) {
       const hidden = "Private outline " + width;
       const [row] = await rows`select flow_jobs(${other.id},'start',jsonb_build_object(
-        'goal',${hidden}::text,'plan',jsonb_build_array('Draft'))) as answer`;
+        'goal',${hidden}::text,'plan','[{"action":"actions","text":"Draft two small actions"}]'::jsonb)) as answer`;
       const id = row.answer.run.id;
       const spoof = { id, u: other.id, userId: other.id };
       expect((await api("jobs", "get", spoof)).data.error).toBe("missing");
@@ -102,7 +110,8 @@ export const steps: AreaStep[] = [
     async run({ page, flow, width, tick, rows, user }) {
       const later = "Plan for later " + width;
       await flow("jobs");
-      await page.getByLabel("What can I work on?").fill(later);
+      await page.getByLabel("What can I work on?").click();
+      await page.keyboard.type(later, { delay: 35 });
       await page.getByRole("button", { name: "Plan this job" }).click();
       const job = page.getByRole("region", { name: later });
       await job.getByRole("button", { name: "Not now" }).click();
@@ -181,6 +190,40 @@ export const steps: AreaStep[] = [
       await flow("jobs");
       await job.getByRole("button", { name: "Accept", exact: true }).waitFor();
       expect([...(await answers())]).toEqual([...before]);
+    },
+  },
+  {
+    name: "limits before approval",
+    async run({ page, flow, rows, user, other }) {
+      const request = "find current flat listings in my town";
+      const line = "I can’t look things up online. I can make a checklist from what you know.";
+      await flow("jobs");
+      await page.getByLabel("What can I work on?").click();
+      await page.keyboard.type(request, { delay: 35 });
+      await page.getByRole("button", { name: "Plan this job" }).click();
+      const job = page.getByRole("region", { name: request });
+      const yes = job.getByRole("button", { name: "Approve plan" });
+      await yes.waitFor();
+      await page.reload();
+      await yes.waitFor();
+      await job.evaluate(el => el.scrollIntoView({ block: "center" }));
+      await expect(job.getByText(line, { exact: true })).toHaveCount(0);
+      const limits = job.getByText(fixed, { exact: true });
+      await expect(limits).toBeInViewport();
+      expect((await limits.boundingBox())!.y).toBeLessThan((await yes.boundingBox())!.y);
+      await expect(yes).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const saved = await rows`select id, status, plan, limitation from harness_runs
+        where user_id=${user.id} and goal=${request}`;
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ status: "waiting", limitation: fixed });
+      expect(saved[0].plan).toEqual([
+        { action: "lookup", text: "Look for useful details in your chats and sources" },
+        { action: "actions", text: "Draft two small actions" },
+      ]);
+      expect(JSON.stringify(saved[0].plan)).not.toMatch(/web|online|listings/i);
+      const [foreign] = await rows`select flow_jobs(${other.id},'get',jsonb_build_object('id',${saved[0].id}::text)) as answer`;
+      expect(foreign.answer.error).toBe("missing");
     },
   },
 ];

@@ -98,6 +98,7 @@ A branch uses only its own block. File name: `<number>_<area>-<words>.sql`. Undo
 | `20261224100000` to `160900`, same order | wave 2 |
 | `20261224170000` to `170900` | access, wave 2 |
 | `20261225100000` to `160900`: lead, then rooms, updates, keys, guide | wave 3 |
+| `20261225170000` to `170900` | self, wave 3 |
 
 ## 5. The proposal, shared by every area
 
@@ -224,6 +225,7 @@ What exists already: a waiting list form on the landing page, sign-in with an em
 | `wave3/tempo-updates` | 10 | Opus | Astra | `components/flow/AgentMap.tsx`, `lib/updates/**` |
 | `wave3/tempo-keys` | 11 | Opus | Astra | `components/flow/AiKeys.tsx`, `lib/ai/byok.ts`, `lib/server/ops/ai-keys.ts` |
 | `wave3/tempo-guide` | 12 | Astra | Opus | `components/flow/Guide.tsx`, `components/guide/**`, `lib/guide/**` |
+| `wave3/tempo-self` | 16 | Opus | Astra | `components/flow/Memory.tsx`, `components/flow/Skills.tsx`, `lib/self/**`, `lib/server/ops/flow/self.ts`. One separate commit first for the two shared places: the context step in `lib/server/ops/chat.ts` and one button on Today. Starts when coach M1 and today are merged |
 
 The other two trees go to fixes and to the look: depth, calm motion, phone.
 
@@ -312,6 +314,22 @@ The rules above win over any reference: calm ink and paper, nothing that repeats
 - **Corners:** small on rows, medium on cards, large on sheets. Not one size for all.
 - **Dark:** the same four layers. Higher means lighter, not only a shadow.
 
+**The drawing (AMIT, 24 December, 16:24: "do what I did in OmniAgent for the polishing").** [look/tempo.html](look/tempo.html), opened with `?s=today`, `page`, `phone-today` or `phone-coach`, and `&t=dark`. Computer screens at 1366 by 768, phone at 390 by 844. It shows step 1 and step 2 together. It is a drawing, not code to paste: build it with the app's own parts and tokens. State: **APPROVED by Amit, 24 December, 16:31.** `wave4/tempo-craft-base` starts when `wave3/tempo-base` is merged.
+
+What the drawing decides:
+
+1. One thing to do on each screen. It has the only filled button near the top. Everything else is quiet.
+2. The coach speaks first, at the top of Today, in the serif, in one or two sentences, with a reason.
+3. The three things are rows with thin lines. Only the first one opens, and shows one small step with Start and "I'm stuck".
+4. The day is a wooden rule with quarter-hour marks. The red metronome weight on it is "now". The length of a block is its time. Free time is drawn on purpose, with a dashed edge. A block's words are never covered by the line.
+5. Boxes and strokes look drawn by hand. A finished task gets one ink stroke. Nothing moves by itself, and nothing repeats in a rhythm.
+6. The menu shows six places, then agent rooms, what needs a yes, and "More". Nothing is removed: the rest is under More and in Find.
+7. One message box everywhere, in the same shape: text on top, one row under it with add, how hard it thinks, microphone, send. Provider and model names stay in Settings. An answer that used the person's own key says so in its small line.
+8. The coach's answer is plain text on the sheet. Only the person's own message has a soft background. One small line says what the answer used.
+9. A change by the coach is marked in the page, with Keep and Undo beside it.
+10. Something that is not connected says "Not on yet" before it is pressed.
+11. Chat titles are a few whole words and can be renamed. Body text is 17 pixels, small text 15, never under 13 in the menu bar of a phone.
+
 **DONE when**
 - Contrast is at least 4.5 to 1 for text, measured with the texture on. Focus is visible on every layer.
 - No card inside a card on Today, Tasks, Chat, Pages, Jobs. The walk counts it.
@@ -376,16 +394,70 @@ After each merge the lead runs install, lint, typecheck, tests, scans, build, ev
 
 **Goal 15 (LATER):** a cloud computer for each person, where agents work and the person can watch and take over. It costs money for each person, so it needs Amit's yes on a provider and a price.
 
-## 12. Later
+## 11b. Goal 16: it works for its owner (AMIT, 24 December, 16:31)
+
+His words: "could I use it out of the box once I import all of my memories and [Amit-isms] and skills to plan out my day and orchestrate agents? Needs to do at least one of those jobs. Then we would know it's ready as a prototype and a closed beta for approved users."
+
+**This is the gate for the closed beta.** Half A or half B must pass. We build A first and aim for both.
+
+What the code does on 24 December (read, not run): the import screen takes one pasted memory per line, 2,000 characters each. The skills screen takes `.md` and `.zip` and stores them. **"Suggest my day" is SQL only and reads no memories. The coach never opens an imported skill.** So importing changes nothing yet.
+
+`wave3/tempo-self` makes this true:
+
+1. **Bring yourself in.** One screen, three boxes: memories, my words and rules, skills. Paste, or drop files (`.md`, `.txt`, `.zip`). An export with headings, bullets and dates is split into single facts. The person sees the list, unticks what they do not want, and saves. A wrong import can be undone in one press.
+2. **My words.** Short pairs, such as a word the person uses and what it means, and rules about how to talk to them. The coach always gets these. At most 4,000 characters, and the screen says when it is full.
+3. **The day plan reads them.** "Plan my day with me" gives the coach today's tasks, the calendar, the mood, the memories that fit and at most two skills that fit. It answers with the normal day card. Nothing is saved before Accept. One small line says which memories and skills it used, and each can be opened.
+4. **A skill is advice, never permission.** Imported text cannot give a tool, skip a yes, change a limit or run code. The review tries a skill that asks for exactly that.
+5. If the model does not answer, "Suggest my day" works as before.
+
+| Half | Passes when, on the test link, signed in, with the real model |
+|---|---|
+| A. Plan the day | A person with 200 memories, 30 word pairs and 20 skills imports them in under five minutes. They write a messy morning text and ask for a plan. The card fits the free time, follows at least three imported facts that a plan without them breaks, and uses their words correctly. Accept, reload, it is still there |
+| B. Direct agents | One goal goes to two agents with different roles. The person sees who does what, gets an update without asking, says yes to one step, stops one agent, and gets one joined result. Uses jobs, rooms and updates. Their own outside agents through Executor come after this |
+
+- Builders and reviewers use an invented person. **Amit's own memories, words and skills never go into the repo, a test, a log, a report or an agent's prompt.** He imports them himself.
+- The last try is Amit's own, with his own import. Only he can mark goal 16 as passed.
+
+## 12. After the web app works (AMIT, 24 December)
+
+In this order. Each stage starts when the one before it passes on the test link.
+
+**Benchmark.** [tempo-benchmark.md](tempo-benchmark.md): Thymer, then Notion.
+
+**Chat and artifacts.** The web app already renders blocks with OpenUI (`@openuidev/react-lang`, MIT). AMIT wants it polished the way OmniAgent's chat was:
+- One message box with one row of controls. At 1366 x 768 it is at most 150 pixels high when empty. It stays in view.
+- The answer is plain text on the page, not in a card. Only the person's own message has a soft background. One reading column.
+- Three blocks work and look right in the chat first: checklist, plan for the day, table. Then a small chart and a form. A broken block shows as plain text. No raw HTML.
+- A larger result, such as a page or a job's draft, opens beside the chat, and can be saved, changed and undone.
+- `@openuidev/react-ui` has ready chat layouts and parts, MIT. The lead reads its licence file and tries it in one branch. It comes in only if it can wear our own look and passes the keyboard and screen reader checks.
+- Other open libraries: MIT, Apache 2.0, BSD or ISC only, with a line in `THIRD-PARTY-NOTICES.md`.
+
+**Stage A, the phone app.** The web app is already React 19 on Next.js, written in TypeScript. Nothing is rewritten. `apps/mobile` is an Expo app that still talks to the old Convex backend. **AMIT opens `apps/mobile` for this stage.** Until the stage starts it stays off limits.
+- First branch: sign-in with InsForge, Today, brain dump, coach chat, settings. Logic shared through `packages/core`. Screens are native, not a web page in a frame.
+- Settings are the same list on web and phone: name, times, quiet hours, what the coach remembers, AI providers, export, delete my account.
+- Proof: a development build runs, signs in to a local backend, and a task made on the phone shows on the web. No store build and no paid build service without his yes.
+
+**Stage B, host it yourself.** Starts as soon as stage A works.
+
+- **Why this stage matters for our own site too:** InsForge has announced that its hosted service closes on 31 March 2027 (read 24 December in a public copy of its email; its backend stays open source). So the steps for hosting it yourself must also be able to move tempoflow.dev: database, sign-in, files and jobs, with a tested copy and a way back. Nothing moves without Amit's yes.
+- One command starts all of it on an own server: Tempo's web app (it already builds as a standalone server), InsForge with Postgres, and the clock that runs jobs and messages. Same migrations as the hosted app.
+- Then a Railway template and a Hostinger guide. InsForge has a template for Railway and an install page on Hostinger. Use those, do not make our own backend image.
+- All secrets are made at install and never shipped. The first person to sign up is the owner. Sign-up is then closed until the owner opens it. No waiting list. Nothing calls home.
+- Proof: a clean machine, only the guide, a stranger's steps, under 30 minutes. Sign in, make a task, restart everything, the task is still there. Back up and restore works.
+- **Claude Code on the person's own server:** they install the real, unmodified program and sign in inside it, themselves. Tempo hands it jobs through the program and reads the results. Tempo never asks for, sees or stores that sign-in. This is only for someone's own server and their own use.
+- **Licence: MIT (AMIT, 24 December), so that more people install it.** Every dependency must allow that. No GPL or AGPL code. `apps/mobile` started from someone else's template, so MIT does not cover it and it will be replaced (AMIT, 24 December). Stage A starts a new app in a new folder from Expo's own MIT starter. Nothing is copied from `apps/mobile`.
+
+## 13. Later
 
 Habits and routines, tone check and rewrite, reminders with more personality, Notion-style databases and tables, DeerFlow as the job engine.
 
-## 13. Not this weekend
+## 14. Not this weekend
 
-Payments, live two-way voice calls, study tools, the guide controlling a computer, deploys, store builds, `apps/mobile`, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
+Payments, live two-way voice calls, study tools, the guide controlling a computer, deploys, store builds, `apps/mobile` before stage A, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
 
-## 14. Open for Amit
+## 15. Open for Amit
 
+0. ANSWERED 24 December: the licence is MIT.
 1. ANSWERED 24 December: testers open the regular Tempo site. Sign-up is open to anyone, through the waiting list. Putting it live still needs his yes, once it has passed.
 1. ANSWERED 24 December: the agent features he meant are OpenMan's, section 11.
 1. Which one of the NEXT rows in section 11 comes first.

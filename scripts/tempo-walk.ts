@@ -13,8 +13,11 @@ import { join } from "node:path";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { betaScreens, routes, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
-import { CRON_HEADER } from "../apps/web/lib/surface";
+import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
+
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas])];
+type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
 export type AreaWalk = {
@@ -35,7 +38,7 @@ export type AreaWalk = {
 	/** Reads saved rows back from the database: rows`select title from tasks where user_id = ${user.id}`. */
 	rows: SQL;
 	/** POST /api/flow/<area> from the browser, with the tester's own session. */
-	api: (area: FlowArea, op: string, input?: Record<string, unknown>) => Promise<{ status: number; data: any }>;
+	api: (area: WalkArea, op: string, input?: Record<string, unknown>) => Promise<{ status: number; data: any }>;
 	/** Puts proposals in front of the tester, as the server would after an AI answer. */
 	propose: (items: ProposalItem[], from?: Proposal["from"]) => Promise<Proposal[]>;
 	/** Wakes the coach. Pass a time to move the clock. */
@@ -60,10 +63,10 @@ const ports = {
 	convex: port("TEMPO_WALK_CONVEX_PORT", 47120),
 };
 const wanted = (process.env.TEMPO_WALK_AREAS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-const unknown = wanted.filter((name) => !flowAreas.some((area) => area === name));
+const unknown = wanted.filter((name) => !walkAreas.some((area) => area === name));
 if (unknown.length) throw Error("requires known areas in TEMPO_WALK_AREAS, not " + unknown.join(", "));
-const areaSteps: { area: FlowArea; label: string; step: AreaStep }[] = [];
-for (const area of flowAreas) {
+const areaSteps: { area: WalkArea; label: string; step: AreaStep }[] = [];
+for (const area of walkAreas) {
 	if (wanted.length && !wanted.includes(area)) continue;
 	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
 	for (const step of steps) areaSteps.push({ area, label: `${area}: ${step.name}`, step });
@@ -172,7 +175,8 @@ const serviceFunctions = new Set([
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
-	...flowAreas.map((area) => "flow_" + area),
+	"flow_access",
+	...walkAreas.map((area) => "flow_" + area),
 ]);
 const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
 const functions = new Set([
@@ -528,8 +532,10 @@ const beta = `http://localhost:${ports.web}`,
 const destinations = [...betaScreens].filter(
 	(key) => key !== "onboarding" && !routes[key].path.includes(":"),
 );
-// "chat" is also a step of the older shell below, so the Workspace's two new screens get their own names.
-const menuLabel = (key: Screen) => (key === "chat" || key === "jobs" ? "menu " + key : routes[key].path.slice(1));
+/** Screens that a pending account gets 404 for. */
+const hidden: Screen[] = ["chat", "jobs", "rooms", "room", "needsYou", "agentMap", "aiKeys", "guide"];
+// Some are also steps of the older shell below, so here they get their own names.
+const menuLabel = (key: Screen) => (hidden.includes(key) ? "menu " + routes[key].path.slice(1) : routes[key].path.slice(1));
 const screens = destinations.map(menuLabel);
 const steps = wanted.length ? [
 	"sign-in",
@@ -540,6 +546,7 @@ const steps = wanted.length ? [
 ] : [
 	"pending",
 	"pending chat and jobs",
+	"pending wave 3",
 	"replay form",
 	"sign-in",
 	"verify",
@@ -556,14 +563,19 @@ const steps = wanted.length ? [
 	...screens,
 	"beta chat",
 	"beta chat answer",
-	"closed rooms",
-	"closed needs-you",
-	"closed settings/ai-keys",
-	"tick",
+	"beta rooms",
+	"beta create room",
+	"beta room reload",
+	"beta room from the list",
+	"beta room other account",
+	"beta needs-you",
+	"beta settings/ai-keys",
+	"wave 3 unknown op",
 	"proposal accept",
 	"proposal undo",
 	"proposal other account",
 	...areaSteps.map((s) => s.label),
+	"tick",
 	"OTP alone",
 	"paired identity",
 	"chat",
@@ -765,6 +777,23 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"pending",
 	);
+	if (!wanted.length) await step(
+		"pending wave 3",
+		async () => {
+			// Still signed in as the pending account from the step above.
+			for (const key of hidden.slice(2)) {
+				const path = routes[key].path.replace(":id", crypto.randomUUID());
+				const response = await page.goto(beta + path);
+				if (response?.status() !== 404) throw Error("HTTP " + response?.status() + " " + routes[key].path);
+				await expect(page.locator(".tf")).toHaveCount(0);
+			}
+			for (const path of ["/api/rooms", "/api/ai-keys", ...wave3Areas.map((key) => "/api/flow/" + key)]) {
+				const { status } = await post(path, { op: "list" });
+				if (status !== 403) throw Error("HTTP " + status + " " + path);
+			}
+		},
+		"pending chat and jobs",
+	);
 	await page.context().clearCookies();
 	// Keep an independent verification form open before requesting the final code.
 	await step("replay form", () => request(replay, name));
@@ -887,17 +916,85 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"beta chat",
 	);
-	// These open in the wave 3 base. Until then an approved tester must get 404.
-	for (const path of ["rooms", "needs-you", "settings/ai-keys"])
-		await step("closed " + path, async () => {
-			const response = await page.goto(beta + "/" + path);
-			if (response?.status() !== 404) throw Error("HTTP " + response?.status());
-		});
-	await step("tick", async () => {
+	// These call the server when they open: they load, and their API answers.
+	await step("beta rooms", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rooms");
+		await flow("rooms");
+		assert.equal((await answered).status(), 200);
+		await button("New room").waitFor();
+	});
+	const roomTitle = `Walk room ${width}`;
+	const roomOpen = async () => {
+		await page.locator('.tf[data-screen="room"]').waitFor();
+		await ready();
+		await page.locator("[data-component=RoomView] h1").filter({ hasText: roomTitle }).waitFor();
+		if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow room");
+	};
+	let roomPath = "";
+	await step(
+		"beta create room",
+		async () => {
+			await button("New room").click();
+			await page.getByLabel("Room name").fill(roomTitle);
+			await button("Create room").click();
+			await expect(page).toHaveURL(/\/rooms\/[0-9a-f-]{36}$/);
+			roomPath = new URL(page.url()).pathname;
+			await roomOpen();
+		},
+		"beta rooms",
+	);
+	await step(
+		"beta room reload",
+		async () => {
+			const response = await page.reload();
+			if (response?.status() !== 200) throw Error("HTTP " + response?.status());
+			await expect(page).toHaveURL(beta + roomPath);
+			await roomOpen();
+		},
+		"beta create room",
+	);
+	await step(
+		"beta room from the list",
+		async () => {
+			await flow("rooms");
+			await page.getByRole("link", { name: roomTitle }).click();
+			await expect(page).toHaveURL(beta + roomPath);
+			await roomOpen();
+		},
+		"beta create room",
+	);
+	await step(
+		"beta room other account",
+		async () => {
+			const title = `Private room ${width}`;
+			const [theirs] = await server.db`insert into rooms (user_id, title) values (${other.id}, ${title}) returning id`;
+			await open("rooms/" + theirs.id);
+			// The screen says that it isn't here, with a way back.
+			await page.locator(".tf .content [role=alert]").waitFor();
+			await page.locator(".tf").getByRole("link", { name: "All rooms" }).waitFor();
+			await expect(page.locator("[data-component=RoomView]")).toHaveCount(0);
+			await expect(page.getByText(title)).toHaveCount(0);
+			await server.db`delete from rooms where id = ${theirs.id}`;
+		},
+		"beta rooms",
+	);
+	await step("beta needs-you", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rooms");
+		await flow("needs-you");
+		assert.equal((await answered).status(), 200);
+		await page.locator("[data-component=NeedsYou] h1").waitFor();
+		await expect(page.locator("[data-component=ApprovalCard]")).toHaveCount(0);
+	});
+	await step("beta settings/ai-keys", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/ai-keys");
+		await flow("settings/ai-keys");
+		assert.equal((await answered).status(), 200);
+		await page.getByTestId("aik-empty").waitFor();
+	});
+	await step("wave 3 unknown op", async () => {
 		await flow("today");
-		const refused = await page.request.post(beta + "/api/flow/tick");
-		if (refused.status() !== 404) throw Error("HTTP " + refused.status());
-		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok" } });
+		for (const key of wave3Areas)
+			assert.deepEqual(await area.api(key, "nope", { u: other.id }), { status: 400, data: { error: "validation" } });
 	});
 	await step("proposal accept", async () => {
 		const title = `Water the plants ${width}`;
@@ -940,6 +1037,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"proposal accept",
 	);
 	await runAreas();
+	// After the areas: this wakes the coach at the real time, and by day its real message would still be on Today.
+	await step("tick", async () => {
+		await flow("today");
+		const refused = await page.request.post(beta + "/api/flow/tick");
+		if (refused.status() !== 404) throw Error("HTTP " + refused.status());
+		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok", updates: "ok" } });
+	});
 	await step("OTP alone", () => open("chat", app));
 	await step("paired identity", async () => {
 		await page.goto(legacyOrigin + "/pair");

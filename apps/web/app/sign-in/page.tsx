@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { signOutInsforge } from "@/app/sign-in/insforge-actions";
+import { AgentSignIn } from "@/components/auth/AgentSignIn";
+import { useWaiting } from "@/components/auth/use-waiting";
 import { getPostAuthDestination, SignInForm } from "@/components/auth/SignInForm";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { useBetaAccess } from "@/lib/insforge/beta-entry";
@@ -43,6 +45,7 @@ function BetaSignInStatus({ access }: { access: string }) {
   }
 
   const pending = access === "pending";
+  useWaiting(pending);
   const approved = access === "approved";
   return (
     <main className="tp-auth" id="main" dir="ltr" lang="en">
@@ -60,12 +63,13 @@ function BetaSignInStatus({ access }: { access: string }) {
             : pending
               ? "Waiting for approval"
               : access === "revoked"
-                ? "Your access is paused"
+                ? "Tempo isn’t open for this account"
                 : "We couldn’t verify access"}
         </h1>
         {pending && (
           <p className="tp-auth-card__lede">
-            You’re not on the list yet. You can check again here.
+            You’re not on the list yet. Someone looks at each new account. You can leave this page and
+            come back later. If you stay, it opens Tempo by itself once you’re in.
           </p>
         )}
         {(approved || pending) && (
@@ -199,10 +203,20 @@ function SignInScreen({
     return null;
   }
 
+  const form = (
+    <SignInForm variant="page" nextPath={nextPath} disabled={!hydrated || isLoading} />
+  );
   return (
     // English-only page: keep it left to right even when the app language is Hebrew.
     <main className="tp-auth" id="main" dir="ltr" lang="en">
-      <SignInForm variant="page" nextPath={nextPath} disabled={!hydrated || isLoading} />
+      {beta ? (
+        <div className="tp-auth-stack">
+          {form}
+          <AgentSignIn disabled={!hydrated} />
+        </div>
+      ) : (
+        form
+      )}
     </main>
   );
 }
