@@ -1,13 +1,18 @@
 -- The keys area: replace a key, and whose key answered (docs/specs/tempo-wave/wave3.md, keys). Additive only.
 -- Undo: insforge/undo/keys_replace.sql
 alter table public.ai_keys add column version integer not null default 1;
--- What the form held that made this row, as a mark that only the server can make. Empty once the row changes.
+-- What the form held that wrote this row, as a mark that only the server can make. Empty once anybody else changes the
+-- row, so a mark says: this is still what that form made.
 alter table public.ai_keys add column form_mark text check(form_mark ~ '^[0-9a-f]{64}$');
+-- The highest send of that form that was seen. An older one that arrives late changes nothing.
+alter table public.ai_keys add column form_turn integer check(form_turn > 0);
 
 -- The function of 20261221020000_tempo-ai-keys.sql, with:
--- add:     also a.mark. The same id with the same content is one key, and answers its id again. With other content, or
---          when the row was replaced or removed since: {changed:true}, and nothing is written.
--- list:    also the version of each row.
+-- add:     also a.mark and a.turn (which send of this form it is). For an id that is known, one update decides and writes:
+--          the same content, still there: {id}. The key and its version stay.
+--          other content, a higher turn, and the row is still what this form made: {id, replaced:true}, all of it at once.
+--          anything else, so also when somebody replaced or removed the row since: {changed:true}, and nothing is written.
+-- list:    also the version of each row, and as_sent: it is still what its form made.
 -- replace: a = {id, sealed, hint, version?}. Only the sealed key and its hint change, in one statement.
 --          With provider, label, base_url and models too, those change in the same statement.
 -- remove:  a = {id, version?}. As before.
@@ -16,44 +21,55 @@ create or replace function public.ai_key(u uuid,op text,a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare k public.ai_keys;
  want integer := (a->>'version')::integer;
+ turn integer := (a->>'turn')::integer;
 begin
  if u is null then raise insufficient_privilege; end if;
  if op='add' then
    -- One at a time for each person, so two taps at once make one key and nobody passes 20.
    perform pg_advisory_xact_lock(hashtextextended('ai_key:'||u::text,0));
-   select * into k from public.ai_keys where user_id=u and id=(a->>'id')::uuid;
-   if k.id is not null then
-     if k.deleted_at is null and k.form_mark = a->>'mark' and k.provider = a->>'provider' and k.label = a->>'label'
-       and k.base_url = a->>'base_url' and k.model_list = a->'models' and k.secret_hint = a->>'hint'
-       then return jsonb_build_object('id',k.id); end if;
+   if exists(select from public.ai_keys where user_id=u and id=(a->>'id')::uuid) then
+     -- Each condition stands in the update itself. When another tab has the row, the update waits for it, and then
+     -- looks at the row as that tab left it.
+     update public.ai_keys set form_turn=greatest(form_turn,turn)
+       where user_id=u and id=(a->>'id')::uuid and deleted_at is null and form_mark = a->>'mark'
+         and provider = a->>'provider' and label = a->>'label' and base_url = a->>'base_url'
+         and model_list = a->'models' and secret_hint = a->>'hint';
+     if found then return jsonb_build_object('id',a->>'id'); end if;
+     update public.ai_keys set provider=a->>'provider',label=a->>'label',base_url=a->>'base_url',model_list=a->'models',
+       secret_ciphertext=a->>'sealed',secret_hint=a->>'hint',form_mark=a->>'mark',form_turn=turn,version=version+1
+       where user_id=u and id=(a->>'id')::uuid and deleted_at is null and form_mark is not null and form_turn < turn;
+     if found then return jsonb_build_object('id',a->>'id','replaced',true); end if;
      return jsonb_build_object('changed',true);
    end if;
    if (select count(*) from public.ai_keys where user_id=u and deleted_at is null) >= 20 then
      return jsonb_build_object('full',true);
    end if;
-   insert into public.ai_keys(id,user_id,provider,label,base_url,model_list,secret_ciphertext,secret_hint,form_mark)
+   insert into public.ai_keys(id,user_id,provider,label,base_url,model_list,secret_ciphertext,secret_hint,form_mark,form_turn)
    values((a->>'id')::uuid,u,a->>'provider',a->>'label',a->>'base_url',coalesce(a->'models','[]'::jsonb),
-     a->>'sealed',a->>'hint',a->>'mark');
+     a->>'sealed',a->>'hint',a->>'mark',turn);
    return jsonb_build_object('id',a->>'id');
  elsif op='list' then
    return jsonb_build_object('keys',coalesce((select jsonb_agg(jsonb_build_object('id',id,'provider',provider,
-     'label',label,'base_url',base_url,'models',model_list,'hint',secret_hint,'version',version,
+     'label',label,'base_url',base_url,'models',model_list,'hint',secret_hint,'version',version,'as_sent',form_mark is not null,
      'created_at',floor(extract(epoch from created_at)*1000)) order by created_at desc)
      from public.ai_keys where user_id=u and deleted_at is null),'[]'::jsonb));
  elsif op in ('replace','remove') then
-   select * into k from public.ai_keys where user_id=u and id=(a->>'id')::uuid and deleted_at is null for update;
-   if k.id is null then return jsonb_build_object('missing',true,'removed',false); end if;
-   if want is not null and want <> k.version then return jsonb_build_object('stale',true); end if;
    if op='remove' then
-     update public.ai_keys set deleted_at=clock_timestamp(),secret_ciphertext=null,form_mark=null,
-       version=version+1 where id=k.id;
-     return jsonb_build_object('removed',true);
+     update public.ai_keys set deleted_at=clock_timestamp(),secret_ciphertext=null,form_mark=null,version=version+1
+       where user_id=u and id=(a->>'id')::uuid and deleted_at is null and (want is null or version=want);
+     if found then return jsonb_build_object('removed',true); end if;
+   else
+     if a->>'sealed' is null or a->>'hint' is null then raise invalid_parameter_value; end if;
+     update public.ai_keys set secret_ciphertext=a->>'sealed',secret_hint=a->>'hint',form_mark=null,version=version+1,
+       provider=coalesce(a->>'provider',provider),label=coalesce(a->>'label',label),
+       base_url=coalesce(a->>'base_url',base_url),model_list=coalesce(a->'models',model_list)
+       where user_id=u and id=(a->>'id')::uuid and deleted_at is null and (want is null or version=want);
+     if found then return jsonb_build_object('id',a->>'id','hint',a->>'hint'); end if;
    end if;
-   if a->>'sealed' is null or a->>'hint' is null then raise invalid_parameter_value; end if;
-   update public.ai_keys set secret_ciphertext=a->>'sealed',secret_hint=a->>'hint',form_mark=null,version=version+1,
-     provider=coalesce(a->>'provider',provider),label=coalesce(a->>'label',label),
-     base_url=coalesce(a->>'base_url',base_url),model_list=coalesce(a->'models',model_list) where id=k.id;
-   return jsonb_build_object('id',k.id,'hint',a->>'hint');
+   -- Nothing was written. Say why.
+   if exists(select from public.ai_keys where user_id=u and id=(a->>'id')::uuid and deleted_at is null)
+     then return jsonb_build_object('stale',true); end if;
+   return jsonb_build_object('missing',true,'removed',false);
  elsif op in ('get','resolve') then
    if op='get' then
      select * into k from public.ai_keys where user_id=u and id=(a->>'id')::uuid and deleted_at is null;

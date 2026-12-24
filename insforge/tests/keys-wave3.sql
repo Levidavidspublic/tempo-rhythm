@@ -80,6 +80,42 @@ begin
   perform pg_temp.ok((select deleted_at is not null and secret_ciphertext is null and form_mark is null from public.ai_keys where id=(x->>'id')::uuid), 'it stays empty');
 end $$;
 
+-- One form, sent again with a higher turn. Its own row takes the new form. A row that somebody else changed never does.
+do $$
+declare x jsonb := pg_temp.new(42,'xai','first')||'{"turn":1}'; y jsonb; r public.ai_keys; was public.ai_keys;
+ the_id jsonb := jsonb_build_object('id',x->>'id'); other text;
+begin
+  perform pg_temp.ok(pg_temp.k('a','add',x) = the_id, 'first send');
+  perform pg_temp.ok(pg_temp.k('a','list','{}')#>>'{keys,0,as_sent}' = 'true', 'the row is as it was sent');
+  perform pg_temp.ok(pg_temp.k('a','add',x||'{"turn":2,"sealed":"again"}') = the_id, 'the very same form');
+  select * into r from public.ai_keys where id=(x->>'id')::uuid;
+  perform pg_temp.ok(r.version=1 and r.secret_ciphertext='sealed-42' and r.form_turn=2, 'no second write of the key');
+  y := x||jsonb_build_object('provider','kimi','label','Second','base_url','https://second.example.com/v1','models',jsonb_build_array('second'),
+    'sealed','sealed-second','hint','2222','mark',repeat('c',64));
+  perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":2}') = '{"changed":true}', 'the same turn with something else in it');
+  perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":1}') = '{"changed":true}', 'an older send arrives late');
+  perform pg_temp.ok(pg_temp.k('a','add',y-'turn') = '{"changed":true}', 'no turn');
+  perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":3}') = the_id||'{"replaced":true}', 'its own row takes the new form');
+  select * into r from public.ai_keys where id=(x->>'id')::uuid;
+  perform pg_temp.ok(r.provider='kimi' and r.label='Second' and r.base_url='https://second.example.com/v1' and r.model_list='["second"]'
+    and r.secret_ciphertext='sealed-second' and r.secret_hint='2222' and r.version=2 and r.form_turn=3 and r.form_mark=repeat('c',64), 'all of it, once');
+  perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":4}') = the_id, 'that answer was lost too');
+  perform pg_temp.ok(pg_temp.k('a','add',x||'{"turn":5}') = the_id||'{"replaced":true}', 'and back to the first form');
+  -- Then somebody replaces or removes it. The form writes nothing more, the same or changed.
+  foreach other in array array['replace','remove'] loop
+    perform pg_temp.ok(pg_temp.k('a',other,the_id||'{"sealed":"theirs","hint":"thrs","version":2}') = '{"stale":true}', 'the old tab: '||other);
+    perform pg_temp.ok(not pg_temp.k('a',other,the_id||jsonb_build_object('sealed','theirs','hint','thrs','version',case other when 'replace' then 3 else 4 end)) ? 'stale', other);
+    if other='replace' then
+      perform pg_temp.ok(pg_temp.k('a','list','{}')#>>'{keys,0,as_sent}' = 'false', 'the row is not as it was sent');
+    end if;
+    select * into was from public.ai_keys where id=(x->>'id')::uuid;
+    perform pg_temp.ok(pg_temp.k('a','add',x||'{"turn":6}') = '{"changed":true}', 'the same form after: '||other);
+    perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":7}') = '{"changed":true}', 'another form after: '||other);
+    select * into r from public.ai_keys where id=(x->>'id')::uuid;
+    perform pg_temp.ok(r = was, 'nothing was written after: '||other);
+  end loop;
+end $$;
+
 -- Replace changes the sealed key and its hint, and nothing else.
 do $$
 declare the_id jsonb := '{"id":"00000000-0000-4000-9000-000000000001"}'; was public.ai_keys; is_now public.ai_keys; r jsonb;
