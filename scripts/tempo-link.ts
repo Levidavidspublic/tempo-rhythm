@@ -2,7 +2,7 @@
 //   bun scripts/tempo-link.ts [tree]           start it (Ctrl-C stops it). The test data is kept
 //   bun scripts/tempo-link.ts [tree] --fresh   start empty. The old data is moved aside, never deleted
 //   bun scripts/tempo-link.ts [tree] --check   start on separate data, sign in with a browser, exit 0 or 1
-// Do not put it behind `flock`: it stays up. It takes the machine's lock itself, for the build only.
+// Do not put it behind the machine's lock: it stays up. It waits for its turn by itself, for the build only.
 // Optional: TEMPO_LINK_DIR (the data folder), TEMPO_LINK_HOST (127.0.0.1), and TEMPO_LINK_ORIGIN for a
 // forwarder that hides the public address. DEEPINFRA_API_KEY switches the real model on.
 import { serve, type SQL, type Subprocess } from "bun";
@@ -110,6 +110,21 @@ function certificate() {
 
 const git = (...args: string[]) => Bun.spawnSync(["git", "-C", tree, ...args], { stderr: "ignore" }).stdout.toString();
 
+/** The command that waits for this machine's turn to do heavy work. Empty elsewhere, or when we have it. */
+function buildTurn() {
+	const at = (name: string) => join(dirname(base), name);
+	const held = readdirSync("/proc/self/fd").some((fd) => {
+		try {
+			return [at("heavy.lock"), at("heavy.2.lock")].includes(readlinkSync("/proc/self/fd/" + fd));
+		} catch {
+			return false;
+		}
+	});
+	if (held) return [];
+	if (existsSync(at("heavy"))) return [at("heavy")];
+	return existsSync(at("heavy.lock")) ? ["flock", at("heavy.lock")] : [];
+}
+
 async function build(env: Record<string, string | undefined>) {
 	const marker = join(tree, "apps/web/.next/tempo-link.json");
 	const head = git("rev-parse", "HEAD").trim();
@@ -118,17 +133,8 @@ async function build(env: Record<string, string | undefined>) {
 	const built = existsSync(join(tree, "apps/web/.next/BUILD_ID"));
 	if (!built || !existsSync(marker) || readFileSync(marker, "utf8") !== wanted) {
 		say(built ? "Building the app again: the build there is from other code or for other ports." : "Building the app.");
-		const lock = join(dirname(base), "heavy.lock");
-		const held = readdirSync("/proc/self/fd").some((fd) => {
-			try {
-				return readlinkSync("/proc/self/fd/" + fd) === lock;
-			} catch {
-				return false;
-			}
-		});
 		const log = join(dir, "build.log");
-		const command = ["bun", "run", "--cwd", "apps/web", "build"];
-		const child = start(existsSync(lock) && !held ? ["flock", lock, ...command] : command, env, log);
+		const child = start([...buildTurn(), "bun", "run", "--cwd", "apps/web", "build"], env, log);
 		if ((await child.exited) !== 0) throw Error("the build failed. Read " + log);
 		writeFileSync(marker, wanted);
 	}
