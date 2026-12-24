@@ -117,6 +117,7 @@ export function Blocks({ body, change, tick }: {
         <summary>Markdown source</summary>
         <Area
           label="Edit the whole page"
+          aria-label="Edit the whole page"
           spellCheck={false}
           value={body}
           onChange={event => {
