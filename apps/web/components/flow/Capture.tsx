@@ -231,6 +231,8 @@ export function Capture() {
         timeZone: cal.timeZone,
       });
       add(out.proposals);
+      // Cards that came back as this result stay in the new list. Only ones that did not come back stay under From before.
+      setHeld((was) => (was ?? []).filter((id) => !out.proposals.some((p) => p.id === id)));
       const notes = Object.fromEntries((out.already ?? []).map((row) => [row.id, row.title]));
       setAlready(notes);
       setTicks((was) => {

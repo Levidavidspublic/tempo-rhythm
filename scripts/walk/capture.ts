@@ -456,7 +456,8 @@ export const steps: AreaStep[] = [
       await expect(page.locator('[data-component="ProposalCard"]')).toHaveCount(7);
       assert.deepEqual(await counts(walk), before);
       await button("Accept all").click();
-      await expect(cardBuy).toHaveAttribute("data-status", "pending");
+      await state(page, "Measure the wall", "accepted");
+      await state(page, title, "pending");
       const still = await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
       assert.equal(still.length, 1);
       await tick.check();
@@ -509,6 +510,8 @@ export const steps: AreaStep[] = [
       const { page, navigate, button, rows, user, other, width } = walk;
       const theirs = `Private bank ${width}`;
       const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
       await rows`insert into tasks (user_id, title, status, priority, created_at, updated_at)
         values (${other.id}, ${theirs}, 'todo', 'medium', ${stamp}, ${stamp})`;
       try {
