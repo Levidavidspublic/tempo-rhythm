@@ -147,6 +147,8 @@
 .tf .cal-hour span {
   position: absolute;
   right: calc(100% + 15px);
+  white-space: nowrap;
+  width: max-content;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
   color: var(--tp-ink-muted);
@@ -204,13 +206,16 @@
 .tf .cal-piece .cal-item {
   height: 100%;
   border-radius: 8px;
-  background: var(--tp-wave-wash);
+  background: var(--tp-accent-wash);
   border-left: 3px solid var(--tp-accent);
   box-shadow: var(--tp-shadow-card);
 }
 .tf .cal-piece[data-kind="event"] .cal-item {
-  background: var(--tp-sakura-wash);
+  background: color-mix(in srgb, var(--tp-sakura-wash) 65%, var(--tp-paper));
   border-color: var(--tp-sakura);
+}
+.tf .cal-piece .cal-move span {
+  color: var(--tp-ink);
 }
 .tf .cal-move {
   flex: 1;
@@ -282,7 +287,6 @@
   min-width: 0;
   min-height: 88px;
   padding: 4px;
-  line-height: 1.2;
   border-radius: 0;
   font: 400 15px/1.2 var(--tp-font-sans);
   background: transparent;
@@ -295,10 +299,10 @@
   max-width: 100%;
   border-radius: 4px;
   padding: 2px;
-  background: var(--tp-wave-wash);
+  background: var(--tp-accent-wash);
 }
 .tf .cal-date [data-kind="event"] {
-  background: var(--tp-sakura-wash);
+  background: color-mix(in srgb, var(--tp-sakura-wash) 65%, var(--tp-paper));
 }
 .tf .cal-date[aria-pressed="true"] span {
   background: var(--tp-accent);
