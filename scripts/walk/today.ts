@@ -211,6 +211,18 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "open small task",
+    needs: ["three small things"],
+    async run({ page, button, width, flow }) {
+      await button("Open Sketch" + width).click();
+      const sheet = page.getByRole("dialog", { name: "Task details" });
+      await expect(sheet.getByLabel("Title", { exact: true })).toHaveValue("Sketch" + width);
+      await flow("today");
+      await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator(".small-steps li")).toHaveCount(3);
+    },
+  },
+  {
     name: "rest and Later",
     needs: ["three small things"],
     async run({ page, button, width, api, other, rows, user }) {
