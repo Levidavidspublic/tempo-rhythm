@@ -83,3 +83,8 @@
   padding-inline-start: var(--tp-space-3);
   border-inline-start: 3px solid var(--tp-seal);
 }
+/* A list can have 2,000 lines. The browser draws the ones that are in view. */
+.tf[data-tempo-flow] .self-list li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3rem;
+}

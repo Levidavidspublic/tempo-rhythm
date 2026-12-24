@@ -96,7 +96,9 @@ function lines(raw: string, wrapped = true): Line[] {
       continue;
     }
     const indent = /^\s*/.exec(line)?.[0].replaceAll("\t", "    ").length ?? 0;
-    const bullet = /^(?:[-*+•–‣]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?(\S.*)$/.exec(text)?.[1];
+    // "2024. Moved" is a year, but in a list that goes on, "1000." is the next number.
+    const year = /^\d{4,5}[.)]\s/.test(text) && !(joins && last?.kind === "bullet");
+    const bullet = year ? undefined : /^(?:[-*+•–‣]|\d{1,5}[.)])\s+(?:\[[ xX]\]\s+)?(\S.*)$/.exec(text)?.[1];
     if (bullet !== undefined) {
       out.push({ kind: "bullet", depth: indent, text: bullet });
       joins = true;

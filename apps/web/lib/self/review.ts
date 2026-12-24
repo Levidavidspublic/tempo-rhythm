@@ -12,9 +12,12 @@ export type Candidate = {
   /** What the list shows. For a memory it is also what is saved. */
   content: string;
   source: Source;
+  /** The same line a second time in this list. */
   duplicate: boolean;
+  /** The person has it already. Kept with a tick, it belongs to this import too, so undoing the older one keeps it. */
+  here: boolean;
   selected: boolean;
-  /** Why this line starts without a tick. */
+  /** What the person should know about this line. */
   note: string | null;
   /** False for a line that cannot be saved. */
   fits: boolean;
@@ -22,30 +25,35 @@ export type Candidate = {
   word?: Word;
   skill?: Skill;
 };
+const HERE = "You already have this";
+const TWICE = "the same line twice";
 /** More lines than this in one go are for a second import. */
 export const MAX_LINES = 2000;
 
 export const normalize = (line: string) => line.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
 
 function candidate(box: Box, content: string, source: Source, note: string | null, more: Partial<Candidate> = {}): Candidate {
-  return { id: uuid(), box, content, source, duplicate: false, selected: !note, note, fits: true, day: null, ...more };
+  return { id: uuid(), box, content, source, duplicate: false, here: false, selected: !note, note, fits: true, day: null, ...more };
 }
 
 export function reviewMemories(raw: string, source: Source, memories: readonly { content: string }[]): Candidate[] {
-  const known = new Set(memories.map((m) => normalize(m.content)));
+  const mine = new Set(memories.map((m) => normalize(m.content)));
+  const known = new Set<string>();
   return splitFacts(raw).map(({ content, day }) => {
     const key = normalize(content);
     const duplicate = known.has(key);
     known.add(key);
     const fits = content.length <= MAX_FACT;
-    return candidate("memories", content, source, duplicate ? "already here" : fits ? null : "too long", { duplicate, fits, day });
+    const here = fits && !duplicate && mine.has(key);
+    return candidate("memories", content, source, duplicate ? TWICE : fits ? (here ? HERE : null) : "too long", { duplicate, here, fits, day, selected: fits && !duplicate });
   });
 }
 
 export function reviewWords(raw: string, source: Source, words: readonly Word[]): Candidate[] {
   const key = (w: Word) => normalize(w.word ?? `\n${w.meaning}`);
   const same = (w: Word) => normalize(`${w.word ?? ""}\n${w.meaning}`);
-  const known = new Set(words.map(same));
+  const mine = new Set(words.map(same));
+  const known = new Set<string>();
   const live = new Map(words.map((w) => [key(w), w]));
   return splitWords(raw).map((word) => {
     const duplicate = known.has(same(word));
@@ -53,8 +61,9 @@ export function reviewWords(raw: string, source: Source, words: readonly Word[])
     const fits = word.meaning.length <= MAX_MEANING;
     const old = live.get(key(word));
     const text = word.word === null ? word.meaning : `${word.word} = ${word.meaning}`;
-    const made = candidate("words", text, source, duplicate ? "already here" : fits ? null : "too long", { duplicate, fits, word });
-    return old && !duplicate && old.word !== null ? { ...made, note: `instead of “${old.meaning}”` } : made;
+    const here = fits && !duplicate && mine.has(same(word));
+    const made = candidate("words", text, source, duplicate ? TWICE : fits ? (here ? HERE : null) : "too long", { duplicate, here, fits, word, selected: fits && !duplicate });
+    return old && !duplicate && !here && old.word !== null ? { ...made, note: `instead of “${old.meaning}”` } : made;
   });
 }
 

@@ -5,7 +5,7 @@ import { Area, Button, To, useFlow } from "@/components/flow/ui";
 import { reason } from "../insforge/flow/contract";
 import { callSelf, type Used } from "./client";
 
-type Answer = { proposals?: unknown[]; waiting?: boolean; full?: boolean };
+type Answer = { proposals?: unknown[]; waiting?: boolean; full?: boolean; cut?: boolean };
 const NONE: Used = { memories: [], skills: [] };
 export const NO_PLAN = "I couldn’t plan with you just now. Nothing changed. “Suggest my day” below still works.";
 
@@ -102,7 +102,7 @@ export function PlanWithMe({ day }: { day: string }) {
       if (out.full) return say("There’s no free time left today. You can move a block to make space.");
       open(false);
       write("");
-      say("Here is a plan for today. Nothing is saved until you accept a card.");
+      say(`Here is a plan for today. Nothing is saved until you accept a card.${out.cut ? " I left out a part of your text, because it repeats something you changed or forgot." : ""}`);
       setFresh(true);
       run(async () => {});
     } catch (error) {

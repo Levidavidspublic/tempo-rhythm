@@ -1,5 +1,5 @@
 // "Bring yourself in": three boxes, one list to look through, one press to save and one press to take it back.
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { type DragEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
 import { fail, uuid } from "../insforge/flow/contract";
 import { words as dateWords } from "../time/words";
@@ -13,11 +13,37 @@ const BOXES: { box: Box; title: string; hint: string; label: string; example: st
   { box: "words", title: "My words and rules", hint: "One on each line. The coach always gets these.", label: "Paste your words and rules", example: "the cave = my quiet desk upstairs\nNever tell me to hurry" },
   { box: "skills", title: "Skills", hint: "Ways of working the coach may use as advice. A skill can never do something by itself.", label: "Paste one skill", example: "# Slow start\nBegin with one small thing." },
 ];
-const EMPTY: Mine = { words: [], used: 0, limit: MAX_WORDS_TOTAL, imports: [] };
+const EMPTY: Mine = { words: [], used: 0, limit: MAX_WORDS_TOTAL, imports: [], left: [] };
 const number = (n: number) => n.toLocaleString("en");
 const some = (n: number, one: string, more: string) => (n ? [`${number(n)} ${n === 1 ? one : more}`] : []);
 const inside = (i: Pick<Import, "memories" | "words" | "skills">) =>
   [...some(i.memories, "memory", "memories"), ...some(i.words, "word or rule", "words and rules"), ...some(i.skills, "skill", "skills")].join(", ") || "nothing new";
+
+const short = (text: string) => (text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text);
+/** What stays after an import was taken back. The words of an old chat are not a part of the import. */
+const OLD_CHATS = "An old chat that repeats one of these lines may still turn up in search.";
+const tooMany = (n: number) => `Undoing this would bring back ${number(n)} ${n === 1 ? "character" : "characters"} too many. Remove a word or a rule first.`;
+
+/** Never a rule that is left out without a word. */
+export function LeftOutNote({ mine: { left, words, used, limit } }: { mine: Mine }) {
+  if (!left) return words.length ? <p role="alert">I couldn’t check your words just now, so the coach may answer without them. Reload to try again.</p> : null;
+  const names = (why: "full" | "old") => left.filter((one) => one.why === why).map((one) => `“${short(one.text)}”`).join(", ");
+  const [full, old] = [names("full"), names("old")];
+  return (
+    <>
+      {full && (
+        <p role="alert">
+          Your words take {number(used)} of {number(limit)} characters, so the coach doesn’t get all of them. Left out: <bdi>{full}</bdi>. Remove some to make room.
+        </p>
+      )}
+      {old && (
+        <p role="alert">
+          The coach doesn’t get <bdi>{old}</bdi>, because it repeats something you changed or forgot.
+        </p>
+      )}
+    </>
+  );
+}
 
 /** What the person already has here. It loads again after each save. */
 function useMine() {
@@ -42,20 +68,20 @@ function useMine() {
   return { mine, failed };
 }
 
-function One({ item, change }: { item: Candidate; change: () => void }) {
-  const { cal } = useFlow();
+// The list can have 2,000 lines, so a tick draws its own line again and no other one.
+const One = memo(function One({ item, day, change }: { item: Candidate; day: (iso: string) => string; change: (id: string) => void }) {
   return (
     <li>
       <label>
-        <input type="checkbox" disabled={item.duplicate || !item.fits} checked={item.selected} onChange={change} />
+        <input type="checkbox" disabled={item.duplicate || !item.fits} checked={item.selected} onChange={() => change(item.id)} />
         <span>
           <bdi>{item.content}</bdi>
-          {(item.note || item.day) && <small>{[item.day && `noted ${dateWords(cal.timeZone).day(item.day)}`, item.note].filter(Boolean).join(" · ")}</small>}
+          {(item.note || item.day) && <small>{[item.day && `noted ${day(item.day)}`, item.note].filter(Boolean).join(" · ")}</small>}
         </span>
       </label>
     </li>
   );
-}
+});
 
 export function BringIn() {
   const { rows, run, cal, memoryReview: review, setMemoryReview: show } = useFlow();
@@ -69,6 +95,8 @@ export function BringIn() {
   const pending = useRef<string>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewing = review.length > 0;
+  const day = useMemo(() => dateWords(cal.timeZone).day, [cal.timeZone]);
+  const toggle = useCallback((id: string) => show((all) => all.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c))), [show]);
   // The list takes the place of the boxes, so the focus goes to it.
   useEffect(() => {
     if (reviewing) heading.current?.focus();
@@ -98,12 +126,13 @@ export function BringIn() {
     const all = (box: Box) => [text[box], ...files[box].map((doc) => doc.text)].join("\n\n");
     const pasted = text.skills.trim() ? [{ name: "", text: text.skills }] : [];
     let list = [
-      ...reviewMemories(all("memories"), source, rows.memories),
       ...reviewWords(all("words"), source, mine.words),
       ...reviewSkills([...pasted, ...files.skills], source),
+      ...reviewMemories(all("memories"), source, rows.memories),
     ];
     const cut = list.length > MAX_LINES;
-    list = list.slice(0, MAX_LINES);
+    // The lines that are here already make room, so the same paste again brings the next ones.
+    if (cut) list = list.filter((c) => !c.here && !c.duplicate).slice(0, MAX_LINES);
     try {
       const facts = list.filter((c) => c.box === "memories");
       for (const part of parts(facts, 500)) {
@@ -111,8 +140,9 @@ export function BringIn() {
         const back = new Set(old.map((i) => part[i].id));
         list = list.map((c) => (back.has(c.id) && c.selected ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
       }
-      if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
-      else if (cut) warn(`This list stops at ${number(MAX_LINES)} lines. Bring in the rest after this.`);
+      if (cut && !list.length) warn("You already have all of these.");
+      else if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
+      else if (cut) warn(`Only the first ${number(MAX_LINES)} new lines are shown. Save them, then paste the same text again for the rest.`);
       show(list);
     } catch {
       warn("I couldn’t check your list just now. Nothing is lost. Try again in a moment.");
@@ -148,7 +178,12 @@ export function BringIn() {
     });
   const undo = (id: string) =>
     run(async () => {
-      await callSelf("undo", { id });
+      const { over } = await callSelf<{ over?: number }>("undo", { id });
+      if (over) {
+        warn(tooMany(over));
+        return fail("validation");
+      }
+      warn("");
       if (pending.current === id) pending.current = undefined;
       finish(undefined);
     });
@@ -164,6 +199,7 @@ export function BringIn() {
             <To screen="today" className="primary">Plan my day</To>
             <Button onClick={() => undo(done.id)}>Undo this import</Button>
           </div>
+          <small>{OLD_CHATS}</small>
         </section>
       )}
       {!reviewing ? (
@@ -254,7 +290,7 @@ export function BringIn() {
                   </Button>
                   <ul>
                     {list.map((item) => (
-                      <One key={item.id} item={item} change={() => show(review.map((c) => (c.id === item.id ? { ...c, selected: !c.selected } : c)))} />
+                      <One key={item.id} item={item} day={day} change={toggle} />
                     ))}
                   </ul>
                 </details>
@@ -264,6 +300,7 @@ export function BringIn() {
         </section>
       )}
       {failed && <p role="alert">Your words and earlier imports didn’t load. Reload to see them.</p>}
+      <LeftOutNote mine={mine} />
       {mine.words.length > 0 && (
         <details className="self-words">
           <summary>
@@ -284,7 +321,7 @@ export function BringIn() {
       {mine.imports.length > 0 && (
         <details className="self-imports">
           <summary>Earlier imports</summary>
-          <p className="quiet">Undo takes back only what that import brought. Lines you changed since then stay.</p>
+          <p className="quiet">Undo takes back only what that import brought. Lines you changed since then stay. {OLD_CHATS}</p>
           <ul>
             {mine.imports.map((item) => (
               <li key={item.id}>

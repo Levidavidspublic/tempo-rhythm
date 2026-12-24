@@ -9,7 +9,8 @@ import { Area, Button, Empty, Field, Form, Select, To, useFlow, value } from "./
 type Source = NonNullable<Fields["memories"]["source"]>;
 export { normalize };
 export function candidates(raw: string, source: Source, memories: { content: string }[]) {
-  return reviewMemories(raw, source, memories);
+  // Practice saves row by row, so there a line that is here already can't be kept a second time.
+  return reviewMemories(raw, source, memories).map((c) => (c.here ? { ...c, duplicate: true, selected: false } : c));
 }
 function memory(content: string, source: Source | null): Fields["memories"] {
   if (!content.trim() || content.length > 2000) fail("validation");
