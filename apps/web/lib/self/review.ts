@@ -1,0 +1,114 @@
+// The list a person looks through before anything is saved, and the calls that save what they kept.
+import type { Fields } from "../insforge/flow/contract";
+import { uuid } from "../insforge/flow/contract";
+import { MAX_FACT, MAX_MEANING, readSkill, type Skill, splitFacts, splitWords, type Word, wordSize } from "./split";
+import type { Doc } from "./zip";
+
+export type Box = "memories" | "words" | "skills";
+export type Source = NonNullable<Fields["memories"]["source"]>;
+export type Candidate = {
+  id: string;
+  box: Box;
+  /** What the list shows. For a memory it is also what is saved. */
+  content: string;
+  source: Source;
+  duplicate: boolean;
+  selected: boolean;
+  /** Why this line starts without a tick. */
+  note: string | null;
+  /** False for a line that cannot be saved. */
+  fits: boolean;
+  day: string | null;
+  word?: Word;
+  skill?: Skill;
+};
+/** More lines than this in one go are for a second import. */
+export const MAX_LINES = 2000;
+
+export const normalize = (line: string) => line.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+
+function candidate(box: Box, content: string, source: Source, note: string | null, more: Partial<Candidate> = {}): Candidate {
+  return { id: uuid(), box, content, source, duplicate: false, selected: !note, note, fits: true, day: null, ...more };
+}
+
+export function reviewMemories(raw: string, source: Source, memories: readonly { content: string }[]): Candidate[] {
+  const known = new Set(memories.map((m) => normalize(m.content)));
+  return splitFacts(raw).map(({ content, day }) => {
+    const key = normalize(content);
+    const duplicate = known.has(key);
+    known.add(key);
+    const fits = content.length <= MAX_FACT;
+    return candidate("memories", content, source, duplicate ? "already here" : fits ? null : "too long", { duplicate, fits, day });
+  });
+}
+
+export function reviewWords(raw: string, source: Source, words: readonly Word[]): Candidate[] {
+  const key = (w: Word) => normalize(w.word ?? `\n${w.meaning}`);
+  const same = (w: Word) => normalize(`${w.word ?? ""}\n${w.meaning}`);
+  const known = new Set(words.map(same));
+  const live = new Map(words.map((w) => [key(w), w]));
+  return splitWords(raw).map((word) => {
+    const duplicate = known.has(same(word));
+    known.add(same(word));
+    const fits = word.meaning.length <= MAX_MEANING;
+    const old = live.get(key(word));
+    const text = word.word === null ? word.meaning : `${word.word} = ${word.meaning}`;
+    const made = candidate("words", text, source, duplicate ? "already here" : fits ? null : "too long", { duplicate, fits, word });
+    return old && !duplicate && old.word !== null ? { ...made, note: `instead of “${old.meaning}”` } : made;
+  });
+}
+
+export function reviewSkills(docs: readonly Doc[], source: Source): Candidate[] {
+  // A ZIP of skill folders also holds other notes. Only the skills themselves count then.
+  const skills = docs.filter((doc) => /(?:^|\/)SKILL\.md$/i.test(doc.name));
+  const known = new Set<string>();
+  return (skills.length ? skills : docs).map((doc) => {
+    const skill = readSkill(doc.text, doc.name);
+    if (typeof skill === "string") return candidate("skills", doc.name || "Pasted text", source, skill, { fits: false });
+    const duplicate = known.has(normalize(skill.name));
+    known.add(normalize(skill.name));
+    return candidate("skills", `${skill.name}: ${skill.description}`, source, duplicate ? "the same name twice" : null, { duplicate, skill });
+  });
+}
+
+/** What the words take after this import: a new meaning takes the place of the old one. */
+export function wordsAfter(words: readonly Word[], list: readonly Candidate[]): number {
+  const all = new Map<string, Word>();
+  const key = (w: Word) => normalize(w.word ?? `\n${w.meaning}`);
+  for (const w of words) all.set(key(w), w);
+  for (const c of list) if (c.word && c.selected) all.set(key(c.word), c.word);
+  return [...all.values()].reduce((sum, w) => sum + wordSize(w), 0);
+}
+
+/** Parts that each fit in one request. */
+export function parts<T>(items: readonly T[], most = 200, bytes = 300_000): T[][] {
+  const out: T[][] = [];
+  const encoder = new TextEncoder();
+  let size = 0;
+  for (const item of items) {
+    const own = encoder.encode(JSON.stringify(item)).length;
+    const last = out.at(-1);
+    if (!last || last.length >= most || size + own > bytes) {
+      out.push([item]);
+      size = own;
+    } else {
+      last.push(item);
+      size += own;
+    }
+  }
+  return out;
+}
+
+/** The requests of one import. The words come first: when they are full, nothing else has been saved. */
+export function importCalls(id: string, list: readonly Candidate[]): Record<string, unknown>[] {
+  const kept = list.filter((c) => c.selected && c.fits);
+  const source = kept[0]?.source ?? "other";
+  const calls = [];
+  for (const words of parts(kept.flatMap((c) => (c.word ? [c.word] : [])))) calls.push({ id, source, words });
+  for (const memories of parts(
+    kept.flatMap((c) => (c.box === "memories" ? [{ content: c.content, ...(c.day ? { validFrom: Date.parse(`${c.day}T00:00:00Z`) } : {}) }] : []))
+  ))
+    calls.push({ id, source, memories });
+  for (const skills of parts(kept.flatMap((c) => (c.skill ? [c.skill] : [])))) calls.push({ id, source, skills });
+  return calls;
+}
