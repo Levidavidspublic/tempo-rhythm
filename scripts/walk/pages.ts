@@ -169,6 +169,9 @@ export const steps: AreaStep[] = [
 			await button("Draft change").click();
 			await page.getByText("Before", { exact: true }).waitFor();
 			await page.getByText("After", { exact: true }).waitFor();
+			await page.reload();
+			await page.getByText("Before", { exact: true }).waitFor();
+			await page.getByText("After", { exact: true }).waitFor();
 			await page.locator(".proposal-card").scrollIntoViewIfNeeded();
 			await expect(page.locator(".proposal-card")).toHaveAttribute(
 				"data-kind",
