@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 16:24 UTC  WAVE 1-3  STATE building
+UPDATED 2026-12-24 16:45 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -23,7 +23,8 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
   wave3/tempo-base PASS at f6da6ea (Astra review of the merge and the agent refusal). In the first train
   wave3/tempo-rooms building (Astra), wave3/tempo-updates building (Opus), wave3/tempo-keys queued for the ninth place (Opus): all from ebc5e48 = wave branch + the passed base
-  wave3/tempo-self waits for the today re-review, then starts on coach + today
+  wave3/tempo-self building (Opus), stacked on base + coach f02d2ca + today ea72435
+  wave4/tempo-craft-base stage 1 building (Opus): shadcn parts in our look, ui.tsx draws them; own review, then calendar (Astra), habits (Opus), projects (Cursor) start from it; stage 2 is the menu, coach panel and layers
   fix/tempo-link-mailbox building (Cursor, on the passed link-access): each tester sees only their own codes
   fix/tempo-capture-again building (Cursor): "You already have this", and old cards under "From before"
   fix/tempo-link-access PASS at 5083a16, in the first train
@@ -33,6 +34,7 @@ TEST LINK up on fe155b5 (private; moved 15:13 after the jobs merge, same address
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+16:45 fix/tempo-jobs-after-access committed (ea69ef8, six added lines in the test double; whole test command passed on it), Opus review running; PASS sends the first train (jobs fix, link-access, base; coach, today and pages if ready). Supervising chat 16:28, 16:36, 16:42 read: craft-base stage 1 and self started; routes for goals 17, 18, 19 written. Short commands got their own heavy slot, long ones keep two. Up to twelve workers until the machine is bigger; memory 3.1 GB free now, so starts wait
 16:24 lead back on the second Claude account (Opus 5.6). Merge proof changed: reruns are really alone (every heavy slot held), a test failure reruns the whole command, and reviewed branches can go through as one train (each checked and merged one by one, every check once on the final tree, the wave branch moves to that tree or not at all). First train: jobs fix, link-access, base, coach, and today and pages if they pass in time. Trial merges of all of them are clean; pages needs a sync because the wave branch holds the revert of its first merge (prepared: own files byte for byte as reviewed). Rooms, updates, mailbox and capture started. Codex week 37% used (resets 26 Dec 22:20 UTC); boat's Claude shows no number: UNKNOWN
 16:05 base PASS (waits for the jobs fix). Pages trim DONE, Opus review running. Demo people review FAIL 4 (could reach a non-local database, doubles, real key names accepted, page link not a real link); fix round 1 (Cursor) running. Coach proof: test line false on the jobs test and also "the accountability dial" test; being checked on the wave branch and the coach branch. Orchestrator moving to the second Claude account now (Amit, 18:04 his time); every worker and proof runs on its own
 15:58 link-access proof: every line true but one unit test, a JOBS test that fails alone on the merged wave branch too. My error in the jobs merge (see the jobs line). Fix branch running; merge-proof now lists every failing test, and a rerun after a test failure reruns the whole test command. Link-access and coach proofs wait for the fix. Demo people DONE, Opus review running. Today trim fix 1 DONE, re-review running
