@@ -150,8 +150,8 @@ begin
         from jsonb_to_recordset(fresh.previous) x(id uuid,due_at bigint,version bigint)
         where t.user_id=u and t.id=x.id and t.deleted_at is null and t.due_at is null and t.updated_at=x.version;
       get diagnostics moved = row_count;
-      if moved<>jsonb_array_length(fresh.previous) then raise serialization_failure; end if;
       update public.today_fresh set previous='[]',until_ms=0 where user_id=u;
+      return jsonb_build_object('moved',moved,'skipped',jsonb_array_length(fresh.previous)-moved);
     else
       if fresh.until_ms>stamp then return '{"error":"conflict"}'; end if;
       with old as (

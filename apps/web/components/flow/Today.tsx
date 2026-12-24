@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { callToday, SmallSteps, useDay } from "./Plan";
 import { Agenda } from "./Calendar";
 import { HabitStrip } from "./Life";
@@ -9,6 +10,7 @@ import { Mascot } from "./Zen";
 export function Today() {
   const { rows, day, cal, run, mock } = useFlow();
   const { mood, proposals, small, undo, titles } = useDay(day);
+  const [skipped, setSkipped] = useState(0);
   const active = rows.tasks.slice().sort(ordered).filter(open);
   const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
   const earlier = active.filter((r) => r.dueAt != null && cal.date(r.dueAt) < day);
@@ -90,8 +92,22 @@ export function Today() {
             <TaskRow key={task._id} task={task} />
           ))}
       </section>
+      {skipped > 0 && (
+        <p role="status">
+          {skipped === 1
+            ? "Couldn’t restore 1 task because it changed."
+            : `Couldn’t restore ${skipped} tasks because they changed.`}
+        </p>
+      )}
       {undo && (
-        <Button onClick={() => run(() => callToday("start_fresh", { date: day, undo }))}>
+        <Button
+          onClick={() =>
+            run(async () => {
+              const result = await callToday<{ skipped: number }>("start_fresh", { date: day, undo });
+              setSkipped(result.skipped);
+            })
+          }
+        >
           Undo start fresh
         </Button>
       )}
@@ -104,7 +120,7 @@ export function Today() {
           {!mock && !undo && (
             <>
               <p>Start fresh takes the dates off these tasks. You can undo for five minutes.</p>
-              <Button onClick={() => run(() => callToday("start_fresh", { date: day }))}>
+              <Button onClick={() => run(() => callToday("start_fresh", { date: day }), () => setSkipped(0))}>
                 Start fresh
               </Button>
             </>

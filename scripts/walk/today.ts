@@ -207,10 +207,17 @@ export const steps: AreaStep[] = [
           await rows`select due_at from tasks where user_id=${user.id} and title=${"Earlier" + width}`
         )[0].due_at;
       const before = await due();
+      const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+        values(${user.id},'Changed','todo','high',${before},1,1) returning id`;
       await button("Start fresh").click();
       await button("Undo start fresh").waitFor();
       assert.equal(await due(), null);
+      await rows`update tasks set title='Edited',updated_at=updated_at+1 where id=${changed.id}`;
       await button("Undo start fresh").click();
+      await expect(page.getByText("Couldn’t restore 1 task because it changed.")).toBeVisible();
+      const [edited] = await rows`select title,due_at from tasks where id=${changed.id}`;
+      assert.equal(edited.title, "Edited");
+      assert.equal(edited.due_at, null);
       await page
         .locator("details")
         .getByText("Earlier" + width, { exact: true })
