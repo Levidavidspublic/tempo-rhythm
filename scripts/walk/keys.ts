@@ -36,16 +36,19 @@ async function types(page: Page, field: Locator, text: string) {
 	await page.keyboard.press("ControlOrMeta+A");
 	await page.keyboard.type(text, { delay: 15 });
 }
-/** POST /api/ai-keys from the page itself, with the tester's own session. */
-const call = (page: Page, body: Record<string, unknown>) =>
-	page.evaluate(async (input) => {
-		const r = await fetch("/api/ai-keys", {
-			method: "POST",
-			headers: { "content-type": "application/json", "x-tempo-session": "1" },
-			body: JSON.stringify(input),
-		});
-		return { status: r.status, data: await r.json() };
-	}, body);
+/**
+ * A POST from the page itself, with the tester's own session. Playwright's own request client, run by Bun, now and then
+ * waits for an answer that never comes (scripts/walk/access.ts).
+ */
+const call = (page: Page, body: Record<string, unknown>, path = "/api/ai-keys") =>
+	page.evaluate(
+		async ([path, body]) => {
+			const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body });
+			return { status: r.status, data: await r.json() };
+		},
+		[path, JSON.stringify(body)],
+	);
+const flowKeys = (page: Page, op: string, input: Record<string, unknown> = {}) => call(page, { ...input, op }, "/api/flow/keys");
 /** Nothing cut off, nothing sideways, and no key anywhere in the page. */
 async function sound(page: Page) {
 	const wrong = await page.evaluate(
@@ -91,7 +94,7 @@ export const steps: AreaStep[] = [
 	{
 		name: "list from Settings, without the other tester's key",
 		async run(walk) {
-			const { page, width, flow, rows, other, api } = walk;
+			const { page, width, flow, rows, other } = walk;
 			await rows`select ai_key(${other.id},'add',${JSON.stringify({ id: planted(width), provider: "groq", label: "Private key", base_url: "https://api.groq.com/openai/v1", models: [MODEL], sealed: "invented", hint: "zz99" })}::text::jsonb)`;
 			await flow("settings");
 			await page.locator(".settings-list button").filter({ hasText: "AI providers" }).click();
@@ -103,7 +106,7 @@ export const steps: AreaStep[] = [
 				await expect(page.locator(".keys-state").filter({ hasText: /^Connected$/ })).toHaveCount(0);
 				await expect(page.getByText("Private key")).toHaveCount(0);
 			}
-			const { data } = await api("keys", "providers", { u: other.id, userId: other.id });
+			const { data } = await flowKeys(page, "providers", { u: other.id, userId: other.id });
 			assert(data.providers.every((p: { connected: boolean }) => !p.connected));
 			for (const input of [{ op: "remove" }, { op: "replace", key: RIGHT }, { op: "test" }]) {
 				const answer = await call(page, { ...input, id: planted(width), u: other.id });
@@ -225,7 +228,7 @@ export const steps: AreaStep[] = [
 	{
 		name: "whose key answered",
 		needs: ["test and replace"],
-		async run({ page, rows, user, other, api }) {
+		async run({ page, rows, user, other }) {
 			const made: string[] = [];
 			const save = async (id: string, byok: boolean) => {
 				const [{ out }] = await rows`select chat_thread(${id},'save',${JSON.stringify({ title: "Keys walk", user: "Hello", assistant: "Hi", model: MODEL, intensity: "fast", provider: byok ? "xai" : "deepinfra", byok })}::text::jsonb) as out`;
@@ -234,13 +237,13 @@ export const steps: AreaStep[] = [
 				return message.id as string;
 			};
 			const [own, tempo, theirs] = [await save(user.id, true), await save(user.id, false), await save(other.id, true)];
-			assert.deepEqual((await api("keys", "answered", { messageIds: [tempo, theirs, own], u: other.id })).data, {
+			assert.deepEqual((await flowKeys(page, "answered", { messageIds: [tempo, theirs, own], u: other.id })).data, {
 				answers: [
 					{ messageId: tempo, whose: "tempo", provider: "deepinfra" },
 					{ messageId: own, whose: "yours", provider: "xai" },
 				],
 			});
-			assert.deepEqual(await api("keys", "answered", { messageIds: [] }), { status: 400, data: { error: "validation" } });
+			assert.deepEqual(await flowKeys(page, "answered", { messageIds: [] }), { status: 400, data: { error: "validation" } });
 			// Made-up chats of this step only: later steps look at the newest chat.
 			for (const id of made) {
 				await rows`delete from messages where conversation_id=${id}`;
@@ -473,7 +476,7 @@ globalThis.fetch = (input, init) => {
 
 		const chat: AreaStep = {
 			name: "an answer in chat used the person's key",
-			async run({ page, rows, user, api }) {
+			async run({ page, rows, user }) {
 				const words = `Hello from ${user.email}`;
 				await page.goto(beta + "/chat");
 				await page.locator("[data-component=Composer] textarea").waitFor();
@@ -490,7 +493,7 @@ globalThis.fetch = (input, init) => {
 				assert.equal(sent.length, 1);
 				assert(sent[0].key === RIGHT2 && sent[0].path === "/v1/chat/completions" && sent[0].model === MODEL);
 				const [saved] = await rows`select id, byok, provider from messages where user_id=${user.id} and role='assistant' and content like 'Hello from the stand-in.%'`;
-				assert.deepEqual((await api("keys", "answered", { messageIds: [saved.id] })).data.answers, [{ messageId: saved.id, whose: "yours", provider: "xai" }]);
+				assert.deepEqual((await flowKeys(page, "answered", { messageIds: [saved.id] })).data.answers, [{ messageId: saved.id, whose: "yours", provider: "xai" }]);
 			},
 		};
 		const at = steps.findIndex((s) => s.name === "remove asks once");
@@ -519,14 +522,6 @@ globalThis.fetch = (input, init) => {
 				flow,
 				button,
 				rows: db,
-				api: (key: string, op: string, input = {}) =>
-					page.evaluate(
-						async ([path, body]) => {
-							const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body });
-							return { status: r.status, data: await r.json() };
-						},
-						["/api/flow/" + key, JSON.stringify({ ...input, op })],
-					),
 			} as unknown as AreaWalk;
 			const signIn: AreaStep = {
 				name: "sign in",
