@@ -1,6 +1,6 @@
 # The private test link: results
 
-status: in progress. The final --check run is waiting for a heavy slot
+status: done, waiting for review
 branch: wave1/tempo-link  code head: bbeb73e (the commit that adds this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
@@ -64,7 +64,7 @@ If sign-in does not go on after the email address, the forwarder hides the publi
 | Q1 | `bun run lint` | 0 | |
 | Q1 | `bun run typecheck` | 0 | It does not cover `scripts/`. A separate strict `tsc` run on `scripts/tempo-link.ts` also gave no errors |
 | Q1 | `env -u CLAUDECODE bun test tests/unit/tempo-link.test.ts` | 0 | 15 pass, 0 fail |
-| Q2 | `bun scripts/tempo-link.ts --check` | 1 | 390 passes whole. At 1280 sign-in, Today and Tasks passed, then the check expected the wrong canned answer. Fixed; the new run is waiting for a slot |
+| Q2 | `bun scripts/tempo-link.ts --check` | 0 | CHECK PASS at 390 and 1280. The browser used `http://localhost:3200` only; every other origin was blocked, and none was tried. Screenshots: `/home/user/w/link/shots/{390,1280}-{today,tasks,chat}.png` |
 | Q3 | the unit test and `--check` | 0 | 403 without the key or with a wrong one. A code asked for another address is never made or shown |
 | Q4 | the unit test and `--check` | 0 | No key: the app runs on the fake, and the chat says "fake model". The budget test makes no network call |
 | Q6 | `git diff --stat b472e7f..HEAD` | 0 | Only `scripts/tempo-link.ts`, `scripts/link/`, the unit test and this file |
@@ -73,7 +73,7 @@ Also run, with throwaway scripts that are not in the repo:
 
 - **Start, stop, start again:** Ctrl-C, TERM and HUP each stop everything with exit 0. No process, port or Postgres is left. A task from the first start was there after the second. A second copy refuses to start. `--fresh` kept the old folder.
 - **A phone-size browser through a local HTTPS forwarder:** sign-in and the Tasks screen work when the forwarder keeps the public address, when it sends it in `x-forwarded-host`, and when it hides it and `TEMPO_LINK_ORIGIN` is set. This was Chromium with an iPhone profile, not a real phone.
-- **The limit, in the running app:** not run yet
+- **The limit, in the running app:** started with an invented key, in a sandbox with no network. With $5 of invented spend in the database, the chat answered 429: "Today's built-in AI budget is used up." Under the limit it tried the model and answered 502, because there was no network. The invented key was in no log and no file
 - The four repo scans: exit 0.
 
 The whole test suite and the full walk were not run. No app file changed.
@@ -85,9 +85,14 @@ The whole test suite and the full walk were not run. No app file changed.
 - Real answers from DeepSeek. No real key was used, and no call was made to DeepInfra.
 - Phone notifications. The link sets no push keys, because no contract names them yet.
 
+## Failed first, then fixed
+
+- `--check` failed at 390: the Workspace did not open. The InsForge SDK drops a path prefix, so its session call went to the app. The calls now keep their own paths.
+- `--check` failed at 1280: it expected one canned answer, and the fake model gave its other one. It now accepts both, as the walk does.
+
 ## For the lead
 
 - **The daily limit has gaps in the app's own code**, which this branch may not change (`apps/web/lib/ai/`). It checks the total before a call and saves the cost after, so calls at the same moment can go a little over $5. A call that times out is not counted. `embed()` has no limit at all; nothing calls it today, so a branch that starts to use it needs one.
 - The model has no price in `prices.ts`, so each call counts as $2 per million tokens. The contract says $0.20 in and $0.60 out. The limit therefore stops early, well before a real $5.
 - The app's own `/` page does not work behind `next start` on 127.0.0.1: it goes to sign-in, and gives 500 with a forwarded `https`. The link opens the app at `/` instead.
-- The build and `--check` wait for `~/w/heavy`. With all six builders at work, that wait was up to 45 minutes.
+- The build and `--check` wait for `~/w/heavy`. With all the builders at work, that wait was between 1 and 95 minutes. A restart does not build again unless the app's code changed, so build once before the link is needed.
