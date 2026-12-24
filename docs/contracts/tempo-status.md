@@ -3,22 +3,25 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 00:36 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 00:58 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
-  wave1/tempo-today waiting for a slot 017af6d (Opus review FAIL 1: suggest_day always starts at 09:00; fix round 1 queued, fixes go first)
+  wave1/tempo-today fixing 017af6d (Opus review FAIL 1: suggest_day always starts at 09:00; fix round 1 of 3 running, Astra)
   wave1/tempo-capture building b472e7f (Opus; review Astra)
   wave1/tempo-pages fixing f61f7c0 (Opus review FAIL 3 must-fix: typing loses or misplaces words in checklists, code fences, after Enter; fix round 1 of 3, Astra)
   wave1/tempo-coach building b472e7f (Opus; review Astra)
   wave1/tempo-reach building b472e7f (Opus; review Astra)
-  wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up queued: keep finished step answers, a 'no' for plans)
+  wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up running: keep finished step answers, a 'no' for plans)
   wave1/tempo-link building b472e7f (Opus; lead's tool: one-port private test link with test inbox page, throwaway Postgres; review Astra)
-  wave0/tempo-card-times building b472e7f (Astra; review Opus) (ProposalCard: show UTC offset when a time repeats at a clock change, keep fractional seconds, pre-1970 minute bug)
+  wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
 TEST LINK none
 NEEDS AMIT none
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+00:58 merged wave0/tempo-card-times (0e2ab11); jobs follow-up started; today fix round 1 started 00:44
+00:48 merged-tree checks started on boat at b2e39fd (~/w/merge-check.sh, report ~/w/reports/merge-b2e39fd.md)
+00:52 Opus review of card-times: PASS (~/w/reports/review-wave0-tempo-card-times.md)
 00:36 merged wave1/tempo-jobs into proto/tempo-wave-20261223 (b2e39fd); merged-tree checks run once more branches land
 00:36 Opus review of today: FAIL 1 (suggest_day ignores the current time); jobs review: PASS, all Q1 incl. full test and build exit 0, B 0 runs (~/w/reports/review-wave1-tempo-*.md)
 00:25 pages fix round 1 started: editor typing, coach may rewrite a page, pending proposal survives reload, no rows from browsing days (~/w/routes/fix1-wave1-tempo-pages.md); Milkdown left for wave 2 (DECISION)
