@@ -94,14 +94,14 @@ export async function check({ origin, inboxUrl, email, shots, real }: CheckOptio
 		await shot("tasks");
 		pass(`${width} a task is still there after a reload`);
 
-		// Reads the model's name. It asks a question only on the fake, so a check never spends.
+		// Reads the model name. It asks a question only on the fake, so a check never spends. The second answer cites the first chat.
 		await page.goto(origin + "/chat");
 		const label = real ? REAL_MODEL.split("/").at(-1)! : FAKE_MODEL;
 		await expect(page.locator(".tp-model-picker select")).toContainText(label);
 		if (!real) {
 			await page.locator("[data-component=Composer] textarea").pressSequentially("Good morning", { delay: 20 });
 			await button("Send").click();
-			await page.getByText(/This is a test answer from the fake provider/).first().waitFor();
+			await page.getByText(/From your notes: start with one small step|This is a test answer from the fake provider/).first().waitFor();
 		}
 		await shot("chat");
 		pass(`${width} the chat names its model: ${label}`);
