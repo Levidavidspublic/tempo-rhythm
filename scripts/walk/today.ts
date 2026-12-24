@@ -89,9 +89,11 @@ export const steps: AreaStep[] = [
       assert(!JSON.stringify(day.data).includes(previous));
       await expect(page.getByText(previous, { exact: true })).toHaveCount(0);
       await expect(page.locator(cards)).toHaveCount(0);
-      const [outside] = await rows`select flow_today(${user.id},'suggest_day',
-        jsonb_build_object('date',${shift(date,-1)}::text,'browserZone',${zone}::text)) as data`;
-      assert.deepEqual(outside.data.proposals, []);
+      for (const offset of [-1, 1]) {
+        const [outside] = await rows`select flow_today(${user.id},'suggest_day',
+          jsonb_build_object('date',${shift(date, offset)}::text,'browserZone',${zone}::text)) as data`;
+        assert.deepEqual(outside.data.proposals, []);
+      }
       const requested = Date.now();
       await button("Suggest my day").click();
       await expect(page.locator(cards)).toHaveCount(3);
