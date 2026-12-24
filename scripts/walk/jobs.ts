@@ -97,4 +97,48 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  {
+    name: "decline plan",
+    async run({ page, flow, width, tick, rows, user }) {
+      const later = "Plan for later " + width;
+      await flow("jobs");
+      await page.getByLabel("What can I work on?").fill(later);
+      await page.getByRole("button", { name: "Plan this job" }).click();
+      const job = page.getByRole("region", { name: later });
+      await job.getByRole("button", { name: "Not now" }).click();
+      await job.getByText("Stopped", { exact: true }).waitFor();
+      expect((await tick(clock + 240000)).status).toBe(200);
+      await page.reload();
+      await job.getByRole("button", { name: "Review plan" }).waitFor();
+      const [row] = await rows`select status, completed from harness_runs
+        where user_id=${user.id} and goal=${later}`;
+      expect(row).toMatchObject({ status: "stopped", completed: 0 });
+    },
+  },
+  {
+    name: "stop during a tick",
+    needs: ["decline plan"],
+    async run({ page, width, tick }) {
+      const job = page.getByRole("region", { name: "Plan for later " + width });
+      await job.getByRole("button", { name: "Review plan" }).click();
+      await job.getByRole("button", { name: "Approve plan" }).click();
+      const stop = job.getByRole("button", { name: "Stop", exact: true });
+      await stop.waitFor();
+      let attempts = 0;
+      const path = "**/api/flow/jobs";
+      await page.route(path, async (route) => {
+        if (route.request().postDataJSON().op === "stop" && ++attempts === 1)
+          await tick(clock + 300000);
+        await route.continue();
+      });
+      try {
+        await stop.click();
+        await job.getByText("Stopped", { exact: true }).waitFor();
+        await job.getByText("1 of 2 steps finished").waitFor();
+        expect(attempts).toBe(2);
+      } finally {
+        await page.unroute(path);
+      }
+    },
+  },
 ];
