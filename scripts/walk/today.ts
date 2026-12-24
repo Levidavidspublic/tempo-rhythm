@@ -133,8 +133,25 @@ export const steps: AreaStep[] = [
     },
   },
   {
-    name: "two tabs",
+    name: "keyboard move",
     needs: ["drag and reload"],
+    async run({ page, button, width, rows, user }) {
+      const title = "Sketch" + width;
+      const [block] = await rows`select id,start_minute from time_blocks
+        where user_id=${user.id} and title=${title} and deleted_at is null`;
+      const minute = block.start_minute - 15;
+      await button("Move " + title).press("Enter");
+      await page.getByLabel("New start").fill(clock(minute));
+      await button("Move time").press("Enter");
+      await page.getByText("Time moved.", { exact: true }).waitFor();
+      const [saved] = await rows`select start_minute from time_blocks where id=${block.id}`;
+      assert.equal(saved.start_minute, minute);
+      await expect(page.locator("[data-move-id='" + block.id + "']")).toContainText(clock(minute));
+    },
+  },
+  {
+    name: "two tabs",
+    needs: ["keyboard move"],
     async run({ page, width, rows, user }) {
       const second = await page.context().newPage();
       const title = "Sketch" + width;
@@ -155,6 +172,22 @@ export const steps: AreaStep[] = [
       } finally {
         await second.close();
       }
+    },
+  },
+  {
+    name: "stale proposal",
+    needs: ["two tabs"],
+    async run({ page, rows, user, width, flow }) {
+      await flow("today");
+      const title = "Read" + width;
+      const card = page.locator(cards).filter({ hasText: title });
+      await card.waitFor();
+      const [result] = await rows`select flow_proposal(user_id,'reject',jsonb_build_object('id',id)) as data
+        from flow_proposals where user_id=${user.id} and title=${title} and status='pending'`;
+      assert.equal(result.data.proposal.status, "rejected");
+      await card.getByRole("button", { name: "Accept", exact: true }).click();
+      await expect(page.locator("#flow-error")).toContainText("This record changed or expired");
+      await expect(page.getByText(/The time changed in another tab/)).toHaveCount(0);
     },
   },
   {

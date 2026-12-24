@@ -5,7 +5,8 @@ import { today } from "../../apps/web/lib/server/ops/flow/today";
 
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { SmallSteps } from "../../apps/web/components/flow/Plan";
+import { cardDeadline, SmallSteps } from "../../apps/web/components/flow/Plan";
+import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
 import { dragMinutes } from "../../apps/web/components/flow/Calendar";
 
 test("today sends its operations to its own SQL function, for the owner it was given", async () => {
@@ -51,4 +52,15 @@ test("a stale move keeps its failure code and uses the session owner", async () 
       },
     }),
   ).rejects.toMatchObject({ code: "stale" });
+});
+
+test("a pending card expires at its start while an accepted card keeps its undo window", () => {
+  const card: Proposal = {
+    id: "idea", kind: "block", title: "Rest", payload: { startsAtMs: 1000 },
+    from: { area: "coach", id: "today" }, confidence: 0.75, why: null,
+    createdAt: 1, status: "pending", undoUntil: null,
+  };
+  expect(cardDeadline(card)).toBe(1000);
+  expect(cardDeadline({ ...card, status: "accepted", undoUntil: 2000 })).toBe(2000);
+  expect(cardDeadline({ ...card, status: "rejected" })).toBe(0);
 });
