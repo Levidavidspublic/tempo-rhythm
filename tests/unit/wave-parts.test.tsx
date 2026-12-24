@@ -134,9 +134,35 @@ const values = `
   createRoot(document.querySelector("main")).render(<Values />);
 `;
 
+// The Workspace itself, with a save and a reload that take their time.
+const slow = `
+  /** @jsxRuntime classic */
+  /** @jsx React.createElement */
+  import React from "${web}/node_modules/react";
+  import { createRoot } from "${web}/node_modules/react-dom/client";
+  import { LocaleProvider } from "${web}/components/providers/LocaleProvider";
+  import { ThemeProvider } from "${web}/components/providers/ThemeProvider";
+  import { Workspace } from "${flow}/App";
+  import { practice } from "${web}/lib/insforge/flow/practice";
+  const { client, account, signOut } = practice();
+  const uid = account.user.id;
+  account.profile = await client.updateProfile(uid, { onboardedAt: 1 });
+  for (const title of ["First", "Second", "Third"])
+    await client.create(uid, "tasks", { id: crypto.randomUUID(), title, status: "todo", priority: "medium", dueAt: Date.now() });
+  const { update, list } = client;
+  const wait = () => new Promise((done) => setTimeout(done, 400));
+  client.update = async (...a) => { await wait(); return update(...a); };
+  client.list = async (...a) => { if (window.saving) await wait(); if (window.broken) throw new Error("offline"); return list(...a); };
+  window.saving = true;
+  createRoot(document.querySelector("main")).render(<LocaleProvider><ThemeProvider>
+    <Workspace session={{ status: "approved", client, account }} mock path="/tasks" exit={signOut} invalidate={signOut} />
+  </ThemeProvider></LocaleProvider>);
+`;
+
 let browser: Browser;
 let js = "";
 let valuesJs = "";
+let slowJs = "";
 let css = "";
 beforeAll(async () => {
   // Bundled in its own process, so it shares nothing with the other tests of this run.
@@ -145,7 +171,7 @@ beforeAll(async () => {
     writeFileSync(join(folder, "fixture.tsx"), source);
     const made = spawnSync([
       process.execPath, "build", join(folder, "fixture.tsx"), "--target", "browser", "--minify",
-      "--define", 'process.env={"NODE_ENV":"production"}',
+      "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text",
     ]);
     if (!made.success) throw new Error(made.stderr.toString());
     return made.stdout.toString();
@@ -153,6 +179,7 @@ beforeAll(async () => {
   try {
     js = bundle(fixture);
     valuesJs = bundle(values);
+    slowJs = bundle(slow);
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -432,6 +459,84 @@ describe("the sheet", () => {
   }, 60000);
 });
 
+describe("the focus after a sheet, with a save that takes its time", () => {
+  for (const width of [390, 1280])
+    for (const by of ["keyboard", "thumb"] as const) {
+      const start = async () => {
+        const t = await open(width, "light", slowJs);
+        const row = (name: string) => t.page.locator(".row").getByRole("button", { name, exact: true });
+        const sheet = t.page.getByRole("dialog", { name: "Task details" });
+        const press = async (what: ReturnType<Page["locator"]>) => {
+          if (by === "thumb") return width === 390 ? what.tap() : what.click();
+          await what.focus();
+          await t.page.keyboard.press("Enter");
+        };
+        const show = async (name: string) => {
+          await press(row(name));
+          await sheet.waitFor();
+        };
+        const choose = async (list: string, name: string) => {
+          await press(sheet.getByRole("combobox", { name: list, exact: true }));
+          await press(option(t.page, name));
+          await option(t.page, name).waitFor({ state: "detached" });
+        };
+        const save = async () => {
+          await press(sheet.getByRole("button", { name: "Save", exact: true }));
+          await sheet.waitFor({ state: "detached" });
+          // The list still loads: what opened the sheet is off, so this is the moment that went wrong.
+          expect(await t.page.locator(".content > fieldset").getAttribute("aria-busy")).toBe("true");
+        };
+        const rested = () => t.page.locator(".content > fieldset[aria-busy=false]").waitFor();
+        return { ...t, row, sheet, press, show, choose, save, rested };
+      };
+      test(`${width}, ${by}: back on the task after a save, Escape and Close`, async () => {
+        const t = await start();
+        await t.show("Second");
+        await t.choose("Priority", "Low");
+        await t.save();
+        await seen(t.row("Second")).toBeFocused();
+        await t.show("Second");
+        await t.page.keyboard.press("Escape");
+        await seen(t.row("Second")).toBeFocused();
+        await t.show("Second");
+        await t.press(t.sheet.getByRole("button", { name: "Close", exact: true }));
+        await seen(t.row("Second")).toBeFocused();
+        await t.close();
+      }, 60000);
+      test(`${width}, ${by}: a task marked done gives the focus to the next one, and the last to the heading`, async () => {
+        const t = await start();
+        for (const [name, next] of [["Second", "Third"], ["Third", ""], ["First", ""]]) {
+          await t.show(name);
+          await t.choose("Status", "Done");
+          await t.save();
+          await seen(next ? t.row(next) : t.page.getByRole("heading", { name: /^Open ·/ })).toBeFocused();
+        }
+        await t.close();
+      }, 60000);
+      test(`${width}, ${by}: who went somewhere else stays there`, async () => {
+        const t = await start();
+        await t.show("First");
+        await t.save();
+        const skip = t.page.getByRole("link", { name: "Skip to content" });
+        await skip.focus();
+        await t.rested();
+        await t.page.waitForTimeout(200);
+        await seen(skip).toBeFocused();
+        await t.close();
+      }, 60000);
+    }
+  test("a list that could not load again gives the focus to the page, not to nothing", async () => {
+    const t = await open(1280, "light", slowJs);
+    await t.page.getByRole("button", { name: "First", exact: true }).press("Enter");
+    await t.page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).press("Enter");
+    await t.page.getByRole("dialog").waitFor({ state: "detached" });
+    await t.page.evaluate(() => Object.assign(window, { broken: true }));
+    await t.page.getByRole("alert").waitFor();
+    await seen(t.page.locator("#flow-content")).toBeFocused();
+    await t.close();
+  }, 60000);
+});
+
 test("the search list and the day picker work by keyboard, and refuse a day before the first", async () => {
   const t = await open();
   await t.page.getByRole("combobox", { name: "City: Haifa" }).focus();
@@ -562,6 +667,24 @@ describe("a value is drawn, said and sent the same", () => {
       await both("held", "held", ["5"]);
       await t.close();
     }, 60000);
+
+  test("a finger beside a small box still reaches it", async () => {
+    const t = await open(390, "light", valuesJs);
+    const reach = (what: ReturnType<Page["locator"]>, up: number) =>
+      what.evaluate((el, up) => {
+        // By itself, as in a row 44 high: the forms of this page stand closer than that.
+        for (const form of document.querySelectorAll("form")) form.style.margin = form.contains(el) ? "60px 20px" : "0";
+        el.scrollIntoView({ block: "center" });
+        const box = el.getBoundingClientRect();
+        return [-up, up].every((by) => document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2 + by) === el);
+      }, up);
+    expect(await reach(t.page.locator("form#ticked button"), 21)).toBe(true);
+    expect(await reach(t.page.locator("form#on button"), 21)).toBe(true);
+    // Two in a column share the room between them, so neither takes the other's press.
+    expect(await reach(t.page.locator("form#radio").getByRole("radio", { name: "Ann" }), 15)).toBe(true);
+    expect(await reach(t.page.locator("form#radio").getByRole("radio", { name: "Ben" }), 15)).toBe(true);
+    await t.close();
+  }, 60000);
 
   test("the other parts: changed, said and put back", async () => {
     const t = await open(1280, "light", valuesJs);
