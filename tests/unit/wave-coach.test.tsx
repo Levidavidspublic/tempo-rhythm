@@ -26,7 +26,8 @@ import { isValidStep } from "../../apps/web/lib/ai/coach-step";
 import { fakeChat } from "../../apps/web/lib/ai/fake-provider";
 import { coachReplies } from "../../apps/web/lib/ai/fakes/coach";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
-import { fold, retiredWordings, tellsRetired, withoutRetired } from "../../apps/web/lib/ai/retired-guard";
+import { fold, retiredGuard, retiredWordings, tellsRetired, withoutRetired } from "../../apps/web/lib/ai/retired-guard";
+import { chatTitleFrom } from "../../apps/web/lib/conversationHistory";
 import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
@@ -38,6 +39,8 @@ const M1 = "10000000-0000-4000-8000-000000000001";
 const M2 = "10000000-0000-4000-8000-000000000002";
 const CHAT = "20000000-0000-4000-8000-000000000001";
 const TASK = "30000000-0000-4000-8000-000000000001";
+/** The answer of the lookup for someone who never corrected or forgot a fact. */
+const NONE = { gone: [], live: [] };
 const memories = [
   { id: M1, content: "My dentist is Dr Levi" },
   { id: M2, content: "I like short answers" },
@@ -130,14 +133,14 @@ describe("the accountability dial", () => {
     globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
       const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
       sent.push(...messages.filter((m) => m.role === "system").map((m) => m.content));
-      return Response.json({ choices: [{ message: { content: '{"step":"Open it","minutes":1}' } }], usage: {} });
+      return Response.json({ choices: [{ message: { content: '{"step":"Open it.","minutes":1}' } }], usage: {} });
     }) as unknown as typeof fetch;
     try {
       await coach({
         u: A,
         op: "stuck",
         input: { taskId: TASK },
-        db: async (name) => (name === "flow_coach" ? { task: { id: TASK, title: "Report" }, ...saved } : {}),
+        db: async (name, args) => (args.op === "retired" ? NONE : name === "flow_coach" ? { task: { id: TASK, title: "Report" }, ...saved } : {}),
       });
     } finally {
       globalThis.fetch = real;
@@ -181,22 +184,23 @@ describe("stuck", () => {
 
   test("a step of more than two minutes is refused, also when only its words say so", () => {
     const step = (step: unknown, minutes: unknown) => parseStep(JSON.stringify({ step, minutes }), []);
-    expect(step("Open the file", 1)).toEqual({ step: "Open the file", minutes: 1 });
-    expect(step("Open the file", 0.5)).toBeNull();
-    expect(step("Open the file", 2)?.minutes).toBe(2);
+    expect(step("Open the file.", 1)).toEqual({ step: "Open the file.", minutes: 1 });
+    expect(step("Open the file.", 0.5)).toBeNull();
+    expect(step("Open the file.", 2)?.minutes).toBe(2);
     for (const bad of [
-      step("Open the file", 3),
-      step("Open the file", 0),
-      step("Open the file", "1"),
+      step("Open the file.", 3),
+      step("Open the file.", 0),
+      step("Open the file.", "1"),
       step("Write for 10 minutes", 2),
       step("Work on it for an hour", 2),
       step("", 1),
       step("x".repeat(300), 1),
       parseStep("Open the file", []),
       parseStep(JSON.stringify({ step: "open the file.", minutes: 1 }), ["Open the file"]),
+      parseStep(JSON.stringify({ step: "Open the file.", minutes: 1 }), ["open the file"]),
     ])
       expect(bad).toBeNull();
-    expect(step("Set a timer for 2 minutes", 2)).not.toBeNull();
+    expect(step("Set a timer for 2 minutes.", 2)).not.toBeNull();
   });
 
   const answer = (step: string, minutes = 1) => JSON.stringify({ step, minutes });
@@ -374,34 +378,53 @@ describe("stuck", () => {
     ...["Wait for 1h01m.", "Wait for 3h00m.", "Wait 1h", "Wait 1hr", "Wait for half an hour.", "Wait for 0.01 hours.", "Wait for ¼ day.", "Read for 121 seconds.", "Wait for 2.25 minutes.", "Read for 3m30s.", "Read for 2 min 15 s."],
     ...["Read for 60 seconds on all pages", "Read for two minutes and one", "Take one-minute looks at it", "Read for one minute with three friends", "Lies fünf Minuten"],
   ];
+  // The final review of wave 2: these five got through.
+  const reviewed = [
+    "Read פרק for five minutes.",
+    "Read פרק again.",
+    "Read ag**ai**n.",
+    "Wait for 1/0 minutes.",
+    "Read the file.\n",
+  ];
+  // The one plain shape: letters, digits, spaces, commas, hyphens and straight apostrophes, then one period.
+  const shape = [
+    // These were accepted before wave 3.
+    ...["Open the report", "Open notes.txt.", "Wait for 30 seconds.", "Write ten words in one minute.", "Read one block of 60 seconds.", "Open 3 tabs in one minute."],
+    ...["Open **the file** and look.", "Open file_name_2 and read the title.", "Read page 5 for one minute.", "Read for one full minute.", "Read for exactly 120 seconds."],
+    ...["Read for 1.5 minutes", "Read for 1½ minutes", "Read for a minute and a half", "Read for a minute and a half.", "Read for two full minutes", "קראו שתי דקות", "קראו שתי דקות."],
+    // Line breaks and spaces count where they are, also at the ends.
+    ...["\nRead the file.", "Read the file.\r", "Read the file.\r\n", "Read the file.\u2028", "Read the\nfile.", "Read the\rfile.", "Read the\tfile.", "Read the file. ", " Read the file.", "Read  the file."],
+    // Marks, other scripts and look-alikes.
+    ...["Read *the* file.", "Read _the_ file.", "Read `the` file.", "# Read the file.", "Read [the] file.", "Read ~the~ file.", "> Read the file.", "Read the file | write.", "Read the file/page.", "Read the file \u{1F4C4}."],
+    ...["Read the fi\u0142e.", "Re\u0430d the file.", "Read the file\u3002", "Don\u2019t close the file.", "Read \u200bthe file.", "Read the file..", "Read the file!", "Read the file?", 'Read "the" file.', "Read the file (now).", "Read, the, file.", "Read the file , now.", "Read the file -now."],
+    // A time is 1, 2, one, two or "a", then minute or minutes, and it is the last thing or what the action is for.
+    ...["Wait for 0 minutes.", "Wait for zero minutes.", "Wait for 12 minutes.", "Wait for 01 minutes.", "Wait for twenty-one minutes.", "Wait for one hundred and one minutes.", "Take a two-minute walk.", "Wait 2min.", "Wait for a min.", "Wait for a second.", "Wait for 1 hour."],
+    ...["Read for one minute with two friends.", "Read for one minute and one minute.", "Read for two minutes past one.", "Read beyond two minutes.", "Read for two minutes on one page and one line.", "Read for five.", "Read for two.", "Set a timer for ten.", "Set a timer.", "Read for one minute tops, plus one."],
+    // A hyphen or an apostrophe does not hide a word.
+    ...["Read it a-gain.", "Read it twi-ce.", "Re-read it ag'ain.", "Rest for a mid-day nap.", "Read three-page notes.", "Read non-stop.", "Read forever.", "Read as long as you like."],
+    // Lists that need no other sign.
+    ...["1 Open the file.", "1, open the file.", "One, open the file.", "A, open the file, B, write the title.", "A open the file b write the title.", "Step one open the file.", "Firstly open the file.", "- Open the file."],
+  ];
   const passing: [string, number][] = [
     ["Read for one minute.", 1],
     ["Open the file and write the title.", 1],
     ["Read the heading for one minute.", 1],
-    ["Open notes.txt.", 1],
-    ["Open the report", 1],
+    ["Open the report.", 1],
     ["Open the second file.", 1],
     ["Read the first line, then stop.", 1],
-    ["Wait for 30 seconds.", 1],
     ["Pick one minute to breathe.", 1],
-    ["Write ten words in one minute.", 1],
-    ["Read one block of 60 seconds.", 1],
-    ["Open 3 tabs in one minute.", 1],
-    ["Open **the file** and look.", 1],
-    ["Open file_name_2 and read the title.", 1],
-    ["Read page 5 for one minute.", 1],
-    ["Read for one full minute.", 1],
+    ["Read for 1 minute.", 1],
+    ["Read for a minute, then stop.", 1],
+    ["Don't close the file, just look at it.", 1],
+    ["Write one rough sentence.", 1],
+    ["Open your to-do list.", 1],
     // The time on the screen is not shorter than the one in the words.
     ["Set a timer for two minutes.", 2],
-    ["Read for exactly 120 seconds.", 2],
-    ["Read for 1.5 minutes", 2],
-    ["Read for 1½ minutes", 2],
-    ["Read for a minute and a half", 2],
-    ["Read for two full minutes", 2],
-    ["קראו שתי דקות", 2],
+    ["Read for 2 minutes.", 2],
   ];
+  const all = [...tooLong, ...lists, ...strict, ...refused, ...reviewed, ...shape];
   test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
-    for (const step of [...tooLong, ...lists, ...strict, ...refused]) {
+    for (const step of all) {
       expect(parseStep(answer(step), []), step).toBeNull();
       expect(isValidStep(step, 2), step).toBe(false);
     }
@@ -411,10 +434,10 @@ describe("stuck", () => {
   });
   test("after such a step it asks once more, then gives a step of its own", async () => {
     const input = { task: { title: "Report" }, dial: 5, text: "", done: [], tooBig: [] };
-    for (const bad of [...tooLong, ...lists, ...strict, ...refused]) {
+    for (const bad of all) {
       let asked = 0;
-      const again = await stuckStep(input, async () => answer(asked++ ? "Open the report" : bad));
-      expect([asked, again.firstStep], bad).toEqual([2, "Open the report"]);
+      const again = await stuckStep(input, async () => answer(asked++ ? "Open the report." : bad));
+      expect([asked, again.firstStep], bad).toEqual([2, "Open the report."]);
       asked = 0;
       const own = await stuckStep(input, async () => {
         asked++;
@@ -423,6 +446,10 @@ describe("stuck", () => {
       expect(asked, bad).toBe(2);
       expect(own.firstStep).toBe("Open what you need for this. Only open it.");
       expect(own.minutes).toBe(1);
+      // As the second answer, after one that is no step at all.
+      asked = 0;
+      const late = await stuckStep(input, async () => (asked++ ? answer(bad) : "{}"));
+      expect([asked, late.firstStep], bad).toEqual([2, "Open what you need for this. Only open it."]);
     }
     // A good first answer is taken as it is, with one question.
     for (const [good, minutes] of passing) {
@@ -434,13 +461,13 @@ describe("stuck", () => {
 
   test("asks the AI again once, then gives a safe small step of its own", async () => {
     const prompts: ChatMessage[][] = [];
-    const answers = ['{"step":"Write the whole report","minutes":45}', '{"step":"Open the report","minutes":1}'];
+    const answers = ['{"step":"Write the whole report","minutes":45}', '{"step":"Open the report.","minutes":1}'];
     const ask = async (messages: ChatMessage[]) => {
       prompts.push(messages);
       return answers[prompts.length - 1] ?? "";
     };
     const input = { task: { title: "Write the report" }, dial: 5, text: "", done: [], tooBig: [] };
-    expect(await stuckStep(input, ask)).toEqual({ firstStep: "Open the report", minutes: 1, askNext: ASK_NEXT });
+    expect(await stuckStep(input, ask)).toEqual({ firstStep: "Open the report.", minutes: 1, askNext: ASK_NEXT });
     expect(prompts.length).toBe(2);
 
     const seen: string[] = [];
@@ -470,6 +497,7 @@ describe("stuck", () => {
 
   test("the operation gives one step, and the next one after done", async () => {
     const db: Rpc = async (name, args) => {
+      if (args.op === "retired") return NONE;
       if (name === "flow_coach") {
         expect(args).toEqual({ u: A, op: "stuck", a: { taskId: TASK, text: "" } });
         return { task: { id: TASK, title: "Write the report" } };
@@ -589,10 +617,13 @@ describe("the guard for retired facts", () => {
     for (const [a, b] of nearPairs) expect(fold(a), a).not.toBe(fold(b));
   });
   test("a corrected or forgotten fact and its message are out, unless a live fact says exactly the same", () => {
-    const gone = [{ said: "I like Plums", source: "Remember that I like Plums" }, { said: "my seat is A-1", source: null }, { said: 3 }, null];
+    const gone = [{ said: "I like Plums", source: "Remember that I like Plums" }, { said: "my seat is A-1", source: null }];
     expect(retiredWordings({ gone, live: ["my seat is A1"] })).toEqual(["i like plums", "remember that i like plums", "my seat is a-1"]);
     expect(retiredWordings({ gone, live: ["i  like plums"] })).toEqual(["my seat is a-1"]);
-    for (const none of [undefined, null, {}, "x", { gone: 1, live: 1 }]) expect(retiredWordings(none)).toEqual([]);
+    expect(retiredWordings(NONE)).toEqual([]);
+    // An answer that cannot be read is not "nothing is retired".
+    for (const bad of [undefined, null, {}, "x", { gone: 1, live: 1 }, { gone }, { gone: [...gone, { said: 3 }], live: [] }, { gone: [null], live: [] }, { gone: [{ said: "x", source: 3 }], live: [] }])
+      expect(retiredWordings(bad), JSON.stringify(bad)).toBeNull();
   });
   test("an item goes when its title, name or text holds a retired wording", () => {
     const out = ["my city is zürich"];
@@ -600,6 +631,33 @@ describe("the guard for retired facts", () => {
     const kept = { name: "city.txt", text: "my city is Basel" };
     expect(withoutRetired([{ title: said }, { name: said, content: "x" }, { name: "x", text: said }, { body: said }, said, kept], out)).toEqual([kept]);
     expect(tellsRetired({ title: said }, [])).toBe(false);
+  });
+  test("a title that was cut short in the middle of a retired wording goes too", () => {
+    const said = "my emergency contact is Alexandra Example at 12 Harbour Street";
+    const out = [fold(`Remember that ${said}`), fold(said)];
+    for (const text of [`Remember that ${said}`, `By the way, ${said}`]) {
+      const title = chatTitleFrom(text);
+      expect(title).toEndWith("…");
+      expect(tellsRetired({ title }, out), title).toBe(true);
+    }
+    expect(tellsRetired({ title: chatTitleFrom(`A long talk about the harbour and the boats that ${"x".repeat(40)}`) }, out)).toBe(false);
+  });
+  test("asks once for each request, and gives null when the answer fails or cannot be read", async () => {
+    let asked = 0;
+    const guard = retiredGuard(async () => (asked++, { gone: [{ said: "I like Plums", source: null }], live: [] }));
+    expect([await guard(), await guard({ guarded: 0 }), asked]).toEqual([["i like plums"], ["i like plums"], 1]);
+    const failing: (() => Promise<unknown>)[] = [
+      async () => Promise.reject(new Error("down")),
+      () => { throw new Error("down"); },
+      async () => ({}),
+      async () => Promise.reject({ code: "validation" }),
+    ];
+    for (const load of failing) for (const reply of [undefined, { guarded: 0 }, { guarded: 2 }]) expect(await retiredGuard(load)(reply)).toBeNull();
+    // A search reply without a count is from a database that never had the coach. It has no lookup, and nothing to hide.
+    expect(await retiredGuard(failing[0])({ hits: [] })).toEqual([]);
+    // After an undo the lookup is there and refuses: facts may be retired.
+    expect(await retiredGuard(failing[3])({ hits: [] })).toBeNull();
+    expect(await retiredGuard(failing[2])({ hits: [] })).toBeNull();
   });
 });
 
@@ -616,6 +674,7 @@ describe("chat", () => {
         return { keep };
       }
       if (name === "flow_coach" && args.op === "stuck") return { task: null, ...saved };
+      if (name === "flow_coach" && args.op === "retired") return NONE;
       if (name === "chat_thread" && args.op === "save") return { id: CHAT };
       if (name === "chat_thread" && args.op === "open")
         return {
@@ -698,7 +757,7 @@ describe("chat", () => {
     for (const old of ["my username is sam_smith", "my filename is O’Neil.txt", "my branch is devʼs", "my mailbox is jo+dev", "my city is Zürich"]) {
       const spelled = `Copy: ${old.toUpperCase().replace(" is ", "\u2003is ").replace(/ /, "  ")}`.normalize("NFD");
       const guarded = 1;
-      let down = false;
+      let down: false | "throws" | "refuses" | "unreadable" = false;
       const prompts: string[] = [];
       const item = (id: string, name: string, content: string, kind = "file") => ({ id, kind, name, content });
       const db: Rpc = async (name, args) => {
@@ -714,11 +773,12 @@ describe("chat", () => {
           return { chat: { id: CHAT, title: "t", messages: [{ id: M1, role: "user", content: spelled, created_at: 1 }, { id: M2, role: "assistant", content: "kept turn", created_at: 2 }] } };
         if (name === "flow_coach" && args.op === "clean") return { keep: [true, true], guarded };
         if (name === "flow_coach" && args.op === "retired") {
-          if (down) throw new Error("down");
+          if (down === "throws") throw new Error("down");
+          if (down) return down === "refuses" ? { error: "unavailable" } : {};
           return { gone: [{ said: old, source: null }], live: ["I like tea"] };
         }
         if (name === "flow_coach" && args.op === "context")
-          return { memories: [{ id: M1, content: "I like tea" }], tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }], notes: [{ id: M1, title: spelled }, { id: M2, title: "kept page" }], guarded };
+          return { memories: [{ id: M2, content: `The old form says ${spelled} in the footer` }, { id: M2, content: spelled.replace(" ", "<<<") }, { id: M1, content: "I like tea" }], tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }], notes: [{ id: M1, title: spelled }, { id: M2, title: "kept page" }], guarded };
         if (name === "flow_coach" && args.op === "stuck")
           return { task: { id: TASK, title: "kept task", description: spelled, checklist: [{ text: spelled }, { text: "kept item" }] }, guarded };
         return {};
@@ -745,17 +805,77 @@ describe("chat", () => {
       expect(prompts.length).toBeGreaterThan(1);
       for (const prompt of prompts) expect(fold(prompt).includes(fold(old)), old).toBe(false);
       expect(await chatOp(A, { op: "threads", q: "username" }, deps)).toMatchObject({ chats: [{ title: "kept chat" }] });
-      const context = (await coach({ u: A, op: "context", input: { text: "x" }, db })) as { tasks: unknown[]; notes: unknown[] };
-      expect([context.tasks, context.notes]).toEqual([[{ id: M2, title: "kept task" }], [{ id: M2, title: "kept page" }]]);
+      const context = (await coach({ u: A, op: "context", input: { text: "x" }, db })) as { memories: unknown[]; tasks: unknown[]; notes: unknown[] };
+      expect(context).toEqual({ memories: [{ id: M1, content: "I like tea" }], tasks: [{ id: M2, title: "kept task" }], notes: [{ id: M2, title: "kept page" }] });
       expect(Object.keys(context).sort()).toEqual(["memories", "notes", "tasks"]);
-      // The wordings cannot be read: nothing that they would have to be checked against goes out.
-      down = true;
-      await chatOp(A, { op: "ask", text: "What do you know?", chatId: CHAT, cards: true }, deps);
-      const last = prompts.at(-1) ?? "";
-      expect(last).toContain("I like tea");
-      for (const row of ["kept hit", "kept turn", "kept task", "kept page"]) expect(last, row).not.toContain(row);
-      expect(fold(last).includes(fold(old)), old).toBe(false);
+      // The wordings cannot be read: nothing saved goes out, in a prompt, a search or the context operation.
+      for (down of ["throws", "refuses", "unreadable"] as const) {
+        for (const chatId of [CHAT, null]) {
+          await chatOp(A, { op: "ask", text: "What do you know?", chatId, cards: true }, deps);
+          const last = prompts.at(-1) ?? "";
+          expect(last).toContain("What do you know?");
+          for (const row of ["kept hit", "kept turn", "kept task", "kept page", "I like tea", "<<<MEMORY"]) expect(last, `${down}: ${row}`).not.toContain(row);
+          expect(fold(last).includes(fold(old)), old).toBe(false);
+        }
+        await chatOp(A, { op: "ask", text: "I'm stuck on the report", cards: true }, deps);
+        expect(prompts.at(-1)).not.toContain("kept");
+        for (const archived of [false, true])
+          expect(await chatOp(A, { op: "threads", q: "username", archived }, deps)).toEqual({ chats: [], error: expect.any(String), code: "unavailable" });
+        expect(await coach({ u: A, op: "context", input: { text: "x" }, db })).toEqual({ memories: [], tasks: [], notes: [] });
+      }
     }
+  });
+  test("a fact saved on its own that quotes a retired one is held back, after the correction and after forgetting", async () => {
+    const old = "my username is sam_smith";
+    const quote = "The old form says my username is sam_smith in the footer";
+    for (const [phase, live] of [["corrected", ["my username is samsmith"]], ["forgotten", []]] as const)
+      for (const chatId of [CHAT, null]) {
+        const prompts: string[] = [];
+        const rows = [quote, ...live].map((content, i) => ({ id: i ? M2 : M1, content }));
+        const db: Rpc = async (name, args) => {
+          if (args.op === "retired") return { gone: [{ said: old, source: null }], live: [quote, ...live] };
+          if (args.op === "context") return { memories: rows, tasks: [], notes: [], guarded: 1 };
+          if (args.op === "clean") return { keep: [true], guarded: 1 };
+          if (name === "chat_thread" && args.op === "open") return { chat: { id: CHAT, title: "Hello", messages: [{ id: M1, role: "user", content: "Hello", created_at: 1 }] } };
+          return {};
+        };
+        const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+        const provider: ProviderDeps = {
+          env,
+          sleep: async () => {},
+          resolveUserEndpoint: async () => null,
+          fetch: async (_url, init) => {
+            prompts.push(String(init?.body));
+            return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
+          },
+        };
+        await chatOp(A, { op: "ask", text: "What is my username?", chatId, cards: true }, { db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } });
+        expect(prompts.length).toBe(1);
+        expect(prompts[0], `${phase} ${chatId}`).not.toContain("sam_smith");
+        expect(prompts[0].includes("samsmith"), phase).toBe(phase === "corrected");
+        const context = await coach({ u: A, op: "context", input: { text: "username" }, db });
+        expect(context).toEqual({ memories: rows.slice(1), tasks: [], notes: [] });
+      }
+  });
+  test("an earlier text that tells a retired fact does not go along with the next step", async () => {
+    const env = { ...process.env };
+    const asked: Input[] = [];
+    const db: Rpc = async (name, args) => {
+      if (args.op === "retired") return { gone: [{ said: "my form is sam_smith", source: null }], live: [] };
+      if (name === "flow_coach") return { task: null, guarded: 1 };
+      asked.push({ name });
+      return {};
+    };
+    const text = writeStuck({ text: "my form is sam_smith", done: ["Open the form."], tooBig: [] });
+    process.env.AI_PROVIDER = "fake";
+    try {
+      // Nothing is left to ask about, so it asks for the name again, and no AI is called.
+      expect(await coach({ u: A, op: "stuck", input: { text }, db })).toMatchObject({ askNext: ASK_NAME });
+    } finally {
+      if (env.AI_PROVIDER === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = env.AI_PROVIDER;
+    }
+    expect(asked).toEqual([]);
   });
   test("when that check fails, no old turn reaches the AI", async () => {
     const { ask, prompts } = setup([]);
