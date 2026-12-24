@@ -44,6 +44,8 @@ Added by Amit on 24 December, for the regular Tempo site, by Monday:
 | Sunday 27 | A new tester's first five minutes, then the craft pass (tempo-wave.md, section 8): its arrangement step may start on Friday, its paper, layers and shadows come after the features are merged. Nothing new after noon, except finishing 9 to 12 | everything so far still passes |
 | Monday 28 | Testers get it. Fixes, and anything left of 9 to 12 | everything passes |
 
+**Ideal deadline, AMIT 24 December, 18:09: Sunday morning.** Goals 1 to 14 and goal 16 half A, on the test link and tried by 10:00 Israel time on Sunday 27 December. Getting there earlier is fine. The reviews and the proof stay as they are. If something does not fit, it slips by name: first the guide (12), then goal 16 half B. Sunday is then for Amit's own test, polish and fixes.
+
 **Who tries it, and when**
 
 | When | Who | Where | What must be true first |
