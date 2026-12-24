@@ -103,7 +103,9 @@ try {
     await visit("New page");
     await field("title").fill("Bilingual page");
     await submit();
-    await page.locator("textarea").first().fill("**Hi** שלום");
+    await page.getByText("Markdown source", { exact: true }).click();
+    await page.getByLabel("Edit the whole page").fill("**Hi** שלום");
+    await page.getByText("Markdown source", { exact: true }).click();
     await page.getByLabel("Inline task").fill("Page only");
     await button("Insert").click();
     await page.getByRole("checkbox", { name: "Page only" }).click();
