@@ -1,11 +1,80 @@
 # Wave 3 base: results
 
 status: done, waiting for review. The walk still exits 1, only on the 4 known failures
-branch: wave3/tempo-base  head: 5711ea781abbf0920d25553682dc887e98075cff (code; the commit with this file follows it)
+branch: wave3/tempo-base  head: ecbd5c84258dc81778695a1dc84bcceae4590f2d (code and wave3.md; the commit with this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
-**Two things need the lead first:** a small patch to three frozen files (note 1), and a yes or no on `/rooms/<id>` (note 2). Until then a new room opens a 404.
+**The lead answered every note. What was done is in "Lead follow-up" just below.** Everything after that section is the first report, at `5711ea7`. Notes 1, 2 and the updates line of note 4 are out of date.
+
+## Lead follow-up
+
+### What changed
+
+| Item | Commit | Result |
+|---|---|---|
+| 1 and 3, frozen files | `85a2759` "chore(wave3): open frozen files for wave 3 areas" | Only the note 1 patch (every changed line is the same) and the third entry in `app/api/flow/tick/run.ts`. Typecheck exit 0. Both base test files: 64 pass, 0 fail |
+| 3, the empty `updatesTick(now)` | `5a2af31`, just before it | In `updates.ts`, which is not frozen, so it stays out of the frozen commit. The tick tests, the walk's `tick` step and `scripts/walk/reach.ts` expect `updates: "ok"`. The tick checks fail at this one commit and pass from the next |
+| 2, `/rooms/<id>` and `/needs-you` | `851802d` | Open for an approved session only. Pending and revoked: 404. Signed out: to sign-in |
+| 5, decisions | `ecbd5c8` | All marked "confirmed by the lead, 24 December". `wave3.md` also has a table of the names and addresses now |
+| 4, the tick step | no change | It stays after the area steps. It wakes the coach at the real time, which leaves a real morning message on Today, and `reach: start` expects none. This explains the `reach: start` failure seen on the merged trees |
+| 6, file list | no change | Accepted by the lead |
+
+Item 2 in detail:
+- The pattern is `ROOM_PATH` in `lib/surface.ts`, used in `proxy.ts`: `/rooms/` and one lower-case UUID, nothing before or after it. Tests refuse 14 near misses, such as `/rooms/new`, a slash at the end, `%2fx`, upper case and an id without dashes.
+- `go("room", id)` opens a room now. `go("rooms", id)`, from the old note 2, shows the list again.
+- "Needs you" is in the menu under "All destinations" (More on a phone). A single room is not a menu entry.
+- No API path was opened. Both screens use `POST /api/rooms`.
+
+### Checks again
+
+P1 exit 0. P2: 46 files; the new ones are the frozen files above and `scripts/walk/reach.ts`. P3: still one migration. P4: no new setting. P5: all four UNSET.
+
+| Q | Command | Exit | Result |
+|---|---|---:|---|
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0 | 1.3.9, no changes |
+| Q1 | `bun run lint`, `bun run typecheck`, the three scans, `check:notices` | 0 | |
+| Q1 | full suite, build | not run | As you asked: your merge proof runs them. The walk made its own build, and that passed |
+| Q1 | `env -u CLAUDECODE bun test` on both changed test files | 0 | `tempo-wave-base` 44 pass, `tempo-wave3-base` 24 pass, 0 fail |
+| Q1 | the same, plus every `wave-*`, surface, beta and Flow test: 16 files | **1** | 195 pass, 1 fail. See below |
+| Q2 | the two base files | 0 | 64 tests before, 68 now. None removed or skipped. Two old checks changed: "stay closed" became "open for approved only", and the tick expects a third answer. The full count is UNKNOWN until your merge proof |
+| Q3 | the same script on port 55500 | 0 | 55 migrations, undo and apply twice, 27 fixtures, all 24 undo files and back |
+| Q4 | `pg_proc` | 0 | 4 rows |
+| Q5 | the same script, and the walk | 0 | B gets `{"error": "validation"}` from all four functions. New: a tester who opens another tester's room sees "This room isn't here", never its title |
+| Q6 | `git diff --stat 610b2b6..HEAD`, `git diff --check` | 0 | `convex/`, `apps/mobile/`, `.github/`, `package.json` and `bun.lock` untouched |
+| Q7 | the walk, same ports | **1** | 300 PASS, 4 FAIL, 0 NOT RUN. The 4 are the known ones |
+
+**The one test failure:** "two people in one browser > the next person never gets the words of the one before", in `wave-reach.test.tsx`. It waits a few seconds for a notification and got none, while the machine's load was about 27. Alone it passed 3 of 3 right after, at a load of about 25. The same test failed once in my first session. I read it as timing, not this change, and did not touch it. It can fail your merge proof too, so it is worth a fix by the reach builder.
+
+Q7, the failures and the new lines:
+
+```
+FAIL 1280 OTP alone — redirect /sign-in
+FAIL 1280 diagnostics — diagnostics 192 events
+FAIL 390 OTP alone — redirect /sign-in
+FAIL 390 diagnostics — diagnostics 166 events
+```
+
+```
+PASS pending wave 3            (now with /rooms/<id> and /needs-you)
+PASS menu needs-you
+PASS beta create room          (from the form to the room's own page)
+PASS beta room reload
+PASS beta room from the list
+PASS beta room other account
+PASS beta needs-you
+PASS reach: start
+PASS tick                      (reach, jobs and updates, twice)
+```
+
+Each of these passed at 1280 and at 390. Screenshots: `playwright-report/tempo-walk-KyaIwD/` (not committed), such as `390-beta-create-room.jpg` and `1280-beta-room-other-account.jpg`.
+
+The diagnostics counts went up from 173 and 160. I compared the two lists: the new lines are page loads the browser dropped when it moved on, blocked sockets, and the 404s a pending account should get. No page error and no server error.
+
+### For you to know
+
+- The small line above "Room" and "Needs you" says "Pages", not "Coach". The `coach` group in `Zen.tsx` needs `"room", "needsYou"`. That is outside the exact patch, so I left it.
+- Both screens show two titles, as Rooms does, because the older components bring their own `h1`. That is for the rooms builder.
 
 ## P1 to P5
 
@@ -107,7 +176,6 @@ Earlier runs, for the record:
 - UNKNOWN: hosted InsForge. Nothing was run against it.
 - UNKNOWN: which model will read the guide's pictures.
 - UNKNOWN: the look of the older rooms and keys screens with Hebrew saved.
-- Not tested: one room drawn by `go("rooms", id)`.
 
 ## Notes for the lead
 
@@ -228,46 +296,54 @@ I also moved the walk's `tick` step to after the area steps, with its checks unc
 
 ## Changed
 
+With the follow-up, without the last edit of this file:
+
 ```
-apps/web/app/(tempo)/agents/page.tsx               |  11 ++++
+ apps/web/app/(tempo)/agents/page.tsx               |  11 ++++
  apps/web/app/(tempo)/guide/page.tsx                |  11 ++++
  apps/web/app/api/flow/guide/route.ts               |   7 +++
  apps/web/app/api/flow/keys/route.ts                |   7 +++
  apps/web/app/api/flow/rooms/route.ts               |   7 +++
+ apps/web/app/api/flow/tick/run.ts                  |  16 +++--
  apps/web/app/api/flow/updates/route.ts             |   7 +++
  apps/web/components/flow/AgentMap.tsx              |  11 ++++
  apps/web/components/flow/AiKeys.tsx                |   8 +++
  apps/web/components/flow/Guide.tsx                 |  11 ++++
+ apps/web/components/flow/Settings.tsx              |   1 +
+ apps/web/components/flow/Zen.tsx                   |   5 +-
  apps/web/components/flow/areas/guide.css           |   2 +
  apps/web/components/flow/areas/keys.css            |   2 +
  apps/web/components/flow/areas/rooms.css           |   2 +
  apps/web/components/flow/areas/updates.css         |   2 +
- apps/web/components/flow/registry.tsx              |  27 +++++++++-
- apps/web/components/flow/routes.ts                 |   8 +++
+ apps/web/components/flow/registry.tsx              |  31 +++++++++-
+ apps/web/components/flow/routes.ts                 |  12 ++++
  apps/web/lib/ai/fakes/guide.ts                     |   7 +++
  apps/web/lib/ai/fakes/keys.ts                      |   7 +++
  apps/web/lib/ai/fakes/rooms.ts                     |   7 +++
  apps/web/lib/ai/fakes/updates.ts                   |   7 +++
+ apps/web/lib/insforge/flow/contract.ts             |   2 +-
  apps/web/lib/server/ops/flow/guide.ts              |   5 ++
  apps/web/lib/server/ops/flow/keys.ts               |   5 ++
  apps/web/lib/server/ops/flow/rooms.ts              |   5 ++
- apps/web/lib/server/ops/flow/updates.ts            |   5 ++
- apps/web/lib/surface.ts                            |  16 ++++++
- apps/web/proxy.ts                                  |   3 +-
- docs/specs/tempo-wave/wave3.md                     | 169 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- insforge/migrations/20261225100000_lead3-areas.sql |  39 ++++++++++++++
+ apps/web/lib/server/ops/flow/updates.ts            |   8 +++
+ apps/web/lib/surface.ts                            |  20 ++++++
+ apps/web/proxy.ts                                  |   5 +-
+ docs/specs/tempo-wave/lead3.md                     | 273 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ docs/specs/tempo-wave/wave3.md                     | 184 ++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ insforge/migrations/20261225100000_lead3-areas.sql |  39 ++++++++++++
  insforge/tests/tempo-flow.sql                      |   4 ++
  insforge/undo/lead3_areas.sql                      |   5 ++
- scripts/tempo-walk.ts                              |  78 +++++++++++++++++++++-------
+ scripts/tempo-walk.ts                              | 147 +++++++++++++++++++++++++++++++++++++-------
  scripts/walk/guide.ts                              |   5 ++
  scripts/walk/keys.ts                               |   5 ++
+ scripts/walk/reach.ts                              |   2 +-
  scripts/walk/rooms.ts                              |   5 ++
  scripts/walk/updates.ts                            |   5 ++
- tests/unit/tempo-wave-base.test.tsx                |  16 +++---
- tests/unit/tempo-wave3-base.test.tsx               | 165 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/unit/wave-guide.test.tsx                     |  19 +++++++
- tests/unit/wave-keys.test.tsx                      |  19 +++++++
- tests/unit/wave-rooms.test.tsx                     |  19 +++++++
- tests/unit/wave-updates.test.tsx                   |  19 +++++++
- 40 files changed, 735 insertions(+), 27 deletions(-)
+ tests/unit/tempo-wave-base.test.tsx                |  27 ++++----
+ tests/unit/tempo-wave3-base.test.tsx               | 202 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/unit/wave-guide.test.tsx                     |  19 ++++++
+ tests/unit/wave-keys.test.tsx                      |  19 ++++++
+ tests/unit/wave-rooms.test.tsx                     |  19 ++++++
+ tests/unit/wave-updates.test.tsx                   |  19 ++++++
+ 46 files changed, 1166 insertions(+), 44 deletions(-)
 ```
