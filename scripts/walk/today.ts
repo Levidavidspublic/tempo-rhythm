@@ -96,9 +96,13 @@ export const steps: AreaStep[] = [
       }
       const requested = Date.now();
       await button("Suggest my day").click();
+      await page.locator(ready).waitFor();
+      await page.locator(".day-ideas > small").waitFor();
       await expect(page.locator(cards)).toHaveCount(3);
       await page.locator(".tf output.saved").waitFor({ state: "hidden" });
       await page.reload();
+      await page.locator(ready).waitFor();
+      await page.locator(".day-ideas > small").waitFor();
       await expect(page.locator(cards)).toHaveCount(3);
       const suggestions = await rows`select title,payload from flow_proposals
         where user_id=${user.id} and from_id=${"today:" + date} and status='pending'`;
@@ -242,8 +246,11 @@ export const steps: AreaStep[] = [
       await flow("today");
       await rows`update time_blocks set first_step='Pick up a pencil.' where user_id=${user.id} and title=${"Sketch"+width}`;
       await button("Mood 1").click();
+      await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       await page.reload();
+      await page.locator(ready).waitFor();
+      await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       await expect(page.locator(".small-steps")).toContainText("Sketch" + width + ": Pick up a pencil.");
       await expect(page.locator(".small-steps")).toContainText("Read" + width + ": two minutes to start");
@@ -267,11 +274,13 @@ export const steps: AreaStep[] = [
       await expect(sheet.getByLabel("Title", { exact: true })).toHaveValue("Sketch" + width);
       await flow("today");
       await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
+      await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
       const check = line.getByRole("checkbox");
       await expect(check).toBeChecked();
       await page.reload();
+      await page.locator(ready).waitFor();
       await expect(check).toBeChecked();
       await expect(line).toContainText("Done for today");
       const [saved] = await rows`select p.local_date::text as day,t.status,t.id
@@ -294,6 +303,7 @@ export const steps: AreaStep[] = [
       await check.uncheck();
       await page.locator(ready).waitFor();
       await page.reload();
+      await page.locator(ready).waitFor();
       await expect(check).toBeVisible();
       await expect(check).not.toBeChecked();
       await expect(line).not.toContainText("Done for today");
@@ -394,6 +404,7 @@ export const steps: AreaStep[] = [
     async run({ page, width, flow, rows, user }) {
       await flow(screen);
       await page.reload();
+      await page.locator(ready).waitFor();
       const [block] = await rows`select id,starts_at_ms from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
       const row = page.locator("[data-move-id='" + block.id + "']");
       await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
@@ -426,6 +437,7 @@ export const steps: AreaStep[] = [
       await card.locator("..").getByRole("button", { name: "Accept", exact: true }).click();
       await page.getByRole("button", { name: "Move " + title }).waitFor();
       await page.reload();
+      await page.locator(ready).waitFor();
       const [saved] = await rows`select b.id,b.starts_at_ms,b.ends_at_ms,b.start_minute
         from time_blocks b join flow_proposals p on p.saved_id=b.id
         where b.user_id=${user.id} and p.id=${idea.id} and p.status='accepted'`;
@@ -473,6 +485,7 @@ export const steps: AreaStep[] = [
       await button("Start this step").click();
       await button("Pause").waitFor();
       await page.reload();
+      await page.locator(ready).waitFor();
       await button("Pause").waitFor();
       await expect(page.locator(".hero h2")).toHaveText(label);
     },
