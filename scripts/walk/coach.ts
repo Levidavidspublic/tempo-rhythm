@@ -2,6 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -317,12 +318,21 @@ export const steps: AreaStep[] = [
 				["my folder is called e-mail", "my folder is called email", "folder"],
 				["my filename is O’Neil.txt", "my filename is O'Neil.txt", "filename"],
 				["my branch is devʼs", "my branch is dev's", "branch"],
+				["my mailbox is jo+dev", "my mailbox is jodev", "mailbox"],
+				["my city is Zürich", "my city is Basel", "city"],
 			]) {
 				const user = `Remember that ${old}`;
 				const { id } = await call("chat_thread", "save", { title: user, user, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
 				// The same words in another chat have another message id.
 				const copy = `Earlier, ${old}`;
-				await call("chat_thread", "save", { title: copy, user: copy, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
+				const chats = [copy, `Duplicate ${old.replace(/ (?=\S+$)/, "\u2003")}`, `Duplicate ${old.toUpperCase()}`];
+				for (const words of chats)
+					await call("chat_thread", "save", { title: words, user: words, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
+				// So do a file, the name of a file, a task and a page.
+				for (const [name, chunk] of [["memo.txt", old], [old, `${q} notes`]])
+					await call("source_store", "add", { name, kind: "text", mime: "text/plain", size: Buffer.byteLength(chunk), status: "ready", chunks: [chunk] });
+				await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at) values(${w.user.id},${old},'todo','low',1,1)`;
+				await w.rows`insert into notes(user_id,title,body,created_at,updated_at) values(${w.user.id},${old},'x',1,1)`;
 				const made = await call("flow_proposal", "propose", {
 					from: { area: "coach", id },
 					items: [{ kind: "memory", title: "t", confidence: 0.9, why: null, payload: { content: old } }],
@@ -336,11 +346,16 @@ export const steps: AreaStep[] = [
 					for (const chatId of [id, null]) {
 						sent = "";
 						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db, env, provider, ledger });
-						assert.deepEqual([sent.includes(old), sent.includes(next)], wanted, `${old}, ${phase}, ${chatId ? "same chat" : "new chat"}`);
+						const all = fold(sent);
+						assert.deepEqual([all.includes(fold(old)), all.includes(fold(next))], wanted, `${old}, ${phase}, ${chatId ? "same chat" : "new chat"}`);
 					}
 				}
 			}
 			assert.deepEqual(await contents(w), []);
+			// Put away what this step made, for the steps after it.
+			await w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title like 'my % is %'`;
+			await w.rows`update notes set deleted_at = 1 where user_id = ${w.user.id} and title like 'my % is %'`;
+			await w.rows`update sources set archived_at = 1 where user_id = ${w.user.id} and archived_at is null`;
 		},
 	},
 	{

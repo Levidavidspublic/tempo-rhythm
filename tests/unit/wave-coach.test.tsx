@@ -22,9 +22,11 @@ import {
   stuckTurn,
   writeStuck,
 } from "../../apps/web/lib/ai/coach-stuck";
+import { isValidStep } from "../../apps/web/lib/ai/coach-step";
 import { fakeChat } from "../../apps/web/lib/ai/fake-provider";
 import { coachReplies } from "../../apps/web/lib/ai/fakes/coach";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
+import { fold, retiredWordings, tellsRetired, withoutRetired } from "../../apps/web/lib/ai/retired-guard";
 import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
@@ -179,7 +181,7 @@ describe("stuck", () => {
   test("a step of more than two minutes is refused, also when only its words say so", () => {
     const step = (step: unknown, minutes: unknown) => parseStep(JSON.stringify({ step, minutes }), []);
     expect(step("Open the file", 1)).toEqual({ step: "Open the file", minutes: 1 });
-    expect(step("Open the file", 0.5)?.minutes).toBe(1);
+    expect(step("Open the file", 0.5)).toBeNull();
     expect(step("Open the file", 2)?.minutes).toBe(2);
     for (const bad of [
       step("Open the file", 3),
@@ -336,42 +338,79 @@ describe("stuck", () => {
     "One - open the file. Two - write the title.",
     "1, open the file, 2, write the title",
   ];
-  test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
-    for (const step of [...tooLong, ...lists]) expect(parseStep(answer(step), []), step).toBeNull();
-    for (const step of [
-      "Open the second file.",
-      "Open chapter 1. Read the title.",
-      "Read the first line, then stop.",
-      "Wait for 30 seconds.",
-      "Open the meeting minutes.",
-      "Pick one minute to breathe.",
-      "Write a plan for the day.",
-      "Open a file from last week.",
-      "Open the form (page 2) and look.",
-      "Open the file - only open it.",
-      "Write ten words in one minute.",
-      "Read one block of 60 seconds.",
-      "Do two 30-second rounds.",
-      "Breathe in for 5 seconds, 3 times.",
-      "Open 3 tabs in one minute.",
-      "Open **the file** and look.",
-      "Open file_name_2 and read the title.",
-      "Read page 1. Look at the title.",
-      "Read page 5 for one minute.",
-      "Read a few lines for one minute.",
-      "Read for one full minute.",
-      "Do three rounds of 20 seconds.",
-      "Open the file again.",
-      "Pick one. Then open it.",
-    ])
-      expect(parseStep(answer(step), []), step).toEqual({ step, minutes: 1 });
+  // Harmless steps that the rules refuse too: a refusal costs one more question, never a long step.
+  const strict = [
+    // These were accepted before fix round 2.
+    "Open chapter 1. Read the title.",
+    "Read page 1. Look at the title.",
+    "Pick one. Then open it.",
+    "Open the meeting minutes.",
+    "Write a plan for the day.",
+    "Open a file from last week.",
+    "Open the file - only open it.",
+    "Open the form (page 2) and look.",
+    "Open the file again.",
+    "Do two 30-second rounds.",
+    "Do three rounds of 20 seconds.",
+    "Breathe in for 5 seconds, 3 times.",
+    "Read a few lines for one minute.",
+    "Read for 2 blocks of 60 seconds",
+    "Read for 1-2 minutes",
+    "Read for a minute, then repeat once.",
+    "Read for one minute and then read for another minute.",
+    "Open what you need for this. Only open it.",
+  ];
+  // The last review's own inputs, one group for each rule, then more of the same kind.
+  const refused = [
+    ...["Open the file. Write the title.", "Stop! Breathe.", "Open the file.Write the title.", "Open the file\u2028Write the title.", "Open the file… write"],
+    ...["<b>One:</b>Open <b>Two:</b>Write", "1 Open the file", "**A:**Open the file **B:**Write the title", "Two tasks to start", "1st open the file"],
+    ...["<ol><li>Stretch</li><li>Sit</li></ol>", "1️⃣ **Stretch** 2️⃣ **Sit**", "Write **one** word in 60 seconds.", "**Open** the file **write** the title", "Open the file, write the title, close it", "Open the file → write the title"],
+    ..."again twice thrice more times each every per repeat repeated round rounds sets blocks intervals occasions sessions laps reps cycles x3 about"
+      .split(" ")
+      .flatMap((word) => [`Read the title ${word}.`, `Read the title ${word.toUpperCase()}`]),
+    ...["Read the title set of.", "Repeat the title.", "Read AGAIN.", "Read for 30 seconds x 2.", "Read for 30 seconds or so", "Read a\u200bgain"],
+    ...["Read for 20 seconds and rest for 30 seconds.", "Read for 2 minutes and a bit.", "Wait for 2 minutes or longer.", "Read for a while in minutes.", "Read for a couple of minutes.", "Read for a minute or two"],
+    ...["Wait for 1h01m.", "Wait for 3h00m.", "Wait 1h", "Wait 1hr", "Wait for half an hour.", "Wait for 0.01 hours.", "Wait for ¼ day.", "Read for 121 seconds.", "Wait for 2.25 minutes.", "Read for 3m30s.", "Read for 2 min 15 s."],
+    ...["Read for 60 seconds on all pages", "Read for two minutes and one", "Take one-minute looks at it", "Read for one minute with three friends", "Lies fünf Minuten"],
+  ];
+  const passing: [string, number][] = [
+    ["Read for one minute.", 1],
+    ["Open the file and write the title.", 1],
+    ["Read the heading for one minute.", 1],
+    ["Open notes.txt.", 1],
+    ["Open the report", 1],
+    ["Open the second file.", 1],
+    ["Read the first line, then stop.", 1],
+    ["Wait for 30 seconds.", 1],
+    ["Pick one minute to breathe.", 1],
+    ["Write ten words in one minute.", 1],
+    ["Read one block of 60 seconds.", 1],
+    ["Open 3 tabs in one minute.", 1],
+    ["Open **the file** and look.", 1],
+    ["Open file_name_2 and read the title.", 1],
+    ["Read page 5 for one minute.", 1],
+    ["Read for one full minute.", 1],
     // The time on the screen is not shorter than the one in the words.
-    for (const step of ["Set a timer for two minutes.", "Read for 1.5 minutes", "Read for 1½ minutes", "Read for a minute and a half", "Read for 2 blocks of 60 seconds", "Read for 1-2 minutes", "Read for two full minutes", "Read for a minute, then repeat once.", "Read for one minute and then read for another minute.", "קראו שתי דקות"])
-      expect(parseStep(answer(step), [])?.minutes, step).toBe(step.startsWith("קראו") ? 1 : 2);
+    ["Set a timer for two minutes.", 2],
+    ["Read for exactly 120 seconds.", 2],
+    ["Read for 1.5 minutes", 2],
+    ["Read for 1½ minutes", 2],
+    ["Read for a minute and a half", 2],
+    ["Read for two full minutes", 2],
+    ["קראו שתי דקות", 2],
+  ];
+  test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
+    for (const step of [...tooLong, ...lists, ...strict, ...refused]) {
+      expect(parseStep(answer(step), []), step).toBeNull();
+      expect(isValidStep(step, 2), step).toBe(false);
+    }
+    for (const [step, minutes] of passing) expect(parseStep(answer(step), []), step).toEqual({ step, minutes });
+    // Only 1 and 2 are minutes.
+    for (const minutes of [0, 0.5, 1.5, 3, -1, "1", null, Number.NaN]) expect(isValidStep("Open the file.", minutes), String(minutes)).toBe(false);
   });
   test("after such a step it asks once more, then gives a step of its own", async () => {
     const input = { task: { title: "Report" }, dial: 5, text: "", done: [], tooBig: [] };
-    for (const bad of [...tooLong, ...lists]) {
+    for (const bad of [...tooLong, ...lists, ...strict, ...refused]) {
       let asked = 0;
       const again = await stuckStep(input, async () => answer(asked++ ? "Open the report" : bad));
       expect([asked, again.firstStep], bad).toEqual([2, "Open the report"]);
@@ -382,7 +421,13 @@ describe("stuck", () => {
       });
       expect(asked, bad).toBe(2);
       expect(own.firstStep).toBe("Open what you need for this. Only open it.");
-      expect(parseStep(answer(own.firstStep, own.minutes), []), own.firstStep).not.toBeNull();
+      expect(own.minutes).toBe(1);
+    }
+    // A good first answer is taken as it is, with one question.
+    for (const [good, minutes] of passing) {
+      let asked = 0;
+      const out = await stuckStep(input, async () => (asked++, answer(good)));
+      expect([asked, out.firstStep, out.minutes], good).toEqual([1, good, minutes]);
     }
   });
 
@@ -537,6 +582,26 @@ describe("memory in the prompt and out of the answer", () => {
   });
 });
 
+describe("the guard for retired facts", () => {
+  test("only case and white space are folded", () => {
+    expect(fold("  MY\u2003city \u00a0is\n ZU\u0308RICH ")).toBe("my city is zürich");
+    for (const [a, b] of nearPairs) expect(fold(a), a).not.toBe(fold(b));
+  });
+  test("a corrected or forgotten fact and its message are out, unless a live fact says exactly the same", () => {
+    const gone = [{ said: "I like Plums", source: "Remember that I like Plums" }, { said: "my seat is A-1", source: null }, { said: 3 }, null];
+    expect(retiredWordings({ gone, live: ["my seat is A1"] })).toEqual(["i like plums", "remember that i like plums", "my seat is a-1"]);
+    expect(retiredWordings({ gone, live: ["i  like plums"] })).toEqual(["my seat is a-1"]);
+    for (const none of [undefined, null, {}, "x", { gone: 1, live: 1 }]) expect(retiredWordings(none)).toEqual([]);
+  });
+  test("an item goes when its title, name or text holds a retired wording", () => {
+    const out = ["my city is zürich"];
+    const said = "So MY\u2003CITY IS ZÜRICH, right?";
+    const kept = { name: "city.txt", text: "my city is Basel" };
+    expect(withoutRetired([{ title: said }, { name: said, content: "x" }, { name: "x", text: said }, { body: said }, said, kept], out)).toEqual([kept]);
+    expect(tellsRetired({ title: said }, [])).toBe(false);
+  });
+});
+
 describe("chat", () => {
   function setup(known: { id: string; content: string }[], keep?: boolean[], saved: Input = {}) {
     const calls: { name: string; args: Input }[] = [];
@@ -627,6 +692,57 @@ describe("chat", () => {
       { content: "Noted.", id: null },
     ]);
     expect(turns(own)).toEqual([{ content: "I am Will", id: null }]);
+  });
+  test("no block of the prompt, and no search result, holds a retired wording", async () => {
+    for (const old of ["my username is sam_smith", "my filename is O’Neil.txt", "my branch is devʼs", "my mailbox is jo+dev", "my city is Zürich"]) {
+      const spelled = `Copy: ${old.toUpperCase().replace(" is ", "\u2003is ").replace(/ /, "  ")}`.normalize("NFD");
+      const retired = { gone: [{ said: old, source: null }], live: ["I like tea"] };
+      const prompts: string[] = [];
+      const item = (id: string, name: string, content: string, kind = "file") => ({ id, kind, name, content });
+      const db: Rpc = async (name, args) => {
+        if (name === "source_context")
+          return {
+            hits: [item("1", "a.txt", spelled), item("2", spelled, "words"), item("3", spelled, "words", "chat"), item("4", "ok.txt", "kept hit")],
+            failed: [{ url: spelled }],
+            retired,
+          };
+        if (name === "chat_thread" && args.op === "search")
+          return { chats: [{ id: CHAT, title: spelled, updated_at: 1 }, { id: M1, title: "kept chat", updated_at: 2 }] };
+        if (name === "chat_thread" && args.op === "open")
+          return { chat: { id: CHAT, title: "t", messages: [{ id: M1, role: "user", content: spelled, created_at: 1 }, { id: M2, role: "assistant", content: "kept turn", created_at: 2 }] } };
+        if (name === "flow_coach" && args.op === "clean") return { keep: [true, true], retired };
+        if (name === "flow_coach" && args.op === "context")
+          return { memories: [{ id: M1, content: "I like tea" }], tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }], notes: [{ id: M1, title: spelled }, { id: M2, title: "kept page" }], retired };
+        if (name === "flow_coach" && args.op === "stuck")
+          return { task: { id: TASK, title: "kept task", description: spelled, checklist: [{ text: spelled }, { text: "kept item" }] }, retired };
+        return {};
+      };
+      const deps = {
+        db,
+        env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+        provider: {
+          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+          sleep: async () => {},
+          resolveUserEndpoint: async () => null,
+          fetch: async (_url: string, init?: RequestInit) => {
+            prompts.push((JSON.parse(String(init?.body)).messages as ChatMessage[]).map((m) => m.content).join("\n"));
+            return Response.json({ choices: [{ message: { content: "Okay. [S1] [S2] [S3] [S4]" } }], usage: {} });
+          },
+        } as ProviderDeps,
+        ledger: { spentToday: async () => 0, record: async () => {} },
+      };
+      const out = (await chatOp(A, { op: "ask", text: "What do you know?", chatId: CHAT, cards: true }, deps)) as { sources: { name: string }[] };
+      for (const kept of ["kept hit", "kept turn", "kept task", "kept page", "I like tea"]) expect(prompts[0], kept).toContain(kept);
+      expect(out.sources.map((s) => s.name)).toEqual(["ok.txt"]);
+      await chatOp(A, { op: "ask", text: "I'm stuck on the report", cards: true }, deps);
+      expect(prompts.at(-1)).toContain("kept item");
+      expect(prompts.length).toBeGreaterThan(1);
+      for (const prompt of prompts) expect(fold(prompt).includes(fold(old)), old).toBe(false);
+      expect(await chatOp(A, { op: "threads", q: "username" }, deps)).toMatchObject({ chats: [{ title: "kept chat" }] });
+      const context = (await coach({ u: A, op: "context", input: { text: "x" }, db })) as { tasks: unknown[]; notes: unknown[] };
+      expect([context.tasks, context.notes]).toEqual([[{ id: M2, title: "kept task" }], [{ id: M2, title: "kept page" }]]);
+      expect(Object.keys(context).sort()).toEqual(["memories", "notes", "tasks"]);
+    }
   });
   test("when that check fails, no old turn reaches the AI", async () => {
     const { ask, prompts } = setup([]);
