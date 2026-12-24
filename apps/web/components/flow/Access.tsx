@@ -195,6 +195,10 @@ export function VisitLine({ visit }: { visit: Visit }) {
       <div className="grow">
         <span>{kinds[visit.kind]}</span>
         <small>
+          <bdi dir="ltr" className="access-email">
+            {visit.email}
+          </bdi>
+          {" · "}
           <time dateTime={new Date(visit.startedAt).toISOString()}>{moment(visit.startedAt)}</time>
           {` · ${visit.device} · ${dollars(visit.costUsd)} spent in this visit, ${dollars(visit.spentTodayUsd)} earlier that day`}
         </small>

@@ -178,8 +178,12 @@ describe("the door", () => {
     for (const who of [null, identity("revoked"), identity("approved", { is_active: false })])
       expect((await at(who)).status).toBe(403);
     expect((await at(identity("approved"), "GET")).status).toBe(404);
-    // Its real place is not an address of its own.
-    expect((await betaProxy(request(ACCESS_ROUTE, "POST"), async () => identity("approved"))).status).toBe(404);
+    // Next may send the rewritten request through the proxy again. The same people pass, and nobody else.
+    const again = (who: BetaIdentity, method = "POST") => betaProxy(request(ACCESS_ROUTE, method), async () => who);
+    for (const status of ["approved", "pending"])
+      expect((await again(identity(status))).headers.get("x-middleware-next")).toBe("1");
+    for (const who of [null, identity("revoked")]) expect((await again(who)).status).toBe(403);
+    expect((await again(identity("approved"), "GET")).status).toBe(404);
   });
 
   test("the approvals screen is 404 unless the database says admin", async () => {
