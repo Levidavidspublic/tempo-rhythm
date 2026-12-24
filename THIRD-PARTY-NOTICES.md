@@ -613,7 +613,7 @@ section here. Add the entry in the same PR that adds the dependency.
 
 ### temporal-spec
 
-1.0.1 · MIT · Temporal types.
+1.0.1 · Apache-2.0 · Temporal types. See https://www.apache.org/licenses/LICENSE-2.0.
 
 ### temporal-utils
 
