@@ -33,10 +33,10 @@ export function addCards(shown: Proposal[], more: Proposal[]) {
 }
 
 /** What to show after coming back: cards that wait, and accepted ones that can still be undone. Oldest first. */
-export function openCards(waiting: Proposal[], all: Proposal[], now: number) {
+export function openCards(waiting: Proposal[], undoable: Proposal[], now: number) {
   // A decision made between the two answers is only in one of them. A decided card never waits again.
   const newest = new Map(waiting.map((p) => [p.id, p]));
-  for (const p of all) if (p.status !== "pending" || !newest.has(p.id)) newest.set(p.id, p);
+  for (const p of undoable) if (p.status !== "pending" || !newest.has(p.id)) newest.set(p.id, p);
   return [...newest.values()]
     .filter((p) => p.status === "pending" || (p.status === "accepted" && (p.undoUntil ?? 0) > now))
     .sort((a, b) => a.createdAt - b.createdAt);
@@ -64,14 +64,13 @@ export function useCards(off: boolean, id: string | null = null) {
   const load = useCallback(async (fresh = false) => {
     if (off) return;
     const mine = ++turn.current;
-    const from = { area: "capture", id };
-    const list = async (only: { status?: "pending" }) =>
-      (await callFlow<{ proposals: Proposal[] }>("capture", "proposals.list", { ...only, from })).proposals;
+    type Found = { proposals: Proposal[] };
     try {
-      // The full list stops at 200 cards, so the waiting ones have their own.
-      const [waiting, all] = await Promise.all([list({ status: "pending" }), list({})]);
+      // One after the other: a card that is accepted between the two is then in both, never in neither.
+      const waiting = await callFlow<Found>("capture", "proposals.list", { status: "pending", from: { area: "capture", id } });
+      const undoable = await callFlow<Found>("capture", "undoable", { id });
       if (mine !== turn.current) return;
-      const found = openCards(waiting, all, Date.now());
+      const found = openCards(waiting.proposals, undoable.proposals, Date.now());
       set((shown) => addCards(fresh ? shown.filter((p) => p.status !== "pending") : shown, found));
       setFailed(false);
     } catch {
