@@ -3,8 +3,8 @@
 //   bun scripts/tempo-link.ts [tree] --fresh   start empty. The old data is moved aside, never deleted
 //   bun scripts/tempo-link.ts [tree] --check   start on separate data, sign in with a browser, exit 0 or 1
 // Do not put it behind the machine's lock: it stays up. It waits for its turn by itself, for the build only.
-// Optional: TEMPO_LINK_DIR (the data folder), TEMPO_LINK_HOST (127.0.0.1), and TEMPO_LINK_ORIGIN for a
-// forwarder that hides the public address. DEEPINFRA_API_KEY switches the real model on.
+// Optional: TEMPO_LINK_DIR (the data folder), and TEMPO_LINK_ORIGIN for a forwarder that hides the public
+// address. DEEPINFRA_API_KEY switches the real model on. The link always listens on 127.0.0.1 only.
 import { serve, type SQL, type Subprocess } from "bun";
 import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -12,7 +12,7 @@ import { CRON_HEADER } from "../apps/web/lib/surface";
 import { aiEnv, DAILY_USD, hasRealModel, proveBudget, REAL_MODEL } from "./link/ai";
 import { check } from "./link/check";
 import { addressOf, migrate, seed, startPostgres, stopPostgres } from "./link/database";
-import { INBOX_PATH, makeFront, toSameOrigin } from "./link/front";
+import { INBOX_PATH, makeFront, openDoor, toSameOrigin } from "./link/front";
 import { makeInbox, makeInsforge } from "./link/insforge";
 
 const PORT = 3200;
@@ -168,13 +168,9 @@ async function main() {
 		}
 	};
 	const door = listen(PORT, () =>
-		serve({
-			hostname: process.env.TEMPO_LINK_HOST ?? "127.0.0.1",
-			port: PORT,
-			fetch(req, server) {
-				server.timeout(req, 0); // A thinking model can be quiet for minutes.
-				return front(req);
-			},
+		openDoor(PORT, (req, server) => {
+			server.timeout(req, 0); // A thinking model can be quiet for minutes.
+			return front(req);
 		}),
 	);
 	closers.push(() => door.stop(true));

@@ -1,6 +1,7 @@
 // The one public port. It sends each request to the app or to the InsForge stand-in, and shows the test
 // inbox. The browser never needs another port, and never meets the stand-in's own certificate.
 import { timingSafeEqual } from "node:crypto";
+import { type Server, serve } from "bun";
 import type { Inbox } from "./insforge";
 
 export const INBOX_PATH = "/__inbox";
@@ -50,6 +51,10 @@ function inboxPage(inbox: Inbox, ai: string) {
 		},
 	});
 }
+
+/** Opens the public port on this machine only. No setting changes that: other devices come through the private forwarder. */
+export const openDoor = (port: number, fetch: (req: Request, server: Server<undefined>) => Response | Promise<Response>) =>
+	serve({ hostname: "127.0.0.1", port, fetch });
 
 export type FrontOptions = {
 	/** The app's private address, http://127.0.0.1:<port>. */

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { aiEnv, DAILY_USD, FAKE_MODEL, KEY_NAME, proveBudget, REAL_MODEL } from "../../scripts/link/ai";
 import { addressOf, pendingMigrations } from "../../scripts/link/database";
-import { type FrontOptions, makeFront, toSameOrigin } from "../../scripts/link/front";
+import { type FrontOptions, makeFront, openDoor, toSameOrigin } from "../../scripts/link/front";
 import { makeInbox, toSql } from "../../scripts/link/insforge";
 
 const tree = resolve(import.meta.dir, "../..");
@@ -92,6 +92,22 @@ describe("the test inbox", () => {
 });
 
 describe("one port", () => {
+  test("listens on 127.0.0.1 only, also when a setting asks for more", async () => {
+    const before = process.env.TEMPO_LINK_HOST;
+    process.env.TEMPO_LINK_HOST = "0.0.0.0";
+    try {
+      const door = openDoor(0, nothing);
+      servers.push(door);
+      expect(door.hostname).toBe("127.0.0.1");
+      expect(await (await fetch(`http://127.0.0.1:${door.port}`)).text()).toBe("app");
+      // A server on every address would answer on this one too.
+      await expect(fetch(`http://127.0.0.2:${door.port}`)).rejects.toThrow();
+    } finally {
+      if (before === undefined) delete process.env.TEMPO_LINK_HOST;
+      else process.env.TEMPO_LINK_HOST = before;
+    }
+  });
+
   test("the browser's files use the page's own origin instead of the private address", async () => {
     const { get } = front(() => new Response(`a({url:"${ADDRESS}"});b('${ADDRESS}')`, { headers: { "content-type": "application/javascript" } }));
     const text = await (await get("/_next/static/chunks/a.js")).text();
