@@ -1,2 +1,103 @@
 /* Styles of the pages area only. flow.css loads after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] .page-sheet {
+  background: var(--tp-paper);
+  border-block: 1px solid var(--tp-line);
+  padding-block: 0.75rem;
+}
+.tf[data-tempo-flow] .page-paper {
+  position: relative;
+  margin-block: 0.75rem;
+  padding-inline-start: 48px;
+}
+.tf[data-tempo-flow] .page-drop-notice {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+  text-align: center;
+  pointer-events: none;
+}
+.tf[data-tempo-flow] .page-paper .ProseMirror {
+  padding: 0.5rem;
+  min-height: 8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  color: var(--tp-ink);
+}
+.tf[data-tempo-flow] .page-paper .ProseMirror :is(p, pre, li, h1, h2, h3, h4, h5, h6, ul, ol) {
+  margin: 0;
+  min-height: 44px;
+}
+.tf[data-tempo-flow] .page-paper .ProseMirror p {
+  padding-block: 0.5rem;
+}
+.tf[data-tempo-flow] .page-paper .ProseMirror pre {
+  padding: 0.75rem;
+  background: var(--tp-sakura-chip);
+  white-space: pre-wrap;
+}
+.tf[data-tempo-flow] .page-paper .ProseMirror pre[data-language]::before {
+  content: attr(data-language);
+  display: block;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .page-paper .ProseMirror :is(ul, ol) {
+  padding-inline-start: 1.75rem;
+  list-style: revert;
+}
+.tf[data-tempo-flow] .page-paper li[data-item-type="task"] {
+  list-style: none;
+  position: relative;
+}
+.tf[data-tempo-flow] .page-paper .milkdown-task-checkbox {
+  position: absolute;
+  inset-inline-start: -1.75rem;
+  top: 0.5rem;
+  width: 24px;
+  height: 24px;
+}
+.tf[data-tempo-flow] .page-paper .page-tempo label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 0.5rem;
+  border-block: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .page-sheet .page-grip {
+  position: absolute;
+  inset-inline-start: 0;
+  cursor: grab;
+  touch-action: none;
+  padding: 0;
+  width: 44px;
+  min-height: 44px;
+  color: var(--tp-ink-muted);
+  border: 0;
+  background: transparent;
+}
+.tf[data-tempo-flow] .page-grip[data-target="true"] {
+  background: var(--tp-sakura-chip);
+}
+.tf[data-tempo-flow] .page-paper :focus-visible {
+  outline: 2px solid var(--tp-seal);
+  outline-offset: 2px;
+}
+.tf[data-tempo-flow] .page-coach {
+  display: grid;
+  gap: 0.75rem;
+  border-block-start: 1px solid var(--tp-line);
+  padding-block: 1rem;
+}
+.tf[data-tempo-flow] .page-source summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 0.75rem;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .page-source textarea {
+  font-family: var(--tp-font-mono);
+  min-height: 12rem;
+}
