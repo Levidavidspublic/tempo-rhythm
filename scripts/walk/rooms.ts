@@ -269,4 +269,24 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  {
+    name: "an agent without apps keeps braces in the answer",
+    needs: ["compare both tabs before replacing a purpose"],
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      const answer = "Write: Dear {name}, thank you for coming.";
+      const [coach] =
+        await rows`select apps from room_agents where user_id=${user.id} and room_id=${id} and handle='coach'`;
+      expect(coach.apps).toEqual([]);
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("@coach write a thank-you template.");
+      await button("Send").click();
+      await expect(page.locator('[data-sender="agent"]').getByText(answer, { exact: true })).toBeVisible();
+      const replies =
+        await rows`select sender_kind,sender_handle,body from room_messages
+          where user_id=${user.id} and room_id=${id} order by created_at desc limit 1`;
+      expect(replies[0]).toMatchObject({ sender_kind: "agent", sender_handle: "coach", body: answer });
+      await fits(walk);
+    },
+  },
 ];

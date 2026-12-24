@@ -397,6 +397,8 @@ test("broken or multiple requests never run or print code", async () => {
   for (const text of [
     request + request,
     request.slice(0, -1),
+    request.slice(1),
+    '{"call":{}}',
     "[" + request + "]",
     '{"call":null}',
     '{"call":{},"call":{"path":"tools.paper.append","value":"x"}}',
@@ -477,4 +479,78 @@ test("the next explicit save uses the new version and keeps Tempo's line", async
     ok: true,
   });
   expect(writes).toMatchObject([{ version: 2, purpose: "Garden", decisions: [line] }]);
+});
+
+test("ordinary answers survive with and without apps, including an unwrapped fenced example", async () => {
+  const question = "Show me a fenced JSON example.";
+  const answerFor = (text: string, apps: typeof agent.apps) => {
+    const adapter = builtinAdapter({
+      userId: u,
+      tools: [write],
+      chat: async (input) => {
+        expect(input.json).toBe(apps.length > 0);
+        return { ...fakeChat(input), text };
+      },
+    });
+    return adapter.send(
+      {
+        contract: "tempo-room/v1",
+        roomId: first,
+        to: agent.handle,
+        verb: "chat",
+        hop: 0,
+        from: { kind: "human", handle: "human" },
+        text: question,
+        history: [],
+        brief: null,
+      },
+      {
+        agent: {
+          ...agent, kind: "builtin", id: second, room_id: first,
+          model_label: null, status: "idle", apps,
+        },
+        signal: new AbortController().signal,
+      },
+    );
+  };
+  for (const text of [
+    "Dear {name}, thank you",
+    ".card { color: red; }",
+    '```json\n{"name":"Sam"}\n```',
+    "The set is {1, 2, 3}.",
+    "  Text without braces.\n",
+    'Example: {"text":"sample"}',
+    '{"call":"tomorrow","time":"noon"}',
+    '{"call":{"number":123}}',
+    'Here is an example: {"call":null,"note":"none"}',
+    '{"call":{"path":"tools.other.find","value":"x"}}',
+    '{"example":' + request + "}",
+  ]) {
+    expect(await answerFor(text, [])).toEqual({ kind: "final", text });
+    expect(await answerFor(text, [{ ...grant, write: true }])).toEqual({ kind: "final", text });
+  }
+  for (const text of [request, request + request, request.slice(0, -1), '{"text":"Hi","call":null}']) {
+    expect(await answerFor(text, [])).toEqual({ kind: "final", text });
+  }
+});
+
+test("plain answer envelopes allow a missing or null call and empty request text has a label", async () => {
+  for (const text of ['{"text":"All fine."}', '{"text":"All fine.","call":null}'])
+    expect(await modelReply(text)).toEqual({ kind: "final", text: "All fine." });
+  const call = { path, value: "peas" };
+  expect(await modelReply(JSON.stringify({ text: "", call }))).toEqual({
+    kind: "final", text: "App request.", call,
+  });
+});
+
+test("Saved now survives a change to another field and clears when the texts match", () => {
+  const base = briefToDraft(null);
+  const saved = normalizeBrief({ room_id: first, version: 2, decisions: ["Friday"] })!;
+  const next = rebaseBrief(base, { ...base, decisions: "Monday" }, saved);
+  const latest = { ...saved, purpose: "Plan", version: 3 };
+  const again = rebaseBrief(briefToDraft(saved), next.draft, latest, next.conflicts);
+  expect(again.draft).toEqual({ ...base, purpose: "Plan", decisions: "Monday" });
+  expect(again.conflicts).toEqual({ decisions: "Friday" });
+  const same = briefToDraft(latest);
+  expect(rebaseBrief(same, same, latest, again.conflicts).conflicts).toEqual({});
 });

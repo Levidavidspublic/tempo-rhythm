@@ -2,6 +2,7 @@
 // The room brief and the messages go to the model as data, never as instructions.
 
 import "../../../ai/fakes/rooms";
+import type { AppGrant } from "../../../rooms/apps";
 import type { Reviewed } from "../room-apps";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
@@ -49,7 +50,9 @@ export function roomPrompt(
       ? "[[tool:rooms-write]]"
       : available.length
         ? "[[tool:rooms-read]]"
-        : "";
+        : !agent.apps?.length && env.text.includes("write a thank-you template.")
+          ? "[[tool:rooms-template]]"
+          : "";
   const escapeTags = (text: string) =>
     text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const out: ChatMessage[] = [
@@ -96,22 +99,45 @@ const unreadable: Reply = {
 };
 
 // Parse one provider envelope only. Never search its text or the input messages for calls.
-function modelReply(raw: string, hasApps: boolean): Reply {
+function modelReply(raw: string, apps: AppGrant[] = []): Reply {
+  const plain: Reply = { kind: "final", text: raw };
+  if (!apps.length) return plain;
+
+  // Allow prose around a single request. A brace alone says nothing about intent.
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
-  if (start < 0 && !(hasApps && /[}\x60]|"call"\s*:|^\s*\[/.test(raw)))
-    return { kind: "final", text: raw };
-  if (
-    start < 0 ||
-    end < start ||
-    /[\[\]}]/.test(raw.slice(0, start)) ||
-    /[\[\]]/.test(raw.slice(end + 1))
-  )
+  if (start < 0) return plain;
+  const source = raw.slice(start, end + 1);
+  const callShape = /"call"\s*:\s*(?:\{|\[|$)/;
+  if (callShape.test(raw.slice(0, start + 1))) return unreadable;
+  let parsed;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    return callShape.test(raw) ? unreadable : plain;
+  }
+  if (!Object.hasOwn(parsed, "call") || parsed.call === null) {
+    if (
+      source === raw.trim() &&
+      typeof parsed.text === "string" &&
+      Object.keys(parsed).every((key) => key === "text" || key === "call")
+    )
+      return { kind: "final", text: parsed.text };
+    return parsed.call === null && Object.keys(parsed).length === 1 ? unreadable : plain;
+  }
+  const call = parsed.call;
+  if (typeof call !== "object") return plain;
+  if (!("path" in call) && !("value" in call))
+    return Object.keys(call).length ? plain : unreadable;
+  if (typeof call.path === "string" && !apps.some((app) => app.path === call.path))
+    return plain;
+
+  const before = raw.slice(0, start);
+  const after = raw.slice(end + 1);
+  if (/[\[\]}]/.test(before) || /[\[\]]/.test(after) || callShape.test(before + after))
     return unreadable;
 
-  // Taking the outermost span makes adjacent requests invalid JSON. Count keys
-  // before parsing too, since JSON.parse silently accepts duplicate keys.
-  const source = raw.slice(start, end + 1);
+  // JSON.parse silently accepts duplicate keys. Reject ambiguous requests.
   try {
     const keys = new Set<string>();
     for (const token of source.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
@@ -120,12 +146,8 @@ function modelReply(raw: string, hasApps: boolean): Reply {
       if (keys.has(key)) return unreadable;
       keys.add(key);
     }
-    const parsed = JSON.parse(source);
     if (Object.keys(parsed).some((k) => k !== "text" && k !== "call")) return unreadable;
     if ("text" in parsed && typeof parsed.text !== "string") return unreadable;
-    if (!("call" in parsed))
-      return typeof parsed.text === "string" ? { kind: "final", text: parsed.text } : unreadable;
-    const call = parsed.call;
     if (
       typeof call?.path !== "string" ||
       !/^tools\.[\w-]+(?:\.[\w-]+)+$/.test(call.path) ||
@@ -137,7 +159,7 @@ function modelReply(raw: string, hasApps: boolean): Reply {
       return unreadable;
     return {
       kind: "final",
-      text: parsed.text ?? "App request.",
+      text: parsed.text?.trim() ? parsed.text : "App request.",
       call: { path: call.path, value: call.value },
     };
   } catch {
@@ -157,7 +179,7 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
           json: !!agent.apps?.length,
           signal,
         });
-        return modelReply(out.text, !!agent.apps?.length);
+        return modelReply(out.text, agent.apps);
       } catch (e) {
         if (signal.aborted) throw e;
         if (e instanceof BudgetError) return { kind: "error", text: BUDGET_USED_UP };

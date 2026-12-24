@@ -262,7 +262,7 @@ export function RoomBrief({
     const result = await onSave(parsed.edit, base?.version).catch(() => false);
     setSaving(false);
     if (typeof result === "object") {
-      const next = rebaseBrief(briefToDraft(base), draft, result);
+      const next = rebaseBrief(briefToDraft(base), draft, result, conflicts);
       setBase(result);
       setDraft(next.draft);
       setConflicts(next.conflicts);
@@ -286,7 +286,14 @@ export function RoomBrief({
         setConflicts({});
         setDraft(briefToDraft(brief));
       }}
-      onDraft={setDraft}
+      onDraft={(next) => {
+        setDraft(next);
+        setConflicts((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(([key, text]) => next[key as keyof BriefDraft] !== text)
+          )
+        );
+      }}
       onCancel={() => {
         setError(null);
         setDraft(null);

@@ -3,6 +3,7 @@
 import { FAKE_REPLIES } from "../fake-replies";
 
 export const roomsReplies: Readonly<Record<string, string>> = {
+  "tool:rooms-template": "Write: Dear {name}, thank you for coming.",
   "tool:rooms-write": JSON.stringify({
     text: "I drafted a line for the garden plan.",
     call: { path: "tools.paper.append", value: "Plant two rows of peas." },
