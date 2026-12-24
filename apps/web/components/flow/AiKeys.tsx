@@ -329,11 +329,12 @@ function Providers() {
 
   // `note` is new each time something is done, and is drawn together with the list.
   useEffect(() => {
-    if (!note || !follow.current) return;
-    const button = list.current?.querySelector<HTMLElement>(`[data-provider="${follow.current}"] .keys-open`);
+    if (!note) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-provider="${note.row}"]`);
+    if (follow.current) row?.querySelector<HTMLElement>(".keys-open")?.focus();
     follow.current = undefined;
-    button?.focus();
-    button?.scrollIntoView({ block: "nearest" });
+    // On a phone the words can be under the bar at the bottom.
+    row?.querySelector(".keys-note")?.scrollIntoView({ block: "nearest" });
   }, [note]);
 
   /** One thing at a time. `work` returns the words for the row, and whether it went well. */

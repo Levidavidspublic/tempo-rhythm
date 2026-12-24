@@ -67,6 +67,17 @@ async function focused(field: Locator, by: "keys" | "mouse" = "keys") {
 	const ring = await field.evaluate((el) => getComputedStyle(el).outlineStyle + parseFloat(getComputedStyle(el).outlineWidth));
 	assert(/^(solid|auto)[1-9]/.test(ring), "no focus ring");
 }
+/** The words are on the screen, with nothing over them. */
+async function seen(words: Locator) {
+	await expect
+		.poll(() =>
+			words.evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				return [box.top + 2, box.bottom - 2].every((y) => el.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+			}),
+		)
+		.toBe(true);
+}
 /** The rows this tester made. The walk at the other width has put one of its own here, and removed it. */
 const mine = (walk: AreaWalk) =>
 	walk.rows`select id, provider, secret_ciphertext, secret_hint, version, deleted_at from ai_keys
@@ -120,6 +131,7 @@ export const steps: AreaStep[] = [
 			await page.keyboard.press("Enter");
 			await expect(note(page, "xai")).toContainText("didn’t accept this key");
 			await expect(note(page, "xai")).toContainText("Nothing was saved");
+			await seen(note(page, "xai"));
 			await sound(page);
 			assert.equal((await mine(walk)).length, 0);
 			await reload(page);
@@ -137,6 +149,7 @@ export const steps: AreaStep[] = [
 			// A double tap.
 			await row(page, "xai").getByRole("button", { name: "Try it and connect" }).dblclick();
 			await expect(note(page, "xai")).toHaveText("Connected. The key works.");
+			await seen(note(page, "xai"));
 			await expect(row(page, "xai").locator(".keys-state")).toHaveText("Connected");
 			assert.equal((await order(page))[0], "xai");
 			await focused(opener(page, "xai"), "mouse");
@@ -165,10 +178,12 @@ export const steps: AreaStep[] = [
 			await page.keyboard.type(WRONG);
 			await page.keyboard.press("Enter");
 			await expect(note(page, "xai")).toContainText("The old key stays");
+			await seen(note(page, "xai"));
 			assert.deepEqual({ ...(await mine(walk))[0] }, { ...before });
 			await types(page, row(page, "xai").getByLabel("New key"), RIGHT2);
 			await row(page, "xai").getByRole("button", { name: "Try it and replace" }).dblclick();
 			await expect(note(page, "xai")).toHaveText("Replaced. The new key works.");
+			await seen(note(page, "xai"));
 			await expect(row(page, "xai").getByTestId("aik-hint")).toHaveText("bb22");
 			await focused(row(page, "xai").getByRole("button", { name: "Replace xAI" }), "mouse");
 			await sound(page);
@@ -200,6 +215,7 @@ export const steps: AreaStep[] = [
 				await types(page, form.getByLabel("Address"), address);
 				await form.getByRole("button", { name: "Try it and connect" }).click();
 				await expect(note(page, "custom")).toContainText("That address can’t be used");
+				await seen(note(page, "custom"));
 				await expect(form.getByRole("button", { name: "Try it and connect" })).toBeEnabled();
 			}
 			await sound(page);

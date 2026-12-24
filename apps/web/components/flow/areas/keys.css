@@ -84,6 +84,10 @@
   align-self: flex-start;
   padding-inline: 0;
 }
+.tf[data-tempo-flow] :is(.keys-note, .keys-open) {
+  /* Clear of the bars at the top and the bottom. */
+  scroll-margin-block: 80px 112px;
+}
 .tf[data-tempo-flow] .keys-note {
   display: block;
 }
