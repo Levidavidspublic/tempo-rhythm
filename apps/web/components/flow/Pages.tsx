@@ -227,7 +227,7 @@ export function Prose({
   tick?: (id: string) => void;
 }) {
   const { rows } = useFlow();
-  if (blocks && change) return <Blocks body={body} change={change} />;
+  if (blocks && change) return <Blocks body={body} change={change} tick={tick} />;
   return (
     <div className="stack">
       {parseTempoBlocks(body).map((s, i) => {

@@ -6,7 +6,13 @@ import type { mountPage } from "./page-editor";
 
 type PageEditor = Awaited<ReturnType<typeof mountPage>>;
 
-export function Blocks({ body, change }: { body: string; change: (text: string) => void }) {
+export function Blocks({ body, change, tick }: {
+  body: string;
+  change: (text: string) => void;
+  tick?: (id: string) => void;
+}) {
+  const toggle = useRef(tick);
+  useLayoutEffect(() => { toggle.current = tick; }, [tick]);
   const root = useRef<HTMLDivElement>(null);
   const editor = useRef<PageEditor | null>(null);
   const source = useRef(body);
@@ -30,7 +36,7 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
         source.current = text;
         change(text);
         if (editor.current) layout(editor.current.handles());
-      });
+      }, id => toggle.current?.(id));
       if (!active) return void page.destroy();
       editor.current = page;
       if (initial !== source.current) page.load(source.current, initial);

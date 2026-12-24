@@ -9,7 +9,7 @@ import { Selection, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { parseTempoBlocks } from "@tempo/utils";
-import { toggleBlock } from "@/lib/insforge/flow/markdown";
+
 
 // Only a root json tempo fence belongs to the page. A code example in a
 // quote or a list stays code. Keep the payload out of the editable DOM.
@@ -39,7 +39,7 @@ const tempo = $node("tempo", () => ({
   toDOM: () => ["div", "Tempo block"],
 }));
 
-function taskView(payload: string, view: EditorView, position: () => number | undefined) {
+function taskView(payload: string, tick?: (id: string) => void) {
   const source = "```json tempo\n" + payload + "\n```";
   const part = parseTempoBlocks(source)[0];
   const dom = document.createElement("div");
@@ -53,13 +53,12 @@ function taskView(payload: string, view: EditorView, position: () => number | un
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = data.status === "done";
-    box.addEventListener("change", () => {
-      const pos = position();
-      if (pos == null) return;
-      const next = parseTempoBlocks(toggleBlock(source, id))[0];
-      if (next.kind === "valid") {
-        view.dispatch(view.state.tr.setNodeAttribute(pos, "payload", JSON.stringify(next.block)));
-      }
+    box.disabled = !tick;
+    box.addEventListener("click", event => {
+      // The existing page action saves the change. Reflect it only once
+      // confirmed, and leave the old value intact if the write failed.
+      event.preventDefault();
+      tick?.(id);
     });
     label.append(box, data.title);
     dom.append(label);
@@ -69,7 +68,7 @@ function taskView(payload: string, view: EditorView, position: () => number | un
 
 export const pageMarkdown = getMarkdown();
 
-export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void) {
+export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void) {
   const editor = Editor.make()
     .config(ctx => {
       ctx.set(defaultValueCtx, body);
@@ -92,7 +91,7 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
       handleKeyDown: pageKey,
       handleTextInput: pageInput,
       nodeViews: {
-        tempo: (node, view, pos) => taskView(node.attrs.payload, view, pos),
+        tempo: node => taskView(node.attrs.payload, tick),
         // Never fetch a remote image while reading a page.
         image: node => {
           const dom = document.createElement("span");
@@ -180,8 +179,6 @@ export function appendBlock(editor: Editor, checklist: boolean) {
   });
 }
 
-
-
 // A handle belongs to a top-level block or to one whole list item, including
 // its nested lists. Never split the text or parse Markdown during a move.
 function units(doc: Node) {
@@ -194,8 +191,8 @@ function units(doc: Node) {
   return result;
 }
 
-export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void) {
-  const editor = await createPageEditor(body, root, change).create();
+export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void) {
+  const editor = await createPageEditor(body, root, change, tick).create();
   const view = editor.action(ctx => ctx.get(editorViewCtx));
   return {
     destroy: () => editor.destroy(),

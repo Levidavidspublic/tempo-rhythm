@@ -111,8 +111,9 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 				await write(page.getByLabel("Inline task", { exact: true }), "Call");
 				await button("Insert").click();
 				await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
-				await editor.locator("p").last().click();
-				await press("End");
+				const line = editor.locator("p").last();
+				const right = await line.evaluate(node => node.clientWidth - 5);
+				await line.click({ position: { x: right, y: 30 } });
 			} else if (key === "reload") {
 				await save(area);
 				expect(await read()).toBe("Hello\n");
@@ -257,7 +258,7 @@ export const steps: AreaStep[] = [
 	{
 		name: "backlinks",
 		needs: ["blocks"],
-		async run({ page, button, width, api }) {
+		async run({ flow, page, button, width, api }) {
 			await button("Preview").click();
 			const preview = page.locator(".prose");
 			await expect(preview).not.toContainText("/notes/");
@@ -347,6 +348,25 @@ export const steps: AreaStep[] = [
 			await save(area);
 			expect(await read()).toBe(original);
 
+		},
+	},
+	{
+		name: "legacy Markdown",
+		needs: ["mixed Markdown"],
+		async run(area) {
+			const { flow, page, button, width, rows, user } = area;
+			const [mixed] = await rows`select body from notes where user_id=${user.id} and title=${"Mixed " + width}`;
+			const original = String(mixed.body);
+			const title = "Legacy " + width;
+			await flow("notes/new");
+			await write(page.locator("input[name=title]"), title);
+			await button("Start blank").click();
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.waitFor();
+			const read = async () => {
+				const [note] = await rows`select body from notes where user_id=${user.id} and title=${title}`;
+				return note.body;
+			};
 			// A wave 1 document has single line separators around the task.
 			const legacy = "Hello\n\n* [ ] tea\n" + original.slice(original.indexOf("```json tempo")).trimEnd() + "\n\n";
 			await rows`update notes set body=${legacy} where user_id=${user.id} and title=${title}`;
@@ -355,6 +375,20 @@ export const steps: AreaStep[] = [
 			await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
 			await save(area);
 			expect(await read()).toBe(legacy);
+			await editor.locator("li p").click();
+			await page.keyboard.press("End");
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("milk", { delay: 30 });
+			await save(area);
+			await page.reload();
+			for (const name of ["tea", "milk", "Call"]) {
+				await expect(editor.getByRole("checkbox", { name })).toBeVisible();
+			}
+			const call = editor.getByRole("checkbox", { name: "Call" });
+			await call.click();
+			await expect(call).toBeChecked();
+			await page.reload();
+			await expect(call).toBeChecked();
 		},
 	},
 	{
