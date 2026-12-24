@@ -2,6 +2,7 @@
 // It reads the prompt as a real model would, so it can only follow a fact, use a word or name a skill that the server
 // put there. It knows a few forms of a fact. It proves what reaches the model and what its answer becomes, not how well
 // a real model plans.
+import { STEP_WORDS } from "../coach-step";
 import { FAKE_REPLIES } from "../fake-replies";
 import type { ChatMessage } from "../provider";
 
@@ -60,15 +61,37 @@ export function fakePlan(messages: readonly ChatMessage[]): string {
   return JSON.stringify({ items });
 }
 
+/**
+ * "I'm stuck" with a word of the person's own: the step names the thing that the word means, and it is a longer one when a
+ * rule says not to hurry. Null when the prompt has no such word. Then the canned steps of the coach answer.
+ */
+export function fakeStep(messages: readonly ChatMessage[]): string | null {
+  const own = messages.filter((m) => m.role === "system").map((m) => /^<<<WORDS\n([\s\S]*?)\nWORDS>>>$/m.exec(m.content)?.[1] ?? "").join("\n");
+  const user = messages.filter((m) => m.role === "user");
+  const said = user[0]?.content.toLowerCase() ?? "";
+  // Only for the first step: the next ones are the coach's own.
+  if (user.length > 1 || /^Steps /m.test(user[0]?.content ?? "")) return null;
+  for (const [, word, meaning] of own.matchAll(/^(?!Rule:)(.+?) = (.+)$/gm)) {
+    const thing = STEP_WORDS.things.find((name) => meaning.toLowerCase().split(/[^a-z]+/).includes(name));
+    if (thing && said.includes(word.toLowerCase())) return JSON.stringify({ step: `Open the ${thing}.`, minutes: /^Rule: .*\bhurry\b/im.test(own) ? 2 : 1 });
+  }
+  return null;
+}
+
 let count = 0;
-/** The fake provider picks its text by a tag in the prompt. This answer depends on the prompt, so it gets its own tag. */
-export async function withFakePlan(messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<string>): Promise<string> {
-  const tag = `tool:self-plan-${++count}`;
+/** The fake provider picks its text by a tag in the prompt. An answer that depends on the prompt gets a tag of its own. */
+async function withReply(reply: string, messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<string>): Promise<string> {
+  const tag = `tool:self-${++count}`;
   const replies = FAKE_REPLIES as Record<string, string>;
-  replies[tag] = fakePlan(messages);
+  replies[tag] = reply;
   try {
     return await ask([{ role: "system", content: `[[${tag}]]` }, ...messages]);
   } finally {
     delete replies[tag];
   }
+}
+export const withFakePlan = (messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<string>) => withReply(fakePlan(messages), messages, ask);
+export function withFakeStep(messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<string>) {
+  const reply = fakeStep(messages);
+  return reply ? withReply(reply, messages, ask) : ask(messages);
 }

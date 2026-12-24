@@ -3,9 +3,8 @@
 // yes. So a skill or a memory can change what the AI suggests, and nothing else: there is no tool to call, no field
 // that saves, and at most three cards, whatever a text asks for.
 import type { ChatMessage } from "../ai/provider";
-import { tellsRetired, withoutRetired } from "../ai/retired-guard";
+import { asSent as line, tellsRetired, withoutRetired } from "../ai/retired-guard";
 import { calendar } from "../insforge/flow/dates";
-import { cleanHitText } from "../sources/search";
 import { MAX_WORDS_TOTAL, type Word, wordSize } from "./split";
 
 export const MAX_ITEMS = 3;
@@ -17,21 +16,32 @@ const MIN_MINUTES = 5;
 const MAX_MINUTES = 120;
 const MINUTE = 60_000;
 
-/** One line of data that cannot open or close a block. */
-const line = (text: string, max: number) => cleanHitText(text.replace(/<<<|>>>/g, " "), max);
 const block = (name: string, rows: string[]) => [`<<<${name}`, ...(rows.length ? rows : ["(none)"]), `${name}>>>`].join("\n");
+
+/** What the coach does not get of the words and rules, and why: no room, or it repeats something changed or forgotten. */
+export type LeftOut = { id: string; text: string; why: "full" | "old" };
+/** The words and rules that the coach gets, and the ones it does not. The prompt and the screen both use this. */
+export function sortWords(raw: unknown, retired: readonly string[] | null): { given: string[]; left: LeftOut[] } {
+  const given: string[] = [];
+  const left: LeftOut[] = [];
+  let used = 0;
+  for (const row of Array.isArray(raw) ? (raw as (Word & { id?: string })[]) : []) {
+    if (!row || typeof row.meaning !== "string" || (row.word !== null && typeof row.word !== "string")) continue;
+    const text = row.word === null ? row.meaning : `${row.word} = ${row.meaning}`;
+    const sent = row.word === null ? `Rule: ${text}` : text;
+    if (tellsRetired(sent, retired) || tellsRetired(`${row.word ?? ""} ${row.meaning}`, retired)) left.push({ id: row.id ?? "", text, why: "old" });
+    else if (used + wordSize(row) > MAX_WORDS_TOTAL) left.push({ id: row.id ?? "", text, why: "full" });
+    else {
+      used += wordSize(row);
+      given.push(line(sent, 1200));
+    }
+  }
+  return { given, left };
+}
 
 /** The person's words and rules, for every prompt. Null when there are none, or when the old wordings are not known. */
 export function wordsMessage(raw: unknown, retired: readonly string[] | null): string | null {
-  const rows: string[] = [];
-  let left = MAX_WORDS_TOTAL;
-  for (const row of Array.isArray(raw) ? (raw as Word[]) : []) {
-    if (!row || typeof row.meaning !== "string" || (row.word !== null && typeof row.word !== "string")) continue;
-    left -= wordSize(row);
-    if (left < 0) break;
-    const text = row.word === null ? row.meaning : `${row.word} = ${row.meaning}`;
-    if (!tellsRetired(text, retired)) rows.push(line(row.word === null ? `Rule: ${text}` : text, 1200));
-  }
+  const rows = sortWords(raw, retired).given;
   if (!rows.length) return null;
   return [
     "Between the WORDS markers are this person's own words with what they mean, and how they like to be talked to. Read their messages with these meanings, use the words the same way, and follow the rules about tone and wording.",

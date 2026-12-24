@@ -64,7 +64,7 @@ import {
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
 import { flowRoute, flowSql, propose } from "./flow/proposals";
-import { ownWords, self } from "./flow/self";
+import { askWithWords, ownWords, self } from "./flow/self";
 
 export const MAX_TURNS = 20;
 export const MAX_CHARS = 8000;
@@ -337,10 +337,10 @@ export async function chatOp(
       text: stuck.text.slice(0, 4000),
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
-    const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial) }, async (messages) => {
-      out = await call({ messages: words ? [{ role: "system", content: words }, ...messages] : messages, json: true });
+    const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial) }, (asked) => askWithWords(words, asked, async (messages) => {
+      out = await call({ messages, json: true });
       return out.text;
-    });
+    }));
     memory.text = stepReply(step);
   } else {
     // P09: sources that match the question. A failed search just means no sources.

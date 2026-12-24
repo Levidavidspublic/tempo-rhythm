@@ -4,12 +4,12 @@
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { dialMessage, readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
-import { withFakePlan } from "../../../ai/fakes/self";
-import { isFakeMode } from "../../../ai/provider";
-import { type Retired, fold, retiredGuard, tellsRetired, wordingsAgainst, withoutRetired } from "../../../ai/retired-guard";
+import { withFakePlan, withFakeStep } from "../../../ai/fakes/self";
+import { type ChatMessage, isFakeMode } from "../../../ai/provider";
+import { type Retired, fold, retiredGuard, tellsRetired, textWithoutRetired, wordingsAgainst, withoutRetired } from "../../../ai/retired-guard";
 import { fail, reason, validId } from "../../../insforge/flow/contract";
 import { validDay } from "../../../insforge/flow/dates";
-import { DAY_WORDS, type Day, fitting, fittingSkills, freeTime, makePlan, MAX_MORNING, openTasks, type SkillRow, wordsMessage } from "../../../self/plan";
+import { DAY_WORDS, type Day, fitting, fittingSkills, freeTime, makePlan, MAX_MORNING, openTasks, type SkillRow, sortWords, wordsMessage } from "../../../self/plan";
 import { liveProvider } from "../chat";
 import type { Input, Rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
@@ -29,6 +29,12 @@ export async function ownWords(db: Rpc, u: string, guard: () => Promise<Retired>
   } catch {
     return null;
   }
+}
+
+/** "I'm stuck", in the chat and on the Coach screen: asks with the person's words in front. */
+export function askWithWords(words: string | null, messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<string>) {
+  const all = words ? [{ role: "system" as const, content: words }, ...messages] : messages;
+  return isFakeMode(process.env) ? withFakeStep(all, ask) : ask(all);
 }
 
 export type Held = { id: string; old: string | null; now: string | null };
@@ -58,8 +64,8 @@ async function held(db: Rpc, u: string): Promise<{ held: Held[]; unknown: boolea
 
 async function planDay(db: Rpc, u: string, input: Input) {
   const { date, browserZone } = input;
-  const text = input.text ?? "";
-  if (typeof date !== "string" || !validDay(date) || typeof text !== "string" || text.length > MAX_MORNING) return fail("validation");
+  const written = input.text ?? "";
+  if (typeof date !== "string" || !validDay(date) || typeof written !== "string" || written.length > MAX_MORNING) return fail("validation");
   const args = { date, ...(typeof browserZone === "string" ? { browserZone } : {}) };
   const guard = guardOf(db, u);
   const day = (await flowSql(db, "flow_today", u, "open_day", args)) as unknown as Day;
@@ -68,6 +74,8 @@ async function planDay(db: Rpc, u: string, input: Input) {
   const retired = await guard();
   // Without the old wordings nobody can say what is still true, so nothing saved goes to the AI.
   if (!retired.wordings) return fail("unavailable");
+  // A morning text can be an old note that was pasted. What repeats an old fact stays here, and the person reads that.
+  const text = textWithoutRetired(written.trim(), retired);
   const tasks = openTasks(day, retired.wordings);
   const about = [text, ...tasks.map((t) => t.title), ...withoutRetired(day.events, retired.wordings).map((e) => e.title)].join("\n").slice(0, 8000);
   const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
@@ -84,11 +92,11 @@ async function planDay(db: Rpc, u: string, input: Input) {
     const loaded = await db("connect_library", { u, op: "load", a: { id: skill.id, description: skill.description } }).catch(() => null);
     const body = loaded?.body;
     // A skill that repeats an old fact is held back whole, like a memory.
-    if (typeof body === "string" && !tellsRetired(body, retired.wordings)) skills.push({ id: skill.id, name: skill.name, body });
+    if (typeof body === "string" && !tellsRetired(`${skill.name}: ${body}`, retired.wordings)) skills.push({ id: skill.id, name: skill.name, body });
   }
   const signal = AbortSignal.timeout(PATIENCE_MS);
   const plan = await makePlan(
-    { day, tasks, memories: fitting(known, about, weekday), skills, words: own, dial: dialMessage(readDial(byDay.dial)), text: text.trim(), now, retired: retired.wordings },
+    { day, tasks, memories: fitting(known, about, weekday), skills, words: own, dial: dialMessage(readDial(byDay.dial)), text, now, retired: retired.wordings },
     (messages) => {
       const ask = async (all: typeof messages) =>
         (await chatWithBudget({ userId: u, intensity: "think", json: true, messages: all, signal }, { ledger: rpcLedger(db), deps: liveProvider(db, process.env) })).text;
@@ -97,14 +105,18 @@ async function planDay(db: Rpc, u: string, input: Input) {
   );
   if (!plan) return fail("unavailable");
   const { items, memories, skills: used } = plan;
-  return flowSql(db, "flow_self", u, "save_plan", { ...args, items, memories, skills: used });
+  const saved = await flowSql(db, "flow_self", u, "save_plan", { ...args, items, memories, skills: used });
+  return text === written.trim() ? saved : { ...saved, cut: true };
 }
 
 export const self: AreaHandler = async ({ u, op, input, db }) => {
   const run = (name: string, a: Input = {}) => flowSql(db, "flow_self", u, name, a);
   switch (op) {
-    case "mine":
-      return run(op);
+    case "mine": {
+      const [out, { wordings }] = await Promise.all([run(op), guardOf(db, u)()]);
+      // When the old wordings can't be read, the coach gets no words at all until they can.
+      return { ...out, left: wordings ? sortWords(out.words, wordings).left : null };
+    }
     case "import": {
       const { source, memories, words, skills } = input;
       return run(op, { id: id(input), source, memories, words, skills });

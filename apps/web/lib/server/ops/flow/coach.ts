@@ -11,6 +11,7 @@ import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
+import { askWithWords, ownWords } from "./self";
 
 /** A text from the input. Absent and null both mean "not given". Blank counts as not given too. */
 function given(input: Input, key: string, longest: number): string | undefined {
@@ -53,11 +54,12 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     task: taskWithoutRetired(task as StuckTask | null, out),
     dial: readDial(dial),
   };
-  return stuckStep(guarded, async (messages) => {
+  // Self area: the person's own words and rules, as in the chat. Read only when the AI is asked.
+  return stuckStep(guarded, async (asked) => askWithWords(await ownWords(db, u, guard), asked, async (messages) => {
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages },
       { ledger: rpcLedger(db), deps: liveProvider(db, process.env) }
     );
     return out.text;
-  });
+  }));
 };
