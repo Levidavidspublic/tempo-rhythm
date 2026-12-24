@@ -393,6 +393,8 @@ export function Plan({ day }: { day: string }) {
             <label key={r._id} dir="auto">
               <input
                 type="checkbox"
+                aria-labelledby={`plan-title-${r._id}`}
+                aria-describedby={r.dueAt != null ? `plan-due-${r._id}` : undefined}
                 checked={ids.includes(r._id)}
                 disabled={!ids.includes(r._id) && ids.length >= 3}
                 onChange={(e) =>
@@ -404,8 +406,8 @@ export function Plan({ day }: { day: string }) {
                   })
                 }
               />
-              {r.title}
-              {r.dueAt != null && <small> · {dates.due(r.dueAt)}</small>}
+              <span id={`plan-title-${r._id}`}>{r.title}</span>
+              {r.dueAt != null && <small id={`plan-due-${r._id}`}> · {dates.due(r.dueAt)}</small>}
             </label>
           ))}
         {!rows.tasks.length && <To screen="tasks" />}

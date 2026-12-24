@@ -191,6 +191,7 @@ export function Calendar() {
   const [block, schedule] = useState<Block | null>();
   const plan = screen === "plan";
   const describe = words(cal.timeZone).day;
+  const fullDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "UTC" });
   const month = `${day.slice(0, 7)}-01`;
   const start = mode === "day" ? day : week(mode === "month" ? month : day, prefs.weekStartsOn);
   const days = Array.from({ length: mode === "month" ? 42 : 7 }, (_, i) => shift(start, i));
@@ -245,7 +246,7 @@ export function Calendar() {
               <Button
                 key={d}
                 aria-pressed={day === d}
-                aria-label={`${describe(d)} · ${count}`}
+                aria-label={`${fullDate.format(new Date(d))} · ${count}`}
                 aria-current={d === today ? "date" : undefined}
                 onClick={() => set(d)}
               >
