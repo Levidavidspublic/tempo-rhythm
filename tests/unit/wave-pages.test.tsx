@@ -293,6 +293,7 @@ test("doubling a page keeps one header, both paragraphs and independent tasks", 
 	expect(parseTempoBlocks(saved).filter(p => p.kind === "valid")).toHaveLength(3);
 	const other = uniqueTaskIds(page + header.replace("plain", "weekly") + "Evening");
 	expect(other).toContain("weekly");
+	expect(other.match(/```json/g)).toHaveLength(2);
 	expect(other).toContain("Evening");
 	expect(parseTempoBlocks(other).filter(p => p.kind !== "markdown")).toHaveLength(2);
 	expect(uniqueTaskIds(other)).toBe(other);

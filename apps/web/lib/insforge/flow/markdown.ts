@@ -10,13 +10,14 @@ export function uniqueTaskIds(body: string) {
   let header: string | undefined;
   for (const part of segments) {
     if (part.kind === "valid" && part.block.type === "page-meta") header = JSON.stringify(part.block);
-    if (part.kind !== "broken" || !(part.errorCode === "duplicate_id" || part.errorCode === "duplicate_page_meta")) continue;
+    if (part.kind !== "broken" || (part.errorCode !== "duplicate_id" && part.errorCode !== "duplicate_page_meta")) continue;
     const [copy] = parseTempoBlocks(part.source);
     if (copy?.kind !== "valid") continue;
     if (copy.block.type === "page-meta" && header) {
       // A different header is just literal text. Keep its JSON visible and
       // inert, including any Markdown punctuation in the tag names.
-      part.source = JSON.stringify(copy.block) === header ? "" : part.source.replace("```json tempo", "```json");
+      const value = JSON.stringify(copy.block);
+      part.source = value === header ? "" : "\n" + value.replace(/[\\`*_[\]<>~&]/g, "\\$&") + "\n\n";
       continue;
     }
     let id = newBlockId();
