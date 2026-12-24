@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 16:45 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-24 17:34 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -12,28 +12,29 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave2/tempo-pages PARKED at 8429889 after three tries (re-review 2 FAIL 3: indented checklist loses its box, web-page paste loses an outer space, a dragged task breaks). wave2/tempo-pages-trim DONE at 6dbda93; Opus review running
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
   wave2/tempo-coach parked c67c01d (three tries used; Astra final re-review FAIL 2: memories bypass the wording guard and search admits everything when the lookup fails; five step inputs pass: mixed Hebrew, Markdown inside a word, 1/0, a trailing line break)
-  wave3/tempo-coach PASS at f02d2ca. Proof 1: every line true but two unit tests: the known jobs test, and its own dial test, whose stand-in database does not answer the merged AI budget step (passes alone, fails merged; no product fault). Sync round (Opus, test only, wave branch merged in, whole test command) running; Astra checks it. Known limit for wave3/tempo-self: a third version of a corrected fact is hidden
+  wave3/tempo-coach PASS at f02d2ca, and PASS again at 04e14d1 after the sync round (test only; Astra). In the first train. Known limit for wave3/tempo-self: a third version of a corrected fact is hidden
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave2/tempo-access merged ec9bc1b (merge 36bf7c5; Astra re-review 2 PASS; merge-proof PASS: every line true, walk 267 PASS with today run again alone 40 PASS)
-  wave2/tempo-today PARKED at cac8910 after three tries (final re-review FAIL 1, only D1: changing the Day in the plan editor when the plan zone differs from the person's). wave2/tempo-today-trim fix round 1 DONE at ea72435 (no "Suggest my day" while a draft is open); Opus re-review running
-  wave2/tempo-jobs MERGED at 2c2d1f8 (merge fe155b5). LEAD ERROR: one jobs unit test fails on the merged wave branch (wave-jobs.test.tsx, a corrected retry: calls 1 not 2; passes 45/45 on the jobs branch alone, so jobs meeting the merged access code). The jobs proof's habit browser test failed first and stopped the test command before the unit suite; I reran only that file. fix/tempo-jobs-after-access (Astra) running; every proof waits for it
+  wave2/tempo-today PARKED at cac8910 after three tries. wave2/tempo-today-trim ea72435 passed its Opus re-review but FAILED the merge proof: two Flow browser tests fail on it alone (a due date inside a checkbox name, a month cell name), and steps of the full walk fail. LEAD ERROR: my route told it to leave the whole test command out. Fix round 2, its last try, running (Astra), now with the whole command and the full walk
+  wave2/tempo-jobs MERGED at 2c2d1f8 (merge fe155b5) with one failing unit test (lead error, 15:58). fix/tempo-jobs-after-access PASS at ea69ef8 (Opus), in the first train
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
   wave3/tempo-base PASS at f6da6ea (Astra review of the merge and the agent refusal). In the first train
-  wave3/tempo-rooms building (Astra), wave3/tempo-updates building (Opus), wave3/tempo-keys queued for the ninth place (Opus): all from ebc5e48 = wave branch + the passed base
+  wave3/tempo-rooms (Astra), wave3/tempo-updates (Opus), wave3/tempo-keys (Opus) building, all from ebc5e48 = wave branch + the passed base
   wave3/tempo-self building (Opus), stacked on base + coach f02d2ca + today ea72435
   wave4/tempo-craft-base stage 1 building (Opus): shadcn parts in our look, ui.tsx draws them; own review, then calendar (Astra), habits (Opus), projects (Cursor) start from it; stage 2 is the menu, coach panel and layers
   fix/tempo-link-mailbox building (Cursor, on the passed link-access): each tester sees only their own codes
   fix/tempo-capture-again building (Cursor): "You already have this", and old cards under "From before"
   fix/tempo-link-access PASS at 5083a16, in the first train
-  fix/tempo-demo-people fix round 1 running (Cursor)
+  fix/tempo-demo-people PASS at 0e95310 (Opus re-review), in the first train
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
 TEST LINK up on fe155b5 (private; moved 15:13 after the jobs merge, same address and data). a, b and admin sign in; sign-up, waiting list and agent account come with fix/tempo-link-access (review PASS, proof running)
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+17:34 First train FAILED its proof at the whole test command (twice, same two Flow browser tests); each commit of the train tested alone: only today-trim fails. Today taken out, coach and demo people put in, new proof running: all merge checks, install, lint, typecheck true so far. Long heavy commands had a 40 minute queue with memory free, so three slots now instead of two. Reviewers now also run the Flow browser test
 16:45 fix/tempo-jobs-after-access committed (ea69ef8, six added lines in the test double; whole test command passed on it), Opus review running; PASS sends the first train (jobs fix, link-access, base; coach, today and pages if ready). Supervising chat 16:28, 16:36, 16:42 read: craft-base stage 1 and self started; routes for goals 17, 18, 19 written. Short commands got their own heavy slot, long ones keep two. Up to twelve workers until the machine is bigger; memory 3.1 GB free now, so starts wait
 16:24 lead back on the second Claude account (Opus 5.6). Merge proof changed: reruns are really alone (every heavy slot held), a test failure reruns the whole command, and reviewed branches can go through as one train (each checked and merged one by one, every check once on the final tree, the wave branch moves to that tree or not at all). First train: jobs fix, link-access, base, coach, and today and pages if they pass in time. Trial merges of all of them are clean; pages needs a sync because the wave branch holds the revert of its first merge (prepared: own files byte for byte as reviewed). Rooms, updates, mailbox and capture started. Codex week 37% used (resets 26 Dec 22:20 UTC); boat's Claude shows no number: UNKNOWN
 16:05 base PASS (waits for the jobs fix). Pages trim DONE, Opus review running. Demo people review FAIL 4 (could reach a non-local database, doubles, real key names accepted, page link not a real link); fix round 1 (Cursor) running. Coach proof: test line false on the jobs test and also "the accountability dial" test; being checked on the wave branch and the coach branch. Orchestrator moving to the second Claude account now (Amit, 18:04 his time); every worker and proof runs on its own
