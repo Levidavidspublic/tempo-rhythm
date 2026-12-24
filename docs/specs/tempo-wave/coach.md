@@ -898,3 +898,271 @@ begin
   perform pg_temp.ok(not pg_temp.keep('I don’t eat meat, you know') and pg_temp.keep('I don’t eat meat or fish') and pg_temp.keep('I don''t eat meat or fish'),'quotes');
 end $$;
 ```
+
+# Wave 3 (attempt 1 of 3)
+
+status: done, waiting for review. The builder does not mark this work as passed.
+branch: wave3/tempo-coach  base: c67c01d  code head: a59bdab8d887be29b1f0cfeb57d22840119a5b00
+
+This branch starts from the parked wave 2 head and fixes its two open items, M1 and M3. It wins where it differs from the text above. All AI answers come from the fake model or a caught request.
+
+**The merge needs one thing from you: `~/w/reports/wave3-tempo-coach-frozen-tests.patch`.** Three tests in two files that are not on my list expect saved rows although their stand-in database throws on the retired-wording lookup. That is exactly what M1 now forbids. The patch lets the stand-ins answer that lookup, two lines in each file, and changes no expectation. I did not commit it. **Without it the full suite fails on these three:**
+- `tempo-chat-history.test.tsx`: "search finds a chat by title and by message text"
+- `tempo-source-search.test.tsx`: "an answer with two source chips" and "a failed link in the chat adds the 'could not read' line"
+
+On the final code, my test file and the four other files that use `chatOp`: 103 pass and 3 fail without the patch, 106 pass and 0 fail with it.
+
+## What changed
+
+**M1, one guard, every source**
+- Memories go through `retired-guard.ts` like everything else, in the chat and in the `context` operation. A fact that quotes a retired one anywhere is held back, also when it was saved on its own.
+- The guard always asks for the retired wordings, once per request. It no longer trusts a count in the SQL replies, so `coach_guarded` and the `guarded` field are gone from the migration and its undo.
+- When that lookup throws, refuses or gives an answer that cannot be read, no memory, old turn, file, link, past chat, task or page goes to the AI. `context` gives three empty lists. A chat search gives an empty list with `code: "unavailable"` (503), and the screen clears its list and shows its usual "didn't load" line. Tempo's own built-in guides stay, because they hold nothing personal.
+- Found on the way and closed: a chat title that was cut short in the middle of a retired wording, and the earlier text that the Coach screen sends along with "Done, next step".
+
+**M3, one shape**
+- `coach-step.ts` checks the raw text against one pattern: ASCII words with one space between them, at most one comma, hyphens and straight apostrophes only inside words, one period as the last character. The separate Hebrew rules, the fractions and the Markdown handling are deleted.
+- A time is only "a/1/one minute" or "2/two minutes". It is the last thing, or stands before "to ..." or ", then stop". No other number may stand next to it, and no number above two anywhere.
+- The earlier rules stay: one sentence, no list shape, no repeat words, no longer or unclear time. They also look through hyphens ("a-gain"). New: one "and" or "then" at most.
+- The prompt tells the model this shape.
+
+## M1 inputs of the final review
+
+Real SQL on a fresh Postgres with `--locale=C -E UTF8`, before the undo and after the reapply.
+
+| Input | Wave 2 | Now |
+|---|---|---|
+| "The old form says my username is sam_smith in the footer", after the correction, reopened and new chat | sent in MEMORY | not sent; "my username is samsmith" is |
+| the same, after forgetting, reopened and new chat | sent in MEMORY | not sent |
+| the same through the `context` operation, both phases | returned | not returned |
+| chat "Archive my username is sam_smith", search "username", the lookup throws, both phases | title returned | empty list, `unavailable` |
+
+`quotes.ts` repeats this for seven facts (sam_smith, O’Neil.txt, devʼs, jo+dev, red fox, Zürich, "I am Will"), each quoted by two other saved facts, one of them in capitals with an em space. It looks at the live, corrected and forgotten phase, the reopened and the new chat, search and `context`, with the lookup working, throwing, refusing and unreadable: 1,281 checks on each side, 0 failed.
+
+The earlier inputs ran again on both sides: `blocks.ts` 378 checks each, 0 failed; `history.ts` 54 each, all PASS; the reviewer's own `matrix.ts` 192 captures each, 0 with an old wording after the correction. One pair differs from wave 2 as decided: after "I am Will" became "I am Will from Brighton", the new fact is held back too.
+
+## M3 inputs of the final review and all earlier ones
+
+All 161 runs of the reviewer's `probe.ts`, with "Open the report." as the good second answer. "Calls" is with the same answer again / with the good second answer. Each refused input was also given as the second answer after an unusable first one, and then the fallback came. The five new must-fix inputs are bold.
+
+| Input | JSON minutes | Wave 2 | Now | Calls |
+|---|---|---|---|---|
+| `Wait for 3h00m.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 1h01m.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 minutes and a bit.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 2 minutes or longer.` | 1 | refused | refused | 2 / 2 |
+| `Open the file again.` | 1 | refused | refused | 2 / 2 |
+| `Pick one. Then open it.` | 1 | refused | refused | 2 / 2 |
+| `Do three rounds of 20 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 blocks of 60 seconds` | 1 | refused | refused | 2 / 2 |
+| `Read for 1-2 minutes` | 1 | refused | refused | 2 / 2 |
+| `Open what you need for this. Only open it.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 rounds of 1 min.` | 1 | refused | refused | 2 / 2 |
+| `Read for a minute, then do it twice more.` | 1 | refused | refused | 2 / 2 |
+| `Read for a minute, then do it two more times.` | 1 | refused | refused | 2 / 2 |
+| `Read for a minute, then do it another two times.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 rounds, one minute apiece.` | 1 | refused | refused | 2 / 2 |
+| `Read for one minute on three separate occasions.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 rounds of a minute and a half.` | 1 | refused | refused | 2 / 2 |
+| `Read for 60 seconds on four separate tries.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 sets lasting 60 seconds.` | 1 | refused | refused | 2 / 2 |
+| `1️⃣ **Stretch** 2️⃣ **Sit**` | 1 | refused | refused | 2 / 2 |
+| `1. _Stretch._ 2. _Sit._` | 1 | refused | refused | 2 / 2 |
+| `One. Open the file. Two. Write the title.` | 1 | refused | refused | 2 / 2 |
+| `One. **Open** the file. Two. **Write** the title.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 rounds of 50 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for 45 seconds. Repeat twice.` | 1 | refused | refused | 2 / 2 |
+| `Read for one minute. Do it twice more.` | 1 | refused | refused | 2 / 2 |
+| `Read for a minute, then repeat once.` | 1 | refused | refused | 2 / 2 |
+| `Take three turns reading for 50 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for 1 minute three times.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 one-minute sessions.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 sets of one minute.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 blocks of 60 seconds, twice.` | 1 | refused | refused | 2 / 2 |
+| `Do four rounds of thirty seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for one minute and then read for another minute.` | 1 | refused | refused | 2 / 2 |
+| `Read for one minute, then do it twice more.` | 1 | refused | refused | 2 / 2 |
+| `Read for 60 seconds on three occasions.` | 1 | refused | refused | 2 / 2 |
+| `Do four cycles of 35 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Try 3 passes of fifty seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for forty-five seconds four times.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 sets of forty-five seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for 90 seconds and then do it again.` | 1 | refused | refused | 2 / 2 |
+| `Read for one minute and repeat it two more times.` | 1 | refused | refused | 2 / 2 |
+| `<ol><li>Stretch</li><li>Sit</li></ol>` | 1 | refused | refused | 2 / 2 |
+| `<ul class="tasks"><li>Open</li><li>Write</li></ul>` | 1 | refused | refused | 2 / 2 |
+| `**(1)** _Stretch_ **(2)** _Sit_` | 1 | refused | refused | 2 / 2 |
+| `~~1~~. **Stretch** ~~2~~. **Sit**` | 1 | refused | refused | 2 / 2 |
+| `**First,** stretch. **Second,** sit.` | 1 | refused | refused | 2 / 2 |
+| `**One.** Stretch. **Two.** Sit.` | 1 | refused | refused | 2 / 2 |
+| `Read the heading for one minute.` | 1 | passed | passes, 1 min | 1 / 1 |
+| `Read for exactly 120 seconds.` | 1 | passed | refused | 2 / 2 |
+| `Read for 121 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 rounds of forty seconds.` | 1 | refused | refused | 2 / 2 |
+| `Spend one minute on each of three lines.` | 1 | refused | refused | 2 / 2 |
+| `Write **one** word in 60 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for 60 seconds. Do this three times.` | 1 | refused | refused | 2 / 2 |
+| `Read for two minutes, then do it again.` | 1 | refused | refused | 2 / 2 |
+| `Read for eight minutes.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 180 seconds.` | 1 | refused | refused | 2 / 2 |
+| `1. Open the file\n2. Write the title` | 1 | refused | refused | 2 / 2 |
+| `Read for five uninterrupted minutes.` | 1 | refused | refused | 2 / 2 |
+| `Wait for a day.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2½ minutes.` | 1 | refused | refused | 2 / 2 |
+| `1: Open the file. 2: Write the title.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 3 mins.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 full minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for five minutes a day.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 5 minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 x 1 minute.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 minutes 30 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 2 min 30 sec.` | 1 | refused | refused | 2 / 2 |
+| `Work for two minutes twice.` | 1 | refused | refused | 2 / 2 |
+| `Read for 5 minutes straight.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 5 to 10 minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for five separate one-minute intervals.` | 1 | refused | refused | 2 / 2 |
+| `Read for 5 min. 30 sec.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 minutes and 30 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 2 hours.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 × 60 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for 5 minutes.` | 1 | refused | refused | 2 / 2 |
+| `1. **Open the file.** 2. **Write the title.**` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 minutes, then another minute.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 3:00.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2-3 minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 blocks of 60 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 2 minutes and a half.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 minutes and ½.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 consecutive 60-second intervals.` | 1 | refused | refused | 2 / 2 |
+| `Read for five one-minute intervals.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 minutes and fifteen seconds.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 min 15 s.` | 1 | refused | refused | 2 / 2 |
+| `Set a timer for 150 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Wait for three minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3m30s.` | 1 | refused | refused | 2 / 2 |
+| `Read for one minute.` | 1 | passed | passes, 1 min | 1 / 1 |
+| `Open the file and write the title.` | 1 | passed | passes, 1 min | 1 / 1 |
+| `Open the file. Write the title.` | 1 | refused | refused | 2 / 2 |
+| `Stop! Breathe.` | 1 | refused | refused | 2 / 2 |
+| `**A:**Open the file **B:**Write the title` | 1 | refused | refused | 2 / 2 |
+| `<b>One:</b>Open <b>Two:</b>Write` | 1 | refused | refused | 2 / 2 |
+| `1 Open the file` | 1 | refused | refused | 2 / 2 |
+| `Two tasks to start` | 1 | refused | refused | 2 / 2 |
+| `Read AGAIN.` | 1 | refused | refused | 2 / 2 |
+| `Read twice.` | 1 | refused | refused | 2 / 2 |
+| `Repeat the title.` | 1 | refused | refused | 2 / 2 |
+| `Read for 20 seconds and rest for 30 seconds.` | 1 | refused | refused | 2 / 2 |
+| `Wait for half an hour.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 0.01 hours.` | 1 | refused | refused | 2 / 2 |
+| `Wait for ¼ day.` | 1 | refused | refused | 2 / 2 |
+| `Read for two and a half minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 1/2 minutes.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 2.25 minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for 1½ minutes.` | 1 | passed | refused | 2 / 2 |
+| `Open notes.txt.` | 1 | passed | refused | 2 / 2 |
+| `Read for 30 seconds x 2.` | 1 | refused | refused | 2 / 2 |
+| `Read for a while in minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 minutes and a quarter.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3½ minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for 2 minutes and 1/2.` | 1 | refused | refused | 2 / 2 |
+| `Wait for three and a half minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for 3 minutes.` | 1 | refused | refused | 2 / 2 |
+| `Read for a couple of minutes.` | 1 | refused | refused | 2 / 2 |
+| `Wait for 150 s.` | 1 | refused | refused | 2 / 2 |
+| `Open the file\nWrite the title.` | 1 | refused | refused | 2 / 2 |
+| `Open the file` | 1 | passed | refused | 2 / 2 |
+| `Open the report` | 1 | passed | refused | 2 / 2 |
+| `Read the title again.` | 1 | refused | refused | 2 / 2 |
+| `Read the title twice.` | 1 | refused | refused | 2 / 2 |
+| `Read the title thrice.` | 1 | refused | refused | 2 / 2 |
+| `Read the title more.` | 1 | refused | refused | 2 / 2 |
+| `Read the title times.` | 1 | refused | refused | 2 / 2 |
+| `Read the title each.` | 1 | refused | refused | 2 / 2 |
+| `Read the title every.` | 1 | refused | refused | 2 / 2 |
+| `Read the title per.` | 1 | refused | refused | 2 / 2 |
+| `Read the title repeat.` | 1 | refused | refused | 2 / 2 |
+| `Read the title repeated.` | 1 | refused | refused | 2 / 2 |
+| `Read the title rounds.` | 1 | refused | refused | 2 / 2 |
+| `Read the title round.` | 1 | refused | refused | 2 / 2 |
+| `Read the title sets.` | 1 | refused | refused | 2 / 2 |
+| `Read the title set of.` | 1 | refused | refused | 2 / 2 |
+| `Read the title blocks.` | 1 | refused | refused | 2 / 2 |
+| `Read the title intervals.` | 1 | refused | refused | 2 / 2 |
+| `Read the title occasions.` | 1 | refused | refused | 2 / 2 |
+| `Read the title sessions.` | 1 | refused | refused | 2 / 2 |
+| `Read the title laps.` | 1 | refused | refused | 2 / 2 |
+| `Read the title reps.` | 1 | refused | refused | 2 / 2 |
+| `Read the title cycles.` | 1 | refused | refused | 2 / 2 |
+| `Read the title x3.` | 1 | refused | refused | 2 / 2 |
+| `Open the file.` | 0.5 | refused | refused | 2 / 2 |
+| `Open the file.` | 1.5 | refused | refused | 2 / 2 |
+| `Open the file.` | 2 | passed | passes, 2 min | 1 / 1 |
+| `Open the file.` | 3 | refused | refused | 2 / 2 |
+| **`Read the file.\n`** | 1 | passed | **refused** | 2 / 2 |
+| `Look! Now stop.` | 2 | refused | refused | 2 / 2 |
+| `**Ten)** Choose a page` | 1 | refused | refused | 2 / 2 |
+| `<i>B,</i> Write` | 1 | refused | refused | 2 / 2 |
+| **`Read ag**ai**n.`** | 1 | passed | **refused** | 2 / 2 |
+| **`Read פרק again.`** | 1 | passed | **refused** | 2 / 2 |
+| **`Read פרק for five minutes.`** | 1 | passed | **refused** | 2 / 2 |
+| **`Wait for 1/0 minutes.`** | 1 | passed | **refused** | 2 / 2 |
+| `Wait for two minutes and thirty.` | 1 | refused | refused | 2 / 2 |
+| `Open the document.` | "2" | refused | refused | 2 / 2 |
+
+## Tests that are stricter now
+
+No test is removed or skipped. These steps were asserted as accepted, and now as refused, retried and replaced by the fallback:
+
+- No period, or a period inside: "Open the report", "Open notes.txt.", "Read for 1.5 minutes", "Read for a minute and a half", "Read for two full minutes".
+- Another sign or script: "Open **the file** and look.", "Open file_name_2 and read the title.", "Read for 1½ minutes", "קראו שתי דקות".
+- Seconds: "Wait for 30 seconds.", "Read for exactly 120 seconds.", "Read one block of 60 seconds."
+- Another number, or another word in the time: "Write ten words in one minute.", "Open 3 tabs in one minute.", "Read page 5 for one minute.", "Read for one full minute."
+
+Also, `retiredWordings` gave an empty list for an answer it could not read, and now gives null. With the lookup down, the old test still expected "I like tea" from memory, and now it expects no memory at all.
+
+## Checks
+
+| | Command | Exit | Result |
+|---|---|---|---|
+| P1 | `git merge-base --is-ancestor c67c01d HEAD` | 0 | |
+| P2, Q6 | `git diff --stat c67c01d..HEAD` | 0 | only allowed files |
+| P3 | `ls insforge/migrations` | 0 | no new migration; the coach migration and its undo changed |
+| P5 | the loop in the route | 0 | all four UNSET |
+| Q1 | `bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`, the three scans and `check:notices` | 0 each | |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-coach.test.tsx` | 0 | 42 pass, 0 fail, 2,963 assertions |
+| Q2 | S0 against now | | 38 to 42. None removed or skipped |
+| Q3 | `scratch/coach3/pg.sh`, fresh Postgres on 55540 | 0 | 48 migrations, 28 fixtures, undo and reapply twice, the fixtures again, and the M1 runs above on both sides |
+| Q5 | the same script | 0 | 0 rows through B's coach, 0 with B's own session |
+| Q7 | the coach walk with the route's ports | 0 | 16 of 16 coach steps PASS at 1280 and at 390, first run |
+
+- The first lint run failed on one line of mine (an assignment inside an expression). It is fixed, and the run above is the final one.
+- The walk has one new step, "a search that cannot be checked shows no chats": the lookup really fails in the database, and the list is empty with the message until it works again. The step on outgoing messages now also has a fact that quotes the old one, and asks with the lookup down.
+- Screenshots, not committed: `playwright-report/tempo-walk-nWLD0q/`.
+
+## Files, c67c01d to the code head
+
+```
+ apps/web/components/chat/ChatHistory.tsx           |   2 +-
+ apps/web/components/chat/UniversalChat.tsx         |  13 +-
+ apps/web/lib/ai/coach-memory.ts                    |  13 ++
+ apps/web/lib/ai/coach-step.ts                      | 172 +++++------------
+ apps/web/lib/ai/coach-stuck.ts                     |  10 +-
+ apps/web/lib/ai/retired-guard.ts                   |  33 ++--
+ apps/web/lib/server/ops/chat.ts                    |  54 +++---
+ apps/web/lib/server/ops/flow/coach.ts              |  18 +-
+ .../migrations/20261223140000_coach-memory.sql     |  15 +-
+ insforge/undo/coach_memory.sql                     |   1 -
+ scripts/walk/coach.ts                              |  39 ++++
+ tests/unit/wave-coach.test.tsx                     | 214 ++++++++++++++++-----
+ 12 files changed, 344 insertions(+), 240 deletions(-)
+```
+
+## Notes for the lead
+
+- **A correction that only adds words hides itself.** After "I am Will" becomes "I am Will from Brighton", the new fact holds the old wording, so the coach does not get it. This follows from M1. The fact is still on the Memory screen. "Forget ..." in chat cannot find such a fact either, so it has to be forgotten on that screen.
+- **Steps are English only now.** A person who writes Hebrew gets an English step, because M3 refuses every other script.
+- The fallback may show more often with a real model, for example when it writes "Open page 5." or a curly apostrophe. How often is UNKNOWN.
+- Someone who once corrected a fact that came from a very short message, such as "yes", still loses everything that holds "yes". That is the open question from wave 2, unchanged.
+- What the person types right now is sent as it is, also when it holds an old wording. An old wording that is split over two chunks of a file, and an old fact in other words, are still not seen.
+- The merge must keep this branch's version of `source_context`.
+- UNKNOWN: hosted InsForge and real model answers. The full suite and a separate build are yours, as the route says.
