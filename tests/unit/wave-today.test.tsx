@@ -197,3 +197,32 @@ for (const [plan, preference, minute] of [
     });
   }
 }
+
+for (const screen of ["plan", "today"]) {
+  test(`${screen} keeps the plan day across zones and allows tomorrow in the same zone`, async () => {
+    const { dayProposal } = await import("../../apps/web/components/flow/Plan");
+    const { editedPayload } = await import("../../apps/web/components/flow/ProposalCard");
+    const startsAtMs = Date.parse("2026-12-24T11:15Z");
+    const card: Proposal = {
+      id: "idea", kind: "block", title: "Read", from: { area: "coach", id: "today" },
+      confidence: 0.75, why: null, createdAt: 1, status: "pending", undoUntil: null,
+      payload: { title: "Read", localDate: "2026-12-24", startMinute: 735,
+        durationMinutes: 15, startsAtMs, endsAtMs: startsAtMs + 900000 },
+    };
+    const plan = "Europe/Paris";
+    const away = dayProposal(card, plan, "Europe/London", screen);
+    expect(away.dayNote).toContain("Europe/Paris");
+    expect(away.dayNote).toContain("Europe/London");
+    expect(away.dayNote).toContain("another day");
+    const values = { title: "Draw", day: "2026-12-24", time: "12:25", minutes: "20" };
+    expect(editedPayload(away.proposal, values, away.cal)).toEqual({
+      title: "Draw", localDate: values.day, startMinute: 745, durationMinutes: 20,
+      startsAtMs: startsAtMs + 600000, endsAtMs: startsAtMs + 1800000,
+    });
+    const home = dayProposal(card, plan, plan, screen);
+    expect(home.dayNote).toBeUndefined();
+    const tomorrow = editedPayload(home.proposal, { ...values, day: "2026-12-25" }, home.cal);
+    expect(tomorrow.localDate).toBe("2026-12-25");
+    expect(tomorrow.startsAtMs).toBe(Date.parse("2026-12-25T11:25Z"));
+  });
+}
