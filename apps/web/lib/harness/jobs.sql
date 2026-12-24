@@ -76,3 +76,18 @@ begin
  assert not has_function_privilege('authenticated','public.flow_jobs(uuid,text,jsonb)','execute');
  assert not has_table_privilege('authenticated','public.harness_steps','select');
 end $$;
+
+do $$
+declare
+ a uuid := '00000000-0000-4000-8000-00000000000a';
+ b uuid := '00000000-0000-4000-8000-00000000000b';
+ r jsonb;
+begin
+ r := public.flow_jobs(a,'start','{"goal":"Find listings","plan":["Draft a checklist"],"limitation":"No web access."}')->'run';
+ assert r->>'limitation' = 'No web access.';
+ assert public.flow_jobs(a,'get',r)#>>'{run,limitation}' = 'No web access.';
+ assert public.flow_jobs(b,'get',r)->>'error' = 'missing';
+ assert public.flow_jobs(b,'list','{}')->'runs' = '[]'::jsonb;
+ r := public.flow_jobs(a,'approve',r)->'run';
+ assert public.flow_jobs('00000000-0000-0000-0000-000000000000','_claim','{"now":9}')#>>'{work,0,limitation}' = 'No web access.';
+end $$;

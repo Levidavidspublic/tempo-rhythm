@@ -110,3 +110,67 @@ for (const [reply, reason] of [
     expect(calls).toEqual(["_claim", "ai_budget", "_finish"]);
   });
 }
+
+async function planned(goal: string, replies: unknown[] = []) {
+  let calls = 0;
+  let saved: unknown;
+  const setReply = () => {
+    if (replies[calls]) Object.assign(FAKE_REPLIES, { "tool:jobs-plan": JSON.stringify(replies[calls]) });
+  };
+  try {
+    setReply();
+    await jobs({
+      u: "owner", op: "start", input: { goal },
+      db: async (name, args) => {
+        if (name === "ai_budget") {
+          calls++;
+          setReply();
+        }
+        if (name === "flow_jobs") saved = args.a;
+        return {};
+      },
+    });
+    return { calls, saved };
+  } finally {
+    Object.assign(FAKE_REPLIES, jobsReplies);
+  }
+}
+
+const webLimit = "I can’t look things up online. I can make a checklist from what you know.";
+const ordinarySteps = JSON.parse(jobsReplies["tool:jobs-plan"]).steps;
+
+test("current flat listings get an honest alternative before approval", async () => {
+  const goal = "find current flat listings in my town";
+  const { saved } = await planned(goal);
+  expect(saved).toMatchObject({ goal, limitation: webLimit });
+  expect((saved as { plan: string[] }).plan).toContain("Draft a checklist from the details you shared");
+});
+
+test("Friday packing keeps the original steps without a retry or warning", async () => {
+  const goal = "plan my packing for Friday";
+  expect(await planned(goal)).toEqual({ calls: 1, saved: { goal, plan: ordinarySteps } });
+});
+
+test("a fake web step is retried once and removed even when labelled as knowledge", async () => {
+  const goal = "Help me move";
+  const bad = { steps: [ordinarySteps[0], "Search the web for current listings", ordinarySteps[1]] };
+  const again = { steps: [ordinarySteps[0], { tool: "knowledge", text: "Browse the web" }, ordinarySteps[1]] };
+  expect(await planned(goal, [bad, again])).toEqual({
+    calls: 2, saved: { goal, plan: ordinarySteps, limitation: webLimit },
+  });
+});
+
+test("a corrected retry keeps the explanation and uses the corrected steps", async () => {
+  const goal = "Help me move";
+  const result = await planned(goal, [{ steps: [{ tool: "web", text: "Check prices" }] }, { steps: [ordinarySteps[1]] }]);
+  expect(result).toEqual({ calls: 2, saved: { goal, plan: [ordinarySteps[1]], limitation: webLimit } });
+});
+
+test("an unsupported app alone leaves one feasible step", async () => {
+  const result = await planned("Organize my week", [{ steps: [{ tool: "calendar", text: "Add an event" }] }]);
+  expect(result.calls).toBe(2);
+  expect(result.saved).toMatchObject({
+    plan: ["Draft a checklist from the details you shared"],
+    limitation: "I can’t use other apps. I can make a checklist from what you know.",
+  });
+});

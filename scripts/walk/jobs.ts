@@ -8,8 +8,10 @@ export const steps: AreaStep[] = [
     name: "review plan",
     async run({ page, flow, width, rows, user, tick }) {
       await flow("jobs");
-      await page.getByLabel("What can I work on?").fill(goal(width));
-      await page.getByLabel("What would feel complete?").fill("Two small actions");
+      await page.getByLabel("What can I work on?").click();
+      await page.keyboard.type(goal(width), { delay: 35 });
+      await page.getByLabel("What would feel complete?").click();
+      await page.keyboard.type("Two small actions", { delay: 35 });
       await page.getByRole("button", { name: "Plan this job" }).click();
       await page.getByRole("region", { name: goal(width) }).getByRole("button", { name: "Approve plan" }).waitFor();
       expect((await tick(clock)).status).toBe(200);
@@ -102,7 +104,8 @@ export const steps: AreaStep[] = [
     async run({ page, flow, width, tick, rows, user }) {
       const later = "Plan for later " + width;
       await flow("jobs");
-      await page.getByLabel("What can I work on?").fill(later);
+      await page.getByLabel("What can I work on?").click();
+      await page.keyboard.type(later, { delay: 35 });
       await page.getByRole("button", { name: "Plan this job" }).click();
       const job = page.getByRole("region", { name: later });
       await job.getByRole("button", { name: "Not now" }).click();
@@ -181,6 +184,36 @@ export const steps: AreaStep[] = [
       await flow("jobs");
       await job.getByRole("button", { name: "Accept", exact: true }).waitFor();
       expect([...(await answers())]).toEqual([...before]);
+    },
+  },
+  {
+    name: "limits before approval",
+    async run({ page, flow, rows, user, other }) {
+      const request = "find current flat listings in my town";
+      const line = "I can’t look things up online. I can make a checklist from what you know.";
+      await flow("jobs");
+      await page.getByLabel("What can I work on?").click();
+      await page.keyboard.type(request, { delay: 35 });
+      await page.getByRole("button", { name: "Plan this job" }).click();
+      const job = page.getByRole("region", { name: request });
+      const yes = job.getByRole("button", { name: "Approve plan" });
+      await yes.waitFor();
+      await page.reload();
+      await yes.waitFor();
+      await job.evaluate(el => el.scrollIntoView({ block: "center" }));
+      const notice = job.getByText(line, { exact: true });
+      await expect(notice).toBeInViewport();
+      await expect(yes).toBeInViewport();
+      expect((await notice.boundingBox())!.y).toBeLessThan((await yes.boundingBox())!.y);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const saved = await rows`select id, status, plan, limitation from harness_runs
+        where user_id=${user.id} and goal=${request}`;
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ status: "waiting", limitation: line });
+      expect(saved[0].plan).toContain("Draft a checklist from the details you shared");
+      expect(saved[0].plan.join(" ")).not.toMatch(/web|online|listings/i);
+      const [foreign] = await rows`select flow_jobs(${other.id},'get',jsonb_build_object('id',${saved[0].id}::text)) as answer`;
+      expect(foreign.answer.error).toBe("missing");
     },
   },
 ];
