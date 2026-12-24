@@ -93,11 +93,11 @@ export function Today() {
           ))}
       </section>
       {skipped > 0 && (
-        <p role="status">
+        <output>
           {skipped === 1
             ? "Couldn’t restore 1 task because it changed."
             : `Couldn’t restore ${skipped} tasks because they changed.`}
-        </p>
+        </output>
       )}
       {undo && (
         <Button
