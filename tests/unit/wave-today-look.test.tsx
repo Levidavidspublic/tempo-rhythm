@@ -405,7 +405,7 @@ describe("Today on the screen", () => {
   }, 60000);
 
   test("a small day is one thing and one step, says what came in, and one press brings the full day", async () => {
-    const { page, button, ready, close } = await show({ mood: 1, message: true }, 390);
+    const { page, button, feel, ready, close } = await show({ mood: 1, message: true }, 390);
     await seen(page.locator(".small-steps li:visible")).toHaveCount(1);
     await seen(page.locator(".day-start")).toContainText("Open the old one.");
     await button("Pick another small thing").click();
@@ -424,6 +424,10 @@ describe("Today on the screen", () => {
     expect(await page.evaluate(() => (window as Win).log.filter((x: string) => x === "today:set_mood"))).toEqual([]);
     await seen(button("Feeling very low")).toBeVisible();
     await button("Back to the small day").click();
+    await seen(page.locator(".small-day")).toBeVisible();
+    // A low feeling chosen again asks for the small day again.
+    await button("Show the full day").click();
+    await feel("Low");
     await seen(page.locator(".small-day")).toBeVisible();
     await page.locator(".small-steps").getByRole("checkbox", { name: "Invoice" }).click();
     await ready();
@@ -459,6 +463,7 @@ describe("Today on the screen", () => {
         await seen(button("Good")).toBeEnabled();
         await page.keyboard.press("Escape");
       }
+      await seen(button("Back to the small day")).toHaveCount(0);
       if (how === "the answer comes late")
         await seen(page.getByText("Your small day begins when you save or cancel your edits.")).toBeVisible();
       await seen(card.getByLabel("Title")).toHaveValue("My own words");

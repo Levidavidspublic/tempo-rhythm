@@ -688,6 +688,9 @@
   .tf[data-tempo-flow] .today-inside {
     grid-column: 1 / -1;
   }
+  .tf[data-tempo-flow] .rule-open {
+    font-size: 1rem;
+  }
   .tf[data-tempo-flow] .rule-handle {
     min-width: 44px;
   }

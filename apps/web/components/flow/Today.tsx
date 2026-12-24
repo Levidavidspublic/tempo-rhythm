@@ -96,7 +96,7 @@ export function Today() {
   const [block, edit] = useState<Row<"time_blocks"> | null>(null);
   const [, redraw] = useState(0);
   const { mood, proposals, small, undo, state, loading, steps, isSmall, idea } =
-    useDay(day, hint?.day === day ? hint : undefined, block !== null);
+    useDay(day, hint?.day === day ? hint : undefined, block !== null, () => { shownFull = ""; });
   const [skipped, setSkipped] = useState(0);
   const [struck, strike] = useState<string[]>([]);
   const [message, showMessage] = useState(false);
@@ -130,7 +130,8 @@ export function Today() {
   const fresh = others.filter((t) => t.createdAt > opened - added);
   const rest = others.filter((t) => !fresh.includes(t));
 
-  const full = !isSmall || shownFull === uid + day;
+  const asked = isSmall && shownFull === uid + day;
+  const full = !isSmall || asked;
   const from = cal.startOfDay(day);
   const to = cal.startOfDay(shift(day, 1));
   const items: RuleItem[] = [
@@ -230,7 +231,7 @@ export function Today() {
       <div className="today-main">
         {mood}
         <CoachSays resting={!next}>{word}</CoachSays>
-        {isSmall && (
+        {asked && (
           <p className="quiet">
             This is your full day.{" "}
             <Button className="link" onClick={() => {

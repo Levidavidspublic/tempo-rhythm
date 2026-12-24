@@ -164,8 +164,8 @@ function DayCard({ card, planZone, onEdit }: {
 export const savedStep = (blocks: DayBlock[] | undefined, taskId: string) =>
   blocks?.find((b) => b.taskId === taskId && b.status !== "skipped" && b.firstStep)?.firstStep;
 
-/** `editing`: another form is open on the screen, so a small day waits until it is closed. */
-export function useDay(date: string, hint?: { taskId: string; text: string }, editing = false) {
+/** `chosen` hears that a feeling was picked. `editing`: another form is open on the screen, so a small day waits until it is closed. */
+export function useDay(date: string, hint?: { taskId: string; text: string }, editing = false, chosen?: () => void) {
   const { mock, rows, run, day: today, cal, screen } = useFlow();
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
@@ -273,7 +273,10 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
               ? "Small day · Choose okay or higher for the full plan."
               : "Very low or low keeps it small. The other three show the full plan."
       }
-      choose={(n) => run(() => callToday("set_mood", { date, mood: n }))}
+      choose={(n) => {
+        chosen?.();
+        run(() => callToday("set_mood", { date, mood: n }));
+      }}
     />
   );
   const proposals = !mock && today === date && (
