@@ -3,29 +3,30 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 10:52 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 11:16 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
   wave1/tempo-capture merged 8425d47 (merge 260f620; Astra re-review PASS after fix round 2)
   wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
-  wave2/tempo-pages reviewing 7e7dced (Milkdown; Opus review running, reruns the 1280 reload step alone)
+  wave2/tempo-pages fixing 7e7dced (Opus review FAIL 2: pasted Markdown saved as escaped text, cut and paste of an inline task loses it; K1-K7 all pass, K7 1280 timeout was load; fix round 1, attempt 2 of 3; Astra)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
   wave2/tempo-coach fixing 98a36bd (Astra re-review FAIL 2: old wording through file sources, task titles and locale-dependent folding; step rules only partly applied; fix round 2 of 2, the last; Opus)
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
-  wave2/tempo-access fixing 31f6daa (Astra review FAIL 8: unverified pre-approval, agent sessions that do not end, the cap estimate, counter errors, overlapping visits, shared test lists; fix round 1 of 2 left; Opus)
-  wave2/tempo-today review waiting (T1-T5 built; walk timeouts under load; stuck button waits for coach's operation; Opus review when load is under 16)
-  wave2/tempo-jobs waiting (the planner knows its tools and says what it cannot do; Astra; review Opus)
+  wave2/tempo-access re-reviewing 860a523 (fix round 1 DONE at c2116a8, M1-M8 fixed; plus a lead-approved admission test patch; Astra re-review running)
+  wave2/tempo-today reviewing (T1-T5 built; Opus review running since 11:02)
+  wave2/tempo-jobs starting (the planner knows its tools and says what it cannot do; Astra; review Opus; starts when load is under 16)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
-  wave3/tempo-base lead follow-up 4f9f267 (built: four areas with their own files, screens, proxy paths, operation tables; follow-up opens the frozen contract, menu and tick entries and /rooms/<id>; then Astra review)
+  wave3/tempo-base lead follow-up 4f9f267 (restarted 11:11 as a new session: the resumed one thought the route was done and changed nothing; then Astra review)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
 TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the private address at 390 and 1280 (sign-in, brain dump, Suggest my day, bad day, chat, stuck, morning message, a job). Memory fails: fixed in coach. Pages not tried yet
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+11:16 pages Opus review FAIL 2: pasting Markdown saves it as escaped plain text, and cutting and pasting an inline task turns it into the words "Tempo block". K1-K7 all pass at both widths; the 1280 reload timeout was load. DECISIONS for fix round 1 (attempt 2 of 3): paste through Milkdown's clipboard plugin (installed, no new package); the inline task carries its data in the copied HTML, a copy gets a new id, a cut keeps it; ordinary text like 5 * 3 * 2 = 30 and __init__ keeps every character; a ~~~ fence can be typed; the three old browser tests may change only how they find the editor. Access fix round 1 DONE (M1-M8); its admission test patch approved and applied as its own commit; Astra re-review running. Wave 3 base follow-up restarted as a new session. Jobs builder queued for load under 16
 10:52 wave3/tempo-base DONE at 4f9f267. Lead answers: apply its patch to the frozen contract.ts, Zen.tsx, Settings.tsx in one separate commit; open /rooms/<id> and /needs-you for approved sessions (tempo-wave.md section 3); add an empty updates entry to the tick; DECISIONs R1-R6, U1-U7, K1-K5, G1-G6 confirmed. It also found why reach: start fails by day on merged trees: the walk's tick step runs at the real time first and leaves a real morning message. Not load. Its fix moves the tick step; until it merges, merge-proof.sh lists reach: start as known. Load 26: coach last round and today review still wait for load under 16
 10:34 coach re-review FAIL 2 (attempt 2 of 3). DECISION for the last round: one guard in the app removes every replaced or forgotten wording from everything sent to the model and from search results (NFC, lower case, white space only), so the database locale cannot decide; one step validator on the first answer and every retry, the repetition arithmetic removed, tests that accepted two-sentence or repeat steps now assert refusal. Today builder ended on walk timeouts under load; its stuck button needs coach's operation; Opus review queued for load under 16
 10:28 pages builder ended at 7e7dced: Milkdown in, every K step passes at 390; at 1280 one reload timed out on the last of three walks (an earlier walk: 70 PASS, 0 FAIL) at load 17 to 24. Under the load rule that is run again alone before anyone calls it a bug: the Opus review does that, and starts when load is under 16
