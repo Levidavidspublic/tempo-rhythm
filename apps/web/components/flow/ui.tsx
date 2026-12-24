@@ -162,7 +162,7 @@ export function Empty({
     <EmptyPart>
       <EmptyHeader>
         <EmptyDescription>
-          {children ?? "Nothing here yet. What you add will show up here."}
+          {children ?? "What you add will show up here."}
         </EmptyDescription>
       </EmptyHeader>
       {action && (
@@ -195,20 +195,25 @@ export function Field({ label, ...props }: { label: string } & ComponentProps<"i
   const id = useId();
   if (props.type === "range") {
     const { type: _, value, defaultValue, min, max, step, onChange, name, disabled } = props;
-    const list = (v: typeof value) => (v === undefined ? undefined : [Number(v)]);
+    const [low, high, by] = [Number(min ?? 0), Number(max ?? 100), Number(step ?? 1) || 1];
+    // Like the browser's own: with no value it starts at the step nearest the middle.
+    const middle = low + Math.round((high - low) / 2 / by) * by;
     return (
       <FieldLabel className={labelled}>
         <span id={id}>{label}</span>
         <Slider
-          className="min-h-11"
+          id={props.id}
+          dir={props.dir as "ltr" | "rtl" | undefined}
+          className={cn("min-h-11", props.className)}
+          aria-describedby={props["aria-describedby"]}
           aria-labelledby={id}
           name={name}
           disabled={disabled}
-          min={Number(min ?? 0)}
-          max={Number(max ?? 100)}
-          step={Number(step ?? 1)}
-          value={list(value)}
-          defaultValue={list(defaultValue)}
+          min={low}
+          max={high}
+          step={by}
+          value={value === undefined ? undefined : [Number(value)]}
+          defaultValue={[Number(defaultValue ?? middle)]}
           onValueChange={([next]) => onChange?.(changed(String(next), name))}
         />
       </FieldLabel>
@@ -361,6 +366,69 @@ export function Form({
     </form>
   );
 }
+/**
+ * Where the focus goes when a sheet closes: to what opened it. While a save runs that is off, so wait for it.
+ * Gone, or moved to another list: the next row, else the list's heading, else the page. Never nowhere.
+ * Whoever went somewhere else in the meantime stays there.
+ */
+function wayBack() {
+  const opener = document.activeElement as HTMLElement | null;
+  const page = document.getElementById("flow-content");
+  const fields = opener?.closest(".content > fieldset");
+  const lists: Element[] = [];
+  const inner = "section, ul, ol, tbody, fieldset";
+  for (let el = opener?.parentElement?.closest(inner); el; el = el.parentElement?.closest(inner))
+    lists.push(el);
+  // The row is what stands in the list itself. The rows after it are the ones that look the same.
+  const row = lists[0] && [...lists[0].children].find((el) => el.contains(opener));
+  const at = row && opener ? [...row.querySelectorAll(opener.tagName)].indexOf(opener) : -1;
+  const later: Element[] = [];
+  for (let el = row?.nextElementSibling; row && el; el = el.nextElementSibling)
+    if (el.tagName === row.tagName && el.className === row.className) later.push(el);
+
+  /** True when there is nothing left to wait for. */
+  const go = () => {
+    const now = document.activeElement;
+    if (now && now !== document.body && !now.matches(":disabled")) return true;
+    if (page && !page.isConnected) return true;
+    const busy = fields?.isConnected && fields.getAttribute("aria-busy") === "true";
+    if (busy) return false;
+    if (opener && opener !== document.body && opener.isConnected) {
+      if (!opener.matches(":disabled")) {
+        opener.focus();
+        return true;
+      }
+      // Off, and no save runs: the page asks for a reload first, and says so.
+      if (fields?.getAttribute("aria-busy") !== "false" || !fields.matches(":disabled")) return false;
+    } else {
+      const next = later
+        .filter((el) => el.isConnected)
+        .map((el) => (at < 0 ? el : el.querySelectorAll(opener?.tagName ?? "button")[at]))
+        .find((el) => el && !el.matches(":disabled"));
+      const heading = lists
+        .filter((el) => el.isConnected)
+        .map((el) => el.querySelector("h1, h2, h3"))
+        .find(Boolean);
+      const place = (next ?? heading) as HTMLElement | undefined;
+      if (place) {
+        if (place === heading) place.tabIndex = -1;
+        place.focus();
+        return true;
+      }
+    }
+    page?.focus({ preventScroll: true });
+    return true;
+  };
+  return () => {
+    if (go()) return;
+    const watch = new MutationObserver(() => go() && watch.disconnect());
+    watch.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["disabled", "aria-busy"],
+    });
+  };
+}
 export function Sheet({
   close,
   label,
@@ -372,9 +440,7 @@ export function Sheet({
 }) {
   const { failure } = useFlow();
   // It opens as soon as it is drawn, so remember what had the focus, and give it back.
-  const [before] = useState(() =>
-    typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)
-  );
+  const [back] = useState(() => (typeof document === "undefined" ? undefined : wayBack()));
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
@@ -384,7 +450,7 @@ export function Sheet({
         onInteractOutside={(e) => e.preventDefault()}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          before?.focus();
+          back?.();
         }}
         className="max-w-140 sm:max-w-140 max-sm:top-auto max-sm:right-0 max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[calc(--spacing(6)+env(safe-area-inset-bottom))]"
       >

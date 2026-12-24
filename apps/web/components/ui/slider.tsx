@@ -14,6 +14,7 @@ function Slider({
   disabled,
   "aria-label": label,
   "aria-labelledby": labelledBy,
+  "aria-describedby": describedBy,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root>) {
   // One handle for each value. With no value Radix starts at the lowest one, so that is one handle.
@@ -55,6 +56,7 @@ function Slider({
           // The handle is what a screen reader meets, so it gets the name.
           aria-label={label}
           aria-labelledby={labelledBy}
+          aria-describedby={describedBy}
           className="block size-6 shrink-0 cursor-grab rounded-full border-2 border-primary bg-card shadow-raise ring-ring/50 transition-shadow hover:ring-4 disabled:pointer-events-none disabled:opacity-50"
         />
       ))}
