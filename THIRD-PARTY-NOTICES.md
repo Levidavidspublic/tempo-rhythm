@@ -262,6 +262,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/lukeed/clsx
 - Used by: apps/web/package.json, apps/mobile/package.json
 
+### cmdk
+
+- Version: 1.1.1
+- License: MIT
+- Source: https://github.com/pacocoursey/cmdk
+- Used by: apps/web/package.json
+- Notes: The list behind shadcn/ui's command part. Uses Radix.
+
 ### compression
 
 - Version: 1.8.1
@@ -409,12 +417,28 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/panel-ui/PanelUI
 - Used by: apps/web/components/panelui/kpi.tsx, apps/web/components/panelui/day-grid.tsx (each file keeps the attribution header)
 
+### radix-ui
+
+- Version: 1.9.1
+- License: MIT
+- Source: https://github.com/radix-ui/primitives
+- Used by: apps/web/package.json
+- Notes: The one primitive base of the parts in apps/web/components/ui. Pulls in the @radix-ui/* packages, all MIT, and @floating-ui/*, MIT.
+
 ### react
 
 - Version: 19.1.0
 - License: MIT
 - Source: https://react.dev/
 - Used by: apps/web/package.json, apps/mobile/package.json
+
+### react-day-picker
+
+- Version: 10.0.3
+- License: MIT
+- Source: https://github.com/gpbl/react-day-picker
+- Used by: apps/web/package.json
+- Notes: The month behind shadcn/ui's calendar part. Pulls in date-fns and @date-fns/tz, both MIT.
 
 ### react-dom
 
@@ -494,6 +518,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://docs.swmansion.com/react-native-worklets
 - Used by: apps/mobile/package.json
 
+### react-resizable-panels
+
+- Version: 4.28.1
+- License: MIT
+- Source: https://github.com/bvaughn/react-resizable-panels
+- Used by: apps/web/package.json
+- Notes: shadcn/ui's resizable part.
+
 ### remark-gfm
 
 - Version: 4.0.1
@@ -501,6 +533,23 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/remarkjs/remark-gfm
 - Used by: apps/web/package.json
 - Notes: GFM (tables, task lists, strikethrough, autolinks) for the read view (OVERNIGHT-RUN.md decision 2).
+
+### shadcn/ui
+
+- Version: registry style new-york for Tailwind v4, copied 2026-12-24 with shadcn 4.24.1
+- License: MIT
+- Copyright: Copyright (c) 2023 shadcn
+- Source: https://github.com/shadcn-ui/ui
+- Used by: apps/web/components/ui
+- Modifications: restyled with Tempo's own tokens, sizes and focus ring; floating parts open inside the Workspace; `combobox.tsx`, `date-picker.tsx` and `portal.ts` are ours, put together from these parts.
+
+### sonner
+
+- Version: 2.0.8
+- License: MIT
+- Source: https://github.com/emilkowalski/sonner
+- Used by: apps/web/package.json
+- Notes: shadcn/ui's toast part.
 
 ### styled-jsx
 
@@ -522,6 +571,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - License: MIT
 - Source: https://github.com/heroui-inc/tailwind-variants
 - Used by: apps/web/package.json (PanelUI's KPI and Day Grid, apps/web/components/panelui)
+
+### vaul
+
+- Version: 1.1.2
+- License: MIT
+- Source: https://github.com/emilkowalski/vaul
+- Used by: apps/web/package.json
+- Notes: shadcn/ui's drawer part. Uses Radix.
 
 ### web-push
 
