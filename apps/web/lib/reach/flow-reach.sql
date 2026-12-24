@@ -245,6 +245,38 @@ begin
   perform pg_temp.ok(jsonb_array_length(sent) = 1 and sent #>> '{0,body}' like '%15:30%', 'one message with the new time');
 end $$;
 
+-- Job messages, done or in need of a yes, keep the slower pace too.
+do $$
+declare server uuid := '00000000-0000-0000-0000-000000000000'; m text; sent jsonb; n integer := 0;
+begin
+  for m in select i->>'id' from jsonb_array_elements(pg_temp.r('a', 'inbox')->'items') i where i->>'state' = 'sent' limit 1 loop
+    perform pg_temp.r('a', 'answer', jsonb_build_object('id', m, 'action', 'open'));
+  end loop;
+  perform pg_temp.tick('2027-04-06 08:30');
+  -- Two skips in a row: the morning plan and a job.
+  perform public.flow_reach(server, 'job', jsonb_build_object('userId', pg_temp.who('a'), 'key', 'run-2:done', 'body', 'Job two is done.'));
+  sent := pg_temp.tick('2027-04-06 09:00');
+  perform pg_temp.ok(sent #>> '{0,body}' = 'Job two is done.', 'at the usual pace a job is said at once');
+  for m in select i->>'id' from jsonb_array_elements(pg_temp.r('a', 'inbox')->'items') i where i->>'state' = 'sent' limit 2 loop
+    perform pg_temp.r('a', 'answer', jsonb_build_object('id', m, 'action', 'skip'));
+  end loop;
+  perform pg_temp.ok(pg_temp.r('a', 'settings') #>> '{settings,slowed}' = 'true', 'slow after two skips');
+  -- Hold one, send one.
+  foreach m in array array['run-3:done','run-3:approval','run-4:done','run-4:approval'] loop
+    n := n + 1;
+    perform public.flow_reach(server, 'job', jsonb_build_object('userId', pg_temp.who('a'), 'key', m, 'body', 'About ' || m));
+    sent := pg_temp.tick('2027-04-06 1' || n || ':00');
+    perform pg_temp.ok(jsonb_array_length(sent) = case when n % 2 = 1 then 0 else 1 end, 'pace of ' || m);
+  end loop;
+  perform pg_temp.ok((select count(*) from public.coach_outreach where user_id = pg_temp.who('a') and held and once_key in ('job:run-3:done','job:run-4:done')) = 2, 'the held ones are kept and marked');
+  perform pg_temp.ok(pg_temp.tick('2027-04-06 15:00') = '[]', 'a held one never goes out later');
+  perform pg_temp.ok(not exists (select from jsonb_array_elements(pg_temp.r('a', 'inbox')->'items') i where i->>'body' = 'About run-3:done'), 'and is not shown');
+  -- One answer brings the pace back.
+  perform pg_temp.r('a', 'answer', jsonb_build_object('id', sent #>> '{0,id}', 'action', 'open'));
+  perform public.flow_reach(server, 'job', jsonb_build_object('userId', pg_temp.who('a'), 'key', 'run-5:done', 'body', 'Job five is done.'));
+  perform pg_temp.ok(jsonb_array_length(pg_temp.tick('2027-04-07 08:00')) = 1, 'the usual pace again');
+end $$;
+
 -- Browsers: one owner per browser, soft delete, and only the owner's messages reach it.
 do $$
 declare sub jsonb; other jsonb; sent jsonb; id uuid;

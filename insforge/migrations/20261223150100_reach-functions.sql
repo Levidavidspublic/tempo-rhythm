@@ -209,12 +209,14 @@ begin
       select from public.coach_outreach where user_id=u and once_key=m.once_key);
     -- The last place of the day is kept for the evening.
     continue when used >= s.max_per_day - (case when m.kind in ('start','job') and evening_open and s.max_per_day > 1 then 1 else 0 end);
+    -- Slower after two skips: hold one, send one. That counts for every kind, also a job that is done or needs a yes.
+    c := null;
     if m.kind = 'job' then
-      update public.coach_outreach set state='sent',sent_at=now_ms,updated_at=now_ms
+      update public.coach_outreach set state=case when s.skips >= 2 and s.hold_next then 'waiting' else 'sent' end,
+          sent_at=case when s.skips >= 2 and s.hold_next then null else now_ms end,
+          held=s.skips >= 2 and s.hold_next,updated_at=now_ms
         where user_id=u and once_key=m.once_key returning * into c;
     else
-      -- Slower after two skips: hold one, send one. A job is something the person asked for, so it is never held.
-      c := null;
       if m.kind = 'start' then select * into b from public.time_blocks where id=m.block; end if;
       insert into public.coach_outreach(user_id,kind,due_at,sent_at,body,target_id,state,held,once_key,created_at,updated_at)
         values(u,m.kind,m.due_at,case when s.skips >= 2 and s.hold_next then null else now_ms end,
@@ -224,13 +226,13 @@ begin
           case when s.skips >= 2 and s.hold_next then 'waiting' else 'sent' end,
           s.skips >= 2 and s.hold_next,m.once_key,now_ms,now_ms)
         on conflict do nothing returning * into c;
-      continue when c.id is null;
-      if s.skips >= 2 then
-        s.hold_next := not s.hold_next;
-        update public.outreach_settings set hold_next=s.hold_next,updated_at=now_ms where user_id=u;
-      end if;
-      continue when c.held;
     end if;
+    continue when c.id is null;
+    if s.skips >= 2 then
+      s.hold_next := not s.hold_next;
+      update public.outreach_settings set hold_next=s.hold_next,updated_at=now_ms where user_id=u;
+    end if;
+    continue when c.held;
     used := used + 1;
     sent := sent || c.id;
   end loop;
