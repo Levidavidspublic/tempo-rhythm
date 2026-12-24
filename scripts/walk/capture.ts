@@ -13,6 +13,15 @@ const act = (page: AreaWalk["page"], title: string, name: string) =>
 const state = (page: AreaWalk["page"], title: string, status: string) =>
   expect(card(page, title)).toHaveAttribute("data-status", status);
 
+/** Real key presses, in place of what the field held. */
+async function type(page: AreaWalk["page"], field: ReturnType<AreaWalk["page"]["locator"]>, text: string) {
+  await field.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type(text, { delay: 15 });
+  await expect(field).toHaveValue(text);
+}
+
 /** Saved rows of the tester, counted in the database. */
 async function counts({ rows, user }: AreaWalk) {
   const [row] = await rows`select
@@ -56,7 +65,7 @@ export const steps: AreaStep[] = [
       const { page, navigate, button, rows, user } = walk;
       const before = await counts(walk);
       await navigate("dump");
-      await page.getByLabel("What’s on your mind?").fill(messyText);
+      await type(page, page.getByLabel("What’s on your mind?"), messyText);
       await button("Sort it for me").click();
       await page.getByText("Waiting for your yes: 7.").waitFor();
       for (const project of ["kitchen repaint", "Pottery class website", "garden"])
@@ -150,7 +159,7 @@ export const steps: AreaStep[] = [
       const { page, rows, user } = walk;
       await walk.flow("brain-dump");
       await act(page, "Measure the wall", "Edit");
-      await card(page, "Measure the wall").getByLabel("Title").fill("Measure the long wall");
+      await type(page, card(page, "Measure the wall").getByLabel("Title"), "Measure the long wall");
       await page.getByRole("button", { name: "Save and accept", exact: true }).click();
       await state(page, "Measure the long wall", "accepted");
       await act(page, "Ask Noor for photos", "Reject");
@@ -214,11 +223,10 @@ export const steps: AreaStep[] = [
       await button("Show me steps").click();
       await act(page, title, "Edit");
       const step = (n: number) => card(page, title).getByLabel(`Step ${n}`, { exact: true });
-      await step(1).fill("");
-      await step(1).pressSequentially(mine[0], { delay: 15 });
+      await type(page, step(1), mine[0]);
       await act(page, title, "Remove step 3");
       await act(page, title, "Add a step");
-      await step(3).pressSequentially(mine[2], { delay: 15 });
+      await type(page, step(3), mine[2]);
       assert.deepEqual(await saved(), []);
       await fits(page);
       await act(page, title, "Save and accept");
@@ -271,6 +279,12 @@ export const steps: AreaStep[] = [
         const mine = await rows`select id from flow_proposals where user_id = ${user.id}`;
         assert(list.data.proposals.length > 0);
         for (const p of list.data.proposals as Proposal[]) assert(mine.some((row: { id: string }) => row.id === p.id));
+        // The other tester has a card that can be undone. Only they get it.
+        const [theirCards] = await rows`select public.flow_capture(${other.id}, 'undoable', '{}') as r`;
+        assert(theirCards.r.proposals.some((p: Proposal) => p.id === done.id));
+        const undoable = await api("undoable", asOther);
+        assert.equal(undoable.status, 200);
+        for (const p of undoable.data.proposals as Proposal[]) assert(mine.some((row: { id: string }) => row.id === p.id));
         assert.deepEqual(await api("break_down", { ...asOther, taskId: savedId, level: 3 }), { status: 404, data: { error: "missing" } });
         for (const id of [waiting.id, done.id])
           for (const op of ["accept", "reject", "undo"])
@@ -300,13 +314,50 @@ export const steps: AreaStep[] = [
         if (r.url().endsWith("/api/flow/capture") && r.postDataJSON()?.op === "split") calls.push("split");
       });
       const box = page.getByLabel("What’s on your mind?");
-      await box.fill("I want to die");
+      await type(page, box, "I want to die");
       await page.getByText("Help is available").waitFor();
       await expect(page.getByRole("button", { name: "Sort it for me" })).toHaveCount(0);
-      await box.fill("  ");
+      await type(page, box, "  ");
       await expect(page.getByRole("button", { name: "Sort it for me" })).toBeDisabled();
-      await box.fill("");
+      await type(page, box, "");
       assert.deepEqual(calls, []);
+    },
+  },
+  {
+    name: "Undo stays after 200 newer cards",
+    async run(walk) {
+      const { page, flow, propose, rows, user, width } = walk;
+      const title = `Older task ${width}`;
+      const marker = `Newest card ${width}`;
+      const from = { area: "capture", id: null } as const;
+      const item = (name: string) => ({ kind: "task" as const, title: name, payload: { title: name }, confidence: 1, why: null });
+      const [old] = await propose([item(title)], from);
+      await flow("brain-dump");
+      await act(page, title, "Accept");
+      await state(page, title, "accepted");
+      await rows`insert into flow_proposals (user_id, kind, title, payload, confidence, from_area, status, created_at, updated_at)
+        select user_id, kind, 'Newer', '{"title":"Newer"}', 1, from_area, 'rejected', created_at + i, created_at + i
+        from flow_proposals cross join generate_series(1, 200) i where id = ${old.id}`;
+      await propose([item(marker)], from);
+      // The history of 200 cards does not reach the older one any more.
+      const history = await ask(walk, "proposals.list", { from });
+      assert(!(history.data.proposals as Proposal[]).some((p) => p.id === old.id));
+      await flow("brain-dump");
+      await state(page, marker, "pending");
+      await state(page, title, "accepted");
+      const [{ undo_until }] = await rows`select undo_until from flow_proposals where id = ${old.id}`;
+      const shown = await ask(walk, "undoable", { id: null });
+      const found = (shown.data.proposals as Proposal[]).find((p) => p.id === old.id);
+      assert.equal(found?.undoUntil, Number(undo_until));
+      assert(Number(undo_until) - Date.now() > 60000, "time left");
+      const undo = card(page, title).getByRole("button", { name: "Undo", exact: true });
+      await undo.scrollIntoViewIfNeeded();
+      await fits(page);
+      await undo.click();
+      await state(page, title, "undone");
+      assert.equal((await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`).length, 0);
+      await act(page, marker, "Reject");
+      await state(page, marker, "rejected");
     },
   },
   {
@@ -365,6 +416,20 @@ export const steps: AreaStep[] = [
       assert.equal(kept[1].text, "My words");
       assert.equal((await ask("undo", { id: plan.proposals[0].id })).proposal.status, "undone");
       assert.deepEqual(await read(), ["2027-01-06", "0"]);
+      // What can still be undone: accepted and inside its time, for one card id, for all of them, or for none.
+      const undoable = async (a: unknown) => {
+        const [row] = await rows`select public.flow_capture(${user.id}, 'undoable', ${JSON.stringify(a)}::text::jsonb) as r`;
+        return row.r.error ?? (row.r.proposals as Proposal[]).map((p) => p.id);
+      };
+      const firstId = first.proposals[0].id;
+      assert.deepEqual(await undoable({ id: "rules" }), [firstId]);
+      assert((await undoable({})).includes(firstId));
+      assert(!(await undoable({ id: null })).includes(firstId));
+      for (const bad of [{ id: 5 }, [], "x"]) assert.equal(await undoable(bad), "validation");
+      const [{ undo_until }] = await rows`select undo_until from flow_proposals where id = ${firstId}`;
+      await rows`update flow_proposals set undo_until = ${Date.now() - 1000} where id = ${firstId}`;
+      assert.deepEqual(await undoable({ id: "rules" }), []);
+      await rows`update flow_proposals set undo_until = ${undo_until} where id = ${firstId}`;
       const gone = await make({ taskId: crypto.randomUUID(), checklist: [step("1")] });
       assert.deepEqual(await ask("accept", { id: gone.proposals[0].id }), { error: "missing" });
       await ask("undo", { id: first.proposals[0].id });
