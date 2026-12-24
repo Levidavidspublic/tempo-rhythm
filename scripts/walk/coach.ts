@@ -333,6 +333,8 @@ export const steps: AreaStep[] = [
 					await call("source_store", "add", { name, kind: "text", mime: "text/plain", size: Buffer.byteLength(chunk), status: "ready", chunks: [chunk] });
 				await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at) values(${w.user.id},${old},'todo','low',1,1)`;
 				await w.rows`insert into notes(user_id,title,body,created_at,updated_at) values(${w.user.id},${old},'x',1,1)`;
+				// Another fact, saved on its own, that quotes the first one.
+				const quote = (await call("flow_coach", "remember", { content: `The old form says ${old} in the footer` })).memory.id;
 				const made = await call("flow_proposal", "propose", {
 					from: { area: "coach", id },
 					items: [{ kind: "memory", title: "t", confidence: 0.9, why: null, payload: { content: old } }],
@@ -348,14 +350,51 @@ export const steps: AreaStep[] = [
 						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db, env, provider, ledger });
 						const all = fold(sent);
 						assert.deepEqual([all.includes(fold(old)), all.includes(fold(next))], wanted, `${old}, ${phase}, ${chatId ? "same chat" : "new chat"}`);
+						if (phase === "live") continue;
+						// The same question and a search when the old wordings cannot be read: nothing saved goes out.
+						const down = async (name: string, args: Record<string, unknown>) => {
+							if (args.op === "retired") throw Error("down");
+							return db(name, args);
+						};
+						sent = "";
+						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db: down, env, provider, ledger });
+						assert(sent && !fold(sent).includes(fold(old)) && !fold(sent).includes(fold(next)) && !sent.includes("<<<MEMORY"), `${old}, ${phase}, lookup down`);
+						const found = await chatOp(w.user.id, { op: "threads", q }, { db: down, env, provider, ledger });
+						assert.deepEqual("chats" in found && found.chats, []);
 					}
 				}
+				await w.rows`update memories set deleted_at = 1 where id = ${quote}`;
 			}
 			assert.deepEqual(await contents(w), []);
 			// Put away what this step made, for the steps after it.
 			await w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title like 'my % is %'`;
 			await w.rows`update notes set deleted_at = 1 where user_id = ${w.user.id} and title like 'my % is %'`;
 			await w.rows`update sources set archived_at = 1 where user_id = ${w.user.id} and archived_at is null`;
+		},
+	},
+	{
+		name: "a search that cannot be checked shows no chats",
+		needs: ["the AI is not sent an almost equal old fact"],
+		async run(w) {
+			await newChat(w);
+			const rows = w.page.locator("[data-component=ChatHistoryRow]");
+			const search = w.page.locator("[data-component=ChatHistory] input[type=search]");
+			await type(w, search, "username");
+			await expect(rows.first()).toBeVisible();
+			// The lookup really fails, in the database.
+			await w.rows`alter function public.coach_gone(uuid) rename to coach_gone_away`;
+			try {
+				await type(w, search, "usernam");
+				await expect(w.page.locator("[data-component=ChatHistory] [role=alert]")).toBeVisible();
+				await expect(rows).toHaveCount(0);
+				await fits(w);
+			} finally {
+				await w.rows`alter function public.coach_gone_away(uuid) rename to coach_gone`;
+			}
+			await type(w, search, "username");
+			await expect(rows.first()).toBeVisible();
+			await expect(w.page.locator("[data-component=ChatHistory] [role=alert]")).toHaveCount(0);
+			await search.fill("");
 		},
 	},
 	{

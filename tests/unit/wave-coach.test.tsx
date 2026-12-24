@@ -403,7 +403,7 @@ describe("stuck", () => {
     // A hyphen or an apostrophe does not hide a word.
     ...["Read it a-gain.", "Read it twi-ce.", "Re-read it ag'ain.", "Rest for a mid-day nap.", "Read three-page notes.", "Read non-stop.", "Read forever.", "Read as long as you like."],
     // Lists that need no other sign.
-    ...["1 Open the file.", "1, open the file.", "One, open the file.", "A, open the file, B, write the title.", "A open the file b write the title.", "Step one open the file.", "Firstly open the file.", "- Open the file."],
+    ...["1 Open the file.", "1, open the file.", "One, open the file.", "A, open the file, B, write the title.", "A open the file b write the title.", "Step one open the file.", "Firstly open the file.", "- Open the file.", "Open the file and write the title and close it.", "Open the file, then write the title and close it.", "Read on and on.", "Read until one o'clock.", "Read o'clock."],
   ];
   const passing: [string, number][] = [
     ["Read for one minute.", 1],
@@ -417,6 +417,7 @@ describe("stuck", () => {
     ["Read for a minute, then stop.", 1],
     ["Don't close the file, just look at it.", 1],
     ["Write one rough sentence.", 1],
+    ["Open the file and then stop.", 1],
     ["Open your to-do list.", 1],
     // The time on the screen is not shorter than the one in the words.
     ["Set a timer for two minutes.", 2],
@@ -645,19 +646,14 @@ describe("the guard for retired facts", () => {
   test("asks once for each request, and gives null when the answer fails or cannot be read", async () => {
     let asked = 0;
     const guard = retiredGuard(async () => (asked++, { gone: [{ said: "I like Plums", source: null }], live: [] }));
-    expect([await guard(), await guard({ guarded: 0 }), asked]).toEqual([["i like plums"], ["i like plums"], 1]);
+    expect([await guard(), await guard(), asked]).toEqual([["i like plums"], ["i like plums"], 1]);
     const failing: (() => Promise<unknown>)[] = [
       async () => Promise.reject(new Error("down")),
       () => { throw new Error("down"); },
       async () => ({}),
       async () => Promise.reject({ code: "validation" }),
     ];
-    for (const load of failing) for (const reply of [undefined, { guarded: 0 }, { guarded: 2 }]) expect(await retiredGuard(load)(reply)).toBeNull();
-    // A search reply without a count is from a database that never had the coach. It has no lookup, and nothing to hide.
-    expect(await retiredGuard(failing[0])({ hits: [] })).toEqual([]);
-    // After an undo the lookup is there and refuses: facts may be retired.
-    expect(await retiredGuard(failing[3])({ hits: [] })).toBeNull();
-    expect(await retiredGuard(failing[2])({ hits: [] })).toBeNull();
+    for (const load of failing) expect(await retiredGuard(load)()).toBeNull();
   });
 });
 
@@ -756,7 +752,6 @@ describe("chat", () => {
   test("no block of the prompt, and no search result, holds a retired wording", async () => {
     for (const old of ["my username is sam_smith", "my filename is O’Neil.txt", "my branch is devʼs", "my mailbox is jo+dev", "my city is Zürich"]) {
       const spelled = `Copy: ${old.toUpperCase().replace(" is ", "\u2003is ").replace(/ /, "  ")}`.normalize("NFD");
-      const guarded = 1;
       let down: false | "throws" | "refuses" | "unreadable" = false;
       const prompts: string[] = [];
       const item = (id: string, name: string, content: string, kind = "file") => ({ id, kind, name, content });
@@ -765,22 +760,21 @@ describe("chat", () => {
           return {
             hits: [item("1", "a.txt", spelled), item("2", spelled, "words"), item("3", spelled, "words", "chat"), item("4", "ok.txt", "kept hit")],
             failed: [{ url: spelled }],
-            guarded,
           };
         if (name === "chat_thread" && args.op === "search")
           return { chats: [{ id: CHAT, title: spelled, updated_at: 1 }, { id: M1, title: "kept chat", updated_at: 2 }] };
         if (name === "chat_thread" && args.op === "open")
           return { chat: { id: CHAT, title: "t", messages: [{ id: M1, role: "user", content: spelled, created_at: 1 }, { id: M2, role: "assistant", content: "kept turn", created_at: 2 }] } };
-        if (name === "flow_coach" && args.op === "clean") return { keep: [true, true], guarded };
+        if (name === "flow_coach" && args.op === "clean") return { keep: [true, true] };
         if (name === "flow_coach" && args.op === "retired") {
           if (down === "throws") throw new Error("down");
           if (down) return down === "refuses" ? { error: "unavailable" } : {};
           return { gone: [{ said: old, source: null }], live: ["I like tea"] };
         }
         if (name === "flow_coach" && args.op === "context")
-          return { memories: [{ id: M2, content: `The old form says ${spelled} in the footer` }, { id: M2, content: spelled.replace(" ", "<<<") }, { id: M1, content: "I like tea" }], tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }], notes: [{ id: M1, title: spelled }, { id: M2, title: "kept page" }], guarded };
+          return { memories: [{ id: M2, content: `The old form says ${spelled} in the footer` }, { id: M2, content: spelled.replace(" ", "<<<") }, { id: M1, content: "I like tea" }], tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }], notes: [{ id: M1, title: spelled }, { id: M2, title: "kept page" }] };
         if (name === "flow_coach" && args.op === "stuck")
-          return { task: { id: TASK, title: "kept task", description: spelled, checklist: [{ text: spelled }, { text: "kept item" }] }, guarded };
+          return { task: { id: TASK, title: "kept task", description: spelled, checklist: [{ text: spelled }, { text: "kept item" }] } };
         return {};
       };
       const deps = {
@@ -834,8 +828,8 @@ describe("chat", () => {
         const rows = [quote, ...live].map((content, i) => ({ id: i ? M2 : M1, content }));
         const db: Rpc = async (name, args) => {
           if (args.op === "retired") return { gone: [{ said: old, source: null }], live: [quote, ...live] };
-          if (args.op === "context") return { memories: rows, tasks: [], notes: [], guarded: 1 };
-          if (args.op === "clean") return { keep: [true], guarded: 1 };
+          if (args.op === "context") return { memories: rows, tasks: [], notes: [] };
+          if (args.op === "clean") return { keep: [true] };
           if (name === "chat_thread" && args.op === "open") return { chat: { id: CHAT, title: "Hello", messages: [{ id: M1, role: "user", content: "Hello", created_at: 1 }] } };
           return {};
         };
@@ -862,7 +856,7 @@ describe("chat", () => {
     const asked: Input[] = [];
     const db: Rpc = async (name, args) => {
       if (args.op === "retired") return { gone: [{ said: "my form is sam_smith", source: null }], live: [] };
-      if (name === "flow_coach") return { task: null, guarded: 1 };
+      if (name === "flow_coach") return { task: null };
       asked.push({ name });
       return {};
     };
