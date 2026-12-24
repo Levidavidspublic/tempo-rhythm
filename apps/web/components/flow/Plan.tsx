@@ -69,7 +69,7 @@ function DayCard({ card }: { card: Proposal }) {
   );
 }
 
-export function useDay(date: string) {
+export function useDay(date: string, hint?: { taskId: string; text: string }) {
   const { mock, rows, run, day: today, cal } = useFlow();
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
@@ -201,7 +201,7 @@ export function useDay(date: string) {
     small: small && (
       <SmallSteps
         firstSteps={state.tasks.slice(0, 3).map(t =>
-          state.blocks.find(b => b.taskId === t.id && b.status !== "skipped" && b.firstStep)?.firstStep)}
+          hint?.taskId === t.id ? hint.text : state.blocks.find(b => b.taskId === t.id && b.status !== "skipped" && b.firstStep)?.firstStep)}
         titles={state.tasks.map((t) => t.title)}
         taskIds={state.tasks.map((t) => t.id)}
         doneKeys={state.plan.doneKeys}

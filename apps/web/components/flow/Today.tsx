@@ -19,14 +19,20 @@ export async function askForStep(taskId: string, send = fetch): Promise<Step> {
   return { firstStep, minutes };
 }
 
-function FirstStep({ taskId, saved }: { taskId: string; saved?: string | null }) {
+function FirstStep({ taskId, saved, remember }: {
+  taskId: string;
+  saved?: string | null;
+  remember: (text: string) => void;
+}) {
   const { focus, setFocus, go, run } = useFlow();
   const [step, show] = useState<Step>();
   const [asking, wait] = useState(false);
   async function ask() {
     wait(true);
     try {
-      show(await askForStep(taskId));
+      const reply = await askForStep(taskId);
+      remember(reply.firstStep);
+      show(reply);
     } catch (error) {
       // Preserve the Workspace session and access error handling.
       if (["session", "approval", "forbidden"].includes(reason(error))) {
@@ -61,7 +67,8 @@ function FirstStep({ taskId, saved }: { taskId: string; saved?: string | null })
 export function Today() {
   const { rows, day, cal, run, mock, focus } = useFlow();
   const dates = words(cal.timeZone);
-  const { mood, proposals, small, undo, state } = useDay(day);
+  const [hint, remember] = useState<{ day: string; taskId: string; text: string }>();
+  const { mood, proposals, small, undo, state } = useDay(day, hint?.day === day ? hint : undefined);
   const [skipped, setSkipped] = useState(0);
   const active = rows.tasks.slice().sort(ordered).filter(open);
   const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
@@ -73,8 +80,9 @@ export function Today() {
     plan?.topTaskIds?.map((key) => current.find((r) => r._id === key)).find(Boolean) ?? current[0];
   const target = small ? state?.tasks[0]?.id : next?._id;
   const help = !mock && target && (
-    <FirstStep key={target} taskId={target}
-      saved={state?.blocks.find(b => b.taskId === target && b.firstStep)?.firstStep} />
+    <FirstStep key={day + target} taskId={target}
+      remember={text => remember({ day, taskId: target, text })}
+      saved={state?.blocks.find(b => b.taskId === target && b.status !== "skipped" && b.firstStep)?.firstStep} />
   );
   if (small)
     return (
