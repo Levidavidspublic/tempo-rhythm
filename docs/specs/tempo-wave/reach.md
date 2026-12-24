@@ -1,11 +1,51 @@
 # Wave 1 reach: results
 
-status: done, with **Q7 FAIL** (one settings check at 390; every goal 3 step passed). Waiting for review
-branch: wave1/tempo-reach  head: 1b0347b8d9c44cb55fd4530341485439881f6f57 (code; the commit that adds this file follows it)
+status: done. Fix round 1 is below; the sections after it are the first report, corrected where fix round 1 changed them. Waiting for review
+branch: wave1/tempo-reach  head: 82a79ae41d46aa800f04f36400d2499873378d49 (code; the commit that updates this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
-**Browser notifications do not work for testers yet.** The code is there, but the beta proxy answers 404 for `/sw.js`, and that file is frozen. See note 1. Messages inside the app work.
+## Fix round 1 (attempt 2 of 3)
+
+The review: FAIL 5 on cfc68bb. The lead's decisions set the scope.
+
+| Item | What changed | Commit | Test |
+|---|---|---|---|
+| M1 | `proxy.ts` lets exactly `GET /sw.js` through on beta, for any visitor. Nothing else in the gate changed | 4a0f15d | `the beta gate` (2 tests; the first failed with 307 before the change), walk step `message worker` |
+| M1 | The three `TEMPO_VAPID_*` names, with empty values, in both example files. They were added without reading the files, which the rules deny; `git diff --numstat` shows 5 added and 0 removed lines in each | 49d0b04 | none |
+| M2 | A push holds only the message id and "Tempo has a message for you". `sw.js` shows that fixed line whatever arrives, and a tap opens `/notifications` | 9ba82a6 | the decrypted payload; `public/sw.js`; `two people in one browser` |
+| M2 | On load, on return to the page and every minute, Reach asks the server whether this browser is the signed-in person's. If not, it unsubscribes the browser and the server drops the address | 9ba82a6 | `two people in one browser`, `flow-reach.sql`, walk step `shared browser` |
+| M2 | On sign-out, `sw.js` sees the app's sign-out request, unsubscribes first, then lets it go on. It waits 3 seconds at most and never blocks a sign-out | 9ba82a6 | same suite, in a real Chrome with the real `sw.js` |
+| M3 | Left, as decided. See the notes for the lead | | |
+| M4 | After two skips the hold counts for job messages too, done or in need of a yes. A held one is never sent later | 96c6c69 | `flow-reach.sql`; failed at `pace of run-3:done` before the change |
+| M5 | `--tp-space-4` and `--tp-space-3` in `reach.css` | 32b3dc4 | `scan:design-tokens` |
+| S1 | The walk presses real keys and waits for Reach's data (`.reach[data-loaded]`) before it says that something is absent | 82a79ae | the walk |
+| S2 | Left, as decided | | |
+| S3 | "On" shows only when the server says that this browser's address belongs to the signed-in person | 9ba82a6 | `says On only when…`, walk step `shared browser` |
+| S4 | A snoozed message comes back only when its block still starts at the same time. A moved block gets its new time only | e8ff151 | `flow-reach.sql`; failed at `the old time is not said again` before the change |
+
+**How the two accounts were tested**
+
+- Real Chrome, the real `sw.js` and the real `lib/reach/browser.ts`, with a small stand-in server. A turns messages on, then B signs in. A push that carries A's words is delivered through Chrome's developer tools: the notification shows only the fixed line. Then the browser and the server both let go of A's subscription. B can turn it on, and A, coming back, finds it off.
+- The walk does the screen, the route and the database for real: B's screen does not show A's words, A's row is dropped, "Off" is shown, then "On" for the signed-in person.
+- Invented in both: the browser's push address, because a real one needs an outside service.
+- In the 390 pictures "Words of the other tester 1280" is the 390 tester's own row: the 1280 walk plants it for them. It is not a leak.
+
+**Q1 to Q7 of this round**
+
+| Q | Command | Exit | Result |
+|---|---|---|---|
+| Q1 | `bun install --frozen-lockfile`, `bun run lint`, `bun run typecheck` | 0 each | Bun 1.3.9. The first typecheck exited 2 on one type in `browser.ts`; fixed |
+| Q1 | `bun run scan:forbidden-tech`, `scan:ram-only-audit`, `scan:design-tokens`, `check:notices` | 0 each | |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-reach.test.tsx` | 0 | 26 pass, 0 fail |
+| Q1 | the three beta gate files, `tempo-wave-base`, `Flow.test.tsx` | 0 | 63 pass, 0 fail |
+| Q1 | full suite and build | NOT RUN | the lead runs them on the merged tree. The walk made its own build |
+| Q2 | tests in `wave-reach.test.tsx` | | 1 at S0, 19 before this round, now 26. Three tests were replaced, because the lead's decision ended what they tested: answering from the browser message, a lost answer there, and one page per kind of message. The new test is `a tap opens the coach's messages and sends nothing`. No test is skipped. The full count was not run again |
+| Q3 | script on a fresh Postgres 16, port 55550 | 0 | 49 migrations, my fixture, 27 older fixtures, my undo and migrations twice, my fixture again |
+| Q4 | same script, second connection | 0 | 1 row after eight ticks at once |
+| Q5 | same script | 0 | B gets `{"items": []}`; a direct read: `permission denied for table coach_outreach` |
+| Q6 | `git diff --stat b472e7f..HEAD` | 0 | the paths of P2, plus the lead's exceptions: `apps/web/proxy.ts` and the two example files |
+| Q7 | reach walk, ports 3150, 55550, 47250, 47251 | 0 | All 17 reach steps pass at 1280 and at 390, on the code commit named above. Pictures: `playwright-report/tempo-walk-s8xru4/<width>-reach-<step>.jpg` (not committed). Only my area ran, not the full walk |
 
 ## P1 to P5
 
@@ -17,7 +57,7 @@ The builder does not mark this work as passed. A reviewer does.
 | P4 | names only | Three new optional names: `TEMPO_VAPID_PUBLIC_KEY`, `TEMPO_VAPID_PRIVATE_KEY`, `TEMPO_VAPID_SUBJECT`. Tests invent them. Without them messages stay in the app |
 | P5 | the loop in the route | all four UNSET |
 
-## Q1 to Q7, on 1b0347b unless a line says otherwise
+## Q1 to Q7 of the first report, on 1b0347b unless a line says otherwise
 
 | Q | Command | Exit | Result |
 |---|---|---|---|
@@ -43,7 +83,7 @@ The last error:
 FAIL 390 reach: settings — timed out in toHaveValue on locator('.reach-times').getByLabel('Evening wrap-up') at walk/reach.ts:249
 ```
 
-The new time was saved in the database. After a reload the form had not appeared within 5 seconds, and the screenshot shows an empty Notifications screen. The same step passed at 1280 in this run and at both widths in try 2. Slowness is the likely cause, not proven. It showed a real fault: the screen stayed blank while loading. It now says "Loading the coach's messages…" (1b0347b), with a unit test. **The walk has not been run since that change.**
+The new time was saved in the database. After a reload the form had not appeared within 5 seconds, and the screenshot shows an empty Notifications screen. The same step passed at 1280 in this run and at both widths in try 2. Slowness is the likely cause, not proven. It showed a real fault: the screen stayed blank while loading. It now says "Loading the coach's messages…" (1b0347b), with a unit test. Fix round 1 ran the walk again; see above.
 
 ## Goal checks (works with a fake model)
 
@@ -91,31 +131,30 @@ For browser messages I checked the parts: a message encrypted with invented keys
 
 - UNKNOWN: a real browser message from Google, Mozilla, Microsoft or Apple, on a computer or a phone.
 - UNKNOWN: hosted InsForge. Nothing was run against it.
-- UNKNOWN: whether the 390 settings step passes on the last commit.
 
 ## notes for the lead
 
-### 1. Needed before browser messages can work for testers (files I may not touch)
+### 1. Browser messages: what is still missing
 
-| File | Request | Why |
-|---|---|---|
-| `apps/web/proxy.ts` or `lib/surface.ts` | Let the beta proxy pass `GET /sw.js` for an approved session | Checked: an approved tester gets **404** for `/sw.js` today, so the browser cannot be turned on. The screen then says "That didn't work this time. Your messages still show here." |
-| `.env.example`, `apps/web/.env.example` | Add the names `TEMPO_VAPID_PUBLIC_KEY`, `TEMPO_VAPID_PRIVATE_KEY`, `TEMPO_VAPID_SUBJECT` (a `mailto:` or `https:` address) | I chose these names. The rules here deny reading the example files, so I could not check whether other names are in them |
-| a web app manifest with `display: standalone` | New file | An iPhone allows browser messages only for a site saved to the home screen as an app. I found no manifest in `apps/web/app` or `public` |
+- The three `TEMPO_VAPID_*` values on the test site. Without them messages stay inside the app.
+- A web app manifest with `display: standalone`. An iPhone allows browser messages only for a site saved to the home screen as an app. I found none in `apps/web/app` or `public`.
 
 ### 2. For the merge
 
 - **Jobs:** call `announceJob(db, u, { key, body, targetId })` from `lib/server/ops/flow/reach.ts` when a job is done or needs a yes. `key` is for example `<run id>:done`. Nothing calls it yet.
 - **SQL tests:** `insforge/tests/` is not in my list, so the fixture is `apps/web/lib/reach/flow-reach.sql`, in the same shape. Please copy it to `insforge/tests/flow-reach.sql`, or CI will not run it.
 - **Tick:** the server's own work calls `flow_reach` with the all-zero id, because the walk's InsForge stand-in cannot pass a null id. A null owner is still refused.
-- **Reading other areas:** the SQL reads `tasks`, `time_blocks`, `calendar_events`, `day_plans` and `user_preferences` directly, because the owners' operations are empty on this base. It writes to none of them. It does not use the new `first_step`, `do_on` or `mode` columns yet.
+- **Reading other areas (M3, your decision):** this stays for wave 1, read-only and filtered by the owner. You move it to owner operations in wave 2. The SQL reads `tasks`, `time_blocks`, `calendar_events`, `day_plans` and `user_preferences` directly, because the owners' operations are empty on this base. It writes to none of them. It does not use the new `first_step`, `do_on` or `mode` columns yet.
 - **Other screens:** a new message shows on Today, Reminders and Notifications. The other screens show nothing, because `App.tsx` is frozen.
-- **Sign out:** a browser that was turned on keeps getting that person's messages after sign out, until it is turned off or the next person turns it on. Calling `unsubscribe` on sign out would fix it; that is in `App.tsx`.
+- **Two additions to section 6 of the contract**, both optional: `settings` takes `endpoint` and then also answers `here` (true or false). `unsubscribe` with an address and its keys also drops it for another person; without the right keys it does not.
+- **Sign out:** `sw.js` watches for `/api/auth/insforge/sign-out`. If that path changes, change it there too; the test uses `betaSignOutPath` and will fail. If a page is not under the worker (after a forced reload), the next person's Today, Reminders or Notifications screen does the clean-up instead. The other screens do not mount Reach.
+
+- **Migration changed in place:** `20261223150100_reach-functions.sql` was edited, not followed by a new one, because this branch is not merged. A database that already ran the older version needs `reach_functions.sql` (undo) and then this file.
 
 ### 3. Choices to check
 
 1. Only a tap on "Skip this one" counts as a skip. A message nobody answers does not slow the coach down.
-2. "Half as many" is: hold one, send one. A message about a job is never held, but it counts towards the five.
+2. "Half as many" is: hold one, send one, for every kind. A held message about a job that needs a yes is not sent later; the Jobs screen has to show it.
 3. The last of the five places is kept for the evening, so a day full of blocks gives at most four before it.
 4. A morning plan can still come up to four hours late, an evening wrap-up three hours, "time to start" 15 minutes. After that it is dropped.
 5. A snooze is the same message again and takes no new place in the day. If its block is done by then, or the day is over, it does not come back.
@@ -128,3 +167,8 @@ For browser messages I checked the parts: a message encrypted with invented keys
 ### 4. Look
 
 On Today the coach's message sits below Next up and Tasks, so on a phone the person has to scroll to it. `<Reminders />` in `Today.tsx` belongs to the today area. I suggest moving it to the top.
+
+### 5. Changed in fix round 1
+
+- "In 10 minutes" and "Skip this one" are no longer on the browser message itself. It has no words, so the person answers in Tempo.
+- The push goes to `/notifications` for every kind of message.
