@@ -24,7 +24,7 @@ export function callToday<T = Record<string, unknown>>(op: string, input: Record
 
 type DayState = {
   tasks: { id: string; title: string }[];
-  plan: { mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
+  plan: { date: string; doneKeys: string[]; mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
   load: { minutes: number; limit: number };
 };
 type Cards = { proposals: Proposal[] };
@@ -93,7 +93,19 @@ export function useDay(date: string) {
     );
     return () => clearTimeout(timer);
   }, [undo]);
-  const small = state?.plan.mode === "small";
+  const [saving, setSaving] = useState<{ key: string; done: boolean }>();
+  const small = state?.plan.date === date && state.plan.mode === "small";
+  function onStep(key: string, done: boolean) {
+    run(async () => {
+      setSaving({ key, done });
+      try {
+        const { doneKeys } = await callToday<{ doneKeys: string[] }>("set_step", { date, key, done });
+        set((prev) => prev?.plan.date === date ? { ...prev, plan: { ...prev.plan, doneKeys } } : prev);
+      } finally {
+        setSaving(undefined);
+      }
+    });
+  }
   const pending = cards.some((p) => p.status === "pending");
   const mood = !mock && (
     <section className="day-mood">
@@ -148,36 +160,58 @@ export function useDay(date: string) {
     </section>
   );
   return {
-    mood, proposals, small, undo,
-    titles: state?.tasks.map((t) => t.title) ?? [],
-    taskIds: state?.tasks.map((t) => t.id) ?? [],
+    mood, proposals, undo,
+    small: small && (
+      <SmallSteps
+        titles={state.tasks.map((t) => t.title)}
+        taskIds={state.tasks.map((t) => t.id)}
+        doneKeys={state.plan.doneKeys}
+        saving={saving}
+        onStep={onStep}
+      />
+    ),
   };
 }
 
-export function SmallSteps({ titles, taskIds }: { titles: string[]; taskIds?: string[] }) {
+type StepProps = {
+  titles: string[];
+  taskIds?: string[];
+  doneKeys: string[];
+  saving?: { key: string; done: boolean };
+  onStep: (key: string, done: boolean) => void;
+};
+
+export function SmallSteps({ titles, taskIds, doneKeys, saving, onStep }: StepProps) {
   const defaults = ["Take a sip of water", "Rest your eyes for a moment", "Take one slow breath"];
   return (
     <section className="hero">
       <h2>Three small things</h2>
       <p>Pick any one. It’s fine to stop there.</p>
       <ol className="small-steps">
-        {defaults.map((step, i) => (
-          <li key={taskIds?.[i] ?? step}>
-            <label>
-              <input type="checkbox" />
-              {titles[i] ? (
-                <span>Spend two minutes on <bdi>{titles[i]}</bdi></span>
-              ) : (
-                step
+        {defaults.map((step, i) => {
+          const key = taskIds?.[i] ?? step;
+          const done = doneKeys.includes(key);
+          return (
+            <li key={key}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={saving?.key === key ? saving.done : done}
+                  onChange={(e) => onStep(key, e.target.checked)}
+                />
+                <span>
+                  {titles[i] ? <>Spend two minutes on <bdi>{titles[i]}</bdi></> : step}
+                  {saving?.key === key ? " · Saving…" : done && " · Done for today"}
+                </span>
+              </label>
+              {taskIds?.[i] && (
+                <To screen="tasks" id={taskIds[i]} aria-label={"Open " + titles[i]}>
+                  Open task
+                </To>
               )}
-            </label>
-            {taskIds?.[i] && (
-              <To screen="tasks" id={taskIds[i]} aria-label={"Open " + titles[i]}>
-                Open task
-              </To>
-            )}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

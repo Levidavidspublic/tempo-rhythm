@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { callToday, SmallSteps, useDay } from "./Plan";
+import { callToday, useDay } from "./Plan";
 import { Agenda } from "./Calendar";
 import { HabitStrip } from "./Life";
 import { Reminders } from "./Reach";
@@ -9,7 +9,7 @@ import { Mascot } from "./Zen";
 
 export function Today() {
   const { rows, day, cal, run, mock } = useFlow();
-  const { mood, proposals, small, undo, titles, taskIds } = useDay(day);
+  const { mood, proposals, small, undo } = useDay(day);
   const [skipped, setSkipped] = useState(0);
   const active = rows.tasks.slice().sort(ordered).filter(open);
   const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
@@ -21,7 +21,7 @@ export function Today() {
     return (
       <>
         {mood}
-        <SmallSteps titles={titles} taskIds={taskIds} />
+        {small}
       </>
     );
   return (

@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 import { usePlannerText } from "./Pages";
-import { callToday, BlockEditor, Plan, SmallSteps, useDay } from "./Plan";
+import { callToday, BlockEditor, Plan, useDay } from "./Plan";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
@@ -166,13 +166,11 @@ function PlainDay({ children }: { children: ReactNode }) {
 }
 
 function DayPlan({ day, children }: { day: string; children: ReactNode }) {
-  const { mood, proposals, small, titles, taskIds } = useDay(day);
+  const { mood, proposals, small } = useDay(day);
   return (
     <>
       {mood}
-      {small ? (
-        <SmallSteps titles={titles} taskIds={taskIds} />
-      ) : (
+      {small || (
         <>
           {proposals}
           {children}
