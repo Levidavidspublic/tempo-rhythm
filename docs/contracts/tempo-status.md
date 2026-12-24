@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 11:57 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 12:03 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -11,7 +11,8 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
   wave2/tempo-pages re-reviewing dac3316 (fix round 1 DONE: paste through Milkdown clipboard, inline task kept on cut and copy, text keeps every character, ~~~ fences; walk 86 PASS, 0 FAIL; full test 5,163 pass; Opus re-review running)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
-  wave2/tempo-coach re-reviewing c67c01d (last try DONE: one wording guard, one step check; Astra re-review 2 running; FAIL means parked)
+  wave2/tempo-coach parked c67c01d (three tries used; Astra final re-review FAIL 2: memories bypass the wording guard and search admits everything when the lookup fails; five step inputs pass: mixed Hebrew, Markdown inside a word, 1/0, a trailing line break)
+  wave3/tempo-coach waiting (from c67c01d, own three tries; Opus 5.6 new session, Astra reviews; starts when 2.5 GB of memory is free)
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
@@ -26,6 +27,7 @@ TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the pri
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+12:03 coach wave 2 parked: final re-review FAIL 2. Each round shrank the holes (151 of 151 earlier step inputs and all earlier leaks now right). wave3/tempo-coach starts from c67c01d with its own three tries. DECISIONS: one guard for every source, memories and the coach context included, and it fails closed (no blocks to the model and no search results if the lookup fails); a step passes only in one strict plain shape (ASCII letters, digits, spaces, apostrophes, commas, hyphens, one final period, no line break, no Markdown, no slash or fraction, no other script, at most one amount of 1 or 2 minutes). Memory available fell to 2.1 GB: heavy slots lowered from three to two (~/w/heavy-slots); the coach builder starts when 2.5 GB is free
 11:57 CURSOR READY (supervising chat, three tests): Cursor jobs start only through ~/w/cursor-run.sh (no account plugins; MCP, gh and hosting denied). First Cursor job: review of wave2/tempo-jobs (Astra built, DONE at 9580e53). Pages fix round 1 DONE at dac3316 (walk 86 PASS, 0 FAIL; S4 empty paragraphs left open), Opus re-review running. Seven workers running, memory 7 GB available
 11:41 supervising chat: GO for nine workers (Cursor signed in, grok-4.7-high only; a usage or limit message stops the Cursor lane). New start rule (16e1b92): a worker starts when 2.5 GB of memory is available, not by load; heavy commands stay three at a time. run-bg.sh has a cursor kind now (backed up). Starters run one at a time, 30 s apart. Started: access last round, today fix, jobs; coach re-review 2 running. wave3/tempo-base follow-up DONE at 41104c5, Astra review next. Memory is now the limit (2.6 GB left after the last start), so nine at once may not fit. After the base passes: rooms (Astra), updates (Cursor), keys (Opus), guide (Cursor)
 11:36 supervising chat 11:30: licence is MIT (d5ed286, synced to the boat hub; running branches get it at merge); Opus 5.6 for every Opus worker (already so); six workers. Access re-review FAIL 3. DECISIONS for the last round: a token without a unique session id reads nothing (no fallback to issue and expiry times), sign-out closes the visit in the database even if the provider fails; one SQL call reserves against both the account and the site limit with both rows locked, covering input by its byte length plus full output; the SQL fixture restores the caller's role. Today review FAIL 1. DECISION: Accept sends only the proposal id and the saved zone decides; the card only shows the time in the person's zone. Coach last try DONE at c67c01d, Astra re-review 2 queued. Waiting workers now start one at a time, 3 minutes apart, under load 16
