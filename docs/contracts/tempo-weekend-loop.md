@@ -62,6 +62,33 @@ A day that slips does not stop the next one. The miss is named in that day's rep
 - After three rounds with no progress on one item, it is parked and named in the report. Everything else goes on.
 - A merge that fails its checks does not reach the test link. The link stays on the last merge that passed.
 
+### The loop since 24 December, 16:30
+
+```
+A  BUILD    up to nine branches, each with its own files
+              |
+B  REVIEW   a model from another company tries to break it. PASS or FAIL
+              |  FAIL: fix, three tries, then take the failing part out
+C  PROOF    a script merges it into a trial tree and runs every check
+              |  all true: it is in the draft. One false: nothing moved
+D  LINK     after each merge that a tester can notice, at the latest after five
+              |  the private test link moves to that commit
+E  REAL TRY the supervising chat uses it signed in, real AI model, computer and phone,
+              |  reload, read the rows back. A failure goes to the front of A
+              '--> A again, until the goal line works for real
+
+F  LOOK     shell first, then Today, Coach, Pages, Tasks, Jobs. From the drawing.
+              |  Each one goes through B, C, D and E like a feature
+G  LIVE     one pull request into integration, one from there to release, with
+              every required check, CodeRabbit, the database steps of docs/RELEASE.md,
+              a recorded way back, and a signed-in try of the live site afterwards
+```
+
+- A to E run now. F starts with the shell when the drawing has Amit's yes and the wave 3 base is merged. Screens follow as their feature branches merge, so that nobody polishes a file that is still being built.
+- **G has no yes yet for Tempo.** It needs Amit's word in the chat. It is asked only when E is green for the whole goal line.
+- "Works with a fake model" is not a pass in E. The fake model must send the same shape as the real one, including its last message that carries only the usage numbers.
+- **Demo people** in the local database: a new one with nothing, a busy one with 40 tasks, 15 pages, a full calendar week, memories and jobs, and an admin. Every polish picture is taken with the busy one and the new one. The script refuses a database that is not local.
+
 ## 4. Who does what, and where
 
 **AMIT:** up to six Git trees at the same time, each on Astra or Opus 5.6. One boat machine for Tempo, one for OmniAgent, and the VPS for orchestration only. The details are in [tempo-run.md](tempo-run.md).

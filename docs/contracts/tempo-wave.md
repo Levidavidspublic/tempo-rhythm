@@ -312,6 +312,22 @@ The rules above win over any reference: calm ink and paper, nothing that repeats
 - **Corners:** small on rows, medium on cards, large on sheets. Not one size for all.
 - **Dark:** the same four layers. Higher means lighter, not only a shadow.
 
+**The drawing (AMIT, 24 December, 16:24: "do what I did in OmniAgent for the polishing").** [look/tempo.html](look/tempo.html), opened with `?s=today`, `page`, `phone-today` or `phone-coach`, and `&t=dark`. Computer screens at 1366 by 768, phone at 390 by 844. It shows step 1 and step 2 together. It is a drawing, not code to paste: build it with the app's own parts and tokens. State: SHOWN TO AMIT, waiting for his word. `wave4/tempo-craft-base` starts when he has said yes to it.
+
+What the drawing decides:
+
+1. One thing to do on each screen. It has the only filled button near the top. Everything else is quiet.
+2. The coach speaks first, at the top of Today, in the serif, in one or two sentences, with a reason.
+3. The three things are rows with thin lines. Only the first one opens, and shows one small step with Start and "I'm stuck".
+4. The day is a wooden rule with quarter-hour marks. The red metronome weight on it is "now". The length of a block is its time. Free time is drawn on purpose, with a dashed edge. A block's words are never covered by the line.
+5. Boxes and strokes look drawn by hand. A finished task gets one ink stroke. Nothing moves by itself, and nothing repeats in a rhythm.
+6. The menu shows six places, then agent rooms, what needs a yes, and "More". Nothing is removed: the rest is under More and in Find.
+7. One message box everywhere, in the same shape: text on top, one row under it with add, how hard it thinks, microphone, send. Provider and model names stay in Settings. An answer that used the person's own key says so in its small line.
+8. The coach's answer is plain text on the sheet. Only the person's own message has a soft background. One small line says what the answer used.
+9. A change by the coach is marked in the page, with Keep and Undo beside it.
+10. Something that is not connected says "Not on yet" before it is pressed.
+11. Chat titles are a few whole words and can be renamed. Body text is 17 pixels, small text 15, never under 13 in the menu bar of a phone.
+
 **DONE when**
 - Contrast is at least 4.5 to 1 for text, measured with the texture on. Focus is visible on every layer.
 - No card inside a card on Today, Tasks, Chat, Pages, Jobs. The walk counts it.
