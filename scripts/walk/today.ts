@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { expect, type Page } from "@playwright/test";
+import { expect, type CDPSession, type Page } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
+const overrides = new WeakMap<Page, CDPSession>();
 const cards = "[data-component=ProposalCard][data-status=pending]";
 async function displayedTime(page: Page, ms: number, timeZone?: string) {
   return page.evaluate(({ at, zone }) => new Intl.DateTimeFormat(undefined, {
@@ -34,6 +35,7 @@ export const steps: AreaStep[] = [
       const offset = 12 - new Date().getUTCHours() || 1;
       const timezoneId = "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
       const session = await page.context().newCDPSession(page);
+      overrides.set(page, session);
       await session.send("Emulation.setTimezoneOverride", { timezoneId });
       await rows`update user_preferences set time_zone=${timezoneId} where user_id=${user.id}`;
       const [pref] =
@@ -44,6 +46,10 @@ export const steps: AreaStep[] = [
       const cal = calendar(zone);
       assert.notEqual(cal.time(Date.now()), calendar("UTC").time(Date.now()));
       const date = cal.date(await page.evaluate(() => Date.now()));
+      // The full walk already committed a plan before the browser clock changed.
+      // Seed the same local day as the isolated walk, including its plan clock.
+      await rows`update day_plans set timezone=${zone}
+        where user_id=${user.id} and local_date=${date} and deleted_at is null`;
       const midnight = cal.startOfDay(date);
       const meeting = cal.at(date, "09:00");
       const end = cal.at(date, "10:00");
@@ -177,11 +183,14 @@ export const steps: AreaStep[] = [
     needs: ["drag and reload"],
     async run({ page, button, width, rows, user }) {
       const title = "Sketch" + width;
-      const [block] = await rows`select id,start_minute from time_blocks
+      const [block] = await rows`select id,start_minute,starts_at_ms from time_blocks
         where user_id=${user.id} and title=${title} and deleted_at is null`;
-      const minute = block.start_minute - 15;
+      const target = Number(block.starts_at_ms) - 15 * 60000;
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const minute = minutes(calendar(zone).time(target));
       await button("Move " + title).press("Enter");
       const field = page.getByLabel("New start");
+      await expect(field).toHaveValue(calendar(zone).time(Number(block.starts_at_ms)));
       await field.focus();
       const twelve = await page.evaluate(() => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12);
       const hour = Math.floor(minute / 60);
@@ -191,7 +200,10 @@ export const steps: AreaStep[] = [
       await button("Move time").press("Enter");
       await page.getByText("Time moved.", { exact: true }).waitFor();
       const [saved] = await rows`select start_minute,starts_at_ms from time_blocks where id=${block.id}`;
+      assert.equal(Number(saved.starts_at_ms), target);
+      assert.equal(saved.start_minute, block.start_minute - 15);
       assert.equal(saved.start_minute, minute);
+      console.log(width, "keyboard", zone, block.start_minute, "to", saved.start_minute, new Date(target).toISOString());
       await expect(page.locator("[data-move-id='" + block.id + "']")).toContainText(await displayedTime(page, Number(saved.starts_at_ms)));
     },
   },
@@ -246,7 +258,12 @@ export const steps: AreaStep[] = [
     needs: ["three times"],
     async run({ flow, page, button, width, rows, user }) {
       await flow("today");
-      await rows`update time_blocks set first_step='Pick up a pencil.' where user_id=${user.id} and title=${"Sketch"+width}`;
+      const [sketch] = await rows`update time_blocks b set first_step='Pick up a pencil.'
+        from tasks t where b.user_id=${user.id} and b.task_id=t.id and t.user_id=b.user_id
+        and t.title=${"Sketch"+width} and b.deleted_at is null returning b.id,b.local_date::text as day`;
+      const [read] = await rows`select flow_today(${user.id},'open_day',
+        jsonb_build_object('date',${sketch.day}::text)) as data`;
+      assert.equal(read.data.blocks.find((b: { id: string }) => b.id === sketch.id)?.firstStep, "Pick up a pencil.");
       await button("Mood 1").click();
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
@@ -262,8 +279,9 @@ export const steps: AreaStep[] = [
       assert.equal(plan.mode, "small");
       const checks = page.locator(".small-steps input[type=checkbox]");
       await expect(checks).toHaveCount(3);
-      await checks.first().check();
-      await expect(checks.first()).toBeChecked();
+      const sketchCheck = checks.and(page.getByRole("checkbox", { name: "Sketch" + width }));
+      await sketchCheck.check();
+      await expect(sketchCheck).toBeChecked();
       await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
     },
   },
@@ -498,6 +516,15 @@ export const steps: AreaStep[] = [
       await page.locator(ready).waitFor();
       await button("Pause").waitFor();
       await expect(page.locator(".hero h2")).toHaveText(label);
+    },
+  },
+  {
+    name: "save focus session",
+    needs: ["start and reload"],
+    async run({ button, page }) {
+      await button("Stop").click();
+      await button("Save elapsed time").click();
+      await page.getByLabel("Focus on").waitFor();
     },
   },
   {
@@ -776,6 +803,7 @@ export const steps: AreaStep[] = [
         await expect(page.locator("[data-move-id='" + saved.id + "']")).toContainText(revised);
         console.log(width, screen, "draft retained past start, Cancel restored suggestions, save 200");
       }
+      await page.clock.setSystemTime(new Date());
     },
   },
   {
@@ -783,7 +811,8 @@ export const steps: AreaStep[] = [
     async run({ user, rows, propose, width }) {
       const { dayProposal } = await import("../../apps/web/components/flow/Plan");
       const { editFields, editedPayload } = await import("../../apps/web/components/flow/ProposalCard");
-      let date = calendar("UTC").date();
+      // Reach schedules its own blocks in the week ahead.
+      let date = shift(calendar("UTC").date(), 14);
       for (const [plan, preference] of [
         ["Europe/Paris", "Europe/London"], ["Europe/London", "Europe/Paris"],
         ["UTC", "Etc/GMT-1"], ["Etc/GMT-1", "UTC"],
@@ -815,6 +844,21 @@ export const steps: AreaStep[] = [
         }
         console.log(width, plan, preference, "SQL title, minutes, start saved");
       }
+    },
+  },
+  {
+    name: "restore browser and plan clocks",
+    async run({ page, rows, user }) {
+      const session = overrides.get(page);
+      if (session) {
+        await session.send("Emulation.setTimezoneOverride", { timezoneId: "" });
+        await session.detach();
+        overrides.delete(page);
+      }
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      await rows`update day_plans set timezone=${zone}
+        where user_id=${user.id} and local_date=${calendar(zone).date()} and deleted_at is null`;
     },
   },
 ];
