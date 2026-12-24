@@ -69,6 +69,29 @@ export function newResultCards(cards: Proposal[], held: string[] | null) {
   return cards.filter((p) => p.status !== "pending" || !held.includes(p.id));
 }
 
+/** null before the first sort, empty during a sort or after a failure. */
+export function groupCards(cards: Proposal[], result: string[] | null) {
+  if (!result) return { fresh: cards, before: [], decided: [] };
+  const byId = new Map(cards.map((p) => [p.id, p]));
+  const outside = cards.filter((p) => !result.includes(p.id));
+  return {
+    fresh: result.flatMap((id) => byId.get(id) ?? []),
+    before: outside.filter((p) => p.status === "pending"),
+    decided: outside.filter((p) => p.status !== "pending"),
+  };
+}
+
+export function selectedCards(
+  ids: string[], notes: Record<string, string>, choices: Record<string, boolean>, editing: string[]
+) {
+  const ticks = Object.fromEntries(ids.map((id) => [id, choices[id] ?? startsTicked(id, notes)]));
+  return { ticks, save: tickedToSave(ids, ticks).filter((id) => !editing.includes(id)) };
+}
+
+type Found = { proposals: Proposal[]; already?: { id: string; title: string; twice?: boolean }[] };
+const notesFor = (out: Found) => Object.fromEntries((out.already ?? []).map((row) =>
+  [row.id, row.twice ? "You wrote this twice" : alreadyNote(row.title)]));
+
 /** What the screen says after sorting. It changes with every decision about those cards. */
 export function sortedWords(ids: string[], cards: Proposal[]) {
   if (!ids.length) return "No cards this time. Your words are still here.";
@@ -83,75 +106,99 @@ export function sortedWords(ids: string[], cards: Proposal[]) {
  * after leaving the screen or a reload, and so is Undo for as long as it works.
  */
 export function useCards(off: boolean, id: string | null = null) {
+  const { cal } = useFlow();
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [cards, set] = useState<Proposal[]>([]);
   const [failed, setFailed] = useState(false);
-  const add = useCallback((more: Proposal[]) => set((shown) => addCards(shown, more)), []);
+  const add = useCallback((out: Found) => {
+    set((shown) => addCards(shown, out.proposals));
+    setNotes((was) => {
+      const next = { ...was };
+      for (const p of out.proposals) delete next[p.id];
+      return { ...next, ...notesFor(out) };
+    });
+  }, []);
   const turn = useRef(0);
   /** `fresh` drops the waiting cards on the screen first, because newer ones took their place. */
   const load = useCallback(async (fresh = false) => {
     if (off) return;
     const mine = ++turn.current;
-    type Found = { proposals: Proposal[] };
     try {
       // One after the other: a card that is accepted between the two is then in both, never in neither.
-      const waiting = await callFlow<Found>("capture", "proposals.list", { status: "pending", from: { area: "capture", id } });
+      const waiting = id === null
+        ? await callFlow<Found>("capture", "waiting", { timeZone: cal.timeZone })
+        : await callFlow<Found>("capture", "proposals.list", { status: "pending", from: { area: "capture", id } });
       const undoable = await callFlow<Found>("capture", "undoable", { id });
       if (mine !== turn.current) return;
       const found = openCards(waiting.proposals, undoable.proposals, Date.now());
       set((shown) => addCards(fresh ? shown.filter((p) => p.status !== "pending") : shown, found));
+      setNotes((was) => ({ ...notesFor(waiting), ...was }));
       setFailed(false);
     } catch {
       if (mine === turn.current) setFailed(true);
     }
-  }, [off, id]);
+  }, [off, id, cal.timeZone]);
   useEffect(() => void load(), [load]);
   const change = (next: Proposal) =>
     set((shown) => shown.map((p) => (p.id === next.id ? next : p)));
-  return { cards, add, change, load, failed };
+  return { cards, add, change, load, failed, notes };
 }
 
 function Cards({
-  cards,
-  change,
-  already,
-  ticks,
-  onTick,
-  onAcceptAll,
-}: Pick<ReturnType<typeof useCards>, "cards" | "change"> & {
-  already?: Record<string, string>;
-  ticks?: Record<string, boolean>;
-  onTick?: (id: string, on: boolean) => void;
-  onAcceptAll?: () => void;
+  cards, change, notes, hasBefore, accept,
+}: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes"> & {
+  hasBefore: boolean;
+  accept: (ids: string[]) => void;
 }) {
   const { day } = useFlow();
-  if (!cards.length) return null;
-  const left = cards.filter((p) => p.status === "pending").length;
-  const noted = already ?? {};
-  const chosen = ticks ?? {};
+  const [choices, choose] = useState<Record<string, boolean>>({});
+  const [editing, setEditing] = useState<string[]>([]);
+  const list = useRef<HTMLUListElement>(null);
+  const pending = cards.filter((p) => p.status === "pending").map((p) => p.id);
+  const { ticks, save } = selectedCards(pending, notes, choices, editing);
+  // ProposalCard owns the edit state. Observe the actual forms so keyboard and pointer edits agree.
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (!node) return;
+    const sync = () => {
+      const ids = [...node.querySelectorAll("form")].map((form) => form.closest("li")!.dataset.id!);
+      setEditing((was) => was.join() === ids.join() ? was : ids);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(node, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
   return (
     <section className="capture-cards" aria-labelledby="capture-cards">
       <h2 id="capture-cards">Your cards</h2>
       <output className="quiet">
-        {left
-          ? `Waiting for your yes: ${left}. Only what you accept is saved.`
-          : "Nothing is waiting. You went through all of them."}
+        {pending.length
+          ? `Waiting for your yes: ${pending.length}. Only what you accept is saved.`
+          : !hasBefore && "Nothing is waiting. You went through all of them."}
       </output>
-      {onAcceptAll && left > 0 && (
-        <Button className="primary" onClick={onAcceptAll}>
-          Accept all
+      {pending.length > 0 && (
+        <Button className="primary" disabled={!save.length} onClick={() => accept(save)}>
+          Accept {save.length}
         </Button>
       )}
-      <ul>
+      {!!editing.length && (
+        <output>{editing.length === 1 ? "One card is still being edited." : `${editing.length} cards are still being edited.`}</output>
+      )}
+      <ul ref={list}>
         {cards.map((p) => (
           <li key={p.id} data-id={p.id}>
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
-            {noted[p.id] && p.status === "pending" && <p>{alreadyNote(noted[p.id])}</p>}
-            {onTick && p.status === "pending" && (
+            {p.status === "pending" && notes[p.id] && <p>{notes[p.id]}</p>}
+            {p.status === "pending" && (
               <label>
                 <input
                   type="checkbox"
-                  checked={chosen[p.id] ?? startsTicked(p.id, noted)}
-                  onChange={(e) => onTick(p.id, e.target.checked)}
+                  checked={ticks[p.id]}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    choose((was) => ({ ...was, [p.id]: checked }));
+                  }}
                 />
                 Save this
               </label>
@@ -168,7 +215,8 @@ function Cards({
 function FromBefore({
   cards,
   change,
-}: Pick<ReturnType<typeof useCards>, "cards" | "change">) {
+  notes,
+}: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes">) {
   const { day } = useFlow();
   if (!cards.length) return null;
   return (
@@ -176,7 +224,8 @@ function FromBefore({
       <summary>{`From before (${cards.length})`}</summary>
       <ul>
         {cards.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} data-id={p.id}>
+            {notes[p.id] && <p>{notes[p.id]}</p>}
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
           </li>
@@ -206,52 +255,34 @@ export function Capture() {
     drafts.flush();
   }, [drafts, text, rows, keep, noteId, planDay, saved]);
   const accepted = rows.filter((r) => r.decision === "keep");
-  const { cards, add, change, load, failed } = useCards(mock);
+  const { cards, add, change, load, failed, notes } = useCards(mock);
   const [sorting, setSorting] = useState(false);
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
-  const [held, setHeld] = useState<string[] | null>(null);
-  const [already, setAlready] = useState<Record<string, string>>({});
-  const [ticks, setTicks] = useState<Record<string, boolean>>({});
+  const [result, setResult] = useState<string[] | null>(null);
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
-  const before = fromBeforeCards(cards, held);
-  const fresh = newResultCards(cards, held);
+  const { before, fresh, decided } = groupCards(cards, result);
   // Not through run(): it would say "Saved", and sorting saves nothing.
   async function sort() {
-    setHeld(cards.filter((p) => p.status === "pending").map((p) => p.id));
+    setResult([]);
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<{
-        proposals: Proposal[];
-        later: string[];
-        already?: { id: string; title: string }[];
-      }>("capture", "split", {
+      const out = await callFlow<Found & { later: string[] }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
-      add(out.proposals);
-      // Cards that came back as this result stay in the new list. Only ones that did not come back stay under From before.
-      setHeld((was) => (was ?? []).filter((id) => !out.proposals.some((p) => p.id === id)));
-      const notes = Object.fromEntries((out.already ?? []).map((row) => [row.id, row.title]));
-      setAlready(notes);
-      setTicks((was) => {
-        const next = { ...was };
-        for (const p of out.proposals) if (next[p.id] === undefined) next[p.id] = startsTicked(p.id, notes);
-        return next;
-      });
-      setSorted({ ids: out.proposals.map((p) => p.id), later: out.later });
+      add(out);
+      const ids = out.proposals.map((p) => p.id);
+      setResult(ids);
+      setSorted({ ids, later: out.later });
     } catch (error) {
       run(() => Promise.reject(error));
     } finally {
       setSorting(false);
     }
   }
-  async function acceptAll() {
-    const ids = tickedToSave(
-      fresh.filter((p) => p.status === "pending").map((p) => p.id),
-      ticks
-    );
+  function acceptAll(ids: string[]) {
     run(async () => {
       for (const id of ids) {
         const out = await callFlow<{ proposal: Proposal }>("capture", "proposals.accept", { id });
@@ -360,15 +391,17 @@ export function Capture() {
             <Button onClick={() => load()}>Try again</Button>
           </p>
         )}
-        <Cards
-          cards={fresh}
-          change={change}
-          already={already}
-          ticks={ticks}
-          onTick={held ? (id, on) => setTicks((was) => ({ ...was, [id]: on })) : undefined}
-          onAcceptAll={held ? acceptAll : undefined}
-        />
-        <FromBefore cards={before} change={change} />
+        {!!fresh.length && (
+          <Cards cards={fresh} change={change} notes={notes} hasBefore={!!before.length} accept={acceptAll} />
+        )}
+        <FromBefore cards={before} change={change} notes={notes} />
+        {!!decided.length && (
+          <section>
+            <h2>Earlier decisions</h2>
+            {decided.map((p) => <ProposalCard key={p.id} proposal={p} area="capture" onChange={change} />)}
+            {decided.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
+          </section>
+        )}
       </>
     );
   return (

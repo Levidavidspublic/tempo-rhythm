@@ -2,7 +2,7 @@
 
 ## fix/tempo-capture-again (24 December)
 
-A second dump names what the person already has. The server matches saved open tasks and waiting cards. Small words, case, punctuation and word order do not matter. A match is never dropped and never merged. The card says "You already have this" with the saved title, and starts unticked. Accept all saves only ticked cards. Old unanswered cards go under a closed heading "From before (n)" as soon as a new text is sent. Account B's tasks never match account A.
+A second dump names what the person already has. The server matches saved open tasks and waiting cards. Small words, case, punctuation and word order do not matter. A match is never dropped and never merged. The card says "You already have this" with the saved title, and starts unticked. Numbers and “from” count. Events and planned tasks compare days in the person’s time zone. Sorting again and reloading both check the waiting cards against saved tasks and earlier cards. A second occurrence in one text says “You wrote this twice” and starts unticked. The Accept button counts ticked cards outside open edit forms. It leaves edits in place. Only IDs returned by the latest sort belong under Your cards. Other unanswered cards, including late arrivals, go under a closed heading "From before (n)" as soon as a new text is sent. Account B's tasks never match account A.
 
 The builder does not mark this work as passed.
 

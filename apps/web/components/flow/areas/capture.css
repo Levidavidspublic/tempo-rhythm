@@ -44,9 +44,13 @@
 .tf[data-tempo-flow] .capture-from-before > summary {
   cursor: pointer;
 }
-.tf[data-tempo-flow] .capture-from-before > ul,
-.tf[data-tempo-flow] .capture-cards li > label {
+.tf[data-tempo-flow] .capture-from-before > ul {
   display: grid;
+  gap: var(--tp-space-3);
+}
+.tf[data-tempo-flow] .capture-cards li > label {
+  display: inline-flex;
+  align-items: center;
   gap: var(--tp-space-3);
 }
 .tf[data-tempo-flow] .capture-from-before > ul {
