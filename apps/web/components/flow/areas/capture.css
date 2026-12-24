@@ -24,6 +24,13 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.tf[data-tempo-flow] .break-down ol {
+.tf[data-tempo-flow] :is(.break-down ol, .capture ul) {
+  margin: var(--tp-space-3) 0;
   padding-inline-start: var(--tp-space-6);
+}
+.tf[data-tempo-flow] .break-down ol {
+  list-style: decimal;
+}
+.tf[data-tempo-flow] .capture ul {
+  list-style: disc;
 }

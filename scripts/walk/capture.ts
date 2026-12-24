@@ -162,32 +162,35 @@ export const steps: AreaStep[] = [
       const { proposals } = await ask("propose", { from: { area: "capture", id: null }, items: [item(`Private card ${width}`), item(`Private task ${width}`)] });
       const [waiting, done] = proposals as Proposal[];
       const { savedId } = await ask("accept", { id: done.id });
-      // Through the API, with the owner named in the input too.
-      const asOther = { u: other.id, userId: other.id };
-      const list = await api("capture", "proposals.list", { ...asOther, from: { area: "capture" } });
-      const mine = await rows`select id from flow_proposals where user_id = ${user.id}`;
-      assert(list.data.proposals.length > 0);
-      for (const p of list.data.proposals as Proposal[]) assert(mine.some((row: { id: string }) => row.id === p.id));
-      assert.deepEqual(await api("capture", "break_down", { ...asOther, taskId: savedId, level: 3 }), { status: 404, data: { error: "missing" } });
-      for (const id of [waiting.id, done.id])
-        for (const op of ["accept", "reject", "undo"])
-          assert.equal((await api("capture", "proposals." + op, { ...asOther, id })).status, 404);
-      // Steps cannot be added to someone else's task, not even through an edited card of my own.
-      const [own] = await walk.propose([{ kind: "task", title: "Mine", payload: { title: "Mine" }, confidence: 1, why: null }], { area: "capture", id: "mine" });
-      const steal = { taskId: savedId, title: `Private task ${width}`, checklist: [{ id: "1", text: "x", completed: false }] };
-      assert.equal((await api("capture", "proposals.accept", { id: own.id, payload: steal })).status, 404);
-      await api("capture", "proposals.reject", { id: own.id });
-      const [theirs] = await rows`select checklist, do_on::text as day from tasks where id = ${savedId}`;
-      assert.deepEqual({ ...theirs }, { checklist: null, day: "2027-01-06" });
-      // Through the screens.
-      for (const path of ["brain-dump", "today", "tasks"]) {
-        await walk.flow(path);
-        if (path === "brain-dump") await page.locator('[data-component="ProposalCard"], .capture').first().waitFor();
-        await expect(page.getByText(`Private ${path === "brain-dump" ? "card" : "task"} ${width}`)).toHaveCount(0);
+      try {
+        // Through the API, with the owner named in the input too.
+        const asOther = { u: other.id, userId: other.id };
+        const list = await api("capture", "proposals.list", { ...asOther, from: { area: "capture" } });
+        const mine = await rows`select id from flow_proposals where user_id = ${user.id}`;
+        assert(list.data.proposals.length > 0);
+        for (const p of list.data.proposals as Proposal[]) assert(mine.some((row: { id: string }) => row.id === p.id));
+        assert.deepEqual(await api("capture", "break_down", { ...asOther, taskId: savedId, level: 3 }), { status: 404, data: { error: "missing" } });
+        for (const id of [waiting.id, done.id])
+          for (const op of ["accept", "reject", "undo"])
+            assert.equal((await api("capture", "proposals." + op, { ...asOther, id })).status, 404);
+        // Steps cannot be added to someone else's task, not even through an edited card of my own.
+        const [own] = await walk.propose([{ kind: "task", title: "Mine", payload: { title: "Mine" }, confidence: 1, why: null }], { area: "capture", id: "mine" });
+        const steal = { taskId: savedId, title: `Private task ${width}`, checklist: [{ id: "1", text: "x", completed: false }] };
+        assert.equal((await api("capture", "proposals.accept", { id: own.id, payload: steal })).status, 404);
+        await api("capture", "proposals.reject", { id: own.id });
+        const [theirs] = await rows`select checklist, do_on::text as day from tasks where id = ${savedId}`;
+        assert.deepEqual({ ...theirs }, { checklist: null, day: "2027-01-06" });
+        // Through the screens.
+        for (const path of ["brain-dump", "today", "tasks"]) {
+          await walk.flow(path);
+          if (path === "brain-dump") await page.locator('[data-component="ProposalCard"], .capture').first().waitFor();
+          await expect(page.getByText(`Private ${path === "brain-dump" ? "card" : "task"} ${width}`)).toHaveCount(0);
+        }
+      } finally {
+        // The next walk signs in as the other tester, so nothing invented stays in that account.
+        await ask("reject", { id: waiting.id });
+        await ask("undo", { id: done.id });
       }
-      // The next walk signs in as the other tester, so nothing invented stays in that account.
-      await ask("reject", { id: waiting.id });
-      await ask("undo", { id: done.id });
       await walk.flow("brain-dump");
       // The empty box, and a text that must not go to the AI.
       const calls: string[] = [];
