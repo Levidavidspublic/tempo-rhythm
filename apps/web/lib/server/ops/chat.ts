@@ -34,7 +34,7 @@ import {
   modelOptions,
 } from "../../ai/models";
 import { type ChatMessage, type ProviderDeps, plainError } from "../../ai/provider";
-import { retiredWordings, taskWithoutRetired, tellsRetired, withoutRetired } from "../../ai/retired-guard";
+import { retiredGuard, retiredWordings, taskWithoutRetired, tellsRetired, withoutRetired } from "../../ai/retired-guard";
 import { searchQueryOf } from "../../coach-threads";
 import type { Proposal } from "../../insforge/flow/contract";
 import {
@@ -224,8 +224,8 @@ async function historyOp(
       const chats = parseThreadSummaries(out.chats);
       if (!q) return { chats };
       // Search results do not bring a retired fact back. The full list still shows every chat.
-      const { retired } = await flowSql(deps.db, "flow_coach", u, "clean", { turns: [] }).catch(() => ({ retired: null }));
-      return { chats: withoutRetired(chats, retiredWordings(retired)) };
+      const retired = await flowSql(deps.db, "flow_coach", u, "retired", {}).then(retiredWordings, () => []);
+      return { chats: withoutRetired(chats, retired) };
     }
     if (!isChatId(a.id)) return { error: "Pick a chat first.", code: "bad_input" };
     if (a.op === "open") return { chat: await openChat(u, a.id, deps) };
@@ -246,14 +246,17 @@ async function cleanHistory(
   u: string,
   history: ChatMessage[],
   ids: (string | null)[],
-  deps: ChatDeps
+  deps: ChatDeps,
+  guard: ReturnType<typeof retiredGuard>
 ): Promise<ChatMessage[]> {
   if (!history.length) return history;
   try {
     const turns = history.map(({ content }, i) => ({ content, id: ids[i] ?? null }));
-    const { keep, retired } = await flowSql(deps.db, "flow_coach", u, "clean", { turns });
+    const checked = await flowSql(deps.db, "flow_coach", u, "clean", { turns });
+    const { keep } = checked;
     if (!Array.isArray(keep) || keep.length !== history.length) return [];
-    const out = retiredWordings(retired);
+    const out = await guard(checked);
+    if (!out) return [];
     return history.map((turn, i) =>
       keep[i] === true && !tellsRetired(turn, out) ? turn : { ...turn, content: HIDDEN_TURN }
     );
@@ -301,7 +304,8 @@ export async function chatOp(
     history = parseHistory(saved.turns.map(({ role, content }) => ({ role, content })));
     ids = saved.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null));
   }
-  history = await cleanHistory(u, history, ids, deps);
+  const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
+  history = await cleanHistory(u, history, ids, deps, guard);
 
   const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
     chatWithBudget(
@@ -318,46 +322,40 @@ export async function chatOp(
   const stuck = stuckTurn(text, history);
   if (stuck) {
     out = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-    const { task, dial, retired } = await flowSql(deps.db, "flow_coach", u, "stuck", { text: stuck.text.slice(0, 4000) }).catch(
-      () => ({ task: null, dial: COACH_DIAL_DEFAULT, retired: null })
-    );
-    const guarded = taskWithoutRetired(task as StuckTask | null, retiredWordings(retired));
-    const step = await stuckStep({ ...stuck, task: guarded, dial: readDial(dial) }, async (messages) => {
+    const given: Record<string, unknown> = await flowSql(deps.db, "flow_coach", u, "stuck", {
+      text: stuck.text.slice(0, 4000),
+    }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
+    const task = taskWithoutRetired(given.task as StuckTask | null, await guard(given));
+    const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial) }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
     memory.text = stepReply(step);
   } else {
     // P09: sources that match the question. A failed search just means no sources.
-    // Each reply brings the retired wordings it has to be checked against, so there are no hits without them. The hits
-    // are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
-    const outNow = new Set<string>();
+    // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
+    const rows = async (raw: Record<string, unknown>, keys: string[]) => {
+      const retired = await guard(raw);
+      const kept = keys.map((key) => [key, Array.isArray(raw[key]) ? withoutRetired(raw[key], retired) : raw[key]]);
+      return { ...raw, ...Object.fromEntries(kept) };
+    };
+    let retired: string[] | null = [];
     const search: Rpc = async (name, args) => {
       const raw = await deps.db(name, args);
-      const own = retiredWordings(raw.retired);
-      for (const wording of own) outNow.add(wording);
-      const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, own) : rows);
-      return { ...raw, hits: kept(raw.hits), failed: kept(raw.failed) };
+      retired = await guard(raw);
+      return rows(raw, ["hits", "failed"]);
     };
-    const [sources, { known: all, dial }] = await Promise.all([
+    const [sources, { known, dial }] = await Promise.all([
       searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
-      flowSql(deps.db, "flow_coach", u, "context", { text }).then(
-        (out) => {
-          for (const wording of retiredWordings(out.retired)) outNow.add(wording);
-          return { known: parseCoachContext(out), dial: readDial(out.dial) };
-        },
-        () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
-      ),
+      // The facts themselves are the live rows, also one that holds an older wording ("I am Will from Brighton").
+      flowSql(deps.db, "flow_coach", u, "context", { text })
+        .then((raw) => rows(raw, ["tasks", "notes"]))
+        .then(
+          (out) => ({ known: parseCoachContext(out), dial: readDial(out.dial) }),
+          () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
+        ),
     ]);
-    const retired = [...outNow];
-    history = history.map((turn) => (tellsRetired(turn, retired) ? { ...turn, content: HIDDEN_TURN } : turn));
     found = { items: withoutRetired(sources.items, retired), failed: withoutRetired(sources.failed, retired) };
-    // The facts themselves are the live rows, also one that holds an older wording ("I am Will from Brighton").
-    const known = {
-      memories: all.memories,
-      tasks: withoutRetired(all.tasks, retired),
-      notes: withoutRetired(all.notes, retired),
-    };
     const system = [
       SYSTEM,
       dialMessage(dial),

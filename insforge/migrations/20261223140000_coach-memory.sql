@@ -111,6 +111,11 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
   from public.memories o left join public.messages m on m.id=o.source_message_id and m.user_id=u
   where o.user_id=u and o.room_id is null
 $$;
+-- How many facts are retired. Each reply with rows for the AI says it, so the server knows that it needs the wordings.
+create function public.coach_guarded(u uuid) returns bigint
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select count(*) from public.memories where user_id=u and room_id is null and deleted_at is not null
+$$;
 -- The message a proposed fact came from: the person's last one in that chat when the proposal was made.
 create function public.coach_source(u uuid, proposal uuid) returns uuid
 language sql stable set search_path = pg_catalog, pg_temp as $$
@@ -173,12 +178,13 @@ begin
 end $$;
 
 -- Server only. u is the owner the server read from the session. A refusal is {error: FailureCode}.
--- context, stuck and clean also answer retired (coach_gone), in the same reply as what it guards. Server only.
+--   retired:  {}                   {gone, live}: the wordings for the guard (coach_gone)
+-- context, stuck, clean and source_context also answer guarded: how many facts are retired. Never which.
 --   context:  {text}               {memories, tasks, notes, dial}: what may help to answer text, each with its id
 --   remember: {content, replaces?} {memory}. The person's own words, saved at once. A correction hides the old one
 --   stuck:    {taskId?, text?}     {task, dial}. task is null when none fits. The server asks the AI for the step
 --   clean:    {turns: [{content, id?}]} {keep: [boolean]}, false for a turn that tells a retired fact
--- dial is how much the person lets the coach push, 0 to 10. clean and dial are for our own server code: the route
+-- dial is how much the person lets the coach push, 0 to 10. clean, retired and dial are for our own server code: the route
 -- lets neither through.
 create or replace function public.flow_coach(u uuid, op text, a jsonb) returns jsonb
 language plpgsql set search_path = pg_catalog, pg_temp as $$
@@ -196,7 +202,7 @@ begin
 
   if op = 'context' then
     words := public.coach_words(public.flow_proposal_text(a,'text',8000,true));
-    return jsonb_build_object('dial',dial,'retired',public.coach_gone(u),
+    return jsonb_build_object('dial',dial,'guarded',public.coach_guarded(u),
       'memories',coalesce((select jsonb_agg(public.coach_memory_json(x.r) order by x.hits desc,x.changed desc,x.id) from (
         select r,r.id,r.updated_at changed,public.coach_shared(words,public.coach_words(r.content)) hits
         from public.memories r where r.user_id=u and r.deleted_at is null and r.room_id is null
@@ -259,14 +265,15 @@ begin
         order by public.coach_shared(words,public.coach_words(r.title))::real/cardinality(public.coach_words(r.title)) desc,
           r.updated_at desc,r.id limit 1;
     end if;
-    return jsonb_build_object('dial',dial,'retired',public.coach_gone(u),'task',case when t.id is not null then jsonb_build_object('id',t.id,'title',t.title,
+    return jsonb_build_object('dial',dial,'guarded',public.coach_guarded(u),'task',case when t.id is not null then jsonb_build_object('id',t.id,'title',t.title,
       'description',left(t.description,2000),'checklist',t.checklist) end);
   end if;
 
+  if op = 'retired' then return public.coach_gone(u); end if;
   if op = 'clean' then
     if jsonb_typeof(a->'turns') is distinct from 'array' or jsonb_array_length(a->'turns') > 50
       then raise invalid_parameter_value; end if;
-    return jsonb_build_object('retired',public.coach_gone(u),'keep',coalesce((
+    return jsonb_build_object('guarded',public.coach_guarded(u),'keep',coalesce((
       with gone as materialized (select * from public.coach_retired(u)),
         -- The saved message is whole, the turn may be cut short.
         turns as materialized (select n,(x->>'id')::uuid k,public.coach_wording(coalesce(kept.content,x->>'content')) w
@@ -349,7 +356,7 @@ begin
    where user_id=u and archived_at is null and status='failed'
      and ((cid is not null and conversation_id=cid) or (conversation_id is null and created_at>=cutoff))
    order by created_at desc, id limit 5) l;
- return jsonb_build_object('hits',hits,'failed',failed,'retired',public.coach_gone(u),'vector',exists(
+ return jsonb_build_object('hits',hits,'failed',failed,'guarded',public.coach_guarded(u),'vector',exists(
    select 1 from information_schema.columns
    where table_schema='public' and table_name='source_chunks' and column_name='embedding'));
 end $$;
@@ -360,6 +367,7 @@ revoke execute on function
   public.coach_wording(text),
   public.coach_retired(uuid),
   public.coach_gone(uuid),
+  public.coach_guarded(uuid),
   public.coach_tells(text,uuid,record),
   public.coach_source(uuid,uuid),
   public.coach_memory_json(public.memories),

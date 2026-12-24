@@ -89,6 +89,7 @@ end $$;
 
 drop function public.coach_source(uuid,uuid);
 drop function public.coach_tells(text,uuid,record);
+drop function public.coach_guarded(uuid);
 drop function public.coach_gone(uuid);
 drop function public.coach_retired(uuid);
 drop function public.coach_wording(text);

@@ -1,12 +1,12 @@
 // Operations of the coach area (docs/contracts/tempo-wave.md section 6): stuck, context, remember.
-// Every other name is refused here, also the ones our own server code uses in SQL (clean).
+// Every other name is refused here, also the ones our own server code uses in SQL (clean, retired).
 // SQL: insforge/migrations/20261223140000_coach-memory.sql.
 import "../../../ai/fakes/coach";
 import { fail, validId } from "../../../insforge/flow/contract";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
 import { readStuck, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
-import { retiredWordings, taskWithoutRetired, withoutRetired } from "../../../ai/retired-guard";
+import { retiredGuard, taskWithoutRetired, withoutRetired } from "../../../ai/retired-guard";
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
@@ -25,10 +25,12 @@ function givenId(input: Input, key: string) {
 }
 
 export const coach: AreaHandler = async ({ u, op, input, db }) => {
+  const guard = retiredGuard(() => flowSql(db, "flow_coach", u, "retired", {}));
   if (op === "context") {
     const text = needed(input, "text", 8000);
-    const { memories, tasks, notes, retired } = await flowSql(db, "flow_coach", u, op, { text });
-    const out = retiredWordings(retired);
+    const found = await flowSql(db, "flow_coach", u, op, { text });
+    const { memories, tasks, notes } = found;
+    const out = await guard(found);
     const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, out) : rows);
     return { memories, tasks: kept(tasks), notes: kept(notes) };
   }
@@ -43,8 +45,9 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   const taskId = givenId(input, "taskId");
   const state = readStuck(given(input, "text", 20000) ?? "");
   if ((!taskId && !state.text) || state.text.length > 4000) return fail("validation");
-  const { task, dial, retired } = await flowSql(db, "flow_coach", u, op, { ...(taskId ? { taskId } : {}), text: state.text });
-  const out = retiredWordings(retired);
+  const found = await flowSql(db, "flow_coach", u, op, { ...(taskId ? { taskId } : {}), text: state.text });
+  const { task, dial } = found;
+  const out = await guard(found);
   const guarded = {
     text: state.text,
     done: withoutRetired(state.done, out),
