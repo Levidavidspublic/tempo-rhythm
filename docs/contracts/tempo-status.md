@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 11:36 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 11:41 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -11,21 +11,22 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
   wave2/tempo-pages fixing 7e7dced (Opus review FAIL 2: pasted Markdown saved as escaped text, cut and paste of an inline task loses it; K1-K7 all pass, K7 1280 timeout was load; fix round 1, attempt 2 of 3; Astra)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
-  wave2/tempo-coach re-reviewing c67c01d (last try DONE: one wording guard, one step check; Astra re-review 2 waits for load under 16; FAIL means parked)
+  wave2/tempo-coach re-reviewing c67c01d (last try DONE: one wording guard, one step check; Astra re-review 2 running; FAIL means parked)
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave2/tempo-access fixing 860a523 (Astra re-review FAIL 3: same-second tokens share a session, both money limits can be passed by input size or two calls at once, the access SQL file fails as postgres; fix round 2 of 2, the last; Opus)
-  wave2/tempo-today fixing f1c5c62 (Opus review FAIL 1: Accept fails when the plan was saved in another time zone; fix round 1, attempt 2 of 3; Astra)
-  wave2/tempo-jobs waiting (route ready; its tree was missing at the first start, now made from 1626feb; Astra; starts when load is under 16)
+  wave2/tempo-today fixing f1c5c62 (Opus review FAIL 1: Accept fails when the plan was saved in another time zone; fix round 1, attempt 2 of 3; Astra, running)
+  wave2/tempo-jobs building from 1626feb (the planner knows its tools and says what it cannot do; Astra; review Opus)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
-  wave3/tempo-base lead follow-up 4f9f267 (restarted 11:11 as a new session: the resumed one thought the route was done and changed nothing; then Astra review)
+  wave3/tempo-base reviewing 41104c5 (follow-up DONE: frozen-file commit 85a2759, /rooms/<id> and /needs-you for approved sessions only, empty updates tick, decisions marked confirmed; walk 300 PASS, 4 FAIL = the known 4; Astra review waits for memory)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
 TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the private address at 390 and 1280 (sign-in, brain dump, Suggest my day, bad day, chat, stuck, morning message, a job). Memory fails: fixed in coach. Pages not tried yet
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+11:41 supervising chat: GO for nine workers (Cursor signed in, grok-4.7-high only; a usage or limit message stops the Cursor lane). New start rule (16e1b92): a worker starts when 2.5 GB of memory is available, not by load; heavy commands stay three at a time. run-bg.sh has a cursor kind now (backed up). Starters run one at a time, 30 s apart. Started: access last round, today fix, jobs; coach re-review 2 running. wave3/tempo-base follow-up DONE at 41104c5, Astra review next. Memory is now the limit (2.6 GB left after the last start), so nine at once may not fit. After the base passes: rooms (Astra), updates (Cursor), keys (Opus), guide (Cursor)
 11:36 supervising chat 11:30: licence is MIT (d5ed286, synced to the boat hub; running branches get it at merge); Opus 5.6 for every Opus worker (already so); six workers. Access re-review FAIL 3. DECISIONS for the last round: a token without a unique session id reads nothing (no fallback to issue and expiry times), sign-out closes the visit in the database even if the provider fails; one SQL call reserves against both the account and the site limit with both rows locked, covering input by its byte length plus full output; the SQL fixture restores the caller's role. Today review FAIL 1. DECISION: Accept sends only the proposal id and the saved zone decides; the card only shows the time in the person's zone. Coach last try DONE at c67c01d, Astra re-review 2 queued. Waiting workers now start one at a time, 3 minutes apart, under load 16
 11:16 pages Opus review FAIL 2: pasting Markdown saves it as escaped plain text, and cutting and pasting an inline task turns it into the words "Tempo block". K1-K7 all pass at both widths; the 1280 reload timeout was load. DECISIONS for fix round 1 (attempt 2 of 3): paste through Milkdown's clipboard plugin (installed, no new package); the inline task carries its data in the copied HTML, a copy gets a new id, a cut keeps it; ordinary text like 5 * 3 * 2 = 30 and __init__ keeps every character; a ~~~ fence can be typed; the three old browser tests may change only how they find the editor. Access fix round 1 DONE (M1-M8); its admission test patch approved and applied as its own commit; Astra re-review running. Wave 3 base follow-up restarted as a new session. Jobs builder queued for load under 16
 10:52 wave3/tempo-base DONE at 4f9f267. Lead answers: apply its patch to the frozen contract.ts, Zen.tsx, Settings.tsx in one separate commit; open /rooms/<id> and /needs-you for approved sessions (tempo-wave.md section 3); add an empty updates entry to the tick; DECISIONs R1-R6, U1-U7, K1-K5, G1-G6 confirmed. It also found why reach: start fails by day on merged trees: the walk's tick step runs at the real time first and leaves a real morning message. Not load. Its fix moves the tick step; until it merges, merge-proof.sh lists reach: start as known. Load 26: coach last round and today review still wait for load under 16
