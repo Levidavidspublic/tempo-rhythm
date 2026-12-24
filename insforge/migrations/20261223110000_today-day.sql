@@ -1,5 +1,6 @@
 -- Undo: insforge/undo/today_day.sql. flow_today keeps the server-only ACL from wave 0.
 alter table public.day_plans
+  add column done_keys text[] not null default '{}',
   add column mood smallint check (mood between 1 and 5),
   add column mode text not null default 'normal' check (mode in ('normal','small'));
 alter table public.time_blocks
@@ -30,6 +31,7 @@ declare
   minute integer;
   duration integer;
   key_id uuid;
+  step_key text;
   ver bigint;
   m integer;
   plan public.day_plans%rowtype;
@@ -139,6 +141,25 @@ begin
     return jsonb_build_object('plan',jsonb_build_object('id',plan.id,'mood',m,'mode',plan.mode,'date',d));
   end if;
 
+  if op='set_step' then
+    step_key := a->>'key';
+    if step_key is null or jsonb_typeof(a->'done') is distinct from 'boolean'
+      then raise invalid_parameter_value; end if;
+    if step_key not in ('Take a sip of water','Rest your eyes for a moment','Take one slow breath') then
+      select id::text into strict step_key from public.tasks
+        where user_id=u and id=step_key::uuid and deleted_at is null;
+    end if;
+    -- Apply one explicit choice to the latest row, preserving other tabs' steps.
+    update public.day_plans set done_keys=case
+      when not (a->>'done')::boolean then array_remove(done_keys,step_key)
+      when step_key=any(done_keys) then done_keys
+      else array_append(done_keys,step_key) end,
+      updated_at=greatest(stamp,updated_at+1)
+      where user_id=u and local_date=d and deleted_at is null and mode='small'
+      returning * into strict plan;
+    return jsonb_build_object('doneKeys',plan.done_keys);
+  end if;
+
   if op='start_fresh' then
     if d<>(to_timestamp(stamp/1000.0) at time zone zone)::date then raise invalid_parameter_value; end if;
     perform pg_advisory_xact_lock(hashtextextended(u::text,1));
@@ -200,7 +221,7 @@ begin
       select * into fresh from public.today_fresh where user_id=u and local_date=d and until_ms>stamp;
       return jsonb_build_object('plan',jsonb_build_object('id',plan.id,'date',d,'timezone',zone,
         'intention',plan.intention,'topTaskIds',plan.top_task_ids,'mood',plan.mood,
-        'mode',coalesce(plan.mode,'normal'),'undoUntil',fresh.until_ms),
+        'doneKeys',coalesce(plan.done_keys,'{}'),'mode',coalesce(plan.mode,'normal'),'undoUntil',fresh.until_ms),
         'tasks',current_tasks,'later',later,'events',events,'blocks',blocks,
         'load',jsonb_build_object('minutes',total,'limit',case when plan.mode='small' then 15 else 240 end));
     end if;
