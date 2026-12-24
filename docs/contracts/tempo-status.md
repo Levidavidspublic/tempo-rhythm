@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 09:59 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 10:07 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -16,14 +16,17 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
-  wave2/tempo-access building e2e2d06 (goals 13, 14: open sign-up with a waiting list, agent test account; Opus; review Astra)
+  wave2/tempo-access reviewing 31f6daa (goals 13, 14 built; Astra review running)
+  wave2/tempo-today building 1626feb (stuck button, small-day words, dates in words, times from startsAtMs, Suggest my day by the coach and never in the past; Astra; review Opus)
+  wave2/tempo-jobs waiting (the planner knows its tools and says what it cannot do; Astra; review Opus)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
   wave3/tempo-base building 610b2b6 (doors for rooms, updates, keys, guide: own files, menu entries, proxy paths, operation tables; Opus; review Astra)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK up on 610b2b6 since 09:58 (private, same address and data; real model, $5 a day, limit proved again; key in 0 files). Waiting for the supervising chat's check before Amit gets it
+TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the private address at 390 and 1280 (sign-in, brain dump, Suggest my day, bad day, chat, stuck, morning message, a job). Memory fails: fixed in coach. Pages not tried yet
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+10:07 supervising chat tried the link: the front fix works. Seven findings placed by owner: today (stuck button, small-day words, dates, time zone shift, plan never in the past), jobs (planner knows its tools), coach (no "I'll remember" without a row, knows the time now, one step with the real model). wave2/tempo-access DONE at 31f6daa, Astra review running. wave2/tempo-today started; wave2/tempo-jobs next free slot. Craft pass (contract 5a9c11f) after wave 3 base, keys, rooms, updates start
 09:59 link up on 610b2b6. Coach review FAIL 2: each round a new spelling slips past a rule that tries to read English. DECISION: refuse too much, never too little. Wording compares only case and spaces, nothing else mapped. A step passes only as one sentence, no list shape, no repeat word, one time amount of 2 minutes or less; anything else retries, then the safe fallback. Fix round 1 started. Walk on 5d9134d: timeouts on different today/reach steps each run at load 19 to 22; treated as load, recheck when quieter
 09:47 merged fix/tempo-link-front at 0873000 (610b2b6; Astra review PASS: through a forwarder that needs its own cookie, sign-in reaches Today at 390 and 1280, no cookie goes to another origin, no path opened). Link restarting on 610b2b6. wave2/tempo-coach DONE at 4823ee8, Astra review running. wave3/tempo-base started in the free slot. Today and reach walk rerun on 5d9134d: today timed out again under load (three times step), being looked at
 09:32 merged-tree check 5d9134d: install, lint, typecheck, full test, scans, build exit 0; walk 258 PASS, 7 FAIL, 17 NOT RUN. Besides the 4 known: reach start (both widths) and today two tabs (1280), with the machine at load 17 to 22 on 8 cores. Rerunning only today and reach to tell load from a bug. Supervising chat 09:33: motion references (contract section 8) are ideas for wave 3 polish only
