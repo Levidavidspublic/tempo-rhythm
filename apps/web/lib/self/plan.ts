@@ -90,11 +90,13 @@ export type Day = {
 };
 type Span = { from: number; to: number };
 
-/** What is left of today, from the next five minutes on, with five minutes around everything that is planned. */
+/** Time for the AI to answer and for the person to read. A card whose start has passed is gone from the screen. */
+const HEAD_START = 10 * MINUTE;
+/** What is left of today, after a head start, with five minutes around everything that is planned. */
 export function freeTime(day: Day, now: number): Span[] {
   const cal = calendar(day.plan.timezone);
   const step = 5 * MINUTE;
-  let from = (Math.floor(now / step) + 1) * step;
+  let from = Math.ceil((now + HEAD_START) / step) * step;
   const end = cal.startOfDay(new Date(Date.parse(`${day.plan.date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10));
   const busy = [
     ...day.events.flatMap((e) => (e.startsAtMs === null ? [] : [{ from: e.startsAtMs, to: e.endsAtMs ?? e.startsAtMs + 30 * MINUTE }])),

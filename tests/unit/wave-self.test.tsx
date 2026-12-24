@@ -201,15 +201,20 @@ describe("the plan", () => {
   test("free time leaves out the calendar, what is planned, and what is over", () => {
     const block = { title: "x", startsAtMs: at("13:00"), endsAtMs: at("13:30"), taskId: null, status: "planned", bufferMinutes: 10 };
     const spans = (day: Day, now = at("08:02")) => freeTime(day, now).map(({ from, to }) => `${cal.time(from)}-${cal.time(to)}`);
-    expect(spans(dayOf({ blocks: [block] }))).toEqual(["08:05-10:55", "12:05-12:55", "13:45-00:00"]);
-    expect(spans(dayOf({ blocks: [{ ...block, status: "skipped" }] }))).toEqual(["08:05-10:55", "12:05-00:00"]);
+    expect(spans(dayOf({ blocks: [block] }))).toEqual(["08:15-10:55", "12:05-12:55", "13:45-00:00"]);
+    expect(spans(dayOf({ blocks: [{ ...block, status: "skipped" }] }))).toEqual(["08:15-10:55", "12:05-00:00"]);
     expect(spans(dayOf({ events: [event("a", "08:00", "12:00"), event("b", "09:00", "10:00")] }))).toEqual(["12:05-00:00"]);
     expect(spans(dayOf(), at("23:57"))).toEqual([]);
+  });
+  test("the first card does not start while the model still answers or the person still reads", () => {
+    for (const now of ["08:00", "08:04", "08:05"]) expect(freeTime(dayOf(), at(now))[0].from - at(now), now).toBeGreaterThanOrEqual(10 * 60000);
+    expect(readPlan(answer(item({ start: "08:10" })), given()).items).toEqual([]);
+    expect(readPlan(answer(item({ start: "08:15" })), given()).items.length).toBe(1);
   });
   test("the model gets the tasks, the calendar, the mood, the facts, the words and the skill, as data", () => {
     const sent = planMessages(given());
     const text = sent.map((m) => m.content).join("\n");
-    for (const part of ["[T1] Write the grant application, 60 min", "Calendar 11:00-12:00: Kiln visit", "Mood: 2 of 5", "FREE 08:05-10:55", `[M1] ${dayFacts[0]}`, "the walrus = the grant application", "Rule: Never tell me to hurry", "[K1] Slow morning plan", morning])
+    for (const part of ["[T1] Write the grant application, 60 min", "Calendar 11:00-12:00: Kiln visit", "Mood: 2 of 5", "FREE 08:15-10:55", `[M1] ${dayFacts[0]}`, "the walrus = the grant application", "Rule: Never tell me to hurry", "[K1] Slow morning plan", morning])
       expect(text).toContain(part);
     expect(sent.filter((m) => m.role === "user").length).toBe(1);
   });
@@ -314,7 +319,7 @@ const paid = (db: Rpc): Rpc => async (name, args) => (name === "ai_budget" ? { o
 const planned = (w: ReturnType<typeof world>, text = morning) => self({ u: A, op: "plan_day", input: { date: w.date, text, u: B, browserZone: NOON }, db: paid(w.db) });
 const all = (sent: { messages: ChatMessage[] }[]) => sent.flatMap((s) => s.messages.map((m) => m.content)).join("\n");
 /** A time that is still free a moment from now. */
-const soon = () => calendar(NOON).time(Date.now() + 600_000);
+const soon = () => calendar(NOON).time(Date.now() + 1_200_000);
 
 describe("what the coach receives", () => {
   test("the plan gets the facts, the words and at most two skills, for the owner of the session", async () => {
