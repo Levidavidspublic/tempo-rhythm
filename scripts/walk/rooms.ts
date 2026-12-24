@@ -42,7 +42,8 @@ export const steps: AreaStep[] = [
       await button("Save brief").click();
       await button("Edit brief").waitFor();
       await page.getByText(brief, { exact: true }).waitFor();
-      const rooms = await rows`select r.id,b.purpose from rooms r join room_briefs b on r.id=b.room_id
+      const rooms =
+        await rows`select r.id,b.purpose from rooms r join room_briefs b on r.id=b.room_id
         where r.user_id=${user.id} and r.title=${title(width)}`;
       expect(rooms).toHaveLength(1);
       expect(rooms[0].purpose).toBe(brief);
@@ -125,6 +126,8 @@ export const steps: AreaStep[] = [
       await preview.getByText("Show exact input").click();
       await expect(preview.locator("code")).toHaveText(after);
       await expect(preview.locator("code")).toBeVisible();
+      expect(await preview.locator("code").textContent()).toBe(after);
+      await expect(page.locator('[data-sender="agent"]').filter({ hasText: "From paper, as it came." })).toHaveCount(1);
       for (const op of ["decide", "decide_job"]) {
         const res = await page.request.post(beta + "/api/rooms", {
           headers: { "x-tempo-session": "1" },
@@ -208,21 +211,62 @@ export const steps: AreaStep[] = [
       const purpose = page.getByLabel("Purpose", { exact: true });
       await purpose.fill(brief);
       const id = new URL(page.url()).pathname.split("/").at(-1)!;
-      const read = () => rows`select version,purpose,decisions from room_briefs where user_id=${user.id} and room_id=${id}`;
+      const read = () =>
+        rows`select version,purpose,decisions from room_briefs where user_id=${user.id} and room_id=${id}`;
       expect((await read())[0].purpose).toBeNull();
-      await page.getByRole("textbox", { name: "Message", exact: true }).fill("@coach what did we decide?");
+      await page
+        .getByRole("textbox", { name: "Message", exact: true })
+        .fill("@coach what did we decide?");
       await button("Send").click();
       await expect(page.locator('[data-sender="agent"]')).toHaveCount(1);
       const line = { by: "auto", text: "Ship the beta on Friday" };
       await expect.poll(async () => (await read())[0].decisions).toContainEqual(line);
       await button("Save brief").click();
-      await page.getByText("The brief changed while you were typing. Your words are still here. Check them, then save.").waitFor();
+      await page
+        .getByText(
+          "The brief changed while you were typing. Your words are still here. Check them, then save.",
+        )
+        .waitFor();
       await expect(purpose).toHaveValue(brief);
       await expect(page.getByLabel("Decisions", { exact: true })).toHaveValue(line.text);
       await fits(walk);
       await button("Save brief").click();
       await button("Edit brief").waitFor();
-      expect((await read())[0]).toMatchObject({purpose:brief, decisions:[line]});
+      expect((await read())[0]).toMatchObject({ purpose: brief, decisions: [line] });
+    },
+  },
+  {
+    name: "compare both tabs before replacing a purpose",
+    needs: ["save a draft after Tempo updates the brief"],
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      const purpose = page.getByLabel("Purpose", { exact: true });
+      const tab = await page.context().newPage();
+      try {
+        await tab.goto(page.url());
+        await page.getByText(brief, { exact: true }).waitFor();
+        await button("Edit brief").click();
+        await purpose.fill("Keep these words.");
+        for (const saved of ["First revision.", "Second revision."]) {
+          await tab.getByRole("button", { name: "Edit brief" }).click();
+          await tab.getByLabel("Purpose", { exact: true }).fill(saved);
+          await tab.getByRole("button", { name: "Save brief" }).click();
+          await tab.getByRole("button", { name: "Edit brief" }).waitFor();
+          await tab.getByText(saved, { exact: true }).waitFor();
+          await button("Save brief").click();
+          await expect(page.getByText("Saved now", { exact: true })).toBeVisible();
+          await expect(page.getByText(saved, { exact: true })).toBeVisible();
+          await expect(purpose).toHaveValue("Keep these words.");
+          await fits(walk);
+        }
+        await button("Save brief").click();
+        await button("Edit brief").waitFor();
+        const [row] = await rows`select purpose from room_briefs where user_id=${user.id} and room_id=${id}`;
+        expect(row.purpose).toBe("Keep these words.");
+      } finally {
+        await tab.close();
+      }
     },
   },
 ];

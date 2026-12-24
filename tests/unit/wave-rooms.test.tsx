@@ -310,20 +310,37 @@ test("the built walk uses only a local fake app, never on a hosted or live provi
   expect(reviewedTools({ ...local, AI_PROVIDER: "live" })).toEqual([]);
 });
 
-import { briefToDraft, normalizeBrief, rebaseBrief } from "../../apps/web/lib/rooms/brief";
+import {
+  briefToDraft,
+  draftToEdit,
+  normalizeBrief,
+  rebaseBrief,
+} from "../../apps/web/lib/rooms/brief";
 import { RoomBriefView } from "../../apps/web/components/rooms/RoomBrief";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 
 test("stale edits keep my fields and show the other tab's words through repeated changes", () => {
   const base = briefToDraft(null);
   const draft = { ...base, purpose: "My words" };
-  const saved = normalizeBrief({ room_id: first, version: 2, purpose: "Other tab", decisions: ["New line"] })!;
+  const saved = normalizeBrief({
+    room_id: first,
+    version: 2,
+    purpose: "Other tab",
+    decisions: ["New line"],
+  })!;
   const next = rebaseBrief(base, draft, saved);
   expect(next.draft).toEqual({ ...draft, decisions: "New line" });
   expect(next.conflicts).toEqual({ purpose: "Other tab" });
-  const html = renderToStaticMarkup(createElement(LocaleProvider, null, createElement(RoomBriefView, { brief: saved, ...next })));
-  for (const word of ["Saved now", "My words", "Other tab", "New line"]) expect(html).toContain(word);
-  const again = rebaseBrief(briefToDraft(saved), next.draft, { ...saved, version: 3, purpose: "Third" });
+  const html = renderToStaticMarkup(
+    createElement(LocaleProvider, null, createElement(RoomBriefView, { brief: saved, ...next })),
+  );
+  for (const word of ["Saved now", "My words", "Other tab", "New line"])
+    expect(html).toContain(word);
+  const again = rebaseBrief(briefToDraft(saved), next.draft, {
+    ...saved,
+    version: 3,
+    purpose: "Third",
+  });
   expect(again.draft.purpose).toBe("My words");
   expect(again.conflicts.purpose).toBe("Third");
 });
@@ -333,18 +350,33 @@ async function modelReply(text: string) {
   let json = false;
   let prompt = "";
   const adapter = builtinAdapter({
-    userId: u, tools: [write],
+    userId: u,
+    tools: [write],
     chat: async (input) => {
       json = input.json === true;
       prompt = input.messages[0].content;
       return { ...fakeChat(input), text };
     },
   });
-  const reply = await adapter.send({
-    contract: "tempo-room/v1", roomId: first, to: "scribe", verb: "chat", hop: 0,
-    from: { kind: "human", handle: "human" }, text: request, history: [], brief: null,
-  }, { agent: { ...agent, apps: [{ ...grant, write: true }] } as Parameters<typeof adapter.send>[1]["agent"],
-    signal: new AbortController().signal });
+  const reply = await adapter.send(
+    {
+      contract: "tempo-room/v1",
+      roomId: first,
+      to: "scribe",
+      verb: "chat",
+      hop: 0,
+      from: { kind: "human", handle: "human" },
+      text: request,
+      history: [],
+      brief: null,
+    },
+    {
+      agent: { ...agent, apps: [{ ...grant, write: true }] } as Parameters<
+        typeof adapter.send
+      >[1]["agent"],
+      signal: new AbortController().signal,
+    },
+  );
   expect(json).toBe(true);
   expect(prompt).not.toContain("[[tool:");
   expect(prompt).toContain('{"text":"reply"}');
@@ -352,39 +384,97 @@ async function modelReply(text: string) {
 }
 
 test("one model request can be bare, fenced or surrounded by words", async () => {
-  for (const text of [request, "```json\n"+request+"\n```", "Sure. "+request, request+" Done."])
+  for (const text of [
+    request,
+    "```json\n" + request + "\n```",
+    "Sure. " + request,
+    request + " Done.",
+  ])
     expect(await modelReply(text)).toMatchObject(JSON.parse(request));
 });
 
 test("broken or multiple requests never run or print code", async () => {
-  for (const text of [request+request, request.slice(0,-1), "["+request+"]", '{"call":null}',
-    '{"call":{},"call":{"path":"tools.paper.append","value":"x"}}'])
-    expect(await modelReply(text)).toEqual({ kind: "error", text: "I wanted to use an app, but my request was not readable. Nothing was changed. Ask me again." });
+  for (const text of [
+    request + request,
+    request.slice(0, -1),
+    "[" + request + "]",
+    '{"call":null}',
+    '{"call":{},"call":{"path":"tools.paper.append","value":"x"}}',
+  ])
+    expect(await modelReply(text)).toEqual({
+      kind: "error",
+      text: "I wanted to use an app, but my request was not readable. Nothing was changed. Ask me again.",
+    });
 });
 
 test("a JSON example in a spoken answer stays text", async () => {
-  const text = "Here is an example: "+request;
-  expect(await modelReply(JSON.stringify({text}))).toEqual({ kind: "final", text });
+  const text = "Here is an example: " + request;
+  expect(await modelReply(JSON.stringify({ text }))).toEqual({ kind: "final", text });
 });
 
 test("the readable change keeps real line breaks and the exact input", () => {
-  const after = JSON.stringify({line:"One\nTwo"});
-  const html = renderToStaticMarkup(createElement(ChangePreview, { change: {...change, after} }));
-  for (const part of ["line","One\nTwo","Show exact input","One\\nTwo"]) expect(html).toContain(part);
+  const after = JSON.stringify({ line: "One\nTwo" });
+  const html = renderToStaticMarkup(createElement(ChangePreview, { change: { ...change, after } }));
+  for (const part of ["line", "One\nTwo", "Show exact input", "One\\nTwo"])
+    expect(html).toContain(part);
 });
 
 test("a missing conductor and a removed sender each leave a message", async () => {
   const notes: unknown[] = [];
-  const db: Rpc = async (_, {op,a}) => {
-    if (op === "get") return {room:{id:first,answer_rule:"conductor",max_hops:2},agents:[agent]};
+  const db: Rpc = async (_, { op, a }) => {
+    if (op === "get")
+      return { room: { id: first, answer_rule: "conductor", max_hops: 2 }, agents: [agent] };
     if (op !== "post") return {};
     const msg = a as Input;
-    if (msg.sender_kind === "agent") return {message:null,error:"unknown_sender"};
+    if (msg.sender_kind === "agent") return { message: null, error: "unknown_sender" };
     if (msg.sender_kind === "system") notes.push(msg.body);
-    return {message:{...msg,id:crypto.randomUUID()}};
+    return { message: { ...msg, id: crypto.randomUUID() } };
   };
-  for (const body of ["Hello","@scribe hello"])
-    await postMessage(u,{room:first,sender:{kind:"human",handle:"human"},body},
-      {db,adapters:{builtin:builtinAdapter({userId:u,chat:async input=>({...fakeChat(input),text:"Hello"})})}});
-  expect(notes).toEqual(["Nobody was asked. Use @ to choose.","@scribe was removed before it answered."]);
+  for (const body of ["Hello", "@scribe hello"])
+    await postMessage(
+      u,
+      { room: first, sender: { kind: "human", handle: "human" }, body },
+      {
+        db,
+        adapters: {
+          builtin: builtinAdapter({
+            userId: u,
+            chat: async (input) => ({ ...fakeChat(input), text: "Hello" }),
+          }),
+        },
+      },
+    );
+  expect(notes).toEqual([
+    "Nobody was asked. Use @ to choose.",
+    "@scribe was removed before it answered.",
+  ]);
+});
+
+test("the next explicit save uses the new version and keeps Tempo's line", async () => {
+  const line = { by: "auto", text: "Plant in spring" };
+  const latest = normalizeBrief({ room_id: first, version: 2, decisions: [line] })!;
+  const writes: Input[] = [];
+  const db: Rpc = async (_, { op, a }) => {
+    if (op === "brief_get") return { brief: latest };
+    if (op !== "brief_put") throw Error("unexpected operation");
+    writes.push(a as Input);
+    return { ok: true, brief: { ...latest, ...(a as Input), version: 3 } };
+  };
+  const save = (version: number, draft: ReturnType<typeof briefToDraft>) => {
+    const parsed = draftToEdit(draft);
+    if (!("edit" in parsed)) throw Error("invalid draft");
+    return roomsOp(
+      u,
+      { op: "brief_save", room: first, version, ...parsed.edit },
+      { db, adapters: {} },
+    );
+  };
+  const base = briefToDraft(null);
+  const draft = { ...base, purpose: "Garden" };
+  expect(await save(1, draft)).toMatchObject({ error: "stale" });
+  expect(writes).toHaveLength(0);
+  expect(await save(latest.version, rebaseBrief(base, draft, latest).draft)).toMatchObject({
+    ok: true,
+  });
+  expect(writes).toMatchObject([{ version: 2, purpose: "Garden", decisions: [line] }]);
 });
