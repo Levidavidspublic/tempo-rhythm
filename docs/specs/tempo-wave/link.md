@@ -1,7 +1,7 @@
 # The private test link: results
 
-status: fix round 1 done, waiting for review
-branch: wave1/tempo-link  code head: 9ae3acd (the commit that updates this file follows it)
+status: fix round 2 done, waiting for review
+branch: wave1/tempo-link  code head: 00d5f62 (the commit that updates this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
@@ -127,3 +127,29 @@ Seen, not changed, because this round does not include it:
 
 - `--check` still prints the full inbox address (the review's third "should fix").
 - `buildTurn` in `scripts/tempo-link.ts` knows two of the three heavy slots. If the link runs behind `heavy` in the third slot and has to build, it waits for a second slot. Started without `heavy`, as described above, it takes one slot.
+
+## Fix round 2
+
+One item, one commit, and only the unit test changed.
+
+| Item | Commit | What changed |
+|---|---|---|
+| M1 | 00d5f62 | The git check no longer reads or writes the test's own environment. It runs `scripts/link/git.ts` in a child process that gets `PATH`, `HOME` and two invented names, all with invented values. It still checks every name git receives. It is now called "git gets PATH and HOME, and no other name", and replaces the test named under S2 above |
+
+- **Does the new test catch the fault?** Yes. With `git.ts` changed for a moment to pass on its whole environment, the test failed on the two invented names. The change was undone.
+- **Other reads of the key's value:** a search of the link's files found none in the tests. The other tests that use the key's name pass in their own invented objects. The one setting a test still saves and puts back is `TEMPO_LINK_HOST`, which is not a secret.
+- **In the launcher, unchanged:** `scripts/link/ai.ts` checks that the key is not empty, and hands it to the app's server. The link needs both to use the real model.
+
+Checks at 00d5f62:
+
+| Command | Exit | Result |
+|---|---|---|
+| `bun run lint` | 0 | 5 of 5 tasks, from the cache |
+| `bun run typecheck` | 0 | 5 of 5 tasks, from the cache. It does not cover `scripts/` or this test |
+| `bunx tsc --noEmit --strict ... scripts/tempo-link.ts tests/unit/tempo-link.test.ts` | 0 | No errors |
+| `env -u CLAUDECODE bun test tests/unit/tempo-link.test.ts` | 0 | 19 pass, 0 fail |
+| `bun scripts/tempo-link.ts`, with only `PATH`, `HOME` and an empty data folder set, then Ctrl-C | 0 | Inbox: 403 with no key and with a wrong one. `/sign-in`: 200. It ran on the fake model and used the build that was there. 3200, 47300 and 47301 listened on 127.0.0.1 only. After the stop, no listener and no Postgres were left |
+
+The start ran without `heavy`, as described under "Start and stop"; the other commands went through it.
+
+Not run: the whole test suite, a new build, `--check`, and a start with a key.
