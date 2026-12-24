@@ -82,7 +82,9 @@ export const steps: AreaStep[] = [
 			await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
 				values(${w.user.id},${title(w)},'todo','medium',1,1)`;
 			await w.navigate("coach");
-			await w.page.getByLabel("Which task?").selectOption({ label: title(w) });
+			await w.button("I’m stuck").click();
+			await w.page.getByRole("combobox", { name: "Which task?" }).click();
+			await w.page.getByRole("option", { name: title(w), exact: true }).click();
 			await w.button("I’m stuck").click();
 			assert(await step(w));
 			await fits(w);
@@ -421,6 +423,7 @@ export const steps: AreaStep[] = [
 		needs: ["the AI is not sent an almost equal old fact"],
 		async run(w) {
 			await newChat(w);
+			await w.button("Your chats").click();
 			const rows = w.page.locator("[data-component=ChatHistoryRow]");
 			const search = w.page.locator("[data-component=ChatHistory] input[type=search]");
 			await type(w, search, "username");
@@ -445,7 +448,10 @@ export const steps: AreaStep[] = [
 		name: "a saved card keeps its undo",
 		needs: ["the AI is not sent an almost equal old fact"],
 		async run(w) {
-			const reopen = () => w.page.locator('button[title="Remember that my plant gets water on Monday"]').first().click();
+			const reopen = async () => {
+				await w.button("Your chats").click();
+				await w.page.locator('button[title="Remember that my plant gets water on Monday"]').first().click();
+			};
 			await newChat(w);
 			await say(w, "Remember that my plant gets water on Monday");
 			await accept(w);
@@ -472,6 +478,7 @@ export const steps: AreaStep[] = [
 			await newChat(w);
 			await say(w, "Remember that I work best with music");
 			await w.page.reload();
+			await w.button("Your chats").click();
 			await w.page.locator('button[title="Remember that I work best with music"]').first().click();
 			await card(w, "ProposalCard").getByRole("button", { name: "Reject", exact: true }).click();
 			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "rejected");
