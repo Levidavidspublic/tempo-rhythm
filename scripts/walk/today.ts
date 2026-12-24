@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { expect, type Page } from "@playwright/test";
-import { calendar, clock } from "../../apps/web/lib/insforge/flow/dates";
+import { calendar, clock, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
 const cards = "[data-component=ProposalCard][data-status=pending]";
+async function displayedTime(page: Page, ms: number) {
+  return page.evaluate((at) => new Intl.DateTimeFormat(undefined, {
+    hour: "numeric", minute: "2-digit",
+  }).format(at).replace(/^0/, "").replace(/\s/g, " "), ms);
+}
+
 const ready = ".tf .content > fieldset[aria-busy=false]";
 async function drag(page: Page, title: string) {
   const handle = page.getByRole("button", { name: "Move " + title, exact: true });
@@ -23,12 +29,19 @@ export const steps: AreaStep[] = [
   {
     name: "three times",
     async run({ rows, user, other, width, page, flow, button, api, propose }) {
+      // Keep at least a few hours of daylight, in a browser zone different from UTC.
+      const offset = 12 - new Date().getUTCHours() || 1;
+      const timezoneId = "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
+      const session = await page.context().newCDPSession(page);
+      await session.send("Emulation.setTimezoneOverride", { timezoneId });
+      await rows`update user_preferences set time_zone=${timezoneId} where user_id=${user.id}`;
       const [pref] =
         await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
       const zone =
         pref?.time_zone ??
         (await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
       const cal = calendar(zone);
+      assert.notEqual(cal.time(Date.now()), calendar("UTC").time(Date.now()));
       const date = cal.date(await page.evaluate(() => Date.now()));
       const midnight = cal.startOfDay(date);
       const meeting = cal.at(date, "09:00");
@@ -76,12 +89,27 @@ export const steps: AreaStep[] = [
       assert(!JSON.stringify(day.data).includes(previous));
       await expect(page.getByText(previous, { exact: true })).toHaveCount(0);
       await expect(page.locator(cards)).toHaveCount(0);
+      const [outside] = await rows`select flow_today(${user.id},'suggest_day',
+        jsonb_build_object('date',${shift(date,-1)}::text,'browserZone',${zone}::text)) as data`;
+      assert.deepEqual(outside.data.proposals, []);
       const requested = Date.now();
       await button("Suggest my day").click();
       await expect(page.locator(cards)).toHaveCount(3);
       await page.locator(".tf output.saved").waitFor({ state: "hidden" });
-      for (const card of await page.locator(cards).all())
-        await expect(card).toContainText(/\d\d:\d\d/);
+      await page.reload();
+      await expect(page.locator(cards)).toHaveCount(3);
+      const suggestions = await rows`select title,payload from flow_proposals
+        where user_id=${user.id} and from_id=${"today:" + date} and status='pending'`;
+      assert.equal(suggestions.length, 3);
+      for (const idea of suggestions) {
+        const { startsAtMs, endsAtMs } = idea.payload;
+        assert(startsAtMs > requested && startsAtMs % 300000 === 0 && endsAtMs > startsAtMs);
+        assert.equal(cal.date(startsAtMs), date);
+        assert.equal(cal.date(endsAtMs - 1), date);
+        const card = page.locator(cards).filter({ hasText: idea.title });
+        await expect(card).toContainText("today " + await displayedTime(page, startsAtMs), { useInnerText: true });
+        assert(!/\d{4}-\d{2}-\d{2}/.test(await card.innerText()));
+      }
       const [before] =
         await rows`select count(*)::int as n from time_blocks where user_id=${user.id} and title=${"Sketch" + width}`;
       assert.equal(before.n, 0);
@@ -117,6 +145,11 @@ export const steps: AreaStep[] = [
         .click();
       await page.getByRole("button", { name: "Move " + title }).waitFor();
       const first = await find();
+      const [idea] = await rows`select payload from flow_proposals where user_id=${user.id}
+        and title=${title} and status='accepted'`;
+      assert.equal(Number(first.starts_at_ms), idea.payload.startsAtMs);
+      await expect(page.locator("[data-move-id='" + first.id + "']")).toContainText(
+        await displayedTime(page, Number(first.starts_at_ms)));
       await drag(page, title);
       await page.getByText("Time moved.", { exact: true }).waitFor();
       await page.reload();
@@ -124,7 +157,7 @@ export const steps: AreaStep[] = [
       const saved = await find();
       assert.equal(saved.start_minute, first.start_minute + 30);
       assert.equal(Number(saved.starts_at_ms) - Number(first.starts_at_ms), 1800000);
-      const time = clock(saved.start_minute);
+      const time = await displayedTime(page, Number(saved.starts_at_ms));
       await page.locator(cards).first().waitFor();
       await page
         .getByRole("button", { name: "Move " + title })
@@ -141,12 +174,18 @@ export const steps: AreaStep[] = [
         where user_id=${user.id} and title=${title} and deleted_at is null`;
       const minute = block.start_minute - 15;
       await button("Move " + title).press("Enter");
-      await page.getByLabel("New start").fill(clock(minute));
+      const field = page.getByLabel("New start");
+      await field.focus();
+      const twelve = await page.evaluate(() => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12);
+      const hour = Math.floor(minute / 60);
+      await page.keyboard.type((twelve ? String(hour % 12 || 12).padStart(2, "0") : clock(minute).slice(0, 2))
+        + clock(minute).slice(3) + (twelve ? hour >= 12 ? "p" : "a" : ""), { delay: 90 });
+      await expect(field).toHaveValue(clock(minute));
       await button("Move time").press("Enter");
       await page.getByText("Time moved.", { exact: true }).waitFor();
-      const [saved] = await rows`select start_minute from time_blocks where id=${block.id}`;
+      const [saved] = await rows`select start_minute,starts_at_ms from time_blocks where id=${block.id}`;
       assert.equal(saved.start_minute, minute);
-      await expect(page.locator("[data-move-id='" + block.id + "']")).toContainText(clock(minute));
+      await expect(page.locator("[data-move-id='" + block.id + "']")).toContainText(await displayedTime(page, Number(saved.starts_at_ms)));
     },
   },
   {
@@ -195,10 +234,13 @@ export const steps: AreaStep[] = [
     needs: ["three times"],
     async run({ flow, page, button, width, rows, user }) {
       await flow("today");
+      await rows`update time_blocks set first_step='Pick up a pencil.' where user_id=${user.id} and title=${"Sketch"+width}`;
       await button("Mood 1").click();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       await page.reload();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
+      await expect(page.locator(".small-steps")).toContainText("Sketch" + width + ": Pick up a pencil.");
+      await expect(page.locator(".small-steps")).toContainText("Read" + width + ": two minutes to start");
       await expect(page.getByText("Garden" + width)).toHaveCount(0);
       const [plan] =
         await rows`select mood,mode from day_plans where user_id=${user.id} and mood=1`;
@@ -338,6 +380,57 @@ export const steps: AreaStep[] = [
       const [saved] =
         await rows`select task_id from time_blocks where id=${made.data.block.id} and user_id=${user.id}`;
       assert.equal(saved.task_id, task.id);
+    },
+  },
+  ...(["plan", "calendar"] as const).map((screen): AreaStep => ({
+    name: screen + " in words",
+    needs: ["rest and Later"],
+    async run({ page, width, flow, rows, user }) {
+      await flow(screen);
+      await page.reload();
+      const [block] = await rows`select id,starts_at_ms from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
+      const row = page.locator("[data-move-id='" + block.id + "']");
+      await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
+      await row.scrollIntoViewIfNeeded();
+      assert(!/\d{4}-\d{2}-\d{2}/.test(await page.locator(".content").innerText()));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    },
+  })),
+  {
+    name: "one small start",
+    needs: ["rest and Later"],
+    async run({ page, button, flow }) {
+      await flow("today");
+      const id = await page.locator(".hero [data-task]").first().getAttribute("data-task");
+      const response = page.waitForResponse(r => r.url().endsWith("/api/flow/coach"));
+      await button("I'm stuck").click();
+      const result = await response;
+      assert.deepEqual(result.request().postDataJSON(), { op: "stuck", taskId: id });
+      const step = page.locator(".day-start");
+      await expect(step).toContainText(/1 minute|2 minutes/);
+      await expect(step.locator("li")).toHaveCount(0);
+      await expect(step).not.toContainText("?");
+      if (result.ok()) {
+        const data = await result.json();
+        await expect(step).toContainText(data.firstStep);
+        assert(data.minutes > 0 && data.minutes <= 2);
+      } else {
+        assert.equal(result.status(), 400);
+        console.log("UNKNOWN coach stuck response, testing local fallback");
+      }
+      await step.scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "start and reload",
+    needs: ["one small start"],
+    async run({ page, button }) {
+      const label = await page.locator(".day-start bdi").innerText();
+      await button("Start this step").click();
+      await button("Pause").waitFor();
+      await page.reload();
+      await button("Pause").waitFor();
+      await expect(page.locator(".hero h2")).toHaveText(label);
     },
   },
 ];

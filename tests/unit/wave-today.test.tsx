@@ -74,3 +74,67 @@ test("general steps show today's saved completion only on the matching line", ()
   expect(lines[1]).toContain("Done for today");
   expect(lines[0] + lines[2]).not.toMatch(/checked|Done for today/);
 });
+
+test("stuck asks once for this task and keeps only one timed action", async () => {
+  const { askForStep } = await import("../../apps/web/components/flow/Today");
+  let calls = 0;
+  const step = await askForStep("task", Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+    calls++;
+    expect(url).toBe("/api/flow/coach");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ op: "stuck", taskId: "task" });
+    return Response.json({ firstStep: "Open the drawer.", minutes: 1, askNext: "What next?" });
+  }, { preconnect: fetch.preconnect }));
+  expect(calls).toBe(1);
+  expect(step).toEqual({ firstStep: "Open the drawer.", minutes: 1 });
+});
+
+test("small days keep the original words and prefer a saved action", () => {
+  const html = renderToStaticMarkup(createElement(SmallSteps, {
+    titles: ["need masking tape", "Paint"], firstSteps: [null, "Open the tin."],
+    doneKeys: [], onStep: () => {},
+  }));
+  expect(html).toContain("need masking tape</bdi>: two minutes to start");
+  expect(html).toContain("Paint</bdi>: Open the tin.");
+  expect(html).not.toContain("Spend two minutes on");
+});
+
+test("dates use local day boundaries and the browser clock convention", async () => {
+  const { words } = await import("../../apps/web/lib/time/words");
+  const now = Date.parse("2026-12-22T23:15Z");
+  const zone = "Europe/Paris";
+  const uk = words(zone, now, "en-GB");
+  expect(uk.when(Date.parse("2026-12-23T10:55Z"))).toBe("today 11:55");
+  expect(uk.when(Date.parse("2026-12-24T08:00Z"))).toBe("tomorrow 9:00");
+  expect(uk.due(Date.parse("2026-12-24T23:00Z"))).toBe("by Friday");
+  expect(uk.due(Date.parse("2026-12-25T10:00Z"))).toBe("by Friday 11:00");
+  expect(words(zone, now, "en-US").time(Date.parse("2026-12-23T16:05Z"))).toBe("5:05 PM");
+});
+
+test("the proposal and its editor derive every wall field from both instants", async () => {
+  const { localBlock } = await import("../../apps/web/components/flow/Plan");
+  const startsAtMs = Date.parse("2026-12-23T23:15Z");
+  const actual = { startsAtMs, endsAtMs: startsAtMs + 900000 };
+  expect(localBlock({ ...actual, localDate: "2026-12-23", startMinute: 1395, durationMinutes: 45 },
+    "Europe/Paris")).toEqual({ ...actual, localDate: "2026-12-24", startMinute: 15, durationMinutes: 15 });
+});
+
+test("coach choices must cover distinct available tasks with lengths and one short reason", async () => {
+  const { choices } = await import("../../apps/web/lib/server/ops/flow/today");
+  const picks = ["c", "a", "b"].map((id, i) => ({ id, minutes: 10 + i, why: "It fits before lunch." }));
+  const read = (items: unknown[]) => choices(JSON.stringify({ items }), ["a", "b", "c", "d"]);
+  expect(read(picks)).toEqual(picks);
+  for (const change of [{ id: "a" }, { id: "other" }, { minutes: -1 }, { why: "a\nb" }])
+    expect(read([{ ...picks[0], ...change }, ...picks.slice(1)])).toEqual([]);
+  expect(choices("invalid", ["a"])).toEqual([]);
+});
+
+test("fake suggestions ignore client-supplied choices and zones", async () => {
+  await today({ u: "owner", op: "suggest_day", input: { date: "2026-12-24", picks: [1], browserZone: "UTC" },
+    db: async (name, args) => {
+      expect(name).toBe("flow_today");
+      expect(args.a).toEqual({ date: "2026-12-24" });
+      return { proposals: [] };
+    },
+  });
+});
