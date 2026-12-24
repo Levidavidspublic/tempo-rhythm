@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import * as person from "../../apps/web/lib/self/invented-person.fixture";
+import { type Db, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const cards = "[data-component=ProposalCard][data-status=pending]";
@@ -227,6 +228,151 @@ export const steps: AreaStep[] = [
       // "order" was never the person's fact, so it holds nothing back.
       assert.deepEqual((await call(w, "held")).data, { held: [], unknown: false });
       await fits(w);
+    },
+  },
+  {
+    name: "undo keeps what the person did since",
+    needs: ["one press takes back a wrong import"],
+    async run(w) {
+      const { page } = w;
+      const live = async () => (await w.rows`select content from memories where user_id = ${w.user.id} and deleted_at is null and content ~* '(dock|chalk)$' order by content collate "C"`).map((r: { content: string }) => r.content);
+      const bring = async (text: string) => {
+        await open(w);
+        await page.getByLabel("Paste your memories").fill(text);
+        await w.button("Show me the list").click();
+      };
+      const save = async (n: number) => {
+        await w.button(`Save ${n}`).click();
+        await page.getByText(`Saved ${n} memor`).waitFor();
+        await page.locator(ready).waitFor();
+      };
+      const takeBack = async () => {
+        // The newest import is the first in the list.
+        await open(w);
+        await summary(w, "Earlier imports").click();
+        await expect(page.locator(".self-imports")).toContainText("An old chat that repeats one of these lines may still turn up in search.");
+        const undo = page.locator(".self-imports li button");
+        const n = await undo.count();
+        await undo.first().click();
+        await expect(undo).toHaveCount(n - 1);
+        await page.locator(ready).waitFor();
+      };
+      await bring("- Early dock\n- Late dock");
+      await save(2);
+      await w.flow("settings/memory");
+      await page.locator(".tf .content input[type=search]").fill("early dock");
+      await page.locator("textarea[name=text]").fill("Late dock");
+      await w.button("Save correction").click();
+      await expect(page.locator("textarea[name=text]")).toHaveCount(0);
+      assert.deepEqual(await live(), ["Late dock"]);
+      await takeBack();
+      assert.deepEqual(await live(), ["Late dock"]);
+      // One line that two imports brought belongs to both.
+      await bring("- Morning dock\n- Blue chalk");
+      await save(2);
+      await bring("- Morning dock\n- White chalk");
+      await page.getByText("You already have this").waitFor();
+      await expect(page.getByLabel("Morning dock")).toBeChecked();
+      await fits(w);
+      await save(2);
+      await takeBack();
+      assert.deepEqual(await live(), ["Blue chalk", "Late dock", "Morning dock"]);
+      await takeBack();
+      assert.deepEqual(await live(), ["Late dock"]);
+      await fits(w);
+      assert((await undoCases(w.rows as unknown as Db)) >= 12);
+    },
+  },
+  {
+    name: "an undo with no room changes nothing",
+    needs: ["undo keeps what the person did since"],
+    async run(w) {
+      const { page, user } = w;
+      const kept = async () => JSON.stringify(await w.rows`select id, word, meaning from self_words where user_id = ${user.id} and deleted_at is null order by id`);
+      const start = await kept();
+      const bring = async (words: object[]) => {
+        const id = crypto.randomUUID();
+        assert.equal((await call(w, "import", { id, words })).data.id, id);
+        return id;
+      };
+      const [{ used }] = await w.rows`select self_words_size(${user.id}) as used`;
+      const ids = [await bring([{ word: "dock", meaning: "x".repeat(993) }])];
+      ids.unshift(await bring([{ word: "dock", meaning: "y" }]));
+      const rest = 4000 - used - 8;
+      ids.unshift(await bring(["a", "b", "c", "d"].slice(0, Math.ceil(rest / 1000)).map((c, i) => ({ word: null, meaning: c.repeat(Math.min(1000, rest - i * 1000)) }))));
+      const full = await kept();
+      await open(w);
+      await page.getByText("4,000 of 4,000 characters used").waitFor();
+      await summary(w, "Earlier imports").click();
+      await page.locator(".self-imports li button").nth(1).click();
+      await page.getByText("Undoing this would bring back 992 characters too many. Remove a word or a rule first.").waitFor();
+      assert.equal(await kept(), full);
+      assert.equal((await w.rows`select undone_at from self_imports where id = ${ids[1]}`)[0].undone_at, null);
+      await fits(w);
+      // More than the limit can only be old data. The screen names what is left out.
+      const [extra] = await w.rows`insert into self_words(user_id,meaning,created_at) values(${user.id},'Zebra rule at the end',${Date.now() + 1000}) returning id`;
+      await page.reload();
+      await page.getByText("Your words take 4,021 of 4,000 characters").waitFor();
+      await expect(page.locator(".self-in [role=alert]")).toContainText("“Zebra rule at the end”");
+      await fits(w);
+      await w.rows`update self_words set deleted_at = 1 where id = ${extra.id}`;
+      for (const id of ids) assert.equal((await call(w, "undo", { id })).data.id, id);
+      assert.equal(await kept(), start);
+    },
+  },
+  {
+    name: "the Coach screen knows the words",
+    needs: ["bring yourself in"],
+    async run(w) {
+      const { page, user } = w;
+      const stuck = async () => {
+        await w.flow("coach");
+        await page.getByLabel("What is in the way? (optional)").fill("the harbour paper");
+        await w.button("I’m stuck").click();
+        return page.locator(".coach-step");
+      };
+      // The pretend model can only name the envelope when the prompt says what the word means.
+      await expect(await stuck()).not.toContainText("envelope");
+      const id = crypto.randomUUID();
+      assert.equal((await call(w, "import", { id, words: [{ word: "the harbour paper", meaning: "the brown envelope" }, { word: null, meaning: "Please never hurry me" }] })).status, 200);
+      const saved = await w.rows`select word, meaning from self_words where user_id = ${user.id} and deleted_at is null and meaning in ('the brown envelope', 'Please never hurry me') order by meaning collate "C"`;
+      assert.deepEqual(saved.map((r: { word: string; meaning: string }) => [r.word, r.meaning]), [[null, "Please never hurry me"], ["the harbour paper", "the brown envelope"]]);
+      const step = await stuck();
+      await expect(step).toContainText("Open the envelope.");
+      await expect(step).toContainText("About 2 minutes.");
+      await fits(w);
+      assert.equal((await call(w, "undo", { id })).status, 200);
+    },
+  },
+  {
+    name: "paste 5,000 lines",
+    needs: ["bring yourself in"],
+    async run(w) {
+      const { page } = w;
+      const before = await count(w, "memories");
+      await open(w);
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: w.beta });
+      const text = Array.from({ length: 5000 }, (_, i) => `${i + 1}. Clay note number ${i + 1} is on the long shelf`).join("\n");
+      await page.evaluate((all) => navigator.clipboard.writeText(all), text);
+      const box = page.getByLabel("Paste your memories");
+      await box.focus();
+      const start = Date.now();
+      await page.keyboard.press("Control+V");
+      await expect.poll(() => box.evaluate((el: HTMLTextAreaElement) => el.value.length)).toBe(text.length);
+      const pasted = Date.now();
+      await w.button("Show me the list").click();
+      await page.getByText("Only the first 2,000 new lines are shown.").waitFor();
+      await summary(w, "Memories · 2,000 of 2,000").waitFor();
+      const shown = Date.now();
+      await page.getByLabel("Clay note number 2 is on the long shelf", { exact: true }).uncheck();
+      await w.button("Save 1,999").waitFor();
+      const ticked = Date.now();
+      await fits(w);
+      console.log(`INFO ${w.width} 5,000 lines: paste ${pasted - start} ms, list ${shown - pasted} ms, one tick ${ticked - shown} ms`);
+      assert(shown - start < 5000 && ticked - shown < 2000);
+      await w.button("Discard").click();
+      await expect(box).toHaveValue("");
+      assert.equal(await count(w, "memories"), before);
     },
   },
   {

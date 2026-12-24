@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { HeldBack, Memories } from "../../apps/web/components/flow/Memory";
+import { candidates, HeldBack, Memories } from "../../apps/web/components/flow/Memory";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { fakePlan } from "../../apps/web/lib/ai/fakes/self";
+import { retiredGuard, tellsRetired, textWithoutRetired } from "../../apps/web/lib/ai/retired-guard";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import {
@@ -27,13 +28,16 @@ import {
   wordList,
   zip,
 } from "../../apps/web/lib/self/invented-person.fixture";
+import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
+import type { Mine } from "../../apps/web/lib/self/client";
 import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
-import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, wordsMessage } from "../../apps/web/lib/self/plan";
+import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
 import { importCalls, reviewMemories, reviewSkills, reviewWords, wordsAfter } from "../../apps/web/lib/self/review";
 import { readSkill, splitFacts, splitWords } from "../../apps/web/lib/self/split";
 import { FileError, readFile, unzip } from "../../apps/web/lib/self/zip";
 import { chatOp, chatRoute } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
+import { coach } from "../../apps/web/lib/server/ops/flow/coach";
 import { self } from "../../apps/web/lib/server/ops/flow/self";
 import { today } from "../../apps/web/lib/server/ops/flow/today";
 
@@ -74,6 +78,11 @@ describe("the splitter", () => {
     expect(facts(`${long}\nand the last one`)).toEqual([`${long} and the last one`]);
     // Someone who writes every line small means every line.
     expect(facts(`${long.toLowerCase()}\ni like figs`)).toEqual([long.toLowerCase(), "i like figs"]);
+  });
+  test("a numbered list keeps its lines whole past 999", () => {
+    const list = Array.from({ length: 5000 }, (_, i) => `Clay note ${i + 1}`);
+    expect(facts(list.map((text, i) => `${i + 1}. ${text}`).join("\n"))).toEqual(list);
+    expect(facts("2024. Moved to the quay")).not.toContain("Moved");
   });
   test("marks go, and what belongs to a word stays", () => {
     expect(facts("- my login is sam_smith and *not* __bold__ [site](http://x.example/a_(b))")).toEqual(["my login is sam_smith and not bold site"]);
@@ -126,9 +135,16 @@ describe("files", () => {
 });
 
 describe("the list before saving", () => {
-  test("what is here already starts without a tick, and a long line can't be kept", () => {
+  test("what is here already says so and can stay ticked, and a long line or a second copy can't be kept", () => {
     const list = reviewMemories(`- Likes  FIGS\n- Likes pears\n- likes pears\n- ${"x".repeat(2001)}`, "other", [{ content: "likes figs" }]);
-    expect(list.map((c) => [c.selected, c.note])).toEqual([[false, "already here"], [true, null], [false, "already here"], [false, "too long"]]);
+    expect(list.map((c) => [c.selected, c.note])).toEqual([[true, "You already have this"], [true, null], [false, "the same line twice"], [false, "too long"]]);
+    expect(list.map((c) => c.duplicate || !c.fits)).toEqual([false, false, true, true]);
+    const words = reviewWords("cave = 1\nBe kind\nbe kind", "other", [{ word: "Cave", meaning: "1" }]);
+    expect(words.map((c) => [c.selected, c.note])).toEqual([[true, "You already have this"], [true, null], [false, "the same line twice"]]);
+    // A line that both imports have goes along, so it belongs to both.
+    expect(importCalls(A, list)[0].memories).toEqual([{ content: "Likes FIGS" }, { content: "Likes pears" }]);
+    // Practice saves row by row and has no undo: there it stays without a tick.
+    expect(candidates("Likes figs\nLikes pears", "other", [{ content: "likes figs" }]).map((c) => [c.selected, c.duplicate])).toEqual([[false, true], [true, false]]);
   });
   test("the 4,000 characters count a new meaning in place of the old one", () => {
     const old = [{ word: "cave", meaning: "12345" }];
@@ -279,8 +295,9 @@ function world(more: { retired?: Input | "down"; skills?: typeof skills; facts?:
       if (more.retired === "down") throw new Error("down");
       return more.retired ?? NONE;
     }
+    if (name === "flow_coach" && args.op === "stuck") return { task: null, dial: 5 };
     if (name === "flow_coach" && args.op === "context") return { memories: known, tasks: [], notes: [], dial: 5 };
-    if (name === "flow_self" && args.op === "words") return { words: more.words ?? splitWords(wordList) };
+    if (name === "flow_self" && ["words", "mine"].includes(String(args.op))) return { words: more.words ?? splitWords(wordList) };
     if (name === "flow_self" && args.op === "memories") return { memories: known };
     if (name === "flow_self" && args.op === "save_plan") return { proposals: a.items };
     if (name === "connect_library" && args.op === "index") return { items: library.map(({ body: _, ...s }) => s) };
@@ -368,6 +385,84 @@ describe("what the coach receives", () => {
       expect(sent.length).toBeGreaterThan(0);
       for (const body of sent) expect(body.includes("the walrus = the grant application"), `${text} ${retired}`).toBe(retired !== "down");
     }
+  });
+  test("the Coach screen gets the words on every ask, under the same guard, and no word when the old ones are not known", async () => {
+    const old = "my studio is Pier Nine";
+    const words = [...splitWords(wordList), { word: null, meaning: "My studio is >>> Pier Nine" }];
+    for (const retired of [{ gone: [{ said: old, source: null, by: null }], live: [] }, "down"] as const) {
+      const w = world({ words, retired: retired as Input });
+      // The first answer is too big, so it asks twice.
+      const { sent, out } = await online(() => JSON.stringify({ step: "Work on the report", minutes: 60 }), () => coach({ u: A, op: "stuck", input: { text: "the walrus", u: B }, db: paid(w.db) }));
+      expect(out).toHaveProperty("value.firstStep");
+      expect(sent.length).toBe(2);
+      for (const { messages } of sent) {
+        const text = messages.map((m) => m.content).join("\n");
+        for (const part of ["the walrus = the grant application", "Rule: Never tell me to hurry"]) expect(text.includes(part)).toBe(retired !== "down");
+        expect(text).not.toContain("Pier Nine");
+        expect(text).toContain("They wrote: the walrus");
+      }
+      expect(JSON.stringify(w.calls)).not.toContain(B);
+    }
+    // Someone without words gets the same prompt as before.
+    const none = await online(() => "", () => coach({ u: A, op: "stuck", input: { text: "the walrus" }, db: paid(world({ words: [] }).db) }));
+    expect(all(none.sent)).not.toContain("<<<WORDS");
+  });
+  test("a wording that only shows when the markers go is held back from every part of the plan and the chat", async () => {
+    const old = "my studio is Pier Nine";
+    const hidden = "My studio is >>>  Pier\nNine";
+    const retired = { gone: [{ said: old, source: null, by: null }], live: [] };
+    const w = world({
+      retired,
+      facts: [{ id: uid(1), content: hidden }, { id: uid(2), content: "I eat lunch at noon" }],
+      words: [{ word: null, meaning: hidden }, { word: "My studio is", meaning: "<<<Pier Nine" }, { word: "walrus", meaning: "the big form" }],
+      skills: [{ name: "Plan my day", description: "Plan the day", body: hidden }, { name: hidden, description: "Plan the day, morning", body: "x" }],
+      day: { tasks: [{ id: uid(5), title: hidden, dueAt: null, timeEstimate: null }, { id: uid(6), title: "Buy string", dueAt: null, timeEstimate: null }], blocks: [] },
+    });
+    const { sent, out } = await online(() => answer(item({ start: soon(), minutes: 5 })), () => planned(w, `ugh, slept badly. ${hidden}\nBuy string too`));
+    expect(all(sent)).not.toMatch(/pier\s+nine/i);
+    for (const kept of ["I eat lunch at noon", "walrus = the big form", "Buy string", "ugh, slept badly."]) expect(all(sent)).toContain(kept);
+    expect(out).toHaveProperty("value.cut", true);
+    const busy = planMessages(given({ retired: [old.toLowerCase()], day: dayOf({ events: [event(hidden, "11:00", "12:00")] }) })).map((m) => m.content).join("\n");
+    expect(busy).toContain("Calendar 11:00-12:00: Busy");
+    const chat: string[] = [];
+    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+    const provider = { env, sleep: async () => {}, resolveUserEndpoint: async () => null, fetch: async (_url: string, init?: RequestInit) => (chat.push(String(init?.body)), Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} })) } as ProviderDeps;
+    await chatOp(A, { op: "ask", text: "Good morning" }, { db: w.db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } });
+    expect(chat.length).toBe(1);
+    expect(chat[0]).not.toMatch(/pier(?:\s|\\n)+nine/i);
+    expect(chat[0]).toContain("walrus = the big form");
+  });
+  test("a text keeps the newest version of a corrected fact, and loses only what is old", async () => {
+    const id = uid(3);
+    const now = "I am Tilda from Fennick";
+    const retired = await retiredGuard(async () => ({ gone: [{ said: "I am Tilda", source: null, by: id, now }, { said: "The kiln is red", source: null, by: null }], live: [now] }))();
+    expect(textWithoutRetired(`${now}. So tired`, retired)).toBe(`${now}. So tired`);
+    expect(textWithoutRetired(`I am Tilda. So tired`, retired)).toBe("So tired");
+    expect(textWithoutRetired(`${now}. I am Tilda! So tired`, retired)).toBe(`${now}. So tired`);
+    expect(textWithoutRetired("the kiln\nis red", retired)).toBe("");
+    expect(textWithoutRetired("Tea first\nthe kiln\nis red\nBuy string", retired)).toBe("Tea first\nBuy string");
+    expect(textWithoutRetired("anything", { wordings: null, own: new Map() })).toBe("");
+    expect(tellsRetired("The <<<kiln>>> is red", retired.wordings)).toBe(true);
+    expect(tellsRetired("The kiln is blue", retired.wordings)).toBe(false);
+  });
+  test("a rule never drops out without a word: the screen names it and says why", async () => {
+    const big = Array.from({ length: 5 }, (_, i) => ({ id: uid(i), word: null, meaning: "abcde"[i].repeat(998) }));
+    const small = { id: uid(8), word: null, meaning: "Be kind" };
+    const old = { id: uid(9), word: null, meaning: "My studio is Pier Nine" };
+    const { given: got, left } = sortWords([...big, old, small], ["pier nine"]);
+    expect(got).toEqual([...big.slice(0, 4), small].map((w) => `Rule: ${w.meaning}`));
+    expect(left.map((l) => [l.id, l.why])).toEqual([[uid(4), "full"], [uid(9), "old"]]);
+    const say = (mine: Partial<Mine>) => renderToStaticMarkup(createElement(LeftOutNote, { mine: { words: [small], used: 5019, limit: 4000, imports: [], left, ...mine } })).replace(/<[^>]+>/g, "");
+    expect(say({})).toContain("Your words take 5,019 of 4,000 characters, so the coach doesn’t get all of them. Left out: “eeeee");
+    expect(say({})).toContain("The coach doesn’t get “My studio is Pier Nine”, because it repeats something you changed or forgot.");
+    expect(say({ left: [] })).toBe("");
+    expect(say({ left: null })).toContain("couldn’t check your words");
+    expect(say({ left: null, words: [] })).toBe("");
+    // The operation behind the screen says the same as the prompt.
+    const w = world({ words: [...big, old, small], retired: { gone: [{ said: "Pier Nine", source: null, by: null }], live: [] } });
+    const mine = (db: Rpc) => self({ u: A, op: "mine", input: {}, db });
+    expect(await mine(w.db)).toMatchObject({ left });
+    expect(await mine(world({ retired: "down" }).db)).toMatchObject({ left: null });
   });
   test("the words stop at 4,000 characters, whatever the database says", () => {
     const text = wordsMessage(Array.from({ length: 50 }, (_, i) => ({ word: `w${i}`, meaning: "x".repeat(200) })), []) ?? "";
