@@ -1502,3 +1502,228 @@ The lead runs the merged full suite and standalone build.
 #### UNKNOWN
 
 Independent review, merged checks, hosted behavior, real provider responses and the coach integration on the merged branch. N1, the brief missing range after save before refresh, remains outside this trim.
+
+### Fix round 1 · attempt 2 of 3
+
+WALK · 2026-12-24 · `wave2/tempo-today-trim` · starting head `5aaae3d` · tests `d4da0e2`
+
+#### L1 and the other buttons
+
+Plan and Today share the same suggestion section. Opening a form now puts the card ID in React state immediately, including before the first keystroke. The clock still tracks the original starts. An open draft stays mounted when its start passes, even across a refresh after another write. The last editor to close restores the usual rule for suggesting a day.
+
+| Control | What happens during an edit |
+|---|---|
+| Suggest my day | Absent while any editor is open. Available after the last closes if a suggestion has expired or none are pending. |
+| Edit | Another card can have its own draft. Closing one leaves the others protected. |
+| Accept and Reject | The edited card hides both. The separate Accept for repaired times is also hidden during editing. On a different card these actions decide only that card. |
+| Undo | Reverses the accepted card it belongs to. Other cards keep their IDs and open forms during the refresh. |
+| Cancel | Explicitly discards only this edit. A past suggestion then disappears. |
+| Save and accept | Saves the edited fields and closes this form on success. A validation error leaves the fields in place. |
+| Mood 1 and 2 | These used to unmount the entire section. Both are disabled with a short explanation until all suggestion forms close. |
+| Mood 3 to 5 | Still available. Saving the mood refreshes the day and keeps the editor. |
+
+The browser check exercises Edit, expiry, Cancel, a second edit with Suggest already available, expiry again, the small-day guard, Mood 4, Reject on a sibling, Save and accept, and the saved title and instant after reload. The multi-draft case is covered by the unit test. Sibling Accept and Undo during an edit were checked in code. The shared card, SQL and D1-out behavior are unchanged. No remote, hosted service or admin account used.
+
+Status is locally-tested at code head d3363a707899cfff55c9ba48bfff45765a4be0f8, awaiting independent review.
+
+#### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Each heavy command ran alone through `/home/user/w/heavy` with the fake provider.
+
+| Gate | Command | Exit | Result |
+|---|---|---:|---|
+| P1 | `git status -sb`, `git rev-parse HEAD`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean assigned branch at 5aaae3d before edits |
+| P2 | `git diff --name-only 1626feb..HEAD` compared with the route allow list | 0 | All paths allowed |
+| P3 | `ls insforge/migrations` | 0 | Existing 20261224110000 only in the Wave 2 Today range |
+| P4 | `AI_PROVIDER=fake bash -c 'test "$AI_PROVIDER" = fake'` | 0 | No new settings |
+| P5 | `for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done` | 0 | All four unset |
+| S0, S1 | Q1 unit command before the fix | 1 | Missing helper, then 27 passed and L1 failed with the old visibility condition |
+| Q1 | `bun --version`, `bun install --frozen-lockfile` | 0 | 1.3.9, no changes |
+| Q1 | `bun run lint` | 0 | 5 successful tasks, 65 web warnings |
+| Q1 | `bun run typecheck` | 0 | 5 successful tasks |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-today.test.tsx` | 0 | 28 passed, 0 failed, 150 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | Four checks |
+| Q2 | `git grep -hE '^\s*(it\|test)\(' "$ref" -- tests/unit \| wc -l` | 0 | 1029 to 1030 declarations, 27 to 28 Today cases. No removals or skips |
+| Q3 | `bash /tmp/todayW2/postgres` | 0 | Fresh local Postgres 16 on 55510, applied, undid and reapplied the existing migration |
+| Q4, Q5 | Separate reads in the same script | 0 | A=1 by saved ID and instant, B=0 via open_day |
+| Q6 | `git diff --check 1626feb..HEAD`, `git diff --stat cac8910..HEAD` | 0 | See scope below |
+| Q7 | Walk below | 0 | 64 PASS lines, 46 Today steps across both widths. No timeouts or retries |
+
+#### Walk and screenshots
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE TZ=UTC AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3110 TEMPO_WALK_PG_PORT=55510 TEMPO_WALK_INSFORGE_PORT=47210 TEMPO_WALK_CONVEX_PORT=47211 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=today bun scripts/tempo-walk.ts
+```
+
+L1 screenshots are in `playwright-report/draft-{390,1280}-{plan,today}.jpg`. The walk saved the following screenshots in `playwright-report/tempo-walk-uUk9TS/` with both `390-` and `1280-` prefixes.
+
+- L1 · `today-open-drafts-past-start-on-Plan-and-Today.jpg` shows the reloaded result.
+- D1-out · `today-suggestion-day-on-{plan,today,tomorrow}.jpg`. Paris/London kept Day hidden and saved the other three fields on both screens. Paris/Paris allowed tomorrow on Plan.
+- R1 and S1 · `today-edit-title-on-Plan.jpg`, `today-saved-edits-across-zones.jpg`. Agenda and card agree. SQL checked each field separately across four zone pairs.
+- T1 and T2 · `today-one-small-start.jpg`, `today-start-and-reload.jpg`, `today-three-small-things.jpg`. Local fallback, timer and small steps.
+- T3 · `today-plan-in-words.jpg`, `today-calendar-in-words.jpg`. Dates and times in words.
+- T4 and M1 · `today-other-zone-card.jpg`, `today-accept-after-zone-change.jpg`. The saved instant matches the displayed time.
+- T5 · `today-three-times.jpg`. Three future suggestions before acceptance.
+
+~~~text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 today: three times
+PASS 1280 today: drag and reload
+PASS 1280 today: keyboard move
+PASS 1280 today: two tabs
+PASS 1280 today: stale proposal
+PASS 1280 today: three small things
+PASS 1280 today: open small task
+PASS 1280 today: untick small step
+PASS 1280 today: rest and Later
+PASS 1280 today: fresh and undo
+PASS 1280 today: owner and version checks
+PASS 1280 today: plan in words
+PASS 1280 today: calendar in words
+PASS 1280 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 1280 today: one small start
+PASS 1280 today: start and reload
+1280 UTC to Etc/GMT-1 200 3 to 4 6:35 PM
+PASS 1280 today: accept after zone change
+1280 Europe/Paris Europe/London 200 4 to 5 today 7:05 PM – 7:30 PM (Europe/Paris)
+PASS 1280 today: edit title on Plan
+1280 plan Europe/Paris Europe/London 200 5 to 6 2026-12-24
+PASS 1280 today: suggestion day on plan
+1280 today Europe/Paris Europe/London 200 6 to 7 2026-12-24
+PASS 1280 today: suggestion day on today
+1280 tomorrow Europe/Paris Europe/Paris 200 7 to 8 2026-12-25
+PASS 1280 today: suggestion day on tomorrow
+1280 plan draft retained past start, Cancel restored suggestions, save 200
+1280 today draft retained past start, Cancel restored suggestions, save 200
+PASS 1280 today: open drafts past start on Plan and Today
+1280 Europe/Paris Europe/London SQL title, minutes, start saved
+1280 Europe/London Europe/Paris SQL title, minutes, start saved
+1280 UTC Etc/GMT-1 SQL title, minutes, start saved
+1280 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 1280 today: saved edits across zones
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 today: three times
+PASS 390 today: drag and reload
+PASS 390 today: keyboard move
+PASS 390 today: two tabs
+PASS 390 today: stale proposal
+PASS 390 today: three small things
+PASS 390 today: open small task
+PASS 390 today: untick small step
+PASS 390 today: rest and Later
+PASS 390 today: fresh and undo
+PASS 390 today: owner and version checks
+PASS 390 today: plan in words
+PASS 390 today: calendar in words
+PASS 390 today: other zone card
+UNKNOWN coach stuck response, testing local fallback
+PASS 390 today: one small start
+PASS 390 today: start and reload
+390 Etc/GMT-1 to UTC 200 4 to 5 5:40 PM
+PASS 390 today: accept after zone change
+390 Europe/Paris Europe/London 200 5 to 6 today 7:10 PM – 7:35 PM (Europe/Paris)
+PASS 390 today: edit title on Plan
+390 plan Europe/Paris Europe/London 200 6 to 7 2026-12-24
+PASS 390 today: suggestion day on plan
+390 today Europe/Paris Europe/London 200 7 to 8 2026-12-24
+PASS 390 today: suggestion day on today
+390 tomorrow Europe/Paris Europe/Paris 200 8 to 9 2026-12-25
+PASS 390 today: suggestion day on tomorrow
+390 plan draft retained past start, Cancel restored suggestions, save 200
+390 today draft retained past start, Cancel restored suggestions, save 200
+PASS 390 today: open drafts past start on Plan and Today
+390 Europe/Paris Europe/London SQL title, minutes, start saved
+390 Europe/London Europe/Paris SQL title, minutes, start saved
+390 UTC Etc/GMT-1 SQL title, minutes, start saved
+390 Etc/GMT-1 UTC SQL title, minutes, start saved
+PASS 390 today: saved edits across zones
+playwright-report/tempo-walk-uUk9TS
+~~~
+
+#### Failure tails
+
+Two expected red runs before the fix. All Q commands exited 0.
+
+~~~text
+bun test v1.3.9 (cf6cdbbb)
+
+tests/unit/wave-today.test.tsx:
+
+# Unhandled error between tests
+-------------------------------
+1 | })
+2 | {
+    ^
+SyntaxError: Export named 'suggestionState' not found in module '/home/user/w/wave2-tempo-today-trim/apps/web/components/flow/Plan.tsx'.
+      at loadAndEvaluateModule (2:1)
+-------------------------------
+
+
+ 0 pass
+ 1 fail
+ 1 error
+Ran 1 test across 1 file. [453.00ms]
+~~~
+
+~~~text
+241 |   const list = [idea, later];
+242 |   const drafts = new Set([idea.id, later.id]);
+243 |   expect(suggestionState(list, drafts, 1000).cards).toEqual(list);
+244 |   expect(suggestionState(list, drafts, 1000).canSuggest).toBe(false);
+                                                               ^
+error: expect(received).toBe(expected)
+
+Expected: false
+Received: true
+
+      at <anonymous> (/home/user/w/wave2-tempo-today-trim/tests/unit/wave-today.test.tsx:244:58)
+(fail) an expired suggestion cannot replace any open draft, even on another card
+
+1 tests failed:
+(fail) an expired suggestion cannot replace any open draft, even on another card
+
+ 27 pass
+ 1 fail
+ 144 expect() calls
+Ran 28 tests across 1 file. [1217.00ms]
+~~~
+
+#### Scope against cac8910 at the code head
+
+~~~text
+ apps/web/components/flow/Plan.tsx        | 113 ++++++++++++++----
+ apps/web/components/flow/areas/today.css |  11 ++
+ docs/specs/tempo-wave/today.md           | 195 +++++++++++++++++++++++++++++++
+ scripts/walk/today.ts                    | 153 +++++++++++++++++++++++-
+ tests/unit/wave-today.test.tsx           |  56 ++++++++-
+ 5 files changed, 503 insertions(+), 25 deletions(-)
+~~~
+
+#### Done
+
+WALK · Local implementation, regression coverage and checks. No change to D1-out. The earlier review notes on moving a block between days, a different zone tomorrow and screen-reader order remain for the lead.
+
+#### Needs me
+
+The lead runs the merged full suite and standalone build.
+
+#### UNKNOWN
+
+Independent review, merged checks, hosted behavior, real provider responses and the merged coach operation. The walk used the local fallback for the stuck step.
