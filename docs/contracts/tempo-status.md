@@ -3,22 +3,23 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 07:43 UTC  WAVE 1  STATE building
+UPDATED 2026-12-24 07:50 UTC  WAVE 1  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today re-reviewing dd57517 (resumed; fix round 1 DONE: suggest from now, partial undo, tickable small things; Opus re-review running)
   wave1/tempo-capture fixing ba940c1, resumed (fix round 1; Astra review FAIL 3: Undo lost after leaving, steps not editable, same-title cards merged; fix round 1 of 3, Opus)
   wave1/tempo-pages fixing 3519d7c, restarted (fix round 1; Opus review FAIL 3 must-fix: typing loses or misplaces words in checklists, code fences, after Enter; fix round 1 of 3, Astra)
   wave1/tempo-coach fixing 6a16ec7, resumed (fix round 1; Astra review FAIL 5: corrected fact can leak back, undo lost on reload, stuck step can exceed 2 min, internal op exposed, tone dial ignored; fix round 1 of 3, Opus)
-  wave1/tempo-reach building 1b0347b, resumed (Opus; review Astra)
+  wave1/tempo-reach reviewing cfc68bb (Opus builder DONE; Astra review running)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up stopped mid-run: keep finished step answers, a 'no' for plans)
-  wave1/tempo-link reviewing 4f7af03, Astra review restarted (Opus builder DONE, Astra review running; lead's tool: one-port private test link with test inbox page, throwaway Postgres; review Astra)
+  wave1/tempo-link fixing 4f7af03 (Astra review FAIL 2: bind address can be changed from 127.0.0.1, key checked by value not by name; fix round 1 of 3, Opus)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested
 TEST LINK none
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN DEEPINFRA_API_KEY UNSET on boat (checked by name 00:05); the test link runs on the fake model until the supervising chat puts it in place
 LOG
+07:50 wave1/tempo-reach builder DONE at cfc68bb (~/w/reports/wave1-tempo-reach.md); Astra review started. Astra review of link: FAIL 2 must-fix (bind address override, key read by value), 2 should-fix; fix round 1 started (~/w/reports/review-wave1-tempo-link.md)
 07:43 boat back at 07:41 on the paid plan, large machine (8 cores, 16 GB, new address). All branch heads fetched to the VPS clone first. Postgres started, swap 12 GB on. ~/w/heavy now three slots, first come first served (numbered tickets in ~/w/heavyq). Restarted six jobs where they stopped: reach, capture fix 1, coach fix 1, today re-review (Claude, resume), pages fix 1, link review (Astra, restart note). The stop is not a failed try for any branch. Jobs follow-up waits for a slot; wave2/tempo-access (goals 13 and 14, contract caef493) after the wave 1 fixes
 07:28 still blocked: resume refused again at 07:27 (trial_compute_limit_reached, wallet $0). Next try about 08:28 UTC
 06:22 still blocked: resume refused again at 05:57 (trial_compute_limit_reached, wallet $0). Next try about 06:58 UTC
