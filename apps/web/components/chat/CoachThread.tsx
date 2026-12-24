@@ -251,11 +251,24 @@ export function CoachThread({
             Not on yet
           </Button>
           {busy && phase ? (
-            <Button aria-label="Stop" onClick={stop}>
+            <Button
+              key="stop"
+              aria-label="Stop"
+              onClick={(event) => {
+                event.preventDefault();
+                stop();
+              }}
+            >
               <Square />
             </Button>
           ) : (
-            <Button className="primary" type="submit" aria-label="Send" disabled={!canSend}>
+            <Button
+              key="send"
+              className="primary"
+              type="submit"
+              aria-label="Send"
+              disabled={!canSend}
+            >
               <ArrowUp />
             </Button>
           )}
