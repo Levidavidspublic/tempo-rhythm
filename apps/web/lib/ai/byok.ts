@@ -1,6 +1,7 @@
 // Bring your own AI key (TRD §4.3). Server only: never import this from a client component.
 // The key is sealed with AES-256-GCM under BYOK_ENCRYPTION_KEY (32 bytes, base64).
 // Only the last 4 characters ever leave the server. No gateways (OpenRouter is not offered).
+import { isBlockedAddress, type Resolver, resolveHost } from "../sources/fetch-link";
 import type { Endpoint } from "./provider";
 
 export type Preset = { id: string; name: string; baseUrl: string };
@@ -15,19 +16,29 @@ export const PRESETS: readonly Preset[] = [
   { id: "google", name: "Google", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
   { id: "mistral", name: "Mistral", baseUrl: "https://api.mistral.ai/v1" },
   { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1" },
+  // Each address below was read in the provider's own documents on 24 December 2026
+  // (docs/specs/tempo-wave/keys.md has the pages).
+  { id: "xai", name: "xAI", baseUrl: "https://api.grok.com/v1" },
+  { id: "kimi", name: "Kimi", baseUrl: "https://api.moonshot.ai/v1" },
+  { id: "minimax", name: "MiniMax", baseUrl: "https://api.minimax.io/v1" },
+  { id: "zai", name: "Z.ai", baseUrl: "https://api.z.ai/api/paas/v4" },
+  { id: "meta", name: "Meta", baseUrl: "https://api.meta.ai/v1" },
+  { id: "ollama", name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" },
   { id: "custom", name: "Custom (OpenAI-compatible)", baseUrl: "" },
 ];
 
 /** Hosts that are gateways or resellers. TRD 5 Oct bans them. */
 const BANNED_HOSTS = /(^|\.)openrouter\.ai$/i;
 
-export type ByokErrorCode = "no_server_key" | "bad_url" | "bad_input" | "sealed_broken";
+export type ByokErrorCode = "no_server_key" | "bad_url" | "bad_input" | "sealed_broken" | "missing" | "stale";
 
 const PLAIN: Readonly<Record<ByokErrorCode, string>> = {
   no_server_key: "Your own keys can't be saved yet. The server key is not set up.",
   bad_url: "That address can't be used. Use a public address that starts with https://.",
   bad_input: "Something in the form is missing or too long.",
   sealed_broken: "This saved key can't be opened. Remove it and add it again.",
+  missing: "That key is no longer here.",
+  stale: "This key changed since you opened it. Look at it again, then try once more.",
 };
 
 export class ByokError extends Error {
@@ -94,7 +105,7 @@ const PRIVATE_V4 = /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01
 
 /**
  * A base URL the server may call: https, no credentials, no IP literal, no local or internal name,
- * no gateway. DNS checks after resolution come with link fetching (P08); UNKNOWN until then.
+ * no gateway. `checkAddress` also looks the name up, just before each use.
  */
 export function checkBaseUrl(input: string): string {
   let url: URL;
@@ -103,7 +114,8 @@ export function checkBaseUrl(input: string): string {
   } catch {
     throw new ByokError("bad_url");
   }
-  const host = url.hostname.toLowerCase();
+  // A dot at the end is the same host: "localhost." and "openrouter.ai." too.
+  const host = url.hostname.toLowerCase().replace(/\.+$/, "");
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
     throw new ByokError("bad_url");
   }
@@ -112,6 +124,8 @@ export function checkBaseUrl(input: string): string {
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
+    host.endsWith(".home.arpa") ||
+    host.endsWith(".lan") ||
     !host.includes(".") ||
     host.startsWith("[") ||
     /^\d+(\.\d+){3}$/.test(host) ||
@@ -120,7 +134,28 @@ export function checkBaseUrl(input: string): string {
   ) {
     throw new ByokError("bad_url");
   }
-  return url.toString().replace(/\/+$/, "");
+  const address = url.toString().replace(/\/+$/, "");
+  // The table takes 300 characters.
+  if (address.length > 300) throw new ByokError("bad_url");
+  return address;
+}
+
+/**
+ * The person's own address, looked up just before each use: a public name can point at a private address, or
+ * start to do so later. Refuses when any of its addresses is not public. False when the name has no address now.
+ * fetch looks the name up again when it connects. An answer that changes in between meets a second lock: only https
+ * is allowed, so a server on our own network would need a certificate for that name before it is sent anything.
+ */
+export async function checkAddress(baseUrl: string, resolve: Resolver = resolveHost): Promise<boolean> {
+  const host = new URL(checkBaseUrl(baseUrl)).hostname;
+  let addresses: string[];
+  try {
+    addresses = await resolve(host);
+  } catch {
+    return false;
+  }
+  if (addresses.some(isBlockedAddress)) throw new ByokError("bad_url");
+  return addresses.length > 0;
 }
 
 /** The base URL for a preset, or the checked custom URL. */
@@ -155,7 +190,11 @@ type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<strin
  * Returns null when there is none, or when the server key is missing (then built-in is used,
  * and the budget guard applies as usual).
  */
-export function userEndpointResolver(db: Rpc, env: Record<string, string | undefined>) {
+export function userEndpointResolver(
+  db: Rpc,
+  env: Record<string, string | undefined>,
+  resolve: Resolver = resolveHost,
+) {
   return async (userId: string, model: string): Promise<Endpoint | null> => {
     if (!userId) return null;
     const out = await db("ai_key", { u: userId, op: "resolve", a: { model } });
@@ -168,11 +207,39 @@ export function userEndpointResolver(db: Rpc, env: Record<string, string | undef
       return null;
     }
     const apiKey = await open(key, userId, k.id, k.sealed);
+    // Refused: the answer fails. It never moves to Tempo's own key without a word.
+    if (k.provider === "custom") await checkAddress(k.base_url, resolve);
     return { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true };
   };
 }
 
-export type TestResult = { ok: true } | { ok: false; reason: "auth" | "model" | "unreachable" };
+/** Why a test failed. The screen has its own words for each; the provider's text never leaves this file. */
+export type TestReason = "auth" | "model" | "limit" | "address" | "unreachable";
+export type TestResult = { ok: true } | { ok: false; reason: TestReason };
+
+/** Up to 4,000 characters of an answer. The rest is not read. */
+async function start(res: Response): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  while (text.length < 4_000) {
+    const { done, value } = await reader.read();
+    if (done) return text;
+    text += decoder.decode(value, { stream: true });
+  }
+  await reader.cancel().catch(() => {});
+  return text;
+}
+
+function reasonFor(status: number, text: string): TestReason {
+  if (status === 401) return "auth";
+  // xAI and Google answer 400 to a wrong key.
+  if (status === 400 && /api[ _-]?key|credential|unauthenticated/i.test(text)) return "auth";
+  if (status === 402 || status === 429) return "limit";
+  if ([400, 403, 404, 422].includes(status)) return "model";
+  return "unreachable";
+}
 
 /** The Test button: one 1-token request. Never returns the key or the provider's reply text. */
 export async function testEndpoint(
@@ -191,10 +258,10 @@ export async function testEndpoint(
       redirect: "error",
       cache: "no-store",
     });
-    if (res.ok) return { ok: true };
-    if (res.status === 401 || res.status === 403) return { ok: false, reason: "auth" };
-    if (res.status === 400 || res.status === 404 || res.status === 422) return { ok: false, reason: "model" };
-    return { ok: false, reason: "unreachable" };
+    const text = await start(res);
+    if (!res.ok) return { ok: false, reason: reasonFor(res.status, text) };
+    // A web page that says 200 is not an AI provider.
+    return text.trimStart().startsWith("{") ? { ok: true } : { ok: false, reason: "address" };
   } catch {
     return { ok: false, reason: "unreachable" };
   } finally {

@@ -28,6 +28,12 @@ export const PROVIDER_IDS = [
   "google",
   "mistral",
   "groq",
+  "xai",
+  "kimi",
+  "minimax",
+  "zai",
+  "meta",
+  "ollama",
   "custom",
 ] as const;
 

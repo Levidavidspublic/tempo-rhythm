@@ -45,6 +45,12 @@ export const en = {
   "aik.provider.google": "Google",
   "aik.provider.mistral": "Mistral",
   "aik.provider.groq": "Groq",
+  "aik.provider.xai": "xAI",
+  "aik.provider.kimi": "Kimi",
+  "aik.provider.minimax": "MiniMax",
+  "aik.provider.zai": "Z.ai",
+  "aik.provider.meta": "Meta",
+  "aik.provider.ollama": "Ollama Cloud",
   "aik.provider.custom": "Other (OpenAI-compatible)",
 };
 
