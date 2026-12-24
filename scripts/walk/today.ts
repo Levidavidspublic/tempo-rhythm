@@ -213,13 +213,42 @@ export const steps: AreaStep[] = [
   {
     name: "open small task",
     needs: ["three small things"],
-    async run({ page, button, width, flow }) {
+    async run({ page, button, width, flow, rows, user, other }) {
       await button("Open Sketch" + width).click();
       const sheet = page.getByRole("dialog", { name: "Task details" });
       await expect(sheet.getByLabel("Title", { exact: true })).toHaveValue("Sketch" + width);
       await flow("today");
       await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".small-steps li")).toHaveCount(3);
+      const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
+      const check = line.getByRole("checkbox");
+      await expect(check).toBeChecked();
+      await page.reload();
+      await expect(check).toBeChecked();
+      await expect(line).toContainText("Done for today");
+      const [saved] = await rows`select p.local_date::text as day,t.status,t.id
+        from day_plans p join tasks t using(user_id)
+        where p.user_id=${user.id} and t.title=${"Sketch" + width} and t.id::text=any(p.done_keys)
+          and p.deleted_at is null and t.deleted_at is null`;
+      assert.equal(saved?.status, "todo");
+      const [privateDay] = await rows`select flow_today(${other.id},'open_day',
+        jsonb_build_object('date',${saved.day}::text)) as day`;
+      assert.deepEqual(privateDay.day.plan.doneKeys, []);
+      assert(!JSON.stringify(privateDay.day).includes(saved.id));
+    },
+  },
+  {
+    name: "untick small step",
+    needs: ["open small task"],
+    async run({ page, width }) {
+      const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
+      const check = line.getByRole("checkbox");
+      await check.uncheck();
+      await page.locator(ready).waitFor();
+      await page.reload();
+      await expect(check).toBeVisible();
+      await expect(check).not.toBeChecked();
+      await expect(line).not.toContainText("Done for today");
     },
   },
   {

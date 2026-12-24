@@ -64,3 +64,13 @@ test("a pending card expires at its start while an accepted card keeps its undo 
   expect(cardDeadline({ ...card, status: "accepted", undoUntil: 2000 })).toBe(2000);
   expect(cardDeadline({ ...card, status: "rejected" })).toBe(0);
 });
+
+test("general steps show today's saved completion only on the matching line", () => {
+  const html = renderToStaticMarkup(createElement(SmallSteps, {
+    titles: [], doneKeys: ["Rest your eyes for a moment"], onStep: () => {},
+  }));
+  const lines = html.split("<li>").slice(1);
+  expect(lines[1]).toContain("checked");
+  expect(lines[1]).toContain("Done for today");
+  expect(lines[0] + lines[2]).not.toMatch(/checked|Done for today/);
+});
