@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, type Page } from "@playwright/test";
-import { calendar, clock, shift } from "../../apps/web/lib/insforge/flow/dates";
+import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
 const cards = "[data-component=ProposalCard][data-status=pending]";
@@ -712,6 +712,72 @@ export const steps: AreaStep[] = [
       console.log(width, scenario, plan, preference, 200, before, "to", before + 1, saved.day);
     },
   })),
+  {
+    name: "open drafts past start on Plan and Today",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, propose, flow }) {
+      const cal = calendar("Europe/Paris");
+      const date = cal.date();
+      await rows`update user_preferences set time_zone='Europe/London' where user_id=${user.id}`;
+      await page.clock.install();
+      for (const screen of ["plan", "today"]) {
+        const label = screen + width;
+        const start = Math.ceil((await page.evaluate(() => Date.now())) / 60000) * 60000 + 120000;
+        const ideas = await propose(["Cancel ", "Keep ", "Reject "].map((prefix, index) => {
+          const title = prefix + label;
+          const startsAtMs = start + index * 600000;
+          return {
+            kind: "block" as const, title, confidence: 0.8, why: "A quiet moment.",
+            payload: { title, localDate: date, startMinute: minutes(cal.time(startsAtMs)),
+              durationMinutes: 5, startsAtMs, endsAtMs: startsAtMs + 300000 },
+          };
+        }), { area: "coach", id: "today:" + date });
+        await flow(screen);
+        const section = page.locator(".day-ideas");
+        const suggest = section.getByRole("button", { name: "Suggest my day" });
+        const card = (i: number) => section.locator(cards).filter({ hasText: ideas[i].title });
+        const typeTitle = async (i: number, title: string) => {
+          await card(i).getByRole("button", { name: "Edit" }).click();
+          await card(i).getByLabel("Title").selectText();
+          await page.keyboard.type(title, { delay: 50 });
+          await expect(card(i).getByLabel("Title")).toHaveValue(title);
+          await expect(suggest).toHaveCount(0);
+        };
+        await typeTitle(0, "Temporary");
+        await page.clock.fastForward(180000);
+        await expect(card(0).getByLabel("Title")).toHaveValue("Temporary");
+        await expect(suggest).toHaveCount(0);
+        await card(0).getByRole("button", { name: "Cancel" }).click();
+        await expect(suggest).toBeVisible();
+        const revised = "Saved draft " + label;
+        await typeTitle(1, revised);
+        await page.clock.fastForward(600000);
+        await expect(page.getByRole("button", { name: "Mood 1" })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Mood 2" })).toBeDisabled();
+        await page.getByRole("button", { name: "Mood 4" }).click();
+        await page.locator(ready).waitFor();
+        await card(2).getByRole("button", { name: "Reject" }).click();
+        await expect(card(2)).toHaveCount(0);
+        await page.locator(ready).waitFor();
+        await expect(card(1).getByLabel("Title")).toHaveValue(revised);
+        await expect(suggest).toHaveCount(0);
+        await card(1).screenshot({ path: `playwright-report/draft-${width}-${screen}.jpg` });
+        const response = page.waitForResponse(r => r.url().endsWith("/api/flow/today") &&
+          r.request().postDataJSON().op === "proposals.accept");
+        await card(1).getByRole("button", { name: "Save and accept" }).click();
+        assert.equal((await response).status(), 200);
+        await expect(suggest).toBeVisible();
+        await expect(page.getByRole("button", { name: "Mood 1" })).toBeEnabled();
+        await page.reload();
+        const [saved] = await rows`select b.id,b.title,b.starts_at_ms from time_blocks b
+          join flow_proposals p on p.saved_id=b.id where p.id=${ideas[1].id} and b.user_id=${user.id}`;
+        assert.equal(saved.title, revised);
+        assert.equal(Number(saved.starts_at_ms), start + 600000);
+        await expect(page.locator("[data-move-id='" + saved.id + "']")).toContainText(revised);
+        console.log(width, screen, "draft retained past start, Cancel restored suggestions, save 200");
+      }
+    },
+  },
   {
     name: "saved edits across zones",
     async run({ user, rows, propose, width }) {

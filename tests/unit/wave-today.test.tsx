@@ -5,7 +5,7 @@ import { today } from "../../apps/web/lib/server/ops/flow/today";
 
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { cardDeadline, SmallSteps } from "../../apps/web/components/flow/Plan";
+import { cardDeadline, SmallSteps, suggestionState } from "../../apps/web/components/flow/Plan";
 import type { Proposal } from "../../apps/web/lib/insforge/flow/contract";
 import { dragMinutes } from "../../apps/web/components/flow/Calendar";
 
@@ -230,3 +230,24 @@ for (const screen of ["plan", "today"]) {
     expect(tomorrow.startsAtMs).toBe(Date.parse("2026-12-25T11:25Z"));
   });
 }
+
+test("an expired suggestion cannot replace any open draft, even on another card", () => {
+  const idea: Proposal = {
+    id: "first", kind: "block", title: "Rest", payload: { startsAtMs: 1000 },
+    from: { area: "coach", id: "today" }, confidence: 0.75, why: null,
+    createdAt: 1, status: "pending", undoUntil: null,
+  };
+  const later = { ...idea, id: "second", payload: { startsAtMs: 2000 } };
+  const list = [idea, later];
+  const drafts = new Set([idea.id, later.id]);
+  expect(suggestionState(list, drafts, 1000).cards).toEqual(list);
+  expect(suggestionState(list, drafts, 1000).canSuggest).toBe(false);
+  drafts.delete(idea.id);
+  expect(suggestionState(list, drafts, 1000).cards).toEqual([later]);
+  expect(suggestionState(list, drafts, 1000).canSuggest).toBe(false);
+  drafts.clear();
+  expect(suggestionState(list, drafts, 999).canSuggest).toBe(false);
+  expect(suggestionState(list, drafts, 1000).canSuggest).toBe(true);
+  expect(suggestionState([idea], drafts, 1000).cards).toEqual([]);
+  expect(suggestionState([{ ...idea, status: "accepted" }], drafts, 1000).canSuggest).toBe(true);
+});
