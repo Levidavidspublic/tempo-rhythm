@@ -4,7 +4,7 @@ import { askedToForget, askedToRemember, closestFact } from "../coach-memory";
 import { FAKE_REPLIES } from "../fake-replies";
 
 export const coachReplies: Readonly<Record<string, string>> = {
-  "tool:coach-stuck-1": JSON.stringify({ step: "Open the page or file you need.", minutes: 1 }),
+  "tool:coach-stuck-1": JSON.stringify({ step: "Open the right file.", minutes: 1 }),
   "tool:coach-stuck-2": JSON.stringify({ step: "Write a rough sentence.", minutes: 2 }),
   "tool:coach-stuck-3": JSON.stringify({ step: "Read that sentence out loud.", minutes: 1 }),
 };
