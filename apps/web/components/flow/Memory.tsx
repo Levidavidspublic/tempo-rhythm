@@ -4,7 +4,7 @@ import { type Fields, fail, type Row, reason } from "@/lib/insforge/flow/contrac
 import { BringIn } from "@/lib/self/BringIn";
 import { callSelf, type HeldNote } from "@/lib/self/client";
 import { normalize, reviewMemories } from "@/lib/self/review";
-import { Area, Button, Empty, Field, Form, To, useFlow, value } from "./ui";
+import { Area, Button, Empty, Field, Form, Select, To, useFlow, value } from "./ui";
 
 type Source = NonNullable<Fields["memories"]["source"]>;
 export { normalize };
@@ -66,6 +66,99 @@ function useHeld() {
   }, [mock, screen, rows.memories]);
   return state;
 }
+/** Practice has no server: one box, one memory on each line, saved row by row in the browser. */
+function PracticeImport() {
+  const { rows, create, run, memoryReview: review, setMemoryReview: show } = useFlow();
+  const [count, report] = useState("");
+  return (
+    <>
+      <To screen="memory" />
+      <output>{count}</output>
+      {!review.length ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            show(
+              candidates(
+                value(data, "sourceText"),
+                value(data, "source") as Source,
+                rows.memories
+              )
+            );
+            e.currentTarget.reset();
+          }}
+        >
+          <Select
+            label="Source"
+            name="source"
+            items={{
+              chatgpt: "ChatGPT",
+              claude: "Claude",
+              grok: "Grok",
+              other: "Other",
+            }}
+          />
+          <Area required label="One memory per line" name="sourceText" />
+          <Button className="primary" type="submit">
+            Review
+          </Button>
+        </form>
+      ) : (
+        <>
+          {review.map((item) => (
+            <label key={item.id}>
+              <input
+                type="checkbox"
+                disabled={item.duplicate || item.content.length > 2000}
+                checked={item.selected}
+                onChange={() =>
+                  show(review.map((x) => (x === item ? { ...x, selected: !x.selected } : x)))
+                }
+              />
+              <bdi>{item.content}</bdi> · {item.source}{" "}
+              {item.duplicate
+                ? "(duplicate)"
+                : item.content.length > 2000
+                  ? "(too long)"
+                  : ""}
+            </label>
+          ))}
+          <Button
+            className="primary"
+            disabled={!review.some((x) => x.selected)}
+            onClick={() =>
+              run(async () => {
+                const selected = review.filter((x) => x.selected);
+                let done = 0;
+                try {
+                  for (const item of selected) {
+                    // A reload after an unconfirmed write may already contain this ID.
+                    const saved = rows.memories.find((row) => row._id === item.id);
+                    if (saved) {
+                      if (saved.content !== item.content || saved.source !== item.source)
+                        fail("conflict");
+                    } else {
+                      await create("memories", memory(item.content, item.source), item.id);
+                    }
+                    done++;
+                    show((current) => current.filter((entry) => entry.id !== item.id));
+                  }
+                  show([]);
+                } finally {
+                  report(`Completed ${done} / ${selected.length}`);
+                }
+              })
+            }
+          >
+            Keep selected
+          </Button>
+          <Button onClick={() => show([])}>Discard</Button>
+        </>
+      )}
+    </>
+  );
+}
 export function Memories() {
   const {
     rows,
@@ -95,7 +188,7 @@ export function Memories() {
       report(`${"Completed " + done} / ${items.length}`);
     }
   }
-  if (screen === "importMemory") return <BringIn />;
+  if (screen === "importMemory") return mock ? <PracticeImport /> : <BringIn />;
   // Practice has no server. There an edit changes the row, and no history is kept.
   const remember = (content: string, old?: Row<"memories">) => {
     if (!mock) return callFlow("coach", "remember", { content, ...(old ? { replaces: old._id } : {}) });

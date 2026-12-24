@@ -54,6 +54,7 @@ async function plan(w: AreaWalk) {
   await w.page.getByText("Here is a plan for today.").waitFor();
   await w.page.locator(ready).waitFor();
   await expect(w.page.locator(cards)).toHaveCount(3);
+  await expect(w.page.locator(".saved")).toBeHidden();
   await fits(w);
   await w.page.locator(".self-plan").evaluate((el) => el.scrollIntoView({ block: "start" }));
   const items = await waiting(w);

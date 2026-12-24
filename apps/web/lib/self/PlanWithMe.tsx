@@ -40,7 +40,7 @@ export function UsedLine({ used }: { used: Used }) {
           aria-label={`${one.kind === "skill" ? "Skill" : "Memory"}: ${one.text}`}
           onClick={() => open(opened === one.id ? "" : one.id)}
         >
-          <bdi>{one.text.length > 40 ? `${one.text.slice(0, 39).trimEnd()}…` : one.text}</bdi>
+          <bdi>{one.text.length > 24 ? `${one.text.slice(0, 23).trimEnd()}…` : one.text}</bdi>
         </Button>
       ))}
       {shown && (
@@ -64,6 +64,13 @@ export function PlanWithMe({ day }: { day: string }) {
   const [busy, setBusy] = useState(false);
   const [note, say] = useState("");
   const [used, setUsed] = useState<Used>(NONE);
+  // The new cards come with a reload, and that flashes "Saved". It would be wrong here, so self.css hides it once.
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (!fresh) return;
+    const timer = setTimeout(() => setFresh(false), 3000);
+    return () => clearTimeout(timer);
+  }, [fresh]);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -96,7 +103,7 @@ export function PlanWithMe({ day }: { day: string }) {
       open(false);
       write("");
       say("Here is a plan for today. Nothing is saved until you accept a card.");
-      // Loads the new cards.
+      setFresh(true);
       run(async () => {});
     } catch (error) {
       if (!live.current) return;
@@ -107,7 +114,7 @@ export function PlanWithMe({ day }: { day: string }) {
     }
   }
   return (
-    <section className="self-plan" aria-busy={busy}>
+    <section className="self-plan" aria-busy={busy} data-fresh={fresh || undefined}>
       {!opened ? (
         <Button onClick={() => open(true)}>Plan my day with me</Button>
       ) : crisis(text) ? (

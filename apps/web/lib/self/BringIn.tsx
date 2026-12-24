@@ -21,11 +21,11 @@ const inside = (i: Pick<Import, "memories" | "words" | "skills">) =>
 
 /** What the person already has here. It loads again after each save. */
 function useMine() {
-  const { mock, rows } = useFlow();
+  const { rows } = useFlow();
   const [mine, set] = useState<Mine>(EMPTY);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (mock || !rows.memories) return;
+    if (!rows.memories) return;
     let live = true;
     callSelf<Mine>("mine").then(
       (out) => {
@@ -38,7 +38,7 @@ function useMine() {
     return () => {
       live = false;
     };
-  }, [mock, rows.memories]);
+  }, [rows.memories]);
   return { mine, failed };
 }
 
@@ -58,7 +58,7 @@ function One({ item, change }: { item: Candidate; change: () => void }) {
 }
 
 export function BringIn() {
-  const { mock, rows, run, create, cal, memoryReview: review, setMemoryReview: show } = useFlow();
+  const { rows, run, cal, memoryReview: review, setMemoryReview: show } = useFlow();
   const { mine, failed } = useMine();
   const [text, write] = useState<Record<Box, string>>({ memories: "", words: "", skills: "" });
   const [files, setFiles] = useState<Record<Box, Doc[]>>({ memories: [], words: [], skills: [] });
@@ -68,7 +68,6 @@ export function BringIn() {
   const [done, finish] = useState<Import>();
   const pending = useRef<string>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
-  const boxes = mock ? BOXES.slice(0, 1) : BOXES;
   const reviewing = review.length > 0;
   // The list takes the place of the boxes, so the focus goes to it.
   useEffect(() => {
@@ -106,13 +105,11 @@ export function BringIn() {
     const cut = list.length > MAX_LINES;
     list = list.slice(0, MAX_LINES);
     try {
-      if (!mock) {
-        const facts = list.filter((c) => c.box === "memories");
-        for (const part of parts(facts, 500)) {
-          const { old } = await callSelf<{ old: number[] }>("known", { lines: part.map((c) => c.content) });
-          const back = new Set(old.map((i) => part[i].id));
-          list = list.map((c) => (back.has(c.id) && c.selected ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
-        }
+      const facts = list.filter((c) => c.box === "memories");
+      for (const part of parts(facts, 500)) {
+        const { old } = await callSelf<{ old: number[] }>("known", { lines: part.map((c) => c.content) });
+        const back = new Set(old.map((i) => part[i].id));
+        list = list.map((c) => (back.has(c.id) && c.selected ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
       }
       if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
       else if (cut) warn(`This list stops at ${number(MAX_LINES)} lines. Bring in the rest after this.`);
@@ -134,11 +131,6 @@ export function BringIn() {
   const full = size > mine.limit;
   const save = () =>
     run(async () => {
-      if (mock) {
-        for (const { id, content, source: from } of kept)
-          await create("memories", { content, source: from, sector: "general", salience: 1, decayRate: 0, lastAccessed: Date.now(), accessCount: 0, importedAt: Date.now() }, id);
-        return clear();
-      }
       // The same import again after a failure, so nothing is saved twice.
       pending.current ??= uuid();
       const id = pending.current;
@@ -182,7 +174,7 @@ export function BringIn() {
           }}
         >
           <p className="quiet">Paste, or drop .md, .txt or .zip files. You see every line before anything is saved.</p>
-          {boxes.map(({ box, title, hint, label, example }) => (
+          {BOXES.map(({ box, title, hint, label, example }) => (
             <section key={box} className="self-box" aria-label={title} onDragOver={(e) => e.preventDefault()} onDrop={drop(box)}>
               <h2>{title}</h2>
               <p className="quiet">{hint}</p>
@@ -194,19 +186,17 @@ export function BringIn() {
                 value={text[box]}
                 onChange={(e) => write({ ...text, [box]: e.target.value })}
               />
-              {!mock && (
-                <Field
-                  type="file"
-                  multiple
-                  accept=".md,.txt,.zip"
-                  label={`Or choose files for ${title.toLowerCase()}`}
-                  onChange={(e) => {
-                    const chosen = Array.from(e.target.files ?? []);
-                    e.target.value = "";
-                    void add(box, chosen);
-                  }}
-                />
-              )}
+              <Field
+                type="file"
+                multiple
+                accept=".md,.txt,.zip"
+                label={`Or choose files for ${title.toLowerCase()}`}
+                onChange={(e) => {
+                  const chosen = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  void add(box, chosen);
+                }}
+              />
               {files[box].length > 0 && (
                 <p className="self-files">
                   {files[box].length === 1 ? "1 file is ready" : `${files[box].length} files are ready`}{" "}
@@ -237,7 +227,7 @@ export function BringIn() {
             Keep what is right
           </h2>
           <p className="quiet">Nothing is saved yet. Untick what you don’t want.</p>
-          {!mock && review.some((c) => c.word) && (
+          {review.some((c) => c.word) && (
             <p role={full ? "alert" : undefined}>
               Your words would take {number(size)} of {number(mine.limit)} characters.
               {full && " That is full. Untick some, or remove old ones first."}
@@ -250,7 +240,7 @@ export function BringIn() {
             <Button onClick={() => show([])}>Back</Button>
             <Button onClick={clear}>Discard</Button>
           </div>
-          {boxes.map(({ box, title }) => {
+          {BOXES.map(({ box, title }) => {
             const list = review.filter((c) => c.box === box);
             const on = list.filter((c) => c.selected).length;
             return (

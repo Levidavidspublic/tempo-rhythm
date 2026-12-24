@@ -60,7 +60,11 @@
   align-items: center;
   gap: 0 var(--tp-space-3);
 }
+.tf[data-tempo-flow]:has(.self-plan[data-fresh]) output.saved {
+  display: none;
+}
 .tf[data-tempo-flow] .self-used > button {
+  padding-inline: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
   text-align: start;
