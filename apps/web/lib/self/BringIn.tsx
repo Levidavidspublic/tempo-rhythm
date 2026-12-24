@@ -1,5 +1,5 @@
 // "Bring yourself in": three boxes, one list to look through, one press to save and one press to take it back.
-import { type DragEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
 import { fail, uuid } from "../insforge/flow/contract";
 import { words as dateWords } from "../time/words";
@@ -83,6 +83,18 @@ const One = memo(function One({ item, day, change }: { item: Candidate; day: (is
   );
 });
 
+/** The first lines are there at once, and the rest of a long list a moment later. */
+function Rows({ list, day, change }: { list: Candidate[]; day: (iso: string) => string; change: (id: string) => void }) {
+  const most = useDeferredValue(MAX_LINES, 200);
+  return (
+    <ul>
+      {list.slice(0, most).map((item) => (
+        <One key={item.id} item={item} day={day} change={change} />
+      ))}
+    </ul>
+  );
+}
+
 export function BringIn() {
   const { rows, run, cal, memoryReview: review, setMemoryReview: show } = useFlow();
   const { mine, failed } = useMine();
@@ -135,11 +147,14 @@ export function BringIn() {
     if (cut) list = list.filter((c) => !c.here && !c.duplicate).slice(0, MAX_LINES);
     try {
       const facts = list.filter((c) => c.box === "memories");
-      for (const part of parts(facts, 500)) {
-        const { old } = await callSelf<{ old: number[] }>("known", { lines: part.map((c) => c.content) });
-        const back = new Set(old.map((i) => part[i].id));
-        list = list.map((c) => (back.has(c.id) && c.selected ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
+      const back = new Set<string>();
+      let at = 0;
+      for (const lines of parts(facts.map((c) => c.content), MAX_LINES)) {
+        const { old } = await callSelf<{ old: number[] }>("known", { lines });
+        for (const i of old) back.add(facts[at + i].id);
+        at += lines.length;
       }
+      if (back.size) list = list.map((c) => (back.has(c.id) && c.selected ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
       if (cut && !list.length) warn("You already have all of these.");
       else if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
       else if (cut) warn(`Only the first ${number(MAX_LINES)} new lines are shown. Save them, then paste the same text again for the rest.`);
@@ -293,11 +308,7 @@ export function BringIn() {
                   <Button onClick={() => show(review.map((c) => (c.box === box ? { ...c, selected: !on && c.fits && !c.duplicate } : c)))}>
                     {on ? "Untick all" : "Tick all"}
                   </Button>
-                  <ul>
-                    {list.map((item) => (
-                      <One key={item.id} item={item} day={day} change={toggle} />
-                    ))}
-                  </ul>
+                  <Rows list={list} day={day} change={toggle} />
                 </details>
               )
             );
