@@ -240,8 +240,8 @@
   z-index: 3;
 }
 .tf .cal-piece:is(:focus-within, :hover) .cal-item {
-  min-height: max-content;
-  height: auto;
+  min-height: 100%;
+  height: max-content;
   box-shadow: var(--tp-shadow-lift);
 }
 .tf .cal-preview {
@@ -284,7 +284,7 @@
   padding: 4px;
   line-height: 1.2;
   border-radius: 0;
-  font-size: 15px;
+  font: 400 15px/1.2 var(--tp-font-sans);
   background: transparent;
 }
 .tf .cal-date bdi {

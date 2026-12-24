@@ -183,7 +183,7 @@ export const steps: AreaStep[] = [
 					await rows`select flow_today(${other.id},'range',jsonb_build_object('from',${date}::text,'to',${date}::text)) as data`;
 				assert(!JSON.stringify(hidden.data).includes(block.id));
 				const [denied] =
-					await rows`select flow_today(${other.id},'move',${JSON.stringify({ kind: "block", id: block.id, version, startsAtMs: at, endsAtMs: at + 3600000 })}::jsonb) as data`;
+					await rows`select flow_today(${other.id},'move',${JSON.stringify({ kind: "block", id: block.id, version, startsAtMs: at, endsAtMs: at + 3600000 })}::text::jsonb) as data`;
 				assert.equal(denied.data.error, "missing");
 				await check(at, 75);
 			} finally {

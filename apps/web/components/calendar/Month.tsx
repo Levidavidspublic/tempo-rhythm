@@ -76,6 +76,11 @@ export function Month({
         headerToolbar={false}
         height="auto"
         dayCellTopInnerClass="cal-inner"
+        dayCellDidMount={({ el }) => {
+          // DayGrid hides the decorative number from screen readers. Here
+          // that slot contains the interactive date and its accessible name.
+          el.querySelector(".cal-inner")?.removeAttribute("aria-hidden");
+        }}
         dayHeaderContent={({ date }) =>
           new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(date)
         }
