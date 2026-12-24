@@ -81,7 +81,7 @@ function Agents() {
     });
     // They belong under the update that was last when they were asked for.
     setNow((old) =>
-      old?.updates.at(-1)?.id === before
+      old && old.updates.at(-1)?.id === before
         ? { ...old, updates: [...old.updates, ...updates], more: updates.length === PAGE }
         : old
     );
