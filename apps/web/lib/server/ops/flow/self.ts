@@ -1,0 +1,137 @@
+// Operations of the self area (docs/contracts/tempo-wave.md section 11b): bring yourself in, my words, and
+// "Plan my day with me". SQL: insforge/migrations/20261225170500_self-import.sql.
+// Every other name is refused here, also the ones our own server code uses in SQL (words, memories, save_plan).
+import { chatWithBudget, rpcLedger } from "../../../ai/budget";
+import { dialMessage, readDial } from "../../../ai/coach-dial";
+import { contextWithoutRetired } from "../../../ai/coach-memory";
+import { withFakePlan } from "../../../ai/fakes/self";
+import { isFakeMode } from "../../../ai/provider";
+import { type Retired, fold, retiredGuard, tellsRetired, wordingsAgainst, withoutRetired } from "../../../ai/retired-guard";
+import { fail, reason, validId } from "../../../insforge/flow/contract";
+import { validDay } from "../../../insforge/flow/dates";
+import { DAY_WORDS, type Day, fitting, fittingSkills, freeTime, makePlan, MAX_MORNING, openTasks, type SkillRow, wordsMessage } from "../../../self/plan";
+import { liveProvider } from "../chat";
+import type { Input, Rpc } from "../connect";
+import { type AreaHandler, flowSql } from "./proposals";
+
+/** The whole wait for the AI. After that "Suggest my day" is the quicker way. */
+const PATIENCE_MS = 60_000;
+type Row = { id: string; content: string };
+const rows = <T>(value: unknown) => (Array.isArray(value) ? (value as T[]) : []);
+const id = (input: Input) => (typeof input.id === "string" && validId(input.id) ? input.id : fail("validation"));
+const guardOf = (db: Rpc, u: string) => retiredGuard(() => flowSql(db, "flow_coach", u, "retired", {}));
+
+/** The person's words and rules for a prompt, in every chat and plan. Null when there are none or they can't be read. */
+export async function ownWords(db: Rpc, u: string, guard: () => Promise<Retired>): Promise<string | null> {
+  try {
+    const raw = await flowSql(db, "flow_self", u, "words", {});
+    return wordsMessage(raw.words, (await guard()).wordings);
+  } catch {
+    return null;
+  }
+}
+
+export type Held = { id: string; old: string | null; now: string | null };
+/** The live facts that the coach's guard holds back, each with the old fact it repeats and what replaced that. */
+async function held(db: Rpc, u: string): Promise<{ held: Held[]; unknown: boolean }> {
+  const raw = await flowSql(db, "flow_coach", u, "retired", {});
+  const retired = await retiredGuard(async () => raw)();
+  if (!retired.wordings) return { held: [], unknown: true };
+  const memories = rows<Row>((await flowSql(db, "flow_self", u, "memories", {})).memories);
+  const given = new Set(contextWithoutRetired({ memories }, retired).memories.map((m) => m?.id));
+  const gone = rows<{ said: string; source: string | null; by: string | null }>(raw.gone);
+  return {
+    unknown: false,
+    held: memories
+      .filter((m) => !given.has(m.id))
+      .map((m) => {
+        const hits = (wordingsAgainst(m.id, retired) ?? []).filter((wording) => tellsRetired(m.content, [wording]));
+        // The longest old wording says best which one it is.
+        const why = gone
+          .filter((g) => hits.includes(fold(g.said)) || (g.source !== null && hits.includes(fold(g.source))))
+          .sort((a, b) => b.said.length - a.said.length);
+        const best = why.find((g) => g.by) ?? why[0];
+        return { id: m.id, old: best?.said ?? null, now: memories.find((other) => other.id === best?.by)?.content ?? null };
+      }),
+  };
+}
+
+async function planDay(db: Rpc, u: string, input: Input) {
+  const { date, browserZone } = input;
+  const text = input.text ?? "";
+  if (typeof date !== "string" || !validDay(date) || typeof text !== "string" || text.length > MAX_MORNING) return fail("validation");
+  const args = { date, ...(typeof browserZone === "string" ? { browserZone } : {}) };
+  const guard = guardOf(db, u);
+  const day = (await flowSql(db, "flow_today", u, "open_day", args)) as unknown as Day;
+  const now = Date.now();
+  if (!freeTime(day, now).length) return { full: true };
+  const retired = await guard();
+  // Without the old wordings nobody can say what is still true, so nothing saved goes to the AI.
+  if (!retired.wordings) return fail("unavailable");
+  const tasks = openTasks(day, retired.wordings);
+  const about = [text, ...tasks.map((t) => t.title), ...withoutRetired(day.events, retired.wordings).map((e) => e.title)].join("\n").slice(0, 8000);
+  const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
+  const find = (what: string) => flowSql(db, "flow_coach", u, "context", { text: what });
+  const [byDay, byText, own, index] = await Promise.all([
+    find(`${DAY_WORDS} ${weekday}`),
+    about.trim() ? find(about) : null,
+    ownWords(db, u, guard),
+    db("connect_library", { u, op: "index", a: {} }).catch(() => ({ items: [] })),
+  ]);
+  const known = [byText, byDay].flatMap((raw) => (raw ? contextWithoutRetired(raw, retired).memories : [])) as Row[];
+  const skills = [];
+  for (const skill of fittingSkills(withoutRetired(rows<SkillRow>(index.items), retired.wordings), about)) {
+    const loaded = await db("connect_library", { u, op: "load", a: { id: skill.id, description: skill.description } }).catch(() => null);
+    const body = loaded?.body;
+    // A skill that repeats an old fact is held back whole, like a memory.
+    if (typeof body === "string" && !tellsRetired(body, retired.wordings)) skills.push({ id: skill.id, name: skill.name, body });
+  }
+  const signal = AbortSignal.timeout(PATIENCE_MS);
+  const plan = await makePlan(
+    { day, tasks, memories: fitting(known, about, weekday), skills, words: own, dial: dialMessage(readDial(byDay.dial)), text: text.trim(), now, retired: retired.wordings },
+    (messages) => {
+      const ask = async (all: typeof messages) =>
+        (await chatWithBudget({ userId: u, intensity: "think", json: true, messages: all, signal }, { ledger: rpcLedger(db), deps: liveProvider(db, process.env) })).text;
+      return isFakeMode(process.env) ? withFakePlan(messages, ask) : ask(messages);
+    }
+  );
+  if (!plan) return fail("unavailable");
+  const { items, memories, skills: used } = plan;
+  return flowSql(db, "flow_self", u, "save_plan", { ...args, items, memories, skills: used });
+}
+
+export const self: AreaHandler = async ({ u, op, input, db }) => {
+  const run = (name: string, a: Input = {}) => flowSql(db, "flow_self", u, name, a);
+  switch (op) {
+    case "mine":
+      return run(op);
+    case "import": {
+      const { source, memories, words, skills } = input;
+      return run(op, { id: id(input), source, memories, words, skills });
+    }
+    case "undo":
+    case "remove_word":
+    case "skill":
+      return run(op, { id: id(input) });
+    case "held":
+      return held(db, u);
+    case "known": {
+      // Which of these lines the person has corrected or forgotten before. An old export would bring them back.
+      if (!Array.isArray(input.lines) || input.lines.length > 2000) return fail("validation");
+      const { wordings } = await guardOf(db, u)();
+      const out = new Set(wordings);
+      return { old: input.lines.flatMap((text, i) => (typeof text === "string" && out.has(fold(text)) ? [i] : [])) };
+    }
+    case "plan":
+      return run(op, { date: input.date });
+    case "plan_day":
+      try {
+        return await planDay(db, u, input);
+      } catch (error) {
+        const code = reason(error);
+        return fail(code === "validation" ? code : "unavailable");
+      }
+    default:
+      return fail("validation");
+  }
+};
