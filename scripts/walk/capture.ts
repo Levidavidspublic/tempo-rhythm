@@ -456,19 +456,35 @@ export const steps: AreaStep[] = [
       await expect(tick).not.toBeChecked();
       await page.getByText("Waiting for your yes: 7.").waitFor();
       assert.deepEqual(await counts(walk), before);
+      const tapeRows = async () =>
+        [...(await rows`select id, title, status, created_at from tasks
+          where user_id = ${user.id} and title = ${title} and deleted_at is null
+          order by created_at, id`)].map((r) => ({ ...r }));
+      const beforeAccept = await tapeRows();
+      const [buyProposal] = await rows`select id, title, status from flow_proposals
+        where user_id = ${user.id} and from_area = 'capture' and title = ${title} and status = 'pending'
+        order by created_at desc`;
+      assert(buyProposal?.id);
       await button("Accept all").click();
       await state(page, "Measure the wall", "accepted");
       await expect(buyCard).toHaveAttribute("data-status", "pending");
-      const still = await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
-      assert.equal(still.length, 1);
+      const still = await tapeRows();
+      assert.equal(still.length, beforeAccept.length);
+      assert.deepEqual(still.map((r) => r.id), beforeAccept.map((r) => r.id));
+      const [held] = await rows`select id, status from flow_proposals where id = ${buyProposal.id}`;
+      assert.equal(held.status, "pending");
       await tick.check();
       await button("Accept all").click();
       await expect(buyCard).toHaveAttribute("data-status", "accepted");
-      const saved = await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
-      assert.equal(saved.length, 2);
+      const saved = await tapeRows();
+      assert.equal(saved.length, beforeAccept.length + 1);
+      const added = saved.filter((r) => !beforeAccept.some((b) => b.id === r.id));
+      assert.equal(added.length, 1);
       await buyCard.getByRole("button", { name: "Undo", exact: true }).click();
       await expect(buyCard).toHaveAttribute("data-status", "undone");
-      assert.equal((await rows`select 1 from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`).length, 1);
+      const afterUndo = await tapeRows();
+      assert.equal(afterUndo.length, beforeAccept.length);
+      assert.equal(afterUndo.some((r) => r.id === added[0].id), false);
       await fits(page);
       await rows`update tasks set deleted_at = ${Date.now()} where user_id = ${user.id} and title = ${title} and created_at = ${stamp}`;
       void width;
