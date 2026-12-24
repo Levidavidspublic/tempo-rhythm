@@ -660,17 +660,19 @@ describe("the guard for retired facts", () => {
   test("asks once for each request, and gives null when the answer fails or cannot be read", async () => {
     let asked = 0;
     const guard = retiredGuard(async () => (asked++, { gone: [{ said: "I like Plums", source: null }], live: [] }));
-    const known = { wordings: ["i like plums"], current: new Set() };
+    const known = { wordings: ["i like plums"], own: new Map() };
     expect([await guard(), await guard(), asked]).toEqual([known, known, 1]);
-    expect((await retiredGuard(async () => ({ ...NONE, current: [M2] }))()).current).toEqual(new Set([M2]));
+    // The pair: the id of the live fact, and the wording that it replaced.
+    const pair = { gone: [{ said: "I like Plums", source: "Plums!", by: M2 }, { said: "Tea", source: null, by: null }], live: ["I like plums and tea"] };
+    expect(await retiredGuard(async () => pair)()).toEqual({ wordings: ["i like plums", "plums!", "tea"], own: new Map([[M2, new Set(["i like plums"])]]) });
     const failing: (() => Promise<unknown>)[] = [
       async () => Promise.reject(new Error("down")),
       () => { throw new Error("down"); },
       async () => ({}),
       async () => Promise.reject({ code: "validation" }),
     ];
-    failing.push(async () => ({ ...NONE, current: "x" }));
-    for (const load of failing) expect(await retiredGuard(load)()).toEqual({ wordings: null, current: new Set() });
+    failing.push(async () => ({ gone: [{ said: "x", source: null, by: 3 }], live: [] }));
+    for (const load of failing) expect(await retiredGuard(load)()).toEqual({ wordings: null, own: new Map() });
   });
 });
 
@@ -880,8 +882,8 @@ describe("chat", () => {
           const db: Rpc = async (name, args) => {
             if (args.op === "retired") {
               if (down) throw new Error("down");
-              const gone = [{ said: old, source: null }, ...(on ? [] : [{ said: next, source: null }])];
-              return { gone, live: memories.map((m) => m.content), current: on ? [M1] : [] };
+              const gone = [{ said: old, source: null, by: on ? M1 : null }, ...(on ? [] : [{ said: next, source: null, by: null }])];
+              return { gone, live: memories.map((m) => m.content) };
             }
             if (args.op === "context") return { memories, tasks: [{ id: TASK, title: next }], notes: [{ id: TASK, title: quote }] };
             if (args.op === "clean") return { keep: [true] };
@@ -910,6 +912,75 @@ describe("chat", () => {
           expect(await coach({ u: A, op: "context", input: { text: "x" }, db }), at).toEqual({ memories: on && !down ? [row] : [], tasks: [], notes: [] });
           expect(await chatOp(A, { op: "threads", q: "x" }, deps), at).toMatchObject({ chats: [] });
         }
+    }
+  });
+  test("a correction is excused from its own old wording only, also next to another correction and after forgetting", async () => {
+    type Row = { id: string; content: string; by?: string; out?: boolean };
+    const ids = Array.from({ length: 12 }, (_, i) => `40000000-0000-4000-8000-0000000000${String(i + 10)}`);
+    /** The facts that go out, through both outputs, from the rows as our SQL reads them. */
+    const given = async (rows: Row[]) => {
+      const live = rows.filter((row) => !row.out);
+      const db: Rpc = async (name, args) => {
+        if (args.op === "retired")
+          return {
+            gone: rows.filter((row) => row.out).map((row) => ({ said: row.content, source: null, by: live.find((l) => l.id === row.by)?.id ?? null })),
+            live: live.map((row) => row.content),
+          };
+        if (args.op === "context") return { memories: live.map(({ id, content }) => ({ id, content })), tasks: [], notes: [] };
+        if (args.op === "clean") return { keep: [true] };
+        if (name === "chat_thread" && args.op === "open") return { chat: { id: CHAT, title: "t", messages: [{ id: M1, role: "user", content: "Hello", created_at: 1 }] } };
+        return {};
+      };
+      const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+      const seen: string[][] = [];
+      let sent = "";
+      const provider: ProviderDeps = {
+        env,
+        sleep: async () => {},
+        resolveUserEndpoint: async () => null,
+        fetch: async (_url, init) => {
+          sent = (JSON.parse(String(init?.body)).messages as ChatMessage[]).map((m) => m.content).join("\n");
+          return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
+        },
+      };
+      for (const chatId of [CHAT, null]) {
+        await chatOp(A, { op: "ask", text: "What do you know?", chatId, cards: true }, { db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } });
+        seen.push([...sent.matchAll(/^\[M\d+\] (.+)$/gm)].map((m) => m[1]));
+        // Nothing of a fact that is held back is anywhere else in the prompt.
+        expect(sent).not.toContain("Contact card quotes");
+      }
+      const context = (await coach({ u: A, op: "context", input: { text: "x" }, db })) as { memories: { content: string }[] };
+      seen.push(context.memories.map((m) => m.content));
+      expect(seen[1]).toEqual(seen[0]);
+      expect(seen[2]).toEqual(seen[0]);
+      return seen[0];
+    };
+    const history = (old: string, next: string, at: number, forgotten = false): Row[] => [
+      { id: ids[at], content: old, by: ids[at + 1], out: true },
+      { id: ids[at + 1], content: next, out: forgotten },
+      { id: ids[at + 2], content: `The old contact entry ${at}`, by: ids[at + 3], out: true },
+      { id: ids[at + 3], content: `Contact card quotes ${next}` },
+    ];
+    const will = ["I am Will", "I am Will from Brighton"] as const;
+    const meat = ["I don't eat meat", "I don't eat meat or fish"] as const;
+    for (const [[old, next], [old2, next2]] of [[will, meat], [meat, will]] as const) {
+      expect(await given(history(old, next, 0))).toEqual([next]);
+      expect(await given(history(old, next, 0, true))).toEqual([]);
+      // Two histories side by side. Forgetting one ends only its own exception.
+      expect(await given([...history(old, next, 0), ...history(old2, next2, 4)])).toEqual([next, next2]);
+      expect(await given([...history(old, next, 0, true), ...history(old2, next2, 4)])).toEqual([next2]);
+      // A wording that another correction retired, or that was forgotten later, holds the replacement back too.
+      const word = next.split(" ").at(-1) as string;
+      expect(await given([...history(old, next, 0), { id: ids[8], content: word, out: true }])).toEqual([]);
+      expect(await given([...history(old, next, 0), { id: ids[8], content: word, by: ids[9], out: true }, { id: ids[9], content: `Not ${word.length}` }])).toEqual([`Not ${word.length}`]);
+      // A second correction is excused from the wording right before it, not from the first one.
+      const chain = (last: string): Row[] => [
+        { id: ids[0], content: old, by: ids[1], out: true },
+        { id: ids[1], content: next, by: ids[2], out: true },
+        { id: ids[2], content: last },
+      ];
+      expect(await given(chain(`${next} too`))).toEqual([]);
+      expect(await given(chain("Something else"))).toEqual(["Something else"]);
     }
   });
   test("with the lookup down, no guide of Tempo goes along either", async () => {
