@@ -30,6 +30,8 @@ async function ask(db: Rpc, userId: string, stage: string, instruction: string, 
       userId,
       intensity: "think",
       json: true,
+      // Allow the full 12,000-character page plus the JSON envelope.
+      maxTokens: stage === "merge" ? 16384 : undefined,
       messages: [
         {
           role: "system",
@@ -87,15 +89,22 @@ export async function workStep(db: Rpc, work: Work) {
     'Complete the current step only. Return {"result":"your work"}. Flag gaps instead of inventing facts.',
     { goal, doneWhen, plan, results, current: plan[results.length], sources: context.hits }
   );
-  const result = answer(step.result, 6000);
-  if (results.length + 1 < plan.length) return { result };
+  return answer(step.result, 6000);
+}
+
+export async function mergeJob(db: Rpc, work: Work) {
+  const { owner, goal, doneWhen, plan, results } = work;
   const review = await ask(
     db,
     owner,
     "merge",
-    'Check the work against the goal and completion criteria. Correct gaps and merge into one Markdown page. Return {"complete":true,"body":"..."} or {"complete":false} if you cannot finish.',
-    { goal, doneWhen, plan, results: [...results, result] }
+    'Check the work against the goal and completion criteria. Correct gaps and merge into one Markdown page of at most 12,000 characters. Return {"complete":true,"body":"..."} or {"complete":false,"reason":"one short sentence explaining what is missing"} if you cannot finish.',
+    { goal, doneWhen, plan, results }
   );
+  if (review.complete === false) {
+    const reason = typeof review.reason === "string" ? review.reason.trim() : "";
+    return { reason: reason && reason.length <= 300 ? reason : "The draft doesn’t meet the goal yet." };
+  }
   if (review.complete !== true) return fail("unavailable");
-  return { result, body: answer(review.body, 12000) };
+  return { body: answer(review.body, 12000) };
 }

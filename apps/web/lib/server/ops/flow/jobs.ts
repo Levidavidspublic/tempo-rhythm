@@ -1,5 +1,5 @@
 import "../../../ai/fakes/jobs";
-import { planJob, type Work, workStep } from "../../../harness/coach";
+import { mergeJob, planJob, type Work, workStep } from "../../../harness/coach";
 import { fail, reason } from "../../../insforge/flow/contract";
 import { type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
@@ -13,13 +13,27 @@ export const jobs: AreaHandler = async ({ u, op, input, db }) => {
 
 async function advance(db: Rpc, work: Work) {
   const { owner, id, lease } = work;
+  const results = [...work.results];
+  let message = "I couldn’t finish this step. Resume to try again.";
   try {
-    const output = await workStep(db, work);
-    await flowSql(db, "flow_jobs", owner, "_save", { id, lease, ...output });
+    if (results.length < work.plan.length) {
+      const result = await workStep(db, work);
+      await flowSql(db, "flow_jobs", owner, "_save", { id, lease, result });
+      results.push(result);
+      if (results.length < work.plan.length) return;
+    }
+    message = "I couldn’t finish checking the draft. Your answers are saved.";
+    const review = await mergeJob(db, { ...work, results });
+    if (review.reason) {
+      message = review.reason;
+      return fail("unavailable");
+    }
+    message = "I couldn’t save the draft for review. Your answers are saved.";
+    await flowSql(db, "flow_jobs", owner, "_finish", { id, lease, body: review.body });
   } catch (error) {
     // A concurrent stop invalidates this lease, including after a resume.
     if (reason(error) === "stale") return;
-    await flowSql(db, "flow_jobs", owner, "_pause", { id, lease });
+    await flowSql(db, "flow_jobs", owner, "_pause", { id, lease, reason: error instanceof SyntaxError ? "I couldn’t read the draft response." : message });
     throw error;
   }
 }

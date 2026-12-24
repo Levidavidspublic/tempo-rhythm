@@ -56,7 +56,7 @@ test("planning uses the session and ignores a supplied plan, status and owner", 
 });
 
 test("invalid goals and private tick operations never reach SQL from a browser", async () => {
-  for (const op of ["start", "_claim", "_save", "_pause"]) {
+  for (const op of ["start", "_claim", "_save", "_finish", "_pause"]) {
     await expect(jobs({ u: "owner", op, input: { goal: " " }, db: async () => ({}) }))
       .rejects.toMatchObject({ code: "validation" });
   }
@@ -75,3 +75,38 @@ test("tick reads context as the claimed owner and discards a stopped worker's re
   });
   expect(calls).toEqual(["_claim", "source_context", "ai_budget", "_save"]);
 });
+
+import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
+
+for (const [reply, reason] of [
+  ['{"complete":false,"reason":"Missing a date."}', "Missing a date."],
+  ['{"complete":true,"body":', "I couldn’t read the draft"],
+]) {
+  test(`a failed check preserves the last answer and explains the pause: ${reason}`, async () => {
+    const calls: string[] = [];
+    const results: string[] = [];
+    let pause = "";
+    const tick = () => jobsTick(1000, async (name, args) => {
+      calls.push(name === "flow_jobs" ? String(args.op) : name);
+      if (args.op === "_claim") return { work: [{
+        owner: "a", id: "run", goal: "Draft", plan: ["Write"], results: [...results], lease: "l"
+      }] };
+      const input = args.a as Record<string, string>;
+      if (args.op === "_save") results.push(input.result);
+      if (args.op === "_pause") pause = input.reason;
+      return {};
+    });
+    try {
+      Object.assign(FAKE_REPLIES, { "tool:jobs-merge": reply });
+      await expect(tick()).rejects.toMatchObject({ code: "unavailable" });
+      expect(calls).toEqual(["_claim", "source_context", "ai_budget", "_save", "ai_budget", "_pause"]);
+      expect(pause).toContain(reason);
+      expect(results).toEqual([JSON.parse(jobsReplies["tool:jobs-step"]).result]);
+    } finally {
+      Object.assign(FAKE_REPLIES, jobsReplies);
+    }
+    calls.length = 0;
+    await tick();
+    expect(calls).toEqual(["_claim", "ai_budget", "_finish"]);
+  });
+}
