@@ -105,3 +105,255 @@ playwright-report/tempo-walk-ssMlXi/390-pages-proposal.jpg
 Done · WALK implementation and local evidence collected.
 Needs me · Independent reviewer and lead decision.
 UNKNOWN · Real provider behavior and physical device testing. The walk used the fake model and Chromium at two widths.
+
+## Fix round 1
+
+WALK · Attempt 2 of 3 on wave1/tempo-pages, starting at f61f7c0. The following evidence supersedes the first round. The lead and independent reviewer own the verdict.
+
+| Item | Commit | Change and check |
+| --- | --- | --- |
+| M1 | 4124272, 3519d7c | Move the caret in a layout effect when Markdown becomes a checklist. The typing walk enters `- [ ] milk and eggs` and checks the full value. |
+| M2 | 5b66d00 | Parse backtick and tilde fences separately. The unit test includes a blank line and checklist syntax inside code. The walk inserts a newline between a and b, types c, and checks the exact code, six handles and three checkboxes. |
+| M3 | 14e50b6, 3519d7c | Focus the split field at offset zero in the same commit. The walk types Second line and bread immediately after Enter in text and checklist fields. |
+| S1 | b04f68f | Propose the complete revised body. Unit and browser checks compare the replacement to a garden heading and one checklist item. The walk reads the unchanged original before Accept and checks the accepted row. |
+| S2 | bf68345 | The Tempo block walk inserts an inline task and checks the explanation for disabling drafts. |
+| S3 | fb8d5b2 | Load pending coach proposals for the page through proposals.list. The walk reloads, finds Before and After again, and accepts. |
+| S4 | 018eebc | Opening Daily enters today. The daily walk counts rows before and after Previous and Next, then explicitly opens another date and verifies one new row. |
+| S5 | Lead | Frozen App.tsx unchanged. The shared Saved message remains with the lead. |
+| S6 | 77bd736 | Milkdown stays out by decision. The backlinks walk checks Preview for the absence of raw paths and follows the page title. |
+| S7 | 6471d8c | Index same-owner references even during soft removal. SQL checks hidden target, source edit and backlink after restore. |
+| S8 | ebfd79b | Star and dash checklists retain the marker. Unit test checks adjacent items and the typing walk checks tea. Nested lists may remain text. |
+| S9 | 98761f1 | Added three markdownBlocks tests and a keyboard walk with 30 ms delay per character. Before fixes, the fence and adjacent checklist tests failed. |
+
+### Test results (cloud agent sandbox)
+
+Heavy commands used `/home/user/w/heavy` one at a time with `AI_PROVIDER=fake`. P1 through P5 were rechecked using the commands above. All four key names were unset, and the migration stayed in the assigned range.
+
+| Check | Command | Exit | Evidence |
+| --- | --- | --- | --- |
+| Q1 | `bun --version` | 0 | 1.3.9 |
+| Q1 | `bun install --frozen-lockfile` | 0 | No changes |
+| Regression | `bun test tests/unit/wave-pages.test.tsx` | 1 then 0 | 6 passed and 2 failed before fixes, then 8 passed |
+| Q1 | `bun run lint` | 1 then 0 | Biome flagged a redundant body dependency. 3519d7c consumes the pending caret on the next commit. |
+| Q1 | `bun run typecheck` | 0, 0 | Five tasks |
+| Q1, Q2 | `env -u CLAUDECODE bun run test` | 0 | All 14 browser suites completed. Unit count 5,146 at base, 5,150 before this round, 5,153 now across 447 files. 5,150 passed, 3 existing todos, 0 failed. No tests removed or skipped. |
+| Q1 | `bun run scan:forbidden-tech` | 0 | No forbidden dependencies or imports |
+| Q1 | `bun run scan:ram-only-audit` | 0 | 6 against baseline 10 |
+| Q1 | `bun run scan:design-tokens` | 0 | 2/18 and 2/2 |
+| Q1 | `bun run check:notices` | 0 | 71 documented |
+| Additional E2E | `CI=1 bunx playwright test --reporter=line` | 1, 1 | First run timed out at Home reset on /projects in task-views-core, 53 passed and 90 skipped. Second run also timed out navigating to /templates/builder. 52 passed, 90 skipped, 2 failed. |
+| Q1 | `NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build` | 0 | 1 successful task |
+| Q3 | `bash /tmp/wpages/db again` | 0 | Fresh PostgreSQL 16 socket on 55530. Applied all migrations, undid pages_links.sql and reapplied the Pages migration. |
+| Q4 | `bash /tmp/wpages/db again` | 0 | Daily readback 1. The restored target listed the source again. |
+| Q5 | `bash /tmp/wpages/db again` | 0 | Other account results 0. Foreign links lookup returned missing. |
+| Q6 | `git diff --stat b472e7f..HEAD` and `git diff --check b472e7f..HEAD` | 0 | Only 12 allowed paths. No frozen files. |
+| Q7 | Walk below | 0 | 34 PASS, 0 FAIL, 0 NOT RUN. Fake model and real local database. |
+| Additional E2E | `CI=1 bunx playwright test --reporter=line --workers=1` | 1 | After restart, 1 failed, 90 skipped, 53 passed (8.8m) |
+
+### Walk evidence
+
+The first run finished before the restart. The restart interrupted the queue for the third Playwright run. Only that pending run resumed. All other results come from the saved worker log.
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3130 TEMPO_WALK_PG_PORT=55530 TEMPO_WALK_INSFORGE_PORT=47230 TEMPO_WALK_CONVEX_PORT=47231 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=pages bun scripts/tempo-walk.ts
+```
+
+```text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 pages: daily
+PASS 1280 pages: typing
+PASS 1280 pages: tempo block
+PASS 1280 pages: blocks
+PASS 1280 pages: backlinks
+PASS 1280 pages: proposal
+PASS 1280 pages: accept
+PASS 1280 pages: privacy
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 pages: daily
+PASS 390 pages: typing
+PASS 390 pages: tempo block
+PASS 390 pages: blocks
+PASS 390 pages: backlinks
+PASS 390 pages: proposal
+PASS 390 pages: accept
+PASS 390 pages: privacy
+playwright-report/tempo-walk-XEMeEa
+```
+
+- `playwright-report/tempo-walk-XEMeEa/390-pages-accept.jpg`
+- `playwright-report/tempo-walk-XEMeEa/390-pages-backlinks.jpg`
+- `playwright-report/tempo-walk-XEMeEa/390-pages-blocks.jpg`
+- `playwright-report/tempo-walk-XEMeEa/390-pages-daily.jpg`
+- `playwright-report/tempo-walk-XEMeEa/390-pages-privacy.jpg`
+- `playwright-report/tempo-walk-XEMeEa/390-pages-proposal.jpg`
+- `playwright-report/tempo-walk-XEMeEa/390-pages-tempo-block.jpg`
+- `playwright-report/tempo-walk-XEMeEa/390-pages-typing.jpg`
+- `playwright-report/tempo-walk-XEMeEa/1280-pages-accept.jpg`
+- `playwright-report/tempo-walk-XEMeEa/1280-pages-backlinks.jpg`
+- `playwright-report/tempo-walk-XEMeEa/1280-pages-blocks.jpg`
+- `playwright-report/tempo-walk-XEMeEa/1280-pages-daily.jpg`
+- `playwright-report/tempo-walk-XEMeEa/1280-pages-privacy.jpg`
+- `playwright-report/tempo-walk-XEMeEa/1280-pages-proposal.jpg`
+- `playwright-report/tempo-walk-XEMeEa/1280-pages-tempo-block.jpg`
+- `playwright-report/tempo-walk-XEMeEa/1280-pages-typing.jpg`
+
+### Changed through implementation commit 3519d7c
+
+```text
+ apps/web/components/flow/Pages.tsx                 |  53 ++++-
+ apps/web/components/flow/areas/pages.css           |  44 ++++
+ apps/web/components/flow/editor/Blocks.tsx         | 191 ++++++++++++++++
+ apps/web/components/flow/editor/PageCoach.tsx      |  93 ++++++++
+ apps/web/lib/ai/fakes/pages.ts                     |   4 +-
+ apps/web/lib/insforge/flow/markdown.ts             |  55 +++++
+ apps/web/lib/server/ops/flow/pages.ts              |  40 +++-
+ docs/specs/tempo-wave/pages.md                     | 107 +++++++++
+ insforge/migrations/20261223130000_pages-links.sql |  89 ++++++++
+ insforge/undo/pages_links.sql                      |   9 +
+ scripts/walk/pages.ts                              | 244 ++++++++++++++++++++-
+ tests/unit/wave-pages.test.tsx                     | 108 ++++++++-
+ 12 files changed, 1010 insertions(+), 27 deletions(-)
+```
+
+### Failure tails
+
+Regression tests before fixes
+
+```text
+-   "- [x] First",
+-   "* [ ] Second",
++
++ "- [x] First
++ * [ ] Second"
++ ,
+    "- [ ] Last",
+  ]
+
+- Expected  - 2
++ Received  + 4
+
+      at <anonymous> (/home/user/w/wave1-tempo-pages/tests/unit/wave-pages.test.tsx:95:66)
+(fail) adjacent checklist markers split outside code [8.00ms]
+(pass) a page link remains intact beside a checklist
+
+ 6 pass
+ 2 fail
+ 13 expect() calls
+Ran 8 tests across 1 file. [381.00ms]
+```
+
+Initial lint
+
+```text
+tempo-rhythm-web:lint:     29    │ - ····console.warn("Release·health:·a·production·Git·revision·was·unavailable·during·the·build.");
+tempo-rhythm-web:lint:     30 29 │       return "";
+tempo-rhythm-web:lint:     31 30 │     }
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint: lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:   × Some errors were emitted while running checks.
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint: error: script "lint" exited with code 1
+ ERROR  tempo-rhythm-web#lint: command (/home/user/w/wave1-tempo-pages/apps/web) /home/user/w/bun139/bin/bun run lint exited (1)
+
+ Tasks:    4 successful, 5 total
+Cached:    4 cached, 5 total
+  Time:    4.28s
+Failed:    tempo-rhythm-web#lint
+
+ ERROR  run failed: command  exited (1)
+error: script "lint" exited with code 1
+```
+
+First Playwright run
+
+```text
+[138/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates mounts its component
+[139/144] [chromium] › tests/e2e/wiring/today.spec.ts:10:7 › today wiring › /today mounts habit check-in and day plan markers
+[140/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder mounts its component
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[141/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder?from=<id> mounts its component
+[142/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+[WebServer] (node:294571) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[143/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+[WebServer] (node:294766) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  1 failed
+    [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+  90 skipped
+  53 passed (4.1m)
+```
+
+Second Playwright run. Only the last six lines survived in the restart log. The other fourteen lines are UNKNOWN.
+
+```text
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  2 failed
+    [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+    [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder mounts its component
+  90 skipped
+  52 passed (5.3m)
+```
+
+Third Playwright run
+
+```text
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[141/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+[WebServer] (node:141530) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[142/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+[WebServer] (node:142603) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[143/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+[144/144] [chromium] › tests/e2e/wiring/today.spec.ts:10:7 › today wiring › /today mounts habit check-in and day plan markers
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+  1 failed
+    [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+  90 skipped
+  53 passed (8.8m)
+```
+
+### Handoff
+
+status: stuck
+
+branch: wave1/tempo-pages  head: 3519d7c (implementation before this report)
+
+**Done · WALK** The Pages fixes are committed locally. Q1 through Q7 and the additional browser suite are recorded above.
+
+**Needs me** The lead owns S5 in App.tsx and independent review. Milkdown remains deferred. Nested lists can remain plain text.
+
+The third browser run hit the 30000 ms timeout in tests/e2e/task-views-core.spec.ts:59 during page.reload on /tasks/energy while waiting for load. The template builder completed. No checks or timeouts changed.
+
+**UNKNOWN** Real model output and touch dragging on physical phones. The walk used the fake model and mouse input at both widths.
