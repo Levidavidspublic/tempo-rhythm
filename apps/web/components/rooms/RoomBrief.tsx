@@ -224,9 +224,10 @@ export function RoomBrief({
   onSave,
 }: {
   brief: Brief | null;
-  onSave: (edit: BriefEdit) => Promise<boolean>;
+  onSave: (edit: BriefEdit, version?: number) => Promise<boolean>;
 }) {
   const { t } = useLocale();
+  const [version, setVersion] = useState<number>();
   const [draft, setDraft] = useState<BriefDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -240,7 +241,7 @@ export function RoomBrief({
     }
     setSaving(true);
     setError(null);
-    const ok = await onSave(parsed.edit).catch(() => false);
+    const ok = await onSave(parsed.edit, version).catch(() => false);
     setSaving(false);
     if (ok) setDraft(null);
     else setError(t("brief.saveError"));
@@ -254,6 +255,7 @@ export function RoomBrief({
       error={error}
       onEdit={() => {
         setError(null);
+        setVersion(brief?.version);
         setDraft(briefToDraft(brief));
       }}
       onDraft={setDraft}
