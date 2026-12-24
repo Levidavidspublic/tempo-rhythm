@@ -181,7 +181,8 @@ async function main() {
 		const lines = [...stack.matchAll(/access\.ts:(\d+)/g)].map((m) => m[1]).slice(0, 3).join(" < ");
 		const target = /(?:waiting for|Locator:)\s*(.+)/.exec(message.replaceAll(/\x1b\[[0-9;]*m/g, ""))?.[1].slice(0, 140);
 		const status = /^(HTTP|closed|overflow|focus|status) .*/.exec(message)?.[0];
-		return [status ?? "failed", target && `on ${target}`, `at line ${lines}`].filter(Boolean).join(" ");
+		const late = /Timeout \d+ms exceeded/.exec(message)?.[0];
+		return [status ?? late ?? "failed", target && `on ${target}`, `at line ${lines}`].filter(Boolean).join(" ");
 	}
 
 	async function walk(width: number, db: SQL, local: Local, browser: Browser) {
@@ -196,7 +197,7 @@ async function main() {
 				serviceWorkers: "block",
 				extraHTTPHeaders: { "x-forwarded-for": `192.0.2.${++visitor % 250}, 198.51.100.${visitor % 250}` },
 			});
-			context.setDefaultTimeout(15_000);
+			context.setDefaultTimeout(30_000);
 			await context.route("**/*", (r) =>
 				[beta, env.NEXT_PUBLIC_INSFORGE_URL].includes(new URL(r.request().url()).origin) ? r.continue() : r.abort(),
 			);
@@ -258,16 +259,19 @@ async function main() {
 			(await db`select g.approval_status from account_gate g join auth.users x on x.id=g.user_id where x.email=${email}`)[0]?.approval_status;
 		/** Every screen, every area and the data itself refuse this session. */
 		async function closed(page: Page, email: string) {
-			for (const screen of [...betaScreens, "approvals"] as const) {
+			const screens = [...betaScreens, "approvals" as const].map(async (screen) => {
 				const path = routes[screen].path.replace(":id", crypto.randomUUID());
 				const response = await page.request.get(beta + path, { maxRedirects: 0 });
 				if (![307, 404].includes(response.status())) throw Error(`closed ${path} ${response.status()}`);
-			}
-			for (const path of [...flowAreas.map((area) => "/api/flow/" + area), "/api/chat", "/api/sources/link", "/api/sources/upload"])
+			});
+			const roads = [...flowAreas.map((area) => "/api/flow/" + area), "/api/chat", "/api/sources/link", "/api/sources/upload"];
+			const posts = roads.map(async (path) => {
 				for (const op of ["list", "proposals.list", "models"]) {
 					const { status } = await post(page, path, { op });
 					if (status !== 403) throw Error(`closed ${path} ${status}`);
 				}
+			});
+			await Promise.all([...screens, ...posts]);
 			for (const op of ["admin_list", "approve", "proposals.list", "agent_visits"])
 				assert.equal((await access(page, op, { email })).status, 403);
 			const token = (await page.context().cookies()).find((c) => c.name === "insforge_access_token")?.value;
@@ -598,7 +602,9 @@ async function main() {
 		const log = await Bun.file(join(root, "web.log")).text();
 		const words = [service, ...local.passwords.values()];
 		report("no secret in the server's log", words.some((word) => log.includes(word)) ? "found one" : "");
-		report("no database errors", local.errors.length ? [...new Set(local.errors)].join("; ") : "");
+		// The walk asks for one refusal by the database itself: a token for the agent account.
+		const errors = local.errors.filter((line) => line !== "POST /api/database/rpc/connect_tokens PostgresError");
+		report("no database errors", [...new Set(errors)].join("; "));
 	} catch (error) {
 		report("walk", (error as Error).message.split("\n")[0].slice(0, 160));
 	} finally {

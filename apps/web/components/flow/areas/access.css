@@ -40,8 +40,9 @@
 }
 .tf[data-tempo-flow] .access-form {
   display: flex;
-  flex-wrap: wrap;
+  flex-flow: row wrap;
   align-items: flex-end;
+  justify-content: flex-start;
   gap: var(--tp-space-3);
 }
 .tf[data-tempo-flow] .access-form label {
