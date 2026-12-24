@@ -101,7 +101,7 @@ async function main() {
 			return user;
 		}
 		function issue(user: User) {
-			const payload = Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+			const payload = Buffer.from(JSON.stringify({ sub: user.id, role: "authenticated", iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
 			const token = `e30.${payload}.${crypto.randomUUID()}`;
 			sessions.set(token, user);
 			return { user, accessToken: token, refreshToken: crypto.randomUUID() };
@@ -155,7 +155,8 @@ async function main() {
 						if (admin) await tx`set local role project_admin`;
 						else {
 							await tx`set local role authenticated`;
-							await tx`select set_config('request.jwt.claim.sub',${user!.id},true), set_config('request.jwt.claim.role','authenticated',true)`;
+							await tx`select set_config('request.jwt.claim.sub',${user!.id},true), set_config('request.jwt.claim.role','authenticated',true),
+								set_config('request.jwt.claims',${Buffer.from(token.split(".")[1], "base64url").toString()},true)`;
 						}
 						const [row] = await tx.unsafe(sql, params);
 						return row.result;
@@ -174,6 +175,8 @@ async function main() {
 	const results: [string, string][] = [];
 	let failed = false;
 	let late = 0;
+	/** Every password that was typed, to look for in the log at the end. In memory only. */
+	const typed: string[] = [];
 	function report(name: string, problem = "") {
 		results.push([name, problem || "PASS"]);
 		if (problem) failed = true;
@@ -282,6 +285,17 @@ async function main() {
 		const waiting = (page: Page) => page.getByTestId("approval-waiting");
 		const gate = async (email: string) =>
 			(await db`select g.approval_status from account_gate g join auth.users x on x.id=g.user_id where x.email=${email}`)[0]?.approval_status;
+		const tokenOf = async (page: Page) =>
+			(await page.context().cookies()).find((c) => c.name === "insforge_access_token")?.value;
+		/** What a token reads from the data itself, past Tempo's own door. */
+		async function reads(token: string, table = "tasks", column = "id") {
+			const answer = await fetch(`${env.NEXT_PUBLIC_INSFORGE_URL}/api/database/records/${table}?select=${column}`, {
+				headers: { authorization: `Bearer ${token}` },
+				tls: { rejectUnauthorized: false },
+			} as RequestInit);
+			assert.equal(answer.status, 200);
+			return (await answer.json()) as Record<string, string>[];
+		}
 		/** Every screen, every area and the data itself refuse this session. */
 		async function closed(page: Page, email: string) {
 			for (const screen of [...betaScreens, "approvals"] as const) {
@@ -292,13 +306,8 @@ async function main() {
 			for (const path of [...flowAreas.map((area) => "/api/flow/" + area), "/api/chat", "/api/sources/link", "/api/sources/upload"])
 				for (const op of ["list", "proposals.list", "models"]) await refused(page, path, op);
 			for (const op of ["admin_list", "approve", "proposals.list", "agent_visits"]) await refused(page, "/api/flow/access", op, { email });
-			const token = (await page.context().cookies()).find((c) => c.name === "insforge_access_token")?.value;
-			if (!token) return;
-			const rows = await fetch(`${env.NEXT_PUBLIC_INSFORGE_URL}/api/database/records/tasks?select=id`, {
-				headers: { authorization: `Bearer ${token}` },
-				tls: { rejectUnauthorized: false },
-			} as RequestInit);
-			assert.deepEqual([rows.status, await rows.json()], [200, []]);
+			const token = await tokenOf(page);
+			if (token) for (const [table, column] of [["tasks", "id"], ["notes", "id"], ["profiles", "user_id"]]) assert.deepEqual(await reads(token, table, column), []);
 		}
 		const mail = (name: string) => `${name}-${width}-${root.split("-").at(-1)!.toLowerCase()}@example.invalid`;
 
@@ -361,7 +370,7 @@ async function main() {
 			await stranger.locator(".settings-list").waitFor();
 			await expect(button(stranger, "Approvals and agent account")).toHaveCount(0);
 			for (const op of ["admin_list", "approve", "agent_visits", "agent_set_password"])
-				assert.equal((await access(stranger, op, { email: mail("stranger") })).status, 403);
+				await refused(stranger, "/api/flow/access", op, { email: mail("stranger") });
 		});
 		const early = await person();
 		await step("pre-approved email gets in at once", early, async () => {
@@ -422,6 +431,7 @@ async function main() {
 
 		// ---- The agent account ----
 		const secret = randomBytes(15).toString("base64url");
+		typed.push(secret);
 		const robot = mail("robot");
 		const agent = await person();
 		await step("admin makes the agent account", admin, async () => {
@@ -477,7 +487,7 @@ async function main() {
 			await expect(agent.locator("#access-alerts")).toHaveCount(0);
 		});
 		await step("used again after 30 minutes of quiet", admin, async () => {
-			await db`update agent_accounts set seen_at=seen_at-1800001 where user_id=${id()}`;
+			await db`update agent_visits set seen_at=seen_at-1800001 where user_id=${id()}`;
 			await agent.goto(beta + "/today");
 			await agent.goto(beta + "/tasks");
 			assert.deepEqual((await visits()).map((v: { kind: string }) => v.kind), ["sign-in", "again"]);
@@ -487,7 +497,7 @@ async function main() {
 		await step("agent is no admin and sees nobody else", agent, async () => {
 			assert.equal((await agent.goto(beta + "/admin/approvals"))?.status(), 404);
 			for (const op of ["admin_list", "agent_visits", "agent_switch", "approve"])
-				assert.equal((await access(agent, op, { id: id(), on: true, email: robot })).status, 403);
+				await refused(agent, "/api/flow/access", op, { id: id(), on: true, email: robot });
 			const keys = await post(agent, "/api/connect/tokens", { op: "create", name: "x" });
 			assert(keys.status >= 400);
 			for (const path of ["/rooms", "/settings/ai-keys", "/billing"]) assert.equal((await agent.request.get(beta + path)).status(), 404);
@@ -496,12 +506,8 @@ async function main() {
 			await agent.goto(beta + "/tasks");
 			await agent.getByText("Book a pretend room").first().waitFor();
 			await expect(agent.getByText("Private to a person")).toHaveCount(0);
-			const token = (await agent.context().cookies()).find((c) => c.name === "insforge_access_token")!.value;
-			const rows = await fetch(`${env.NEXT_PUBLIC_INSFORGE_URL}/api/database/records/tasks?select=id`, {
-				headers: { authorization: `Bearer ${token}` },
-				tls: { rejectUnauthorized: false },
-			} as RequestInit).then((r) => r.json());
-			assert(rows.length === 3 && !rows.some((row: { id: string }) => row.id === other.id));
+			const rows = await reads((await tokenOf(agent))!);
+			assert(rows.length === 3 && !rows.some((row) => row.id === other.id));
 		});
 		const ask = () => post(agent, "/api/chat", { op: "ask", text: "Hello", intensity: "think" });
 		const spent = async () =>
@@ -514,6 +520,19 @@ async function main() {
 			const both = await Promise.all([ask(), ask()]);
 			assert.deepEqual(both.map((r) => r.status).sort(), [200, 429]);
 			assert.equal((await db`select 1 from ai_usage where user_id=${id()}`).length, 2);
+		});
+		const second = await person();
+		await step("two devices at once, each with its own visit", second, async () => {
+			assert.equal((await access(admin, "agent_switch", { id: id(), limitUsd: 5 })).status, 200);
+			await password(second, robot, secret);
+			await second.locator(".tf[data-screen=today]").waitFor();
+			const before = await db`select v.id,coalesce(sum(u.cost_usd),0)::float as usd from agent_visits v left join ai_usage u on u.visit_id=v.id where v.user_id=${id()} group by v.id`;
+			// The first device asks after the second one came in.
+			assert.equal((await ask()).status, 200);
+			const after = await db`select v.id,v.started_at,coalesce(sum(u.cost_usd),0)::float as usd from agent_visits v left join ai_usage u on u.visit_id=v.id where v.user_id=${id()} group by v.id order by v.started_at desc`;
+			const usd = (one: string) => before.find((v: { id: string }) => v.id === one)?.usd as number;
+			assert.equal(after[0].usd, 0);
+			assert(after[1].usd > usd(after[1].id));
 		});
 		await step("limit of one cent", agent, async () => {
 			assert.equal((await access(admin, "agent_switch", { id: id(), limitUsd: 5 })).status, 200);
@@ -556,11 +575,16 @@ async function main() {
 			assert.equal((await db`select 1 from tasks where title='Private to a person' and deleted_at is null and user_id=${local.users.get(mail("stranger"))!.id}`).length, 1);
 		});
 		await step("signed out everywhere", agent, async () => {
+			const old = (await tokenOf(agent))!;
+			assert((await reads(old)).length > 0);
 			await card.getByRole("button", { name: "Sign out everywhere" }).click();
 			await admin.getByRole("status").filter({ hasText: "Signed out everywhere" }).waitFor();
 			await closed(agent, robot);
 			await password(agent, robot, secret);
 			await agent.locator(".tf[data-screen=today]").waitFor();
+			// The account is open again. The new session reads the data, and the old one never will.
+			assert((await reads((await tokenOf(agent))!)).length > 0);
+			assert.deepEqual(await reads(old), []);
 		});
 		await step("switched off, it is out at once", agent, async () => {
 			await card.getByRole("button", { name: "Switch off" }).click();
@@ -584,6 +608,8 @@ async function main() {
 			await code(thief, robot, "/sign-in");
 			await expect(thief.locator(".tf")).toHaveCount(0);
 			await closedToApp(thief);
+			assert.deepEqual(await reads((await tokenOf(thief))!), []);
+			assert((await reads((await tokenOf(agent))!)).length > 0);
 		});
 		async function closedToApp(page: Page) {
 			await refused(page, "/api/flow/today", "list");
@@ -621,7 +647,7 @@ async function main() {
 		console.log(`${late} refused calls had no answer and were asked again`);
 		// Nothing secret was written down on the way.
 		const log = await Bun.file(join(root, "web.log")).text();
-		const words = [service, ...local.passwords.values()];
+		const words = [service, ...local.passwords.values(), ...typed];
 		report("no secret in the server's log", words.some((word) => log.includes(word)) ? "found one" : "");
 		// The walk asks for one refusal by the database itself: a token for the agent account.
 		const errors = local.errors.filter((line) => line !== "POST /api/database/rpc/connect_tokens PostgresError");
