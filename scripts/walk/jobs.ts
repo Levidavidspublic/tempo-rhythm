@@ -207,19 +207,20 @@ export const steps: AreaStep[] = [
       await page.reload();
       await yes.waitFor();
       await job.evaluate(el => el.scrollIntoView({ block: "center" }));
-      const notice = job.getByText(line, { exact: true });
+      await expect(job.getByText(line, { exact: true })).toHaveCount(0);
       const limits = job.getByText(fixed, { exact: true });
       await expect(limits).toBeInViewport();
       expect((await limits.boundingBox())!.y).toBeLessThan((await yes.boundingBox())!.y);
-      await expect(notice).toBeInViewport();
       await expect(yes).toBeInViewport();
-      expect((await notice.boundingBox())!.y).toBeLessThan((await yes.boundingBox())!.y);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const saved = await rows`select id, status, plan, limitation from harness_runs
         where user_id=${user.id} and goal=${request}`;
       expect(saved).toHaveLength(1);
-      expect(saved[0]).toMatchObject({ status: "waiting", limitation: fixed + "\n" + line });
-      expect(saved[0].plan).toContainEqual({ action: "checklist", text: "Draft a checklist from the details you shared" });
+      expect(saved[0]).toMatchObject({ status: "waiting", limitation: fixed });
+      expect(saved[0].plan).toEqual([
+        { action: "lookup", text: "Look for useful details in your chats and sources" },
+        { action: "actions", text: "Draft two small actions" },
+      ]);
       expect(JSON.stringify(saved[0].plan)).not.toMatch(/web|online|listings/i);
       const [foreign] = await rows`select flow_jobs(${other.id},'get',jsonb_build_object('id',${saved[0].id}::text)) as answer`;
       expect(foreign.answer.error).toBe("missing");

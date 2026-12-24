@@ -144,9 +144,17 @@ const checklist = { action: "checklist", text: "Draft a checklist from the detai
 
 test("current flat listings get an honest alternative before approval", async () => {
   const goal = "find current flat listings in my town";
-  const { saved } = await planned(goal);
+  const { saved } = await planned(goal, [{ steps: replies, missing: ["web"] }]);
   expect(saved).toMatchObject({ goal, limitation: webLimit });
   expect(saved).toMatchObject({ plan: [...ordinarySteps, checklist] });
+});
+
+test("listings with a refused web action keep only the approved steps", async () => {
+  const goal = "find current flat listings in my town";
+  const bad = { steps: [...replies, { action: "web", text: "Open a bill" }] };
+  expect(await planned(goal, [bad, bad])).toEqual({
+    calls: 2, saved: { goal, plan: ordinarySteps, limitation: webLimit },
+  });
 });
 
 test("Friday packing keeps the original steps without a retry or warning", async () => {
@@ -159,13 +167,13 @@ test("a fake web step is retried once and removed even when labelled as knowledg
   const bad = { steps: [replies[0], "Search the web for current listings", replies[1]] };
   const again = { steps: [replies[0], { tool: "knowledge", text: "Browse the web" }, replies[1]] };
   expect(await planned(goal, [bad, again])).toEqual({
-    calls: 2, saved: { goal, plan: ordinarySteps, limitation: webLimit },
+    calls: 2, saved: { goal, plan: ordinarySteps, limitation: fixed },
   });
 });
 
 test("a corrected retry keeps the explanation and uses the corrected steps", async () => {
   const goal = "Help me move";
-  const result = await planned(goal, [{ steps: [{ tool: "web", text: "Check prices" }] }, { steps: [replies[1]] }]);
+  const result = await planned(goal, [{ steps: [{ action: "web", text: "Check prices" }] }, { steps: [replies[1]] }]);
   expect(result).toEqual({ calls: 2, saved: { goal, plan: [ordinarySteps[1]], limitation: webLimit } });
 });
 
@@ -174,7 +182,7 @@ test("an unsupported app alone leaves one feasible step", async () => {
   expect(result.calls).toBe(2);
   expect(result.saved).toMatchObject({
     plan: [checklist],
-    limitation: fixed + "\nI can’t use other apps. I can make a checklist from what you know.",
+    limitation: fixed,
   });
 });
 
@@ -189,30 +197,66 @@ test("writing a message for the person to send needs no outside app", async () =
   expect(await planned(goal)).toEqual({ calls: 1, saved: { goal, plan: ordinarySteps, limitation: fixed } });
 });
 
-for (const [goal, reason] of [
-  ["pay my electricity bill", "I can’t make payments."],
-  ["make a payment for rent", "I can’t make payments."],
-  ["read the file I never uploaded", "I can’t open files you haven’t shared."],
-  ["read the file /tmp/never-given.txt that I never uploaded", "I can’t open files you haven’t shared."],
-  ["open taxes.pdf from my computer", "I can’t open files you haven’t shared."],
-  ["sending mail to my landlord", "I can’t send messages or email."],
-  ["email my landlord the photos", "I can’t send messages or email."],
-  ["google the cheapest flights", "I can’t look things up online."],
+for (const goal of [
+  "pay my electricity bill",
+  "make a payment for rent",
+  "read the file I never uploaded",
+  "read the file /tmp/never-given.txt that I never uploaded",
+  "open taxes.pdf from my computer",
+  "sending mail to my landlord",
+  "email my landlord the photos",
+  "google the cheapest flights",
+  "open a new packing list",
+  "write a text summary of Friday",
+  "bill of materials for the shelf",
+  "text my landlord the photos",
+  "whatsapp the landlord about the leak",
+  "summarize my notes from this week",
+  "Call the landlord and book a viewing",
+  "find current flat listings in my town",
 ]) {
-  test("explains the job limits before approval for " + goal, async () => {
-    expect((await planned(goal)).saved).toMatchObject({
-      limitation: fixed + "\n" + reason + " I can make a checklist from what you know.",
-      plan: [...ordinarySteps, checklist],
+  test("shows only the fixed limits before approval for " + goal, async () => {
+    expect(await planned(goal)).toEqual({ calls: 1, saved: { goal, plan: ordinarySteps, limitation: fixed } });
+  });
+}
+
+for (const [action, reason] of [
+  ["web", "I can’t look things up online."],
+  ["apps", "I can’t use other apps."],
+  ["payments", "I can’t make payments."],
+  ["messages", "I can’t send messages or email."],
+  ["files", "I can’t open files you haven’t shared."],
+]) {
+  const goal = "open a new packing list";
+  const limitation = fixed + "\n" + reason + " I can make a checklist from what you know.";
+  test("missing names exactly " + action, async () => {
+    const reply = { steps: replies, missing: [action] };
+    expect(await planned(goal, [reply])).toEqual({
+      calls: 1, saved: { goal, plan: [...ordinarySteps, checklist], limitation },
+    });
+  });
+  test("refused action names exactly " + action, async () => {
+    const reply = { steps: [{ action, text: "Send a bill online" }] };
+    expect(await planned(goal, [reply, reply])).toEqual({
+      calls: 2, saved: { goal, plan: [checklist], limitation },
     });
   });
 }
+
+test("unrecognized signals and unrelated fields give no specific reason", async () => {
+  const goal = "Help me move";
+  const reply = { steps: [{ action: "calls", tool: "web" }], missing: ["open files", "calls", "constructor"] };
+  expect(await planned(goal, [reply, reply])).toEqual({
+    calls: 2, saved: { goal, plan: [checklist], limitation: fixed },
+  });
+});
 
 test("a rejected call is not explained as an app", async () => {
   const bad = { steps: ["Call the landlord and book a viewing"] };
   const { saved } = await planned("Help me move", [bad, bad]);
   expect(saved).toMatchObject({
     plan: [checklist],
-    limitation: fixed + "\nI can’t make phone calls. I can make a checklist from what you know.",
+    limitation: fixed,
   });
 });
 
