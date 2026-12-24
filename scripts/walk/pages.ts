@@ -400,7 +400,7 @@ const keepSteps: AreaStep[] = [
 					await page.evaluate(async () => {
 						const html = '<ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" checked disabled> tea</li><li><label><input type="checkbox"> milk</label></li></ul>';
 						await navigator.clipboard.write([new ClipboardItem({
-							"text/plain": new Blob(["tea\\nmilk"], {type: "text/plain"}),
+							"text/plain": new Blob(["tea\nmilk"], {type: "text/plain"}),
 							"text/html": new Blob([html], {type: "text/html"}),
 						})]);
 					});
@@ -491,7 +491,7 @@ const keepSteps: AreaStep[] = [
 			}
 		},
 	},
-]	{
+	{
 		name: "Return to list",
 		async run({ flow, page, rows, user, width }) {
 			const prefix = "Browse " + width;

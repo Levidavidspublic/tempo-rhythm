@@ -1,5 +1,5 @@
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
-import { FileText, LayoutTemplate } from "lucide-react";
+import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
 import { PageCoach } from "./editor/PageCoach";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -7,6 +7,7 @@ import { useEffect, useRef, createContext, useContext, useLayoutEffect, useMemo,
 import type { Timer } from "./Life";
 import type { CaptureDraft } from "./Capture";
 import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { newTaskBlock, tempoFence } from "@/lib/editor/markdown-model";
 import { fail, type Period, type Row, reason, validId } from "@/lib/insforge/flow/contract";
 import { isoMonday, shift, validDay, week } from "@/lib/insforge/flow/dates";
@@ -23,6 +24,7 @@ import {
   Missing,
   Remove,
   Select,
+  Sheet,
   To,
   useFlow,
   value,
@@ -255,6 +257,7 @@ export function Prose({
           ) : (
             <div key={i} className="prose" dir="auto">
               <Markdown
+                remarkPlugins={[remarkGfm]}
                 skipHtml
                 disallowedElements={["img"]}
                 unwrapDisallowed
@@ -282,7 +285,7 @@ export function Prose({
             </h3>
           );
         return (
-          <label key={b.id} dir="auto">
+          <label key={b.id} dir="auto" data-tempo={JSON.stringify(b)}>
             <input
               type="checkbox"
               checked={b.data.status === "done"}
@@ -514,6 +517,11 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
 export function Pages() {
   const { screen, rows, id, remove, create, day, go, run, update } = useFlow();
   const [query, set] = useState("");
+  const [peek, preview] = useState<Note>();
+  const opener = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (!peek) opener.current?.focus({ preventScroll: true });
+  }, [peek]);
   const reflection = usePlannerText("new-reflection");
   if (screen === "daily" || screen === "weekly") return <PeriodPage period={screen} />;
   if (screen === "page") {
@@ -573,6 +581,12 @@ export function Pages() {
               <small dir="auto">{projectPageText(n.body).searchText.slice(0, 90)}</small>
             </span>
           </To>
+          <Button aria-label={`Preview ${n.title}`} aria-haspopup="dialog" onClick={event => {
+            opener.current = event.currentTarget;
+            preview(n);
+          }}>
+            <Eye size={18} aria-hidden="true" />
+          </Button>
           {journal ? (
             <small>{n.date}</small>
           ) : (
@@ -588,6 +602,12 @@ export function Pages() {
           )}
         </div>
       ))}
+      {peek && (
+        <Sheet label={peek.title} close={() => preview(undefined)}>
+          <Prose body={peek.body} />
+          <To screen="page" id={peek._id}>Open page</To>
+        </Sheet>
+      )}
     </>
   );
 }

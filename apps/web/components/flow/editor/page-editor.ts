@@ -40,7 +40,7 @@ const tempo = $node("tempo", () => ({
   },
   toDOM: node => ["div", { "data-tempo": node.attrs.payload }],
   parseDOM: [{
-    tag: "div[data-tempo]",
+    tag: "[data-tempo]",
     getAttrs: dom => ({ payload: dom.getAttribute("data-tempo") }),
   }],
 }));
@@ -111,9 +111,7 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
   const nested = $from.depth > 1;
   if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text))) return null;
   const content = rich?.content ?? parse(text).content;
-  let tasks = false;
-  content.descendants(node => { if (node.type.name === "tempo") tasks = true; });
-  if (!tasks && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
+  if (!hasTask(content) && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
 
   const taken = new Set<string>();
   state.doc.descendants(node => {
@@ -153,17 +151,34 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
 export function hasTask(content: Fragment) {
   let found = false;
   content.descendants(node => {
-    if (node.type.name !== "tempo") return;
-    const [part] = parseTempoBlocks("```json tempo\n" + node.attrs.payload + "\n```");
-    if (part?.kind === "valid" && part.block.type === "task") found = true;
+    // All Tempo atoms need root placement, even unrecognised payloads.
+    if (node.type.name === "tempo") found = true;
   });
   return found;
+}
+
+// Milkdown reads task state from the list item. Translate native inputs
+// before ProseMirror discards form controls, keeping nested items separate.
+export function checklistHTML(html: string) {
+  if (!/<input\b/i.test(html)) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const box of template.content.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+    const item = box.closest("li");
+    if (!item || box.closest("[data-tempo]")) continue;
+    item.dataset.itemType = "task";
+    item.dataset.checked = String(box.checked);
+    item.dataset.listType = item.parentElement?.tagName === "OL" ? "ordered" : "bullet";
+    box.remove();
+  }
+  return template.innerHTML;
 }
 
 function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void) {
   const cut = new Set<string>();
   let plain = false;
   return {
+    transformPastedHTML: checklistHTML,
     handleDOMEvents: {
       copy() { cut.clear(); return false; },
       cut(view: EditorView) {
@@ -376,14 +391,10 @@ export async function mountPage(body: string, root: HTMLElement, change: (value:
         return el instanceof HTMLElement && !el.hidden ? el.getBoundingClientRect().top - top : null;
       });
     },
-    move(from: number, to: number, dropY?: number) {
+    move(from: number, to: number) {
       const { doc, tr } = view.state;
       const blocks = units(doc);
       if (!blocks[from] || !blocks[to] || from === to) return;
-      if (dropY !== undefined && hasTask(Fragment.from(blocks[from].node))) {
-        refuse(dropY);
-        return false;
-      }
       blocks.splice(to, 0, ...blocks.splice(from, 1));
       const next: Node[] = [];
       let previous: Node | undefined;

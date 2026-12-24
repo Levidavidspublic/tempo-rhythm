@@ -70,9 +70,9 @@ export function Blocks({ body, change, tick }: {
     if (editor.current) layout(editor.current.handles());
   }, [body]);
 
-  function move(from: number, to: number, dropY?: number) {
+  function move(from: number, to: number) {
     if (offsets[to] == null || from === to) return;
-    if (editor.current?.move(from, to, dropY) === false) return;
+    editor.current?.move(from, to);
     announce(`Block moved to position ${to + 1}.`);
     root.current?.parentElement?.querySelector<HTMLButtonElement>(`[data-block="${to}"]`)?.focus();
   }
@@ -109,8 +109,8 @@ export function Blocks({ body, change, tick }: {
               aim(offsets.findLastIndex(offset => offset !== null && offset <= y));
             }}
             onPointerCancel={() => aim(undefined)}
-            onPointerUp={event => {
-              if (target !== undefined) move(index, target, event.clientY);
+            onPointerUp={() => {
+              if (target !== undefined) move(index, target);
               aim(undefined);
             }}
           >
