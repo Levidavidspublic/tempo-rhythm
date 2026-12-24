@@ -127,9 +127,10 @@ function buildTurn() {
 
 async function build(env: Record<string, string | undefined>) {
 	const marker = join(tree, "apps/web/.next/tempo-link.json");
-	const head = git("rev-parse", "HEAD").trim();
-	const local = git("status", "--porcelain", "--", "apps/web", "packages") + git("diff", "HEAD", "--", "apps/web", "packages");
-	const wanted = JSON.stringify({ head, insforge: INSFORGE, local: new Bun.CryptoHasher("sha256").update(local).digest("hex") });
+	// Only what goes into the build. A commit that changes docs or scripts does not need a new one.
+	const sources = ["apps/web", "packages", "convex", "bun.lock"];
+	const code = git("ls-tree", "HEAD", "--", ...sources) + git("status", "--porcelain", "--", ...sources) + git("diff", "HEAD", "--", ...sources);
+	const wanted = JSON.stringify({ insforge: INSFORGE, code: new Bun.CryptoHasher("sha256").update(code).digest("hex") });
 	const built = existsSync(join(tree, "apps/web/.next/BUILD_ID"));
 	if (!built || !existsSync(marker) || readFileSync(marker, "utf8") !== wanted) {
 		say(built ? "Building the app again: the build there is from other code or for other ports." : "Building the app.");
@@ -146,7 +147,7 @@ async function build(env: Record<string, string | undefined>) {
 		if (toSameOrigin(text, INSFORGE) !== text) routed++;
 	}
 	if (!routed) throw Error("the build has no InsForge address, so the browser could not reach its data");
-	return head;
+	return git("rev-parse", "--short", "HEAD").trim();
 }
 
 async function main() {
@@ -264,7 +265,7 @@ async function main() {
 	});
 	const inboxUrl = `${origin}${INBOX_PATH}?key=${state.inboxKey}`;
 	say(`
-Tempo ${head.slice(0, 7)} is up.
+Tempo ${head} is up.
   App      ${origin}/sign-in
   Inbox    ${inboxUrl}
   AI       ${real ? `${REAL_MODEL}, at most $${DAILY_USD} a day` : "fake model"}
