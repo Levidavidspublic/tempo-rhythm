@@ -414,7 +414,7 @@ This section wins where it differs from the text above. All AI answers come from
 
 ## M1 pairs
 
-Each pair ran in SQL on both sides of undo and reapply, and through `chatOp` on real SQL with the outgoing request caught, for the reopened chat and for a new chat. The first six rows are also in the walk at both widths.
+Each pair ran in SQL (search and chat turns) on both sides of undo and reapply. The first six rows also ran through `chatOp` on real SQL with the outgoing request caught, for the reopened chat and for a new chat, and in the walk at both widths.
 
 | Old, new | In the outgoing messages after the correction | After forgetting |
 |---|---|---|
