@@ -2,6 +2,7 @@
 -- Two functions of 20261223140000_coach-memory.sql, with the same inputs and outputs. Two things are new:
 -- 1. by, in coach_gone, is the live fact at the end of the chain of corrections: A to B to C gives C for both A and B. So
 --    the guard (apps/web/lib/ai/retired-guard.ts) excuses C from the wording of A and of B, and from no other one.
+--    now is the text of that fact, for a text of the person that repeats it.
 --    When the last fact of the chain is forgotten, by is null for all of them.
 -- 2. A fact that went away because its whole import was taken back counts as never there. A wrong import can hold a line
 --    such as "work". As a forgotten fact that would hold back everything the person has that says "work".
@@ -31,10 +32,10 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
     select x.id,n.superseded_by from next x join public.memories n on n.id=x.by and n.user_id=u and n.room_id is null
       where n.deleted_at is not null and n.superseded_by is not null
   ), latest as (
-    select x.id,n.id by from next x join public.memories n on n.id=x.by and n.user_id=u and n.room_id is null and n.deleted_at is null
+    select x.id,n.id by,n.content now from next x join public.memories n on n.id=x.by and n.user_id=u and n.room_id is null and n.deleted_at is null
   )
   select jsonb_build_object(
-    'gone',coalesce(jsonb_agg(jsonb_build_object('said',o.content,'source',m.content,'by',l.by)) filter (where o.deleted_at is not null),'[]'),
+    'gone',coalesce(jsonb_agg(jsonb_build_object('said',o.content,'source',m.content,'by',l.by,'now',l.now)) filter (where o.deleted_at is not null),'[]'),
     'live',coalesce(jsonb_agg(o.content) filter (where o.deleted_at is null),'[]'))
   from public.memories o left join public.messages m on m.id=o.source_message_id and m.user_id=u
     left join latest l on l.id=o.id

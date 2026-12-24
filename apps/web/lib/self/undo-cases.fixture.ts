@@ -1,0 +1,205 @@
+// What "undo this import" may and may not do, against the real SQL. scripts/walk/self.ts runs every case on its throwaway
+// Postgres, and so can a script with a database of its own. Each case makes its own invented person.
+import assert from "node:assert/strict";
+
+type Row = Record<string, unknown>;
+/** The tagged template of a database connection that may do everything. */
+export type Db = (text: TemplateStringsArray, ...values: unknown[]) => PromiseLike<Row[]>;
+type Reply = { error?: string; full?: boolean; over?: number; id?: string; memory: { id: string }; words: number; memories: number; skills: number };
+type Brought = { memories?: string[]; words?: [string | null, string][]; skills?: [string, string][] };
+
+async function person(db: Db) {
+  const u = crypto.randomUUID();
+  await db`insert into auth.users(id,email,email_verified) values(${u},${`${u}@example.invalid`},true)`;
+  await db`update public.account_gate set approval_status='approved' where user_id=${u}`;
+  const call = async (name: "flow_self" | "flow_coach", op: string, a: object) => {
+    const input = JSON.stringify(a);
+    const [row] = name === "flow_self" ? await db`select flow_self(${u},${op},${input}::text::jsonb) as r` : await db`select flow_coach(${u},${op},${input}::text::jsonb) as r`;
+    return row.r as Reply;
+  };
+  const texts = async (rows: PromiseLike<Row[]>) => (await rows).map((r) => String(r.t)).sort();
+  const me = {
+    u,
+    call,
+    async bring({ memories = [], words = [], skills = [] }: Brought) {
+      const id = crypto.randomUUID();
+      const out = await call("flow_self", "import", {
+        id,
+        memories: memories.map((content) => ({ content })),
+        words: words.map(([word, meaning]) => ({ word, meaning })),
+        skills: skills.map(([name, body]) => ({ name, description: `About ${name}`, body })),
+      });
+      assert.equal(out.id, id);
+      // The next import is a later one, also on a fast machine.
+      await new Promise((done) => setTimeout(done, 3));
+      return { id, out };
+    },
+    undo: ({ id }: { id: string }) => call("flow_self", "undo", { id }),
+    /** What the Memory screen does with "Save correction", and without `old` with "Remember". */
+    async type(content: string, old?: string) {
+      const out = await call("flow_coach", "remember", { content, ...(old ? { replaces: await me.find(old) } : {}) });
+      assert.equal(out.error, undefined);
+    },
+    async find(content: string) {
+      const [row] = await db`select id from public.memories where user_id=${u} and content=${content} and deleted_at is null`;
+      assert(row, "no such live fact");
+      return String(row.id);
+    },
+    forget: async (content: string) => void (await db`update public.memories set deleted_at=1 where id=${await me.find(content)}`),
+    facts: () => texts(db`select content as t from public.memories where user_id=${u} and deleted_at is null`),
+    words: () => texts(db`select coalesce(word||' = ','')||meaning as t from public.self_words where user_id=${u} and deleted_at is null`),
+    skills: () => texts(db`select name||': '||body as t from public.connect_skills where user_id=${u} and deleted_at is null`),
+    /** The old wordings that the coach's guard holds back. */
+    async gone() {
+      const [row] = await db`select public.coach_gone(${u}) as r`;
+      return (row.r as { gone: { said: string }[] }).gone.map((g) => g.said).sort();
+    },
+    size: async () => Number((await db`select public.self_words_size(${u}) as n`)[0].n),
+    /** Rows that no import can make: more than 4,000 characters. */
+    over: async () => {
+      for (const c of "abcde") await db`insert into public.self_words(user_id,meaning,created_at) values(${u},${c.repeat(1000)},1)`;
+    },
+    standing: async () => Number((await db`select count(*) as n from public.self_imports where user_id=${u} and undone_at is null`)[0].n),
+  };
+  return me;
+}
+type Person = Awaited<ReturnType<typeof person>>;
+
+const cases: Record<string, (me: Person) => Promise<void>> = {
+  "a fact nobody touched goes, and what was there before stays": async (me) => {
+    await me.type("Red apron");
+    const wrong = await me.bring({ memories: ["Red apron", "Green door"] });
+    assert.equal(wrong.out.memories, 1);
+    await me.undo(wrong);
+    assert.deepEqual(await me.facts(), ["Red apron"]);
+    assert.deepEqual(await me.gone(), []);
+  },
+  "a correction into another fact of the same import stays": async (me) => {
+    const one = await me.bring({ memories: ["Early dock", "Late dock", "Green door"] });
+    await me.type("Late dock", "Early dock");
+    await me.undo(one);
+    assert.deepEqual(await me.facts(), ["Late dock"]);
+    assert.deepEqual(await me.gone(), ["Early dock"]);
+  },
+  "an own fact corrected into an imported one stays corrected": async (me) => {
+    await me.type("Old chalk");
+    const one = await me.bring({ memories: ["Blue chalk"] });
+    await me.type("Blue chalk", "Old chalk");
+    await me.undo(one);
+    assert.deepEqual(await me.facts(), ["Blue chalk"]);
+    assert.deepEqual(await me.gone(), ["Old chalk"]);
+  },
+  "three corrections across two imports stay, in both orders of undo": async (me) => {
+    for (const turn of [0, 1]) {
+      const n = (text: string) => `${text} ${turn}`;
+      const imports = [await me.bring({ memories: [n("Dock one"), n("Dock three")] }), await me.bring({ memories: [n("Dock two"), n("Dock four")] })];
+      await me.type(n("Dock two"), n("Dock one"));
+      await me.type(n("Dock three"), n("Dock two"));
+      await me.type(n("Dock four"), n("Dock three"));
+      if (turn) imports.reverse();
+      for (const one of imports) {
+        await me.undo(one);
+        assert((await me.facts()).includes(n("Dock four")));
+        assert.equal((await me.facts()).length, turn + 1);
+      }
+    }
+    assert.deepEqual(await me.gone(), ["Dock one 0", "Dock one 1", "Dock three 0", "Dock three 1", "Dock two 0", "Dock two 1"]);
+  },
+  "a forgotten fact stays forgotten": async (me) => {
+    const one = await me.bring({ memories: ["Green door", "Red apron"] });
+    const two = await me.bring({ memories: ["Green door"] });
+    await me.forget("Green door");
+    await me.undo(one);
+    await me.undo(two);
+    assert.deepEqual(await me.facts(), []);
+    assert.deepEqual(await me.gone(), ["Green door"]);
+  },
+  "a fact the person typed again after the import is theirs": async (me) => {
+    const one = await me.bring({ memories: ["Green door", "Red apron"] });
+    await me.type("green  DOOR");
+    // Another import that has it too does not take it over.
+    const two = await me.bring({ memories: ["Green door"] });
+    await me.undo(one);
+    await me.undo(two);
+    assert.deepEqual(await me.facts(), ["Green door"]);
+  },
+  "a corrected import keeps the new wording and not the old one": async (me) => {
+    const one = await me.bring({ memories: ["Green door"] });
+    await me.type("Green door on the left", "Green door");
+    await me.undo(one);
+    assert.deepEqual(await me.facts(), ["Green door on the left"]);
+    assert.deepEqual(await me.gone(), ["Green door"]);
+  },
+  "one fact, word or skill of two imports belongs to both": async (me) => {
+    const all: Brought = { memories: ["Morning at dock"], words: [["dock", "the kiln room"], [null, "Be kind"]], skills: [["Slow start", "Begin small."]] };
+    for (const swap of [false, true]) {
+      const first = await me.bring({ ...all, memories: ["Morning at dock", "Blue chalk"] });
+      const second = await me.bring({ ...all, memories: ["Morning at dock", "White chalk"] });
+      assert.deepEqual([second.out.memories, second.out.words, second.out.skills], [2, 2, 1]);
+      const [gone, stays] = swap ? [second, first] : [first, second];
+      await me.undo(gone);
+      assert.deepEqual(await me.facts(), [swap ? "Blue chalk" : "Morning at dock", swap ? "Morning at dock" : "White chalk"]);
+      assert.deepEqual(await me.words(), ["Be kind", "dock = the kiln room"]);
+      assert.deepEqual(await me.skills(), ["Slow start: Begin small."]);
+      await me.undo(stays);
+      assert.deepEqual([await me.facts(), await me.words(), await me.skills()], [[], [], []]);
+    }
+    assert.deepEqual(await me.gone(), []);
+  },
+  "a new meaning goes back to the one before, but never to one that was taken back": async (me) => {
+    const one = await me.bring({ words: [["dock", "first"]], skills: [["Slow start", "one"]] });
+    const two = await me.bring({ words: [["dock", "second"]], skills: [["Slow start", "two"]] });
+    const three = await me.bring({ words: [["dock", "first"]], skills: [["Slow start", "one"]] });
+    await me.undo(three);
+    assert.deepEqual([await me.words(), await me.skills()], [["dock = second"], ["Slow start: two"]]);
+    await me.undo(one);
+    assert.deepEqual([await me.words(), await me.skills()], [["dock = second"], ["Slow start: two"]]);
+    await me.undo(two);
+    assert.deepEqual([await me.words(), await me.skills()], [[], []]);
+  },
+  "a removed word stays removed": async (me) => {
+    const one = await me.bring({ words: [["dock", "first"]] });
+    const two = await me.bring({ words: [["dock", "second"]] });
+    const { words } = (await me.call("flow_self", "mine", {})) as unknown as { words: { id: string }[] };
+    await me.call("flow_self", "remove_word", { id: words[0].id });
+    await me.undo(two);
+    await me.undo(one);
+    assert.deepEqual(await me.words(), []);
+  },
+  "an undo that would go over 4,000 characters changes nothing": async (me) => {
+    await me.bring({ words: [["dock", "x".repeat(993)]] });
+    const two = await me.bring({ words: [["dock", "y"]], memories: ["Green door"], skills: [["Slow start", "one"]] });
+    await me.bring({ words: [[null, "a".repeat(1000)], [null, "b".repeat(1000)], [null, "c".repeat(1000)], [null, "d".repeat(992)]] });
+    assert.equal(await me.size(), 4000);
+    const before = [await me.facts(), await me.words(), await me.skills(), await me.standing()];
+    assert.deepEqual(await me.undo(two), { over: 992 });
+    assert.deepEqual([await me.facts(), await me.words(), await me.skills(), await me.standing()], before);
+    // After one rule is gone there is room, and then it works.
+    const { words } = (await me.call("flow_self", "mine", {})) as unknown as { words: { id: string; meaning: string }[] };
+    await me.call("flow_self", "remove_word", { id: words.find((w) => w.meaning.startsWith("a"))?.id });
+    assert.equal((await me.undo(two)).id, two.id);
+    assert.equal(await me.size(), 3992);
+    assert.deepEqual([await me.facts(), await me.skills()], [[], []]);
+  },
+  "an undo that makes a list that is too long shorter still works": async (me) => {
+    const one = await me.bring({ words: [["dock", "y"]] });
+    await me.bring({ words: [[null, "Be kind"]] });
+    await me.over();
+    await me.undo(one);
+    assert.equal(await me.size(), 5007);
+  },
+};
+
+export async function undoCases(db: Db, log: (name: string) => void = () => {}) {
+  for (const [name, run] of Object.entries(cases)) {
+    try {
+      await run(await person(db));
+    } catch (error) {
+      // The people here are invented, so the values may be shown.
+      console.error(`CASE ${name}: ${(error as Error).message}`);
+      throw error;
+    }
+    log(name);
+  }
+  return Object.keys(cases).length;
+}

@@ -1,6 +1,9 @@
 -- Undo for 20261225170500_self-import.sql. Run it after self_chain.sql.
 -- Keeps the data: the tables are renamed, never dropped. Memories and skills that were imported stay as they are.
 drop function public.flow_self(uuid,text,jsonb);
+drop function public.flow_coach(uuid,text,jsonb);
+alter function public.coach_ops(uuid,text,jsonb) rename to flow_coach;
+drop function public.self_stands(text,uuid);
 drop function public.self_words_json(uuid);
 drop function public.self_words_size(uuid);
 do $$

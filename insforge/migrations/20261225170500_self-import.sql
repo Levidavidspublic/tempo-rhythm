@@ -15,28 +15,28 @@ create index self_imports_owner on public.self_imports(user_id, created_at desc)
 create table public.self_words (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  import_id uuid not null,
   word text check (length(word) between 1 and 60 and word ~ '[^[:space:]]'),
   meaning text not null check (length(meaning) between 1 and 1000 and meaning ~ '[^[:space:]]'),
   superseded_by uuid,
   created_at bigint not null,
   deleted_at bigint,
   unique (user_id, id),
-  foreign key (user_id, import_id) references public.self_imports(user_id, id) on delete cascade,
   foreign key (user_id, superseded_by) references public.self_words(user_id, id)
 );
 create unique index self_words_live on public.self_words(user_id, lower(word)) where deleted_at is null and word is not null;
-create index self_words_import on public.self_words(import_id);
 
--- One memory or skill that an import made or changed. before: a changed skill as it was. after: the skill as saved.
--- hidden: this import's undo took the memory away. Then it is as if it was never there, not a forgotten fact.
+-- One memory, word or skill that an import brought. Two imports that bring the same one each have a row, so it belongs to
+-- both. before: a skill as it was. after: the skill as saved.
+-- mine: the person typed this fact again, or corrected another one into it. It is theirs now, and no undo takes it away.
+-- hidden: an undo took the memory away. Then it is as if it was never there, not a forgotten fact.
 create table public.self_items (
   import_id uuid not null,
   user_id uuid not null references auth.users(id) on delete cascade,
-  kind text not null check (kind in ('memory','skill')),
+  kind text not null check (kind in ('memory','word','skill')),
   ref uuid not null,
   before jsonb,
   after jsonb,
+  mine boolean not null default false,
   hidden boolean not null default false,
   primary key (import_id, kind, ref),
   foreign key (user_id, import_id) references public.self_imports(user_id, id) on delete cascade
@@ -66,18 +66,38 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
   select coalesce(sum(coalesce(length(word)+3,0)+length(meaning)),0)::integer
     from public.self_words where user_id=u and deleted_at is null
 $$;
+-- Does an import that was not taken back have this one too?
+create function public.self_stands(k text, r uuid) returns boolean
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select exists(select from public.self_items i join public.self_imports m on m.id=i.import_id
+    where i.kind=k and i.ref=r and m.undone_at is null)
+$$;
 create function public.self_words_json(u uuid) returns jsonb
 language sql stable set search_path = pg_catalog, pg_temp as $$
   select coalesce(jsonb_agg(jsonb_build_object('id',id,'word',word,'meaning',meaning) order by word is null,created_at,id),'[]')
     from public.self_words where user_id=u and deleted_at is null
 $$;
 
+-- What the person saves on the Memory screen passes here first: a fact that an import had brought becomes their own when they
+-- type it or correct another one into it. The coach's function itself is the same, under another name.
+alter function public.flow_coach(uuid,text,jsonb) rename to coach_ops;
+create function public.flow_coach(u uuid, op text, a jsonb) returns jsonb
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+declare reply jsonb := public.coach_ops(u,op,a);
+begin
+  if op = 'remember' and reply ? 'memory' then
+    update public.self_items set mine=true where user_id=u and kind='memory' and ref=(reply#>>'{memory,id}')::uuid;
+  end if;
+  return reply;
+end $$;
+
 -- Server only. u is the owner the server read from the session. A refusal is {error: FailureCode}.
 --   mine:        {}                                       {words, used, limit, imports}
 --   words:       {}                                       {words}, for the coach's prompt
 --   import:      {id, source, memories, words, skills}    {id, memories, words, skills} now in this import, or {full: true}
 --                The same id again adds to the same import, so a big one can come in parts and a retry saves nothing twice
---   undo:        {id}                                     {id}. Takes back this import and nothing else
+--   undo:        {id}                                     {id}. Takes back what only this import brought and nobody changed
+--                since. Or {over: n}, and nothing changed: the words that come back are n characters too many
 --   remove_word: {id}                                     {}
 --   memories:    {}                                       {memories}: every live fact, for the Memory screen's notes
 --   skill:       {id}                                     {name, body}: one skill that is on
@@ -99,6 +119,8 @@ declare
   was jsonb;
   older jsonb;
   since bigint;
+  undone bigint;
+  used integer;
   skill_id uuid;
   known uuid[];
   d date;
@@ -120,7 +142,7 @@ begin
       'imports',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'createdAt',x.created_at,
           'memories',(select count(*) from public.self_items i where i.import_id=x.id and i.kind='memory'),
           'skills',(select count(*) from public.self_items i where i.import_id=x.id and i.kind='skill'),
-          'words',(select count(*) from public.self_words i where i.import_id=x.id)) order by x.created_at desc,x.id)
+          'words',(select count(*) from public.self_items i where i.import_id=x.id and i.kind='word')) order by x.created_at desc,x.id)
         from (select * from public.self_imports where user_id=u and undone_at is null order by created_at desc,id limit 20) x),'[]'));
   end if;
 
@@ -140,10 +162,16 @@ begin
     known := array(select id from public.memories where user_id=u and deleted_at is null and room_id is null);
     for item in select value from jsonb_array_elements(coalesce(a->'memories','[]')) loop
       if item - array['content','validFrom'] <> '{}' then raise invalid_parameter_value; end if;
-      made := public.flow_coach(u,'remember',jsonb_build_object('content',item->'content'));
+      made := public.coach_ops(u,'remember',jsonb_build_object('content',item->'content'));
       if made ? 'error' then raise invalid_parameter_value; end if;
-      -- A fact that was there before is the person's own. Undo leaves it alone.
-      continue when (made#>>'{memory,id}')::uuid = any(known);
+      if (made#>>'{memory,id}')::uuid = any(known) then
+        -- A fact that another import brought belongs to both. One that is the person's own stays theirs alone.
+        insert into public.self_items(import_id,user_id,kind,ref)
+          select k,u,'memory',i.ref from public.self_items i where i.kind='memory' and i.ref=(made#>>'{memory,id}')::uuid
+            group by i.ref having not bool_or(i.mine)
+          on conflict do nothing;
+        continue;
+      end if;
       known := known || (made#>>'{memory,id}')::uuid;
       update public.memories set source=coalesce(a->>'source','other'),imported_at=it.created_at,
         valid_from=coalesce(public.flow_proposal_int(item,'validFrom'),valid_from)
@@ -160,10 +188,14 @@ begin
       prev := null;
       select * into prev from public.self_words where user_id=u and deleted_at is null
         and case when w.word is null then word is null and lower(meaning)=lower(w.meaning) else lower(word)=lower(w.word) end limit 1;
-      continue when prev.id is not null and prev.meaning = w.meaning;
+      if prev.id is not null and prev.meaning = w.meaning then
+        insert into public.self_items(import_id,user_id,kind,ref) values(k,u,'word',prev.id) on conflict do nothing;
+        continue;
+      end if;
       update public.self_words set deleted_at=stamp where id=prev.id;
-      insert into public.self_words(id,user_id,import_id,word,meaning,created_at) values(w.id,u,k,w.word,w.meaning,stamp);
+      insert into public.self_words(id,user_id,word,meaning,created_at) values(w.id,u,w.word,w.meaning,stamp);
       update public.self_words set superseded_by=w.id where id=prev.id;
+      insert into public.self_items(import_id,user_id,kind,ref) values(k,u,'word',w.id);
       stamp := stamp+1; -- keeps the order of the list
     end loop;
     -- The exception takes back this whole call.
@@ -173,9 +205,10 @@ begin
       if item - array['name','description','body'] <> '{}' then raise invalid_parameter_value; end if;
       s := null;
       select * into s from public.connect_skills where user_id=u and lower(name)=lower(item->>'name') and deleted_at is null for update;
-      continue when s.description = item->>'description' and s.body = item->>'body';
       was := case when s.id is not null then jsonb_build_object('description',s.description,'body',s.body) end;
-      perform public.connect_library(u,'import',jsonb_build_object('items',jsonb_build_array(item)));
+      if was is distinct from item-'name' then
+        perform public.connect_library(u,'import',jsonb_build_object('items',jsonb_build_array(item)));
+      end if;
       select * into strict s from public.connect_skills where user_id=u and lower(name)=lower(item->>'name') and deleted_at is null;
       insert into public.self_items(import_id,user_id,kind,ref,before,after)
         values(k,u,'skill',s.id,was,jsonb_build_object('description',s.description,'body',s.body))
@@ -184,7 +217,7 @@ begin
     return jsonb_build_object('id',k,
       'memories',(select count(*) from public.self_items where import_id=k and kind='memory'),
       'skills',(select count(*) from public.self_items where import_id=k and kind='skill'),
-      'words',(select count(*) from public.self_words where import_id=k));
+      'words',(select count(*) from public.self_items where import_id=k and kind='word'));
   end if;
 
   if op = 'undo' then
@@ -192,21 +225,26 @@ begin
     select * into it from public.self_imports where id=k and user_id=u for update;
     if not found then raise no_data_found; end if;
     if it.undone_at is not null then return jsonb_build_object('id',k); end if;
+    -- "Remember" and "Save correction" wait, so a fact is not taken away while the person makes it theirs.
+    perform pg_advisory_xact_lock(hashtextextended('coach-memory:'||u::text,0));
+    used := public.self_words_size(u);
     update public.self_imports set undone_at=stamp where id=k;
-    -- A fact that the person corrected or forgot since then is theirs to decide on, so only the live ones go.
+    -- Only this hides the fact. It never touches an older wording that the fact replaced: that one stays gone.
     with gone as (
-      update public.self_items i set hidden=true from public.memories m
-        where i.import_id=k and i.kind='memory' and m.id=i.ref and m.user_id=u and m.deleted_at is null returning i.ref
-    ) select array_agg(gone.ref) into known from gone;
-    perform public.flow_proposal_memory(u,'undo',x,'{}') from unnest(known) x;
+      update public.memories m set valid_to=stamp,deleted_at=stamp,updated_at=greatest(m.updated_at+1,stamp)
+        from public.self_items i where i.import_id=k and i.kind='memory' and not i.mine
+          and m.id=i.ref and m.user_id=u and m.deleted_at is null and not public.self_stands('memory',m.id)
+        returning m.id
+    ) update public.self_items i set hidden=true from gone where i.import_id=k and i.kind='memory' and i.ref=gone.id;
 
-    for w in select * from public.self_words where import_id=k and user_id=u and deleted_at is null loop
+    for w in select x.* from public.self_words x join public.self_items i on i.kind='word' and i.ref=x.id
+        where i.import_id=k and x.user_id=u and x.deleted_at is null and not public.self_stands('word',x.id) loop
       update public.self_words set deleted_at=stamp where id=w.id;
-      -- Back to the meaning before it. A meaning from another import that was taken back stays away too.
+      -- Back to the meaning before it. A meaning that only came from imports that were taken back stays away too.
       loop
         select * into prev from public.self_words where user_id=u and superseded_by=w.id;
         exit when not found;
-        if not exists(select from public.self_imports where id=prev.import_id and undone_at is not null) then
+        if public.self_stands('word',prev.id) then
           update public.self_words set deleted_at=null,superseded_by=null where id=prev.id;
           exit;
         end if;
@@ -214,18 +252,20 @@ begin
       end loop;
     end loop;
 
-    -- A skill goes back only when it still is what this import made of it.
+    -- A skill goes back only when it still is what this import made of it, and no later import brought the same.
     for skill_id,was,made in select i.ref,i.before,i.after from public.self_items i where i.import_id=k and i.kind='skill' loop
       select * into s from public.connect_skills where user_id=u and id=skill_id and deleted_at is null for update;
-      continue when not found or made <> jsonb_build_object('description',s.description,'body',s.body);
+      continue when not found or made <> jsonb_build_object('description',s.description,'body',s.body)
+        or exists(select from public.self_items i join public.self_imports m on m.id=i.import_id
+          where i.kind='skill' and i.ref=s.id and i.after=made and m.undone_at is null and m.created_at >= it.created_at);
       since := it.created_at;
       loop
         exit when was is null;
         -- The version before it can come from another import that was taken back. Then go on to the one before that.
-        select i.before,m.created_at into older,since from public.self_items i join public.self_imports m on m.id=i.import_id
-          where i.user_id=u and i.kind='skill' and i.ref=s.id and i.after=was and m.undone_at is not null and m.created_at < since
+        select i.before,m.created_at,m.undone_at into older,since,undone from public.self_items i join public.self_imports m on m.id=i.import_id
+          where i.user_id=u and i.kind='skill' and i.ref=s.id and i.after=was and m.created_at < since
           order by m.created_at desc limit 1;
-        exit when not found;
+        exit when not found or undone is null;
         was := older;
       end loop;
       if was is null then
@@ -234,6 +274,10 @@ begin
         update public.connect_skills set description=was->>'description',body=was->>'body' where id=s.id;
       end if;
     end loop;
+    -- Older meanings came back and there is no room for them. The exception takes back this whole call.
+    if public.self_words_size(u) > greatest(size,used) then
+      raise exception using errcode = 'TF002', message = (public.self_words_size(u)-size)::text;
+    end if;
     return jsonb_build_object('id',k);
   end if;
 
@@ -323,6 +367,7 @@ begin
   raise invalid_parameter_value;
 exception
   when sqlstate 'TF001' then return '{"full":true}';
+  when sqlstate 'TF002' then return jsonb_build_object('over',sqlerrm::integer);
   when no_data_found then return '{"error":"missing"}';
   when serialization_failure then return '{"error":"stale"}';
   when unique_violation then return '{"error":"conflict"}';
@@ -332,5 +377,7 @@ end $$;
 revoke execute on function
   public.self_words_size(uuid),
   public.self_words_json(uuid),
+  public.self_stands(text,uuid),
+  public.flow_coach(uuid,text,jsonb),
   public.flow_self(uuid,text,jsonb)
   from public, anon, authenticated;
