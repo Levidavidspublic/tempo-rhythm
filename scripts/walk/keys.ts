@@ -67,8 +67,10 @@ async function focused(field: Locator, by: "keys" | "mouse" = "keys") {
 	const ring = await field.evaluate((el) => getComputedStyle(el).outlineStyle + parseFloat(getComputedStyle(el).outlineWidth));
 	assert(/^(solid|auto)[1-9]/.test(ring), "no focus ring");
 }
+/** The rows this tester made. The walk at the other width has put one of its own here, and removed it. */
 const mine = (walk: AreaWalk) =>
-	walk.rows`select id, provider, secret_ciphertext, secret_hint, version, deleted_at from ai_keys where user_id=${walk.user.id} order by created_at`;
+	walk.rows`select id, provider, secret_ciphertext, secret_hint, version, deleted_at from ai_keys
+		where user_id=${walk.user.id} and label <> 'Private key' order by created_at`;
 async function reload(page: Page) {
 	await page.reload();
 	await page.locator(".keys-row").first().waitFor();

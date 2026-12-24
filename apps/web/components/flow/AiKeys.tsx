@@ -112,11 +112,17 @@ function SavedKey({
 }) {
   const [asking, ask] = useState<"replace" | "remove">();
   const buttons = useRef<HTMLDivElement>(null);
-  /** Back to the button that opened the question, so a keyboard never loses its place. */
+  const back = useRef<"replace" | "remove">(undefined);
   function close(which: "replace" | "remove") {
+    back.current = which;
     ask(undefined);
-    requestAnimationFrame(() => buttons.current?.querySelector<HTMLElement>(`[data-ask=${which}]`)?.focus());
   }
+  // Back to the button that opened the question, once it is drawn again, so a keyboard never loses its place.
+  useEffect(() => {
+    if (asking || !back.current) return;
+    buttons.current?.querySelector<HTMLElement>(`[data-ask=${back.current}]`)?.focus();
+    back.current = undefined;
+  }, [asking]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (await replace(value(new FormData(event.currentTarget), "key"))) close("replace");
@@ -293,6 +299,8 @@ function Providers() {
   /** The id of the key that a form makes. The same one until it is saved, so a form sent twice makes one key. */
   const once = useRef(crypto.randomUUID());
   const list = useRef<HTMLUListElement>(null);
+  /** The row to take the person to after the next draw: it may have moved. */
+  const follow = useRef<string>(undefined);
 
   const load = useCallback(async () => {
     const [{ providers }, mine] = await Promise.all([
@@ -319,6 +327,15 @@ function Providers() {
   // Once, when the page opens. `run` is new on every draw.
   useEffect(first, []);
 
+  // `note` is new each time something is done, and is drawn together with the list.
+  useEffect(() => {
+    if (!note || !follow.current) return;
+    const button = list.current?.querySelector<HTMLElement>(`[data-provider="${follow.current}"] .keys-open`);
+    follow.current = undefined;
+    button?.focus();
+    button?.scrollIntoView({ block: "nearest" });
+  }, [note]);
+
   /** One thing at a time. `work` returns the words for the row, and whether it went well. */
   async function change(row: string, work: () => Promise<Omit<Note, "row">>, focus = false) {
     if (working.current) return false;
@@ -332,16 +349,10 @@ function Providers() {
       said = { text: LATER, wrong: true };
       problem(error);
     }
+    if (focus && !said.wrong) follow.current = row;
     setNote({ row, ...said });
     working.current = false;
     setBusy(false);
-    // The row may have moved, so take the person along.
-    if (focus && !said.wrong)
-      requestAnimationFrame(() => {
-        const button = list.current?.querySelector<HTMLElement>(`[data-provider="${row}"] .keys-open`);
-        button?.focus();
-        button?.scrollIntoView({ block: "nearest" });
-      });
     return !said.wrong;
   }
   /** Tries a key before it is saved. The words when it does not work, or null. */
