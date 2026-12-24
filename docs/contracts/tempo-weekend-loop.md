@@ -39,7 +39,7 @@ Added by Amit on 24 December, for the regular Tempo site, by Monday:
 | Night of Wednesday 23 | Wave 0, then wave 1: goals 1 to 8, then fixes | |
 | Thursday 24 | The machine was off from 05:01 to about 09:40, so the link moves to the evening. Then Amit tries the eight. Wave 2: open sign-up and the agent account (13, 14), what he and the tests found, then depth | |
 | Friday 25 and Saturday 26 | Wave 3: rooms, progress updates, bring your own key, the guide | 1 to 8 still pass |
-| Sunday 27 | A new tester's first five minutes, then polish. Nothing new after noon, except finishing 9 to 12 | everything so far still passes |
+| Sunday 27 | A new tester's first five minutes, then the craft pass (tempo-wave.md, section 8): its arrangement step may start on Friday, its paper, layers and shadows come after the features are merged. Nothing new after noon, except finishing 9 to 12 | everything so far still passes |
 | Monday 28 | Testers get it. Fixes, and anything left of 9 to 12 | everything passes |
 
 A day that slips does not stop the next one. The miss is named in that day's report.
