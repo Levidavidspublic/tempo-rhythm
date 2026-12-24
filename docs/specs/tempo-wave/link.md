@@ -1,0 +1,93 @@
+# The private test link: results
+
+status: in progress. The final --check run is waiting for a heavy slot
+branch: wave1/tempo-link  code head: bbeb73e (the commit that adds this file follows it)
+
+The builder does not mark this work as passed. A reviewer does.
+
+`scripts/tempo-link.ts` serves one checkout on port 3200, with a test inbox and a throwaway local database.
+
+## Start and stop
+
+```
+bun scripts/tempo-link.ts <tree>           # start. Ctrl-C stops everything
+bun scripts/tempo-link.ts <tree> --fresh   # start empty. The old data is moved aside, not deleted
+bun scripts/tempo-link.ts <tree> --check   # separate data, a real browser, exit 0 or 1
+```
+
+- `<tree>` is the checkout to serve. The default is the current folder. It needs `bun install`, and no `.env` file in `apps/web`.
+- Do not put it behind `heavy` or `flock`. It stays up, and it waits for its own turn when it has to build.
+- It builds when there is no build, or when the build is from other code or other ports. A build made by the walk is replaced. While the link is up, do not build in the same tree.
+- `--check` uses the same port, so stop the link first.
+- To keep it up after the terminal closes, run it in `tmux`.
+- Data is in `/home/user/w/link/live` (`--check`: `/home/user/w/link/check`). Screenshots are in `/home/user/w/link/shots`.
+
+## Addresses
+
+| What | Path |
+|---|---|
+| App | `/` (it opens `/today`, or `/sign-in` first) |
+| Test inbox | `/__inbox?key=<printed at start>` |
+| Data calls from the browser | `/api/database/...` and `GET /api/auth/sessions/current` |
+
+On this machine the address is `http://localhost:3200`. The script prints the four test addresses and the full inbox address.
+The run id and the inbox key stay the same until `--fresh`, so a saved link keeps working.
+
+**For a private address:** the link listens on 127.0.0.1 only. The lead publishes port 3200, for example with `host 3200 --localhost --private`. I did not do that.
+It must be HTTPS: the app's sign-in cookies are refused on a plain `http://` address other than localhost.
+If sign-in does not go on after the email address, the forwarder hides the public address. Then start with `TEMPO_LINK_ORIGIN=https://<the public address>`.
+
+## How it works
+
+| Part | Where | Seen from outside |
+|---|---|---|
+| Front server | 127.0.0.1:3200 | Yes, the only one |
+| App (`next start`, invite-beta) | 127.0.0.1:47301 | Only through the front |
+| InsForge stand-in | 127.0.0.1:47300 | Data calls only. Sign-in goes through the app |
+| Postgres 16, port 55600 | A socket in the data folder | No |
+
+- The build has the stand-in's private address in it. The front server replaces that text with the page's own origin, so one build works on any address. There is no path prefix, because the InsForge SDK drops it. If a build uses the address in a way it cannot replace, the script stops.
+- On a restart, only new migrations run. If an old migration changed after it ran, the script stops and asks for `--fresh`.
+- The coach's tick runs once a minute.
+- A sign-in code works once, for 10 minutes, and stops after 5 wrong tries. Codes for any other address are not made.
+
+## AI
+
+- Without `DEEPINFRA_API_KEY` in the environment: the fake model. The chat's model menu, the start text and the inbox page all say "fake model".
+- With it: `deepseek-ai/DeepSeek-V4.1-Flash-1214`, `TEMPO_AI_DAILY_BUDGET_USD=5`. The key goes to the app's server process only.
+- At every start with the key, the script first spends invented money through the served tree's own budget code until it refuses. If it does not refuse by $5, the link does not start.
+
+## Checks
+
+| Q | Command | Exit | Result |
+|---|---|---|---|
+| Q1 | `bun run lint` | 0 | |
+| Q1 | `bun run typecheck` | 0 | It does not cover `scripts/`. A separate strict `tsc` run on `scripts/tempo-link.ts` also gave no errors |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/tempo-link.test.ts` | 0 | 15 pass, 0 fail |
+| Q2 | `bun scripts/tempo-link.ts --check` | 1 | 390 passes whole. At 1280 sign-in, Today and Tasks passed, then the check expected the wrong canned answer. Fixed; the new run is waiting for a slot |
+| Q3 | the unit test and `--check` | 0 | 403 without the key or with a wrong one. A code asked for another address is never made or shown |
+| Q4 | the unit test and `--check` | 0 | No key: the app runs on the fake, and the chat says "fake model". The budget test makes no network call |
+| Q6 | `git diff --stat b472e7f..HEAD` | 0 | Only `scripts/tempo-link.ts`, `scripts/link/`, the unit test and this file |
+
+Also run, with throwaway scripts that are not in the repo:
+
+- **Start, stop, start again:** Ctrl-C, TERM and HUP each stop everything with exit 0. No process, port or Postgres is left. A task from the first start was there after the second. A second copy refuses to start. `--fresh` kept the old folder.
+- **A phone-size browser through a local HTTPS forwarder:** sign-in and the Tasks screen work when the forwarder keeps the public address, when it sends it in `x-forwarded-host`, and when it hides it and `TEMPO_LINK_ORIGIN` is set. This was Chromium with an iPhone profile, not a real phone.
+- **The limit, in the running app:** not run yet
+- The four repo scans: exit 0.
+
+The whole test suite and the full walk were not run. No app file changed.
+
+## Unknown
+
+- Sign-in on a real phone, through the real private address. Safari was not tested.
+- Whether `host ... --private` keeps its access on every request the page makes.
+- Real answers from DeepSeek. No real key was used, and no call was made to DeepInfra.
+- Phone notifications. The link sets no push keys, because no contract names them yet.
+
+## For the lead
+
+- **The daily limit has gaps in the app's own code**, which this branch may not change (`apps/web/lib/ai/`). It checks the total before a call and saves the cost after, so calls at the same moment can go a little over $5. A call that times out is not counted. `embed()` has no limit at all; nothing calls it today, so a branch that starts to use it needs one.
+- The model has no price in `prices.ts`, so each call counts as $2 per million tokens. The contract says $0.20 in and $0.60 out. The limit therefore stops early, well before a real $5.
+- The app's own `/` page does not work behind `next start` on 127.0.0.1: it goes to sign-in, and gives 500 with a forwarded `https`. The link opens the app at `/` instead.
+- The build and `--check` wait for `~/w/heavy`. With all six builders at work, that wait was up to 45 minutes.
