@@ -1,11 +1,36 @@
 import {
+  type ChangeEvent,
   type ComponentProps,
   createContext,
+  type MouseEvent,
   type ReactNode,
   useContext,
   useEffect,
+  useId,
   useRef,
+  useState,
 } from "react";
+import { Button as ButtonPart } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  Empty as EmptyPart,
+} from "@/components/ui/empty";
+import { FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  SelectContent,
+  SelectItem,
+  Select as SelectPart,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import type {
   Account,
   Approval,
@@ -64,8 +89,26 @@ export function useFlow() {
   if (!view) throw new Error("Missing flow provider");
   return view;
 }
-export function Button(props: ComponentProps<"button">) {
-  return <button type="button" {...props} />;
+/** The words screens already put in className, and the part's own look for each. */
+const looks = [
+  ["primary", "default", "self-start"],
+  ["link", "link", "justify-start px-1.5 text-start"],
+  ["remove", "link", "justify-start px-1.5 text-start text-sm text-muted-foreground"],
+  ["quiet-button", "ghost", ""],
+  ["text", "ghost", "justify-start px-1.5 text-start font-normal"],
+] as const;
+export function Button({ className, ...props }: ComponentProps<"button">) {
+  const words = className?.split(/\s+/) ?? [];
+  const [, variant, more] = looks.find(([word]) => words.includes(word)) ?? ["", "outline", ""];
+  return (
+    <ButtonPart
+      type="button"
+      variant={variant}
+      size="touch"
+      className={cn(more, className)}
+      {...props}
+    />
+  );
 }
 export function To({
   screen,
@@ -91,65 +134,188 @@ export function Links({
   primary?: Screen;
 }) {
   const { screen: active } = useFlow();
-  return (
-    <div className={segmented ? "segmented" : "line"}>
-      {to.map((screen) => (
-        <To
-          key={screen}
-          screen={screen}
-          aria-current={active === screen ? "page" : undefined}
-          className={primary === screen ? "primary" : undefined}
-        />
-      ))}
-    </div>
+  const links = to.map((screen) => (
+    <To
+      key={screen}
+      screen={screen}
+      aria-current={active === screen ? "page" : undefined}
+      className={primary === screen ? "primary" : undefined}
+    />
+  ));
+  return segmented ? (
+    <ButtonGroup orientation="apart" className="segmented">
+      {links}
+    </ButtonGroup>
+  ) : (
+    <div className="line">{links}</div>
   );
 }
-export function Empty({ children }: { children?: ReactNode }) {
-  return <p className="quiet">{children ?? "Nothing here yet."}</p>;
+/** Nothing to show: one useful sentence, and at most one button that helps. */
+export function Empty({
+  children,
+  action,
+}: {
+  children?: ReactNode;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <EmptyPart>
+      <EmptyHeader>
+        <EmptyDescription>
+          {children ?? "Nothing here yet. What you add will show up here."}
+        </EmptyDescription>
+      </EmptyHeader>
+      {action && (
+        <EmptyContent>
+          <Button onClick={action.onClick}>{action.label}</Button>
+        </EmptyContent>
+      )}
+    </EmptyPart>
+  );
 }
 export function Missing({ back = "today" }: { back?: Screen }) {
   return (
-    <section>
-      <p>This item is unavailable.</p>
-      <To screen={back}>Go back</To>
-    </section>
+    <EmptyPart>
+      <EmptyHeader>
+        <EmptyDescription>This item is unavailable.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <To screen={back}>Go back</To>
+      </EmptyContent>
+    </EmptyPart>
   );
 }
+/** The label stands round its control, so pressing the words reaches the control. */
+const labelled = "w-auto flex-col items-stretch gap-1.5 select-auto";
+/** What a screen reads from an event: the value and the name. A part that is not an input has no event of its own. */
+const changed = <T,>(value: string, name?: string) =>
+  ({ target: { value, name }, currentTarget: { value, name } }) as unknown as ChangeEvent<T>;
+
 export function Field({ label, ...props }: { label: string } & ComponentProps<"input">) {
+  const id = useId();
+  if (props.type === "range") {
+    const { type: _, value, defaultValue, min, max, step, onChange, name, disabled } = props;
+    const list = (v: typeof value) => (v === undefined ? undefined : [Number(v)]);
+    return (
+      <FieldLabel className={labelled}>
+        <span id={id}>{label}</span>
+        <Slider
+          className="min-h-11"
+          aria-labelledby={id}
+          name={name}
+          disabled={disabled}
+          min={Number(min ?? 0)}
+          max={Number(max ?? 100)}
+          step={Number(step ?? 1)}
+          value={list(value)}
+          defaultValue={list(defaultValue)}
+          onValueChange={([next]) => onChange?.(changed(String(next), name))}
+        />
+      </FieldLabel>
+    );
+  }
   return (
-    <label>
+    <FieldLabel className={labelled}>
       {label}
-      <input
+      <Input
         dir={["date", "time", "number", "email"].includes(props.type ?? "") ? "ltr" : "auto"}
         {...props}
       />
-    </label>
+    </FieldLabel>
   );
 }
 export function Area({ label, ...props }: { label: string } & ComponentProps<"textarea">) {
   return (
-    <label>
+    <FieldLabel className={labelled}>
       {label}
-      <textarea dir="auto" rows={5} {...props} />
-    </label>
+      <Textarea dir="auto" rows={5} {...props} />
+    </FieldLabel>
   );
 }
 export function Select({
   label,
   items,
+  value,
+  defaultValue,
+  onChange,
+  name,
+  disabled,
+  required,
+  className,
   ...props
-}: { label: string; items: Record<string, string> } & ComponentProps<"select">) {
+}: { label: string; items: Record<string, string> } & Pick<
+  ComponentProps<"select">,
+  | "value"
+  | "defaultValue"
+  | "onChange"
+  | "name"
+  | "disabled"
+  | "required"
+  | "className"
+  | "id"
+  | "aria-describedby"
+>) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Like a list the browser draws: a value that is not in it shows the first one.
+  const known = (v: unknown) =>
+    v != null && String(v) in items ? String(v) : Object.keys(items)[0];
+  const [own, setOwn] = useState(() => known(defaultValue));
+  const shown = known(value ?? own);
+  // Clearing the form puts a list that keeps its own value back. A list the screen controls stays as it is.
+  const resetting = useRef(false);
+  useEffect(() => {
+    const form = trigger.current?.form;
+    const mark = () => {
+      resetting.current = true;
+      setTimeout(() => {
+        resetting.current = false;
+      });
+    };
+    form?.addEventListener("reset", mark, true);
+    return () => form?.removeEventListener("reset", mark, true);
+  }, []);
   return (
-    <label>
-      {label}
-      <select {...props}>
-        {Object.entries(items).map(([value, title]) => (
-          <option key={value} value={value} dir="auto">
-            {title}
-          </option>
-        ))}
-      </select>
-    </label>
+    <FieldLabel
+      className={labelled}
+      onClick={(e: MouseEvent) => {
+        // Pressing the words goes to the control. Only the control itself opens the list.
+        if (trigger.current?.contains(e.target as Node)) return;
+        e.preventDefault();
+        trigger.current?.focus();
+      }}
+    >
+      <span id={id}>{label}</span>
+      <SelectPart
+        name={name}
+        value={shown}
+        disabled={disabled}
+        required={required}
+        onValueChange={(next) => {
+          if (value == null) setOwn(next);
+          if (resetting.current) return;
+          onChange?.(changed(next, name));
+        }}
+      >
+        <SelectTrigger
+          ref={trigger}
+          aria-labelledby={id}
+          data-name={name}
+          data-value={shown}
+          className={cn("w-full", className)}
+          {...props}
+        >
+          <SelectValue placeholder={items[shown]}>{items[shown]}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(items).map(([key, title]) => (
+            <SelectItem key={key} value={key} data-value={key}>
+              <span dir="auto">{title}</span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </SelectPart>
+    </FieldLabel>
   );
 }
 export const value = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
@@ -204,41 +370,51 @@ export function Sheet({
   label: string;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const { failure } = useFlow();
-  useEffect(() => {
-    const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
-  }, []);
+  // It opens as soon as it is drawn, so remember what had the focus, and give it back.
+  const [before] = useState(() =>
+    typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)
+  );
   return (
-    <dialog aria-label={label} ref={ref} onCancel={close}>
-      <div className="line">
-        <h2>{label}</h2>
-        <Button onClick={close}>Close</Button>
-      </div>
-      {failure && (
-        <p role="alert">
-          {failure === "validation"
-            ? "Check your input, including the local time range."
-            : "Couldn’t save. Close this panel to check the current record."}
-        </p>
-      )}
-      {children}
-    </dialog>
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent
+        showCloseButton={false}
+        aria-describedby={undefined}
+        // A press beside it must not throw away what is typed. Escape and Close do close it.
+        onInteractOutside={(e) => e.preventDefault()}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          before?.focus();
+        }}
+        className="max-w-140 sm:max-w-140 max-sm:top-auto max-sm:right-0 max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[calc(--spacing(6)+env(safe-area-inset-bottom))]"
+      >
+        <DialogHeader className="flex-row items-center justify-between gap-2 text-start">
+          <DialogTitle>{label}</DialogTitle>
+          <Button onClick={close}>Close</Button>
+        </DialogHeader>
+        {failure && (
+          <FieldError>
+            {failure === "validation"
+              ? "Check your input, including the local time range."
+              : "Couldn’t save. Close this panel to check the current record."}
+          </FieldError>
+        )}
+        {children}
+      </DialogContent>
+    </Dialog>
   );
 }
-export const levels = ({
+export const levels = {
   high: "High",
   medium: "Medium",
   low: "Low",
-});
-export const statuses = ({
+};
+export const statuses = {
   todo: "To do",
   in_progress: "In progress",
   done: "Done",
   cancelled: "Cancelled",
-});
+};
 export function Remove({ onClick }: { onClick: () => Promise<unknown> }) {
   const { run } = useFlow();
   return (
