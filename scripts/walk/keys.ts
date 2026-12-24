@@ -550,7 +550,7 @@ async function main() {
 		});
 		stops.push(() => insforge.stop(true));
 
-		// The web server's network: this machine, and xAI's address, which is the stand-in. Everything else fails.
+		// The web server's network: this machine, and the addresses of xAI, Kimi and Z.ai, which are the stand-in. Everything else fails.
 		// Names under example.com: turns-* has a public address the first time and this machine's own address after that.
 		// The others are always public. A connection to that public address reaches the stand-in; every lookup and every
 		// connection is written down. No part of the app knows about this.
@@ -560,7 +560,7 @@ async function main() {
 globalThis.fetch = (input, init) => {
 	const url = new URL(input instanceof Request ? input.url : String(input));
 	if (["127.0.0.1", "localhost"].includes(url.hostname)) return real(input, init);
-	if (url.host === "api.grok.com") return real("http://127.0.0.1:${ports.provider}" + url.pathname, init);
+	if (["api.grok.com", "api.moonshot.ai", "api.z.ai"].includes(url.host)) return real("http://127.0.0.1:${ports.provider}" + url.pathname, init);
 	return Promise.reject(new TypeError("fetch failed"));
 };
 const dns = require("node:dns/promises"), https = require("node:https"), fs = require("node:fs");
