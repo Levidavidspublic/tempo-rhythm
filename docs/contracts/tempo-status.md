@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 18:23 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-24 19:34 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -23,11 +23,12 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
   wave3/tempo-base MERGED at f6da6ea (merge 618a10d; Astra PASS)
   wave3/tempo-rooms DONE at 3f72979 (Astra); Opus review FAIL 2 (a brief edit is lost when the brief changed meanwhile; a fenced app request shows as code); every attack on rights, isolation and the single yes held. Fix round 1 running
-  wave3/tempo-updates DONE at a3dc052 (Opus); Astra review running. wave3/tempo-keys building (Opus)
+  wave3/tempo-updates DONE at a3dc052 (Opus); Astra review FAIL 4 (an answer between two ticks is missed; a done sentence offers a draft already answered; the chosen job is not brought into view; old stopped jobs vanish from the map). No cross-account result. Fix round 1 running. wave3/tempo-keys building (Opus), in its last walks
   wave3/tempo-self building (Opus), stacked on base + coach f02d2ca + today ea72435
   wave4/tempo-craft-base stage 1 building (Opus): shadcn parts in our look, ui.tsx draws them; own review, then calendar (Astra), habits (Opus), projects (Cursor) start from it; stage 2 is the menu, coach panel and layers
-  fix/tempo-link-mailbox building (Cursor, on the passed link-access): each tester sees only their own codes
-  fix/tempo-capture-again building (Cursor): "You already have this", and old cards under "From before"
+  fix/tempo-link-mailbox BUILT at dfb2f4c (Cursor): own mailbox link for each tester; its last browser check only ran out of time on an old step. Astra review running
+  fix/tempo-capture-again fix round 1 running (Cursor): the two parts work; one new walk step counts wrong
+  fix/tempo-coach-clock BUILT, last checks running (Cursor; Astra reviews): the coach knows the date, time and zone, and an old "Time to start" card leaves Today. First in line
   fix/tempo-link-access MERGED at 5083a16 (Astra PASS)
   fix/tempo-demo-people MERGED at 0e95310 (merge c50c1fd; Opus PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
@@ -35,6 +36,7 @@ TEST LINK up on 4399d40 (private; same address and data, moved 18:17). Tried on 
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+19:34 The supervising chat tried the link with the real model: sign-up, memory, Suggest my day, I'm stuck and a job PASS; the coach does not know the time: FAIL. LEAD ERROR: that point was placed at 10:07 and never put into a route; fix/tempo-coach-clock is first in line. Second machine tempo-ci for the final checks (510 s instead of 45 minutes); the next train uses it. Walks now use Playwright's own headless browser: 29 PASS against 24 on the same walk under the same load. Reviews: rooms FAIL 2, updates FAIL 4, all being fixed. Pages review in its last two runs
 18:23 link up on 4399d40, key in no log, tick ok, $5 daily limit holds
 18:16 MERGED the second train as one tree, 4399d40: jobs fix, link-access, base, demo people, coach. Proof, every line true: reviews for exactly these heads, own files, migration numbers, install, lint, typecheck, whole test command on the first run, scans, build, tests 4548 to 4629, skips 33 to 33, 60 migrations, undo 2 of 2, 27 SQL fixtures, walk 325 PASS at 390 and 1280 (one today step timed out under load, 40 PASS alone). Link moving. New building goes to Codex and Cursor (account 1 at 49%, Codex 38%, account 2 at 2%); stage 2 of the look and habits move from Opus to Astra, with Opus review
 17:34 First train FAILED its proof at the whole test command (twice, same two Flow browser tests); each commit of the train tested alone: only today-trim fails. Today taken out, coach and demo people put in, new proof running: all merge checks, install, lint, typecheck true so far. Long heavy commands had a 40 minute queue with memory free, so three slots now instead of two. Reviewers now also run the Flow browser test
