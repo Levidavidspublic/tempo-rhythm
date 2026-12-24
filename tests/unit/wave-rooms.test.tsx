@@ -297,3 +297,14 @@ test("the executor path also needs a grant and never creates a second job for a 
   expect(out.ok && out.results[0].outcome).toBe("reply");
   expect(calls).toEqual(["flow_rooms/_request"]);
 });
+
+test("the built walk uses only a local fake app, never on a hosted or live provider", () => {
+  const local = {
+    NODE_ENV: "production",
+    AI_PROVIDER: "fake",
+    NEXT_PUBLIC_INSFORGE_URL: "https://127.0.0.1:47260",
+  };
+  expect(reviewedTools(local)).toEqual([read, write]);
+  expect(reviewedTools({ ...local, NEXT_PUBLIC_INSFORGE_URL: "https://example.invalid" })).toEqual([]);
+  expect(reviewedTools({ ...local, AI_PROVIDER: "live" })).toEqual([]);
+});

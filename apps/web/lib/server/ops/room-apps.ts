@@ -18,9 +18,8 @@ type AppDeps = {
 // The local walk starts Next with a clean environment. Its paper app never leaves the process.
 function localPaper(env: Environment) {
   return (
-    env.NODE_ENV === "development" &&
     env.AI_PROVIDER === "fake" &&
-    env.NEXT_PUBLIC_INSFORGE_URL?.startsWith("https://127.0.0.1:") &&
+    /^https:\/\/127\.0\.0\.1:\d+$/.test(env.NEXT_PUBLIC_INSFORGE_URL ?? "") &&
     !env.TEMPO_AGENT_TOOLS
   );
 }
