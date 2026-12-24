@@ -308,7 +308,7 @@ export function MarkdownEditor({
   period?: "daily" | "weekly";
   date?: string;
 }) {
-  const { update, create, run, go, remove, client, uid } = useFlow();
+  const { update, create, run, go, remove, client, uid, mock, day, cal } = useFlow();
   const drafts = useContext(Drafts);
   const scope = period ? `${period}:${date}` : `page:${note?._id}`;
   const [initial] = useState(() => {
@@ -374,6 +374,14 @@ export function MarkdownEditor({
     if (!title.trim() || parseTempoBlocks(next).some(part =>
       part.kind === "broken" && part.errorCode === "duplicate_id"
     )) return fail("validation");
+    if (note && !mock && [next, saved.body].some(source =>
+      parseTempoBlocks(source).some(p => p.kind === "valid" && p.block.type === "task")
+    )) {
+      return callFlow("pages", "save_tasks", {
+        noteId: note._id, title, body: next, before: saved.body,
+        dueAt: cal.at(note.date ?? day, "12:00"),
+      });
+    }
     if (note) return update("notes", note._id, { body: next, title });
     try {
       return await create("notes", {
@@ -489,6 +497,41 @@ export function MarkdownEditor({
     </>
   );
 }
+function DayTasks({ date }: { date: string }) {
+  const { client, uid, cal, run, tick, rows } = useFlow();
+  const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (rows.tasks) {
+      setTasks(rows.tasks);
+      setFailed(false);
+      return;
+    }
+    client.list(uid, "tasks").then(list => {
+      if (active) {
+        setTasks(list);
+        setFailed(false);
+      }
+    }, () => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [client, uid, rows]);
+  const today = tasks.filter(task => task.dueAt != null && cal.date(task.dueAt) === date && task.status !== "cancelled");
+  if (failed) return <p role="alert">Couldn’t load tasks for this day.</p>;
+  if (!today.length) return null;
+  return (
+    <section>
+      <h2>Tasks for this day</h2>
+      {today.map(task => (
+        <label key={task._id} className="row">
+          <input type="checkbox" checked={task.status === "done"} onChange={() => run(() => tick(task))} />
+          <bdi>{task.title}</bdi>
+        </label>
+      ))}
+    </section>
+  );
+}
+
 function PeriodPage({ period }: { period: "daily" | "weekly" }) {
   const { id, day, rows, mock, run } = useFlow();
   const [date, set] = useState(period === "weekly" ? (isoMonday(id) ?? week(day)) : day);
@@ -508,6 +551,7 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
         <bdi>{date}</bdi>
         <Button onClick={() => set(shift(date, diff))}>Next</Button>
       </div>
+      {period === "daily" && <DayTasks date={date} />}
       {needsDaily ? <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>
         Open daily page
       </Button> : <MarkdownEditor key={date} note={note} date={date} period={period} />}

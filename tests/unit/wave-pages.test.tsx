@@ -314,7 +314,7 @@ test("selected content containing any Tempo atom cannot be dropped into a list",
 test("only validated task blocks go to the page save operation", async () => {
 	await pages({
 		u: "owner", op: "save_tasks",
-		input: { noteId: target, title: "Day", body: task + task.replace("later", "invalid"), dueAt: 1, tasks: ["forged"] },
+		input: { noteId: target, title: "Day", before: "", body: task + task.replace("later", "invalid"), dueAt: 1, tasks: ["forged"] },
 		db: async (name, args) => {
 			expect(name).toBe("flow_pages");
 			expect(args.u).toBe("owner");
@@ -325,4 +325,22 @@ test("only validated task blocks go to the page save operation", async () => {
 	function newTaskFromSource() {
 		return JSON.parse(task.split("\n")[1]);
 	}
+});
+
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { Prose } from "../../apps/web/components/flow/Pages";
+import { Context, type View } from "../../apps/web/components/flow/ui";
+
+test("Preview supplies native checked and unchecked inputs and a copyable task payload", () => {
+	const html = renderToStaticMarkup(
+		createElement(Context.Provider, { value: { rows: { notes: [] } } as unknown as View },
+			createElement(Prose, { body: "- [x] tea\n- [ ] milk\n\n" + task }))
+	);
+	const boxes = html.match(/<input[^>]*>/g)!;
+	expect(boxes).toHaveLength(3);
+	expect(boxes[0]).toContain("checked");
+	expect(boxes[1]).not.toContain("checked");
+	expect(html).toContain("data-tempo=");
+	expect(html).toContain(JSON.parse(task.split("\n")[1]).id);
 });
