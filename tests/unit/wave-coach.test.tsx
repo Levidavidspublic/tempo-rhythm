@@ -52,6 +52,8 @@ const nearPairs = [
   ["my folder is called e-mail", "my folder is called email"],
   ["my nickname is _sam", "my nickname is sam"],
   ["my team is called Go!", "my team is called Go"],
+  ["my filename is O’Neil.txt", "my filename is O'Neil.txt"],
+  ["my branch is devʼs", "my branch is dev's"],
 ];
 
 test("coach sends its operations to its own SQL function, for the owner it was given", async () => {
@@ -260,6 +262,27 @@ describe("stuck", () => {
     "Read for **3** blocks of **60** seconds",
     "Read for one minute per page for 5 pages",
     "קראו דקה, חמש פעמים",
+    // The fourth review's: one more time is on top of the first, and any other count of turns.
+    "Read for one minute, then do it twice more.",
+    "Read for a minute, then do it two more times.",
+    "Read for a minute, then do it another two times.",
+    "Read for one minute. Do it twice more.",
+    "Read for two minutes, then do it again.",
+    "Read for 90 seconds and then do it again.",
+    "Read for two minutes, then once more",
+    "Read for two minutes, then another",
+    "Read for two minutes. One more time.",
+    "Read for 60 seconds on three occasions.",
+    "Read for one minute on three separate occasions.",
+    "Read for 60 seconds on four separate tries.",
+    "Read for one minute across five attempts",
+    "Read for one minute with three friends in turn",
+    "Read for one minute. Do five of those.",
+    "Read for one minute and keep going",
+    "Read for two minutes a third time",
+    "Read for 2 minutes and ½.",
+    "Read for two minutes and one half",
+    "Read for 2 minutes and three quarters",
   ];
   const lists = [
     "1. Open the file\n2. Write the title",
@@ -306,6 +329,11 @@ describe("stuck", () => {
     "<b>1.</b> Open the file <b>2.</b> Write the title",
     "Open the file. 2. **Write the title.**",
     "One, open the file. Two, write the title.",
+    "One. Open the file. Two. Write the title.",
+    "One. **Open** the file. Two. **Write** the title.",
+    "First. Open the file. Second. Write the title.",
+    "One - open the file. Two - write the title.",
+    "1, open the file, 2, write the title",
   ];
   test("a step that names a longer time or holds a list is refused, whatever its minutes say", () => {
     for (const step of [...tooLong, ...lists]) expect(parseStep(answer(step), []), step).toBeNull();
@@ -328,10 +356,16 @@ describe("stuck", () => {
       "Open **the file** and look.",
       "Open file_name_2 and read the title.",
       "Read page 1. Look at the title.",
+      "Read page 5 for one minute.",
+      "Read a few lines for one minute.",
+      "Read for one full minute.",
+      "Do three rounds of 20 seconds.",
+      "Open the file again.",
+      "Pick one. Then open it.",
     ])
       expect(parseStep(answer(step), []), step).toEqual({ step, minutes: 1 });
     // The time on the screen is not shorter than the one in the words.
-    for (const step of ["Set a timer for two minutes.", "Read for 1.5 minutes", "Read for 1½ minutes", "Read for a minute and a half", "Read for 2 blocks of 60 seconds", "Read for 1-2 minutes", "קראו שתי דקות"])
+    for (const step of ["Set a timer for two minutes.", "Read for 1.5 minutes", "Read for 1½ minutes", "Read for a minute and a half", "Read for 2 blocks of 60 seconds", "Read for 1-2 minutes", "Read for two full minutes", "Read for a minute, then repeat once.", "Read for one minute and then read for another minute.", "קראו שתי דקות"])
       expect(parseStep(answer(step), [])?.minutes, step).toBe(step.startsWith("קראו") ? 1 : 2);
   });
   test("after such a step it asks once more, then gives a step of its own", async () => {

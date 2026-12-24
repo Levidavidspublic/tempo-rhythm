@@ -315,9 +315,14 @@ export const steps: AreaStep[] = [
 				["my shoe size is 3.5", "my shoe size is 35", "shoe"],
 				["my surname is O'Neil", "my surname is ONeil", "surname"],
 				["my folder is called e-mail", "my folder is called email", "folder"],
+				["my filename is O’Neil.txt", "my filename is O'Neil.txt", "filename"],
+				["my branch is devʼs", "my branch is dev's", "branch"],
 			]) {
 				const user = `Remember that ${old}`;
 				const { id } = await call("chat_thread", "save", { title: user, user, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
+				// The same words in another chat have another message id.
+				const copy = `Earlier, ${old}`;
+				await call("chat_thread", "save", { title: copy, user: copy, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
 				const made = await call("flow_proposal", "propose", {
 					from: { area: "coach", id },
 					items: [{ kind: "memory", title: "t", confidence: 0.9, why: null, payload: { content: old } }],
