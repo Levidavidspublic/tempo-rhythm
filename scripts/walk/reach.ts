@@ -254,7 +254,8 @@ export const steps: AreaStep[] = [
 			// The walk's browser is set to English (US): hours, minutes, then AM or PM.
 			await types(walk, form.getByLabel("Evening wrap-up"), "0715PM", 95);
 			await expect(form.getByLabel("Evening wrap-up")).toHaveValue("19:15");
-			await form.getByLabel("At most in a day").selectOption("3");
+			await form.getByLabel("At most in a day").click();
+			await page.getByRole("option", { name: "3 messages", exact: true }).click();
 			await form.getByRole("button", { name: "Save", exact: true }).click();
 			await expect
 				.poll(async () => [...(await walk.rows`select to_char(evening_at,'HH24:MI') as evening, max_per_day::int as most from outreach_settings where user_id = ${walk.user.id}`)])
