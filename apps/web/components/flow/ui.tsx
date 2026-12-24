@@ -162,7 +162,7 @@ export function Empty({
     <EmptyPart>
       <EmptyHeader>
         <EmptyDescription>
-          {children ?? "Nothing here yet. What you add will show up here."}
+          {children ?? "What you add will show up here."}
         </EmptyDescription>
       </EmptyHeader>
       {action && (
@@ -195,20 +195,25 @@ export function Field({ label, ...props }: { label: string } & ComponentProps<"i
   const id = useId();
   if (props.type === "range") {
     const { type: _, value, defaultValue, min, max, step, onChange, name, disabled } = props;
-    const list = (v: typeof value) => (v === undefined ? undefined : [Number(v)]);
+    const [low, high, by] = [Number(min ?? 0), Number(max ?? 100), Number(step ?? 1)];
+    // Like the browser's own: with no value it starts at the step nearest the middle.
+    const middle = low + Math.round((high - low) / 2 / by) * by;
     return (
       <FieldLabel className={labelled}>
         <span id={id}>{label}</span>
         <Slider
-          className="min-h-11"
+          id={props.id}
+          dir={props.dir as "ltr" | "rtl" | undefined}
+          className={cn("min-h-11", props.className)}
+          aria-describedby={props["aria-describedby"]}
           aria-labelledby={id}
           name={name}
           disabled={disabled}
-          min={Number(min ?? 0)}
-          max={Number(max ?? 100)}
-          step={Number(step ?? 1)}
-          value={list(value)}
-          defaultValue={list(defaultValue)}
+          min={low}
+          max={high}
+          step={by}
+          value={value === undefined ? undefined : [Number(value)]}
+          defaultValue={[Number(defaultValue ?? middle)]}
           onValueChange={([next]) => onChange?.(changed(String(next), name))}
         />
       </FieldLabel>

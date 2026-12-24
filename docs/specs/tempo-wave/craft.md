@@ -26,6 +26,8 @@ Every control that `components/flow/ui.tsx` and `ProposalCard.tsx` draw is a sha
 - Not added: the registry's `cn`, `next-themes` and `date-fns` as our own dependencies. The app has its own class helper and theme.
 - The registry's sidebar writes a cookie by itself. Ours does not: the shell decides what it remembers.
 - Colour does not fade. When it did, a change of theme left dark text on dark for seconds on a slow machine.
+- `Progress` takes `value` and `max` (100 when left out). No `value` means waiting. 0 of 0 is an empty bar.
+- `Slider` with no value starts at its lowest one, a range `Field` in the middle, as the browser's own does. Each sends one entry. With two handles each sends one, under `name[]`: read them with `getAll("name[]")`. One that is off sends nothing.
 - A press beside a sheet does not close it, as before, so typed text is safe. Escape and Close do.
 
 ### The bar
@@ -36,7 +38,7 @@ Every control that `components/flow/ui.tsx` and `ProposalCard.tsx` draw is a sha
 | B1b | Met | Older users: 25 files import button, 8 card, 6 dialog, 6 input, 6 label. Names, variants, `ButtonProps` and `hideCloseButton` still work. `TimeBlockDialog.test.tsx` passes unedited |
 | B2 | Met, two parts left out | See Choices. Gzip, before and after: all JavaScript 1,327.8 to 1,367.5 KB, a Workspace screen about +6 KB of entry JavaScript and +10 KB of CSS. No code of calendar, drawer, toast, command or resizable is in any built file. Their CSS classes are, because Tailwind reads the folder |
 | B3 | Met | Only tokens. A test refuses raw colours and `dark:`. Shadcn's names are worked out again on `.tf`, in `globals.css` |
-| B4 | Met | Same exports and props, no screen file changed. New: `Empty` takes `action`. Its default words are now "Nothing here yet. What you add will show up here." |
+| B4 | Met | Same exports and props, no screen file changed. New: `Empty` takes `action`. Its default words are now "What you add will show up here." |
 | B5 | Met | `tests/unit/wave-parts.test.tsx`: keyboard, focus, names, 44 px rows at 390. The walk does the same against the real server |
 | B6 | Met for the parts | The test measures every text in light and dark. No sideways scrolling on the six screens |
 | B7 | Met, not in one single run | Below |
@@ -60,7 +62,7 @@ The last full walk (302 steps pass, exit 1) had these that did not pass:
 
 ### Packages
 
-All MIT: `radix-ui` 1.9.1, `cmdk` 1.1.1, `react-day-picker` 10.0.3 (brings `date-fns`), `react-resizable-panels` 4.28.1, `sonner` 2.0.8, `vaul` 1.1.2. `@radix-ui/react-dialog`, already here, went from 1.1.15 to 1.3.6, so that there is one copy. What they bring is MIT or BSD-3-Clause.
+All MIT: `radix-ui` 1.9.1, `cmdk` 1.1.1, `react-day-picker` 10.0.3 (brings `date-fns`), `react-resizable-panels` 4.28.1, `sonner` 2.0.8, `vaul` 1.1.2. `@radix-ui/react-dialog`, already here, went from 1.1.15 to 1.3.6, the copy our parts and `cmdk` use. `vaul` (the drawer) still brings 1.1.15, so try a menu or dialog inside a drawer before you rely on it. What they bring is MIT or BSD-3-Clause.
 
 ### What each screen still draws by itself
 
