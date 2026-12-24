@@ -1,11 +1,12 @@
 // Tests of the keys area. Its wave 3 branch adds to this file.
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { Provider, why } from "../../apps/web/components/flow/AiKeys";
+import { connect, fieldFor, type Note, Provider, removed, submission, why } from "../../apps/web/components/flow/AiKeys";
 import { PROVIDER_IDS } from "../../apps/web/components/settings/AiKeys";
 import { chatWithBudget, type UsageRow } from "../../apps/web/lib/ai/budget";
 import { ByokError, checkAddress, checkBaseUrl, PRESETS, userEndpointResolver } from "../../apps/web/lib/ai/byok";
@@ -53,15 +54,18 @@ function store() {
     const row = live.find((r) => r.id === a.id);
     if (name === "flow_keys") return { keys: live.map((r) => ({ id: r.id, provider: r.provider, label: r.label, hint: r.hint, models: r.models, createdAt: 1 })) };
     if (op === "add") {
-      if (!row) rows.unshift({ ...a, u, version: 1 });
+      const known = rows.find((r) => r.id === a.id);
+      if (known) return known.mark && known.mark === a.mark ? { id: a.id } : { changed: true };
+      rows.unshift({ ...a, u, version: 1 });
       return { id: a.id };
     }
-    if (op === "list") return { keys: live.map(({ sealed: _, ...r }) => r) };
+    if (op === "list") return { keys: live.map(({ sealed: _, mark: _m, ...r }) => r) };
     if (op === "get") return { key: row ?? null };
     if (op === "resolve") return { key: live.find((r) => (r.models as string[]).includes(String(a.model))) ?? null };
     if (!row) return { missing: true, removed: false };
     if (a.version !== undefined && a.version !== row.version) return { stale: true };
-    Object.assign(row, { version: Number(row.version) + 1 }, op === "remove" ? { deleted: true, sealed: null } : { sealed: a.sealed, hint: a.hint });
+    const { version: _, ...form } = a;
+    Object.assign(row, op === "remove" ? { deleted: true, sealed: null } : form, { version: Number(row.version) + 1, mark: null });
     return op === "remove" ? { removed: true } : { id: a.id, hint: a.hint };
   };
   return { db, rows, calls, state };
@@ -165,6 +169,149 @@ describe("add", () => {
   });
 });
 
+describe("the same form number with something else in it", () => {
+  const once = "00000000-0000-4000-9000-0000000000ab";
+  const add = (s: ReturnType<typeof store>, more: Input = {}) =>
+    aiKeys(A, { op: "add", provider: "xai", label: "Mine", key: RIGHT, models: "m1", once, ...more }, { db: s.db, env: ENV });
+  test("unchanged it is the same key, and the mark of the form tells nobody the key", async () => {
+    const s = store();
+    expect(await add(s)).toEqual({ id: once });
+    expect(await add(s, { key: ` ${RIGHT} ` })).toEqual({ id: once });
+    expect(s.rows).toHaveLength(1);
+    expect(s.rows[0].mark).toMatch(/^[0-9a-f]{64}$/);
+    // Another server key, person or form number gives another mark.
+    const other = store();
+    await aiKeys(B, { op: "add", provider: "xai", label: "Mine", key: RIGHT, models: "m1", once }, { db: other.db, env: ENV });
+    expect(other.rows[0].mark).not.toBe(s.rows[0].mark);
+    expect(JSON.stringify(await aiKeys(A, { op: "list" }, { db: s.db, env: ENV }))).not.toContain(String(s.rows[0].mark));
+  });
+  test.each([
+    ["key", { key: RIGHT2 }],
+    ["key with the same end", { key: "another-key-aa11" }],
+    ["models", { models: "m1, m2" }],
+    ["provider", { provider: "kimi" }],
+    ["name", { label: "Other" }],
+    ["address", { provider: "custom", baseUrl: "https://llm.example.com/v1" }],
+  ])("another %s answers changed, and writes nothing", async (_name, more) => {
+    const s = store();
+    await add(s);
+    const was = { ...s.rows[0] };
+    expect((await add(s, more)).code).toBe("changed");
+    expect(s.rows).toEqual([was]);
+  });
+  test("replace takes a whole form, all or nothing", async () => {
+    const s = store();
+    await add(s);
+    const whole = { op: "replace", id: once, version: 1, key: RIGHT2, provider: "custom", label: "Other", models: "m2", baseUrl: "https://llm.example.com/v1" };
+    const deps = { db: s.db, env: ENV };
+    expect((await aiKeys(A, { ...whole, baseUrl: "https://127.0.0.1/v1" }, deps)).code).toBe("bad_url");
+    expect((await aiKeys(A, { ...whole, models: "" }, deps)).code).toBe("bad_input");
+    expect((await aiKeys(B, whole, deps)).code).toBe("missing");
+    expect(s.rows[0]).toMatchObject({ provider: "xai", hint: "aa11", version: 1 });
+    expect(await aiKeys(A, whole, deps)).toEqual({ id: once, hint: "bb22" });
+    expect(s.rows).toMatchObject([{ provider: "custom", label: "Other", base_url: "https://llm.example.com/v1", models: ["m2"], hint: "bb22", version: 2 }]);
+  });
+});
+
+describe("a save whose answer was lost", () => {
+  const form = { provider: "xai", label: "xAI", key: RIGHT, models: "m1" };
+  /** The page's own calls, against the server's own code. `drop` loses the answer to the next one of that kind. */
+  function wire(kind = "ok") {
+    const s = store();
+    const lose = { op: "", before: false };
+    const call = async (op: string, input: Input = {}) => {
+      const lost = lose.op === op;
+      if (lost) lose.op = "";
+      if (lost && lose.before) throw Error("unavailable");
+      const out = await aiKeys(A, { ...input, op }, { db: s.db, env: ENV, fetch: to(kind), resolve: outside });
+      if (lost) throw Error("unavailable");
+      return out as never;
+    };
+    const live = () => s.rows.filter((r) => !r.deleted);
+    const holds = async (model: string) => (await userEndpointResolver(s.db, ENV, outside)(A, model))?.apiKey;
+    return { s, lose, call, live, holds };
+  }
+  async function lost(before = false) {
+    const w = wire();
+    Object.assign(w.lose, { op: "add", before });
+    const mine = submission();
+    await expect(connect(mine, form, w.call)).rejects.toThrow();
+    expect(w.live()).toHaveLength(before ? 0 : 1);
+    return { ...w, mine };
+  }
+  test("the same form again is the same key", async () => {
+    const { call, mine, live, holds } = await lost();
+    const out = await connect(mine, form, call);
+    expect(out.said).toEqual({ text: "Connected. The key works." });
+    expect(out.next.id).not.toBe(mine.id);
+    expect(live()).toMatchObject([{ version: 1 }]);
+    expect(await holds("m1")).toBe(RIGHT);
+  });
+  test.each([
+    ["key", { key: RIGHT2 }],
+    ["model list", { models: "m1, second" }],
+    ["provider", { provider: "kimi" }],
+    ["address", { provider: "custom", baseUrl: "https://llm.example.com/v1" }],
+  ])("with another %s, the new form takes its place, and the page says so", async (_name, more) => {
+    const { call, mine, live, holds } = await lost();
+    const now = { ...form, ...more };
+    const out = await connect(mine, now, call);
+    expect(out.said?.text).toBe("Connected. What you sent before was saved too, and this took its place. The key works.");
+    expect(live()).toHaveLength(1);
+    expect(live()[0]).toMatchObject({ provider: now.provider, models: now.models.split(", "), hint: now.key.slice(-4), version: 2 });
+    expect(await holds("m1")).toBe(now.key);
+  });
+  test("when it was never saved, the new form is a new save", async () => {
+    const { call, mine, live, holds } = await lost(true);
+    const out = await connect(mine, { ...form, key: RIGHT2 }, call);
+    expect(out.said?.text).toBe("Connected. The key works.");
+    expect(live()).toMatchObject([{ hint: "bb22", version: 1 }]);
+    expect(await holds("m1")).toBe(RIGHT2);
+  });
+  test("the first save arrives after the second: still one key, and the last one typed", async () => {
+    const { s, call, mine, live, holds } = await lost(true);
+    await connect(mine, { ...form, key: RIGHT2 }, call);
+    expect((await aiKeys(A, { ...form, op: "add", once: mine.id }, { db: s.db, env: ENV })).code).toBe("changed");
+    expect(live()).toHaveLength(1);
+    expect(await holds("m1")).toBe(RIGHT2);
+  });
+  test("a new key that does not work replaces nothing, and the page says that the first one is there", async () => {
+    const { call, mine, live, holds } = await lost();
+    const out = await connect(mine, { ...form, key: WRONG }, call);
+    expect(out).toMatchObject({ stays: true, said: { wrong: true, field: "key" } });
+    expect(out.said?.text).toContain("What you sent before was saved after all");
+    expect(out.said?.text).not.toContain("Nothing was saved");
+    expect(await holds("m1")).toBe(RIGHT);
+    // The next try still takes its place.
+    await connect(out.next, { ...form, key: RIGHT2 }, call);
+    expect(live()).toMatchObject([{ hint: "bb22", version: 2 }]);
+  });
+  test("when nothing was saved, the page says that", async () => {
+    const { call, mine } = await lost(true);
+    const out = await connect(mine, { ...form, key: WRONG }, call);
+    expect(out.said?.text).toContain("Nothing was saved.");
+    expect(out.stays).toBe(false);
+  });
+  test("the answer to the replacement is lost too: one key, the last one typed", async () => {
+    const { call, lose, mine, live, holds } = await lost();
+    Object.assign(lose, { op: "replace", before: false });
+    await expect(connect(mine, { ...form, key: RIGHT2 }, call)).rejects.toThrow();
+    const out = await connect(mine, { ...form, key: RIGHT2, models: "m1, third" }, call);
+    expect(out.said?.wrong).toBeUndefined();
+    expect(live()).toMatchObject([{ hint: "bb22", models: ["m1", "third"] }]);
+    expect(await holds("third")).toBe(RIGHT2);
+  });
+  test("saved, then removed in another tab: a new key, and the removed one stays gone", async () => {
+    const { s, call, mine, live } = await lost();
+    const { id } = mine;
+    await aiKeys(A, { op: "remove", id }, { db: s.db, env: ENV });
+    const out = await connect(mine, form, call);
+    expect(out.said?.text).toBe("Connected. The key works.");
+    expect(live()).toHaveLength(1);
+    expect(live()[0].id).not.toBe(id);
+  });
+});
+
 describe("the Test button, against a local stand-in provider", () => {
   test.each([
     ["ok", RIGHT, "m1", { ok: true }],
@@ -191,6 +338,55 @@ describe("the Test button, against a local stand-in provider", () => {
     expect(JSON.stringify([fresh, kept])).not.toContain(RAW);
     expect(hits.some((h) => h.path.startsWith("/landed"))).toBe(false);
   });
+  // Every one of these says HTTP 200.
+  const good = { choices: [{ index: 0, message: { role: "assistant", content: "Hi" }, finish_reason: "length" }] };
+  test.each([
+    ["a yes", good, null],
+    ["a yes with empty text", { choices: [{ message: { content: "" } }], usage: { completion_tokens: 1 } }, null],
+    ["a yes that says there is no error", { ...good, error: null }, null],
+    ["a wrong key, in words", { error: { message: "Invalid API key" } }, "auth"],
+    ["a wrong key, as a plain text", { error: "Incorrect API key provided" }, "auth"],
+    ["a wrong key, by number", { error: { message: RAW, code: 401 } }, "auth"],
+    ["a wrong key, in a list", [{ error: { message: RAW, code: 401, status: "UNAUTHENTICATED" } }], "auth"],
+    ["no access to the model", { error: { message: "You do not have access to model m1", code: "model_not_found" } }, "model"],
+    ["no access, by number", { error: { message: RAW, code: "403" } }, "model"],
+    ["a limit", { error: { message: "You exceeded your quota for this API key", code: "insufficient_quota" } }, "limit"],
+    ["a limit, by number", { error: { message: RAW, code: 429 } }, "limit"],
+    ["an error nobody can place", { error: { message: RAW } }, "unclear"],
+    ["an error next to choices", { ...good, error: { message: "Invalid API key" } }, "auth"],
+    ["an error inside the choice", { choices: [{ error: { code: 429 }, message: { content: "" } }] }, "limit"],
+    ["no choices", { id: "x", object: "chat.completion" }, "unclear"],
+    ["empty choices", { choices: [] }, "unclear"],
+    ["choices that are not a list", { choices: { 0: good.choices[0] } }, "unclear"],
+    ["a choice that is nothing", { choices: [null] }, "unclear"],
+    ["an empty object", {}, "unclear"],
+    ["a list", [good], "unclear"],
+    ["nothing", null, "unclear"],
+    ["a cut answer", JSON.stringify(good).slice(0, -3), "unclear"],
+    ["two answers in one", JSON.stringify(good) + JSON.stringify(good), "unclear"],
+    ["a very long answer", JSON.stringify({ ...good, more: "x".repeat(70_000) }), "unclear"],
+    ["a long answer with the error at its end", JSON.stringify({ ...good, more: "x".repeat(20_000), error: { code: 401 } }), "auth"],
+    ["no answer at all", "", "address"],
+    ["a page", "<html>{}</html>", "address"],
+  ])("with 200: %s", async (_name, body, because) => {
+    const s = store();
+    const id = await saved(s);
+    const answer = async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200 });
+    const out = await aiKeys(A, { op: "test", id, key: RIGHT2 }, { db: s.db, env: ENV, fetch: answer });
+    expect(out).toEqual(because ? { ok: false, reason: because } : { ok: true });
+    expect(JSON.stringify(out)).not.toContain(RAW);
+    expect(s.rows[0]).toMatchObject({ hint: "aa11", version: 1 });
+  });
+  test("with 200, and the connection breaks in the middle: not a yes", async () => {
+    const broken = new ReadableStream({
+      start(out) {
+        out.enqueue(new TextEncoder().encode(JSON.stringify(good)));
+        out.error(new TypeError("terminated"));
+      },
+    });
+    const out = await aiKeys(A, { op: "test", provider: "xai", key: RIGHT, models: "m1" }, { db: store().db, env: ENV, fetch: async () => new Response(broken) });
+    expect(out).toEqual({ ok: false, reason: "unreachable" });
+  });
   test("no connection", async () => {
     const gone = async () => Promise.reject(new TypeError(`fetch failed ${RIGHT}`));
     const out = await aiKeys(A, { op: "test", provider: "xai", key: RIGHT, models: "m1" }, { db: store().db, env: ENV, fetch: gone });
@@ -213,7 +409,7 @@ describe("the Test button, against a local stand-in provider", () => {
         aiKeys(A, { op: "test", provider: "custom", baseUrl: "https://llm.example.com", key, models: "m1", ...more }, { db: store().db, env: { ...ENV, AI_PROVIDER: "fake" } });
       expect(await practice(RIGHT)).toEqual({ ok: false, reason: "practice" });
       expect(await practice("tempo-practice-right-0001")).toEqual({ ok: true });
-      for (const [word, because] of [["wrong", "auth"], ["model", "model"], ["limit", "limit"], ["offline", "unreachable"]])
+      for (const [word, because] of [["wrong", "auth"], ["model", "model"], ["limit", "limit"], ["offline", "unreachable"], ["hidden", "auth"], ["half", "unclear"]])
         expect(await practice(`tempo-practice-${word}-0001`)).toEqual({ ok: false, reason: because });
       expect(spy).not.toHaveBeenCalled();
     } finally {
@@ -284,7 +480,7 @@ describe("a custom address", () => {
     const ask = (resolve: () => Promise<string[]>) =>
       chatWithBudget(
         { userId: A, model: "m1", intensity: "fast", messages: [{ role: "user", content: "Hi" }] },
-        { ledger, deps: { env: { ...ENV, NODE_ENV: "production", DEEPINFRA_API_KEY: "invented-tempo-key" }, fetch: to("ok"), sleep: async () => {}, resolveUserEndpoint: userEndpointResolver(s.db, ENV, resolve) } }
+        { ledger, deps: { env: { ...ENV, NODE_ENV: "production", DEEPINFRA_API_KEY: "invented-tempo-key" }, fetch: to("ok"), sleep: async () => {}, resolveUserEndpoint: userEndpointResolver(s.db, ENV, resolve, () => to("ok")) } }
       );
     await expect(ask(async () => ["10.0.0.1"])).rejects.toBeInstanceOf(ByokError);
     expect(hits).toHaveLength(before);
@@ -292,6 +488,136 @@ describe("a custom address", () => {
     expect(recorded).toMatchObject([{ byok: true, costUsd: 0, provider: "custom" }]);
   });
 });
+
+// Two processes with the same script: Node, which runs the built app, and Bun, which runs the tests.
+describe("the connection to a custom address", () => {
+  const dir = mkdtempSync(join(tmpdir(), "keys-send-"));
+  afterAll(() => rmSync(dir, { recursive: true }));
+  const web = join(import.meta.dir, "../../apps/web/lib");
+  const ready = (async () => {
+    await Bun.write(
+      join(dir, "entry.ts"),
+      `export { chat, INTENSITY_SETTINGS } from ${JSON.stringify(join(web, "ai/provider"))};
+export { chatWithBudget } from ${JSON.stringify(join(web, "ai/budget"))};
+export { sendTo, testEndpoint, seal, serverKey, userEndpointResolver } from ${JSON.stringify(join(web, "ai/byok"))};`
+    );
+    const built = await Bun.build({ entrypoints: [join(dir, "entry.ts")], outdir: dir, target: "node", format: "cjs", naming: "app.cjs" });
+    if (!built.success) throw Error("the bundle was not made");
+    const cert = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"), "-days", "2", "-subj", "/CN=llm.example.com", "-addext", "subjectAltName=DNS:llm.example.com"]);
+    if (!cert.success) throw Error("the certificate was not made");
+    await Bun.write(join(dir, "run.cjs"), CHILD);
+  })();
+  test.each(["node", "bun"])("%s: one lookup, one address, the name kept, stop and time limit as before", async (runtime) => {
+    await ready;
+    const child = Bun.spawn([Bun.which(runtime) ?? runtime, join(dir, "run.cjs")], { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(dir, "cert.pem"), NODE_ENV: "production" }, stdout: "pipe", stderr: "pipe" });
+    const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect(err.replaceAll(/.*(Warning|--trace).*\n?/g, "")).toBe("");
+    const got = JSON.parse(out);
+    const PUBLIC = "93.184.215.14";
+    expect(got.broke).toBeUndefined();
+    expect(got.runtime).toBe(runtime);
+    expect(got.chat).toEqual({ text: "Hello", byok: true, costUsd: 0, recorded: [{ byok: true, costUsd: 0, provider: "custom" }], lookups: ["llm.example.com"], to: [PUBLIC] });
+    // Bun's own server does not tell which name was asked for. The certificate is checked in both (`otherName`).
+    if (runtime === "node") expect(got.asked).toBe("llm.example.com");
+    expect(got.seen).toEqual({ host: "llm.example.com", path: "/v1/chat/completions", auth: "Bearer invented-key", model: "m1" });
+    // An address with its own port. Bun compares the certificate with the Host header, port and all, so there it is
+    // refused before anything is sent. The app runs on Node.
+    if (runtime === "node") expect(got.ownPort).toEqual({ answer: { ok: true }, host: "llm.example.com:8443" });
+    else expect(got.ownPort).toMatchObject({ answer: { ok: false } });
+    // The name now points at this machine. Refused, and nothing is connected.
+    expect(got.moved).toEqual({ code: "bad_url", lookups: 2, to: [PUBLIC], normal: 0 });
+    expect(got.gone).toEqual({ code: "unavailable", to: 0, normal: 0 });
+    expect(got.test).toEqual({ ok: true });
+    expect(got.otherName).toEqual({ answer: { ok: false, reason: "unreachable" }, reached: 0 });
+    expect(got.redirect).toEqual({ answer: { ok: false, reason: "unreachable" }, landed: 0, to: [PUBLIC] });
+    expect(got.cut).toEqual({ ok: false, reason: "unreachable" });
+    expect(got.refused).toEqual({ ok: false, reason: "auth" });
+    expect(got.stream).toEqual(["first", "last"]);
+    expect(got.stopBefore).toBe("AbortError");
+    expect(got.stopDuring).toBe("AbortError");
+    expect(got.stopChat).toEqual({ name: "AbortError", sent: 1 });
+    expect(got.timeLimit).toEqual({ code: "timeout", sent: 2 });
+    expect(got.leftOpen).toBe(0);
+  }, 30_000);
+});
+const CHILD = String.raw`
+const https = require("node:https"), dns = require("node:dns/promises"), fs = require("node:fs"), path = require("node:path");
+const at = (n) => path.join(__dirname, n);
+const PUBLIC = "93.184.215.14", ENV = { NODE_ENV: "production", BYOK_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64") };
+let lookups = [], answers = [], to = [], seen = [], release, sockets = new Set();
+// The machine's own name service: a public address first, this machine afterwards.
+dns.lookup = async (name) => { lookups.push(name); const next = answers.length > 1 ? answers.shift() : answers[0]; if (!next) throw Error("ENOTFOUND"); return next.map((address) => ({ address })); };
+// The wire: the public address is the stand-in below. Anything else is noted and goes where it says.
+const real = https.request;
+https.request = (options) => { if (options.lookup) throw Error("a second lookup"); to.push(options.host); return real(options.host === PUBLIC ? { ...options, host: "127.0.0.1", port: server.address().port } : options); };
+const app = require("./app.cjs");
+const server = https.createServer({ key: fs.readFileSync(at("key.pem")), cert: fs.readFileSync(at("cert.pem")) }, (req, res) => {
+  let body = "";
+  req.on("data", (d) => (body += d)).on("end", () => {
+    const kind = req.url.split("/")[1];
+    seen.push({ kind, host: req.headers.host, name: req.socket.servername, path: req.url, auth: req.headers.authorization, model: body && JSON.parse(body).model });
+    const good = JSON.stringify({ choices: [{ message: { content: "Hello" } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    if (kind === "hang") return;
+    if (kind === "redirect") return res.writeHead(307, { location: "/landed" }).end();
+    if (kind === "401") return res.writeHead(401).end("no");
+    if (kind === "cut") { res.writeHead(200, { "content-length": good.length + 50 }); res.write(good); return setTimeout(() => res.destroy(), 50); }
+    if (kind === "slow") { res.writeHead(200); res.write("first"); release = () => res.end("last"); return; }
+    res.writeHead(200, { "content-type": "application/json" }).end(good);
+  });
+});
+server.on("secureConnection", (s) => { sockets.add(s); s.on("close", () => sockets.delete(s)); s.on("error", () => {}); });
+server.on("tlsClientError", () => {});
+const limit = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Error("it never ended")), 5000))]);
+const failed = (p) => limit(p).then(() => ({ name: "it went well" }), (e) => e);
+server.listen(0, "127.0.0.1", async () => {
+  const got = { runtime: process.versions.bun ? "bun" : "node" };
+  try {
+    const sealed = await app.seal(await app.serverKey(ENV), "u", "k", "invented-key");
+    let host = "llm.example.com", kind = "v1", normal = 0;
+    const db = async () => ({ key: { id: "k", provider: "custom", base_url: "https://" + host + "/" + kind, models: ["m1"], sealed } });
+    const find = app.userEndpointResolver(db, ENV);
+    const deps = { env: { ...ENV, DEEPINFRA_API_KEY: "invented-tempo-key" }, fetch: async () => { normal++; throw Error("the normal sender"); }, sleep: async () => {}, resolveUserEndpoint: find };
+    const input = { userId: "u", model: "m1", intensity: "fast", messages: [{ role: "user", content: "Hi" }] };
+    const reset = (...next) => { lookups = []; to = []; seen = []; normal = 0; answers = next; };
+    const recorded = [];
+    const ledger = { spentToday: async () => 1e9, record: async ({ byok, costUsd, provider }) => void recorded.push({ byok, costUsd, provider }) };
+
+    reset([PUBLIC], ["127.0.0.1"]);
+    const { text, byok, costUsd } = await limit(app.chatWithBudget(input, { ledger, deps }));
+    got.chat = { text, byok, costUsd, recorded, lookups: [...lookups], to: [...to] };
+    const { kind: _, name, ...first } = seen[0]; got.seen = first; got.asked = name;
+    got.moved = { code: (await failed(app.chatWithBudget(input, { ledger, deps }))).code, lookups: lookups.length, to: [...to], normal };
+    reset(); got.gone = { code: (await failed(app.chat(input, deps))).code, to: to.length, normal };
+
+    const tried = async () => limit(app.testEndpoint(await find("u", "m1"), "m1"));
+    reset([PUBLIC], ["127.0.0.1"]); got.test = await tried();
+    reset([PUBLIC]); host = "llm.example.com:8443"; got.ownPort = { answer: await tried(), host: seen[0]?.host };
+    reset([PUBLIC]); host = "other.example.com"; got.otherName = { answer: await tried(), reached: seen.length }; host = "llm.example.com";
+    reset([PUBLIC]); kind = "redirect"; got.redirect = { answer: await tried(), landed: seen.filter((s) => s.kind === "landed").length, to: [...to] };
+    reset([PUBLIC]); kind = "cut"; got.cut = await tried();
+    reset([PUBLIC]); kind = "401"; got.refused = await tried();
+
+    const send = app.sendTo(PUBLIC), link = (k) => "https://llm.example.com/" + k;
+    const words = new TextDecoder();
+    let reader = (await limit(send(link("slow"), { method: "POST", body: "{}" }))).body.getReader();
+    got.stream = [words.decode((await limit(reader.read())).value)]; release(); got.stream.push(words.decode((await limit(reader.read())).value));
+    let stop = new AbortController(); stop.abort();
+    got.stopBefore = (await failed(send(link("v1"), { method: "POST", body: "{}", signal: stop.signal }))).name;
+    stop = new AbortController();
+    reader = (await limit(send(link("slow"), { method: "POST", body: "{}", signal: stop.signal }))).body.getReader();
+    await limit(reader.read()); setTimeout(() => stop.abort(), 30); got.stopDuring = (await failed(reader.read())).name;
+
+    reset([PUBLIC]); kind = "hang"; stop = new AbortController(); setTimeout(() => stop.abort(), 200);
+    got.stopChat = { name: (await failed(app.chat({ ...input, signal: stop.signal }, deps))).name, sent: seen.length };
+    reset([PUBLIC]); app.INTENSITY_SETTINGS.fast.timeoutMs = 300;
+    got.timeLimit = { code: (await failed(app.chat(input, deps))).code, sent: seen.length };
+    for (let i = 0; sockets.size && i < 40; i++) await new Promise((r) => setTimeout(r, 50));
+    got.leftOpen = sockets.size;
+  } catch (e) { got.broke = String(e && e.stack); }
+  console.log(JSON.stringify(got));
+  process.exit();
+});
+`;
 
 describe("the providers", () => {
   test("the list, each at the address from its own documents", () => {
@@ -386,6 +712,38 @@ describe("the page", () => {
     expect(draw({})).not.toContain('name="address"');
     expect(draw({ id: "custom", name: "Custom" })).toContain('name="address"');
   });
+  test("a failure is tied to its field, and the Models field keeps its help", () => {
+    const field = (html: string, name: string) => new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)?.[0] ?? "";
+    const note = (more: Partial<Note>): Note => ({ row: "xai", text: "Words.", wrong: true, ...more });
+    const clean = draw({});
+    expect(clean).not.toContain("aria-invalid");
+    expect(field(clean, "models")).toContain('aria-describedby="keys-models-help"');
+    const model = draw({}, { note: note({ field: "models" }) });
+    expect(field(model, "models")).toContain('aria-invalid="true"');
+    expect(field(model, "models")).toContain('aria-describedby="keys-models-help keys-note-xai"');
+    expect(field(model, "key")).not.toContain("aria-");
+    expect(model).toMatch(/<output id="keys-note-xai"[^>]*>Words\./);
+    const wrong = draw({}, { note: note({ field: "key" }) });
+    expect(field(wrong, "key")).toMatch(/aria-invalid="true".*aria-describedby="keys-note-xai"|aria-describedby="keys-note-xai".*aria-invalid="true"/);
+    expect(field(wrong, "models")).not.toContain("aria-invalid");
+    const address = draw({ id: "custom", name: "Custom" }, { note: note({ row: "custom", field: "address" }) });
+    expect(field(address, "address")).toContain('aria-describedby="keys-note-custom"');
+    // Nothing is marked for good news, for a reason without a field, or for another key's news.
+    for (const more of [{ wrong: false, field: "key" as const }, {}, { field: "key" as const, item: A }]) expect(draw({}, { note: note(more) })).not.toContain("aria-invalid");
+  });
+  test("which field each reason is about", () => {
+    const all = ["key", "models", "address"] as const;
+    const of = (code: unknown, has: readonly ("key" | "models" | "address")[] = all) => fieldFor(code, [...has]);
+    expect(["auth", "limit", "unclear", "bad_input", "model", "address", "bad_url", "unreachable"].map((c) => of(c))).toEqual(["key", "key", "key", "key", "models", "address", "address", "address"]);
+    // Only a key is asked for on replace, and a named provider has no address to type.
+    expect(of("model", ["key"])).toBe("key");
+    expect(of("address", ["key", "models"])).toBe("key");
+    for (const code of ["unreachable", "full", "stale", "constructor", undefined]) expect(of(code, ["key", "models"])).toBeUndefined();
+  });
+  test("after a removal: which key went, and Tempo's own AI only when no key is left", () => {
+    expect(removed("xAI", [{ connected: false }])).toBe("Your xAI key was removed. Tempo’s own AI answers again.");
+    expect(removed("xAI", [{ connected: false }, { connected: true }])).toBe("Your xAI key was removed.");
+  });
   test("a way that does not work is not shown", () => {
     const html = draw({ ways: [] });
     expect(html).not.toContain("<form");
@@ -393,8 +751,8 @@ describe("the page", () => {
     for (const id of ["openai", "anthropic", "xai"]) expect(draw({ id })).not.toMatch(/sign in|log in|subscription/i);
   });
   test("each reason has its own plain words, with nothing from outside in them", () => {
-    const words = ["auth", "model", "limit", "address", "unreachable", "missing", "stale"].map((code) => why(code, "m1"));
-    expect(new Set(words).size).toBe(7);
+    const words = ["auth", "model", "limit", "address", "unclear", "unreachable", "missing", "stale"].map((code) => why(code, "m1"));
+    expect(new Set(words).size).toBe(8);
     expect(why("model", "m1")).toContain("m1");
     for (const odd of ["constructor", RAW, undefined, 7]) expect(why(odd)).toBe("That didn’t work this time. Try again in a moment.");
   });

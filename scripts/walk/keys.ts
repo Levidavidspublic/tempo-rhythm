@@ -23,7 +23,13 @@ const expect = strict.configure({ timeout: 20_000 });
 const RIGHT = "tempo-practice-right-000000aa11";
 const RIGHT2 = "tempo-practice-right-000000bb22";
 const WRONG = "tempo-practice-wrong-000000cc33";
+/** The provider says 200 to these two, and still no yes: an error in the answer, and an answer that was cut. */
+const HIDDEN = "tempo-practice-hidden-000000dd44";
+const HALF = "tempo-practice-half-000000ee55";
+const INVENTED = [RIGHT, RIGHT2, WRONG, HIDDEN, HALF];
 const MODEL = "walk-model";
+/** Stands for any public address. Nothing is ever sent to it: see `network.cjs` below. */
+const PUBLIC = "93.184.215.14";
 /** A key of the other tester, put straight in the database. */
 const planted = (width: number) => `00000000-0000-4000-9000-${String(width).padStart(12, "0")}`;
 
@@ -59,7 +65,7 @@ async function sound(page: Page) {
 					return "cut off " + el.className;
 			return secrets.some((s) => document.documentElement.outerHTML.includes(s)) ? "a key in the page" : "";
 		},
-		[RIGHT, RIGHT2, WRONG],
+		INVENTED,
 	);
 	if (wrong) throw Error("overflow " + wrong);
 }
@@ -70,6 +76,24 @@ async function focused(field: Locator, by: "keys" | "mouse" = "keys") {
 	const ring = await field.evaluate((el) => getComputedStyle(el).outlineStyle + parseFloat(getComputedStyle(el).outlineWidth));
 	assert(/^(solid|auto)[1-9]/.test(ring), "no focus ring");
 }
+/** The field is marked, and the words about it are the ones on the row. */
+async function blamed(page: Page, id: string, field: Locator) {
+	await expect(field).toHaveAttribute("aria-invalid", "true");
+	const ids = ((await field.getAttribute("aria-describedby")) ?? "").split(" ");
+	assert(ids.includes((await note(page, id).getAttribute("id")) ?? "none"), "the words are not tied to the field");
+}
+/** The next save reaches the server, and its answer never reaches the page. */
+const loseNextSave = (page: Page) =>
+	page.evaluate(() => {
+		const real = window.fetch;
+		window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const response = await real(input, init);
+			if (!String(init?.body).includes('"op":"add"')) return response;
+			window.fetch = real;
+			await response.text();
+			throw new TypeError("Failed to fetch");
+		}) as typeof fetch;
+	});
 /** The words are on the screen, with nothing over them. */
 async function seen(words: Locator) {
 	await expect
@@ -135,6 +159,8 @@ export const steps: AreaStep[] = [
 			await expect(note(page, "xai")).toContainText("didn’t accept this key");
 			await expect(note(page, "xai")).toContainText("Nothing was saved");
 			await seen(note(page, "xai"));
+			await blamed(page, "xai", row(page, "xai").getByLabel("Your key"));
+			await expect(row(page, "xai").getByLabel("Models")).toHaveAttribute("aria-describedby", "keys-models-help");
 			await sound(page);
 			assert.equal((await mine(walk)).length, 0);
 			await reload(page);
@@ -182,7 +208,21 @@ export const steps: AreaStep[] = [
 			await page.keyboard.press("Enter");
 			await expect(note(page, "xai")).toContainText("The old key stays");
 			await seen(note(page, "xai"));
+			await blamed(page, "xai", row(page, "xai").getByLabel("New key"));
 			assert.deepEqual({ ...(await mine(walk))[0] }, { ...before });
+			for (const [key, words] of [
+				[HIDDEN, "didn’t accept this key"],
+				[HALF, "can’t tell if this key works"],
+			]) {
+				await types(page, row(page, "xai").getByLabel("New key"), key);
+				await page.keyboard.press("Enter");
+				await expect(note(page, "xai")).toContainText(words);
+				await expect(note(page, "xai")).toContainText("The old key stays");
+				await seen(note(page, "xai"));
+				const [still] = await mine(walk);
+				assert(still.version === 1 && still.secret_hint === "aa11");
+				assert.deepEqual({ ...still }, { ...before });
+			}
 			await types(page, row(page, "xai").getByLabel("New key"), RIGHT2);
 			await row(page, "xai").getByRole("button", { name: "Try it and replace" }).dblclick();
 			await expect(note(page, "xai")).toHaveText("Replaced. The new key works.");
@@ -223,6 +263,57 @@ export const steps: AreaStep[] = [
 			}
 			await sound(page);
 			assert.equal((await mine(walk)).length, 1);
+		},
+	},
+	{
+		name: "a lost answer, then another key and model",
+		needs: ["test and replace"],
+		async run(walk) {
+			const { page, rows, user, flow } = walk;
+			await flow("settings/ai-keys");
+			const kept = (id: string) =>
+				rows`select id, model_list, secret_hint, version from ai_keys where user_id=${user.id} and provider=${id} and deleted_at is null`;
+			// With and without a wrong key in between.
+			for (const [id, name, wrong] of [["kimi", "Kimi", false], ["zai", "Z.ai", true]] as const) {
+				const [key, models] = [row(page, id).getByLabel("Your key"), row(page, id).getByLabel("Models")];
+				await opener(page, id).click();
+				await types(page, key, RIGHT);
+				await types(page, models, "first");
+				await loseNextSave(page);
+				await page.keyboard.press("Enter");
+				await expect(note(page, id)).toContainText("Try again in a moment");
+				const [lost, ...none] = await kept(id);
+				assert(none.length === 0 && lost.version === 1 && lost.secret_hint === "aa11");
+				if (wrong) {
+					await types(page, key, WRONG);
+					await page.keyboard.press("Enter");
+					await expect(note(page, id)).toContainText("What you sent before was saved after all");
+					await expect(row(page, id).locator(".keys-state")).toHaveText("Connected");
+					await blamed(page, id, key);
+					await seen(note(page, id));
+					assert.deepEqual({ ...(await kept(id))[0] }, { ...lost });
+				}
+				await types(page, key, RIGHT2);
+				await types(page, models, "second");
+				await page.keyboard.press("Enter");
+				await expect(note(page, id)).toHaveText("Connected. What you sent before was saved too, and this took its place. The key works.");
+				await seen(note(page, id));
+				await sound(page);
+				const [now, ...more] = await kept(id);
+				assert.equal(more.length, 0);
+				assert(now.id === lost.id && now.version === 2 && now.secret_hint === "bb22");
+				assert.deepEqual(now.model_list, ["second"]);
+				await reload(page);
+				await opener(page, id).click();
+				await expect(row(page, id).getByTestId("aik-hint")).toHaveText("bb22");
+				await expect(row(page, id)).toContainText("Answers for second");
+				await row(page, id).getByRole("button", { name: `Remove ${name}` }).click();
+				await row(page, id).getByRole("button", { name: "Yes, remove it" }).click();
+				// xAI's key is still there, so not a word about Tempo's own AI.
+				await expect(note(page, id)).toHaveText(`Your ${name} key was removed.`);
+				// Made-up rows of this step only: the other steps count the rows.
+				await rows`delete from ai_keys where id=${now.id}`;
+			}
 		},
 	},
 	{
@@ -270,7 +361,7 @@ export const steps: AreaStep[] = [
 			await page.keyboard.press("Tab");
 			await focused(row(page, "xai").getByRole("button", { name: "Yes, remove it" }));
 			await page.keyboard.press("Enter");
-			await expect(note(page, "xai")).toContainText("Removed");
+			await expect(note(page, "xai")).toHaveText("Your xAI key was removed. Tempo’s own AI answers again.");
 			await page.getByTestId("aik-empty").waitFor();
 			await focused(opener(page, "xai"));
 			await sound(page);
@@ -350,7 +441,7 @@ async function main() {
 		for (const name of [".env", ".env.local", ".env.production", ".env.production.local"])
 			if (existsSync(join("apps/web", name))) throw Error("use a checkout without apps/web/" + name);
 		run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", root + "/local.key", "-out", env.NODE_EXTRA_CA_CERTS,
-			"-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost");
+			"-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:*.example.com");
 		if (!process.env.TEMPO_WALK_KEEP_BUILD) run("bun", "run", "--cwd", "apps/web", "build");
 
 		run(pg("initdb"), "-D", root + "/data", "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8");
@@ -383,6 +474,8 @@ async function main() {
 				const body = (await req.json()) as { model: string; messages: { content: string }[] };
 				const words = body.messages.at(-1)!.content;
 				asked.push({ path: new URL(req.url).pathname, key, model: body.model, words });
+				if (key === HIDDEN) return Response.json({ error: { message: "Invalid API key" } });
+				if (key === HALF) return new Response('{"choices":[{"index":0,"mess');
 				if (![RIGHT, RIGHT2].includes(key)) return Response.json({ error: `Incorrect API key provided: ${key}` }, { status: 400 });
 				return Response.json({
 					choices: [{ index: 0, message: { role: "assistant", content: "Hello from the stand-in." }, finish_reason: "stop" }],
@@ -391,6 +484,18 @@ async function main() {
 			},
 		});
 		stops.push(() => provider.stop(true));
+		// A provider at the person's own address: https, with a certificate for that name.
+		const elsewhere = serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			tls: { cert: await Bun.file(env.NODE_EXTRA_CA_CERTS).text(), key: await Bun.file(root + "/local.key").text() },
+			async fetch(req) {
+				const body = (await req.json()) as { model: string; messages: { content: string }[] };
+				asked.push({ path: `${req.headers.get("host")}${new URL(req.url).pathname}`, key: req.headers.get("authorization")?.slice(7) ?? "", model: body.model, words: body.messages.at(-1)!.content });
+				return Response.json({ choices: [{ message: { role: "assistant", content: "Hello from elsewhere." } }], usage: { prompt_tokens: 5, completion_tokens: 6 } });
+			},
+		});
+		stops.push(() => elsewhere.stop(true));
 
 		// Only sign-in is simulated. Every function and row rule runs in the throwaway Postgres.
 		const insforge = serve({
@@ -446,7 +551,9 @@ async function main() {
 		stops.push(() => insforge.stop(true));
 
 		// The web server's network: this machine, and xAI's address, which is the stand-in. Everything else fails.
-		// No part of the app knows about this.
+		// Names under example.com: turns-* has a public address the first time and this machine's own address after that.
+		// The others are always public. A connection to that public address reaches the stand-in; every lookup and every
+		// connection is written down. No part of the app knows about this.
 		await Bun.write(
 			root + "/network.cjs",
 			`const real = globalThis.fetch;
@@ -455,7 +562,23 @@ globalThis.fetch = (input, init) => {
 	if (["127.0.0.1", "localhost"].includes(url.hostname)) return real(input, init);
 	if (url.host === "api.grok.com") return real("http://127.0.0.1:${ports.provider}" + url.pathname, init);
 	return Promise.reject(new TypeError("fetch failed"));
-};`,
+};
+const dns = require("node:dns/promises"), https = require("node:https"), fs = require("node:fs");
+const say = (what, name, address) => fs.appendFileSync("${root}/wire.log", [what, name, address].join(" ") + "\\n");
+const [lookup, request, turned] = [dns.lookup, https.request, new Set()];
+dns.lookup = async (name, options) => {
+	if (!name.endsWith(".example.com")) return lookup(name, options);
+	const address = turned.has(name) ? "127.0.0.1" : "${PUBLIC}";
+	if (name.startsWith("turns-")) turned.add(name);
+	say("lookup", name, address);
+	return [{ address, family: 4 }];
+};
+https.request = (options, ...rest) => {
+	if (!options?.servername?.endsWith(".example.com")) return request(options, ...rest);
+	say("connect", options.servername, options.host);
+	return request({ ...options, host: "127.0.0.1", port: options.host === "${PUBLIC}" ? ${elsewhere.port} : 1 }, ...rest);
+};
+require("node:module").syncBuiltinESMExports();`,
 		);
 		const child = Bun.spawn(["apps/web/node_modules/.bin/next", "start", "apps/web", "--hostname", "127.0.0.1", "-p", String(ports.web)], {
 			env: { ...env, NODE_OPTIONS: `--require ${root}/network.cjs`, INSFORGE_API_KEY: service, BYOK_ENCRYPTION_KEY: sealing },
@@ -496,8 +619,54 @@ globalThis.fetch = (input, init) => {
 				assert.deepEqual((await flowKeys(page, "answered", { messageIds: [saved.id] })).data.answers, [{ messageId: saved.id, whose: "yours", provider: "xai" }]);
 			},
 		};
+		const own: AreaStep = {
+			name: "a custom address: one lookup, and only that address",
+			async run({ page, rows, user, width, flow }) {
+				const wire = async (name: string) =>
+					(await Bun.file(join(root, "wire.log")).text().catch(() => "")).split("\n").filter((line) => line.includes(` ${name} `));
+				const turns = `turns-${width}.example.com`;
+				await flow("settings/ai-keys");
+				const form = row(page, "custom");
+				await opener(page, "custom").click();
+				await types(page, form.getByLabel("Address"), `https://${turns}/v1`);
+				await types(page, form.getByLabel("Name", { exact: true }), "Elsewhere");
+				await types(page, form.getByLabel("Your key"), RIGHT);
+				await types(page, form.getByLabel("Models"), "turns-model");
+				await page.keyboard.press("Enter");
+				await expect(note(page, "custom")).toHaveText("Connected. The key works.");
+				const once = [`lookup ${turns} ${PUBLIC}`, `connect ${turns} ${PUBLIC}`];
+				assert.deepEqual(await wire(turns), once);
+				assert.equal(asked.at(-1)!.path, `${turns}/v1/chat/completions`);
+				const before = asked.length;
+				// Now the name points at this machine.
+				await form.getByRole("button", { name: "Test Elsewhere" }).click();
+				await expect(note(page, "custom")).toContainText("That address can’t be used");
+				await sound(page);
+				assert.deepEqual(await wire(turns), [...once, `lookup ${turns} 127.0.0.1`]);
+				assert.equal(asked.length, before);
+
+				// An answer in Chat goes the same way.
+				const steady = `steady-${width}.example.com`;
+				const added = await call(page, { op: "add", provider: "custom", label: "Steady", key: RIGHT2, models: "steady-model", baseUrl: `https://${steady}/v1` });
+				assert.equal(added.status, 200);
+				const words = `Hello elsewhere from ${width}`;
+				await page.goto(beta + "/chat");
+				await page.locator("[data-component=Composer] textarea").waitFor();
+				await page.locator("[data-component=ModelPicker] select").selectOption("steady-model");
+				await types(page, page.locator("[data-component=Composer] textarea"), words);
+				await page.getByRole("button", { name: "Send", exact: true }).click();
+				await page.getByText("Hello from elsewhere.").waitFor();
+				await expect(page.locator("[data-component=AnswerLabel]").last()).toContainText("your key");
+				const sent = asked.filter((a) => a.words === words);
+				assert.equal(sent.length, 1);
+				assert.deepEqual(sent[0], { path: `${steady}/v1/chat/completions`, key: RIGHT2, model: "steady-model", words });
+				assert.deepEqual(await wire(steady), [`lookup ${steady} ${PUBLIC}`, `connect ${steady} ${PUBLIC}`]);
+				// Made-up rows of this step only: the next one counts the rows.
+				await rows`delete from ai_keys where user_id=${user.id} and provider='custom'`;
+			},
+		};
 		const at = steps.findIndex((s) => s.name === "remove asks once");
-		const all = [...steps.slice(0, at), chat, ...steps.slice(at)];
+		const all = [...steps.slice(0, at), chat, own, ...steps.slice(at)];
 
 		const walk = async (width: number, name: string) => {
 			const user = users.get(name)!;
@@ -561,7 +730,7 @@ globalThis.fetch = (input, init) => {
 		await walk(1280, "a");
 		await walk(390, "b");
 		const log = (await Bun.file(join(root, "web.log")).text()) + (await Bun.file(join(root, "web.err")).text());
-		report("no key in the server's log", [RIGHT, RIGHT2, WRONG, service, sealing].some((word) => log.includes(word)) ? "found one" : "");
+		report("no key in the server's log", [...INVENTED, service, sealing].some((word) => log.includes(word)) ? "found one" : "");
 		report("no database errors", [...new Set(errors)].join("; "));
 	} catch (error) {
 		report("walk", (error as Error).message.split("\n")[0].slice(0, 160));
