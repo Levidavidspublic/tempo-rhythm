@@ -264,8 +264,8 @@ export const steps: AreaStep[] = [
 				await expect(memory()).toHaveValue(old);
 				await memory().fill(next);
 				await w.button("Save correction").click();
-				await expect(w.page.locator(".saved")).toHaveText("Saved");
-				assert.deepEqual(await contents(w), [next]);
+				await expect.poll(() => contents(w)).toEqual([next]);
+				await w.page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
 				assert(!(await given(q)).includes(`that ${old}`), "corrected");
 				w.page.once("dialog", (d) => void d.accept());
 				await w.page.getByRole("button", { name: "Forget", exact: true }).click();
