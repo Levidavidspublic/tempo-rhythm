@@ -89,6 +89,7 @@ end $$;
 
 drop function public.coach_tells(text[],bigint,record);
 drop function public.coach_retired(uuid);
+drop function public.coach_said(text);
 drop function public.coach_supersede(uuid,uuid,uuid);
 drop function public.coach_memory_json(public.memories);
 drop function public.coach_shared(text[],text[]);
