@@ -46,6 +46,8 @@ Added by Amit on 24 December, for the regular Tempo site, by Monday:
 
 **Ideal deadline, AMIT 24 December, 18:09: Sunday morning.** Goals 1 to 14 and goal 16 half A, on the test link and tried by 10:00 Israel time on Sunday 27 December. Getting there earlier is fine. The reviews and the proof stay as they are. If something does not fit, it slips by name: first the guide (12), then goal 16 half B. Sunday is then for Amit's own test, polish and fixes.
 
+**Order of the look:** craft-base with the shadcn parts, then Today and Coach, then Calendar, Habits, Projects, Tasks and Pages. Goals 17, 18 and 19 are in tempo-wave.md, section 8b. The guide (12) and the second half of goal 16 slip before these do.
+
 **Who tries it, and when**
 
 | When | Who | Where | What must be true first |
