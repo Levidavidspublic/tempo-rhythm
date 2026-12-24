@@ -491,6 +491,78 @@ Heavy commands ran through `/home/user/w/heavy`, Bun 1.3.9.
 - The SQL cases below go at the end of the fixture in fix round 2, before its `rollback;`. `insforge/tests/` is not in P2. The whole file is `/home/user/w/scratch/coach2/coach.sql`.
 - The merge must keep this branch's `coach_wording`, `coach_retired` and `coach_tells`.
 
+The SQL cases are at the end of this file, in their newest form.
+
+---
+
+# Wave 2, attempt 2 of 3
+
+status: done, waiting for review. The builder does not mark this work as passed.
+branch: wave2/tempo-coach  base: f4081f2  code head: 16d95855455003c2eb4f4a3deaf0eb9bdcb3afcb (the commit that adds this section follows it)
+
+This answers the review of 4823ee8 (FAIL 2). It wins where it differs from the text above. All AI answers come from the fake model.
+
+## What changed
+
+**M1.** `coach_wording` no longer folds quotes, so `O’Neil.txt` and `O'Neil.txt` are two facts, and a second message with the old one stays out. A phone may still write another quote than the fact has: "I don’t eat meat" is found when the retired fact is "I don't eat meat". When only the quotes tell old and new apart, the live fact has to be there exactly. Any other form counts as the old one.
+
+**M3.** In `coach-step.ts`:
+- "again", "once more", "twice more", "two more times" and "another two times" come on top of the first time.
+- Occasions, tries, attempts and goes count as turns. So does any other number next to a time ("with three friends in turn"), unless the time is a limit ("write ten words in one minute") or the number is a name ("page 5").
+- "2 minutes and ½" is more than two. "Keep going" has no end.
+- Number words with a period or a dash are list marks: "One. Open the file. Two. Write the title."
+
+## The review's inputs
+
+| Input | Before | Now |
+|---|---|---|
+| my filename is O’Neil.txt to O'Neil.txt, with a second message | old and new sent | corrected: new only. Forgotten: none |
+| my branch is devʼs to dev's, with a second message | old and new sent | corrected: new only. Forgotten: none |
+| do it twice more / do it again / on three occasions | passed | refused, retry, then the fallback |
+| Read for 2 minutes and ½. | passed | refused, retry, then the fallback |
+| `One. Open the file. Two. Write the title.`, also with bold words | passed | refused, retry, then the fallback |
+
+I ran `parseStep` on all 84 rows of the review's M3 table. The 8 that take two minutes or less and are no list pass. The other 76 give null.
+
+## Checks
+
+| | Command | Exit | Result |
+|---|---|---|---|
+| P1 | `git merge-base --is-ancestor f4081f2 HEAD` | 0 | |
+| P2, Q6 | `git diff --stat f4081f2..HEAD` | 0 | the same 6 files as in attempt 1, all allowed |
+| P3 | `ls insforge/migrations` | 0 | only the coach migration changed. Its undo did not need a change |
+| P5 | the loop in the route | 0 | all four UNSET |
+| Q1 | `bun install --frozen-lockfile` | 0 | from attempt 1. No dependency changed since |
+| Q1 | `bun run typecheck`, `bun run lint`, the three scans and `check:notices` | 0 each | |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-coach.test.tsx` | 0 | 34 pass, 0 fail, 845 assertions |
+| Q2 | S0 against now | | 33 to 34. None removed or skipped |
+| Q3 | `bash /home/user/w/scratch/coach2/pg.sh`, fresh Postgres on 55540 | 0 | 48 migrations, 28 fixtures with mine, undo and reapply twice, all again. 54 outgoing-message checks before undo and 54 after, all PASS: 9 pairs, each with a second message that holds the old words |
+| Q5 | the same script | 0 | 0 rows through B's coach, 0 with B's own session |
+| Q7 | the coach walk with the route's ports | 0 | 15 of 15 coach steps PASS at 1280 and at 390, on the first run. The step on outgoing messages now has 8 pairs and the second message |
+
+The new tests failed before the fix. The first version of the fix broke one older case ("a minute and a half, three times"). I corrected it and ran the tests again. The full suite and a separate build are the lead's.
+
+Screenshots, not committed: `playwright-report/tempo-walk-OVF1Kf/`.
+
+## Files, f4081f2 to the code head
+
+```
+apps/web/lib/ai/coach-memory.ts                    |   8 +-
+ apps/web/lib/ai/coach-step.ts                      | 163 ++++++++++++++++++--
+ docs/specs/tempo-wave/coach.md                     | 168 +++++++++++++++++++++
+ .../migrations/20261223140000_coach-memory.sql     |  69 ++++++---
+ scripts/walk/coach.ts                              |  75 ++++++++-
+ tests/unit/wave-coach.test.tsx                     | 110 +++++++++++++-
+ 6 files changed, 554 insertions(+), 39 deletions(-)
+```
+
+## Unknown and still open
+
+- UNKNOWN: how a real model behaves. UNKNOWN: hosted InsForge.
+- As decided, an old fact in other words can still get through.
+- The step check refuses more harmless steps than before, for example "Write three words for two minutes." or "Take ten minutes off the list." That costs one more question to the AI, or gives the fallback.
+- Two facts that differ only in case or in white space still count as one wording. The source message of the old one stays out.
+
 ## SQL cases for insforge/tests, wave 2
 
 ```sql
@@ -540,7 +612,11 @@ begin
     ['my alias is sam','my alias is _sam','alias'],
     ['my grade is A*','my grade is A','grade'],
     ['my team is called Go!','my team is called Go','team'],
-    ['my branch is `main`','my branch is main','branch']
+    ['my branch is `main`','my branch is main','branch'],
+    ['my filename is O’Neil.txt','my filename is O''Neil.txt','filename'],
+    ['my tag is devʼs','my tag is dev''s','tag'],
+    ['my motto is "go"','my motto is “go”','motto'],
+    ['my title is it''s_me','my title is it’s_me','title']
   ] loop
     perform pg_temp.near(t[1],t[2],t[3]);
   end loop;
@@ -555,5 +631,8 @@ begin
   -- Markdown around or inside the old wording does not hide it.
   x := pg_temp.save('my pin name is red_fox'); x := pg_temp.save('my pin name is redfox',x);
   perform pg_temp.ok(not pg_temp.keep('Your note: my pin name is **red_fox**.') and not pg_temp.keep('my pin name is red\_fox') and pg_temp.keep('my pin name is **redfox**.'),'Markdown');
+  -- A phone writes another quote. The old wording is still found, and a live fact that holds it is not.
+  x := pg_temp.save('I don''t eat meat'); x := pg_temp.save('I don''t eat meat or fish',x);
+  perform pg_temp.ok(not pg_temp.keep('I don’t eat meat, you know') and pg_temp.keep('I don’t eat meat or fish') and pg_temp.keep('I don''t eat meat or fish'),'quotes');
 end $$;
 ```
