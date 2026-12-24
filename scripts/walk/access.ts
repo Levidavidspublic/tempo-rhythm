@@ -94,6 +94,8 @@ async function main() {
 		const sessions = new Map<string, User>();
 		const inbox = new Map<string, string>();
 		const errors: string[] = [];
+		/** People whose sign-out InsForge does not answer. Their tokens stay good there. */
+		const stuck = new Set<string>();
 		async function add(email: string) {
 			const user = { id: crypto.randomUUID(), email, emailVerified: true };
 			await db`insert into auth.users(id,email,email_verified) values(${user.id},${email},true)`;
@@ -101,7 +103,7 @@ async function main() {
 			return user;
 		}
 		function issue(user: User) {
-			const payload = Buffer.from(JSON.stringify({ sub: user.id, role: "authenticated", iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+			const payload = Buffer.from(JSON.stringify({ sub: user.id, role: "authenticated", jti: crypto.randomUUID(), iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
 			const token = `e30.${payload}.${crypto.randomUUID()}`;
 			sessions.set(token, user);
 			return { user, accessToken: token, refreshToken: crypto.randomUUID() };
@@ -147,6 +149,7 @@ async function main() {
 					if (!user && !admin) return json({ message: "signed out" }, 401);
 					if (user && url.pathname === "/api/auth/sessions/current") return json({ user });
 					if (user && road === "POST /api/auth/logout") {
+						if (stuck.has(user.email)) return json({}, 503);
 						sessions.delete(token);
 						return json({ success: true });
 					}
@@ -168,7 +171,7 @@ async function main() {
 				}
 			},
 		});
-		return { users, passwords, sessions, inbox, errors, add, server };
+		return { users, passwords, sessions, inbox, errors, stuck, add, server };
 	}
 	type Local = Awaited<ReturnType<typeof insforge>>;
 
@@ -585,6 +588,22 @@ async function main() {
 			await agent.locator(".tf[data-screen=today]").waitFor();
 			// The account is open again. The new session reads the data, and the old one never will.
 			assert((await reads((await tokenOf(agent))!)).length > 0);
+			assert.deepEqual(await reads(old), []);
+		});
+		await step("an ordinary sign-out, and InsForge does not answer", agent, async () => {
+			const old = (await tokenOf(agent))!;
+			assert((await reads(old)).length > 0 && (await reads(old, "notes")).length > 0);
+			local.stuck.add(robot);
+			await agent.goto(beta + "/today");
+			await agent.locator(".topbar .exit").click();
+			await agent.locator("#sign-in-email").waitFor();
+			// InsForge still takes this token. The data does not.
+			for (const table of ["tasks", "notes"]) assert.deepEqual(await reads(old, table), []);
+			assert.equal((await db`select 1 from agent_visits where user_id=${id()} and is_open`).length, 0);
+			assert.equal(await tokenOf(agent), undefined);
+			local.stuck.delete(robot);
+			await password(agent, robot, secret);
+			await agent.locator(".tf[data-screen=today]").waitFor();
 			assert.deepEqual(await reads(old), []);
 		});
 		await step("switched off, it is out at once", agent, async () => {
