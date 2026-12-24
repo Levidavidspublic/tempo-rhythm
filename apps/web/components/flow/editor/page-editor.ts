@@ -185,7 +185,9 @@ function units(doc: Node) {
   const result: { node: Node; list?: Node; pos: number }[] = [];
   doc.forEach((node, pos) => {
     if (node.type.name === "bullet_list" || node.type.name === "ordered_list") {
-      node.forEach((item, offset) => result.push({ node: item, list: node, pos: pos + 1 + offset }));
+      node.forEach((item, offset) => {
+        result.push({ node: item, list: node, pos: pos + 1 + offset });
+      });
     } else result.push({ node, pos });
   });
   return result;
