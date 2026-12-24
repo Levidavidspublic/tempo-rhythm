@@ -9,7 +9,7 @@ import { Mascot } from "./Zen";
 
 export function Today() {
   const { rows, day, cal, run, mock } = useFlow();
-  const { mood, proposals, small, undo, titles } = useDay(day);
+  const { mood, proposals, small, undo, titles, taskIds } = useDay(day);
   const [skipped, setSkipped] = useState(0);
   const active = rows.tasks.slice().sort(ordered).filter(open);
   const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
@@ -21,7 +21,7 @@ export function Today() {
     return (
       <>
         {mood}
-        <SmallSteps titles={titles} />
+        <SmallSteps titles={titles} taskIds={taskIds} />
       </>
     );
   return (

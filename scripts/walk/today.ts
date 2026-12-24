@@ -170,6 +170,11 @@ export const steps: AreaStep[] = [
       const [plan] =
         await rows`select mood,mode from day_plans where user_id=${user.id} and mood=1`;
       assert.equal(plan.mode, "small");
+      const checks = page.locator(".small-steps input[type=checkbox]");
+      await expect(checks).toHaveCount(3);
+      await checks.first().check();
+      await expect(checks.first()).toBeChecked();
+      await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
     },
   },
   {

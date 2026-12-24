@@ -33,6 +33,7 @@ test("small mode offers three gentle starts even with an empty list", () => {
   for (const titles of [[], ["First", "Second", "Third", "Fourth"]]) {
     const html = renderToStaticMarkup(createElement(SmallSteps, { titles }));
     expect(html.match(/<li>/g)).toHaveLength(3);
+    expect(html.match(/type="checkbox"/g)).toHaveLength(3);
     expect(html).not.toMatch(/Fourth|overdue|behind/i);
     if (titles.length) expect(html).toContain("First");
   }

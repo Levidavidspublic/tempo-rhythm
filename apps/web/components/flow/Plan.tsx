@@ -23,7 +23,7 @@ export function callToday<T = Record<string, unknown>>(op: string, input: Record
 }
 
 type DayState = {
-  tasks: { title: string }[];
+  tasks: { id: string; title: string }[];
   plan: { mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
   load: { minutes: number; limit: number };
 };
@@ -140,10 +140,14 @@ export function useDay(date: string) {
       ))}
     </section>
   );
-  return { mood, proposals, small, undo, titles: state?.tasks.map((t) => t.title) ?? [] };
+  return {
+    mood, proposals, small, undo,
+    titles: state?.tasks.map((t) => t.title) ?? [],
+    taskIds: state?.tasks.map((t) => t.id) ?? [],
+  };
 }
 
-export function SmallSteps({ titles }: { titles: string[] }) {
+export function SmallSteps({ titles, taskIds }: { titles: string[]; taskIds?: string[] }) {
   const defaults = ["Take a sip of water", "Rest your eyes for a moment", "Take one slow breath"];
   return (
     <section className="hero">
@@ -151,13 +155,19 @@ export function SmallSteps({ titles }: { titles: string[] }) {
       <p>Pick any one. It’s fine to stop there.</p>
       <ol className="small-steps">
         {defaults.map((step, i) => (
-          <li key={step}>
-            {titles[i] ? (
-              <>
-                Spend two minutes on <bdi>{titles[i]}</bdi>
-              </>
-            ) : (
-              step
+          <li key={taskIds?.[i] ?? step}>
+            <label>
+              <input type="checkbox" />
+              {titles[i] ? (
+                <span>Spend two minutes on <bdi>{titles[i]}</bdi></span>
+              ) : (
+                step
+              )}
+            </label>
+            {taskIds?.[i] && (
+              <To screen="tasks" id={taskIds[i]} aria-label={"Open " + titles[i]}>
+                Open task
+              </To>
             )}
           </li>
         ))}

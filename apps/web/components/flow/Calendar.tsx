@@ -166,12 +166,12 @@ function PlainDay({ children }: { children: ReactNode }) {
 }
 
 function DayPlan({ day, children }: { day: string; children: ReactNode }) {
-  const { mood, proposals, small, titles } = useDay(day);
+  const { mood, proposals, small, titles, taskIds } = useDay(day);
   return (
     <>
       {mood}
       {small ? (
-        <SmallSteps titles={titles} />
+        <SmallSteps titles={titles} taskIds={taskIds} />
       ) : (
         <>
           {proposals}
