@@ -6,6 +6,7 @@ import { fail, validId } from "../../../insforge/flow/contract";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
 import { readStuck, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
+import { retiredWordings, taskWithoutRetired, withoutRetired } from "../../../ai/retired-guard";
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
@@ -26,8 +27,10 @@ function givenId(input: Input, key: string) {
 export const coach: AreaHandler = async ({ u, op, input, db }) => {
   if (op === "context") {
     const text = needed(input, "text", 8000);
-    const { memories, tasks, notes } = await flowSql(db, "flow_coach", u, op, { text });
-    return { memories, tasks, notes };
+    const { memories, tasks, notes, retired } = await flowSql(db, "flow_coach", u, op, { text });
+    const out = retiredWordings(retired);
+    const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, out) : rows);
+    return { memories, tasks: kept(tasks), notes: kept(notes) };
   }
   if (op === "remember") {
     const replaces = givenId(input, "replaces");
@@ -40,8 +43,16 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   const taskId = givenId(input, "taskId");
   const state = readStuck(given(input, "text", 20000) ?? "");
   if ((!taskId && !state.text) || state.text.length > 4000) return fail("validation");
-  const { task, dial } = await flowSql(db, "flow_coach", u, op, { ...(taskId ? { taskId } : {}), text: state.text });
-  return stuckStep({ ...state, task: task as StuckTask | null, dial: readDial(dial) }, async (messages) => {
+  const { task, dial, retired } = await flowSql(db, "flow_coach", u, op, { ...(taskId ? { taskId } : {}), text: state.text });
+  const out = retiredWordings(retired);
+  const guarded = {
+    text: state.text,
+    done: withoutRetired(state.done, out),
+    tooBig: withoutRetired(state.tooBig, out),
+    task: taskWithoutRetired(task as StuckTask | null, out),
+    dial: readDial(dial),
+  };
+  return stuckStep(guarded, async (messages) => {
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages },
       { ledger: rpcLedger(db), deps: liveProvider(db, process.env) }
