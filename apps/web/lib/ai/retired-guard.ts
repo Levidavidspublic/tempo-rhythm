@@ -28,9 +28,9 @@ export function retiredWordings(raw: unknown): string[] | null {
 
 /**
  * What one request needs to know. `wordings` is null when they could not be read: then nothing that was saved may go to
- * the AI or into search results. `own` pairs a live fact that replaced an old one with the wording it replaced, by the
- * link in the data. That one wording does not hold it back ("I am Will from Brighton" after "I am Will"). Every other
- * retired wording does, and a fact that is forgotten has no pair anymore.
+ * the AI or into search results. `own` pairs a live fact with every wording in its own chain of corrections, by the links
+ * in the data (A to B to C: C is paired with A and B). Those do not hold it back ("I am Will from Brighton" after "I am
+ * Will"). Every other retired wording does, and a chain whose last fact is forgotten has no pair anymore.
  */
 export type Retired = { wordings: string[] | null; own: ReadonlyMap<string, ReadonlySet<string>> };
 const UNKNOWN: Retired = { wordings: null, own: new Map() };

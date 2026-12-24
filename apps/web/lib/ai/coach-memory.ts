@@ -31,8 +31,8 @@ const line = (text: string, max = 300) => cleanHitText(text.replace(/<<<|>>>/g, 
 
 /**
  * The rows of the `context` operation that hold no retired wording: facts, tasks and pages alike, as they were saved and
- * as they would be sent. A live fact that quotes a retired one is held back too. A fact that replaced an old one may hold
- * the wording of that one, and of no other. No rows at all when the wordings are not known.
+ * as they would be sent. A live fact that quotes a retired one is held back too. A corrected fact may hold the wordings
+ * of its own chain of corrections, and no other one. No rows at all when the wordings are not known.
  */
 export function contextWithoutRetired(raw: Record<string, unknown>, retired: Retired) {
   const kept = (rows: unknown, field: string, against: (id: unknown) => string[] | null) =>
