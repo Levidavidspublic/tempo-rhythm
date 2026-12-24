@@ -1,0 +1,273 @@
+# Wave 3 base: results
+
+status: done, waiting for review. The walk still exits 1, only on the 4 known failures
+branch: wave3/tempo-base  head: 5711ea781abbf0920d25553682dc887e98075cff (code; the commit with this file follows it)
+
+The builder does not mark this work as passed. A reviewer does.
+
+**Two things need the lead first:** a small patch to three frozen files (note 1), and a yes or no on `/rooms/<id>` (note 2). Until then a new room opens a 404.
+
+## P1 to P5
+
+| | Command | Result |
+|---|---|---|
+| P1 | `git merge-base --is-ancestor 610b2b6 HEAD` | exit 0 |
+| P2 | `git diff --name-only 610b2b6..HEAD` | 40 files. The ones P2 does not name one by one are in note 6 |
+| P3 | `ls insforge/migrations` | one new file, `20261225100000_lead3-areas.sql` |
+| P4 | names only | no new setting. Tests and the walk use `AI_PROVIDER=fake` |
+| P5 | the loop in the route | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY`, `GITHUB_TOKEN`: all UNSET |
+
+## Q1 to Q7
+
+All of these ran on the head above. Install, typecheck, test, build and walk went through `/home/user/w/heavy`, one at a time.
+
+| Q | Command | Exit | Result |
+|---|---|---:|---|
+| Q1 | `bun --version` | 0 | 1.3.9 |
+| Q1 | `bun install --frozen-lockfile` | 0 | |
+| Q1 | `bun run lint` | 0 | |
+| Q1 | `bun run typecheck` | 0 | |
+| Q1 | `env -u CLAUDECODE bun run test` | 0 | 14 browser suites, 0 failures. Unit: 5,274 tests in 453 files, 0 failures, 3 todo from before |
+| Q1 | the three scans and `check:notices` | 0 | |
+| Q1 | `NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build` | 0 | |
+| Q2 | S0 was `bun run test:unit` before any change | 0 | Before: 5,249 tests in 448 files. After: 5,274 in 453. None removed or skipped. Four existing checks changed, see note 6 |
+| Q3 | a script with `initdb`, `pg_ctl` and `psql`, port 55500, socket in a temp folder | 0 | 55 migrations. The new undo and its migration twice. 27 SQL fixtures. All 24 undo files newest first, then their migrations again |
+| Q4 | the same script, `pg_proc` | 0 | 4 rows. After the undo: 0 |
+| Q5 | the same script, and the walk | 0 | No rows exist yet: there is no new table. B asks each function for A's data and gets `{"error": "validation"}`. `authenticated` and `anon` cannot run them |
+| Q6 | `git diff --stat 610b2b6..HEAD`, `git diff --check` | 0 | `convex/`, `apps/mobile/`, `.github/`, `package.json` and `bun.lock` untouched |
+| Q7 | the walk with the ports in the route | **1** | 292 PASS, 4 FAIL, 0 NOT RUN |
+
+Q3 to Q5, the output:
+
+```
+applied 55 migrations
+after undo: 0
+after apply: 4
+after undo: 0
+after apply: 4
+flow_guide|u uuid, op text, a jsonb|jsonb|authenticated false|anon false
+flow_keys|u uuid, op text, a jsonb|jsonb|authenticated false|anon false
+flow_rooms|u uuid, op text, a jsonb|jsonb|authenticated false|anon false
+flow_updates|u uuid, op text, a jsonb|jsonb|authenticated false|anon false
+B, flow_rooms list: {"error": "validation"}
+B, flow_updates list: {"error": "validation"}
+B, flow_keys list: {"error": "validation"}
+B, flow_guide list: {"error": "validation"}
+27 fixtures passed
+24 undo files matched of 24
+undid 24
+applied again 24
+final: 4
+```
+
+Q7, the four failures. They are the known ones:
+
+```
+FAIL 1280 OTP alone — redirect /sign-in
+FAIL 1280 diagnostics — diagnostics 173 events
+FAIL 390 OTP alone — redirect /sign-in
+FAIL 390 diagnostics — diagnostics 160 events
+```
+
+Q7, the lines for this branch. Screenshots are in `playwright-report/tempo-walk-b1vzs6/` (not committed), named like `390-menu-rooms.jpg`, `1280-menu-settings-ai-keys.jpg`, `1280-pending-wave-3.jpg`.
+
+```
+PASS 1280 pending wave 3
+PASS 1280 menu rooms
+PASS 1280 menu agents
+PASS 1280 menu guide
+PASS 1280 menu settings/ai-keys
+PASS 1280 beta rooms
+PASS 1280 beta settings/ai-keys
+PASS 1280 closed needs-you
+PASS 1280 closed room page
+PASS 1280 wave 3 unknown op
+PASS 1280 reach: start
+PASS 1280 tick
+PASS 390 pending wave 3
+PASS 390 menu rooms
+PASS 390 menu agents
+PASS 390 menu guide
+PASS 390 menu settings/ai-keys
+PASS 390 beta rooms
+PASS 390 beta settings/ai-keys
+PASS 390 closed needs-you
+PASS 390 closed room page
+PASS 390 wave 3 unknown op
+PASS 390 reach: start
+PASS 390 tick
+```
+
+Earlier runs, for the record:
+- The first walk, at `2944b49`, had 274 PASS, 6 FAIL and 16 NOT RUN: the 4 known ones, and `reach: start` at both widths. One diagnosis and one fix, see note 6.
+- One reach browser test, "two people in one browser", failed once while I was trying the patch of note 1 on a busy machine. It passed 3 of 3 alone after that, and in both full runs.
+
+## Unknowns
+
+- UNKNOWN: hosted InsForge. Nothing was run against it.
+- UNKNOWN: which model will read the guide's pictures.
+- UNKNOWN: the look of the older rooms and keys screens with Hebrew saved.
+- Not tested: one room drawn by `go("rooms", id)`.
+
+## Notes for the lead
+
+### 1. Three frozen files need your edit before the wave 3 builders start
+
+They are not in P2, so I did not change them. I tried this patch in the tree: typecheck exit 0, and both base test files pass (64 tests). Then I took it out again.
+
+- `lib/insforge/flow/contract.ts`: without it, `callFlow("rooms", ...)` and `<ProposalCard area="rooms">` are type errors for every wave 3 branch.
+- `components/flow/Zen.tsx`: today the four screens are in the menu under "All destinations" (More on a phone), not in the side rail. The small line above their titles says "Pages".
+- `components/flow/Settings.tsx`: today "AI providers" is in the menu and not in the list on the Settings screen.
+
+```diff
+diff --git a/apps/web/components/flow/Settings.tsx b/apps/web/components/flow/Settings.tsx
+index 6329b04..480d191 100644
+--- a/apps/web/components/flow/Settings.tsx
++++ b/apps/web/components/flow/Settings.tsx
+@@ -238,6 +238,7 @@ export function Settings() {
+         "memory",
+         "nags",
+         "privacy",
++        "aiKeys",
+         "integrations",
+         "billing",
+         "founder",
+diff --git a/apps/web/components/flow/Zen.tsx b/apps/web/components/flow/Zen.tsx
+index 3840223..874893e 100644
+--- a/apps/web/components/flow/Zen.tsx
++++ b/apps/web/components/flow/Zen.tsx
+@@ -44,7 +44,7 @@ const groups = {
+   ],
+   calendar: ["plan", "calendar", "tracking", "movement", "breathwork"],
+   notes: ["notes", "page", "newPage", "study"],
+-  coach: ["coach", "chat", "jobs", "history"],
++  coach: ["coach", "chat", "jobs", "rooms", "agentMap", "guide", "history"],
+   templates: [
+     "templates",
+     "sketch",
+@@ -64,6 +64,7 @@ const groups = {
+     "founder",
+     "memory",
+     "importMemory",
++    "aiKeys",
+     "integrations",
+     "privacy",
+     "approvals",
+@@ -137,7 +138,7 @@ export function Rail({ screen, go }: NavProps) {
+         <kbd dir="ltr">⌘ K</kbd>
+       </Button>
+       <nav aria-label="Main">
+-        {(["today", "plan", "tasks", "coach", "chat", "jobs", "dump"] as const).map(link)}
++        {(["today", "plan", "tasks", "coach", "chat", "jobs", "rooms", "agentMap", "guide", "dump"] as const).map(link)}
+       </nav>
+       <nav aria-label="Pages">
+         <p className="eyebrow">Pages</p>
+diff --git a/apps/web/lib/insforge/flow/contract.ts b/apps/web/lib/insforge/flow/contract.ts
+index 429cb1c..953cd37 100644
+--- a/apps/web/lib/insforge/flow/contract.ts
++++ b/apps/web/lib/insforge/flow/contract.ts
+@@ -254,7 +254,7 @@ export const failureCodes: readonly FailureCode[] = [
+ ];
+
+ /** The areas with their own route, POST /api/flow/<area> (docs/contracts/tempo-wave.md section 6). */
+-export const flowAreas = ["today", "capture", "pages", "coach", "reach", "jobs"] as const;
++export const flowAreas = ["today", "capture", "pages", "coach", "reach", "jobs", "rooms", "updates", "keys", "guide"] as const;
+ export type FlowArea = (typeof flowAreas)[number];
+
+ /** Something the AI wants to save. It waits for the person (section 5). */
+```
+
+### 2. A new room opens a 404 until you decide
+
+`/rooms/<id>` and `/needs-you` stay closed. The route names four screens and "nothing else new", while tempo-wave.md section 3 also names `room` and `needsYou` for this base. I took the narrower one. So a tester can create a room, and then `router.push("/rooms/<id>")` lands on a 404. Two ways out:
+- You open them: add both to `flow/routes.ts`, `betaScreens` and `registry.tsx`, and to `HIDDEN_FROM_PENDING`. That set holds exact paths, so `/rooms/<id>` needs a pattern in `proxy.ts`.
+- Or the rooms builder uses `go("rooms", id)`. `registry.tsx` already draws that room under `/rooms`. A reload goes back to the list. No screen calls it yet, so this path is not tested. `NeedsYou` would need a place on the rooms screen.
+
+### 3. Paths opened in the proxy, for an approved session only
+
+| Path | Method |
+|---|---|
+| `/rooms`, `/agents`, `/settings/ai-keys`, `/guide` | GET, HEAD |
+| `/api/flow/rooms`, `/api/flow/updates`, `/api/flow/keys`, `/api/flow/guide` | POST |
+| `/api/rooms` | POST. The only path `components/rooms/**` calls |
+| `/api/ai-keys` | POST. The only path `components/settings/AiKeys.tsx` calls |
+
+A pending or revoked session gets 404 on the screens and 403 on the API paths. `/api/rooms/agent-reply` stays closed: no screen calls it. Webhook agents therefore cannot answer later on this site.
+
+### 4. Things a builder will meet
+
+- **updates:** nothing calls it on a timer. `app/api/flow/tick/run.ts` wakes only `reach` and `jobs`, and it is frozen. It needs a third entry for `updates`, and the walk's `tick` step then needs the new answer.
+- **guide:** `ChatMessage` in `lib/ai/provider.ts` holds text only, and the guide branch does not own that file. It needs a picture part, and a model that can read pictures. UNKNOWN which one. `flowRoute` takes 512 KB at most.
+- **keys:** `BYOK_ENCRYPTION_KEY` must be set on the test link. Without it, adding a key answers `no_server_key`.
+- **access (wave 2):** goal 14 says the agent account cannot add keys. `/api/ai-keys` is now open to every approved account, so that check must be in the route.
+- **rooms:** the list has its own `h1`, so the screen shows "Rooms" twice.
+- **rooms and keys:** the older screens use the older shell's words. With Hebrew saved they may show Hebrew, and new Workspace text is English only. Not tested.
+- Do not start a helper function's name with `flow_`: `insforge/tests/tempo-flow.sql` counts them. Use `<area>_...` and revoke execute from public, anon and authenticated.
+- Your undo file puts the empty function of `20261225100000_lead3-areas.sql` back.
+- `areas/<area>.css` for wave 3 loads from `registry.tsx`, because `flow.css` is frozen. Start each selector with `.tf[data-tempo-flow]`.
+- The walk for one area: `TEMPO_WALK_AREAS=rooms`, with your own ports. `rooms`, `updates`, `keys` and `guide` all work there.
+
+### 5. DECISIONs in wave3.md to confirm
+
+- rooms: R1 (old operations stay at `/api/rooms`), R2 (an agent's setup is per room), R3 (every write waits for a yes), R4 (apps only from the operator's list), R5 (a digest ties the yes to what was shown), R6 (say so when "before" is not known).
+- updates: U1 (15, 30, 60 or none), U2 (counted from the start), U3 (unique key per moment), U4 (sentences from saved facts, no model), U5 (stopped and failed end it too), U6 (on this screen only, no push), U7 (two new tables).
+- keys: K1 (a key only ever goes to `/api/ai-keys`), K2 (`replace` keeps the old key if saving fails), K3 ("whose key" from the saved answer), K4 (more than one key for a provider), K5 (our own simple marks until you read the logo rules).
+- guide: G1 (no session on the server), G2 (words always on), G3 (picture size), G4 (screen text is not an instruction), G5 (same daily limit), G6 (ask when unclear).
+- Also mine: the addresses `/agents` and `/guide`, and the names "Rooms", "Who is doing what", "AI providers" and "Guide".
+
+### 6. Edges of the file list. Please judge these
+
+| File | Why |
+|---|---|
+| `app/(tempo)/agents/page.tsx`, `app/(tempo)/guide/page.tsx` | Without a page file Next.js answers 404. The same as `/jobs` in wave 0 |
+| `scripts/tempo-walk.ts` | Q7 needs it. The steps `closed rooms` and `closed settings/ai-keys` expected 404 "until wave 3". They are now `beta rooms` and `beta settings/ai-keys` and expect the screen. New: `pending wave 3`, `closed room page`, `wave 3 unknown op` |
+| `tests/unit/tempo-wave-base.test.tsx` | It expected `/rooms`, `/settings/ai-keys` and three API paths to be closed. Those lines moved to `tempo-wave3-base.test.tsx`, now expecting them open for approved only. It also names its six areas now, so the patch above does not break it |
+| `insforge/tests/tempo-flow.sql` | It refuses any new `flow_*` function without a denial case. Four cases added |
+
+I also moved the walk's `tick` step to after the area steps, with its checks unchanged. It wakes the coach at the real time. By day that left a real morning message on Today, and `reach: start` expects none, so it failed at both widths. The same failure is in `merge-5d9134d.md`, from before this branch, where it was put down to load.
+
+## Changed
+
+```
+apps/web/app/(tempo)/agents/page.tsx               |  11 ++++
+ apps/web/app/(tempo)/guide/page.tsx                |  11 ++++
+ apps/web/app/api/flow/guide/route.ts               |   7 +++
+ apps/web/app/api/flow/keys/route.ts                |   7 +++
+ apps/web/app/api/flow/rooms/route.ts               |   7 +++
+ apps/web/app/api/flow/updates/route.ts             |   7 +++
+ apps/web/components/flow/AgentMap.tsx              |  11 ++++
+ apps/web/components/flow/AiKeys.tsx                |   8 +++
+ apps/web/components/flow/Guide.tsx                 |  11 ++++
+ apps/web/components/flow/areas/guide.css           |   2 +
+ apps/web/components/flow/areas/keys.css            |   2 +
+ apps/web/components/flow/areas/rooms.css           |   2 +
+ apps/web/components/flow/areas/updates.css         |   2 +
+ apps/web/components/flow/registry.tsx              |  27 +++++++++-
+ apps/web/components/flow/routes.ts                 |   8 +++
+ apps/web/lib/ai/fakes/guide.ts                     |   7 +++
+ apps/web/lib/ai/fakes/keys.ts                      |   7 +++
+ apps/web/lib/ai/fakes/rooms.ts                     |   7 +++
+ apps/web/lib/ai/fakes/updates.ts                   |   7 +++
+ apps/web/lib/server/ops/flow/guide.ts              |   5 ++
+ apps/web/lib/server/ops/flow/keys.ts               |   5 ++
+ apps/web/lib/server/ops/flow/rooms.ts              |   5 ++
+ apps/web/lib/server/ops/flow/updates.ts            |   5 ++
+ apps/web/lib/surface.ts                            |  16 ++++++
+ apps/web/proxy.ts                                  |   3 +-
+ docs/specs/tempo-wave/wave3.md                     | 169 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ insforge/migrations/20261225100000_lead3-areas.sql |  39 ++++++++++++++
+ insforge/tests/tempo-flow.sql                      |   4 ++
+ insforge/undo/lead3_areas.sql                      |   5 ++
+ scripts/tempo-walk.ts                              |  78 +++++++++++++++++++++-------
+ scripts/walk/guide.ts                              |   5 ++
+ scripts/walk/keys.ts                               |   5 ++
+ scripts/walk/rooms.ts                              |   5 ++
+ scripts/walk/updates.ts                            |   5 ++
+ tests/unit/tempo-wave-base.test.tsx                |  16 +++---
+ tests/unit/tempo-wave3-base.test.tsx               | 165 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/unit/wave-guide.test.tsx                     |  19 +++++++
+ tests/unit/wave-keys.test.tsx                      |  19 +++++++
+ tests/unit/wave-rooms.test.tsx                     |  19 +++++++
+ tests/unit/wave-updates.test.tsx                   |  19 +++++++
+ 40 files changed, 735 insertions(+), 27 deletions(-)
+```
