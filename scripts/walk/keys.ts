@@ -94,6 +94,47 @@ const loseNextSave = (page: Page) =>
 			throw new TypeError("Failed to fetch");
 		}) as typeof fetch;
 	});
+const kimi = ({ rows, user }: AreaWalk) =>
+	rows`select id, provider, model_list, secret_ciphertext, secret_hint, version, deleted_at from ai_keys
+		where user_id=${user.id} and provider='kimi' order by created_at`;
+/** Tab A: Kimi's first key is saved, and the answer never comes. The form still holds what was typed. */
+async function lostSave(walk: AreaWalk) {
+	const { page, flow } = walk;
+	await flow("settings/ai-keys");
+	await opener(page, "kimi").click();
+	await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
+	await types(page, row(page, "kimi").getByLabel("Models"), "first");
+	await loseNextSave(page);
+	await page.keyboard.press("Enter");
+	await expect(note(page, "kimi")).toContainText("Try again in a moment");
+	const [lost, ...none] = await kimi(walk);
+	assert(none.length === 0 && lost.version === 1 && lost.secret_hint === "aa11");
+	return lost;
+}
+/** Tab B: the same person, in a second tab, with Kimi's row open. */
+async function secondTab({ page, beta }: AreaWalk) {
+	const tab = await page.context().newPage();
+	await tab.goto(`${beta}/settings/ai-keys`);
+	await opener(tab, "kimi").click();
+	await row(tab, "kimi").getByRole("button", { name: "Replace Kimi" }).waitFor();
+	return tab;
+}
+async function startReplace(tab: Page, key: string) {
+	await row(tab, "kimi").getByRole("button", { name: "Replace Kimi" }).click();
+	await types(tab, row(tab, "kimi").getByLabel("New key"), key);
+}
+async function removeKimi(tab: Page) {
+	await row(tab, "kimi").getByRole("button", { name: "Remove Kimi" }).click();
+	await row(tab, "kimi").getByRole("button", { name: "Yes, remove it" }).click();
+}
+const press = (tab: Page, name: string) => row(tab, "kimi").getByRole("button", { name }).click();
+/** What the person typed is still in the form. The key is compared here and never printed. */
+async function stillTyped(page: Page, models: string) {
+	assert((await row(page, "kimi").getByLabel("Your key").inputValue()) === RIGHT, "the key that was typed is gone");
+	assert.equal(await row(page, "kimi").getByLabel("Models").inputValue(), models);
+}
+/** Made-up rows of one step only: the other steps count the rows. */
+const cleanKimi = ({ rows, user }: AreaWalk) => rows`delete from ai_keys where user_id=${user.id} and provider='kimi'`;
 /** The words are on the screen, with nothing over them. */
 async function seen(words: Locator) {
 	await expect
@@ -314,6 +355,131 @@ export const steps: AreaStep[] = [
 				// Made-up rows of this step only: the other steps count the rows.
 				await rows`delete from ai_keys where id=${now.id}`;
 			}
+		},
+	},
+	{
+		name: "two tabs: replaced elsewhere after a lost answer",
+		needs: ["test and replace"],
+		async run(walk) {
+			const { page } = walk;
+			for (const edited of [false, true]) {
+				await lostSave(walk);
+				const tab = await secondTab(walk);
+				await startReplace(tab, RIGHT2);
+				await press(tab, "Try it and replace");
+				await expect(note(tab, "kimi")).toHaveText("Replaced. The new key works.");
+				await tab.close();
+				const theirs = await kimi(walk);
+				assert(theirs.length === 1 && theirs[0].version === 2 && theirs[0].secret_hint === "bb22");
+				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
+				// Again and again: it never writes.
+				for (let i = 0; i < 2; i++) {
+					await press(page, "Try it and connect");
+					await expect(note(page, "kimi")).toHaveText(/changed somewhere else\. Nothing was saved now\. To use what you typed, press Replace/);
+					await expect(row(page, "kimi").getByTestId("aik-hint")).toHaveText("bb22");
+					await stillTyped(page, edited ? "second" : "first");
+					assert.deepEqual(await kimi(walk), theirs);
+				}
+				await seen(note(page, "kimi"));
+				await sound(page);
+				// Only a press on Replace, with the row in view, does.
+				await startReplace(page, RIGHT);
+				await press(page, "Try it and replace");
+				await expect(note(page, "kimi")).toHaveText("Replaced. The new key works.");
+				await expect(row(page, "kimi").getByRole("button", { name: "Try it and connect" })).toHaveCount(0);
+				const now = await kimi(walk);
+				assert(now.length === 1 && now[0].version === 3 && now[0].secret_hint === "aa11");
+				await cleanKimi(walk);
+			}
+		},
+	},
+	{
+		name: "two tabs: removed elsewhere after a lost answer",
+		needs: ["test and replace"],
+		async run(walk) {
+			const { page } = walk;
+			for (const edited of [false, true]) {
+				await lostSave(walk);
+				const tab = await secondTab(walk);
+				await removeKimi(tab);
+				await expect(note(tab, "kimi")).toHaveText("Your Kimi key was removed.");
+				await tab.close();
+				const gone = await kimi(walk);
+				assert(gone.length === 1 && gone[0].deleted_at !== null && gone[0].secret_ciphertext === null);
+				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
+				for (let i = 0; i < 2; i++) {
+					await press(page, "Try it and connect");
+					await expect(note(page, "kimi")).toContainText("removed somewhere else. Nothing was saved now.");
+					await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Not on yet");
+					await stillTyped(page, edited ? "second" : "first");
+					assert.deepEqual(await kimi(walk), gone);
+				}
+				await seen(note(page, "kimi"));
+				await sound(page);
+				await press(page, "Save it as a new key");
+				await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+				const [old, fresh, ...more] = await kimi(walk);
+				assert(more.length === 0 && old.deleted_at !== null && fresh.id !== old.id && fresh.version === 1);
+				assert.deepEqual(fresh.model_list, [edited ? "second" : "first"]);
+				await cleanKimi(walk);
+			}
+		},
+	},
+	{
+		name: "a lost answer, nobody else, the same form again",
+		needs: ["test and replace"],
+		async run(walk) {
+			const { page } = walk;
+			const lost = await lostSave(walk);
+			await press(page, "Try it and connect");
+			await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+			await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Connected");
+			assert.deepEqual((await kimi(walk)).map((r: object) => ({ ...r })), [{ ...lost }]);
+			await cleanKimi(walk);
+		},
+	},
+	{
+		name: "two tabs at the same moment, and an old tab that removes",
+		needs: ["test and replace"],
+		async run(walk) {
+			const { page } = walk;
+			for (const edited of [false, true]) {
+				await lostSave(walk);
+				const tab = await secondTab(walk);
+				await startReplace(tab, RIGHT2);
+				if (edited) await types(page, row(page, "kimi").getByLabel("Models"), "second");
+				await Promise.all([press(page, "Try it and connect"), press(tab, "Try it and replace")]);
+				await expect(note(page, "kimi")).toHaveText(/^Connected\.|changed somewhere else/);
+				await expect(note(tab, "kimi")).toHaveText(/^Replaced\.|This key changed since you opened it/);
+				const [now, ...more] = await kimi(walk);
+				assert(more.length === 0 && now.version === 2);
+				const [a, b] = [await note(page, "kimi").innerText(), await note(tab, "kimi").innerText()];
+				// The form wins only over its own row, and then the other tab is told. Otherwise the other tab's key is there.
+				const formWon = a.includes("this took its place");
+				assert(edited || !formWon);
+				assert.equal(b.startsWith("Replaced."), !formWon);
+				if (edited) assert.equal(a.startsWith("Connected."), formWon);
+				assert.equal(now.secret_hint, formWon ? "aa11" : "bb22");
+				assert.deepEqual(now.model_list, [formWon ? "second" : "first"]);
+				await tab.close();
+				await cleanKimi(walk);
+			}
+			// The second tab has version 1 on its screen, with the question open. The first tab replaces the key.
+			await lostSave(walk);
+			const tab = await secondTab(walk);
+			await row(tab, "kimi").getByRole("button", { name: "Remove Kimi" }).click();
+			await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT2);
+			await press(page, "Try it and connect");
+			await expect(note(page, "kimi")).toContainText("this took its place");
+			const kept = await kimi(walk);
+			assert(kept.length === 1 && kept[0].version === 2 && kept[0].secret_hint === "bb22");
+			await press(tab, "Yes, remove it");
+			await expect(note(tab, "kimi")).toContainText("This key changed since you opened it");
+			await expect(row(tab, "kimi").getByTestId("aik-hint")).toHaveText("bb22");
+			await sound(tab);
+			assert.deepEqual(await kimi(walk), kept);
+			await tab.close();
+			await cleanKimi(walk);
 		},
 	},
 	{
@@ -729,6 +895,44 @@ require("node:module").syncBuiltinESMExports();`,
 		};
 		await walk(1280, "a");
 		await walk(390, "b");
+
+		// Two tabs at the same moment, for certain: the second write waits in the database until the first one is in.
+		try {
+			const u = users.get("a")!.id;
+			const ask = (sql: typeof db, op: string, a: object) => sql`select ai_key(${u},${op},${JSON.stringify(a)}::text::jsonb) as out`.then(([r]) => r.out);
+			const form = (id: string, turn: number, words: string) => ({ id, provider: "kimi", label: "Race", base_url: "https://api.example.com/v1", models: [words], sealed: words, hint: words.slice(0, 4), mark: words.charCodeAt(0).toString(16).repeat(32), turn });
+			for (const [name, first, second, answers, left] of [
+				["replace, then the same form", "replace", "same", { changed: true }, "theirs"],
+				["replace, then a changed form", "replace", "edited", { changed: true }, "theirs"],
+				["remove, then a changed form", "remove", "edited", { changed: true }, null],
+				["a changed form, then replace", "edited", "replace", { stale: true }, "edited"],
+				["a changed form, then remove", "edited", "remove", { stale: true }, "edited"],
+			] as const) {
+				const id = crypto.randomUUID();
+				await ask(db, "add", form(id, 1, "same"));
+				const does = (sql: typeof db, what: string) =>
+					what === "replace" || what === "remove" ? ask(sql, what, { id, version: 1, sealed: "theirs", hint: "thrs" }) : ask(sql, "add", form(id, 2, what));
+				let late: Promise<unknown> | undefined;
+				let waited = false;
+				await db.begin(async (tx) => {
+					await does(tx as unknown as typeof db, first);
+					late = does(db, second).then((out) => out);
+					late.catch(() => {});
+					for (let i = 0; !waited && i < 100; i++) {
+						await Bun.sleep(50);
+						waited = (await db`select 1 from pg_stat_activity where wait_event_type='Lock' and query like '%ai_key(%'`).length > 0;
+					}
+				});
+				assert(waited, "the second one did not wait");
+				assert.deepEqual(await late, answers, name);
+				const [now] = await db`select secret_ciphertext, version from ai_keys where id=${id}`;
+				assert.deepEqual({ ...now }, { secret_ciphertext: left, version: 2 }, name);
+			}
+			await db`delete from ai_keys where user_id=${u} and label='Race'`;
+			report("two writes at the same moment, in the database");
+		} catch (error) {
+			report("two writes at the same moment, in the database", where(error));
+		}
 		const log = (await Bun.file(join(root, "web.log")).text()) + (await Bun.file(join(root, "web.err")).text());
 		report("no key in the server's log", [...INVENTED, service, sealing].some((word) => log.includes(word)) ? "found one" : "");
 		report("no database errors", [...new Set(errors)].join("; "));

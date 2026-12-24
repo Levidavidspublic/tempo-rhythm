@@ -7,7 +7,7 @@ import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { connect, fieldFor, type Note, Provider, removed, submission, why } from "../../apps/web/components/flow/AiKeys";
-import { PROVIDER_IDS } from "../../apps/web/components/settings/AiKeys";
+import { errorKey, PROVIDER_IDS } from "../../apps/web/components/settings/AiKeys";
 import { chatWithBudget, type UsageRow } from "../../apps/web/lib/ai/budget";
 import { ByokError, checkAddress, checkBaseUrl, PRESETS, userEndpointResolver } from "../../apps/web/lib/ai/byok";
 import { keysReplies, practiceProvider } from "../../apps/web/lib/ai/fakes/keys";
@@ -55,11 +55,21 @@ function store() {
     if (name === "flow_keys") return { keys: live.map((r) => ({ id: r.id, provider: r.provider, label: r.label, hint: r.hint, models: r.models, createdAt: 1 })) };
     if (op === "add") {
       const known = rows.find((r) => r.id === a.id);
-      if (known) return known.mark && known.mark === a.mark ? { id: a.id } : { changed: true };
+      if (known) {
+        // Marked and live: nobody but this form wrote the row.
+        const own = !known.deleted && Boolean(known.mark);
+        if (own && known.mark === a.mark) {
+          known.turn = Math.max(Number(known.turn ?? 0), Number(a.turn ?? 0)) || undefined;
+          return { id: a.id };
+        }
+        if (!own || !(Number(a.turn) > Number(known.turn))) return { changed: true };
+        Object.assign(known, a, { version: Number(known.version) + 1 });
+        return { id: a.id, replaced: true };
+      }
       rows.unshift({ ...a, u, version: 1 });
       return { id: a.id };
     }
-    if (op === "list") return { keys: live.map(({ sealed: _, mark: _m, ...r }) => r) };
+    if (op === "list") return { keys: live.map(({ sealed: _, mark, ...r }) => ({ ...r, as_sent: Boolean(mark) })) };
     if (op === "get") return { key: row ?? null };
     if (op === "resolve") return { key: live.find((r) => (r.models as string[]).includes(String(a.model))) ?? null };
     if (!row) return { missing: true, removed: false };
@@ -294,21 +304,76 @@ describe("a save whose answer was lost", () => {
   });
   test("the answer to the replacement is lost too: one key, the last one typed", async () => {
     const { call, lose, mine, live, holds } = await lost();
-    Object.assign(lose, { op: "replace", before: false });
+    Object.assign(lose, { op: "add", before: false });
     await expect(connect(mine, { ...form, key: RIGHT2 }, call)).rejects.toThrow();
     const out = await connect(mine, { ...form, key: RIGHT2, models: "m1, third" }, call);
     expect(out.said?.wrong).toBeUndefined();
     expect(live()).toMatchObject([{ hint: "bb22", models: ["m1", "third"] }]);
     expect(await holds("third")).toBe(RIGHT2);
   });
-  test("saved, then removed in another tab: a new key, and the removed one stays gone", async () => {
-    const { s, call, mine, live } = await lost();
-    const { id } = mine;
-    await aiKeys(A, { op: "remove", id }, { db: s.db, env: ENV });
-    const out = await connect(mine, form, call);
-    expect(out.said?.text).toBe("Connected. The key works.");
-    expect(live()).toHaveLength(1);
-    expect(live()[0].id).not.toBe(id);
+  const edits: [string, Input][] = [["unchanged", {}], ["with another key", { key: RIGHT2 }], ["with other models", { models: "m1, second" }], ["with another provider", { provider: "kimi" }]];
+  describe.each(edits)("somebody else was there after it, and the form comes again %s", (_name, more) => {
+    test("replaced elsewhere: nothing is written, however often it is sent", async () => {
+      const { s, call, mine, live } = await lost();
+      await aiKeys(A, { op: "replace", id: mine.id, key: "their-key-ee55", version: 1 }, { db: s.db, env: ENV });
+      const was = structuredClone(s.rows);
+      let next = mine;
+      for (let i = 0; i < 3; i++) {
+        const out = await connect(next, { ...form, ...more }, call);
+        expect(out).toMatchObject({ stays: true, said: { wrong: true }, next: { id: mine.id, spent: true } });
+        expect(out.said?.text).toBe("The key you sent before was changed somewhere else. Nothing was saved now. To use what you typed, press Replace on that key.");
+        next = out.next;
+      }
+      expect(s.rows).toEqual(was);
+      expect(live()).toMatchObject([{ hint: "ee55", version: 2 }]);
+    });
+    test("removed elsewhere: it stays gone, until the person says that it is a new key", async () => {
+      const { s, call, mine, live } = await lost();
+      await aiKeys(A, { op: "remove", id: mine.id, version: 1 }, { db: s.db, env: ENV });
+      const was = structuredClone(s.rows);
+      const out = await connect(mine, { ...form, ...more }, call);
+      expect(out.said).toEqual({ text: "The key you sent before was removed somewhere else. Nothing was saved now. To connect it again, press “Save it as a new key”.", wrong: true });
+      expect((await connect(out.next, { ...form, ...more }, call)).said).toEqual(out.said);
+      expect(s.rows).toEqual(was);
+      await connect(submission(), { ...form, ...more }, call);
+      expect(live()).toHaveLength(1);
+      expect(live()[0].id).not.toBe(mine.id);
+    });
+  });
+  test("a wrong key after somebody else's change does not say that the first one is still there", async () => {
+    const { s, call, mine } = await lost();
+    await aiKeys(A, { op: "replace", id: mine.id, key: "their-key-ee55", version: 1 }, { db: s.db, env: ENV });
+    const out = await connect(mine, { ...form, key: WRONG }, call);
+    expect(out.said?.text).toContain("The key you sent before was changed somewhere else. Nothing was saved now.");
+    expect(out.said?.text).not.toContain("until a new try works");
+    expect(out.stays).toBe(true);
+  });
+  test("an older send that arrives last changes nothing, also after a send that was not needed", async () => {
+    const { s, call, mine, live, holds } = await lost();
+    const late = (turn: number) => aiKeys(A, { ...form, op: "add", key: RIGHT2, once: mine.id, turn }, { db: s.db, env: ENV });
+    // Send 2 is still on its way when send 3, the first form again, is answered.
+    mine.turn = 2;
+    expect((await connect(mine, form, call)).said?.text).toBe("Connected. The key works.");
+    expect((await late(2)).code).toBe("changed");
+    expect(live()).toMatchObject([{ hint: "aa11", version: 1 }]);
+    expect(await holds("m1")).toBe(RIGHT);
+  });
+  test("both at once: one of the two is told, whoever is first", async () => {
+    for (const first of ["form", "tab"]) {
+      const { s, call, mine, live } = await lost();
+      const form2 = () => connect(mine, { ...form, models: "m1, second" }, call);
+      const tab = () => aiKeys(A, { op: "replace", id: mine.id, key: RIGHT2, version: 1 }, { db: s.db, env: ENV });
+      const [a, b] = first === "form" ? [await form2(), await tab()] : (await Promise.all([tab(), form2()])).reverse() as [Awaited<ReturnType<typeof form2>>, Input];
+      expect(live()).toHaveLength(1);
+      expect(live()[0].version).toBe(2);
+      expect([Boolean(a.said?.wrong), b.code]).toEqual(first === "form" ? [false, "stale"] : [true, undefined]);
+      expect(live()[0].hint).toBe(first === "form" ? "aa11" : "bb22");
+    }
+  });
+  test.each([[0], [-1], [1.5], ["2"], [1e9], [null]])("the count of sends is a small whole number, not %p", async (turn) => {
+    const s = store();
+    expect((await aiKeys(A, { ...form, op: "add", once: A, turn }, { db: s.db, env: ENV })).code).toBe("bad_input");
+    expect(s.calls).toHaveLength(0);
   });
 });
 
@@ -428,6 +493,7 @@ describe("a custom address", () => {
     "https://127.1/v1",
     "https://2130706433/v1",
     "https://0x7f.0.0.1/v1",
+    "https://0177.0.0.1/v1",
     "https://[::ffff:127.0.0.1]/v1",
     "https://[fd00::1]/v1",
     "https://box.lan/v1",
@@ -743,6 +809,16 @@ describe("the page", () => {
   test("after a removal: which key went, and Tempo's own AI only when no key is left", () => {
     expect(removed("xAI", [{ connected: false }])).toBe("Your xAI key was removed. Tempo’s own AI answers again.");
     expect(removed("xAI", [{ connected: false }, { connected: true }])).toBe("Your xAI key was removed.");
+  });
+  test("after somebody else's change the form offers a new key by itself, and only then", () => {
+    expect(draw({})).not.toContain("Save it as a new key");
+    const html = draw({}, { apart: true });
+    expect(html.indexOf("Try it and connect")).toBeLessThan(html.indexOf("Save it as a new key"));
+  });
+  test("the older shell sends the version it showed too", () => {
+    const page = readFileSync(join(import.meta.dir, "../../apps/web/components/settings/AiKeys.tsx"), "utf8");
+    expect(page).toMatch(/op: "remove", id, version }/);
+    expect(errorKey("stale")).toBe("aik.err.stale");
   });
   test("a way that does not work is not shown", () => {
     const html = draw({ ways: [] });
