@@ -15,7 +15,7 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
       ?.querySelector<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([type=checkbox])");
     field?.focus();
     field?.setSelectionRange(pending.offset, pending.offset);
-  }, [body]);
+  });
   const [announcement, announce] = useState("");
   const [target, aim] = useState<number>();
   function move(from: number, to: number) {
