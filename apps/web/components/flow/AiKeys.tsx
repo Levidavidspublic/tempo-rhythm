@@ -1,8 +1,452 @@
-import { AiKeys as SavedKeys } from "@/components/settings/AiKeys";
-import { Empty, useFlow } from "./ui";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import type { AiKeyView } from "@/lib/server/ops/ai-keys";
+import type { ProviderKey, ProviderRow } from "@/lib/server/ops/flow/keys";
+import { type FailureCode, type FlowArea, fail, reason } from "@/lib/insforge/flow/contract";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { Button, Empty, Field, useFlow, value } from "./ui";
 
-/** Settings, "AI providers". Shows the existing key form until the keys branch builds the provider list. */
+/** What the list does not say: a custom key's address, and the version that a change sends back. */
+type Saved = Pick<AiKeyView, "id" | "base_url" | "version">;
+type Answer = Record<string, unknown> & { code?: string; ok?: boolean; reason?: string };
+/** One line about what just happened, on the row it happened to. */
+export type Note = { row: string; text: string; wrong?: boolean };
+
+/** Every request that carries a key goes to this address. An answer in our own words comes back with a code. */
+async function callKeys(op: string, input: Record<string, unknown> = {}): Promise<Answer> {
+  const response = await fetch("/api/ai-keys", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    body: JSON.stringify({ ...input, op }),
+    cache: "no-store",
+    redirect: "error",
+  }).catch(() => fail("unavailable"));
+  const data = (await response.json().catch(() => null)) as Answer | null;
+  if (data && (response.ok || data.code)) return data;
+  return fail(response.status === 403 ? "session" : "unavailable");
+}
+
+const LATER = "That didn’t work this time. Try again in a moment.";
+const WORDS: Record<string, string> = {
+  auth: "The provider didn’t accept this key. Copy it once more, and check there that it is still active.",
+  limit: "The provider says this key has no room left right now. Check its limit or credit there, then try again.",
+  address: "Something answered at that address, but not an AI provider. Check the address.",
+  unreachable: "We couldn’t reach the provider. Check the connection, then try again in a moment.",
+  missing: "That key is no longer here. The list is up to date again.",
+  stale: "This key changed since you opened it. Here it is as it is now.",
+  bad_url: "That address can’t be used. Use a public address that starts with https://.",
+  bad_input: "Something is missing or too long. A key has no spaces inside.",
+  sealed_broken: "This saved key can’t be opened any more. Replace it with a new one.",
+  no_server_key: "Your own keys can’t be saved on this copy of Tempo yet.",
+  full: "You have 20 keys, and that is the most. Remove one first.",
+};
+/** Why something did not work, in plain words. Never the provider's own text. */
+export function why(code: unknown, model = ""): string {
+  if (code === "model") return `This key can’t use “${model}”. Check the model’s name in the provider’s own list.`;
+  return (typeof code === "string" && Object.hasOwn(WORDS, code) && WORDS[code]) || LATER;
+}
+const PRACTICE = "This copy of Tempo answers with a practice model, so the key was not tried.";
+
+const firstModel = (models: string) => models.split(/[,\n]/).map((m) => m.trim()).find(Boolean) ?? "";
+
+/** Works on a phone and with a screen reader: the words say the state, never only a colour. */
+function KeyForm({
+  name,
+  custom,
+  another,
+  busy,
+  send,
+}: {
+  name: string;
+  custom: boolean;
+  another: boolean;
+  busy: boolean;
+  send: (form: { label: string; key: string; models: string; baseUrl?: string }) => Promise<boolean>;
+}) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const sent = await send({
+      label: value(data, "label") || name,
+      key: value(data, "key"),
+      models: value(data, "models"),
+      ...(custom && { baseUrl: value(data, "address") }),
+    });
+    if (sent) form.reset();
+  }
+  const lead = custom || another;
+  return (
+    <form className="keys-form" onSubmit={submit}>
+      {custom && (
+        <Field label="Address" name="address" type="url" dir="ltr" placeholder="https://" maxLength={300} autoComplete="off" required />
+      )}
+      {lead && <Field label="Name" name="label" maxLength={80} autoComplete="off" required placeholder="So you can tell it apart" />}
+      <Field label="Your key" name="key" type="password" dir="ltr" autoComplete="off" spellCheck={false} maxLength={4000} required />
+      <div className="keys-field">
+        <Field label="Models" name="models" dir="ltr" autoComplete="off" spellCheck={false} required aria-describedby="keys-models-help" />
+        <span className="keys-small" id="keys-models-help">
+          The model’s name, as the provider writes it. More than one: put a comma between them.
+        </span>
+      </div>
+      <Button type="submit" className="primary" aria-disabled={busy || undefined}>
+        {busy ? "Trying the key…" : "Try it and connect"}
+      </Button>
+    </form>
+  );
+}
+
+function SavedKey({
+  item,
+  address,
+  busy,
+  test,
+  replace,
+  remove,
+}: {
+  item: ProviderKey;
+  address?: string;
+  busy: boolean;
+  test: () => void;
+  replace: (key: string) => Promise<boolean>;
+  remove: () => void;
+}) {
+  const [asking, ask] = useState<"replace" | "remove">();
+  const buttons = useRef<HTMLDivElement>(null);
+  /** Back to the button that opened the question, so a keyboard never loses its place. */
+  function close(which: "replace" | "remove") {
+    ask(undefined);
+    requestAnimationFrame(() => buttons.current?.querySelector<HTMLElement>(`[data-ask=${which}]`)?.focus());
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (await replace(value(new FormData(event.currentTarget), "key"))) close("replace");
+  }
+  return (
+    <li className="keys-saved" data-key={item.id}>
+      <p>
+        <bdi className="keys-label">{item.label}</bdi>
+        <span className="keys-small">
+          Ends in <bdi dir="ltr" data-testid="aik-hint">{item.hint}</bdi>. Added{" "}
+          {new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" }).format(item.createdAt)}.
+        </span>
+        <span className="keys-small">
+          Answers for <bdi dir="ltr">{item.models.join(", ")}</bdi>
+          {address && (
+            <>
+              {" "}
+              at <bdi dir="ltr">{address}</bdi>
+            </>
+          )}
+        </span>
+      </p>
+      {asking === "replace" ? (
+        <form className="keys-form" onSubmit={submit}>
+          <Field
+            label="New key"
+            name="key"
+            type="password"
+            dir="ltr"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={4000}
+            required
+            autoFocus
+          />
+          <span className="keys-small">The old key stays until the new one works.</span>
+          <div className="line">
+            <Button type="submit" className="primary" aria-disabled={busy || undefined}>
+              {busy ? "Trying the key…" : "Try it and replace"}
+            </Button>
+            <Button onClick={() => close("replace")}>Keep the old key</Button>
+          </div>
+        </form>
+      ) : asking === "remove" ? (
+        <fieldset aria-label={`Remove ${item.label}?`} className="keys-form">
+          <p>Remove this key? Tempo forgets it. The key itself still exists at the provider.</p>
+          <div className="line">
+            <Button autoFocus onClick={() => close("remove")}>
+              Keep it
+            </Button>
+            <Button aria-disabled={busy || undefined} onClick={remove}>
+              Yes, remove it
+            </Button>
+          </div>
+        </fieldset>
+      ) : (
+        <div className="line" ref={buttons}>
+          <Button aria-label={`Test ${item.label}`} aria-disabled={busy || undefined} onClick={test}>
+            Test
+          </Button>
+          <Button aria-label={`Replace ${item.label}`} data-ask="replace" onClick={() => ask("replace")}>
+            Replace
+          </Button>
+          <Button aria-label={`Remove ${item.label}`} data-ask="remove" className="quiet-button" onClick={() => ask("remove")}>
+            Remove
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+type RowActions = {
+  toggle: (id: string) => void;
+  add: (row: ProviderRow, form: Record<string, unknown>) => Promise<boolean>;
+  test: (row: ProviderRow, key: ProviderKey) => void;
+  replace: (row: ProviderRow, key: ProviderKey, secret: string) => Promise<boolean>;
+  remove: (row: ProviderRow, key: ProviderKey) => void;
+};
+
+/** One provider: a line that opens. */
+export function Provider({
+  row,
+  open,
+  busy,
+  note,
+  saved,
+  act,
+}: {
+  row: ProviderRow;
+  open: boolean;
+  busy: boolean;
+  note?: Note;
+  saved: Map<string, Saved>;
+  act: RowActions;
+}) {
+  const [more, setMore] = useState(false);
+  const custom = row.id === "custom";
+  const form = row.ways.includes("key") && (!row.connected || more);
+  return (
+    <li className="keys-row" data-provider={row.id} data-connected={row.connected}>
+      <button
+        type="button"
+        className="keys-open"
+        aria-expanded={open}
+        aria-controls={`keys-${row.id}`}
+        onClick={() => act.toggle(row.id)}
+      >
+        <span className="keys-mark" aria-hidden="true">
+          {custom ? "+" : row.name[0]}
+        </span>
+        <span className="keys-name">{custom ? "Another provider" : row.name}</span>
+        <span className="keys-state">{row.connected ? "Connected" : "Not on yet"}</span>
+      </button>
+      <div id={`keys-${row.id}`} className="keys-panel" hidden={!open}>
+        {open && (
+          <>
+            {row.connected && (
+              <ul className="keys-list">
+                {row.keys.map((item) => (
+                  <SavedKey
+                    key={item.id}
+                    item={item}
+                    address={custom ? saved.get(item.id)?.base_url : undefined}
+                    busy={busy}
+                    test={() => act.test(row, item)}
+                    replace={(secret) => act.replace(row, item, secret)}
+                    remove={() => act.remove(row, item)}
+                  />
+                ))}
+              </ul>
+            )}
+            {!row.connected && !row.ways.length && <p>{WORDS.no_server_key}</p>}
+            {custom && form && <p>For any provider that works like OpenAI’s chat address. It has to be public.</p>}
+            {form && (
+              <KeyForm
+                name={row.name}
+                custom={custom}
+                another={row.connected}
+                busy={busy}
+                send={async (input) => {
+                  const right = await act.add(row, input);
+                  if (right) setMore(false);
+                  return right;
+                }}
+              />
+            )}
+            {row.connected && row.ways.includes("key") && !more && (
+              <Button className="link" onClick={() => setMore(true)}>
+                Add another key
+              </Button>
+            )}
+          </>
+        )}
+        {/* Always in the page, so a screen reader hears the words when they come. */}
+        <output className="keys-note" data-wrong={note?.wrong || undefined}>
+          {note?.text}
+        </output>
+      </div>
+    </li>
+  );
+}
+
+function Providers() {
+  const { run } = useFlow();
+  const [rows, setRows] = useState<ProviderRow[]>();
+  const [saved, setSaved] = useState<Map<string, Saved>>(new Map());
+  const [lost, setLost] = useState(false);
+  const [open, setOpen] = useState<string>();
+  const [note, setNote] = useState<Note>();
+  const [busy, setBusy] = useState(false);
+  /** State is one draw late for the second of two quick taps. This is not. */
+  const working = useRef(false);
+  /** The id of the key that a form makes. The same one until it is saved, so a form sent twice makes one key. */
+  const once = useRef(crypto.randomUUID());
+  const list = useRef<HTMLUListElement>(null);
+
+  const load = useCallback(async () => {
+    const [{ providers }, mine] = await Promise.all([
+      callFlow<{ providers: ProviderRow[] }>("keys" as FlowArea, "providers"),
+      callKeys("list"),
+    ]);
+    setSaved(new Map((mine.keys as Saved[]).map((k) => [k.id, k])));
+    setRows(providers);
+    setLost(false);
+  }, []);
+  /** A session that ended goes to the shell, as everywhere. */
+  const problem = useCallback(
+    (error: unknown) => {
+      if ((["session", "approval", "forbidden"] as FailureCode[]).includes(reason(error))) run(() => Promise.reject(error));
+    },
+    [run]
+  );
+  const first = useCallback(() => {
+    load().catch((error) => {
+      setLost(true);
+      problem(error);
+    });
+  }, [load, problem]);
+  // Once, when the page opens. `run` is new on every draw.
+  useEffect(first, []);
+
+  /** One thing at a time. `work` returns the words for the row, and whether it went well. */
+  async function change(row: string, work: () => Promise<Omit<Note, "row">>, focus = false) {
+    if (working.current) return false;
+    working.current = true;
+    setBusy(true);
+    setNote(undefined);
+    let said: Omit<Note, "row">;
+    try {
+      said = await work();
+    } catch (error) {
+      said = { text: LATER, wrong: true };
+      problem(error);
+    }
+    setNote({ row, ...said });
+    working.current = false;
+    setBusy(false);
+    // The row may have moved, so take the person along.
+    if (focus && !said.wrong)
+      requestAnimationFrame(() => {
+        const button = list.current?.querySelector<HTMLElement>(`[data-provider="${row}"] .keys-open`);
+        button?.focus();
+        button?.scrollIntoView({ block: "nearest" });
+      });
+    return !said.wrong;
+  }
+  /** Tries a key before it is saved. The words when it does not work, or null. */
+  async function refused(input: Record<string, unknown>, model: string) {
+    const { ok, reason: because, code } = await callKeys("test", input);
+    if (ok) return { practice: false, text: null };
+    if (because === "practice") return { practice: true, text: null };
+    return { practice: false, text: why(code ?? because, model) };
+  }
+  /** A change that the server did not make. The list is loaded again, because it may be old. */
+  async function notMade(code: string) {
+    if (code === "missing" || code === "stale") await load();
+    return { text: why(code), wrong: true };
+  }
+
+  const act: RowActions = {
+    toggle(id) {
+      setNote(undefined);
+      setOpen(open === id ? undefined : id);
+    },
+    add: (row, form) =>
+      change(
+        row.id,
+        async () => {
+          const input = { ...form, provider: row.id };
+          const { practice, text } = await refused(input, firstModel(String(form.models)));
+          if (text) return { text: `${text} Nothing was saved.`, wrong: true };
+          const { code } = await callKeys("add", { ...input, once: once.current });
+          if (code) return notMade(code);
+          once.current = crypto.randomUUID();
+          await load();
+          return { text: practice ? `Saved. ${PRACTICE}` : "Connected. The key works." };
+        },
+        true
+      ),
+    test: (row, key) =>
+      void change(row.id, async () => {
+        const { ok, reason: because, code } = await callKeys("test", { id: key.id });
+        if (ok) return { text: `${key.label} works.` };
+        if (because === "practice") return { text: PRACTICE };
+        if (because === "missing") return notMade(because);
+        return { text: why(code ?? because, key.models[0]), wrong: true };
+      }),
+    replace: (row, key, secret) =>
+      change(row.id, async () => {
+        const { practice, text } = await refused({ id: key.id, key: secret }, key.models[0]);
+        if (text) return { text: `${text} The old key stays.`, wrong: true };
+        const { code } = await callKeys("replace", { id: key.id, key: secret, version: saved.get(key.id)?.version });
+        if (code) return notMade(code);
+        await load();
+        return { text: practice ? `Replaced. ${PRACTICE}` : "Replaced. The new key works." };
+      }),
+    remove: (row, key) =>
+      void change(
+        row.id,
+        async () => {
+          const { code } = await callKeys("remove", { id: key.id, version: saved.get(key.id)?.version });
+          if (code) return notMade(code);
+          await load();
+          return { text: row.keys.length > 1 ? "Removed." : "Removed. Tempo uses its own AI again." };
+        },
+        true
+      ),
+  };
+
+  return (
+    <div className="keys" data-testid="aik-form" aria-busy={!rows && !lost}>
+      <p>
+        Bring your own key, and answers with its models go through your account there. An answer that used it says “your key”
+        in the small line under it.
+      </p>
+      <p className="keys-small">Tempo locks your key away and never shows it again, only its last 4 characters.</p>
+      {lost && !rows ? (
+        <div className="keys-form">
+          <p role="alert">Your providers didn’t load.</p>
+          <Button onClick={first}>Try again</Button>
+        </div>
+      ) : !rows ? (
+        <output>Loading your providers.</output>
+      ) : (
+        <>
+          {!rows.some((r) => r.connected) && (
+            <p data-testid="aik-empty">No key yet. Tempo uses its own AI until you add one.</p>
+          )}
+          <ul className="keys-list" aria-label="AI providers" ref={list}>
+            {rows.map((row) => (
+              <Provider
+                key={row.id}
+                row={row}
+                open={open === row.id}
+                busy={busy}
+                note={note?.row === row.id ? note : undefined}
+                saved={saved}
+                act={act}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Settings, "AI providers": one plain list. Practice never calls the server. */
 export function AiKeys() {
   const { mock } = useFlow();
-  return mock ? <Empty>AI providers are off in practice.</Empty> : <SavedKeys />;
+  return mock ? <Empty>AI providers are off in practice.</Empty> : <Providers />;
 }
