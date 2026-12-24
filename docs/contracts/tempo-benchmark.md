@@ -7,7 +7,7 @@
 - Write down what a person can do and what happens. Then write Tempo's line in our own words. Then build from Tempo's line only.
 - No reverse engineering. No reading of their code, network traffic or files. No copied text, names, art, icons, colours, layouts or measured sizes. No pictures of their screens in this repo.
 - The one who clicks through the product does not write the code for that line.
-- **UNKNOWN:** Thymer's terms could not be read from here. The supervising chat reads them before it signs in or clicks. If they forbid this use, only the public documents below count.
+- **UNKNOWN:** Thymer's terms. None were shown in the app or at its usual address on 24 December. If some turn up that forbid this use, only the public documents below count.
 - State of each line: PASS (tried on the test link, saved row read back), FAIL, MISSING, or NOT WANTED with a reason.
 
 ## Thymer, from its public documents (read 24 December)
@@ -44,3 +44,29 @@
 3. Count for both: taps to finish, words to read, and whether anything was lost.
 4. The five worst gaps that serve goals 1 to 8 become work. Not more than five at a time.
 5. Notion the same way, pages only.
+
+## Tried in Thymer, 24 December
+
+A made-up sample week in Amit's own workspace, in Chrome on a computer. Seen again after a reload unless it says otherwise. The phone app, offline use, the command line and MCP were not tried.
+
+- **Works, and quick:** lines 1 to 12, 15 and 16. One tick counted in all three places where a task was shown. Opening today takes one shortcut, a checkbox four keys, a peek from a list one key.
+- **Partly:** 13 (going somewhere and doing something are two separate modes), 14 (board and gallery work, the table was seen before the reload, the calendar only in the menu), 18 (export found, not run).
+- **From its documents only:** 17 and 20.
+- **Missing there:** 19 (no place for a key was seen). A new day page cannot fill itself from a template. Habits count as tasks.
+- **Would overwhelm our people:** the word "overdue" on a task that never had a deadline; important tasks that follow you to the top of every day page; many symbols and shortcuts to learn.
+
+## The five gaps that become work
+
+Tempo's lines, in our words. Not started before the new editor is merged. No new package.
+
+| # | A person can | Proof |
+|---|---|---|
+| G1 | See one task on its page, in Tasks and on its day, and tick it anywhere | Tick in each of the three places in turn, reload, one row in the database, ticked in all three |
+| G2 | Open a label, such as "mom", and see every open task with it, wherever it was written. The list keeps itself up to date | Add a task with the label on a page, it is in the list without a reload; tick it in the list, it is ticked on the page |
+| G3 | Tell "by Friday" from "planned for today". Nothing is called late unless it had a deadline and the deadline has passed. Other unfinished tasks are "left over" | A task without a deadline from three days ago never shows "overdue" on any screen. `TaskViewsScreen.tsx` line 429 has the word today: check its rule |
+| G4 | Look at a page from a list and close it again, and the list is where it was | Same scroll place and same filter after closing, at 390 and 1280, with keyboard and touch |
+| G5 | Open today with one key, already filled in | The key works on every screen, never while typing in a box, and is listed in the menu |
+
+- DECISION: G2 is a label list, not a search language. Line 16 (saved search) stays LATER.
+- Line 6 stays at two marks and line 14 stays LATER.
+- The lead gives them to branches by file, so that no file is in two rows. G3 first: it is small, and it is about shame.
