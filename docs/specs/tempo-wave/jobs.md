@@ -507,3 +507,281 @@ server stopped
 Done · WALK local changes and evidence. No remote activity.
 Needs me · Independent review and lead merge. Apply the migration before using the planner. Undo restores the prior interface and retains the notice column. Existing plans are not rewritten.
 UNKNOWN · Full suite and standalone build left to the lead. Live model behaviour and physical devices were not tested. The fixed step vocabulary limits wording. Detecting when to explain a missing tool depends on model reporting and English request patterns. The server checks every new step independently of those signals.
+
+## Wave 2 · attempt 2 of 3
+
+WALK · Locally tested with the fake provider. Independent review and lead decision pending.
+Branch `wave2/tempo-jobs`, base `1626feb`, code head `fd1cbe19bfc5da1dfca43ecff3c73eae529a6841`.
+
+### J1 and J2
+
+The planner chooses from a server-owned list of steps for matching Tempo chats and sources, general knowledge and a draft page proposal. Unknown instructions trigger one more budgeted attempt. Any remaining unsupported instructions are removed. A checklist is available even when no steps survive. A separate explanation stays with the saved plan through reload, approval and the worker's final check.
+
+The fake model tests cover current flat listings, unchanged Friday packing, a web request disguised as knowledge, a corrected retry, an unavailable calendar, a model-reported gap and a draft for the person to send. The walk checks the notice above Approve plan after reload while still waiting, reads the saved plan and checks the other account gets no access.
+
+### Review cases
+
+Every new plan includes the same description of the three harness tools and their limits. The Jobs screen also supplies it for historical rows. The walk checks an ordinary goal and a listings request at both widths. The table shows the additional explanation in fake-provider tests.
+
+| Goal or input | Result |
+|---|---|
+| pay my electricity bill | I can’t make payments. |
+| make a payment for rent | I can’t make payments. |
+| read the file I never uploaded, with and without a path | I can’t open files you haven’t shared. |
+| open taxes.pdf from my computer | I can’t open files you haven’t shared. |
+| sending mail to my landlord | I can’t send messages or email. |
+| email my landlord the photos | I can’t send messages or email. |
+| google the cheapest flights | I can’t look things up online. |
+| Call the landlord and book a viewing, rejected twice | I can’t make phone calls. |
+| find current flat listings in my town | Online limit with a checklist, no web step |
+| plan my packing for Friday | Fixed line only, same two instructions and one call |
+| Draft a message for me to send on Friday | Fixed line only |
+| SQL start with Search the web for current listings | validation, no run |
+| Missing or unknown action, approved ID with altered text, legacy string start | validation, no run |
+| Approved lookup and draft actions | Waiting, saved with IDs and matching text |
+
+The server maps exact model text to stable action IDs. A unit test compares the full SQL dictionary with TypeScript. PostgreSQL checks the whole pair at the run table and requires each step to match the run and position. Updates cannot replace an approved plan. The old string-only entry points cannot bypass the table check.
+
+### Preconditions
+
+| Check | Command | Exit | Evidence |
+|---|---|---:|---|
+| P1 | `git rev-parse --short HEAD`, `git status -sb`, `git merge-base --is-ancestor 1626feb HEAD` | 0 | Clean start on wave2/tempo-jobs at 9580e53 |
+| P2 | `git diff --stat 1626feb..HEAD` | 0 | Jobs paths only |
+| P3 | `ls insforge/migrations` | 0 | 20261224160000 and 20261224160100 with jobs_limits.sql and jobs_actions.sql undo |
+| P4 | `rg -l AI_PROVIDER apps/web/lib/ai/provider.ts` | 0 | Existing fake provider, no new settings |
+| P5 | Presence loop below | 0 | All four UNSET |
+
+```sh
+for n in OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN; do [ -n "${!n}" ] && echo "$n SET" || echo "$n UNSET"; done
+```
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9 (`bun --version`, exit 0). AI_PROVIDER=fake. Heavy work ran serially through `/home/user/w/heavy`, including `bash /tmp/jobsfix2/q`. S0 used the focused command below before edits, 15 tests, 0 failures, exit 0. First red run had 7 passing and 18 failing, exit 1. The pre-migration SQL assertion (`bash /tmp/jobsfix2/pg red`) failed with exit 3.
+
+| Check | Command | Exit | Evidence |
+|---|---|---:|---|
+| Q1 | `bun install --frozen-lockfile` | 0 | Lock unchanged |
+| Q1 | `bun run lint` | 0 | Five tasks successful |
+| Q1 | `bun run typecheck` | 0 | Five tasks successful |
+| Q1, Q2 | `env -u CLAUDECODE bun test tests/unit/wave-jobs.test.tsx` | 0 | 25 tests, 0 failed, 0 skipped. Ten added in this round |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 each | |
+| Q3 | `bash /tmp/jobsfix2/pg check` | 0 | Fresh PostgreSQL 16 socket, port 55560, stub, migrations as project_admin, undo and reapply limits and actions. Also rolled back actions after saving three runs and verified all three retained their text and the action_id column was gone |
+| Q4, Q5 | `psql -XqAt -v ON_ERROR_STOP=1 -1 -f apps/web/lib/harness/jobs.sql` and separate reads below | 0 | One run with the notice, zero runs visible to B |
+| Q6 | `git diff --stat 1626feb..HEAD`, `git diff --check 1626feb..HEAD` | 0 | Below |
+| Q7 | Walk below | 0 | 38 PASS lines, including 20 Jobs checks. Both screenshots show the notice and approval together |
+
+```sql
+select action_id,instruction from harness_steps order by action_id;
+-- actions | Draft two small actions
+-- checklist | Draft a checklist from the details you shared
+-- lookup | Look for useful details in your chats and sources (two rows)
+select count(*) from harness_runs where limitation='No web access.';
+select jsonb_array_length(flow_jobs('00000000-0000-4000-8000-00000000000b','list','{}')->'runs');
+```
+
+```sh
+env -u CLAUDECODE AI_PROVIDER=fake NEXT_TELEMETRY_DISABLED=1 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_WEB_PORT=3160 TEMPO_WALK_PG_PORT=55560 TEMPO_WALK_INSFORGE_PORT=47260 TEMPO_WALK_CONVEX_PORT=47261 TEMPO_WALK_AREAS=jobs bun scripts/tempo-walk.ts
+```
+
+Recorded walk output and screenshots
+
+```
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 jobs: review plan
+PASS 1280 jobs: closed tab and duplicate tick
+PASS 1280 jobs: stop
+PASS 1280 jobs: resume and pending proposal
+PASS 1280 jobs: other account
+PASS 1280 jobs: decline plan
+PASS 1280 jobs: stop during a tick
+PASS 1280 jobs: check paused
+PASS 1280 jobs: retry check only
+PASS 1280 jobs: limits before approval
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 jobs: review plan
+PASS 390 jobs: closed tab and duplicate tick
+PASS 390 jobs: stop
+PASS 390 jobs: resume and pending proposal
+PASS 390 jobs: other account
+PASS 390 jobs: decline plan
+PASS 390 jobs: stop during a tick
+PASS 390 jobs: check paused
+PASS 390 jobs: retry check only
+PASS 390 jobs: limits before approval
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-check-paused.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-closed-tab-and-duplicate-tick.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-decline-plan.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-limits-before-approval.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-other-account.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-resume-and-pending-proposal.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-retry-check-only.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-review-plan.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-stop-during-a-tick.jpg
+playwright-report/tempo-walk-gJL6HZ/1280-jobs-stop.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-check-paused.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-closed-tab-and-duplicate-tick.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-decline-plan.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-limits-before-approval.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-other-account.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-resume-and-pending-proposal.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-retry-check-only.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-review-plan.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-stop-during-a-tick.jpg
+playwright-report/tempo-walk-gJL6HZ/390-jobs-stop.jpg
+```
+
+### Failure tails
+
+The pre-fix focused tests exited 1 and SQL exited 3. The first Q1 lint and unit commands exited 1. The scoped diagnostic in apps/web, `node_modules/.bin/biome lint components/flow/Jobs.tsx lib/harness/coach.ts lib/harness/planner.ts`, exited 1 on noPrototypeBuiltins. Switched to Object.hasOwn. Three unit failures came from matching the key “text” in rejected JSON as a request to message someone. The detector now reads the values. The first queued recheck stopped with signal 15 (143) before the checks ran. Requeued `/home/user/w/heavy bash /tmp/jobsfix2/recheck` for diagnosis and Q1 reruns. SQL and walk ran on 3546344 before those two planner corrections. Neither correction affects the walk inputs. No timeout retry was needed. No admin account was used.
+
+red
+
+```
+    ],
+  }
+
+- Expected  - 8
++ Received  + 4
+
+      at <anonymous> (/home/user/w/wave2-tempo-jobs/tests/unit/wave-jobs.test.tsx:213:17)
+(fail) a rejected call is not explained as an app [1.00ms]
+ENOENT: no such file or directory, open 'insforge/migrations/20261224160100_jobs-actions.sql'
+    path: "insforge/migrations/20261224160100_jobs-actions.sql",
+ syscall: "open",
+   errno: -2,
+    code: "ENOENT"
+
+(fail) SQL and the planner approve exactly the same actions and text [28.00ms]
+
+ 7 pass
+ 18 fail
+ 50 expect() calls
+Ran 25 tests across 1 file. [559.00ms]
+```
+
+sqlred
+
+```
+waiting for server to start.... done
+server started
+psql:insforge/migrations/20261210214000_tempo-waitlist-signups.sql:16: NOTICE:  relation "waitlist_signups_email_key" already exists, skipping
+psql:insforge/migrations/20261221060000_tempo-vectors.sql:105: NOTICE:  pgvector is not available: vector search stays off
+psql:apps/web/lib/harness/jobs.sql:98: ERROR:  assertion failed
+CONTEXT:  PL/pgSQL function inline_code_block line 11 at ASSERT
+waiting for server to shut down.... done
+server stopped
+```
+
+lint
+
+```
+tempo-rhythm-web:lint: Diagnostics not shown: 118.
+tempo-rhythm-web:lint: Checked 1029 files in 953ms. No fixes applied.
+tempo-rhythm-web:lint: Found 1 error.
+tempo-rhythm-web:lint: Found 65 warnings.
+tempo-rhythm-web:lint: Found 72 infos.
+tempo-rhythm-web:lint: lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:   × Some errors were emitted while running checks.
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint: error: script "lint" exited with code 1
+ ERROR  tempo-rhythm-web#lint: command (/home/user/w/wave2-tempo-jobs/apps/web) /home/user/w/bun139/bin/bun run lint exited (1)
+
+ Tasks:    4 successful, 5 total
+Cached:    4 cached, 5 total
+  Time:    1.371s
+Failed:    tempo-rhythm-web#lint
+
+ ERROR  run failed: command  exited (1)
+error: script "lint" exited with code 1
+```
+
+diagnose
+
+```
+  i See MDN web docs for more details.
+
+  i Safe fix: Use 'Object.hasOwn()' instead.
+
+     72  72 │     function check(steps: unknown, missing: unknown) {
+     73  73 │       for (const name of Array.isArray(missing) ? missing : []) {
+     74     │ - ······if·(typeof·name·===·"string"·&&·Object.prototype.hasOwnProperty.call(reasons,·name))·gaps.add(name·as·keyof·typeof·reasons);
+         74 │ + ······if·(typeof·name·===·"string"·&&·Object.hasOwn(reasons,·name))·gaps.add(name·as·keyof·typeof·reasons);
+     75  75 │         else {
+     76  76 │           rejected = true;
+
+
+Checked 3 files in 25ms. No fixes applied.
+Found 1 error.
+Found 1 info.
+lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  × Some errors were emitted while running checks.
+
+
+```
+
+unit
+
+```
+(pass) explains the job limits before approval for pay my electricity bill [1.00ms]
+(pass) explains the job limits before approval for make a payment for rent
+(pass) explains the job limits before approval for read the file I never uploaded
+(pass) explains the job limits before approval for read the file /tmp/never-given.txt that I never uploaded
+(pass) explains the job limits before approval for open taxes.pdf from my computer
+(pass) explains the job limits before approval for sending mail to my landlord [1.00ms]
+(pass) explains the job limits before approval for email my landlord the photos
+(pass) explains the job limits before approval for google the cheapest flights
+(pass) a rejected call is not explained as an app
+(pass) SQL and the planner approve exactly the same actions and text [3.00ms]
+
+3 tests failed:
+(fail) a fake web step is retried once and removed even when labelled as knowledge [1.00ms]
+(fail) a corrected retry keeps the explanation and uses the corrected steps [1.00ms]
+(fail) an unsupported app alone leaves one feasible step
+
+ 22 pass
+ 3 fail
+ 52 expect() calls
+Ran 25 tests across 1 file. [298.00ms]
+```
+
+### Scope at the code head before adding this report
+
+```
+ apps/web/components/flow/Jobs.tsx                  |  14 +-
+ apps/web/lib/harness/coach.ts                      |  33 ++--
+ apps/web/lib/harness/jobs.sql                      |  39 ++++-
+ apps/web/lib/harness/planner.ts                    | 110 +++++++++++++
+ docs/specs/tempo-wave/jobs.md                      | 171 +++++++++++++++++++++
+ insforge/migrations/20261224160000_jobs-limits.sql |  32 ++++
+ .../migrations/20261224160100_jobs-actions.sql     |  72 +++++++++
+ insforge/undo/jobs_actions.sql                     |  12 ++
+ insforge/undo/jobs_limits.sql                      |   9 ++
+ scripts/walk/jobs.ts                               |  50 +++++-
+ tests/unit/wave-jobs.test.tsx                      | 113 +++++++++++++-
+ 11 files changed, 632 insertions(+), 23 deletions(-)
+```
+
+Done · WALK local changes and evidence. No remote activity.
+Needs me · Independent review and lead merge. Apply the migration before using the planner. Undo actions before limits. The actions undo restores plain text in order and removes its functions, triggers and column. The earlier limits undo retains the notice column. The forward migration leaves historical rows unchanged.
+UNKNOWN · Full suite and standalone build left to the lead. Live model behaviour and physical devices were not tested. The fixed step vocabulary limits wording. Detecting when to explain a missing tool depends on model reporting and English request patterns. The server checks every new step independently of those signals.
