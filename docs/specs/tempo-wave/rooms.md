@@ -162,3 +162,182 @@ tempo-rhythm-web:typecheck: $ tsc --noEmit
  tests/unit/wave-rooms.test.tsx                     | 291 +++++++++++++++++++++
  25 files changed, 1695 insertions(+), 73 deletions(-)
 ```
+
+## Fix round 1
+
+Attempt 2 of 3 · WALK · 2026-12-24 · From reviewed head `3f72979` on `wave3/tempo-rooms`. Tests first in `edb9f01`. The lead owns review and merge.
+
+The editor reads the latest brief on stale and compares each field with the version the person opened. Untouched fields take the saved text. Conflicts show “Saved now” below the person's words. Only another explicit save submits that version. A later change repeats the comparison.
+
+Agents with apps request JSON. A plain answer uses `{"text":"reply"}`. Only the model's outer response can request a call. A fence or surrounding words are allowed. Multiple or unreadable requests give one explanation and no action. The fake provider alone gets test tags. Returned app text has a source line and goes straight to the conversation.
+
+| Point | Evidence | Observed |
+|---|---|---|
+| B1, S1 | SQL fixture exercises the six operations and distinguishes empty connections by handle. Shared nonempty references still match across handles. | true |
+| B2 | “one request contains only that room and that agent” and the second account readback | true |
+| B3, M2 | “one model request can be bare, fenced or surrounded by words”, “broken or multiple requests”, read-only denial and the crafted SQL request | true |
+| B4, S2, S3 | SQL approves after a role and instructions edit and refuses after rights change. The walk checks field text, exact input, digest and competing approvals. The render test checks line breaks. | true |
+| B5, S5, S6 | “a JSON example in a spoken answer stays text”, “the reviewed effect wins”, provider prompt checks and the Paper source line | true |
+| B6, M1, S4, S7 | “the next explicit save”, “a missing conductor and a removed sender”, “save a draft after Tempo updates the brief” and “compare both tabs before replacing a purpose” | true |
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy commands used `/home/user/w/heavy` one at a time. P1, P2, P5, Q2 and Q6 used the commands above. The scope check also used the route's allow file. All four key names were UNSET. No existing unit assertion changed. The walk checks the exact JSON inside the disclosure and the readable field on the card.
+
+| Q1 command | Exit and result |
+|---|---|
+| `bun install --frozen-lockfile` | 0, no changes |
+| `bun run lint` | 0, 5 of 5 tasks, workspace warnings |
+| `bun run typecheck` | 0, 5 of 5 tasks |
+| `env -u CLAUDECODE bun test` with the same seven files listed above | 0, 159 passed, 0 failed, 0 skipped, 1961 assertions |
+| `bash /tmp/tempo-rooms-3160/sql.sh` | 0, throwaway Postgres 16 on 55560, migrations, undo, reapply, fixture DO and ROLLBACK |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0, 10 passed, 0 failed, 0 skipped |
+| `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 for each, 71 notices |
+| `env -u TZ PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_WEB_PORT=3160 TEMPO_WALK_PG_PORT=55560 TEMPO_WALK_INSFORGE_PORT=47260 TEMPO_WALK_CONVEX_PORT=47261 TEMPO_WALK_AREAS=rooms bun scripts/tempo-walk.ts` | 0, 32 passed, 0 failed, 0 skipped. Images in `playwright-report/tempo-walk-IcFeXg/` |
+| `env -u CLAUDECODE bun run test` | 1 on the first run, 298 passed and 20 failed with 1 error after the Habit/Goal preview click timed out and Chromium closed. The runner stopped before the unit group. |
+| Same whole command, second run | 1, 5694 passed including all 326 browser tests, 3 todo, 0 skipped, 1 failed. Only the known Jobs case at `tests/unit/wave-jobs.test.tsx:177` failed. |
+| Same whole command, third run | 1, 5694 passed, 3 todo, 0 skipped, 1 failed. The same Jobs assertion was the only failure. Q1 full suite remains red under the route's known base exception. |
+
+### Notes for the lead
+
+The corrected retry in Jobs is the known base failure named in the route. `git diff --exit-code ebc5e48 HEAD -- tests/unit/wave-jobs.test.tsx` exited 0. No Jobs file changed. The full command ran again after the timeout and again after the Jobs assertion. No individual test was substituted. The earlier room test process stalled after rejecting a duplicate local declaration and was stopped. After the binding was renamed the full seven-file command succeeded.
+
+P1, P2, Q2 and Q6 all checked locally. `git merge-base --is-ancestor ebc5e48 HEAD` and `git diff --check ebc5e48..HEAD` exited 0. `git diff --name-only ebc5e48..HEAD | grep -Evcf ../allow/wave3-tempo-rooms.txt` returned 0 paths outside scope (grep exit 1 for no matches). `git diff --numstat 3f72979..HEAD -- tests/unit` exited 0 with 170 added and 0 removed.
+
+UNKNOWN for a live provider, an external app, a separate production build and independent review of this head. Only local fake services were used. The route assigns the separate build to the merge proof.
+
+### Failure logs
+
+#### Seven room files, interrupted after a compile error, exit 143
+
+```text
+(pass) P12 undo > the migration is additive: no drop, no rename, no type change
+
+tests/unit/tempo-rooms-ui.test.tsx:
+
+# Unhandled error between tests
+-------------------------------
+82 |   const result = await send(deps, tool.path, { [tool.field]: call.value });
+             ^
+error: "result" has already been declared
+    at /home/user/w/wave3-tempo-rooms/apps/web/lib/server/ops/room-apps.ts:82:9
+
+68 |   const result = await flowSql(deps.db, "flow_rooms", deps.u, "_request", {
+             ^
+note: "result" was originally declared here
+   at /home/user/w/wave3-tempo-rooms/apps/web/lib/server/ops/room-apps.ts:68:9
+-------------------------------
+
+
+tests/unit/tempo-wave3-base.test.tsx:
+Terminated
+```
+
+#### First full command, exit 1
+
+```text
+171 |
+172 | async function open(query = "", width = 390) {
+173 |   if (!browser || !server) throw new Error("Fixture not started");
+174 |   page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+                             ^
+error: newPage: Target page, context or browser has been closed
+ log: [],
+
+      at open (/home/user/w/wave3-tempo-rooms/tests/unit/tempo-habit-goal-templates.test.tsx:174:24)
+      at /home/user/w/wave3-tempo-rooms/tests/unit/tempo-habit-goal-templates.test.tsx:396:11
+(fail) Habit/Goal personal template drafts > phone and desktop gallery and editable draft fit en/he light/dark with one main and h1 [13.00ms]
+
+ 2 pass
+ 20 fail
+ 1 error
+ 89 expect() calls
+Ran 22 tests across 1 file. [28.61s]
+
+tests/unit/tempo-habit-goal-templates.test.tsx failed (exit 1)
+error: script "test" exited with code 1
+```
+
+#### Second full command, exit 1
+
+```text
+(pass) useHabitCheckInsForDate > passes skip to habitCheckIns:listForDate and returns its result unchanged
+(pass) useHabitCheckInsForDate > HabitCheckInStrip reads check-ins through useHabitCheckInsForDate [1.00ms]
+
+3 tests todo:
+(todo) Agent component under Bun: unresolved coverage > scheduler-driven deletion (deleteAllForThreadIdAsync) under Bun fake timers
+(todo) Agent component under Bun: unresolved coverage > streaming deltas, abort and timeout cleanup (streams.*)
+(todo) Agent component under Bun: unresolved coverage > vector and text search over saved messages
+
+
+1 tests failed:
+(fail) a corrected retry keeps the explanation and uses the corrected steps [42.00ms]
+
+ 5368 pass
+ 3 todo
+ 1 fail
+ 95978 expect() calls
+Ran 5372 tests across 454 files. [132.85s]
+
+unit tests (102 files in tests/unit, browser suites excluded) failed (exit 1)
+error: script "test" exited with code 1
+```
+
+#### Third full command, exit 1
+
+```text
+(pass) useHabitCheckInsForDate > passes skip to habitCheckIns:listForDate and returns its result unchanged
+(pass) useHabitCheckInsForDate > HabitCheckInStrip reads check-ins through useHabitCheckInsForDate
+
+3 tests todo:
+(todo) Agent component under Bun: unresolved coverage > scheduler-driven deletion (deleteAllForThreadIdAsync) under Bun fake timers
+(todo) Agent component under Bun: unresolved coverage > streaming deltas, abort and timeout cleanup (streams.*)
+(todo) Agent component under Bun: unresolved coverage > vector and text search over saved messages
+
+
+1 tests failed:
+(fail) a corrected retry keeps the explanation and uses the corrected steps [6.00ms]
+
+ 5368 pass
+ 3 todo
+ 1 fail
+ 95978 expect() calls
+Ran 5372 tests across 454 files. [197.03s]
+
+unit tests (102 files in tests/unit, browser suites excluded) failed (exit 1)
+error: script "test" exited with code 1
+```
+
+### Changes in this head
+
+`git diff --stat ebc5e48..HEAD`
+
+```text
+ apps/web/components/flow/areas/rooms.css           | 153 +++++++
+ apps/web/components/rooms/AgentSetup.tsx           | 231 +++++++++++
+ apps/web/components/rooms/AgentStrip.tsx           |  41 +-
+ apps/web/components/rooms/ApprovalCard.tsx         |  70 +++-
+ apps/web/components/rooms/RoomBrief.tsx            |  40 +-
+ apps/web/components/rooms/RoomComposer.tsx         |  34 +-
+ apps/web/components/rooms/RoomList.tsx             |   4 +-
+ apps/web/components/rooms/RoomView.tsx             |  37 +-
+ apps/web/lib/ai/fakes/rooms.ts                     |  11 +-
+ apps/web/lib/i18n-groups/rooms.ts                  |   5 +-
+ apps/web/lib/rooms/apps.ts                         |  22 +
+ apps/web/lib/rooms/brief.ts                        |  12 +
+ apps/web/lib/rooms/needs-you.ts                    |   4 +
+ apps/web/lib/server/ops/flow/rooms.ts              |  20 +-
+ apps/web/lib/server/ops/room-adapters/builtin.ts   | 107 ++++-
+ apps/web/lib/server/ops/room-adapters/executor.ts  |  14 +-
+ apps/web/lib/server/ops/room-apps.ts               | 109 +++++
+ apps/web/lib/server/ops/room-brief.ts              |  23 +-
+ apps/web/lib/server/ops/rooms-db.ts                |   4 +
+ apps/web/lib/server/ops/rooms.ts                   |  71 +++-
+ docs/specs/tempo-wave/rooms.md                     | 343 +++++++++++++++
+ .../migrations/20261225110000_rooms-agent-apps.sql | 171 ++++++++
+ insforge/tests/rooms-wave3.sql                     |  87 ++++
+ insforge/undo/rooms_agent-apps.sql                 |  11 +
+ scripts/walk/rooms.ts                              | 275 +++++++++++-
+ tests/unit/wave-rooms.test.tsx                     | 461 +++++++++++++++++++++
+ 26 files changed, 2279 insertions(+), 81 deletions(-)
+```
