@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Tempo Flow ships under the Business Source License 1.1 (see `LICENSE`).
+Tempo Flow ships under the MIT License (see `LICENSE`).
 The distributed application bundles the third-party packages listed below.
 Each entry names the package, the version in `bun.lock` at the time of writing,
 its SPDX license identifier, and where the full license text lives.

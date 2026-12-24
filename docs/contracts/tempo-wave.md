@@ -401,7 +401,7 @@ In this order. Each stage starts when the one before it passes on the test link.
 - All secrets are made at install and never shipped. The first person to sign up is the owner. Sign-up is then closed until the owner opens it. No waiting list. Nothing calls home.
 - Proof: a clean machine, only the guide, a stranger's steps, under 30 minutes. Sign in, make a task, restart everything, the task is still there. Back up and restore works.
 - **Claude Code on the person's own server:** they install the real, unmodified program and sign in inside it, themselves. Tempo hands it jobs through the program and reads the results. Tempo never asks for, sees or stores that sign-in. This is only for someone's own server and their own use.
-- **Licence: OPEN.** The repo is under the Business Source License 1.1. That already allows anyone to host Tempo for themselves. It is not MIT. Nobody changes `LICENSE` before Amit has answered, section 15.
+- **Licence: MIT (AMIT, 24 December), so that more people install it.** Every dependency must allow that. No GPL or AGPL code. Before stage A: find where the first files of `apps/mobile` came from (it still has template scripts) and whether that source allows MIT. UNKNOWN until then.
 
 ## 13. Later
 
@@ -413,7 +413,7 @@ Payments, live two-way voice calls, study tools, the guide controlling a compute
 
 ## 15. Open for Amit
 
-0. The licence: may other people sell a hosted Tempo? MIT lets them. The present licence does not.
+0. ANSWERED 24 December: the licence is MIT.
 1. ANSWERED 24 December: testers open the regular Tempo site. Sign-up is open to anyone, through the waiting list. Putting it live still needs his yes, once it has passed.
 1. ANSWERED 24 December: the agent features he meant are OpenMan's, section 11.
 1. Which one of the NEXT rows in section 11 comes first.

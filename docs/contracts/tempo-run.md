@@ -30,7 +30,7 @@
 
 ### Nine workers (AMIT, 24 December). Starts when Cursor is signed in on boat
 
-- One Opus 5.6 orchestrates. **Three builders on Astra, three on Cursor, three on Opus 5.5.** At most nine worktrees. Until Cursor is signed in: six, as above. A branch that is already running keeps its model.
+- One Opus 5.6 orchestrates. **Three builders on Astra, three on Cursor, three on Opus 5.6** (AMIT, 13:18: "I meant Opus 5.6"). At most nine worktrees. Until Cursor is signed in: six, as above. A branch that is already running keeps its model.
 - Cursor runs with its own program, `cursor-agent`, on Amit's Cursor plan, with `HOME` set to `~/w/whome`. Workhorse model: Grok 4.7. Never a Claude or OpenAI model through Cursor. Read the plan's usage before each batch. If it cannot be read, say UNKNOWN and run at most three jobs, then ask. Stop at the end of the included usage. No on-demand spending.
 - The reviewer is always from another company than the builder.
 - Nine may write at once. **Heavy commands stay at three at a time.** With load over 16, no new worker starts. Slow tests that fail only under load are run again alone before anyone calls them a bug.
