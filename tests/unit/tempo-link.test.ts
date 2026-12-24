@@ -1,12 +1,13 @@
 // The private test link (scripts/tempo-link.ts): routing on one port, the test inbox and the AI limit.
 // No Postgres, browser, build or network here. `bun scripts/tempo-link.ts --check` covers those.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { aiEnv, DAILY_USD, FAKE_MODEL, hasRealModel, KEY_NAME, proveBudget, REAL_MODEL } from "../../scripts/link/ai";
 import { addressOf, pendingMigrations } from "../../scripts/link/database";
 import { type FrontOptions, makeFront, openDoor, toSameOrigin } from "../../scripts/link/front";
+import { git } from "../../scripts/link/git";
 import { makeInbox, toSql } from "../../scripts/link/insforge";
 
 const tree = resolve(import.meta.dir, "../..");
@@ -202,6 +203,27 @@ describe("the model", () => {
     for (const value of ["  ", " invented\t"]) {
       expect(hasRealModel({ [KEY_NAME]: value })).toBe(true);
       expect(aiEnv({ [KEY_NAME]: value })[KEY_NAME]).toBe(value);
+    }
+  });
+
+  test("git gets PATH and HOME, and never the key", () => {
+    const bin = mkdtempSync(join(tmpdir(), "tempo-link-test-"));
+    const before = { PATH: process.env.PATH, [KEY_NAME]: process.env[KEY_NAME] };
+    try {
+      // A stand-in git that prints the names it was given, and no values.
+      writeFileSync(join(bin, "git"), "#!/bin/sh\n/usr/bin/env | /usr/bin/cut -d= -f1\n");
+      chmodSync(join(bin, "git"), 0o700);
+      process.env.PATH = bin;
+      process.env[KEY_NAME] = "invented";
+      const names = git(tree, "status").trim().split("\n");
+      expect(names).toEqual(expect.arrayContaining(["PATH", "HOME"]));
+      // The shell adds these three by itself.
+      expect(names.filter((name) => !["PATH", "HOME", "PWD", "SHLVL", "_"].includes(name))).toEqual([]);
+    } finally {
+      for (const [name, value] of Object.entries(before))
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      rmSync(bin, { recursive: true });
     }
   });
 

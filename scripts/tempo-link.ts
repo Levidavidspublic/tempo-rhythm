@@ -13,6 +13,7 @@ import { aiEnv, DAILY_USD, hasRealModel, proveBudget, REAL_MODEL } from "./link/
 import { check } from "./link/check";
 import { addressOf, migrate, seed, startPostgres, stopPostgres } from "./link/database";
 import { INBOX_PATH, makeFront, openDoor, toSameOrigin } from "./link/front";
+import { git } from "./link/git";
 import { makeInbox, makeInsforge } from "./link/insforge";
 
 const PORT = 3200;
@@ -108,8 +109,6 @@ function certificate() {
 	return { cert: readFileSync(cert, "utf8"), key: readFileSync(key, "utf8"), path: cert };
 }
 
-const git = (...args: string[]) => Bun.spawnSync(["git", "-C", tree, ...args], { stderr: "ignore" }).stdout.toString();
-
 /** The command that waits for this machine's turn to do heavy work. Empty elsewhere, or when we have it. */
 function buildTurn() {
 	const at = (name: string) => join(dirname(base), name);
@@ -129,7 +128,7 @@ async function build(env: Record<string, string | undefined>) {
 	const marker = join(tree, "apps/web/.next/tempo-link.json");
 	// Only what goes into the build. A commit that changes docs or scripts does not need a new one.
 	const sources = ["apps/web", "packages", "convex", "bun.lock"];
-	const code = git("ls-tree", "HEAD", "--", ...sources) + git("status", "--porcelain", "--", ...sources) + git("diff", "HEAD", "--", ...sources);
+	const code = git(tree, "ls-tree", "HEAD", "--", ...sources) + git(tree, "status", "--porcelain", "--", ...sources) + git(tree, "diff", "HEAD", "--", ...sources);
 	const wanted = JSON.stringify({ insforge: INSFORGE, code: new Bun.CryptoHasher("sha256").update(code).digest("hex") });
 	const built = existsSync(join(tree, "apps/web/.next/BUILD_ID"));
 	if (!built || !existsSync(marker) || readFileSync(marker, "utf8") !== wanted) {
@@ -147,7 +146,7 @@ async function build(env: Record<string, string | undefined>) {
 		if (toSameOrigin(text, INSFORGE) !== text) routed++;
 	}
 	if (!routed) throw Error("the build has no InsForge address, so the browser could not reach its data");
-	return git("rev-parse", "--short", "HEAD").trim();
+	return git(tree, "rev-parse", "--short", "HEAD").trim();
 }
 
 async function main() {
