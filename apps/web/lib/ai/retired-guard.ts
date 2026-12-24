@@ -8,14 +8,17 @@ export const fold = (text: string) => text.normalize("NFC").toLowerCase().replac
 /**
  * The folded wordings that are out, from the `retired` operation of our SQL: each corrected or forgotten fact,
  * and the message it came from. A fact that is live again in exactly the same folded words is not retired.
+ * Null when the answer cannot be read. That never means "nothing is retired".
  */
-export function retiredWordings(raw: unknown): string[] {
+export function retiredWordings(raw: unknown): string[] | null {
   const { gone, live } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const now = new Set((Array.isArray(live) ? live : []).filter((text) => typeof text === "string").map(fold));
+  if (!Array.isArray(gone) || !Array.isArray(live)) return null;
+  const now = new Set(live.filter((text) => typeof text === "string").map(fold));
   const out = new Set<string>();
-  for (const row of Array.isArray(gone) ? gone : []) {
+  for (const row of gone) {
     const { said, source } = (row ?? {}) as Record<string, unknown>;
-    if (typeof said !== "string" || now.has(fold(said))) continue;
+    if (typeof said !== "string" || (typeof source !== "string" && (source ?? null) !== null)) return null;
+    if (now.has(fold(said))) continue;
     out.add(fold(said));
     if (typeof source === "string") out.add(fold(source));
   }
@@ -24,31 +27,39 @@ export function retiredWordings(raw: unknown): string[] {
 }
 
 /**
- * One guard for one request. A reply of our SQL says how many facts are retired (`guarded`), and only then the wordings
- * are asked for, once. Null when they could not be read: then nothing that came with that reply may go to the AI.
+ * One guard for one request. It always asks for the wordings, once. Null when they could not be read: then nothing that
+ * was saved may go to the AI or into search results.
  */
 export function retiredGuard(load: () => Promise<unknown>) {
   let wordings: Promise<string[] | null> | undefined;
-  return async (reply: Record<string, unknown>): Promise<string[] | null> => {
-    if (!(Number(reply.guarded) > 0)) return [];
-    wordings ??= load().then(retiredWordings, () => null);
+  return () => {
+    wordings ??= Promise.resolve().then(load).then(retiredWordings).catch(() => null);
     return wordings;
   };
 }
 
-const FIELDS = ["title", "name", "body", "content", "text", "description", "url"] as const;
+const FIELDS = ["title", "name", "body", "content", "text", "description", "url", "source"] as const;
 /** Every text of an item that a person or an AI could read. */
 const textsOf = (item: unknown): string[] =>
   typeof item === "string"
     ? [item]
     : FIELDS.map((field) => (item as Record<string, unknown> | null)?.[field]).filter((text) => typeof text === "string");
 
+/** The title of a chat is its first message, cut short with "…". The cut may be in the middle of a retired wording. */
+const CUT_AT_LEAST = 12;
+function endsInside(text: string, wording: string): boolean {
+  if (!text.endsWith("…")) return false;
+  const rest = text.slice(0, -1).trimEnd();
+  for (let n = Math.min(rest.length, wording.length); n >= CUT_AT_LEAST; n--) if (rest.endsWith(wording.slice(0, n))) return true;
+  return false;
+}
+
 /** Does one of the texts of this item hold a retired wording? Yes for every item when the wordings are not known. */
 export function tellsRetired(item: unknown, retired: readonly string[] | null): boolean {
   if (!retired) return true;
   if (!retired.length) return false;
   const texts = textsOf(item).map(fold);
-  return retired.some((wording) => texts.some((text) => text.includes(wording)));
+  return retired.some((wording) => texts.some((text) => text.includes(wording) || endsInside(text, wording)));
 }
 /** The items that hold no retired wording. */
 export const withoutRetired = <T>(items: readonly T[], retired: readonly string[] | null): T[] =>

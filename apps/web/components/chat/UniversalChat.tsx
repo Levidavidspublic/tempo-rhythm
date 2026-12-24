@@ -536,14 +536,21 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
     async (q: string) => {
       const run = ++listRun.current;
       setListLoading(true);
+      // A search that failed shows no chats: the ones on the screen are not its results.
+      const failed = () => {
+        setListError(t("uc.historyError"));
+        if (!q.trim()) return;
+        setChats([]);
+        setArchived([]);
+      };
       try {
         const [main, old] = await Promise.all([
           call({ op: "threads", q }),
           call({ op: "threads", q, archived: true }),
         ]);
         if (run !== listRun.current) return;
-        if (!Array.isArray(main.chats) || !Array.isArray(old.chats)) {
-          setListError(t("uc.historyError"));
+        if (main.error || old.error || !Array.isArray(main.chats) || !Array.isArray(old.chats)) {
+          failed();
           return;
         }
         const all = splitArchived([
@@ -555,7 +562,7 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
         setListError(null);
         setNow(Date.now());
       } catch {
-        if (run === listRun.current) setListError(t("uc.historyError"));
+        if (run === listRun.current) failed();
       } finally {
         if (run === listRun.current) setListLoading(false);
       }

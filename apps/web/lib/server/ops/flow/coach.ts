@@ -5,8 +5,9 @@ import "../../../ai/fakes/coach";
 import { fail, validId } from "../../../insforge/flow/contract";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
+import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { readStuck, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
-import { retiredGuard, taskWithoutRetired, withoutRetired } from "../../../ai/retired-guard";
+import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../../ai/retired-guard";
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
@@ -28,11 +29,7 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   const guard = retiredGuard(() => flowSql(db, "flow_coach", u, "retired", {}));
   if (op === "context") {
     const text = needed(input, "text", 8000);
-    const found = await flowSql(db, "flow_coach", u, op, { text });
-    const { memories, tasks, notes } = found;
-    const out = await guard(found);
-    const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, out) : rows);
-    return { memories, tasks: kept(tasks), notes: kept(notes) };
+    return contextWithoutRetired(await flowSql(db, "flow_coach", u, op, { text }), await guard());
   }
   if (op === "remember") {
     const replaces = givenId(input, "replaces");
@@ -45,11 +42,12 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   const taskId = givenId(input, "taskId");
   const state = readStuck(given(input, "text", 20000) ?? "");
   if ((!taskId && !state.text) || state.text.length > 4000) return fail("validation");
-  const found = await flowSql(db, "flow_coach", u, op, { ...(taskId ? { taskId } : {}), text: state.text });
-  const { task, dial } = found;
-  const out = await guard(found);
+  const { task, dial } = await flowSql(db, "flow_coach", u, op, { ...(taskId ? { taskId } : {}), text: state.text });
+  const out = await guard();
+  // With a first step the text is what the person writes now. After that it is an earlier text that the screen kept.
+  const earlier = state.done.length + state.tooBig.length > 0;
   const guarded = {
-    text: state.text,
+    text: earlier && tellsRetired(state.text, out) ? "" : state.text,
     done: withoutRetired(state.done, out),
     tooBig: withoutRetired(state.tooBig, out),
     task: taskWithoutRetired(task as StuckTask | null, out),
