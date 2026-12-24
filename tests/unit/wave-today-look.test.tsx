@@ -526,6 +526,7 @@ describe("Today on the screen", () => {
       await field.press("Enter");
       await seen(row).toContainText("16:15 – 17:15");
       await ready();
+      await seen(handle).toBeFocused();
       if (width === 390) await handle.tap();
       else await handle.click();
       await seen(field).toHaveValue("16:15");

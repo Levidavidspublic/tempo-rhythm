@@ -42,6 +42,22 @@ const watch = (change: () => void) => {
 export const useOneColumn = () =>
   useSyncExternalStore(watch, () => matchMedia(narrow).matches, () => false);
 
+/** Gives the focus back to the handle, also when a save has it switched off, or it moved to another part of the day. */
+function backTo(id: string) {
+  const go = () => {
+    const now = document.activeElement;
+    if (now && now !== document.body && !now.matches(":disabled")) return true;
+    const handle = document.querySelector<HTMLElement>(`[data-move-id="${id}"] .rule-handle`);
+    if (!handle || handle.matches(":disabled")) return false;
+    handle.focus();
+    return true;
+  };
+  const fields = document.querySelector(".tf .content > fieldset");
+  if (go() || !fields) return;
+  const watch = new MutationObserver(() => go() && watch.disconnect());
+  watch.observe(fields, { attributeFilter: ["disabled"] });
+}
+
 /** Moves one thing: drag by quarter hours, or press it (or Enter) and type the time. */
 function MoveHandle({ item, cal, move, lift, done, failed }: {
   item: RuleItem;
@@ -122,7 +138,7 @@ function MoveHandle({ item, cal, move, lift, done, failed }: {
         }}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          handle.current?.focus();
+          backTo(item.id);
         }}
       >
         <Form

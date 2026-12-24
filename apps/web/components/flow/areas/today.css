@@ -231,7 +231,7 @@
   place-items: center;
   height: 44px;
 }
-/* The box looks drawn by hand. The whole 44 pixels around it can be pressed. */
+/* The box looks drawn by hand. The part itself has room around it to press. */
 .tf[data-tempo-flow] :is(.today-check, .small-step, .plan-choice) [data-slot="checkbox"] {
   position: relative;
   width: 21px;
@@ -240,11 +240,6 @@
   border-radius: 4px 6px 4px 7px / 6px 4px 7px 4px;
   background: transparent;
   box-shadow: none;
-}
-.tf[data-tempo-flow] :is(.today-check, .small-step) [data-slot="checkbox"]::after {
-  content: "";
-  position: absolute;
-  inset: -12px;
 }
 .tf[data-tempo-flow] :is(.today-check, .small-step, .plan-choice) [data-slot="checkbox"][data-state="checked"] {
   color: var(--tp-done);
