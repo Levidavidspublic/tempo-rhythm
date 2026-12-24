@@ -40,7 +40,7 @@ The run id and the inbox key stay the same until `--fresh`, so a saved link keep
 
 **For a private address:** the link listens on 127.0.0.1 only, and no setting changes that. The lead publishes port 3200, for example with `host 3200 --localhost --private`. I did not do that.
 It must be HTTPS: the app's sign-in cookies are refused on a plain `http://` address other than localhost.
-If sign-in does not go on after the email address, the forwarder hides the public address. Then start with `TEMPO_LINK_ORIGIN=https://<the public address>`.
+If sign-in does not go on after the email address, the forwarder hides the public address. Then start with `TEMPO_LINK_ORIGIN=https://<the public address>`. A value that is not a readable address stops the start. The personal link uses this origin when it is set; otherwise the admin's browser fills in the address it is using.
 
 ## People and agent accounts
 
@@ -49,6 +49,16 @@ If sign-in does not go on after the email address, the forwarder hides the publi
 - **An agent account:** the admin makes it on the same screen, with an email and a password. It signs in with "Sign in as an agent" on `/sign-in`.
 - The four test accounts are always on the inbox page. Any other address is there while it has a code that still works, newest first, at most 200.
 - **A personal mailbox:** the admin opens the full inbox, types an address in the form, and copies the link. That link shows only the codes sent to that address, newest first, with the time, and refreshes itself. It works before the person has an account. A wrong key, a changed address, or a cut key answers 403 with the same plain page. The full inbox key and a personal key do not make each other.
+
+How the admin makes and sends a link:
+
+1. Open the full inbox with its key.
+2. Press "Make a personal mailbox". That page does not refresh.
+3. Type the tester's address and send the form.
+4. Copy the personal link, or press and hold it.
+5. Send that link to the tester. It works before they sign up.
+
+Approval can take half a minute to show. The waiting page has "Check approval".
 - **The app's own limits count here too**, also after a restart: 6 codes an hour for one address, and 40 for everyone who comes from the same network address.
 
 ### What the access code asks of InsForge

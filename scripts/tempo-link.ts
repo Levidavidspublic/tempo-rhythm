@@ -14,7 +14,7 @@ import { CRON_HEADER } from "../apps/web/lib/surface";
 import { aiEnv, DAILY_USD, hasRealModel, proveBudget, REAL_MODEL } from "./link/ai";
 import { check } from "./link/check";
 import { addressOf, migrate, seed, startPostgres, stopPostgres } from "./link/database";
-import { INBOX_PATH, makeFront, openDoor, toSameOrigin } from "./link/front";
+import { INBOX_PATH, makeFront, openDoor, readLinkOrigin, toSameOrigin } from "./link/front";
 import { git } from "./link/git";
 import { makeInbox, makeInsforge } from "./link/insforge";
 import { portProblem, ports, portsMoved } from "./link/ports";
@@ -36,6 +36,13 @@ const tree = resolve(treeArg);
 const base = resolve(process.env.TEMPO_LINK_DIR ?? USUAL_DIR);
 // The port keeps a second copy away from the running link's database. On other ports only the folder can.
 const realPath = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+let publicOrigin: string | undefined;
+try {
+	publicOrigin = readLinkOrigin(process.env.TEMPO_LINK_ORIGIN);
+} catch {
+	console.error("TEMPO_LINK_ORIGIN is not a readable address.");
+	process.exit(2);
+}
 const problem = portProblem() ?? (portsMoved && realPath(base) === realPath(USUAL_DIR) ? "moved ports need their own data folder: set TEMPO_LINK_DIR" : null);
 if (problem) {
 	console.error(problem);
@@ -258,7 +265,7 @@ async function main() {
 		inboxKey: state.inboxKey,
 		mailboxKey: state.mailboxKey,
 		ai: real ? `${REAL_MODEL}, at most $${DAILY_USD} a day` : "fake model. The answers are canned",
-		origin: process.env.TEMPO_LINK_ORIGIN,
+		origin: publicOrigin,
 	});
 	const inboxUrl = `${origin}${INBOX_PATH}?key=${state.inboxKey}`;
 	say(`

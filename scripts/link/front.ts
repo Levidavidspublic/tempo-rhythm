@@ -62,6 +62,15 @@ const mailboxHeaders = (type: string) => ({
 	"x-robots-tag": "noindex",
 });
 const refused = () => new Response("This page needs its key.", { status: 403, headers: mailboxHeaders("text/plain; charset=utf-8") });
+const missing = () => new Response("Not found", { status: 404, headers: mailboxHeaders("text/plain; charset=utf-8") });
+
+/** TEMPO_LINK_ORIGIN as an origin. Throws when the value cannot be read. */
+export function readLinkOrigin(value: string | undefined) {
+	if (!value) return undefined;
+	const origin = new URL(value).origin;
+	if (!origin || origin === "null") throw Error("TEMPO_LINK_ORIGIN is not a readable address.");
+	return origin;
+}
 
 /** HMAC-SHA-256 of the address, keyed with the mailbox secret. */
 export function personalKey(secret: string, email: string) {
@@ -90,12 +99,49 @@ function inboxPage(inbox: Inbox, ai: string, inboxKey: string) {
 	const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="5"><title>Test inbox</title>
 <style>${inboxStyle}</style>
 <h1>Test inbox</h1><p>Sign-in codes for the test accounts, and for any address that asked for one. No real email is sent. A code works once, for 10 minutes. This page updates by itself.</p><ul>${rows}</ul>
-<form method="post" action="${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}"><label>Personal mailbox <input name="email" type="email" required></label> <button>Make a personal link</button></form>
+<p><a href="${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}&amp;make=1">Make a personal mailbox</a></p>
 <p>AI: ${ai}.</p><p><a href="/sign-in" target="_blank" rel="noreferrer">Open sign-in</a></p></html>`;
 	return new Response(html, {
 		headers: {
 			...mailboxHeaders("text/html; charset=utf-8"),
 			"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+		},
+	});
+}
+
+function formPage(inboxKey: string, typed = "", problem = "") {
+	const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Make a personal mailbox</title>
+<style>${inboxStyle}</style>
+<h1>Make a personal mailbox</h1>
+${problem ? `<p>${Bun.escapeHTML(problem)}</p>` : ""}
+<form method="post" action="${INBOX_PATH}"><input type="hidden" name="key" value="${Bun.escapeHTML(inboxKey)}"><label>Address <input name="email" type="text" value="${Bun.escapeHTML(typed)}" required></label> <button>Make a personal link</button></form>
+<p><a href="${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}">Back to all codes</a></p></html>`;
+	return new Response(html, {
+		headers: {
+			...mailboxHeaders("text/html; charset=utf-8"),
+			"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+		},
+	});
+}
+
+function resultPage(email: string, inboxKey: string, mailboxKey: string, named: string | undefined) {
+	const path = `${INBOX_PATH}?email=${encodeURIComponent(email)}&key=${personalKey(mailboxKey, email)}`;
+	const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64");
+	const script = `(()=>{const p=${JSON.stringify(path)};const n=${JSON.stringify(named ?? "")};const full=(n||location.origin)+p;const line=document.getElementById("full");if(line)line.textContent=full;const b=document.getElementById("copy");if(b)b.addEventListener("click",()=>{const done=()=>{b.textContent="Copied"};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(full).then(done,done);else done()})})();`;
+	const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Personal mailbox link</title>
+<style>${inboxStyle}</style>
+<h1>Personal mailbox link</h1>
+<p>For <span>${Bun.escapeHTML(email)}</span></p>
+<p><a href="${Bun.escapeHTML(path)}">${Bun.escapeHTML(path)}</a></p>
+<p id="full"></p>
+<p><button type="button" id="copy">Copy</button></p>
+<p><a href="${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}&amp;make=1">Make another</a></p>
+<p><a href="${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}">Back to all codes</a></p>
+<script nonce="${nonce}">${script}</script></html>`;
+	return new Response(html, {
+		headers: {
+			...mailboxHeaders("text/html; charset=utf-8"),
+			"content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; frame-ancestors 'none'`,
 		},
 	});
 }
@@ -202,14 +248,20 @@ export function makeFront(options: FrontOptions) {
 			const keys = url.searchParams.getAll("key");
 			const pageOrigin = options.origin ?? url.origin;
 			if (req.method === "POST") {
-				if (emails.length || keys.length !== 1 || !same(keys[0] ?? "", options.inboxKey)) return refused();
-				const typed = new URLSearchParams(await req.text()).getAll("email");
-				const email = typed.length === 1 ? canonical(typed[0] ?? "") : null;
-				if (!email) return refused();
+				if (emails.length) return refused();
+				const body = new URLSearchParams(await req.text());
+				const bodyKeys = body.getAll("key");
+				const typed = body.getAll("email");
+				const given = bodyKeys.length === 1 ? (bodyKeys[0] ?? "") : keys.length === 1 ? (keys[0] ?? "") : "";
+				if ((bodyKeys.length && bodyKeys.length !== 1) || (keys.length && keys.length !== 1) || !same(given, options.inboxKey)) return refused();
+				const raw = typed.length === 1 ? (typed[0] ?? "") : "";
+				const email = typed.length === 1 ? canonical(raw) : null;
+				if (!email) return bodyKeys.length === 1 ? formPage(options.inboxKey, raw, "That is not a full email address.") : refused();
+				if (bodyKeys.length === 1) return resultPage(email, options.inboxKey, options.mailboxKey, options.origin);
 				const link = `${pageOrigin}${INBOX_PATH}?email=${encodeURIComponent(email)}&key=${personalKey(options.mailboxKey, email)}`;
 				return new Response(link, { headers: mailboxHeaders("text/plain; charset=utf-8") });
 			}
-			if (req.method !== "GET") return plain("Not found", 404);
+			if (req.method !== "GET") return missing();
 			if (emails.length) {
 				if (emails.length !== 1 || keys.length !== 1) return refused();
 				const email = emails[0] ?? "";
@@ -217,6 +269,8 @@ export function makeFront(options: FrontOptions) {
 				if (!same(keys[0] ?? "", personalKey(options.mailboxKey, email))) return refused();
 				return personalPage(options.inbox, email);
 			}
+			if (url.searchParams.has("make"))
+				return keys.length === 1 && same(keys[0] ?? "", options.inboxKey) ? formPage(options.inboxKey) : refused();
 			return keys.length === 1 && same(keys[0] ?? "", options.inboxKey) ? inboxPage(options.inbox, options.ai, options.inboxKey) : refused();
 		}
 		if (isInsforgeCall(req.method, url.pathname)) {

@@ -35,15 +35,6 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 	pass("the inbox refuses without its key");
 
 	const inboxKey = new URL(inboxUrl).searchParams.get("key") ?? "";
-	const personalLink = async (email: string) => {
-		const answer = await fetch(`${origin}${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}`, {
-			method: "POST",
-			headers: { "content-type": "application/x-www-form-urlencoded" },
-			body: `email=${encodeURIComponent(email)}`,
-		});
-		assert.equal(answer.status, 200);
-		return (await answer.text()).trim();
-	};
 
 	const browser = await chromium.launch({
 		executablePath: Bun.which("chromium") ?? undefined,
@@ -71,6 +62,7 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 				blocked.add(new URL(socket.url()).origin);
 				socket.close();
 			});
+			await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 			const page = await context.newPage();
 			page.on("response", (response) => {
 				if (isInsforgeCall(response.request().method(), new URL(response.url()).pathname) && response.ok()) dataCalls++;
@@ -110,8 +102,28 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		const run = crypto.randomUUID().slice(0, 8);
 		const testerA = `mail-a-${run}@example.invalid`;
 		const testerB = `mail-b-${run}@example.invalid`;
+		const adminMail = await person();
+		const personalLink = async (email: string) => {
+			await adminMail.goto(inboxUrl);
+			await adminMail.getByRole("link", { name: "Make a personal mailbox", exact: true }).click();
+			const field = adminMail.locator("input[name=email]");
+			await field.click();
+			const started = Date.now();
+			await field.pressSequentially(email, { delay: Math.max(220, Math.ceil(6100 / email.length)) });
+			assert.ok(Date.now() - started > 6000, "the form was typed in under six seconds");
+			assert.equal(await field.inputValue(), email);
+			await adminMail.getByRole("button", { name: "Make a personal link", exact: true }).click();
+			assert.equal(new URL(adminMail.url()).searchParams.get("key"), null);
+			const copy = adminMail.locator("#copy");
+			await copy.click();
+			await expect(copy).toHaveText("Copied");
+			const shown = (await adminMail.locator("#full").innerText()).trim();
+			assert.ok(shown.startsWith(origin + INBOX_PATH + "?email="), shown);
+			return shown;
+		};
 		const linkA = await personalLink(testerA);
 		const linkB = await personalLink(testerB);
+		await adminMail.context().close();
 		const pageA = await person();
 		const pageB = await person();
 		for (const [page, address] of [
