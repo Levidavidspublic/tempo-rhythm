@@ -24,7 +24,7 @@ By Sunday or Monday, also:
 
 9. **Agent rooms.** People and several agents share one conversation, with one brief.
 10. **Progress updates.** A working agent says how it is going without being asked.
-11. **Bring your own key.** Add a key, test it, and see on each answer that it was used.
+11. **Bring your own key.** One page of AI providers, like Ideavo's. Add a key, test it, and see on each answer that it was used. Subscription sign-in only where the provider allows it.
 12. **The guide.** An animated character. The person shares their screen, it sees what they see, and it talks them through one step at a time. It looks and talks. It never clicks or types for them.
 
 Added by Amit on 24 December, for the regular Tempo site, by Monday:
@@ -159,6 +159,7 @@ The repo's quiet hours are for tickets that people run by hand. Amit asked for t
 | # | What | Blocks |
 |---|---|---|
 | 1 | Yes to put it on the regular Tempo site and change that site's database, once it has passed | Monday |
-| 2 | The list of OpenMausBot features he wants in Tempo | Later waves |
+| 2 | The OpenAI interest form, so people can use their ChatGPT plan in Tempo | That sign-in only |
+| 3 | Which OpenMan feature comes first after goals 9 to 14 | Later waves |
 
 Neither blocks the first nights.

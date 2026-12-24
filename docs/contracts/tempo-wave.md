@@ -230,6 +230,16 @@ The other two trees go to fixes and to the look: depth, calm motion, phone.
 - **Rooms:** an agent sees only the rooms it is in. Each one has a role, instructions and its own allowed apps, with reading and writing kept apart. The card shows the exact change before a yes.
 - **Progress updates:** when it starts, every 15 minutes while it works, when it needs a yes, and when it is done. One or two plain sentences. The person can change how often. One screen shows who is doing what.
 - **Bring your own key:** much of this is built but testers cannot reach it. Open it, test it with a second account, and show on each answer whose key was used.
+  - AMIT, 24 December: it should work like [Ideavo](https://ideavo.ai/), his reference. One Settings page, "AI providers": a plain list with a logo and a name, and a row that opens to show the ways to connect it. Connected rows go to the top and say so. Test, replace and remove are on the row. Our own look and words, nothing copied.
+  - Way 1, an API key, for every provider in the list. Keep the ones we have and add the coding-plan providers whose documents allow a key in other apps: xAI, OpenCode Go, Kimi, MiniMax, Z.ai, Meta, Ollama Cloud. The builder checks each base address in that provider's own documents, and leaves out any it cannot confirm. OpenRouter stays out.
+  - Way 2, a subscription sign-in, only where the provider offers it to other apps. A row shows this way only when it works.
+
+    | Provider | What their own documents say (read 24 December) | This weekend |
+    |---|---|---|
+    | OpenAI, ChatGPT plan | "Sign in with ChatGPT" can share a person's plan. It is documented for open-source and locally hosted apps. A paid or remotely hosted app must send an interest form first | Not in the app until OpenAI says yes. Amit sends the form |
+    | xAI, Grok plan | Several other apps offer it. UNKNOWN: xAI's own rule for a hosted app like ours | Builder looks for xAI's own page. No page, no button |
+    | Anthropic, Claude plan | An app may not offer a Claude login, hold a Claude token, or send requests through a person's plan | Never inside Tempo. Anthropic API key only |
+  - **Claude plan, the allowed way (AMIT's idea):** the person has their own cloud computer with the real, unmodified Claude Code program on it, and signs in there, inside that program, themselves. Tempo hands it jobs and reads the results. Tempo never sees, stores or passes on the sign-in. This needs Anthropic's commercial terms for a product that preinstalls Claude Code, and one computer for each person. LATER, after Monday, with goal 15.
 - **The guide:** an original character of our own, animated, that speaks and also shows its words. The person picks what to share and sees a clear marker while sharing. It says one small step, looks again, and says the next. Pictures of the screen are read in memory and never saved. It cannot click or type. It works on a computer first: phone browsers cannot share their screen, so on a phone the person can send a picture instead. Voice starts with the browser's own voice and push to talk. `three` and `@pixiv/three-vrm` (MIT) may be used after the lead reads their licence files. The character model must be our own or openly licensed.
 
 Every branch also owns, for its own area name only: `lib/server/ops/flow/<area>.ts`, `lib/ai/fakes/<area>.ts`, `components/flow/areas/<area>.css`, `tests/unit/wave-<area>.test.tsx`, `scripts/walk/<area>.ts`, its migration block, its undo files, and `docs/specs/tempo-wave/<area>.md` for its results.
@@ -284,16 +294,34 @@ A builder never marks its own work as passed. **PASS** means a tester signed in,
 
 After each merge the lead runs install, lint, typecheck, tests, scans, build, every migration and its undo on a real local Postgres, then the walk, and looks at the screenshots. Each failure becomes work in the next loop.
 
-## 11. Later
+## 11. OpenMan, the reference for agent work (AMIT, 24 December)
+
+[OpenMan](https://github.com/nickvasilescu/openman) is an open-source agent workspace, MIT licence, version 0.1. Its names and logos are trademarks and stay out. It runs on Orgo computers, bills through Orgo and offers no own-key choice, so Tempo takes the ideas, not the base. Any copied code needs the lead's yes and its notice in `THIRD-PARTY-NOTICES.md`.
+
+| OpenMan has | In Tempo |
+|---|---|
+| Tasks that plan, run and ask first, with follow-ups | Goal 8, jobs |
+| Projects with shared instructions and files | Goal 9, rooms with one brief. Files in a brief: wave 3 if time allows |
+| Automations on a schedule or a trigger | NEXT: "do this every morning", built on the jobs tick. First new branch after goals 9 to 14 |
+| Skills from a library | NEXT |
+| Connectors to apps, and custom MCP | NEXT, through Executor. The calendar comes first, read only |
+| Slides, documents, charts | NEXT: a job can hand back a page. Slides later |
+| Its own cloud computer with a live screen and take-over | LATER, goal 15 |
+| Meeting notes, agent email and phone, building websites, public API | LATER |
+
+**Goal 15 (LATER):** a cloud computer for each person, where agents work and the person can watch and take over. It costs money for each person, so it needs Amit's yes on a provider and a price.
+
+## 12. Later
 
 Habits and routines, tone check and rewrite, reminders with more personality, Notion-style databases and tables, DeerFlow as the job engine.
 
-## 12. Not this weekend
+## 13. Not this weekend
 
 Payments, live two-way voice calls, study tools, the guide controlling a computer, deploys, store builds, `apps/mobile`, changes to `convex/`, new Hebrew screens, phone calls on the person's behalf. Pages have blocks, checklists and links, and no databases yet (DECISION).
 
-## 13. Open for Amit
+## 14. Open for Amit
 
 1. ANSWERED 24 December: testers open the regular Tempo site. Sign-up is open to anyone, through the waiting list. Putting it live still needs his yes, once it has passed.
-1. Which OpenMausBot features Tempo must have. He will send a list.
+1. ANSWERED 24 December: the agent features he meant are OpenMan's, section 11.
+1. Which one of the NEXT rows in section 11 comes first.
 2. Any DECISION line above that is wrong.
