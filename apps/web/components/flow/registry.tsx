@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
 import { AgentMap } from "./AgentMap";
@@ -25,11 +26,12 @@ import "./areas/updates.css";
 import "./areas/keys.css";
 import "./areas/guide.css";
 
-/** The list, or one room after `go("rooms", id)`. The address stays /rooms, so a reload shows the list. */
+/** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
-  const { id, mock } = useFlow();
+  const { screen, id, mock } = useFlow();
   if (mock) return <Empty>Rooms are off in practice.</Empty>;
-  return id ? <RoomScreen key={id} id={id} /> : <RoomsScreen />;
+  if (screen === "needsYou") return <NeedsYouScreen />;
+  return screen === "room" ? <RoomScreen key={id} id={id} /> : <RoomsScreen />;
 }
 
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
@@ -80,6 +82,8 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "jobs":
       return <Jobs />;
     case "rooms":
+    case "room":
+    case "needsYou":
       return <Rooms />;
     case "agentMap":
       return <AgentMap />;

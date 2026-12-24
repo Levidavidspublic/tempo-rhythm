@@ -37,6 +37,7 @@ const SCREENS: [Screen, string, string][] = [
   ["agentMap", "/agents", "Who is doing what"],
   ["aiKeys", "/settings/ai-keys", "AI providers"],
   ["guide", "/guide", "Guide"],
+  ["needsYou", "/needs-you", "Needs you"],
 ];
 const NEW_POSTS = [
   "/api/flow/rooms",
@@ -55,7 +56,7 @@ function draw(screen: Screen, node: Parameters<typeof renderToStaticMarkup>[0], 
   );
 }
 
-describe("the four wave 3 screens", () => {
+describe("the wave 3 screens", () => {
   test.each(SCREENS)("%s opens at %s for an approved session only", async (key, path, name) => {
     expect(routes[key]).toMatchObject({ path, en: name, he: name });
     expect(resolve(path)?.screen).toBe(key);
@@ -73,27 +74,63 @@ describe("the four wave 3 screens", () => {
     // Without a page file Next.js answers 404 after the proxy.
     expect(existsSync(join(ROOT, `apps/web/app/(tempo)${path}/page.tsx`))).toBe(true);
   });
-  test("the menu's list of destinations has all four", () => {
+  test("the menu's list of destinations has all five, and no single room", () => {
     const menu = draw("command", createElement(Explore));
     for (const [, , name] of SCREENS) expect(menu).toContain(`>${name}<`);
+    expect(menu).not.toContain(">Room<");
   });
   // The live rooms list needs the Next.js router, so the walk checks that one in a browser.
   test.each([
     ["agentMap", "No agents are working"],
     ["aiKeys", 'data-testid="aik-form"'],
     ["guide", "The guide isn’t here yet"],
+    ["needsYou", 'data-component="NeedsYou"'],
+    ["room", "<output"],
   ] as [Screen, string][])("%s draws its own screen", (key, words) => {
     expect(draw(key, createElement(Content, { screen: key }))).toContain(words);
   });
-  test("practice draws neither rooms nor keys, so it never calls the server", () => {
-    expect(draw("rooms", createElement(Content, { screen: "rooms" }), true)).toContain("Rooms are off in practice.");
+  test("practice draws no rooms and no keys, so it never calls the server", () => {
+    for (const key of ["rooms", "room", "needsYou"] as Screen[])
+      expect(draw(key, createElement(Content, { screen: key }), true)).toContain("Rooms are off in practice.");
     expect(draw("aiKeys", createElement(Content, { screen: "aiKeys" }), true)).toContain(
       "AI providers are off in practice."
     );
   });
-  test("a single room and the needs-you list stay closed", async () => {
-    for (const path of [`/rooms/${A}`, "/needs-you"])
+  test("one room opens at its own address, for an approved session only", async () => {
+    const path = `/rooms/${A}`;
+    expect(routes.room).toMatchObject({ path: "/rooms/:id", en: "Room", he: "Room" });
+    expect(betaRoute(path)).toMatchObject({ screen: "room", id: A });
+    for (const method of ["GET", "HEAD"]) {
+      expect(passed(await betaProxy(request(path, method), session("approved")))).toBe(true);
+      for (const status of ["pending", "revoked"])
+        expect((await betaProxy(request(path, method), session(status))).status).toBe(404);
+    }
+    expect((await betaProxy(request(path), async () => null)).status).toBe(307);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"])
+      expect((await betaProxy(request(path, method), session("approved"))).status, method).toBe(404);
+    expect(existsSync(join(ROOT, "apps/web/app/(tempo)/rooms/[id]/page.tsx"))).toBe(true);
+  });
+  test("only an id opens a room: nothing wider", async () => {
+    for (const path of [
+      "/rooms/",
+      "/rooms/new",
+      "/rooms/agent-reply",
+      `/rooms/${A}/`,
+      `/rooms/${A}/x`,
+      `/rooms/${A}%2fx`,
+      `/rooms/${A}%0a`,
+      `/rooms/x${A}`,
+      `/rooms/${A}0`,
+      `/rooms/${A.toUpperCase()}`,
+      `/rooms/${A.replaceAll("-", "")}`,
+      `/Rooms/${A}`,
+      `/x/rooms/${A}`,
+      `/api/rooms/${A}`,
+    ]) {
       expect((await betaProxy(request(path), session("approved"))).status, path).toBe(404);
+      for (const status of ["pending", "revoked"])
+        expect(passed(await betaProxy(request(path), session(status))), status + path).toBe(false);
+    }
   });
 });
 

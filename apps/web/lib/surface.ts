@@ -203,10 +203,14 @@ export const HIDDEN_FROM_PENDING: ReadonlySet<string> = new Set([
   "/chat",
   "/jobs",
   "/rooms",
+  "/needs-you",
   "/agents",
   "/settings/ai-keys",
   "/guide",
 ]);
+
+/** One room's address, an id and nothing else. Hidden in the same way. */
+export const ROOM_PATH = /^\/rooms\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** The wake-up address. A scheduler calls it, so it has a secret header and no session. */
 export const TICK_PATH = "/api/flow/tick";

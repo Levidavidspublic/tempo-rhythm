@@ -532,7 +532,7 @@ const destinations = [...betaScreens].filter(
 	(key) => key !== "onboarding" && !routes[key].path.includes(":"),
 );
 /** Screens that a pending account gets 404 for. */
-const hidden: Screen[] = ["chat", "jobs", "rooms", "agentMap", "aiKeys", "guide"];
+const hidden: Screen[] = ["chat", "jobs", "rooms", "room", "needsYou", "agentMap", "aiKeys", "guide"];
 // Some are also steps of the older shell below, so here they get their own names.
 const menuLabel = (key: Screen) => (hidden.includes(key) ? "menu " + routes[key].path.slice(1) : routes[key].path.slice(1));
 const screens = destinations.map(menuLabel);
@@ -563,9 +563,12 @@ const steps = wanted.length ? [
 	"beta chat",
 	"beta chat answer",
 	"beta rooms",
+	"beta create room",
+	"beta room reload",
+	"beta room from the list",
+	"beta room other account",
+	"beta needs-you",
 	"beta settings/ai-keys",
-	"closed needs-you",
-	"closed room page",
 	"wave 3 unknown op",
 	"proposal accept",
 	"proposal undo",
@@ -778,7 +781,8 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		async () => {
 			// Still signed in as the pending account from the step above.
 			for (const key of hidden.slice(2)) {
-				const response = await page.goto(beta + routes[key].path);
+				const path = routes[key].path.replace(":id", crypto.randomUUID());
+				const response = await page.goto(beta + path);
 				if (response?.status() !== 404) throw Error("HTTP " + response?.status() + " " + routes[key].path);
 				await expect(page.locator(".tf")).toHaveCount(0);
 			}
@@ -911,12 +915,74 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"beta chat",
 	);
-	// The two that call the server when they open: they load, and their API answers.
+	// These call the server when they open: they load, and their API answers.
 	await step("beta rooms", async () => {
 		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rooms");
 		await flow("rooms");
 		assert.equal((await answered).status(), 200);
 		await button("New room").waitFor();
+	});
+	const roomTitle = `Walk room ${width}`;
+	const roomOpen = async () => {
+		await page.locator('.tf[data-screen="room"]').waitFor();
+		await ready();
+		await page.locator("[data-component=RoomView] h1").filter({ hasText: roomTitle }).waitFor();
+		if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow room");
+	};
+	let roomPath = "";
+	await step(
+		"beta create room",
+		async () => {
+			await button("New room").click();
+			await page.getByLabel("Room name").fill(roomTitle);
+			await button("Create room").click();
+			await expect(page).toHaveURL(/\/rooms\/[0-9a-f-]{36}$/);
+			roomPath = new URL(page.url()).pathname;
+			await roomOpen();
+		},
+		"beta rooms",
+	);
+	await step(
+		"beta room reload",
+		async () => {
+			const response = await page.reload();
+			if (response?.status() !== 200) throw Error("HTTP " + response?.status());
+			await expect(page).toHaveURL(beta + roomPath);
+			await roomOpen();
+		},
+		"beta create room",
+	);
+	await step(
+		"beta room from the list",
+		async () => {
+			await flow("rooms");
+			await page.getByRole("link", { name: roomTitle }).click();
+			await expect(page).toHaveURL(beta + roomPath);
+			await roomOpen();
+		},
+		"beta create room",
+	);
+	await step(
+		"beta room other account",
+		async () => {
+			const title = `Private room ${width}`;
+			const [theirs] = await server.db`insert into rooms (user_id, title) values (${other.id}, ${title}) returning id`;
+			await open("rooms/" + theirs.id);
+			// The screen says that it isn't here, with a way back.
+			await page.locator(".tf .content [role=alert]").waitFor();
+			await page.locator(".tf").getByRole("link", { name: "All rooms" }).waitFor();
+			await expect(page.locator("[data-component=RoomView]")).toHaveCount(0);
+			await expect(page.getByText(title)).toHaveCount(0);
+			await server.db`delete from rooms where id = ${theirs.id}`;
+		},
+		"beta rooms",
+	);
+	await step("beta needs-you", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rooms");
+		await flow("needs-you");
+		assert.equal((await answered).status(), 200);
+		await page.locator("[data-component=NeedsYou] h1").waitFor();
+		await expect(page.locator("[data-component=ApprovalCard]")).toHaveCount(0);
 	});
 	await step("beta settings/ai-keys", async () => {
 		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/ai-keys");
@@ -924,11 +990,6 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		assert.equal((await answered).status(), 200);
 		await page.getByTestId("aik-empty").waitFor();
 	});
-	for (const [label, path] of [["needs-you", "needs-you"], ["room page", "rooms/" + crypto.randomUUID()]])
-		await step("closed " + label, async () => {
-			const response = await page.goto(beta + "/" + path);
-			if (response?.status() !== 404) throw Error("HTTP " + response?.status());
-		});
 	await step("wave 3 unknown op", async () => {
 		await flow("today");
 		for (const key of wave3Areas)

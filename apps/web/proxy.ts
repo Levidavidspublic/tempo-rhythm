@@ -28,6 +28,7 @@ import {
   HIDDEN_FROM_PENDING,
   isBetaStaticAsset,
   requestSurface,
+  ROOM_PATH,
   TICK_PATH,
 } from "./lib/surface";
 
@@ -196,7 +197,8 @@ export async function betaProxy(
   }
   if (access !== "approved") {
     // Someone who is signed in but not approved is not told that these screens exist.
-    if (access !== "signed-out" && HIDDEN_FROM_PENDING.has(pathname)) return closed();
+    if (access !== "signed-out" && (HIDDEN_FROM_PENDING.has(pathname) || ROOM_PATH.test(pathname)))
+      return closed();
     const response =
       reading && !apiRequest
         ? NextResponse.redirect(
