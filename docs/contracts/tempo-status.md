@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 09:47 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 09:59 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -11,7 +11,7 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
   wave2/tempo-pages building 19e8a2e (Milkdown editor, keeps links, daily page, proposals, restore; Astra; review Opus)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
-  wave2/tempo-coach reviewing 4823ee8 (only the two items left: replaced facts that differ in an underscore or dot, repeated durations and bold lists as steps; Opus; Astra review running)
+  wave2/tempo-coach fixing 4823ee8 (Astra review FAIL 2: apostrophe variants, more repeat words and word-numbered lists; fix round 1 of 2 left; Opus)
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
@@ -20,10 +20,11 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
   wave3/tempo-base building 610b2b6 (doors for rooms, updates, keys, guide: own files, menu entries, proxy paths, operation tables; Opus; review Astra)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK restarting on 610b2b6 (5d9134d tree plus the link fix; private address, same data; real model, $5 a day)
+TEST LINK up on 610b2b6 since 09:58 (private, same address and data; real model, $5 a day, limit proved again; key in 0 files). Waiting for the supervising chat's check before Amit gets it
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+09:59 link up on 610b2b6. Coach review FAIL 2: each round a new spelling slips past a rule that tries to read English. DECISION: refuse too much, never too little. Wording compares only case and spaces, nothing else mapped. A step passes only as one sentence, no list shape, no repeat word, one time amount of 2 minutes or less; anything else retries, then the safe fallback. Fix round 1 started. Walk on 5d9134d: timeouts on different today/reach steps each run at load 19 to 22; treated as load, recheck when quieter
 09:47 merged fix/tempo-link-front at 0873000 (610b2b6; Astra review PASS: through a forwarder that needs its own cookie, sign-in reaches Today at 390 and 1280, no cookie goes to another origin, no path opened). Link restarting on 610b2b6. wave2/tempo-coach DONE at 4823ee8, Astra review running. wave3/tempo-base started in the free slot. Today and reach walk rerun on 5d9134d: today timed out again under load (three times step), being looked at
 09:32 merged-tree check 5d9134d: install, lint, typecheck, full test, scans, build exit 0; walk 258 PASS, 7 FAIL, 17 NOT RUN. Besides the 4 known: reach start (both widths) and today two tabs (1280), with the machine at load 17 to 22 on 8 cores. Rerunning only today and reach to tell load from a bug. Supervising chat 09:33: motion references (contract section 8) are ideas for wave 3 polish only
 09:04 coach re-review 2 FAIL 2 on its last try, parked like pages; wave2/tempo-coach started from f4081f2 for the two items left. The supervising chat tried the link: works on the machine (sign-in, tasks, Suggest my day, a real DeepSeek answer), but through the private HTTPS address sign-in ends on "We couldn't verify access" because InsForge calls go without the address's cookie. fix/tempo-link-front started (also books DeepSeek at its real price, not the safe fallback). Merged-tree check 5d9134d: install to build exit 0, walk running
