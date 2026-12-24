@@ -54,7 +54,7 @@ export function CoachThread({
     if (panel || props.help) return;
     if (following.current) bottom();
     else if (last?.role === "assistant") mark(true);
-  }, [last, panel, phase, props.help, bottom]);
+  }, [last, panel, props.help, bottom]);
   useLayoutEffect(() => {
     if (panel && thread.current) thread.current.scrollTop = 0;
   }, [panel]);
@@ -164,7 +164,7 @@ export function CoachThread({
                     <div className="coach-used">
                       <span>
                         Used {turn.sources?.length ? "sources" : "this chat"}
-                        {turn.meta ? " · " + effort[turn.meta.intensity] : ""}
+                        {turn.meta ? ` · ${effort[turn.meta.intensity]}` : ""}
                         {turn.meta?.byok ? " · your key" : ""}
                       </span>
                       {turn.sources?.length ? <SourceChips sources={turn.sources} /> : null}

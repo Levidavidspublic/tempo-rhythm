@@ -43,7 +43,8 @@ export function shortName(name: string) {
 
 function ChatRow({ storageKey, chat, active, now, actionLabel, onOpen, onAction }: RowProps) {
   const { t, lang } = useLocale();
-  const key = storageKey + ":name:" + chat.id;
+  const nameId = useId();
+  const key = `${storageKey}:name:${chat.id}`;
   const [alias, rename] = useState(() => {
     try {
       return storageKey ? localStorage.getItem(key) : null;
@@ -73,9 +74,16 @@ function ChatRow({ storageKey, chat, active, now, actionLabel, onOpen, onAction 
             }
           }}
         >
-          <label>
+          <label htmlFor={nameId}>
             Chat name on this device (up to five words)
-            <Input name="name" dir="auto" required maxLength={80} defaultValue={title} />
+            <Input
+              id={nameId}
+              name="name"
+              dir="auto"
+              required
+              maxLength={80}
+              defaultValue={title}
+            />
           </label>
           {failed && <p role="alert">This browser couldn’t save that name.</p>}
           <div className="line">

@@ -45,15 +45,17 @@ function ChecklistView({ title, items }: { title: string; items: readonly string
         {list.map((item, i) => (
           <li key={`${i}-${item}`} style={{ marginTop: 4 }}>
             <label
+              htmlFor={`${titleId}-item-${i}`}
               style={{
                 display: "flex",
                 gap: 8,
                 alignItems: "flex-start",
-                minHeight: 32,
+                minHeight: 44,
                 cursor: "pointer",
               }}
             >
               <Checkbox
+                id={`${titleId}-item-${i}`}
                 checked={done[i] ?? false}
                 onCheckedChange={(checked) => {
                   const on = checked === true;

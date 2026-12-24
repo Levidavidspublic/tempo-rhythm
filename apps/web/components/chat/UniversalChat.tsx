@@ -551,7 +551,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     return () => {
       live = false;
     };
-  }, [t, practice]);
+  }, [practice]);
 
   const loadChats = useCallback(
     async (q: string) => {
