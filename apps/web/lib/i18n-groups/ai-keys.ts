@@ -37,6 +37,7 @@ export const en = {
   "aik.err.badInput": "Fill in the name, the key and at least one model.",
   "aik.err.broken": "This saved key can't be opened. Remove it and add it again.",
   "aik.err.full": "You have 20 keys. Remove one first.",
+  "aik.err.stale": "This key was changed somewhere else. Here it is as it is now.",
   "aik.err.generic": "That didn't work. Try again in a moment.",
   "aik.provider.deepinfra": "DeepInfra",
   "aik.provider.together": "Together",

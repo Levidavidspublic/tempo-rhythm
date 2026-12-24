@@ -18,6 +18,7 @@ export type AiKeyRow = {
   base_url: string;
   models: string[];
   hint: string;
+  version?: number;
 };
 
 export const PROVIDER_IDS = [
@@ -45,6 +46,7 @@ const ERROR_KEYS: Record<string, MessageKey> = {
   bad_input: "aik.err.badInput",
   sealed_broken: "aik.err.broken",
   full: "aik.err.full",
+  stale: "aik.err.stale",
 };
 
 export function errorKey(code: unknown): MessageKey {
@@ -338,7 +340,10 @@ export function AiKeys() {
       onRemove={async (id) => {
         setBusy(id);
         try {
-          await call({ op: "remove", id });
+          // A key that was replaced since this list was drawn stays. Without a version, 0 never matches.
+          const version = keys?.find((k) => k.id === id)?.version ?? 0;
+          const out = await call({ op: "remove", id, version });
+          setFormError(out.code ? errorKey(out.code) : null);
           await load();
         } catch {
           setFormError("aik.err.generic");

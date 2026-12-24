@@ -35,6 +35,8 @@ export type AiKeyView = {
   created_at: number;
   /** Send it back with replace or remove, and a row that changed since answers `stale`. */
   version: number;
+  /** Still what the form made that sent it: nobody replaced it since. */
+  as_sent: boolean;
 };
 
 type Deps = {
@@ -58,6 +60,7 @@ function view(k: Record<string, unknown>): AiKeyView {
     hint: String(k.hint ?? ""),
     created_at: Number(k.created_at) || 0,
     version: Number(k.version) || 1,
+    as_sent: k.as_sent === true,
   };
 }
 
@@ -71,6 +74,13 @@ function secretOf(v: unknown): string {
 function idOf(v: unknown): string {
   if (typeof v !== "string" || !validId(v)) throw new ByokError("bad_input");
   return v;
+}
+
+/** Which send of one form this is: 1, 2, 3. The database takes a changed form only from a later send. */
+function turnOf(v: unknown): { turn?: number } {
+  if (v === undefined) return {};
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 1_000_000) throw new ByokError("bad_input");
+  return { turn: v };
 }
 
 const seen = (a: Record<string, unknown>) => (Number.isInteger(a.version) ? { version: a.version } : {});
@@ -140,17 +150,19 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
     if (a.op === "add") {
       const form = formOf(a);
       const secret = secretOf(a.key);
-      // The form's own id. A double tap sends it twice and makes one key. With other content it answers `changed`.
+      // The form's own id. A double tap sends it twice and makes one key. A later turn with other content takes the
+      // place of what this same form made. If somebody changed or removed that since, it answers `changed`.
       const once = a.once === undefined ? null : idOf(a.once);
+      const turn = turnOf(a.turn);
       // Fail closed before anything is stored.
       const key = await serverKey(env);
       const id = once ?? (deps.newId ? deps.newId() : crypto.randomUUID());
       const sealed = await seal(key, u, id, secret);
       const mark = await markOf(env, u, id, [form.provider, form.label, form.base_url, form.models, secret]);
-      const out = await db("ai_key", { u, op: "add", a: { id, ...form, sealed, hint: hintOf(secret), mark } });
+      const out = await db("ai_key", { u, op: "add", a: { id, ...form, sealed, hint: hintOf(secret), mark, ...turn } });
       if (out.changed) throw new ByokError("changed");
       if (out.full) return { error: "Up to 20 keys. Remove one first.", code: "full" };
-      return { id };
+      return out.replaced ? { id, replaced: true } : { id };
     }
     if (a.op === "replace") {
       const id = idOf(a.id);

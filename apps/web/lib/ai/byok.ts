@@ -40,7 +40,7 @@ const PLAIN: Readonly<Record<ByokErrorCode, string>> = {
   sealed_broken: "This saved key can't be opened. Remove it and add it again.",
   missing: "That key is no longer here.",
   stale: "This key changed since you opened it. Look at it again, then try once more.",
-  changed: "This form was already saved with something else in it.",
+  changed: "What this form saved before was changed since. Nothing was saved now.",
 };
 
 export class ByokError extends Error {

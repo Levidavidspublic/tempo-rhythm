@@ -6,7 +6,7 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { Button, Empty, Field, useFlow, value } from "./ui";
 
 /** What the list does not say: a custom key's address, and the version that a change sends back. */
-type Saved = Pick<AiKeyView, "id" | "base_url" | "version">;
+type Saved = Pick<AiKeyView, "id" | "base_url" | "version" | "as_sent">;
 type Answer = Record<string, unknown> & { code?: string; ok?: boolean; reason?: string };
 /** What the person typed, and the field that a failure is about. */
 type FieldName = "key" | "models" | "address";
@@ -71,12 +71,19 @@ function tied(name: FieldName, note: Note | undefined, help?: string) {
     "aria-describedby": [help, wrong && `keys-note-${note.row}`].filter(Boolean).join(" ") || undefined,
   };
 }
+const ELSEWHERE = "The key you sent before was changed somewhere else. Nothing was saved now.";
+const REPLACED = `${ELSEWHERE} To use what you typed, press Replace on that key.`;
+const GONE =
+  "The key you sent before was removed somewhere else. Nothing was saved now. To connect it again, press “Save it as a new key”.";
 const PRACTICE = "This copy of Tempo answers with a practice model, so the key was not tried.";
 
 type Call = (op: string, input?: Record<string, unknown>) => Promise<Answer>;
-/** The number of the form that is being sent, and whether an answer to it was lost on the way. */
-export type Submission = { id: string; lost: boolean };
-export const submission = (): Submission => ({ id: crypto.randomUUID(), lost: false });
+/**
+ * The number of the form that is being sent, how often it was sent, and whether an answer to it was lost on the way.
+ * `spent`: somebody changed or removed what it made, so it never writes again.
+ */
+export type Submission = { id: string; turn: number; lost: boolean; spent?: boolean };
+export const submission = (): Submission => ({ id: crypto.randomUUID(), turn: 0, lost: false });
 
 /** Tries a key before it is saved. The code when it does not work, or null. */
 async function refused(call: Call, input: Record<string, unknown>) {
@@ -88,8 +95,9 @@ async function refused(call: Call, input: Record<string, unknown>) {
 
 /**
  * Tries a new key, then saves it. The number stays the same until a save is answered, also when the person changes the
- * form. The database takes a number once, so a first save that arrives late can't make a second key. When it says
- * `changed`, the first save did arrive: then this one takes its place, with the version it has now.
+ * form. The database makes one row for a number, and decides alone, in the statement that writes:
+ * the same form again is the key that is there; a changed form takes the place of what this same form made (`replaced`);
+ * and when somebody else changed or removed that row, nothing is written (`changed`), however often the form is sent.
  * `code` is set when the server did not make the change.
  */
 export async function connect(
@@ -97,31 +105,26 @@ export async function connect(
   input: Record<string, unknown>,
   call: Call = callKeys
 ): Promise<{ next: Submission; code?: string; said?: Said; stays?: boolean }> {
-  const first = async () => ((await call("list")).keys as Saved[]).find((k) => k.id === form.id);
+  const sent = async () => ((await call("list")).keys as Saved[]).find((k) => k.id === form.id);
   const { practice, wrong } = await refused(call, input);
   if (wrong) {
     // Say what is true: the save whose answer was lost may be there.
-    const stays = form.lost && Boolean(await first());
-    const text = `${why(wrong, firstModel(String(input.models)))} ${stays ? "What you sent before was saved after all. It stays until a new try works." : "Nothing was saved."}`;
+    const there = form.lost ? await sent() : undefined;
+    const rest = !there ? "Nothing was saved." : there.as_sent ? "What you sent before was saved after all. It stays until a new try works." : ELSEWHERE;
+    const text = `${why(wrong, firstModel(String(input.models)))} ${rest}`;
     const field = fieldFor(wrong, input.provider === "custom" ? ["key", "models", "address"] : ["key", "models"]);
-    return { next: form, stays, said: { text, wrong: true, field } };
+    return { next: form, stays: Boolean(there), said: { text, wrong: true, field } };
   }
   const working = practice ? PRACTICE : "The key works.";
   // Until an answer comes, nobody knows whether it was saved.
   form.lost = true;
-  let { code } = await call("add", { ...input, once: form.id });
-  if (code === "changed") {
-    const before = await first();
-    if (before) {
-      ({ code } = await call("replace", { ...input, id: before.id, version: before.version }));
-      if (code) return { next: form, code };
-      return { next: submission(), said: { text: `Connected. What you sent before was saved too, and this took its place. ${working}` } };
-    }
-    // It was saved and removed again. This is a new key.
-    Object.assign(form, submission(), { lost: true });
-    ({ code } = await call("add", { ...input, once: form.id }));
-  }
+  form.turn += 1;
+  const { code, replaced } = await call("add", { ...input, once: form.id, turn: form.turn });
+  if (code === "changed")
+    return { next: { ...form, spent: true }, stays: true, said: { text: (await sent()) ? REPLACED : GONE, wrong: true } };
   if (code) return { next: { ...form, lost: false }, code };
+  if (replaced)
+    return { next: submission(), said: { text: `Connected. What you sent before was saved too, and this took its place. ${working}` } };
   return { next: submission(), said: { text: practice ? `Saved. ${working}` : `Connected. ${working}` } };
 }
 
@@ -132,6 +135,7 @@ function KeyForm({
   name,
   custom,
   another,
+  apart,
   busy,
   note,
   send,
@@ -139,20 +143,25 @@ function KeyForm({
   name: string;
   custom: boolean;
   another: boolean;
+  apart: boolean;
   busy: boolean;
   note?: Note;
-  send: (form: { label: string; key: string; models: string; baseUrl?: string }) => Promise<boolean>;
+  send: (form: { label: string; key: string; models: string; baseUrl?: string }, asNew: boolean) => Promise<boolean>;
 }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const sent = await send({
-      label: value(data, "label") || name,
-      key: value(data, "key"),
-      models: value(data, "models"),
-      ...(custom && { baseUrl: value(data, "address") }),
-    });
+    const asNew = (event.nativeEvent as SubmitEvent).submitter?.dataset.new !== undefined;
+    const sent = await send(
+      {
+        label: value(data, "label") || name,
+        key: value(data, "key"),
+        models: value(data, "models"),
+        ...(custom && { baseUrl: value(data, "address") }),
+      },
+      asNew
+    );
     if (sent) form.reset();
   }
   // As it was when the form opened, so no new field appears under someone's hands.
@@ -173,6 +182,11 @@ function KeyForm({
       <Button type="submit" className="primary" aria-disabled={busy || undefined}>
         {busy ? "Trying the key…" : "Try it and connect"}
       </Button>
+      {apart && (
+        <Button type="submit" data-new="" aria-disabled={busy || undefined}>
+          Save it as a new key
+        </Button>
+      )}
     </form>
   );
 }
@@ -286,7 +300,7 @@ export const removed = (name: string, rows: Pick<ProviderRow, "connected">[]) =>
 
 type RowActions = {
   toggle: (id: string) => void;
-  add: (row: ProviderRow, form: Record<string, unknown>) => Promise<boolean>;
+  add: (row: ProviderRow, form: Record<string, unknown>, asNew: boolean) => Promise<boolean>;
   test: (row: ProviderRow, key: ProviderKey) => void;
   replace: (row: ProviderRow, key: ProviderKey, secret: string) => Promise<boolean>;
   remove: (row: ProviderRow, key: ProviderKey) => void;
@@ -296,6 +310,7 @@ type RowActions = {
 export function Provider({
   row,
   open,
+  apart = false,
   busy,
   note,
   saved,
@@ -303,6 +318,8 @@ export function Provider({
 }: {
   row: ProviderRow;
   open: boolean;
+  /** Somebody else changed what this row's form made. It can still be saved as a key of its own, when the person says so. */
+  apart?: boolean;
   busy: boolean;
   note?: Note;
   saved: Map<string, Saved>;
@@ -339,7 +356,12 @@ export function Provider({
                     busy={busy}
                     note={note?.item === item.id ? note : undefined}
                     test={() => act.test(row, item)}
-                    replace={(secret) => act.replace(row, item, secret)}
+                    replace={async (secret) => {
+                      const right = await act.replace(row, item, secret);
+                      // The form that was too late has nothing left to do.
+                      if (right && apart) setMore(false);
+                      return right;
+                    }}
                     remove={() => act.remove(row, item)}
                   />
                 ))}
@@ -352,12 +374,13 @@ export function Provider({
                 name={row.name}
                 custom={custom}
                 another={row.connected}
+                apart={apart}
                 busy={busy}
                 note={note?.item ? undefined : note}
-                send={async (input) => {
+                send={async (input, asNew) => {
                   // The form stays until a key is in, also when the row turns out to be connected already.
                   setMore(true);
-                  const right = await act.add(row, input);
+                  const right = await act.add(row, input, asNew);
                   if (right) setMore(false);
                   return right;
                 }}
@@ -389,6 +412,8 @@ function Providers() {
   const [busy, setBusy] = useState(false);
   /** State is one draw late for the second of two quick taps. This is not. */
   const working = useRef(false);
+  /** The row whose form came after somebody else's change. */
+  const [apart, setApart] = useState<string>();
   /** The number of the form that is being sent. */
   const sending = useRef(submission());
   const list = useRef<HTMLUListElement>(null);
@@ -396,10 +421,9 @@ function Providers() {
   const follow = useRef<string>(undefined);
 
   const load = useCallback(async () => {
-    const [{ providers }, mine] = await Promise.all([
-      callFlow<{ providers: ProviderRow[] }>("keys" as FlowArea, "providers"),
-      callKeys("list"),
-    ]);
+    // The versions first. If a key changes between the two, the version is the older one, and it is `stale` when it is used.
+    const mine = await callKeys("list");
+    const { providers } = await callFlow<{ providers: ProviderRow[] }>("keys" as FlowArea, "providers");
     setSaved(new Map((mine.keys as Saved[]).map((k) => [k.id, k])));
     setRows(providers);
     setLost(false);
@@ -450,9 +474,13 @@ function Providers() {
     setBusy(false);
     return !said.wrong;
   }
+  /** The version that the person sees. A key without one was added after the list was read: 0 is always `stale`. */
+  const version = (id: string) => saved.get(id)?.version ?? 0;
   /** The person changed this saved key on purpose, so a form that is sent again is not about it any more. */
   function settled(id: string) {
-    if (sending.current.id === id) sending.current = submission();
+    if (sending.current.id !== id) return;
+    sending.current = submission();
+    setApart(undefined);
   }
   /** A change that the server did not make. The list is loaded again, because it may be old. */
   async function notMade(code: string): Promise<Said> {
@@ -463,14 +491,20 @@ function Providers() {
   const act: RowActions = {
     toggle(id) {
       setNote(undefined);
+      // What was typed is gone with the form, so the next one is a new one.
+      if (sending.current.spent) sending.current = submission();
+      setApart(undefined);
       setOpen(open === id ? undefined : id);
     },
-    add: (row, form) =>
+    add: (row, form, asNew) =>
       change(
         row.id,
         async () => {
+          if (asNew && sending.current.spent) sending.current = submission();
           const { next, code, said, stays } = await connect(sending.current, { ...form, provider: row.id });
           sending.current = next;
+          if (next.spent) setApart(row.id);
+          else if (!said?.wrong && !code) setApart(undefined);
           if (code || !said) {
             const has: FieldName[] = row.id === "custom" ? ["key", "models", "address"] : ["key", "models"];
             return { ...(await notMade(String(code))), field: fieldFor(code, has) };
@@ -493,7 +527,7 @@ function Providers() {
         const item = key.id;
         const { practice, wrong } = await refused(callKeys, { id: item, key: secret });
         if (wrong) return { text: `${why(wrong, key.models[0])} The old key stays.`, wrong: true, field: fieldFor(wrong, ["key"]), item };
-        const { code } = await callKeys("replace", { id: item, key: secret, version: saved.get(item)?.version });
+        const { code } = await callKeys("replace", { id: item, key: secret, version: version(item) });
         if (code) return { ...(await notMade(code)), field: fieldFor(code, ["key"]), item };
         settled(item);
         await load();
@@ -503,7 +537,7 @@ function Providers() {
       void change(
         row.id,
         async () => {
-          const { code } = await callKeys("remove", { id: key.id, version: saved.get(key.id)?.version });
+          const { code } = await callKeys("remove", { id: key.id, version: version(key.id) });
           if (code) return notMade(code);
           settled(key.id);
           return { text: removed(row.id === "custom" ? key.label : row.name, await load()) };
@@ -537,6 +571,7 @@ function Providers() {
                 key={row.id}
                 row={row}
                 open={open === row.id}
+                apart={apart === row.id}
                 busy={busy}
                 note={note?.row === row.id ? note : undefined}
                 saved={saved}
