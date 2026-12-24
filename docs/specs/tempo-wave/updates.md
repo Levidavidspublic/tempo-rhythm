@@ -117,3 +117,50 @@ I also broke the migration on purpose in nine ways, such as no owner check, no `
 - Executor jobs that wait for a yes outside a room are not on this screen. They stay on "Needs you".
 - The empty sentence starts with "No agents are working" because `tempo-wave3-base.test.tsx` looks for it.
 - The known test `wave-jobs.test.tsx`, "a corrected retry", was not run here. It imports no file that I changed.
+
+## Fix round 1
+
+attempt: 2 of 3. Answers the review of `a3dc052` (FAIL 4). `proto/tempo-wave-20261223` at `dfd6a4f` was merged first, without a conflict. Checks ran on `051bde7`. Only this document changed after that. The tables above describe attempt 1, with the wording and choices brought up to date.
+
+| Point | What changed | Evidence | True |
+|---|---|---|---|
+| M1 an answer between two ticks | The tick saves how many answers it knows for each agent. New ones give one `done` update, or one that says how many. | SQL "Fix round 1, M1", at 15 and at 0 minutes; walk "a short turn in a room", at 0 | true |
+| M2 the draft | It is offered only while it is pending. Otherwise: "You saved it.", "You said not now.", "You took back the draft", or only that it finished. The row on the map also changes when the answer comes after the update. The saved update stays as it was. | SQL "Fix round 1, M2"; walk "a draft answered before the tick" | true |
+| M3 the chosen job | The row passes the job's id with `go("jobs", id)`, as other screens do. Jobs brings it into view, with focus and an outline. A job that is not in the list is fetched alone. One that is gone: "This job no longer exists." Back returns to the map. | unit "Jobs finds the chosen job"; walk "opens the chosen job", "keyboard" | true |
+| M4 every job | The map gives all jobs. "Show older" adds ten resting rows at a time, down to the last. | SQL "Fix round 1, M4"; unit "shows everything that is active"; walk "no job disappears" | true |
+| S1 one order | List and map both follow the sequence. Pages continue from the last update's sequence. | SQL "Fix round 1, S1" and "list", pages of 7 with a clock that went back | true |
+| S2 since when | New field `since` in `map`: when the job, its draft, the agent or its card changed. Not saved: "Last update". | SQL "S2"; unit "waits and rests since the moment" | true |
+
+Every walk step ran at 1280 and 390 and read the saved rows back with a second query.
+
+| Command | Exit | Result |
+|---|---:|---|
+| `bun run lint` | 0 | |
+| `bun run typecheck` | 0 | |
+| `bun test` on `wave-updates`, `wave-jobs`, `tempo-wave-base`, `tempo-wave3-base` | 0 | 145 pass, 0 fail |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0 | 10 pass, 0 fail |
+| migrations, then undo and apply twice | 0 | the same schema each time |
+| every SQL fixture | 0 | 28 of 28 |
+| three scans and `check:notices` | 0 | |
+| the walk, `updates,jobs`, both widths, no `TZ`, run 1 | 1 | 60 PASS, 2 FAIL: "keyboard" at both widths |
+| the walk, run 2 | 0 | 62 PASS, 0 FAIL |
+| `env -u CLAUDECODE bun run test`, run 1 | 1 | 1 fail |
+| the same whole command, run 2 | 0 | 5440 pass, 0 fail, 3 todo in the unit group; every browser suite passes |
+
+- **Walk, run 1:** the screen was right. The draft card inside a job has the same name as the job, so the new check found two parts of the page. It now looks at the job itself.
+- **Full command, run 1:** the browser suites passed. In the unit group 5439 passed and `insforge-sign-out.test.tsx` failed with `EBADF: bad file descriptor, epoll_ctl` while it started a child process. That test does not use a file of this branch. The whole command ran again.
+- **SQL runner:** `tempo-flow.sql` first failed because my runner gave the owner another email than the fixture expects. No fixture changed for it.
+- **Broken on purpose:** eleven faults put into the migration. The new SQL caught nine at first. Two checks were added, and those caught the other two.
+
+**Changed expectations in older tests** (no test removed or skipped):
+1. SQL, an agent that answered and is at work again: two updates instead of one, because M1 wants the answer told. Both sentences are checked.
+2. SQL, order of `list`: by sequence instead of time (S1). The shape of `map` has `since`.
+3. Walk, "Show older" under "What they said" is now looked up inside that part, because the map has such a button too.
+
+**Notes for the lead**
+- `since` is a new field of `AgentNow`, and wave3.md does not list it.
+- An agent that is added and answers before the first tick sees it gets no update for that answer. That follows "nothing about answers from before the agent was first seen".
+- A room saves only when a status was last set. If "resting" is set twice, "Resting since" shows the second time.
+- `before` with a time is a place to start. Pages without a gap need the id, which the screen uses.
+- Jobs still loads the newest 200 drafts. An older draft is not shown under its job. That was so before.
+- UNKNOWN: the cause of the `EBADF` error.
