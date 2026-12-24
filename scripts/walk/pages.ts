@@ -50,7 +50,29 @@ const code = [fence, "js", "Enter", "code", "Enter", fence];
 const pasted = ["## Head", "- [ ] tea", "- [x] milk", fence + "js", "a", "", "b", fence, "Tail"].join("\n");
 const call = newTaskBlock("Call");
 const original = "Hello\n\n- [x] tea\n\n" + tempoFence(call) + "\nTail\n";
+const fragment = "Hello\n\n" + tempoFence(call) + "\nTail\n";
+const intoItem = ["seed", "select tail", "Control+x", "item"];
+const copyEnd = ["seed", "Control+a", "Control+c", "ArrowRight", "Enter"];
+const pasteCases = [
+	{ name: "cut", source: "- [ ] item\n\n" + fragment, keys: [...intoItem, "Control+v"] },
+	{ name: "empty cut", source: "- [ ] item\n\n" + fragment, keys: [...intoItem, "Enter", "Control+v"] },
+	{ name: "copy", source: fragment + "\n- [ ] item\n", keys: ["seed", "Control+a", "Control+c", "item", "Control+v"] },
+	{ name: "nested", source: fragment + "\n- outer\n  - item\n", keys: ["seed", "Control+a", "Control+c", "item", "Control+v"] },
+	{ name: "plain", source: original, keys: [...copyEnd, "Control+Shift+v"] },
+	{ name: "source", source: original, keys: ["seed", "copy source", "Control+End", "Enter", "Control+v"] },
+	{ name: "twice", source: original, keys: [...copyEnd, "Control+v", "Control+End", "Enter", "Control+v"] },
+	{ name: "undo cut", source: original, keys: ["seed", "Control+a", "Control+x", "Control+z", "Control+End", "Enter", "Control+v"] },
+];
 const cases = [
+	...pasteCases.map(({name, keys}) => ({ name: "Task " + name, keys, lines: [] as string[] })),
+	{ name: "S1 check identifier", keys: ["- [ ] __init__"], lines: ["__init__"], boxes: [false] },
+	{ name: "S1 check arithmetic", keys: ["- [ ] 5 * 3 * 2 = 30"], lines: ["5 * 3 * 2 = 30"], boxes: [false] },
+	{ name: "Space between", keys: ["Hello", "clip: big world ", "Z"], lines: ["Hello big world Z"] },
+	{ name: "Space checklist", keys: ["- [ ] tea", "clip: and milk"], lines: ["tea and milk"], boxes: [false] },
+	{ name: "Space only", keys: ["clip:    "], lines: ["    "] },
+	{ name: "Space marked", keys: ["clip: **bold** "], lines: [" bold "] },
+	{ name: "Space multiline", keys: ["clip: first\n\nlast "], lines: [" first", "last "] },
+	{ name: "Heading in checklist", keys: ["- [ ] tea", "paste"], lines: ["tea", "tea", "milk", "a\n\nb", "Tail"], boxes: [false, false, true] },
 	{ name: "M1 Markdown", keys: ["paste"], lines: ["tea", "milk", "a\n\nb", "Tail"], boxes: [false, true] },
 	{ name: "M1 in code", keys: [fence, "Enter", "paste"], lines: [pasted] },
 	{ name: "M2 cut", keys: ["seed", "Control+a", "Control+x", "Control+v"], lines: ["Hello", "tea", "Tail"], boxes: [true] },
@@ -113,8 +135,34 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 			await type("Tail");
 			await press("Control+Home");
 		}
-		if (name.startsWith("M")) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+		const taskCase = pasteCases.find(c => name === "Task " + c.name);
+		const source = taskCase?.source ?? original;
+		const count = name === "Task twice" ? 3 : name.startsWith("Task ") && name.endsWith("cut") && !name.includes("undo") ? 1 : 2;
+		if (taskCase || name.startsWith("Space") || keys.includes("paste") || name.startsWith("M")) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 		for (const key of keys) {
+			if (key.startsWith("clip:")) {
+				await page.evaluate(value => navigator.clipboard.writeText(value), key.slice(5));
+				await press("Control+v");
+				continue;
+			}
+			if (key === "copy source") {
+				await page.getByLabel("Edit the whole page").click();
+				await press("Control+a");
+				await press("Control+c");
+				await editor.locator("p").first().click();
+				continue;
+			}
+			if (key === "select tail") {
+				await editor.getByText("Hello", {exact: true}).click();
+				await press("Home");
+				await press("Control+Shift+End");
+				continue;
+			}
+			if (key === "item") {
+				await editor.getByText("item", {exact: true}).first().click();
+				await press("End");
+				continue;
+			}
 			if (key === "paste") {
 				await page.evaluate(value => navigator.clipboard.writeText(value), pasted);
 				await press("Control+v");
@@ -123,10 +171,10 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 			if (key === "seed") {
 				await page.getByText("Markdown source", { exact: true }).click();
 				await page.getByLabel("Edit the whole page").click();
-				await page.keyboard.insertText(original);
+				await page.keyboard.insertText(source);
 				await expect(editor.locator(".page-tempo")).toHaveText("Call");
 				await save(area);
-				expect(await read()).toBe(original);
+				expect(await read()).toBe(source);
 				await editor.locator("p").first().click();
 				continue;
 			}
@@ -162,7 +210,21 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 		}
 		async function check() {
 			await expect(editor).toHaveCount(1, { timeout: 40000 });
-			if (name === "M1 Markdown") await expect(editor.locator("h2")).toHaveText("Head");
+			if (taskCase) {
+				await expect(editor.locator(":scope > .page-tempo")).toHaveText(Array(count).fill("Call"));
+				await expect(editor.locator("pre, li .page-tempo")).toHaveCount(0);
+				for (const text of ["Hello", "Tail"]) await expect(editor.getByText(text, {exact: true})).toHaveCount(count);
+				if (keys.includes("item")) await expect(editor.locator("li p").filter({hasText: "item"})).toHaveCount(count);
+				if (name === "Task nested") await expect(editor.locator("li li p")).toHaveCount(2);
+				return;
+			}
+			if (name.startsWith("Space")) {
+				expect(await editor.locator("p").allTextContents()).toEqual(lines);
+				if (boxes.length) await expect(editor.locator("li input")).not.toBeChecked();
+				if (name === "Space marked") await expect(editor.locator("strong")).toHaveText("bold");
+				return;
+			}
+			if (name === "M1 Markdown" || name === "Heading in checklist") await expect(editor.locator(":scope > h2")).toHaveText("Head");
 			if (name.startsWith("M2")) {
 				await expect(editor.locator(".page-tempo")).toHaveText(name === "M2 cut" ? ["Call"] : ["Call", "Call"]);
 				await expect(editor).not.toContainText("Tempo block");
@@ -190,7 +252,12 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 			expect(ids[1]).not.toBe(call.id);
 			expect(saved.replace(ids[1], call.id)).toBe(original + "\n" + original);
 		}
-		if (name.startsWith("S1")) expect(saved).toBe(lines[0] + "\n");
+		if (taskCase) {
+			const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), match => match[1]);
+			expect(ids).toHaveLength(count);
+			expect(new Set(ids).size).toBe(count);
+			expect(ids[0]).toBe(call.id);
+		}
 		if (lines.includes("code")) expect(saved).toContain(fence + (keys.includes("js") ? "js" : "") + "\ncode\n" + fence);
 		if (name.startsWith("K1")) expect(saved).toMatch(/- \[x\] tea\s+- \[ \] milk/);
 		if (name.startsWith("final")) expect(saved).toBe(keys.at(-1) + "tea\n");
@@ -199,6 +266,19 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 		await check();
 		await save(area);
 		expect(await read()).toBe(saved);
+		if (name.startsWith("S1")) {
+			await button("Preview").click();
+			await expect(page.locator(".prose")).toContainText(lines[0]);
+		}
+		if (taskCase && count > 1) {
+			const tasks = editor.locator(".page-tempo input");
+			await tasks.last().click();
+			await expect(tasks.last()).toBeChecked();
+			await expect(tasks.first()).not.toBeChecked();
+			await page.reload();
+			await expect(tasks.last()).toBeChecked();
+			await expect(tasks.first()).not.toBeChecked();
+		}
 	},
 }));
 
@@ -396,7 +476,7 @@ export const steps: AreaStep[] = [
 			await expect(editor.locator("a")).toHaveText("Garden " + width);
 			await expect(editor.getByRole("checkbox")).toHaveCount(2);
 			await save(area);
-			expect(await read()).toBe(original);
+			expect(await read()).toBe(source);
 
 		},
 	},

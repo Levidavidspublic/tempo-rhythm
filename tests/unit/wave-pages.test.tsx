@@ -156,11 +156,69 @@ for (const [name, source] of [
 	});
 }
 
-test("the editor reads a dunder identifier as literal text", async () => {
-	const editor = await createPageEditor("__init__").enableView(false).create();
-	try {
-		expect(editor.action(ctx => ctx.get<(text: string) => { textContent: string }>("parser")("__init__").textContent)).toBe("__init__");
-	} finally {
-		await editor.destroy();
-	}
-});
+import * as pageEditor from "../../apps/web/components/flow/editor/page-editor";
+const { pagePaste } = pageEditor;
+type State = Parameters<typeof pagePaste>[0];
+for (const [name, initial, input, expected] of [
+	["identifier", "", "__init__", "__init__"],
+	["check identifier", "- [ ] tea", "__init__", "__init__"],
+	["check arithmetic", "- [ ] tea", "5 * 3 * 2 = 30", "5 * 3 * 2 = 30"],
+	["spaces", "Hello", " big world ", " big world "],
+	["check spaces", "- [ ] tea", " and milk", " and milk"],
+	["only spaces", "", "    ", "    "],
+]) {
+	test("typed or pasted characters survive serialization: " + name, async () => {
+		const editor = await createPageEditor(initial).enableView(false).create();
+		try {
+			editor.action(ctx => {
+				const state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const tr = name.includes("spaces")
+					? pagePaste(state, input, null, new Set(), parse)!
+					: state.tr.insertText(input);
+				expect(tr.doc.textContent).toBe(expected + state.doc.textContent);
+				expect(parse(serialize(tr.doc)).textContent).toBe(tr.doc.textContent);
+				expect(parse("__Important__").firstChild?.firstChild?.marks[0]?.type.name).toBe("strong");
+			});
+		} finally {
+			await editor.destroy();
+		}
+	});
+}
+
+for (const [name, initial] of [
+	["cut", "- [ ] item"], ["empty cut", "- [ ] "], ["copy", "- [ ] item\n\n" + task],
+	["nested", "- outer\n  - item"], ["plain", task + "\nTail"], ["source", task + "\nTail"],
+	["twice", task + "\nTail"], ["undo cut", task + "\nTail"],
+]) {
+	test("pasted task stays independent at the root: " + name, async () => {
+		const editor = await createPageEditor(initial).enableView(false).create();
+		try {
+			editor.action(ctx => {
+				let state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const payload = parse(task).firstChild!.attrs.payload;
+				const cut = new Set<string>(name.includes("cut") ? [payload] : []);
+				const start = name === "nested" ? 11 : state.selection.from;
+				state = state.apply(state.tr.setSelection((state.selection.constructor as { near: (pos: ReturnType<State["doc"]["resolve"]>) => State["selection"] }).near(state.doc.resolve(start))));
+				for (let i = 0; i < (name === "twice" ? 2 : 1); i++) {
+					const value = "Hello\n\n" + task + "\nTail";
+					const rich = ["plain", "source"].includes(name) ? null : parse(value).slice(0);
+					state = state.apply(pagePaste(state, value, rich, cut, parse)!);
+				}
+				const saved = serialize(state.doc);
+				const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), m => m[1]);
+				expect(ids.length).toBe(Number(initial.includes(task)) + (name === "twice" ? 2 : 1));
+				expect(new Set(ids).size).toBe(ids.length);
+				expect(saved.includes(payload)).toBe(initial.includes(task) || name.endsWith("cut"));
+				const reloaded = parse(saved);
+				expect(reloaded.children.filter(n => n.type.name === "tempo")).toHaveLength(ids.length);
+				expect(serialize(reloaded)).toBe(saved);
+			});
+		} finally {
+			await editor.destroy();
+		}
+	});
+}
