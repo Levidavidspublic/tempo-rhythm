@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { GripVertical } from "lucide-react";
 import { markdownBlocks, moveBlock, pageLink } from "@/lib/insforge/flow/markdown";
 import { Area, Button, Field, Select, To, useFlow } from "../ui";
@@ -6,6 +6,16 @@ import { Area, Button, Field, Select, To, useFlow } from "../ui";
 export function Blocks({ body, change }: { body: string; change: (text: string) => void }) {
   const blocks = markdownBlocks(body);
   const root = useRef<HTMLDivElement>(null);
+  const caret = useRef<{ index: number; offset: number } | null>(null);
+  useLayoutEffect(() => {
+    const pending = caret.current;
+    if (!pending) return;
+    caret.current = null;
+    const field = root.current?.querySelectorAll(".page-block")[pending.index]
+      ?.querySelector<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([type=checkbox])");
+    field?.focus();
+    field?.setSelectionRange(pending.offset, pending.offset);
+  }, [body]);
   const [announcement, announce] = useState("");
   const [target, aim] = useState<number>();
   function move(from: number, to: number) {
@@ -69,7 +79,11 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                   label="Checklist item"
                   value={check[2]}
                   onKeyDown={(e) => {
-                    if (!check[2] && e.key === "Backspace") edit(i, "");
+                    if (!check[2] && e.key === "Backspace") {
+                      e.preventDefault();
+                      caret.current = { index: i, offset: 0 };
+                      edit(i, "");
+                    }
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       edit(i, text + "\n\n- [ ] ");
@@ -90,7 +104,13 @@ export function Blocks({ body, change }: { body: string; change: (text: string) 
                 rows={2}
                 placeholder="Write here…"
                 value={text}
-                onChange={(e) => edit(i, e.target.value)}
+                onChange={(e) => {
+                  const { value, selectionStart } = e.currentTarget;
+                  if (/^- \[[ xX]\] .*$/.test(value)) {
+                    caret.current = { index: i, offset: Math.max(0, selectionStart - 6) };
+                  }
+                  edit(i, value);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Backspace" && !text && blocks.length > 1) {
                     e.preventDefault();
