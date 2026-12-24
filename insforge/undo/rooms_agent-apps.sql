@@ -7,5 +7,5 @@ end $$;
 drop trigger room_guard_change on public.room_approvals;
 drop function public.room_guard_change();
 drop index public.room_one_request;
-alter table public.room_agents drop column role, drop column instructions, drop column apps, drop column version;
+alter table public.room_agents drop column role, drop column instructions, drop column apps, drop column rights_version, drop column version;
 drop sequence public.room_setup_version;

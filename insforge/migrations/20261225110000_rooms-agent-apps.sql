@@ -4,6 +4,7 @@ alter table public.room_agents
   add column role text not null default '' check (length(role)<=200 and role !~ '[[:cntrl:]]'),
   add column instructions text not null default '' check (length(instructions)<=4000),
   add column apps jsonb not null default '[]',
+  add column rights_version bigint not null default 1,
   add column version bigint not null default nextval('public.room_setup_version');
 
 -- A change is an existing room card, never a separately runnable connect job.
@@ -80,7 +81,7 @@ begin
     if decision='approved' then
       select * into g from public.room_agents where user_id=u and room_id=p.room_id
         and id=(p.payload->>'agentId')::uuid and deleted_at is null for update;
-      if not found or p.payload->'version' is distinct from to_jsonb(g.version)
+      if not found or p.payload->'rightsVersion' is distinct from to_jsonb(g.rights_version)
          or not exists(select from public.rooms where id=p.room_id and user_id=u and archived_at is null)
          or not g.apps @> jsonb_build_array(jsonb_build_object('path',requested,'read',true,'write',true))
          or not exists(select from jsonb_array_elements(reviewed) x where x->>'path'=requested
@@ -106,7 +107,8 @@ begin
     return jsonb_build_object('rooms',coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'title',r.title)
       order by r.title,r.id) from public.rooms r where r.user_id=u and r.archived_at is null
       and exists(select from public.room_agents x where x.user_id=u and x.room_id=r.id and x.deleted_at is null
-        and x.kind=g.kind and x.connection_ref is not distinct from g.connection_ref)),'[]'));
+        and x.kind=g.kind and nullif(x.connection_ref,'') is not distinct from nullif(g.connection_ref,'')
+        and (nullif(g.connection_ref,'') is not null or x.handle=g.handle))),'[]'));
   end if;
   if op in ('agent_save','_request') and (a->'version' is distinct from to_jsonb(g.version)
     or not exists(select from public.rooms where user_id=u and id=rid and archived_at is null))
@@ -136,7 +138,7 @@ begin
       'createdAt',floor(extract(epoch from clock_timestamp())*1000));
     insert into public.room_approvals(id,user_id,room_id,message_id,reason,payload)
       values((card->>'id')::uuid,u,rid,mid,'send',jsonb_build_object('from',g.handle,
-        'agentId',g.id,'version',g.version,'change',card));
+        'agentId',g.id,'rightsVersion',g.rights_version,'change',card));
     return jsonb_build_object('change',card);
   end if;
 
@@ -158,6 +160,8 @@ begin
       end loop;
     end if;
     update public.room_agents set role=coalesce(a->>'role',role), instructions=coalesce(a->>'instructions',instructions),
+      rights_version=case when a ? 'apps' and not (apps @> (a->'apps') and apps <@ (a->'apps'))
+        then rights_version+1 else rights_version end,
       apps=coalesce(a->'apps',apps),version=nextval('public.room_setup_version'),updated_at=clock_timestamp()
       where user_id=u and id=g.id returning * into g;
   end if;
