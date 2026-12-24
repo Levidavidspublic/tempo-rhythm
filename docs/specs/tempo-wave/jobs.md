@@ -112,3 +112,227 @@ The worker reads matching chats and sources through source_context. A job drafts
 Done · Local implementation, SQL checks and browser evidence recorded.
 Needs me · No file requests. Independent review and merge remain with the assigned reviewer and lead.
 UNKNOWN · The referenced 20 December TRD sections 3.4 and 7 and a separate jobs spec were absent. The checkout's TRD section 7 covers security. Run and step fields follow the wave contract and route. Live AI, hosted scheduling and physical device accessibility were not tested.
+
+## Follow-up 1
+
+status: stuck
+branch: wave1/tempo-jobs  head: df258927d1a1f7b83822c8cae29f61ba9ee707d3 (code before the report commit)
+
+WALK · Follow-up to 39c6a54. Q1 failed after three Playwright attempts. Q2 through Q7 completed. The reviewer and lead decide acceptance.
+
+- S1. Each answer commits before review. The last save keeps the lease through the check. Resume and lease recovery use the saved answers. Only the proposal and the transition to done share the final transaction. A failed check shows the short reason or a plain explanation if the response was unreadable.
+- S2. Not now stops an unapproved plan. Review plan brings it back to waiting, where it still needs approval.
+- S3. The merge asks for at most 12,000 characters and requests 16,384 output tokens through the budgeted provider. Planning and steps keep their original limits.
+- S6. On a stale Stop the screen reads the current run and retries once if the status still matches. Otherwise it shows the new state.
+
+### Preconditions
+
+| Check | Command | Exit | Result |
+|---|---|---:|---|
+| P1 | `git merge-base --is-ancestor 39c6a54 HEAD` and the same check for b472e7f | 0 | Both ancestors |
+| P2 | `git status -sb` | 0 | Clean start on wave1/tempo-jobs |
+| P3 | `ls insforge/migrations` | 0 | 20261223160100 in the jobs block |
+| P4 | `rg -l 'AI_PROVIDER\|TEMPO_CRON_SECRET\|NEXT_PUBLIC_INSFORGE_URL\|INSFORGE_API_KEY' apps/web/lib/ai/provider.ts apps/web/lib/server/ops/connect.ts scripts/tempo-walk.ts` | 0 | Existing settings and local fake, no new setting |
+| P5 | Same four-variable presence loop as above | 0 | All four UNSET |
+
+### Test results (cloud agent sandbox)
+
+S0 from the review and the prior run at 39c6a54 was 5,151 unit tests, including 3 todo, plus 261 browser tests. Before the worker change, both new unit cases failed because the second model call came before any save. `AI_PROVIDER=fake bun test tests/unit/wave-jobs.test.tsx` then exited 0 with 8 passing. The separate pre-change SQL run was cancelled in the queue.
+
+Q1 used Bun 1.3.9 with AI_PROVIDER=fake. Heavy commands ran serially under `/home/user/w/heavy bash /tmp/jobsf1/checks`.
+
+| Check | Command | Exit | Evidence |
+|---|---|---:|---|
+| Q1 | `bun --version` | 0 | 1.3.9 |
+| Q1 | `bun install --frozen-lockfile` | 0 | Installed |
+| Q1 | `bun run lint` | 1 → 0 | Replaced the paragraph with role status with native output. Five tasks succeeded on retry |
+| Q1 | `bun run typecheck` | 0 | Five tasks |
+| Q1, Q2 | `env -u CLAUDECODE bun run test` | 0 | 261 passed across 14 browser suites. 5,153 unit tests in 447 files, 5,150 passed, 3 existing todo, 0 failed. Two added, none removed or skipped |
+| Q1 | `bun run scan:forbidden-tech` | 0 | Completed |
+| Q1 | `bun run scan:ram-only-audit` | 0 | Completed |
+| Q1 | `bun run scan:design-tokens` | 0 | Completed |
+| Q1 | `bun run check:notices` | 0 | Completed |
+| Q1 | `CI=1 bunx playwright test --reporter=line` | 1 → 1 → 1 | First run 53 passed, 90 skipped, 1 timeout in task-views-core after reaching Energy. Second run 53 passed, 90 skipped, 1 phone-reading failure. Third run 53 passed, 90 skipped by test conditions, 1 failure in task-views-core.spec.ts:14. Test timeout of 30000ms exceeded. FAIL |
+| Q1 | `NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build` | 0 | One task |
+| Q3 | `bash /tmp/jobsf1/pg` | 0 | PostgreSQL 16, fresh temporary socket on port 55560, stub then 49 migrations under project_admin, 18 available undos in reverse order, 18 reapplications |
+| Q4 | `psql -Xq -v ON_ERROR_STOP=1 -1 -f apps/web/lib/harness/jobs.sql` and separate read-back SQL above | 0 | One job, two saved answers, one pending proposal. No note saved |
+| Q5 | Separate account B query above | 0 | Zero runs |
+| Q6 | `git diff --stat b472e7f..HEAD` and `git diff --check 39c6a54..HEAD` | 0 | Jobs paths only. No dependency or frozen file changes |
+| Q7 | Walk below | 0 | 36 PASS including 18 Jobs checks, 0 failures |
+
+### Goal checks
+
+The walk exercised plan approval, a closed tab, duplicate ticks, stale versions, Stop and Resume, pending proposals and account isolation at both widths. Not now survived a tick and reload with zero answers. Review plan required approval again. A tick intercepted the first Stop request. Two Stop requests finished with one answer saved. The walk simulated a failed check through the worker SQL operations, displayed the reason and compared both answer IDs, contents and finish times before and after Resume. The unit tests exercised incomplete and malformed model replies.
+
+```sh
+env -u CLAUDECODE AI_PROVIDER=fake PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_WEB_PORT=3160 TEMPO_WALK_PG_PORT=55560 TEMPO_WALK_INSFORGE_PORT=47260 TEMPO_WALK_CONVEX_PORT=47261 TEMPO_WALK_AREAS=jobs /home/user/w/heavy bun scripts/tempo-walk.ts
+```
+
+Recorded walk output and screenshots
+
+```
+PASS 1280 jobs: review plan
+PASS 1280 jobs: closed tab and duplicate tick
+PASS 1280 jobs: stop
+PASS 1280 jobs: resume and pending proposal
+PASS 1280 jobs: other account
+PASS 1280 jobs: decline plan
+PASS 1280 jobs: stop during a tick
+PASS 1280 jobs: check paused
+PASS 1280 jobs: retry check only
+PASS 390 jobs: review plan
+PASS 390 jobs: closed tab and duplicate tick
+PASS 390 jobs: stop
+PASS 390 jobs: resume and pending proposal
+PASS 390 jobs: other account
+PASS 390 jobs: decline plan
+PASS 390 jobs: stop during a tick
+PASS 390 jobs: check paused
+PASS 390 jobs: retry check only
+playwright-report/tempo-walk-rBmawh/1280-jobs-check-paused.jpg
+playwright-report/tempo-walk-rBmawh/1280-jobs-closed-tab-and-duplicate-tick.jpg
+playwright-report/tempo-walk-rBmawh/1280-jobs-decline-plan.jpg
+playwright-report/tempo-walk-rBmawh/1280-jobs-other-account.jpg
+playwright-report/tempo-walk-rBmawh/1280-jobs-resume-and-pending-proposal.jpg
+playwright-report/tempo-walk-rBmawh/1280-jobs-retry-check-only.jpg
+playwright-report/tempo-walk-rBmawh/1280-jobs-review-plan.jpg
+playwright-report/tempo-walk-rBmawh/1280-jobs-stop-during-a-tick.jpg
+playwright-report/tempo-walk-rBmawh/1280-jobs-stop.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-check-paused.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-closed-tab-and-duplicate-tick.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-decline-plan.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-other-account.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-resume-and-pending-proposal.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-retry-check-only.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-review-plan.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-stop-during-a-tick.jpg
+playwright-report/tempo-walk-rBmawh/390-jobs-stop.jpg
+```
+
+### Changed since 39c6a54
+
+The code diff precedes this report commit. The report adds only docs/specs/tempo-wave/jobs.md to the paths below.
+
+```
+ apps/web/components/flow/Jobs.tsx                  | 38 +++++++---
+ apps/web/lib/harness/coach.ts                      | 19 +++--
+ apps/web/lib/harness/jobs.sql                      | 21 ++++++
+ apps/web/lib/server/ops/flow/jobs.ts               | 22 +++++-
+ .../migrations/20261223160100_jobs-checkpoint.sql  | 74 +++++++++++++++++++
+ insforge/undo/jobs_checkpoint.sql                  |  8 ++
+ scripts/walk/jobs.ts                               | 86 ++++++++++++++++++++++
+ tests/unit/wave-jobs.test.tsx                      | 37 +++++++++-
+ 8 files changed, 286 insertions(+), 19 deletions(-)
+```
+
+### Failure logs
+
+The first lint run flagged useSemanticElements at Jobs.tsx line 132. The first Playwright run exceeded 30 seconds in task-views-core. The second run passed task-views-core but found text below 16px on the Energy page at 390px, without overflow. The third run timed out again in task-views-core at 30 seconds. These pages and tests are outside jobs scope. Retries ran under `/home/user/w/heavy bash /tmp/jobsf1/recheck` and `/home/user/w/heavy bash /tmp/jobsf1/retry3`. The last 20 lines of each failure follow.
+
+lint
+
+```
+tempo-rhythm-web:lint: Diagnostics not shown: 113.
+tempo-rhythm-web:lint: Checked 1023 files in 1980ms. No fixes applied.
+tempo-rhythm-web:lint: Found 1 error.
+tempo-rhythm-web:lint: Found 65 warnings.
+tempo-rhythm-web:lint: Found 67 infos.
+tempo-rhythm-web:lint: lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:   × Some errors were emitted while running checks.
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint:
+tempo-rhythm-web:lint: error: script "lint" exited with code 1
+ ERROR  tempo-rhythm-web#lint: command (/home/user/w/wave1-tempo-jobs/apps/web) /home/user/w/bun139/bin/bun run lint exited (1)
+
+ Tasks:    4 successful, 5 total
+Cached:    4 cached, 5 total
+  Time:    2.954s
+Failed:    tempo-rhythm-web#lint
+
+ ERROR  run failed: command  exited (1)
+error: script "lint" exited with code 1
+```
+
+e2e
+
+```
+
+[140/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder mounts its component
+[141/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder?from=<id> mounts its component
+[142/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+[WebServer] (node:221092) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[143/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+[WebServer] (node:221469) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  1 failed
+    [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+  90 skipped
+  53 passed (2.6m)
+```
+
+e2e2
+
+```
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[142/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+[WebServer] (node:236227) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[143/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+[WebServer] (node:236412) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  1 failed
+    [chromium] › tests/e2e/phone-reading.spec.ts:21:7 › readable phone type and no sideways scroll at /tasks/energy
+  90 skipped
+  53 passed (2.1m)
+```
+
+e2e3
+
+```
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[141/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/builder?from=<id> mounts its component
+[142/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/editor/[id] mounts its component
+[WebServer] (node:250104) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[WebServer] [browser] [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[WebServer] [browser] Uncaught Error: [CONVEX FATAL ERROR] Couldn't parse deployment name example
+
+[143/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /templates/run/[id] mounts its component
+[WebServer] (node:250363) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+[144/144] [chromium] › tests/e2e/wiring/templates-onboarding.spec.ts:26:9 › templates and onboarding wiring › /onboarding mounts its component
+  1 failed
+    [chromium] › tests/e2e/task-views-core.spec.ts:14:7 › core task views › today, inbox, project, priority, and energy views share one persisted task record
+  90 skipped
+  53 passed (2.4m)
+```
+
+### Notes for the lead
+
+Apply the checkpoint migration before starting the new worker. It retains the prior function as jobs_base with the same restricted privileges. Undo retains the answers and the additional columns. An older worker cannot merge a fully answered run paused before proposal creation. Reapply the migration and use the new worker to finish those runs.
+
+Done · WALK local implementation and evidence. No push or deployment.
+Needs me · Lead to investigate the task views timeout and phone text check outside this route. S4 and S5 remain with the lead as requested. Inject the worker in the shared route test so the test-only early return can go. Move apps/web/lib/harness/jobs.sql into insforge/tests with runner-compatible account fixtures so CI runs it.
+UNKNOWN · Cause of the intermittent Playwright failures. Live model output size and quality, hosted scheduling, hosted database permissions and physical phones. The referenced 20 December TRD sections remain absent. The fake provider does not enforce token limits.
