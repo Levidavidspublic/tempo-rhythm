@@ -2,6 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const title = (w: AreaWalk) => `Write the lighthouse report ${w.width}`;
@@ -14,10 +15,17 @@ const live = (w: AreaWalk) =>
 async function fits({ page }: AreaWalk) {
 	if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow coach");
 }
+/** Types over what a field holds, key by key, as a person does. */
+async function type(w: AreaWalk, field: ReturnType<AreaWalk["page"]["locator"]>, text: string) {
+	await field.click();
+	await field.press("ControlOrMeta+a");
+	await w.page.keyboard.type(text, { delay: 15 });
+	await expect(field).toHaveValue(text);
+}
 /** Sends one message and waits for its answer. */
 async function say(w: AreaWalk, text: string) {
 	const before = await answers(w).count();
-	await w.page.locator("[data-component=Composer] textarea").fill(text);
+	await type(w, w.page.locator("[data-component=Composer] textarea"), text);
 	await w.button("Send").click();
 	await expect(answers(w)).toHaveCount(before + 1);
 	await fits(w);
@@ -111,7 +119,7 @@ export const steps: AreaStep[] = [
 			await w.navigate("memory");
 			const field = w.page.locator("textarea[name=text]");
 			await expect(field).toHaveValue("my dentist is Dr Levi");
-			await field.fill("my dentist is Dr Cohen");
+			await type(w, field, "my dentist is Dr Cohen");
 			await w.button("Save correction").click();
 			await expect(w.page.locator(".saved")).toHaveText("Saved");
 			await w.page.reload();
@@ -252,6 +260,7 @@ export const steps: AreaStep[] = [
 				["I am Will", "I am Will from Brighton", "Remember"],
 				["my blood type is A", "my blood type is B", "blood"],
 				["Alice manages Bob", "Bob manages Alice", "Alice"],
+				["my username is sam_smith", "my username is samsmith", "username"],
 			]) {
 				await newChat(w);
 				await say(w, `Remember that ${old}`);
@@ -262,7 +271,7 @@ export const steps: AreaStep[] = [
 				assert((await given(q)).includes(old), "a live fact may be found");
 				await w.navigate("memory");
 				await expect(memory()).toHaveValue(old);
-				await memory().fill(next);
+				await type(w, memory(), next);
 				await w.button("Save correction").click();
 				await expect.poll(() => contents(w)).toEqual([next]);
 				await w.page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
@@ -277,8 +286,61 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
-		name: "a saved card keeps its undo",
+		name: "the AI is not sent an almost equal old fact",
 		needs: ["no old wording comes back"],
+		async run(w) {
+			// The server's own chat code on the real database. Only the call to the provider is caught.
+			const call = async (name: string, op: unknown, a: unknown) => {
+				const [row] = await w.rows`select ${w.rows(name)}(${w.user.id}::uuid,${op}::text,${JSON.stringify(a ?? {})}::text::jsonb) as r`;
+				return row.r;
+			};
+			const db = async (name: string, args: Record<string, unknown>) =>
+				["flow_coach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
+			const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+			let sent = "";
+			const provider = {
+				env,
+				sleep: async () => {},
+				resolveUserEndpoint: async () => null,
+				fetch: async (_url: string, init?: RequestInit) => {
+					sent = (JSON.parse(String(init?.body)).messages as { content: string }[]).map((m) => m.content).join("\n");
+					return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
+				},
+			};
+			const ledger = { spentToday: async () => 0, record: async () => {} };
+			for (const [old, next, q] of [
+				["my username is sam_smith", "my username is samsmith", "username"],
+				["my login is sam.smith", "my login is samsmith", "login"],
+				["my seat is A-1", "my seat is A1", "seat"],
+				["my shoe size is 3.5", "my shoe size is 35", "shoe"],
+				["my surname is O'Neil", "my surname is ONeil", "surname"],
+				["my folder is called e-mail", "my folder is called email", "folder"],
+			]) {
+				const user = `Remember that ${old}`;
+				const { id } = await call("chat_thread", "save", { title: user, user, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
+				const made = await call("flow_proposal", "propose", {
+					from: { area: "coach", id },
+					items: [{ kind: "memory", title: "t", confidence: 0.9, why: null, payload: { content: old } }],
+				});
+				const first = made.proposals[0].id;
+				await call("flow_proposal", "accept", { id: first });
+				let last = "";
+				for (const [phase, wanted] of [["live", [true, false]], ["corrected", [false, true]], ["forgotten", [false, false]]] as const) {
+					if (phase === "corrected") last = (await call("flow_coach", "remember", { content: next, replaces: first })).memory.id;
+					if (phase === "forgotten") await w.rows`update memories set deleted_at = 1 where id = ${last}`;
+					for (const chatId of [id, null]) {
+						sent = "";
+						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db, env, provider, ledger });
+						assert.deepEqual([sent.includes(old), sent.includes(next)], wanted, `${old}, ${phase}, ${chatId ? "same chat" : "new chat"}`);
+					}
+				}
+			}
+			assert.deepEqual(await contents(w), []);
+		},
+	},
+	{
+		name: "a saved card keeps its undo",
+		needs: ["the AI is not sent an almost equal old fact"],
 		async run(w) {
 			const reopen = () => w.page.locator('button[title="Remember that my plant gets water on Monday"]').first().click();
 			await newChat(w);
