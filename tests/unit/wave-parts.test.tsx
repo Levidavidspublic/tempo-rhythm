@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, chromium, type Page } from "@playwright/test";
+import { type Browser, chromium, expect as seen, type Page } from "@playwright/test";
 import { spawnSync } from "bun";
 import { Area, Empty, Field, Select } from "../../apps/web/components/flow/ui";
 import { createElement as h } from "../../apps/web/node_modules/react";
@@ -207,8 +207,8 @@ describe("forms", () => {
     expect((await t.sent())[0]).toMatchObject({ level: "low", kept: "low" });
     await t.page.waitForTimeout(100);
     expect(await t.page.getByLabel("Title", { exact: true }).inputValue()).toBe("");
-    expect(await t.list("Level").innerText()).toBe("None");
-    expect(await t.list("Kept").innerText()).toBe("Low");
+    await seen(t.list("Level")).toHaveText("None");
+    await seen(t.list("Kept")).toHaveText("Low");
     expect(await t.log()).toEqual([["kept", "low", "kept"]]);
     await t.close();
   }, 30000);
@@ -243,16 +243,16 @@ describe("the list", () => {
     expect(await level.getAttribute("aria-expanded")).toBe("true");
     await t.page.keyboard.press("Escape");
     await option(t.page, "High").waitFor({ state: "detached" });
-    expect(await level.innerText()).toBe("None");
-    expect(await level.evaluate((el) => el === document.activeElement)).toBe(true);
+    await seen(level).toHaveText("None");
+    await seen(level).toBeFocused();
     await t.page.keyboard.press("Enter");
     await option(t.page, "Low").waitFor();
     await t.page.keyboard.press("ArrowDown");
     await t.page.keyboard.press("ArrowDown");
     await t.page.keyboard.press("Enter");
-    expect(await level.innerText()).toBe("High");
+    await seen(level).toHaveText("High");
     await t.page.keyboard.press("l");
-    expect(await level.innerText()).toBe("Low");
+    await seen(level).toHaveText("Low");
     await t.close();
   }, 30000);
   test("new choices and a new value together never call the screen or lose the value", async () => {
@@ -261,15 +261,15 @@ describe("the list", () => {
     await t.page.getByText("Dates", { exact: true }).waitFor();
     await t.page.evaluate(() => (window as unknown as Win).setLevel("low"));
     await t.page.waitForTimeout(150);
-    expect(await t.list("Pair").innerText()).toBe("Dates");
-    expect(await t.list("Kept").innerText()).toBe("Low");
+    await seen(t.list("Pair")).toHaveText("Dates");
+    await seen(t.list("Kept")).toHaveText("Low");
     expect(await t.log()).toEqual([]);
     await t.close();
   }, 30000);
   test("pressing the words focuses the list and does not open it", async () => {
     const t = await open();
     await t.page.getByText("Level", { exact: true }).click();
-    expect(await t.list("Level").evaluate((el) => el === document.activeElement)).toBe(true);
+    await seen(t.list("Level")).toBeFocused();
     expect(await t.page.getByRole("option").count()).toBe(0);
     expect(await t.list("Shut").isDisabled()).toBe(true);
     await t.close();
@@ -286,7 +286,7 @@ describe("the list", () => {
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     await high.tap();
-    expect(await t.list("Level").innerText()).toBe("High");
+    await seen(t.list("Level")).toHaveText("High");
     expect(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await t.close();
   }, 30000);
@@ -345,7 +345,7 @@ describe("the sheet", () => {
     await sheet.getByRole("alert").waitFor();
     await t.page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached" });
-    expect(await opener.evaluate((el) => el === document.activeElement)).toBe(true);
+    await seen(opener).toBeFocused();
     await t.close();
   }, 30000);
   test("while a save runs, the sheet is off too", async () => {
@@ -412,8 +412,8 @@ function faint() {
 for (const theme of ["light", "dark"])
   test(`${theme}: text is at least 4.5 to 1, focus shows on every control, controls are 44 high`, async () => {
     const t = await open(390, theme);
-    const { seen, low } = await t.page.evaluate(faint);
-    expect(seen).toBeGreaterThan(30);
+    const { seen: texts, low } = await t.page.evaluate(faint);
+    expect(texts).toBeGreaterThan(30);
     expect(low).toEqual([]);
     const small = await t.page.locator(":is(button, input, textarea)[data-slot]").evaluateAll((all) =>
       all.filter((el) => el.getBoundingClientRect().height < 44).map((el) => el.textContent || el.getAttribute("name"))

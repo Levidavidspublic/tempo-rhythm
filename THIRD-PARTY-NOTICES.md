@@ -180,7 +180,7 @@ section here. Add the entry in the same PR that adds the dependency.
 
 ### @radix-ui/react-dialog
 
-- Version: 1.1.15
+- Version: 1.3.6
 - License: MIT
 - Source: https://radix-ui.com/primitives
 - Used by: apps/web/package.json

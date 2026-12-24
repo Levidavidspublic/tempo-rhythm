@@ -4,7 +4,8 @@ import type * as React from "react";
 import { portalHome } from "@/components/ui/portal";
 import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
-import { Dialog as DialogPrimitive } from "radix-ui";
+// The same package that `radix-ui` brings, by its own name: older tests stand in for it.
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import { Button } from "@/components/ui/button";
 
