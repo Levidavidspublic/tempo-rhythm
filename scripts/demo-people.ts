@@ -1,6 +1,11 @@
 // Fill a local Tempo database with three invented demo people.
 // bun scripts/demo-people.ts --db postgres://postgres@127.0.0.1:55690/tempo_demo
 import { SQL } from "bun";
+import { lookup } from "node:dns/promises";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dir, "..");
 
 const EMAILS = {
 	new: "demo-new@example.invalid",
@@ -8,30 +13,25 @@ const EMAILS = {
 	admin: "demo-admin@example.invalid",
 } as const;
 
-const KEY_NAMES = [
-	"INSFORGE_API_KEY",
-	"INSFORGE_URL",
-	"INSFORGE_ANON_KEY",
-	"INSFORGE_SERVICE_ROLE_KEY",
-	"NEXT_PUBLIC_INSFORGE_URL",
-	"NEXT_PUBLIC_INSFORGE_ANON_KEY",
-	"VERCEL",
-	"VERCEL_ENV",
-	"VERCEL_URL",
-	"VERCEL_OIDC_TOKEN",
-	"VERCEL_AUTOMATION_BYPASS_SECRET",
-	"CONVEX_DEPLOY_KEY",
-	"CONVEX_DEPLOYMENT",
-	"CONVEX_SITE_URL",
-	"DATABASE_URL",
-	"POSTGRES_URL",
-	"NEON_DATABASE_URL",
-	"SUPABASE_URL",
-	"SUPABASE_SERVICE_ROLE_KEY",
-	"HOSTINGER_API_TOKEN",
-] as const;
-
 const HOSTED_NAME = /supabase|insforge|neon|railway|render|vercel|convex|firebase|heroku|amazonaws|cloudsql|hosted|planetscale|aiven|timescale|cockroach|digitalocean|azure|rds/i;
+
+const FAMILY =
+	/^(INSFORGE_|NEXT_PUBLIC_INSFORGE_|VERCEL|NEXT_PUBLIC_VERCEL_|CONVEX_|NEXT_PUBLIC_CONVEX_|EXPO_PUBLIC_CONVEX_|HOSTINGER_|MISTRAL_|DEEPINFRA_|DEEPGRAM_|TOGETHER_|INFRON_|NEON_|SUPABASE_|FIREBASE_|NEXT_PUBLIC_FIREBASE_|DATABASE_URL$|POSTGRES_|PG)/;
+
+const PG_REDIRECT = [
+	"PGHOST",
+	"PGHOSTADDR",
+	"PGPORT",
+	"PGSERVICE",
+	"PGSERVICEFILE",
+	"PGSYSCONFDIR",
+	"PGDATABASE",
+	"PGUSER",
+	"PGPASSWORD",
+	"PGPASSFILE",
+	"PGURL",
+	"PGREQUIRESSL",
+] as const;
 
 const JOB_TEXT: Record<string, string> = {
 	lookup: "Look for useful details in your chats and sources",
@@ -55,6 +55,87 @@ function arg(name: string) {
 	return hit?.slice(prefix.length);
 }
 
+function namesFromEnvExample(path: string) {
+	if (!existsSync(path)) return [];
+	const names: string[] = [];
+	for (const line of readFileSync(path, "utf8").split("\n")) {
+		const hit = line.match(/^\s*#?\s*([A-Z][A-Z0-9_]*)=/);
+		if (hit) names.push(hit[1]!);
+	}
+	return names;
+}
+
+function namesFromSlots() {
+	const path = join(ROOT, "factory/SLOTS.md");
+	if (!existsSync(path)) return [];
+	const text = readFileSync(path, "utf8");
+	const start = text.indexOf("## Secrets");
+	if (start < 0) return [];
+	const rest = text.slice(start + 1);
+	const next = rest.indexOf("\n## ");
+	const section = next < 0 ? rest : rest.slice(0, next);
+	return [...section.matchAll(/`([A-Z][A-Z0-9_]*)`/g)].map((hit) => hit[1]!);
+}
+
+function namesFromCode() {
+	const names = new Set<string>();
+	const walk = (dir: string) => {
+		if (!existsSync(dir)) return;
+		for (const name of readdirSync(dir)) {
+			if (name === "node_modules" || name === ".git" || name === "graphify-out" || name === ".next") continue;
+			const path = join(dir, name);
+			let stat;
+			try {
+				stat = statSync(path);
+			} catch {
+				continue;
+			}
+			if (stat.isDirectory()) walk(path);
+			else if (/\.(ts|tsx|js|mjs)$/.test(name)) {
+				const text = readFileSync(path, "utf8");
+				for (const hit of text.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)) {
+					if (FAMILY.test(hit[1]!)) names.add(hit[1]!);
+				}
+				for (const hit of text.matchAll(/process\.env\[["']([A-Z][A-Z0-9_]*)["']\]/g)) {
+					if (FAMILY.test(hit[1]!)) names.add(hit[1]!);
+				}
+			}
+		}
+	};
+	for (const dir of ["apps/web", "apps/mobile", "scripts", "convex", "packages", "factory"]) walk(join(ROOT, dir));
+	return [...names];
+}
+
+function keyNames() {
+	const names = new Set<string>([
+		...namesFromSlots(),
+		...namesFromEnvExample(join(ROOT, ".env.example")),
+		...namesFromEnvExample(join(ROOT, "apps/web/.env.example")),
+		...namesFromEnvExample(join(ROOT, "apps/mobile/.env.example")),
+		...namesFromCode(),
+	]);
+	for (const name of [...names]) {
+		if (name.startsWith("TEMPO_WALK_") || name === "PG_BIN") names.delete(name);
+	}
+	return [...names].sort();
+}
+
+function checkEnv() {
+	for (const name of PG_REDIRECT) {
+		if (process.env[name]) refuse(`Refusing: ${name} is set`);
+	}
+	const home = process.env.HOME;
+	const serviceFiles = [home ? join(home, ".pg_service.conf") : "", "/etc/pg_service.conf", "/etc/postgresql-common/pg_service.conf"].filter(
+		Boolean,
+	);
+	for (const file of serviceFiles) {
+		if (existsSync(file)) refuse("Refusing: a Postgres service file is present");
+	}
+	for (const name of keyNames()) {
+		if (process.env[name]) refuse(`Refusing: ${name} is set`);
+	}
+}
+
 function parseDb(raw: string | undefined) {
 	if (!raw) refuse("Refusing: --db is required");
 	let url: URL;
@@ -64,10 +145,16 @@ function parseDb(raw: string | undefined) {
 		refuse("Refusing: --db is not a Postgres address");
 	}
 	if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") refuse("Refusing: --db is not a Postgres address");
-	const socket = url.searchParams.get("host");
-	const host = socket || url.hostname;
-	const local = host === "127.0.0.1" || host === "::1" || host === "localhost" || host.startsWith("/");
-	if (!local) refuse("Refusing: database host is not on this machine");
+	if (url.searchParams.has("hostaddr") || url.searchParams.has("service") || url.searchParams.has("servicefile")) {
+		refuse("Refusing: database host is not on this machine");
+	}
+	const hosts = url.searchParams.getAll("host");
+	if (hosts.length > 1) refuse("Refusing: database host is not on this machine");
+	const socket = hosts[0];
+	const host = (socket || url.hostname).replace(/^\[|\]$/g, "");
+	if (!host) refuse("Refusing: database host is not on this machine");
+	const localName = host === "127.0.0.1" || host === "::1" || host === "localhost" || host.startsWith("/");
+	if (!localName) refuse("Refusing: database host is not on this machine");
 	const database = decodeURIComponent(url.pathname.replace(/^\//, ""));
 	if (!database) refuse("Refusing: database name is missing");
 	if (HOSTED_NAME.test(database)) refuse("Refusing: database name looks hosted");
@@ -81,10 +168,31 @@ function parseDb(raw: string | undefined) {
 	};
 }
 
-function checkEnv() {
-	for (const name of KEY_NAMES) {
-		if (process.env[name]) refuse(`Refusing: ${name} is set`);
+async function resolveTarget(target: ReturnType<typeof parseDb>) {
+	if (target.socket) {
+		const socketPath =
+			existsSync(target.socket) && statSync(target.socket).isSocket()
+				? target.socket
+				: join(target.socket, `.s.PGSQL.${target.port}`);
+		if (!existsSync(socketPath) || !statSync(socketPath).isSocket()) refuse("Refusing: database socket is not on this machine");
+		return { ...target, socketPath, host: target.socket };
 	}
+	let host = target.host;
+	if (host === "localhost") {
+		let addresses: { address: string }[];
+		try {
+			addresses = await lookup("localhost", { all: true });
+		} catch {
+			refuse("Refusing: database host is not on this machine");
+		}
+		if (!addresses.length) refuse("Refusing: database host is not on this machine");
+		for (const item of addresses) {
+			if (item.address !== "127.0.0.1" && item.address !== "::1") refuse("Refusing: database host is not on this machine");
+		}
+		host = "127.0.0.1";
+	}
+	if (host !== "127.0.0.1" && host !== "::1") refuse("Refusing: database host is not on this machine");
+	return { ...target, host, socketPath: undefined };
 }
 
 function mondayOf(today: Date) {
@@ -98,11 +206,11 @@ function isoDate(date: Date) {
 	return date.toISOString().slice(0, 10);
 }
 
-function connect(target: ReturnType<typeof parseDb>) {
-	if (target.socket) {
+function connect(target: Awaited<ReturnType<typeof resolveTarget>>) {
+	if (target.socketPath) {
 		return new SQL({
 			adapter: "postgres",
-			path: `${target.socket}/.s.PGSQL.${target.port}`,
+			path: target.socketPath,
 			username: target.username,
 			password: target.password,
 			database: target.database,
@@ -111,13 +219,24 @@ function connect(target: ReturnType<typeof parseDb>) {
 	}
 	return new SQL({
 		adapter: "postgres",
-		hostname: target.host === "localhost" ? "127.0.0.1" : target.host,
+		hostname: target.host,
 		port: target.port,
 		username: target.username,
 		password: target.password,
 		database: target.database,
 		max: 1,
 	});
+}
+
+async function assertLocalConnection(db: SQL) {
+	try {
+		const [row] = await db`select inet_server_addr()::text as addr`;
+		const addr = row?.addr == null ? null : String(row.addr).replace(/\/\d+$/, "");
+		if (addr === null || addr === "127.0.0.1" || addr === "::1") return;
+		refuse("Refusing: database host is not on this machine");
+	} catch {
+		refuse("Refusing: database host is not on this machine");
+	}
 }
 
 async function tableExists(tx: SQL, name: string) {
@@ -140,12 +259,15 @@ async function fillBusy(tx: SQL, userId: string, filled: string[], skipped: stri
 
 	if (await tableExists(tx, "tasks")) {
 		for (let i = 0; i < 40; i++) {
+			const title = `Busy task ${i + 1}`;
+			const [hit] = await tx`select id from public.tasks where user_id = ${userId} and title = ${title} and deleted_at is null`;
+			if (hit) continue;
 			const done = i < 10;
 			const dated = i < 25;
 			const due = dated ? now + (i - 12) * 86400000 : null;
 			const doOn = i < 5 ? todayIso : null;
 			await tx`insert into public.tasks (user_id, title, status, priority, due_at, do_on, completed_at, created_at, updated_at)
-				values (${userId}, ${`Busy task ${i + 1}`}, ${done ? "done" : "todo"}, ${i % 3 === 0 ? "high" : "medium"},
+				values (${userId}, ${title}, ${done ? "done" : "todo"}, ${i % 3 === 0 ? "high" : "medium"},
 					${due}, ${doOn}, ${done ? now - 3600000 : null}, ${now}, ${now})`;
 		}
 		filled.push("tasks");
@@ -156,13 +278,21 @@ async function fillBusy(tx: SQL, userId: string, filled: string[], skipped: stri
 		for (let i = 0; i < 15; i++) {
 			const title = `Busy page ${i + 1}`;
 			const body = `# ${title}\n\n- [ ] First step\n- [x] Done step\n- [ ] Last step\n`;
+			const [existing] = await tx`select id from public.notes where user_id = ${userId} and title = ${title} and deleted_at is null`;
+			if (existing) {
+				pageIds.push(existing.id as string);
+				continue;
+			}
 			const [page] = await tx`insert into public.notes (user_id, title, body, page_type, created_at, updated_at)
 				values (${userId}, ${title}, ${body}, 'plain', ${now}, ${now}) returning id`;
 			pageIds.push(page.id as string);
 		}
 		if (pageIds[0] && pageIds[1]) {
-			const linkBody = `# Busy page 1\n\n- [ ] First step\n- [x] Done step\n- [ ] Last step\n\nSee [Busy page 2](note:${pageIds[1]}).\n`;
-			await tx`update public.notes set body = ${linkBody}, updated_at = ${now + 1} where id = ${pageIds[0]}`;
+			const linkBody = `# Busy page 1\n\n- [ ] First step\n- [x] Done step\n- [ ] Last step\n\nSee [[Busy page 2]].\n`;
+			const [page] = await tx`select body from public.notes where id = ${pageIds[0]}`;
+			if (!String(page?.body ?? "").includes("[[Busy page 2]]")) {
+				await tx`update public.notes set body = ${linkBody}, updated_at = ${now + 1} where id = ${pageIds[0]}`;
+			}
 		}
 		filled.push("notes");
 	} else skipped.push("notes");
@@ -171,41 +301,57 @@ async function fillBusy(tx: SQL, userId: string, filled: string[], skipped: stri
 
 	if (await tableExists(tx, "calendar_events")) {
 		for (let i = 0; i < 7; i++) {
+			const title = `Busy event ${i + 1}`;
+			const [hit] = await tx`select id from public.calendar_events where user_id = ${userId} and title = ${title} and deleted_at is null`;
+			if (hit) continue;
 			const day = new Date(monday.getTime() + i * 86400000);
 			const start = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 9, 0, 0);
 			await tx`insert into public.calendar_events (user_id, title, starts_at_ms, ends_at_ms, created_at, updated_at)
-				values (${userId}, ${`Busy event ${i + 1}`}, ${start}, ${start + 3600000}, ${now}, ${now})`;
+				values (${userId}, ${title}, ${start}, ${start + 3600000}, ${now}, ${now})`;
 		}
 		filled.push("calendar_events");
 	} else skipped.push("calendar_events");
 
 	if (await tableExists(tx, "time_blocks")) {
 		for (let i = 0; i < 7; i++) {
+			const title = `Busy block ${i + 1}`;
+			const [hit] = await tx`select id from public.time_blocks where user_id = ${userId} and title = ${title} and deleted_at is null`;
+			if (hit) continue;
 			const day = new Date(monday.getTime() + i * 86400000);
 			const local = isoDate(day);
 			const start = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 10, 0, 0);
 			await tx`insert into public.time_blocks (user_id, local_date, title, start_minute, duration_minutes, starts_at_ms, ends_at_ms, kind, status, source, created_at, updated_at)
-				values (${userId}, ${local}, ${`Busy block ${i + 1}`}, 600, 60, ${start}, ${start + 3600000}, 'focus', 'planned', 'user', ${now}, ${now})`;
+				values (${userId}, ${local}, ${title}, 600, 60, ${start}, ${start + 3600000}, 'focus', 'planned', 'user', ${now}, ${now})`;
 		}
 		filled.push("time_blocks");
 	} else skipped.push("time_blocks");
 
 	if (await tableExists(tx, "memories")) {
 		const sectors = ["semantic", "episodic", "procedural", "emotional", "general"] as const;
-		const ids: string[] = [];
 		for (let i = 0; i < 5; i++) {
+			const original = `Busy memory ${i + 1}`;
+			const corrected = i === 0 ? "Busy memory 1, corrected" : original;
+			const [hit] = await tx`select id, content from public.memories where user_id = ${userId} and deleted_at is null and (content = ${original} or content = ${corrected})`;
+			if (hit) {
+				if (i === 0 && hit.content !== corrected) {
+					await tx`update public.memories set content = ${corrected}, updated_at = ${now + 5} where id = ${hit.id}`;
+				}
+				continue;
+			}
 			const [memory] = await tx`insert into public.memories (user_id, content, sector, salience, decay_rate, last_accessed, access_count, created_at, updated_at)
-				values (${userId}, ${`Busy memory ${i + 1}`}, ${sectors[i]}, 0.5, 0.1, ${now}, 0, ${now}, ${now}) returning id`;
-			ids.push(memory.id as string);
+				values (${userId}, ${original}, ${sectors[i]}, 0.5, 0.1, ${now}, 0, ${now}, ${now}) returning id`;
+			if (i === 0) await tx`update public.memories set content = ${corrected}, updated_at = ${now + 5} where id = ${memory.id}`;
 		}
-		await tx`update public.memories set content = 'Busy memory 1, corrected', updated_at = ${now + 5} where id = ${ids[0]}`;
 		filled.push("memories");
 	} else skipped.push("memories");
 
-	if (await tableExists(tx, "conversations") && (await tableExists(tx, "messages"))) {
+	if ((await tableExists(tx, "conversations")) && (await tableExists(tx, "messages"))) {
 		for (let i = 0; i < 3; i++) {
+			const title = `Busy chat ${i + 1}`;
+			const [hit] = await tx`select id from public.conversations where user_id = ${userId} and title = ${title} and deleted_at is null`;
+			if (hit) continue;
 			const [chat] = await tx`insert into public.conversations (user_id, title, created_at, updated_at)
-				values (${userId}, ${`Busy chat ${i + 1}`}, ${now}, ${now}) returning id`;
+				values (${userId}, ${title}, ${now}, ${now}) returning id`;
 			await tx`insert into public.messages (user_id, conversation_id, role, content, created_at, updated_at)
 				values (${userId}, ${chat.id}, 'user', ${`Busy question ${i + 1}`}, ${now}, ${now})`;
 			await tx`insert into public.messages (user_id, conversation_id, role, content, created_at, updated_at)
@@ -217,7 +363,7 @@ async function fillBusy(tx: SQL, userId: string, filled: string[], skipped: stri
 		if (!(await tableExists(tx, "messages"))) skipped.push("messages");
 	}
 
-	if (await tableExists(tx, "harness_runs") && (await tableExists(tx, "harness_steps"))) {
+	if ((await tableExists(tx, "harness_runs")) && (await tableExists(tx, "harness_steps"))) {
 		const plans = [
 			[
 				{ action: "lookup", text: JOB_TEXT.lookup },
@@ -229,8 +375,11 @@ async function fillBusy(tx: SQL, userId: string, filled: string[], skipped: stri
 			],
 		];
 		for (const [index, plan] of plans.entries()) {
+			const goal = `Busy job ${index + 1}`;
+			const [hit] = await tx`select id from public.harness_runs where user_id = ${userId} and goal = ${goal}`;
+			if (hit) continue;
 			const [run] = await tx`insert into public.harness_runs (user_id, goal, done_when, plan, created_at, updated_at)
-				values (${userId}, ${`Busy job ${index + 1}`}, 'The draft is ready to review', ${plan}::jsonb, ${now}, ${now}) returning id`;
+				values (${userId}, ${goal}, 'The draft is ready to review', ${plan}::jsonb, ${now}, ${now}) returning id`;
 			for (const [step, item] of plan.entries()) {
 				await tx`insert into public.harness_steps (user_id, run_id, position, action_id, instruction)
 					values (${userId}, ${run.id}, ${step + 1}, ${item.action}, ${item.text})`;
@@ -241,11 +390,6 @@ async function fillBusy(tx: SQL, userId: string, filled: string[], skipped: stri
 		if (!(await tableExists(tx, "harness_runs"))) skipped.push("harness_runs");
 		if (!(await tableExists(tx, "harness_steps"))) skipped.push("harness_steps");
 	}
-}
-
-async function alreadySeeded(tx: SQL) {
-	const rows = await tx`select email from auth.users where email in (${EMAILS.new}, ${EMAILS.busy}, ${EMAILS.admin})`;
-	return rows.length === 3;
 }
 
 async function personId(tx: SQL, email: string) {
@@ -270,39 +414,54 @@ async function wipeDemoContent(tx: SQL) {
 	];
 	for (const table of tables) {
 		if (!(await tableExists(tx, table))) continue;
-		await tx.unsafe(`delete from public.${table} where user_id in (select id from auth.users where email in ('${EMAILS.new}', '${EMAILS.busy}', '${EMAILS.admin}'))`);
+		await tx.unsafe(
+			`delete from public.${table} where user_id in (select id from auth.users where email in ('${EMAILS.new}', '${EMAILS.busy}', '${EMAILS.admin}'))`,
+		);
 	}
+}
+
+async function busyFilled(tx: SQL, userId: string) {
+	if (!(await tableExists(tx, "tasks"))) return false;
+	const [row] = await tx`select count(*)::int as n from public.tasks where user_id = ${userId} and deleted_at is null`;
+	return (row?.n ?? 0) >= 40;
 }
 
 async function main() {
 	checkEnv();
-	const target = parseDb(arg("--db"));
+	const target = await resolveTarget(parseDb(arg("--db")));
 	const reset = process.argv.includes("--reset");
 	const db = connect(target);
 	const filled: string[] = [];
 	const skipped: string[] = [];
 	try {
+		await assertLocalConnection(db);
+		let already = false;
 		await db.begin(async (tx) => {
 			await tx`set role project_admin`;
 			if (reset) {
 				await tx`reset role`;
 				await wipeDemoContent(tx);
 				await tx`set role project_admin`;
-			} else if (await alreadySeeded(tx)) return;
+			}
+			const hadNew = Boolean(await personId(tx, EMAILS.new));
+			const hadBusy = Boolean(await personId(tx, EMAILS.busy));
+			const hadAdmin = Boolean(await personId(tx, EMAILS.admin));
 			const newId = (await personId(tx, EMAILS.new)) ?? (await makePerson(tx, EMAILS.new, "user"));
 			const busyId = (await personId(tx, EMAILS.busy)) ?? (await makePerson(tx, EMAILS.busy, "user"));
 			const adminId = (await personId(tx, EMAILS.admin)) ?? (await makePerson(tx, EMAILS.admin, "admin"));
 			await tx`update public.account_gate set approval_status = 'approved', role = 'user' where user_id = ${newId}`;
 			await tx`update public.account_gate set approval_status = 'approved', role = 'user' where user_id = ${busyId}`;
 			await tx`update public.account_gate set approval_status = 'approved', role = 'admin' where user_id = ${adminId}`;
+			const filledAlready = hadNew && hadBusy && hadAdmin && !reset && (await busyFilled(tx, busyId));
 			filled.push("auth.users", "account_gate");
 			await fillBusy(tx, busyId, filled, skipped);
+			if (filledAlready) already = true;
 		});
-		if (filled.length) {
+		if (already) {
+			console.log("already filled");
+		} else {
 			console.log(`filled: ${filled.join(", ")}`);
 			console.log(`skipped: ${skipped.join(", ") || "none"}`);
-		} else {
-			console.log("already filled");
 		}
 	} finally {
 		await db.close();
