@@ -43,7 +43,6 @@ const reasons = {
   payments: "I can’t make payments.",
   files: "I can’t open files you haven’t shared.",
   messages: "I can’t send messages or email.",
-  calls: "I can’t make phone calls.",
   apps: "I can’t use other apps.",
 };
 export const planningInstructions = `Plan one to five steps toward a draft page.
@@ -53,30 +52,19 @@ If the goal or completion criteria need unavailable tools, name each in missing
 (${Object.keys(reasons).join(", ")}) and offer a checklist using the person's information instead.
 Return {"steps":["..."],"missing":[]}. Never put the limitation in a step.`;
 
-export function planLimits(request: string) {
+export function planLimits() {
+  // Retain explicit tool IDs across the retry. Free text never identifies a tool.
   const gaps = new Set<keyof typeof reasons>();
   let rejected = false;
 
-  function detect(text: string) {
-    if (/\b(web|internet|online|browse|google(?! calendar)|https?|(?:current|live|latest|today’s|today's)\b.{0,40}\b(?:listings|prices|news|rates|weather|availability)|(?:find|search for)\b.{0,40}\blistings)\b/i.test(text))
-      gaps.add("web");
-    if (/\b(pay|payments?|rent|bills?)\b/i.test(text)) gaps.add("payments");
-    if (/\b(files?|pdf|open|from my computer)\b/i.test(text)) gaps.add("files");
-    if (/\b(e?mails?|messages?|texts?|send|sending)\b/i.test(text) &&
-        !/\b(draft|write)\b.*\bfor me to send\b/i.test(text)) gaps.add("messages");
-    if (/\b(call|phone|dial)\b/i.test(text)) gaps.add("calls");
-    if (/\b(gmail|slack|whatsapp|outlook|calendar|my inbox)\b/i.test(text)) gaps.add("apps");
+  function record(name: unknown) {
+    if (typeof name === "string" && Object.hasOwn(reasons, name)) {
+      gaps.add(name as keyof typeof reasons);
+    }
   }
-  detect(request);
 
   function check(steps: unknown, missing: unknown) {
-    for (const name of Array.isArray(missing) ? missing : []) {
-      if (typeof name === "string" && Object.hasOwn(reasons, name)) gaps.add(name as keyof typeof reasons);
-      else {
-        rejected = true;
-        if (typeof name === "string") detect(name);
-      }
-    }
+    for (const name of Array.isArray(missing) ? missing : [missing]) record(name);
     const plan: string[] = [];
     let retry = false;
     for (const step of Array.isArray(steps) ? steps : []) {
@@ -84,25 +72,19 @@ export function planLimits(request: string) {
         plan.push(step.trim());
       } else {
         retry = true;
-        rejected = true;
-        // A field named "text" is not a request to send a message.
-        if (typeof step === "string") detect(step);
-        else if (step && typeof step === "object") {
-          for (const value of Object.values(step)) {
-            if (typeof value === "string") detect(value);
-          }
-        }
+        if (step && typeof step === "object" && "action" in step) record(step.action);
       }
     }
+    rejected ||= retry;
     return { plan, retry };
   }
 
   function finish(plan: string[]) {
-    if (!gaps.size && !rejected) return { plan, limitation: capabilities };
-    const reason = [...gaps].map(key => reasons[key]).join(" ") || "I can’t do that step with the tools I have.";
     const checklist = actions.checklist;
-    if (!plan.length || (!rejected && !plan.includes(checklist) && plan.length < 5))
-      plan.push(checklist);
+    if (rejected && !plan.length) plan.push(checklist);
+    if (!gaps.size) return { plan, limitation: capabilities };
+    if (!rejected && !plan.includes(checklist) && plan.length < 5) plan.push(checklist);
+    const reason = [...gaps].map(key => reasons[key]).join(" ");
     return { plan, limitation: `${capabilities}\n${reason} I can make a checklist from what you know.` };
   }
 

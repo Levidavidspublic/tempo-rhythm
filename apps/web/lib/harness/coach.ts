@@ -71,7 +71,7 @@ export async function planJob(db: Rpc, owner: string, input: Input) {
   )
     return fail("validation");
   const request = { goal: goal.trim(), doneWhen: doneWhen?.trim() || undefined };
-  const limits = planLimits([request.goal, request.doneWhen].join(" "));
+  const limits = planLimits();
   const attempt = async (instruction: string) => {
     const { steps, missing } = await ask(db, owner, "plan", instruction, request);
     return limits.check(steps, missing);
