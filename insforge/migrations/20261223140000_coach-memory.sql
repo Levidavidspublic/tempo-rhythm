@@ -29,30 +29,32 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
   select count(*)::integer from (select unnest(a) intersect select unnest(b)) x
 $$;
 
--- A text in the form that wordings are compared in. Only case, runs of white space and the shape of quotes do not
--- count. Every other character does: "sam_smith" and "samsmith", or "3.5" and "35", are two facts.
+-- A text in the form that wordings are compared in. Only case and runs of white space do not count. Every other
+-- character does: "sam_smith" and "samsmith", or a curly and a straight quote in a file name, are two facts.
 create function public.coach_wording(t text) returns text
 language sql immutable set search_path = pg_catalog, pg_temp as $$
-  select btrim(regexp_replace(lower(translate(coalesce(t,''),E'’‘ʼ“”\u00A0\u202F',E'\'\'\'""  ')),'[[:space:]]+',' ','g'))
+  select btrim(regexp_replace(lower(translate(coalesce(t,''),E'\u00A0\u202F','  ')),'[[:space:]]+',' ','g'))
 $$;
 
 -- Facts that no longer hold for u: every replaced or forgotten version is its own row, whatever its words are.
 -- msg: the message it came from. That message is out for good, also when a live fact has the same wording.
 -- said: its wording, and that wording without bold marks and the end mark of the sentence. Null when a live fact
 -- says it again in the same words. msg_said: the wording of the message, null in the same case.
--- live: the wordings of live facts that hold it ("I am Will" in "I am Will from Brighton"), also inside Markdown.
+-- live: the wordings of live facts that hold it ("I am Will" in "I am Will from Brighton"), also inside Markdown or with
+-- other quotes.
 create function public.coach_retired(u uuid) returns table(said text[], live text[], msg uuid, msg_said text)
 language sql stable set search_path = pg_catalog, pg_temp as $$
   with mine as materialized (
     select w said,coalesce(nullif(regexp_replace(translate(w,'*`',''),'[.!?…,;:[:space:]]+$',''),''),w) core,
-      translate(w,E'*_`\\','') plain,deleted_at,source_message_id src
+      translate(w,E'’‘ʼ“”',E'\'\'\'""') soft,translate(w,E'’‘ʼ“”*_`\\',E'\'\'\'""') plain,deleted_at,source_message_id src
     from public.memories cross join lateral (select public.coach_wording(content) w) x where user_id=u and room_id is null
   )
   select case when not back.again then array[o.said,o.core] end,
-    array(select l.said from mine l where l.deleted_at is null and (position(o.core in l.said) > 0 or position(o.core in l.plain) > 0)
+    array(select l.said from mine l where l.deleted_at is null and (position(q in l.soft) > 0 or position(q in l.plain) > 0)
       order by length(l.said) desc),m.id,
     case when m.id is not null and not back.again then public.coach_wording(m.content) end
   from mine o cross join lateral (select exists(select from mine l where l.deleted_at is null and l.said=o.said) again) back
+  cross join lateral (select translate(o.core,E'’‘ʼ“”',E'\'\'\'""') q) loose
   left join public.messages m on m.id=o.src and m.user_id=u
   where o.deleted_at is not null and (m.id is not null or not back.again)
 $$;
@@ -62,23 +64,38 @@ create function public.coach_tells(t text, k uuid, fact record) returns boolean
 language plpgsql immutable set search_path = pg_catalog, pg_temp as $$
 declare
   rest text;
+  soft text;
   p text;
+  q text;
   l text;
+  m text;
   marks text;
+  curly constant text := E'’‘ʼ“”';
+  plain constant text := E'\'\'\'""';
 begin
   -- The message itself comes first, before any rule about words.
   if k = fact.msg or (k is null and t = fact.msg_said) then return true; end if;
   if fact.said is null then return false; end if;
   foreach p in array fact.said loop
     rest := t;
+    q := translate(p,curly,plain);
     -- As it is written, then without bold and code marks, then without italic marks. Only the text loses its marks:
     -- a mark inside the fact itself is a part of the fact.
     foreach marks in array array['',E'*`\\','_'] loop
       rest := translate(rest,marks,'');
       foreach l in array fact.live loop
-        if position(p in l) > 0 or position(p in translate(l,E'*_`\\','')) > 0 then rest := replace(rest,l,E'\x01'); end if;
+        m := translate(l,curly,plain);
+        if position(q in m) > 0 or position(q in translate(m,E'*_`\\','')) > 0 then rest := replace(rest,l,E'\x01'); end if;
       end loop;
       if position(p in rest) > 0 then return true; end if;
+      -- A phone may write another kind of quote. When only the quotes tell old and new apart, the live fact has to be
+      -- there exactly (it is taken out above). Any other form counts as the old one.
+      soft := translate(rest,curly,plain);
+      foreach l in array fact.live loop
+        m := translate(l,curly,plain);
+        if (m <> q or l = p) and (position(q in m) > 0 or position(q in translate(m,E'*_`\\','')) > 0) then soft := replace(soft,m,E'\x01'); end if;
+      end loop;
+      if position(q in soft) > 0 then return true; end if;
     end loop;
   end loop;
   return false;
