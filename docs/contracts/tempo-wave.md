@@ -98,6 +98,7 @@ A branch uses only its own block. File name: `<number>_<area>-<words>.sql`. Undo
 | `20261224100000` to `160900`, same order | wave 2 |
 | `20261224170000` to `170900` | access, wave 2 |
 | `20261225100000` to `160900`: lead, then rooms, updates, keys, guide | wave 3 |
+| `20261225170000` to `170900` | self, wave 3 |
 
 ## 5. The proposal, shared by every area
 
@@ -224,6 +225,7 @@ What exists already: a waiting list form on the landing page, sign-in with an em
 | `wave3/tempo-updates` | 10 | Opus | Astra | `components/flow/AgentMap.tsx`, `lib/updates/**` |
 | `wave3/tempo-keys` | 11 | Opus | Astra | `components/flow/AiKeys.tsx`, `lib/ai/byok.ts`, `lib/server/ops/ai-keys.ts` |
 | `wave3/tempo-guide` | 12 | Astra | Opus | `components/flow/Guide.tsx`, `components/guide/**`, `lib/guide/**` |
+| `wave3/tempo-self` | 16 | Opus | Astra | `components/flow/Memory.tsx`, `components/flow/Skills.tsx`, `lib/self/**`, `lib/server/ops/flow/self.ts`. One separate commit first for the two shared places: the context step in `lib/server/ops/chat.ts` and one button on Today. Starts when coach M1 and today are merged |
 
 The other two trees go to fixes and to the look: depth, calm motion, phone.
 
@@ -312,7 +314,7 @@ The rules above win over any reference: calm ink and paper, nothing that repeats
 - **Corners:** small on rows, medium on cards, large on sheets. Not one size for all.
 - **Dark:** the same four layers. Higher means lighter, not only a shadow.
 
-**The drawing (AMIT, 24 December, 16:24: "do what I did in OmniAgent for the polishing").** [look/tempo.html](look/tempo.html), opened with `?s=today`, `page`, `phone-today` or `phone-coach`, and `&t=dark`. Computer screens at 1366 by 768, phone at 390 by 844. It shows step 1 and step 2 together. It is a drawing, not code to paste: build it with the app's own parts and tokens. State: SHOWN TO AMIT, waiting for his word. `wave4/tempo-craft-base` starts when he has said yes to it.
+**The drawing (AMIT, 24 December, 16:24: "do what I did in OmniAgent for the polishing").** [look/tempo.html](look/tempo.html), opened with `?s=today`, `page`, `phone-today` or `phone-coach`, and `&t=dark`. Computer screens at 1366 by 768, phone at 390 by 844. It shows step 1 and step 2 together. It is a drawing, not code to paste: build it with the app's own parts and tokens. State: **APPROVED by Amit, 24 December, 16:31.** `wave4/tempo-craft-base` starts when `wave3/tempo-base` is merged.
 
 What the drawing decides:
 
@@ -391,6 +393,30 @@ After each merge the lead runs install, lint, typecheck, tests, scans, build, ev
 | Meeting notes, agent email and phone, building websites, public API | LATER |
 
 **Goal 15 (LATER):** a cloud computer for each person, where agents work and the person can watch and take over. It costs money for each person, so it needs Amit's yes on a provider and a price.
+
+## 11b. Goal 16: it works for its owner (AMIT, 24 December, 16:31)
+
+His words: "could I use it out of the box once I import all of my memories and [Amit-isms] and skills to plan out my day and orchestrate agents? Needs to do at least one of those jobs. Then we would know it's ready as a prototype and a closed beta for approved users."
+
+**This is the gate for the closed beta.** Half A or half B must pass. We build A first and aim for both.
+
+What the code does on 24 December (read, not run): the import screen takes one pasted memory per line, 2,000 characters each. The skills screen takes `.md` and `.zip` and stores them. **"Suggest my day" is SQL only and reads no memories. The coach never opens an imported skill.** So importing changes nothing yet.
+
+`wave3/tempo-self` makes this true:
+
+1. **Bring yourself in.** One screen, three boxes: memories, my words and rules, skills. Paste, or drop files (`.md`, `.txt`, `.zip`). An export with headings, bullets and dates is split into single facts. The person sees the list, unticks what they do not want, and saves. A wrong import can be undone in one press.
+2. **My words.** Short pairs, such as a word the person uses and what it means, and rules about how to talk to them. The coach always gets these. At most 4,000 characters, and the screen says when it is full.
+3. **The day plan reads them.** "Plan my day with me" gives the coach today's tasks, the calendar, the mood, the memories that fit and at most two skills that fit. It answers with the normal day card. Nothing is saved before Accept. One small line says which memories and skills it used, and each can be opened.
+4. **A skill is advice, never permission.** Imported text cannot give a tool, skip a yes, change a limit or run code. The review tries a skill that asks for exactly that.
+5. If the model does not answer, "Suggest my day" works as before.
+
+| Half | Passes when, on the test link, signed in, with the real model |
+|---|---|
+| A. Plan the day | A person with 200 memories, 30 word pairs and 20 skills imports them in under five minutes. They write a messy morning text and ask for a plan. The card fits the free time, follows at least three imported facts that a plan without them breaks, and uses their words correctly. Accept, reload, it is still there |
+| B. Direct agents | One goal goes to two agents with different roles. The person sees who does what, gets an update without asking, says yes to one step, stops one agent, and gets one joined result. Uses jobs, rooms and updates. Their own outside agents through Executor come after this |
+
+- Builders and reviewers use an invented person. **Amit's own memories, words and skills never go into the repo, a test, a log, a report or an agent's prompt.** He imports them himself.
+- The last try is Amit's own, with his own import. Only he can mark goal 16 as passed.
 
 ## 12. After the web app works (AMIT, 24 December)
 
