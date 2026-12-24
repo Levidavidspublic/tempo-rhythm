@@ -145,10 +145,10 @@ export const steps: AreaStep[] = [
       assert(items[0].title === "Write the grant application" && items[0].why.includes("“the walrus”"));
       const used = w.page.locator(".self-used");
       await used.getByText("This plan used:").waitFor();
-      const [saved] = await w.rows`select memories, skills from self_plans where user_id = ${w.user.id}`;
-      assert(saved.memories.length >= 3 && saved.skills.length >= 1 && saved.skills.length <= 2);
+      const [saved] = await w.rows`select cardinality(memories) as memories, cardinality(skills) as skills from self_plans where user_id = ${w.user.id}`;
+      assert(saved.memories >= 3 && saved.skills >= 1 && saved.skills <= 2);
       const links = used.locator("button.link");
-      await expect(links).toHaveCount(saved.memories.length + saved.skills.length);
+      await expect(links).toHaveCount(saved.memories + saved.skills);
       for (const link of await links.all()) {
         await link.click();
         await expect(used.locator(".self-text")).not.toHaveText(/^(Loading…)?$/);
@@ -290,7 +290,10 @@ export const steps: AreaStep[] = [
       assert.equal(await count(w, "memories", w.other.id), before);
       // The other one, asking for this tester's import.
       assert.deepEqual(await asOther("undo", { id: mine.id }), { error: "missing" });
-      assert(!JSON.stringify([await asOther("mine", {}), await asOther("memories", {})]).includes("walrus"));
+      const seen = JSON.stringify([await asOther("mine", {}), await asOther("memories", {}), await asOther("plan", { date: cal.date() })]);
+      const ids = await w.rows`select id from memories where user_id = ${w.user.id} union all select id from self_words where user_id = ${w.user.id}
+        union all select id from self_imports where user_id = ${w.user.id} union all select id from connect_skills where user_id = ${w.user.id}`;
+      assert(ids.length > 200 && !ids.some((row: { id: string }) => seen.includes(row.id)));
       // The tables have no door of their own.
       for (const table of ["self_imports", "self_words", "self_items", "self_plans"]) {
         const [row] = await w.rows`select relrowsecurity as rls, has_table_privilege('authenticated', oid, 'select,insert,update,delete') as open from pg_class where relname = ${table}`;
