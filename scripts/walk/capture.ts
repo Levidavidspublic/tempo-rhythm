@@ -33,6 +33,22 @@ async function today({ page, rows, user }: AreaWalk) {
   );
 }
 
+/**
+ * One call to the API with the tester's own cookies, on its own connection. walk.api sends many calls in a row
+ * through Playwright's shared connections, and there one of them sometimes gets no answer.
+ */
+async function ask({ page, beta }: AreaWalk, op: string, input: Record<string, unknown>) {
+  const cookies = (await page.context().cookies(beta)).map((c) => `${c.name}=${c.value}`).join("; ");
+  const response = await fetch(beta + "/api/flow/capture", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tempo-session": "1", cookie: cookies },
+    body: JSON.stringify({ ...input, op }),
+    keepalive: false,
+    signal: AbortSignal.timeout(15000),
+  });
+  return { status: response.status, data: await response.json() };
+}
+
 export const steps: AreaStep[] = [
   {
     name: "messy text gives cards and saves nothing",
@@ -124,6 +140,7 @@ export const steps: AreaStep[] = [
       await flow("brain-dump");
       await undo("Buy masking tape").waitFor();
       await expect(card(page, "Order seeds")).toHaveCount(0);
+      await undo("Buy masking tape").scrollIntoViewIfNeeded();
     },
   },
   {
@@ -236,32 +253,33 @@ export const steps: AreaStep[] = [
     name: "another account sees none of it",
     needs: ["one Accept puts a task on Today"],
     async run(walk) {
-      const { page, width, api, rows, user, other } = walk;
+      const { page, width, rows, user, other } = walk;
+      const api = (op: string, input: Record<string, unknown>) => ask(walk, op, input);
       // The other tester's own card and task, saved through the same path.
-      const ask = async (op: string, a: unknown) => {
+      const asThem = async (op: string, a: unknown) => {
         const [row] = await rows`select public.flow_proposal(${other.id}, ${op}, ${JSON.stringify(a)}::text::jsonb) as r`;
         return row.r;
       };
       const item = (title: string) => ({ kind: "task", title, payload: { title, doOn: "2027-01-06" }, confidence: 1, why: null });
-      const { proposals } = await ask("propose", { from: { area: "capture", id: null }, items: [item(`Private card ${width}`), item(`Private task ${width}`)] });
+      const { proposals } = await asThem("propose", { from: { area: "capture", id: null }, items: [item(`Private card ${width}`), item(`Private task ${width}`)] });
       const [waiting, done] = proposals as Proposal[];
-      const { savedId } = await ask("accept", { id: done.id });
+      const { savedId } = await asThem("accept", { id: done.id });
       try {
         // Through the API, with the owner named in the input too.
         const asOther = { u: other.id, userId: other.id };
-        const list = await api("capture", "proposals.list", { ...asOther, from: { area: "capture" } });
+        const list = await api("proposals.list", { ...asOther, from: { area: "capture" } });
         const mine = await rows`select id from flow_proposals where user_id = ${user.id}`;
         assert(list.data.proposals.length > 0);
         for (const p of list.data.proposals as Proposal[]) assert(mine.some((row: { id: string }) => row.id === p.id));
-        assert.deepEqual(await api("capture", "break_down", { ...asOther, taskId: savedId, level: 3 }), { status: 404, data: { error: "missing" } });
+        assert.deepEqual(await api("break_down", { ...asOther, taskId: savedId, level: 3 }), { status: 404, data: { error: "missing" } });
         for (const id of [waiting.id, done.id])
           for (const op of ["accept", "reject", "undo"])
-            assert.equal((await api("capture", "proposals." + op, { ...asOther, id })).status, 404);
+            assert.equal((await api("proposals." + op, { ...asOther, id })).status, 404);
         // Steps cannot be added to someone else's task, not even through an edited card of my own.
         const [own] = await walk.propose([{ kind: "task", title: "Mine", payload: { title: "Mine" }, confidence: 1, why: null }], { area: "capture", id: "mine" });
         const steal = { taskId: savedId, title: `Private task ${width}`, checklist: [{ id: "1", text: "x", completed: false }] };
-        assert.equal((await api("capture", "proposals.accept", { id: own.id, payload: steal })).status, 404);
-        await api("capture", "proposals.reject", { id: own.id });
+        assert.equal((await api("proposals.accept", { id: own.id, payload: steal })).status, 404);
+        await api("proposals.reject", { id: own.id });
         const [theirs] = await rows`select checklist, do_on::text as day from tasks where id = ${savedId}`;
         assert.deepEqual({ ...theirs }, { checklist: null, day: "2027-01-06" });
         // Through the screens.
@@ -272,8 +290,8 @@ export const steps: AreaStep[] = [
         }
       } finally {
         // The next walk signs in as the other tester, so nothing invented stays in that account.
-        await ask("reject", { id: waiting.id });
-        await ask("undo", { id: done.id });
+        await asThem("reject", { id: waiting.id });
+        await asThem("undo", { id: done.id });
       }
       await walk.flow("brain-dump");
       // The empty box, and a text that must not go to the AI.
