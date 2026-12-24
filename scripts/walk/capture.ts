@@ -498,7 +498,9 @@ export const steps: AreaStep[] = [
       await heading.click();
       await expect(fold).toHaveAttribute("open", "");
       await card(page, oldTitle).getByRole("button", { name: "Accept", exact: true }).waitFor();
-      const tape = page.locator(".capture-cards").getByRole("heading", { name: "Buy masking tape", exact: true });
+      const tape = page.locator('.capture-cards .proposal-card[data-status="pending"]').filter({
+        has: page.getByRole("heading", { name: "Buy masking tape", exact: true }),
+      });
       await tape.scrollIntoViewIfNeeded();
       await expect(tape).toBeVisible();
       const waiting = await rows`select title from flow_proposals where user_id = ${user.id} and from_area = 'capture' and status = 'pending' and title = ${oldTitle}`;
