@@ -45,71 +45,109 @@ export async function checkPages(rows: AreaWalk["rows"], a: string, b: string) {
 }
 
 const fence = "```";
-const typingCases = [
-	{
-		name: "fence above checklist",
-		keys: ["Intro", "Enter", "Middle", "Enter", "keep me", "Enter", "Tail"],
-		expected: ["Intro", "Middle", fence + "js\ncode\n" + fence, "- [ ] keep me", "Tail"],
-	},
-	{ name: "soft checklist", keys: ["Buy", "Shift+Enter", "- [ ] milk and eggs"], expected: ["Buy", "- [ ] milk and eggs", "Tail"] },
-	{ name: "soft fence", keys: ["See", "Shift+Enter", fence, "Enter", "code"], expected: ["See", fence + "\ncode\n" + fence, "Tail"] },
-	{ name: "soft text", keys: ["Intro", "Shift+Enter", "more"], expected: ["Intro\nmore", "Tail"] },
+const code = [fence, "js", "Enter", "code", "Enter", fence];
+const cases = [
+	{ name: "K1 checklist", keys: ["- [ ] tea", "Enter", "milk", "tick"], lines: ["tea", "milk"], boxes: [true, false] },
+	{ name: "K2 fence", keys: ["Hello", "Enter", ...code], lines: ["Hello", "code"] },
+	{ name: "K3 fence above checklist", keys: ["Intro", "Enter", "Middle", "Enter", "- [ ] keep me", "Enter", "Enter", "Tail", "middle", "Enter", ...code], lines: ["Intro", "Middle", "code", "keep me", "Tail"], boxes: [false] },
+	{ name: "K4 plain", keys: [fence, "Backspace", "Backspace", "Backspace", "plain"], lines: ["plain"] },
+	{ name: "K4 corrected", keys: [fence, "Backspace", "`", ...code.slice(1)], lines: ["code"] },
+	{ name: "K5 soft text", keys: ["Buy", "Shift+Enter", "milk"], lines: ["Buy\nmilk"] },
+	{ name: "K5 soft checklist", keys: ["Buy", "Shift+Enter", "- [ ] milk and eggs"], lines: ["Buy", "milk and eggs", "Tail"], boxes: [false] },
+	{ name: "K5 soft fence", keys: ["See", "Shift+Enter", fence, "Enter", "code"], lines: ["See", "code", "Tail"] },
+	{ name: "K5 soft above", keys: ["Intro", "Shift+Enter", "more"], lines: ["Intro\nmore", "Tail"] },
+	{ name: "K6 trailing", keys: ["Hello", "reload", "Enter", ...code], lines: ["Hello", "code"] },
+	{ name: "K7 click", keys: ["Hello", "task", "more words"], lines: ["Hellomore words"] },
+	{ name: "K7 end", keys: ["Hello", "task", "Control+End", "more words"], lines: ["Hellomore words"] },
+	{ name: "K7 fence", keys: ["Hello", "task", "Enter", ...code], lines: ["Hello", "code"] },
+	{ name: "K7 empty", keys: ["- [ ] tea", "Enter", "Backspace", "task", "Control+End", "more words"], lines: ["tea", "more words"], boxes: [false] },
 	...["-", "*"].map((bullet) => ({
 		name: "final " + (bullet === "-" ? "dash" : "star"),
 		keys: ["tea", "Shift+Enter", "Control+Home", bullet + " [ ] "],
-		expected: [bullet + " [ ] tea\n"],
+		lines: ["tea"], boxes: [false],
 	})),
 ];
 
-const typingSteps: AreaStep[] = typingCases.map(({ name, keys, expected }) => ({
+async function write(field: ReturnType<AreaWalk["page"]["locator"]>, text: string) {
+	await field.click();
+	await field.page().keyboard.type(text, { delay: 30 });
+}
+
+async function save({ page, button }: AreaWalk) {
+	await button("Save page").click();
+	await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+	await expect(button("Save page")).toBeEnabled();
+}
+
+const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) => ({
 	name,
-	async run({ flow, page, button, width, rows, user }) {
+	async run(area) {
+		const { flow, page, button, width, rows, user } = area;
 		await flow("notes/new");
 		const title = name + " " + width;
-		await page.locator("input[name=title]").fill(title);
+		await write(page.locator("input[name=title]"), title);
 		await button("Start blank").click();
-		const text = page.getByLabel("Markdown");
+		const editor = page.locator(".milkdown .ProseMirror");
 		const type = (value: string) => page.keyboard.type(value, { delay: 30 });
 		const press = (key: string) => page.keyboard.press(key);
-		await text.first().click();
-		if (name.startsWith("soft")) {
+		const read = async () => {
+			const saved = await rows`select body from notes where user_id=${user.id} and title=${title}`;
+			expect(saved).toHaveLength(1);
+			return String(saved[0].body);
+		};
+		await editor.click();
+		if (name.startsWith("K5") && lines.includes("Tail")) {
 			await press("Enter");
 			await type("Tail");
-			await text.first().click();
+			await press("Control+Home");
 		}
 		for (const key of keys) {
-			if (["Enter", "Shift+Enter", "Control+Home"].includes(key)) await press(key);
-			else await type(key);
+			if (["Enter", "Shift+Enter", "Control+Home", "Control+End", "Backspace"].includes(key)) await press(key);
+			else if (key === "middle") {
+				await editor.getByText("Middle", { exact: true }).click();
+				await press("End");
+			} else if (key === "tick") await editor.getByRole("checkbox", { name: "tea" }).check();
+			else if (key === "task") {
+				await write(page.getByLabel("Inline task", { exact: true }), "Call");
+				await button("Insert").click();
+				await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
+				await editor.locator("p").last().click();
+				await press("End");
+			} else if (key === "reload") {
+				await save(area);
+				expect(await read()).toBe("Hello\n");
+				await page.reload();
+				await editor.locator("p").first().click();
+				await press("End");
+			} else {
+				await type(key);
+				if (name.startsWith("K3") && key === fence && !(await editor.locator("pre").count())) {
+					expect(await page.evaluate(() => window.getSelection()?.anchorNode?.textContent)).toBe(fence);
+					expect(await page.evaluate(() => window.getSelection()?.anchorOffset)).toBe(3);
+				}
+			}
 		}
-		if (name === "fence above checklist") {
-			await text.nth(2).focus();
-			await press("Home");
-			await type("- [ ] ");
-			await text.nth(1).focus();
-			await press("End");
-			await press("Enter");
-			await type(fence);
-			await expect(text.nth(2)).toHaveValue(fence + "\n" + fence);
-			await type("js");
-			await press("Enter");
-			await type("code");
-			await press("Enter");
-			await type(fence);
+		async function check() {
+			await expect(editor).toHaveCount(1);
+			const actual = await editor.locator("p, pre").evaluateAll(nodes =>
+				nodes.map(node => (node as HTMLElement).innerText.trimEnd()));
+			expect(actual).toEqual(lines);
+			expect(await editor.locator("li input").evaluateAll(nodes =>
+				nodes.map(node => (node as HTMLInputElement).checked))).toEqual(boxes);
+			await expect(editor.locator("pre")).toHaveCount(lines.includes("code") ? 1 : 0);
+			if (keys.includes("task")) await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
 		}
-		await button("Save page").click();
-		await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+		await check();
+		await save(area);
+		const saved = await read();
+		if (lines.includes("code")) expect(saved).toContain(fence + (keys.includes("js") ? "js" : "") + "\ncode\n" + fence);
+		if (name.startsWith("K1")) expect(saved).toMatch(/- \[x\] tea\s+- \[ \] milk/);
+		if (name.startsWith("final")) expect(saved).toBe(keys.at(-1) + "tea\n");
+		if (name === "K4 plain") expect(saved).toBe("plain\n");
 		await page.reload();
-		const blocks = page.locator(".page-block");
-		await expect(blocks).toHaveCount(expected.length);
-		for (const [index, value] of expected.entries()) {
-			const block = blocks.nth(index);
-			if (/^[-*] \[ \] /.test(value)) {
-				await expect(block.getByRole("checkbox")).toBeVisible();
-				await expect(block.getByLabel("Checklist item")).toHaveValue(value.slice(6).trimEnd());
-			} else await expect(block.getByLabel("Markdown")).toHaveValue(value);
-		}
-		const [saved] = await rows`select body from notes where user_id=${user.id} and title=${title}`;
-		expect(saved.body).toBe(expected.join("\n\n"));
+		await check();
+		await save(area);
+		expect(await read()).toBe(saved);
 	},
 }));
 
@@ -147,44 +185,24 @@ export const steps: AreaStep[] = [
 		name: "typing",
 		async run({ flow, page, button, width }) {
 			await flow("notes/new");
-			await page.locator("input[name=title]").fill("Typing " + width);
+			await write(page.locator("input[name=title]"), "Typing " + width);
 			await button("Start blank").click();
-			const text = page.getByLabel("Markdown");
-			const items = page.getByLabel("Checklist item");
-			const type = (value: string) => page.keyboard.type(value, { delay: 30 });
-			await text.first().click();
-			await type("Hello there");
-			await page.keyboard.press("Enter");
-			await type("Second line");
-			await expect(text.nth(0)).toHaveValue("Hello there");
-			await expect(text.nth(1)).toHaveValue("Second line");
-			await page.keyboard.press("Enter");
-			await type("- [ ] milk and eggs");
-			await expect(items.first()).toHaveValue("milk and eggs");
-			await page.keyboard.press("Enter");
-			await type("bread");
-			await expect(items.nth(1)).toHaveValue("bread");
-			await page.keyboard.press("Enter");
-			await page.keyboard.press("Backspace");
-			const fence = "\x60\x60\x60";
-			await type(fence);
-			await page.keyboard.press("Enter");
-			await type("ab");
-			await page.keyboard.press("Enter");
-			await type(fence);
-			await page.keyboard.press("ArrowUp");
-			await page.keyboard.press("Home");
-			await page.keyboard.press("ArrowRight");
-			await page.keyboard.press("Enter");
-			await type("c");
-			await expect(text.nth(2)).toHaveValue(fence + "\na\ncb\n" + fence);
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.click();
+			for (const key of ["Hello there", "Enter", "Second line", "Enter", "- [ ] milk and eggs",
+				"Enter", "bread", "Enter", "Backspace", fence, "Enter", "ab", "Enter", fence,
+				"ArrowUp", "Home", "ArrowRight", "Enter", "c"]) {
+				if (["Enter", "Backspace", "ArrowUp", "Home", "ArrowRight"].includes(key))
+					await page.keyboard.press(key);
+				else await page.keyboard.type(key, { delay: 30 });
+			}
+			await expect(editor.locator("pre code")).toHaveText("a\ncb");
 			await page.keyboard.press("Control+End");
 			await page.keyboard.press("Enter");
-			await type("* [ ] tea");
-			await expect(items.nth(2)).toHaveValue("tea");
-			await expect(items.first()).toHaveValue("milk and eggs");
+			await page.keyboard.type("* [ ] tea", { delay: 30 });
+			await expect(editor.locator("p")).toHaveText(["Hello there", "Second line", "milk and eggs", "bread", "tea"]);
 			await expect(page.locator(".page-grip")).toHaveCount(6);
-			await expect(page.locator(".page-block input[type=checkbox]")).toHaveCount(3);
+			await expect(editor.getByRole("checkbox")).toHaveCount(3);
 			await button("Save page").click();
 			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
 		},
@@ -193,7 +211,7 @@ export const steps: AreaStep[] = [
 		name: "tempo block",
 		needs: ["typing"],
 		async run({ page, button }) {
-			await page.getByLabel("Inline task").fill("Call");
+			await write(page.getByLabel("Inline task", { exact: true }), "Call");
 			await button("Insert").click();
 			await expect(page.getByRole("checkbox", { name: "tea" })).toBeVisible();
 			await button("Save page").click();
@@ -208,13 +226,13 @@ export const steps: AreaStep[] = [
 		async run({ flow, page, button, width, user, rows }) {
 			for (const title of ["Garden", "Planting"]) {
 				await flow("notes/new");
-				await page.locator("input[name=title]").fill(title + " " + width);
+				await write(page.locator("input[name=title]"), title + " " + width);
 				await button("Start blank").click();
 				await button("Save page").waitFor();
 			}
-			await page.getByLabel("Markdown").first().fill("Pick seeds");
+			await write(page.locator(".milkdown .ProseMirror"), "Pick seeds");
 			await button("Checklist").click();
-			await page.getByLabel("Checklist item").fill("Water herbs");
+			await page.keyboard.type("Water herbs", { delay: 30 });
 			await page.getByRole("checkbox", { name: "Water herbs" }).check();
 			await button("Move block 2").dragTo(button("Move block 1"));
 			await page
@@ -227,8 +245,8 @@ export const steps: AreaStep[] = [
 				page.getByRole("checkbox", { name: "Water herbs" }),
 			).toBeChecked();
 			await expect(
-				page.locator(".page-block").first().getByLabel("Checklist item"),
-			).toHaveValue("Water herbs");
+				page.locator(".ProseMirror > :first-child li p"),
+			).toHaveText("Water herbs");
 			const [saved] =
 				await rows`select body from notes where user_id=${user.id} and title=${"Planting " + width}`;
 			expect(saved.body).toMatch(
@@ -251,6 +269,11 @@ export const steps: AreaStep[] = [
 			expect(result.data.back).toEqual([
 				expect.objectContaining({ title: "Planting " + width }),
 			]);
+			await button("Remove").click();
+			await button("Undo").click();
+			await expect.poll(async () => (await api("pages", "links", { noteId })).data?.back).toEqual(result.data.back);
+			await flow("notes/" + noteId);
+			await button("Planting " + width).waitFor();
 		},
 	},
 	{
@@ -258,9 +281,7 @@ export const steps: AreaStep[] = [
 		needs: ["backlinks"],
 		async run({ page, button, width, rows, user }) {
 			await button("Planting " + width).click();
-			await page
-				.getByLabel("Ask the coach")
-				.fill("Replace the page with a garden heading and one step to label the pots");
+			await write(page.getByLabel("Ask the coach"), "Replace the page with a garden heading and one step to label the pots");
 			await button("Draft change").click();
 			await page.getByText("Before", { exact: true }).waitFor();
 			await page.getByText("After", { exact: true }).waitFor();
@@ -293,6 +314,50 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "mixed Markdown",
+		async run(area) {
+			const { flow, page, button, width, rows, user } = area;
+			await flow("notes/new");
+			const title = "Mixed " + width;
+			await write(page.locator("input[name=title]"), title);
+			await button("Start blank").click();
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.click();
+			for (const key of ["## Day", "Enter", "- seeds", "Enter", "Enter", "* [ ] tea", "Enter", "Enter", ...code]) {
+				if (key === "Enter") await page.keyboard.press(key);
+				else await page.keyboard.type(key, { delay: 30 });
+			}
+			await page.getByLabel("Link a page").selectOption({ label: "Garden " + width });
+			await write(page.getByLabel("Inline task", { exact: true }), "Call");
+			await button("Insert").click();
+			await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
+			const read = async () => {
+				const [note] = await rows`select body from notes where user_id=${user.id} and title=${title}`;
+				return note.body;
+			};
+			await save(area);
+			const original = await read();
+			expect(original).toMatch(/## Day\s+[-*] seeds\s+[-*] \[ \] tea\s+```js\ncode\n```\s+\[Garden \d+\]\(\/notes\/[^)]+\)\s+```json tempo/);
+			await page.reload();
+			await expect(editor.locator("h2")).toHaveText("Day");
+			await expect(editor.locator("li")).toHaveCount(2);
+			await expect(editor.locator("pre")).toHaveText("code");
+			await expect(editor.locator("a")).toHaveText("Garden " + width);
+			await expect(editor.getByRole("checkbox")).toHaveCount(2);
+			await save(area);
+			expect(await read()).toBe(original);
+
+			// A wave 1 document has single line separators around the task.
+			const legacy = "Hello\n\n* [ ] tea\n" + original.slice(original.indexOf("```json tempo")).trimEnd() + "\n\n";
+			await rows`update notes set body=${legacy} where user_id=${user.id} and title=${title}`;
+			await page.reload();
+			await expect(editor.getByRole("checkbox", { name: "tea" })).toBeVisible();
+			await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
+			await save(area);
+			expect(await read()).toBe(legacy);
+		},
+	},
+	{
 		name: "privacy",
 		async run({ page, flow, api, rows, other, width }) {
 			const title = "Planting " + (width === 390 ? 1280 : 390);
@@ -300,7 +365,7 @@ export const steps: AreaStep[] = [
 				await rows`select id from notes where user_id=${other.id} and title=${title}`;
 			if (width === 390) expect(n).toBeDefined();
 			await flow("notes");
-			await page.getByLabel("Search pages").fill(title);
+			await write(page.getByLabel("Search pages"), title);
 			await expect(page.locator(".note-row")).toHaveCount(0);
 			expect((await api("pages", "find", { text: title })).data.notes).toEqual(
 				[],

@@ -125,3 +125,29 @@ test("caret follows a split into a checklist even before existing text", () => {
 		expect(checklist(bullet + " [ ] tea\nmore")).toBeNull();
 	}
 });
+
+import { createPageEditor, pageMarkdown } from "../../apps/web/components/flow/editor/page-editor";
+import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
+
+const task = tempoFence(newTaskBlock("Call"));
+for (const [name, source] of [
+	["mixed", "## Day\n\n- one\n- two\n\n* [ ] tea\n* [x] milk\n\n```js\ncode\n```\n\n" + pageLink(target, "Garden") + "\n" + task + "\n"],
+	["wave one", "Hello\n\n* [ ] tea\n" + task + "\n"],
+	["trailing line", "Hello\n"],
+	["no trailing line", "Hello"],
+	["nested tasks", "- [ ] tea\n  - [x] milk\n"],
+	["literal task in code", "~~~~\n- [ ] tea\n~~~~\n"],
+]) {
+	test("Milkdown reads and writes exact Markdown twice: " + name, async () => {
+		let body = source;
+		for (let pass = 0; pass < 2; pass++) {
+			const editor = await createPageEditor(body).enableView(false).create();
+			try {
+				body = editor.action(pageMarkdown);
+				expect(body).toBe(source);
+			} finally {
+				await editor.destroy();
+			}
+		}
+	});
+}
