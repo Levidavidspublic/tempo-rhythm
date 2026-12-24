@@ -82,7 +82,7 @@ const cases = [
 	}))),
 	{ name: "Space HTML", keys: ["tea", "html"], lines: ["teaand milk"] },
 	{ name: "Space HTML item", keys: ["- [ ] tea", "html"], lines: ["teaand milk"], boxes: [false] },
-	{ name: "Drag words", keys: ["item", "Enter", "Hello", "drag words"], lines: ["itemHello"] },
+	{ name: "Drag words", keys: ["Text", "Enter", "Hello", "drag words"], lines: ["TextHello"] },
 	...pasteCases.map(({name, keys}) => ({ name: "Task " + name, keys, lines: [] as string[] })),
 	{ name: "S1 check identifier", keys: ["- [ ] __init__"], lines: ["__init__"], boxes: [false] },
 	{ name: "S1 check arithmetic", keys: ["- [ ] 5 * 3 * 2 = 30"], lines: ["5 * 3 * 2 = 30"], boxes: [false] },
@@ -184,7 +184,7 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 			if (key.startsWith("drag")) {
 				if (!refused) await press("Shift+Home");
 				const start = editor.getByText("Hello", {exact: true});
-				const target = editor.getByText("item", {exact: true});
+				const target = editor.getByText(refused ? "item" : "Text", {exact: true});
 				await editor.scrollIntoViewIfNeeded();
 				if (key === "drag copy") await page.keyboard.down("Control");
 				try {
