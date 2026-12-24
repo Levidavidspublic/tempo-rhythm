@@ -42,6 +42,15 @@ export function openCards(waiting: Proposal[], all: Proposal[], now: number) {
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** What the screen says after sorting. It changes with every decision about those cards. */
+export function sortedWords(ids: string[], cards: Proposal[]) {
+  if (!ids.length) return "No cards this time. Your words are still here.";
+  const mine = cards.filter((p) => ids.includes(p.id));
+  const saved = mine.filter((p) => p.status === "accepted").length;
+  const decided = mine.some((p) => p.status !== "pending");
+  return `Sorted. Your cards are below. ${saved ? `Saved: ${saved}.` : decided ? "Nothing is saved." : "Nothing is saved yet."}`;
+}
+
 /**
  * The cards of the brain dump (`id` null) or of one task. They are in the database, so they are still here
  * after leaving the screen or a reload, and so is Undo for as long as it works.
@@ -122,7 +131,7 @@ export function Capture() {
   const accepted = rows.filter((r) => r.decision === "keep");
   const { cards, add, change, load, failed } = useCards(mock);
   const [sorting, setSorting] = useState(false);
-  const [sorted, setSorted] = useState<{ cards: number; later: string[] }>();
+  const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
   // Not through run(): it would say "Saved", and sorting saves nothing.
@@ -135,7 +144,7 @@ export function Capture() {
         timeZone: cal.timeZone,
       });
       add(out.proposals);
-      setSorted({ cards: out.proposals.length, later: out.later });
+      setSorted({ ids: out.proposals.map((p) => p.id), later: out.later });
     } catch (error) {
       run(() => Promise.reject(error));
     } finally {
@@ -187,10 +196,7 @@ export function Capture() {
           )}
           <output>
             {sorting && "Reading your words. This can take a minute."}
-            {sorted &&
-              (sorted.cards
-                ? "Sorted. Your cards are below. Nothing is saved yet."
-                : "No cards this time. Your words are still here.")}
+            {sorted && sortedWords(sorted.ids, cards)}
           </output>
           {!!sorted?.later.length && (
             <div>
@@ -203,12 +209,12 @@ export function Capture() {
                   </li>
                 ))}
               </ul>
-              {!!sorted.cards && (
+              {!!sorted.ids.length && (
                 <Button onClick={() => edit(sorted.later.join("\n"))}>Keep only these in the box</Button>
               )}
             </div>
           )}
-          {!!sorted?.cards && !sorted.later.length && (
+          {!!sorted?.ids.length && !sorted.later.length && (
             <Button onClick={() => edit("")}>Clear the box</Button>
           )}
           <div className="capture-lines">

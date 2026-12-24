@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { addCards, Capture, dayWords, openCards } from "../../apps/web/components/flow/Capture";
+import { addCards, Capture, dayWords, openCards, sortedWords } from "../../apps/web/components/flow/Capture";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
 import { captureReplies, messyText } from "../../apps/web/lib/ai/fakes/capture";
@@ -384,6 +384,15 @@ describe("the screen", () => {
     expect(ids([p("old", "pending", 0), all[1]], all)).toEqual(["old pending", "open accepted", "wait pending"]);
     // Accepted between the two answers: the decision wins.
     expect(ids([p("open", "pending", 1)], all)).toEqual(["open accepted", "wait pending"]);
+  });
+  test("the line about saving follows what the person decided", () => {
+    const p = (id: string, status: string) => ({ id, status }) as Proposal;
+    const say = (...states: string[]) => sortedWords(["1", "2"], [...states.map((s, i) => p(String(i + 1), s)), p("other", "accepted")]);
+    expect(say("pending", "pending")).toBe("Sorted. Your cards are below. Nothing is saved yet.");
+    expect(say("accepted", "pending")).toBe("Sorted. Your cards are below. Saved: 1.");
+    expect(say("accepted", "accepted")).toBe("Sorted. Your cards are below. Saved: 2.");
+    expect(say("undone", "rejected")).toBe("Sorted. Your cards are below. Nothing is saved.");
+    expect(sortedWords([], [])).toBe("No cards this time. Your words are still here.");
   });
   test("uses the shared parts, the tokens and calm words only", () => {
     for (const file of ["components/flow/Capture.tsx", "components/flow/Tasks.tsx", "components/flow/areas/capture.css"]) {
