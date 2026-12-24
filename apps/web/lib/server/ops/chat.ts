@@ -9,10 +9,11 @@
 // gets both back. Tempo's own guides join the search (lib/knowledge/seed.ts).
 // Coach area: every answer sees what the person asked Tempo to remember. A screen that sends `cards` also gets
 // proposals for new facts and questions about facts to forget; nothing is saved here. "I'm stuck" gets one
-// small step (lib/ai/coach-stuck.ts). A turn that tells a corrected or forgotten fact stays out of the prompt.
+// small step (lib/ai/coach-stuck.ts). Both follow the person's accountability dial (lib/ai/coach-dial.ts). A turn that tells a corrected or forgotten fact stays out of the prompt.
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
+import { COACH_DIAL_DEFAULT, dialMessage, readDial } from "../../ai/coach-dial";
 import {
   EMPTY_COACH_CONTEXT,
   type Fact,
@@ -63,7 +64,7 @@ export const MAX_TURNS = 20;
 export const MAX_CHARS = 8000;
 
 const SYSTEM =
-  "You are Tempo's coach for adults with ADHD. Answer in short, plain sentences. Be kind and practical. Never shame the person.";
+  "You are Tempo's coach for adults with ADHD. Answer in short, plain sentences. Be practical. Never shame the person.";
 
 export type ChatDeps = {
   db: Rpc;
@@ -306,23 +307,27 @@ export async function chatOp(
   const stuck = stuckTurn(text, history);
   if (stuck) {
     out = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-    const { task } = await flowSql(deps.db, "flow_coach", u, "stuck", { text: stuck.text.slice(0, 4000) }).catch(
-      () => ({ task: null })
+    const { task, dial } = await flowSql(deps.db, "flow_coach", u, "stuck", { text: stuck.text.slice(0, 4000) }).catch(
+      () => ({ task: null, dial: COACH_DIAL_DEFAULT })
     );
-    const step = await stuckStep({ ...stuck, task: task as StuckTask | null }, async (messages) => {
+    const step = await stuckStep({ ...stuck, task: task as StuckTask | null, dial: readDial(dial) }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
     memory.text = stepReply(step);
   } else {
     // P09: sources that match the question. A failed search just means no sources.
-    const [sources, known] = await Promise.all([
+    const [sources, { known, dial }] = await Promise.all([
       searchContext(u, text, chatId, { db: deps.db }).catch(() => EMPTY_CONTEXT),
-      flowSql(deps.db, "flow_coach", u, "context", { text }).then(parseCoachContext, () => EMPTY_COACH_CONTEXT),
+      flowSql(deps.db, "flow_coach", u, "context", { text }).then(
+        (out) => ({ known: parseCoachContext(out), dial: readDial(out.dial) }),
+        () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
+      ),
     ]);
     found = sources;
     const system = [
       SYSTEM,
+      dialMessage(dial),
       ARTIFACT_PROMPT,
       cards ? MEMORY_PROMPT : null,
       memoryMessage(known),
