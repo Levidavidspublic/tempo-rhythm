@@ -357,3 +357,151 @@ branch: wave1/tempo-pages  head: 3519d7c (implementation before this report)
 The third browser run hit the 30000 ms timeout in tests/e2e/task-views-core.spec.ts:59 during page.reload on /tasks/energy while waiting for load. The template builder completed. No checks or timeouts changed.
 
 **UNKNOWN** Real model output and touch dragging on physical phones. The walk used the fake model and mouse input at both widths.
+
+## Fix round 2
+
+WALK · Attempt 3 of 3 on wave1/tempo-pages from 075b1c0. This section supersedes the earlier handoff. The lead and independent reviewer own the verdict.
+
+The editor parses the changed field separately, closes an opening fence before joining the other fields, and reuses the closing line when it is typed by hand. It remembers field boundaries during typing and maps the selection into the new field after a split, accounting for the hidden checkbox marker. Checklist edits preserve a final newline. The fake coach reply ends in a newline to exercise that path on acceptance.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Each heavy command ran through `/home/user/w/heavy` one at a time. Tests used `AI_PROVIDER=fake`.
+
+| Check | Command | Exit | Evidence |
+|---|---|---|---|
+| P1 | `git merge-base --is-ancestor b472e7f HEAD` | 0 | Existing wave branch |
+| P2 | `git status -sb` and `git diff --stat b472e7f..HEAD` | 0 | Only allowed files committed. Pre-existing untracked apps/web/AGENTS.md and work/ left alone |
+| P3 | `ls insforge/migrations` | 0 | Only 20261223130000_pages-links.sql in the Pages range |
+| P4 | Focused tests below | 0 | Fake replies, no new settings |
+| P5 | Route P5 shell loop over OPENAI_API_KEY, ANTHROPIC_API_KEY, MISTRAL_API_KEY and GITHUB_TOKEN | 0 | All four UNSET |
+| Q1 | `bun --version` and `bun install --frozen-lockfile` | 0 | 1.3.9, no dependency changes |
+| Q1 | `bun run lint` | 0 | 5 successful tasks, warnings remain |
+| Q1 | `bun run typecheck` | 0 | 5 successful tasks |
+| Q1 | `env -u CLAUDECODE bun test tests/unit/wave-pages.test.tsx apps/web/components/flow/Flow.test.tsx` | 0 | 17 passed, 0 failed, 289 assertions |
+| Q1 | `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four OK |
+| Q2 | `git grep -E '(^|\\s)(it|test)\\(' HEAD -- '*.test.ts*' \| wc -l` at each head | 0 | 4,313 declarations before, 4,315 after. Pages tests grew from 8 to 10. No removals or new skips |
+| Q3 | `bash /tmp/pages-r2/db` | 0 | Fresh Postgres 16 on a temporary socket at port 55530. Applied stub and all migrations, ran pages_links.sql undo, confirmed note_links absent, reapplied Pages migration |
+| Q4 | Same command, checkPages | 0 | Daily readback 1, same ID on reopen, backlinks restored |
+| Q5 | Same command, checkPages | 0 | Other account results 0, foreign link lookup returned missing |
+| Q6 | `git diff --stat b472e7f..HEAD` and `git diff --check b472e7f..HEAD` | 0 | 12 scoped paths |
+| Q7 | Walk below | 0 | 46 PASS, 0 FAIL, 0 NOT RUN. Includes 14 Pages steps at each width |
+
+The prior full run counted 5,153 unit tests. The lead runs the full suite and standalone build on the merged tree. This round used the walk's own build and focused tests.
+
+### Goal checks
+
+At 30 ms per key, the walk typed a JavaScript fence between Middle and the keep me checklist, then finished it by hand. The saved code stayed above the checklist and Tail. Shift+Enter after Buy put milk and eggs in a new checkbox, after See kept code inside its fence, and after Intro left more on the next line of the same block. Each case checked the fields after reload and compared the exact database Markdown. Both bullet styles retained the final newline and checkbox for tea. Insert preserved the star checkbox before and after reload. The fake proposal kept its trailing newline and rendered a checkbox after acceptance and reload.
+
+Both widths also exercised daily page reuse, dragging, ticking, links, backlinks, proposal review and account isolation.
+
+```sh
+/home/user/w/heavy env -u CLAUDECODE AI_PROVIDER=fake TEMPO_WALK_WEB_PORT=3130 TEMPO_WALK_PG_PORT=55530 TEMPO_WALK_INSFORGE_PORT=47230 TEMPO_WALK_CONVEX_PORT=47231 PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_AREAS=pages bun scripts/tempo-walk.ts
+```
+
+```text
+PASS build
+PASS database
+PASS servers
+PASS browser
+PASS 1280 replay form
+PASS 1280 sign-in
+PASS 1280 verify
+PASS 1280 wrong code
+PASS 1280 login
+PASS 1280 used code
+PASS 1280 onboarding
+PASS 1280 pages: fence above checklist
+PASS 1280 pages: soft checklist
+PASS 1280 pages: soft fence
+PASS 1280 pages: soft text
+PASS 1280 pages: final dash
+PASS 1280 pages: final star
+PASS 1280 pages: daily
+PASS 1280 pages: typing
+PASS 1280 pages: tempo block
+PASS 1280 pages: blocks
+PASS 1280 pages: backlinks
+PASS 1280 pages: proposal
+PASS 1280 pages: accept
+PASS 1280 pages: privacy
+PASS 390 replay form
+PASS 390 sign-in
+PASS 390 verify
+PASS 390 wrong code
+PASS 390 login
+PASS 390 used code
+PASS 390 onboarding
+PASS 390 pages: fence above checklist
+PASS 390 pages: soft checklist
+PASS 390 pages: soft fence
+PASS 390 pages: soft text
+PASS 390 pages: final dash
+PASS 390 pages: final star
+PASS 390 pages: daily
+PASS 390 pages: typing
+PASS 390 pages: tempo block
+PASS 390 pages: blocks
+PASS 390 pages: backlinks
+PASS 390 pages: proposal
+PASS 390 pages: accept
+PASS 390 pages: privacy
+playwright-report/tempo-walk-BhY86S/1280-pages-accept.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-backlinks.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-blocks.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-daily.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-fence-above-checklist.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-final-dash.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-final-star.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-privacy.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-proposal.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-soft-checklist.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-soft-fence.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-soft-text.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-tempo-block.jpg
+playwright-report/tempo-walk-BhY86S/1280-pages-typing.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-accept.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-backlinks.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-blocks.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-daily.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-fence-above-checklist.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-final-dash.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-final-star.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-privacy.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-proposal.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-soft-checklist.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-soft-fence.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-soft-text.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-tempo-block.jpg
+playwright-report/tempo-walk-BhY86S/390-pages-typing.jpg
+```
+
+### Changed through implementation commit 5fa758c
+
+```text
+ apps/web/components/flow/Pages.tsx                 |  53 ++-
+ apps/web/components/flow/areas/pages.css           |  44 +++
+ apps/web/components/flow/editor/Blocks.tsx         | 200 ++++++++++++
+ apps/web/components/flow/editor/PageCoach.tsx      |  93 ++++++
+ apps/web/lib/ai/fakes/pages.ts                     |   4 +-
+ apps/web/lib/insforge/flow/markdown.ts             |  88 +++++
+ apps/web/lib/server/ops/flow/pages.ts              |  40 ++-
+ docs/specs/tempo-wave/pages.md                     | 359 +++++++++++++++++++++
+ insforge/migrations/20261223130000_pages-links.sql |  89 +++++
+ insforge/undo/pages_links.sql                      |   9 +
+ scripts/walk/pages.ts                              | 321 +++++++++++++++++-
+ tests/unit/wave-pages.test.tsx                     | 132 +++++++-
+ 12 files changed, 1405 insertions(+), 27 deletions(-)
+```
+
+### Handoff
+
+status: done
+
+branch: wave1/tempo-pages  head: 5fa758c (implementation before this report)
+
+**Done · WALK** M1, M2 and M3 implemented and exercised on local Chromium at both widths. No files requested outside scope.
+
+**Needs me** Lead review, merged-tree checks and integration remain with the lead.
+
+**UNKNOWN** Real phone keyboard and touch behavior, real provider responses, and merged-tree results.
