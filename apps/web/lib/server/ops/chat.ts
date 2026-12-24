@@ -11,7 +11,7 @@
 // proposals for new facts and questions about facts to forget; nothing is saved here. "I'm stuck" gets one
 // small step (lib/ai/coach-stuck.ts). Both follow the person's accountability dial (lib/ai/coach-dial.ts). A turn that a corrected or
 // forgotten fact came from, or that holds its wording, stays out of the prompt. So does every file, chat, task and
-// page that holds it, and every fact that quotes it, except the one that replaced it: lib/ai/retired-guard.ts, right before the messages are built.
+// page that holds it, and every fact that quotes it, except its own replacement: lib/ai/retired-guard.ts, right before the messages are built.
 // When the retired wordings cannot be read, nothing saved goes to the AI and a search shows no chats.
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";

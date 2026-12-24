@@ -16,8 +16,8 @@ export function retiredWordings(raw: unknown): string[] | null {
   const now = new Set(live.filter((text) => typeof text === "string").map(fold));
   const out = new Set<string>();
   for (const row of gone) {
-    const { said, source } = (row ?? {}) as Record<string, unknown>;
-    if (typeof said !== "string" || (typeof source !== "string" && (source ?? null) !== null)) return null;
+    const { said, source, by } = (row ?? {}) as Record<string, unknown>;
+    if (typeof said !== "string" || [source, by].some((value) => typeof value !== "string" && (value ?? null) !== null)) return null;
     if (now.has(fold(said))) continue;
     out.add(fold(said));
     if (typeof source === "string") out.add(fold(source));
@@ -28,18 +28,26 @@ export function retiredWordings(raw: unknown): string[] | null {
 
 /**
  * What one request needs to know. `wordings` is null when they could not be read: then nothing that was saved may go to
- * the AI or into search results. `current` has the ids of the live facts that replaced an old one, by the link in the
- * data. Such a fact is what is true now, so it is given as it is, also when it holds the old words ("I am Will from
- * Brighton"). Nothing else is excused, and a fact that is forgotten is no longer in it.
+ * the AI or into search results. `own` pairs a live fact that replaced an old one with the wording it replaced, by the
+ * link in the data. That one wording does not hold it back ("I am Will from Brighton" after "I am Will"). Every other
+ * retired wording does, and a fact that is forgotten has no pair anymore.
  */
-export type Retired = { wordings: string[] | null; current: ReadonlySet<string> };
-const UNKNOWN: Retired = { wordings: null, current: new Set() };
+export type Retired = { wordings: string[] | null; own: ReadonlyMap<string, ReadonlySet<string>> };
+const UNKNOWN: Retired = { wordings: null, own: new Map() };
 
 function readRetired(raw: unknown): Retired {
   const wordings = retiredWordings(raw);
-  const ids = (raw as Record<string, unknown> | null)?.current ?? [];
-  return wordings && Array.isArray(ids) ? { wordings, current: new Set(ids.filter((id) => typeof id === "string")) } : UNKNOWN;
+  if (!wordings) return UNKNOWN;
+  const own = new Map<string, Set<string>>();
+  for (const { said, by } of (raw as { gone: { said: string; by?: string | null }[] }).gone)
+    if (by) own.set(by, (own.get(by) ?? new Set()).add(fold(said)));
+  return { wordings, own };
 }
+/** The wordings that hold back the fact with this id. */
+export const wordingsAgainst = (id: unknown, { wordings, own }: Retired): string[] | null => {
+  const replaced = typeof id === "string" ? own.get(id) : undefined;
+  return replaced && wordings ? wordings.filter((wording) => !replaced.has(wording)) : wordings;
+};
 
 /** One guard for one request. It always asks, once. */
 export function retiredGuard(load: () => Promise<unknown>) {

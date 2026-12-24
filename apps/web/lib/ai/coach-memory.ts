@@ -4,7 +4,7 @@
 // becomes a proposal, and forgetting becomes a question. The person decides on both.
 import type { ProposalItem } from "../insforge/flow/contract";
 import { cleanHitText } from "../sources/search";
-import { type Retired, tellsRetired } from "./retired-guard";
+import { type Retired, tellsRetired, wordingsAgainst } from "./retired-guard";
 
 export type Fact = { id: string; content: string };
 export type CoachContext = { memories: Fact[]; tasks: { id: string; title: string }[]; notes: { id: string; title: string }[] };
@@ -31,17 +31,21 @@ const line = (text: string, max = 300) => cleanHitText(text.replace(/<<<|>>>/g, 
 
 /**
  * The rows of the `context` operation that hold no retired wording: facts, tasks and pages alike, as they were saved and
- * as they would be sent. A live fact that quotes a retired one is held back too. Only the fact that replaced an old one
- * is given as it is. No rows at all when the wordings are not known.
+ * as they would be sent. A live fact that quotes a retired one is held back too. A fact that replaced an old one may hold
+ * the wording of that one, and of no other. No rows at all when the wordings are not known.
  */
-export function contextWithoutRetired(raw: Record<string, unknown>, { wordings, current }: Retired) {
-  const kept = (rows: unknown, field: string, excused?: ReadonlySet<unknown>) =>
-    (Array.isArray(rows) && wordings ? (rows as (Record<string, unknown> | null)[]) : []).filter(
-      (row) =>
-        excused?.has(row?.id) ||
-        !(tellsRetired(row, wordings) || tellsRetired(line(String(row?.[field] ?? ""), Number.POSITIVE_INFINITY), wordings))
-    );
-  return { memories: kept(raw.memories, "content", current), tasks: kept(raw.tasks, "title"), notes: kept(raw.notes, "title") };
+export function contextWithoutRetired(raw: Record<string, unknown>, retired: Retired) {
+  const kept = (rows: unknown, field: string, against: (id: unknown) => string[] | null) =>
+    (Array.isArray(rows) ? (rows as (Record<string, unknown> | null)[]) : []).filter((row) => {
+      const out = against(row?.id);
+      return !(tellsRetired(row, out) || tellsRetired(line(String(row?.[field] ?? ""), Number.POSITIVE_INFINITY), out));
+    });
+  const all = () => retired.wordings;
+  return {
+    memories: kept(raw.memories, "content", (id) => wordingsAgainst(id, retired)),
+    tasks: kept(raw.tasks, "title", all),
+    notes: kept(raw.notes, "title", all),
+  };
 }
 
 /** The system message with the facts, and the tasks and pages that match. Null when there is nothing. */
