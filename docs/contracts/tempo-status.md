@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 09:32 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 09:47 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -11,18 +11,20 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
   wave2/tempo-pages building 19e8a2e (Milkdown editor, keeps links, daily page, proposals, restore; Astra; review Opus)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
-  wave2/tempo-coach building f4081f2 (only the two items left: replaced facts that differ in an underscore or dot, repeated durations and bold lists as steps; Opus; review Astra)
-  fix/tempo-link-front building cfa0242 (test link through the private HTTPS address: InsForge calls carry its cookie; DeepSeek price; Opus; review Astra)
+  wave2/tempo-coach reviewing 4823ee8 (only the two items left: replaced facts that differ in an underscore or dot, repeated durations and bold lists as steps; Opus; Astra review running)
+  fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave2/tempo-access building e2e2d06 (goals 13, 14: open sign-up with a waiting list, agent test account; Opus; review Astra)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
+  wave3/tempo-base building 610b2b6 (doors for rooms, updates, keys, guide: own files, menu entries, proxy paths, operation tables; Opus; review Astra)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK up on 13bff8f (private; real model, $5 a day). Works on the machine itself; through the private HTTPS address sign-in fails (link tool, fix/tempo-link-front). Moves to the new head after that fix merges
+TEST LINK restarting on 610b2b6 (5d9134d tree plus the link fix; private address, same data; real model, $5 a day)
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+09:47 merged fix/tempo-link-front at 0873000 (610b2b6; Astra review PASS: through a forwarder that needs its own cookie, sign-in reaches Today at 390 and 1280, no cookie goes to another origin, no path opened). Link restarting on 610b2b6. wave2/tempo-coach DONE at 4823ee8, Astra review running. wave3/tempo-base started in the free slot. Today and reach walk rerun on 5d9134d: today timed out again under load (three times step), being looked at
 09:32 merged-tree check 5d9134d: install, lint, typecheck, full test, scans, build exit 0; walk 258 PASS, 7 FAIL, 17 NOT RUN. Besides the 4 known: reach start (both widths) and today two tabs (1280), with the machine at load 17 to 22 on 8 cores. Rerunning only today and reach to tell load from a bug. Supervising chat 09:33: motion references (contract section 8) are ideas for wave 3 polish only
 09:04 coach re-review 2 FAIL 2 on its last try, parked like pages; wave2/tempo-coach started from f4081f2 for the two items left. The supervising chat tried the link: works on the machine (sign-in, tasks, Suggest my day, a real DeepSeek answer), but through the private HTTPS address sign-in ends on "We couldn't verify access" because InsForge calls go without the address's cookie. fix/tempo-link-front started (also books DeepSeek at its real price, not the safe fallback). Merged-tree check 5d9134d: install to build exit 0, walk running
 08:59 pages parked: re-review 2 FAIL 3 on the last try, so the rule says stop. I had merged it as the lead's call (e5685f5); reverted at a9f1917, so the proto tree is 5d9134d again. wave2/tempo-pages started from 19e8a2e with Milkdown: every failed sequence is a real-key-press walk step (K1-K7) at 390 and 1280, plus a byte-for-byte Markdown round trip. Test link up on 13bff8f (private address with the supervising chat). Coach fix round 2 DONE at f4081f2, Astra re-review 2 running. Merged-tree check at 5d9134d running
