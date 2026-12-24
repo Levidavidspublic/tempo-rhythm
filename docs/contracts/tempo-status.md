@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 12:07 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 12:11 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -19,7 +19,7 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave2/tempo-access re-reviewing ec9bc1b (last try DONE: unique session id or nothing, sign-out closes the visit even if the provider fails, one locked reservation against both limits, SQL fixture role restored; Astra re-review 2 running; FAIL means parked)
   wave2/tempo-today re-reviewing 20f16b0 (fix round 1 DONE: Accept sends only the id, works across zones at 390 and 1280; 34 today walk steps pass; Opus re-review running)
-  wave2/tempo-jobs reviewing 9580e53 (J1, J2 built: plans use only server-approved actions and say plainly what they cannot do, before the yes; 38 walk PASS; first Cursor review, Grok 4.7, running)
+  wave2/tempo-jobs fixing 9580e53 (Cursor review FAIL 4: paying, files never given and most mail goals get no plain limit; direct SQL stores a step outside the approved list; fix round 1, attempt 2 of 3; Astra)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
   wave3/tempo-base reviewing 41104c5 (follow-up DONE: frozen-file commit 85a2759, /rooms/<id> and /needs-you for approved sessions only, empty updates tick, decisions marked confirmed; walk 300 PASS, 4 FAIL = the known 4; Astra review waits for memory)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
@@ -27,6 +27,7 @@ TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the pri
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+12:11 first Cursor job done: review of wave2/tempo-jobs in 14 minutes, tree untouched, FAIL 4 with exact repros (pay my electricity bill, a file never uploaded, email my landlord: no limit line; a crafted direct SQL call stores "Search the web"). Cursor lane works. DECISIONS for fix round 1: every plan shows one fixed line of what the job can and cannot do, built from the tool list, before the yes, plus the specific line where a goal clearly needs a missing tool; each step is stored with its action id and the database refuses any id outside the approved list, however it is called
 12:07 supervising chat 12:02: coach's two items are independent; if a review passes one and fails the other, the passed one goes to its own branch, is reviewed and merged alone. First after coach M1 merges: "I'll remember" only with a saved row, and the coach knows the time, proved in a new chat with the real model. Known limit for Monday: a step in Hebrew always gets the safe fallback. Merge order when things pass: today, jobs, pages, access, base; once two are merged and the tree passes merge-proof, the link moves. Heavy stays at two. Access last round DONE at ec9bc1b, Astra re-review 2 running. Today fix DONE at 20f16b0, Opus re-review running
 12:03 coach wave 2 parked: final re-review FAIL 2. Each round shrank the holes (151 of 151 earlier step inputs and all earlier leaks now right). wave3/tempo-coach starts from c67c01d with its own three tries. DECISIONS: one guard for every source, memories and the coach context included, and it fails closed (no blocks to the model and no search results if the lookup fails); a step passes only in one strict plain shape (ASCII letters, digits, spaces, apostrophes, commas, hyphens, one final period, no line break, no Markdown, no slash or fraction, no other script, at most one amount of 1 or 2 minutes). Memory available fell to 2.1 GB: heavy slots lowered from three to two (~/w/heavy-slots); the coach builder starts when 2.5 GB is free
 11:57 CURSOR READY (supervising chat, three tests): Cursor jobs start only through ~/w/cursor-run.sh (no account plugins; MCP, gh and hosting denied). First Cursor job: review of wave2/tempo-jobs (Astra built, DONE at 9580e53). Pages fix round 1 DONE at dac3316 (walk 86 PASS, 0 FAIL; S4 empty paragraphs left open), Opus re-review running. Seven workers running, memory 7 GB available
