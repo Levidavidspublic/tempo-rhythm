@@ -77,6 +77,9 @@ export const steps: AreaStep[] = [
   {
     name: "a plan before the import",
     async run(w) {
+      // The today steps move the clock of this page forward. A card would be over before it is seen.
+      const ahead = (await w.page.evaluate(() => Date.now())) - Date.now();
+      if (Math.abs(ahead) > 30000) await w.page.clock.setSystemTime(Date.now());
       // The steps of other areas may have left things in this day.
       const user = w.user.id;
       const set = await w.rows`update user_preferences set time_zone = ${zone} where user_id = ${user} and deleted_at is null returning id`;
