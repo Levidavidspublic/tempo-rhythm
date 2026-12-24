@@ -8,7 +8,8 @@ export const DAILY_USD = 5;
 export const FAKE_MODEL = "fake model";
 
 type Env = Record<string, string | undefined>;
-export const hasRealModel = (env: Env) => Boolean(env[KEY_NAME]?.trim());
+/** Asks only whether the name is set and not empty. What the key holds is never looked at. */
+export const hasRealModel = (env: Env) => KEY_NAME in env && env[KEY_NAME] !== "";
 
 /** The AI settings for the web server. The key goes to that one process and nowhere else. */
 export function aiEnv(env: Env): Record<string, string> {

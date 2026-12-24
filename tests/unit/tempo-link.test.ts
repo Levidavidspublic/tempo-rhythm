@@ -4,7 +4,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { aiEnv, DAILY_USD, FAKE_MODEL, KEY_NAME, proveBudget, REAL_MODEL } from "../../scripts/link/ai";
+import { aiEnv, DAILY_USD, FAKE_MODEL, hasRealModel, KEY_NAME, proveBudget, REAL_MODEL } from "../../scripts/link/ai";
 import { addressOf, pendingMigrations } from "../../scripts/link/database";
 import { type FrontOptions, makeFront, openDoor, toSameOrigin } from "../../scripts/link/front";
 import { makeInbox, toSql } from "../../scripts/link/insforge";
@@ -194,8 +194,15 @@ describe("the database", () => {
 
 describe("the model", () => {
   test("without the key it is the fake one, and the app is told its name", () => {
-    for (const env of [{}, { [KEY_NAME]: "" }, { [KEY_NAME]: "  " }])
+    for (const env of [{}, { [KEY_NAME]: "" }])
       expect(aiEnv(env)).toEqual({ AI_PROVIDER: "fake", TEMPO_DEFAULT_MODEL: "fake model" });
+  });
+
+  test("the key is not inspected: any text that is not empty counts, and goes on unchanged", () => {
+    for (const value of ["  ", " invented\t"]) {
+      expect(hasRealModel({ [KEY_NAME]: value })).toBe(true);
+      expect(aiEnv({ [KEY_NAME]: value })[KEY_NAME]).toBe(value);
+    }
   });
 
   test("with the key it is DeepSeek, at most five dollars a day", () => {
