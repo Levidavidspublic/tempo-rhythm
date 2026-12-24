@@ -1,5 +1,362 @@
 // Browser steps of the reach area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=reach bun scripts/tempo-walk.ts
-import type { AreaStep } from "../tempo-walk";
+// The clock of the tick moves, the clock of the screen does not. So the days here lie ahead of today.
+import assert from "node:assert/strict";
+import { expect, type Locator } from "@playwright/test";
+import { calendar, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
+import type { AreaStep, AreaWalk } from "../tempo-walk";
 
-export const steps: AreaStep[] = [];
+async function clock({ page }: AreaWalk) {
+	const cal = calendar(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+	return { today: cal.date(), at: (ahead: number, time: string) => cal.at(shift(cal.date(), ahead), time) };
+}
+/** Puts blocks in the calendar the way an accepted proposal does. */
+async function blocks(walk: AreaWalk, ahead: number, items: { title: string; time: string; taskId?: string }[]) {
+	const { today, at } = await clock(walk);
+	const made = await walk.propose(
+		items.map(({ title, time, taskId }) => {
+			const startsAtMs = at(ahead, time);
+			const payload = {
+				title,
+				localDate: shift(today, ahead),
+				startMinute: minutes(time),
+				durationMinutes: 30,
+				startsAtMs,
+				endsAtMs: startsAtMs + 30 * 60_000,
+				kind: "task",
+				...(taskId && { taskId }),
+			};
+			return { kind: "block" as const, title, payload, confidence: 1, why: null };
+		}),
+	);
+	for (const { id } of made) assert.equal((await walk.api("reach", "proposals.accept", { id })).status, 200);
+}
+/** Wakes the coach twice for one moment, as a scheduler may, and reads back what was saved as sent. */
+async function twice(walk: AreaWalk, ahead: number, time: string) {
+	const now = (await clock(walk)).at(ahead, time);
+	const before = await walk.rows`select id from coach_outreach where user_id = ${walk.user.id} and sent_at = ${now}`;
+	assert.equal(before.length, 0);
+	for (let i = 0; i < 2; i++) assert.deepEqual((await walk.tick(now)).data, { ok: true, reach: "ok", jobs: "ok" });
+	return walk.rows`select id, kind, body, state from coach_outreach where user_id = ${walk.user.id} and sent_at = ${now}`;
+}
+/** Opens a screen and waits until the coach's messages are on it. Before that, "nothing there" proves nothing. */
+async function opens(walk: AreaWalk, path: string) {
+	await walk.flow(path);
+	await walk.page.locator(".reach[data-loaded]").waitFor({ state: "attached" });
+	if (path === "notifications") await walk.page.locator(".reach-times").waitFor();
+}
+/** Presses one key after the other, as a person does. */
+async function types({ page }: AreaWalk, field: Locator, text: string, delay = 65) {
+	await field.focus();
+	// A time field starts at its hours. A text field starts with what is in it.
+	if ((await field.getAttribute("type")) !== "time") await page.keyboard.press("ControlOrMeta+A");
+	await page.keyboard.type(text, { delay });
+}
+const card = ({ page }: AreaWalk) => page.locator(".reach-card");
+const tap = (walk: AreaWalk, name: string) => card(walk).getByRole("button", { name, exact: true }).click();
+const state = async ({ rows }: AreaWalk, id: string) => (await rows`select state from coach_outreach where id = ${id}`)[0].state;
+async function sees(walk: AreaWalk, body: string) {
+	await opens(walk, "today");
+	await expect(card(walk).locator(".reach-said")).toHaveText(body);
+	await fits(walk);
+}
+async function fits({ page }: AreaWalk) {
+	if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow reach");
+}
+
+export const steps: AreaStep[] = [
+	{
+		name: "zone",
+		run: async (walk) => {
+			await walk.flow("today");
+			const zone = await walk.page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+			await expect
+				.poll(async () => (await walk.rows`select timezone from outreach_settings where user_id = ${walk.user.id}`)[0]?.timezone)
+				.toBe(zone);
+		},
+	},
+	{
+		name: "morning",
+		needs: ["zone"],
+		run: async (walk) => {
+			const title = `Water the garden ${walk.width}`;
+			const [task] = await walk.propose([{ kind: "task", title, payload: { title }, confidence: 1, why: null }]);
+			const { data } = await walk.api("reach", "proposals.accept", { id: task.id });
+			await blocks(walk, 2, [{ title, time: "10:00", taskId: data.savedId }]);
+			assert.equal((await twice(walk, 2, "08:29")).length, 0);
+			const sent = await twice(walk, 2, "08:30");
+			assert.equal(sent.length, 1);
+			assert.equal(sent[0].kind, "morning");
+			assert(sent[0].body.includes(title));
+			await sees(walk, sent[0].body);
+		},
+	},
+	{
+		name: "open the plan",
+		needs: ["morning"],
+		run: async (walk) => {
+			const [{ id }] = await walk.rows`select id from coach_outreach where user_id = ${walk.user.id} and kind = 'morning' and state = 'sent' order by sent_at desc limit 1`;
+			await tap(walk, "See my plan");
+			await expect(walk.page).toHaveURL(walk.beta + "/plan");
+			assert.equal(await state(walk, id), "opened");
+		},
+	},
+	{
+		name: "start",
+		needs: ["morning"],
+		run: async (walk) => {
+			const sent = await twice(walk, 2, "10:00");
+			assert.equal(sent.length, 1);
+			assert.equal(sent[0].kind, "start");
+			await sees(walk, sent[0].body);
+			await tap(walk, "In 10 minutes");
+			await expect(card(walk)).toHaveCount(0);
+			assert.equal(await state(walk, sent[0].id), "snoozed");
+			assert.equal((await twice(walk, 2, "10:09")).length, 0);
+			const again = await twice(walk, 2, "10:10");
+			assert.deepEqual(again.map((r: { id: string }) => r.id), [sent[0].id]);
+			await sees(walk, sent[0].body);
+		},
+	},
+	{
+		name: "start it",
+		needs: ["start"],
+		run: async (walk) => {
+			await tap(walk, "Start");
+			await expect(walk.page).toHaveURL(walk.beta + "/tracking");
+		},
+	},
+	{
+		name: "evening",
+		needs: ["start"],
+		run: async (walk) => {
+			const { at } = await clock(walk);
+			const title = `Water the garden ${walk.width}`;
+			await walk.rows`update tasks set status = 'done', completed_at = ${at(2, "10:40")} where user_id = ${walk.user.id} and title = ${title}`;
+			const sent = await twice(walk, 2, "20:30");
+			assert.equal(sent.length, 1);
+			assert.equal(sent[0].kind, "evening");
+			assert(sent[0].body.includes(title));
+			await sees(walk, sent[0].body);
+			// Three moments, three rows, in that day.
+			const day = await walk.rows`select kind from coach_outreach where user_id = ${walk.user.id} and sent_at >= ${at(2, "00:00")} and sent_at < ${at(3, "00:00")}`;
+			assert.deepEqual(day.map((r: { kind: string }) => r.kind).sort(), ["evening", "morning", "start"]);
+		},
+	},
+	{
+		name: "skip two",
+		needs: ["evening"],
+		run: async (walk) => {
+			await blocks(walk, 3, [
+				{ title: "First block", time: "10:00" },
+				{ title: "Second block", time: "11:00" },
+				{ title: "Third block", time: "12:00" },
+			]);
+			await tap(walk, "Skip this one");
+			await expect(card(walk)).toHaveCount(0);
+			const morning = await twice(walk, 3, "08:30");
+			assert.equal(morning.length, 1);
+			await sees(walk, morning[0].body);
+			await tap(walk, "Skip this one");
+			await expect(card(walk)).toHaveCount(0);
+			assert.equal(await state(walk, morning[0].id), "skipped");
+			// Half as many: one is held back, the next one comes, the one after that is held back.
+			assert.equal((await twice(walk, 3, "10:00")).length, 0);
+			assert.equal((await twice(walk, 3, "11:00")).length, 1);
+			assert.equal((await twice(walk, 3, "12:00")).length, 0);
+			await opens(walk, "notifications");
+			await walk.page.getByText("You get fewer messages for now.").waitFor();
+			await fits(walk);
+		},
+	},
+	{
+		name: "answer one",
+		needs: ["skip two"],
+		run: async (walk) => {
+			await opens(walk, "today");
+			await tap(walk, "Start");
+			await expect(walk.page).toHaveURL(walk.beta + "/tracking");
+			assert.equal((await twice(walk, 3, "20:30")).length, 1);
+			await opens(walk, "notifications");
+			await expect(walk.page.getByText("You get fewer messages for now.")).toHaveCount(0);
+		},
+	},
+	{
+		name: "five a day",
+		needs: ["answer one"],
+		run: async (walk) => {
+			const { at } = await clock(walk);
+			const hours = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00"];
+			await blocks(walk, 4, hours.map((time) => ({ title: `Block at ${time}`, time })));
+			for (const time of ["08:30", ...hours, "20:30"]) await walk.tick(at(4, time));
+			const day = await walk.rows`select kind from coach_outreach where user_id = ${walk.user.id} and sent_at >= ${at(4, "00:00")} and sent_at < ${at(5, "00:00")}`;
+			assert.equal(day.length, 5);
+			assert(day.some((r: { kind: string }) => r.kind === "evening"));
+		},
+	},
+	{
+		name: "quiet at night",
+		needs: ["zone"],
+		run: async (walk) => {
+			await blocks(walk, 5, [{ title: "Night block", time: "03:00" }]);
+			assert.equal((await twice(walk, 5, "03:00")).length, 0);
+		},
+	},
+	{
+		name: "pause",
+		needs: ["answer one"],
+		run: async (walk) => {
+			await blocks(walk, 0, [{ title: `Paused block ${walk.width}`, time: "14:00" }]);
+			await opens(walk, "today");
+			await tap(walk, "Pause for today");
+			await card(walk).getByText("The coach is quiet until tomorrow.").waitFor();
+			assert.equal((await twice(walk, 0, "14:00")).length, 0);
+			await fits(walk);
+		},
+	},
+	{
+		name: "resume",
+		needs: ["pause"],
+		run: async (walk) => {
+			await tap(walk, "Resume");
+			await card(walk).getByRole("button", { name: "Pause for today", exact: true }).waitFor();
+			// The same moment that the pause kept quiet.
+			assert.equal((await twice(walk, 0, "14:00")).length, 1);
+		},
+	},
+	{
+		name: "own words",
+		needs: ["resume"],
+		run: async (walk) => {
+			const { page } = walk;
+			await walk.flow("settings/nags");
+			await types(walk, page.locator("input[name=label]"), "laundry");
+			await types(walk, page.locator("input[name=phrase]"), "Socks do not wash themselves");
+			await walk.button("Review phrase").click();
+			await walk.button("Accept wording").click();
+			await walk.button("Enable").click();
+			await walk.button("Pause").waitFor();
+			await blocks(walk, 6, [{ title: "Do the laundry", time: "10:00" }]);
+			// The first tick of that day also brings its morning plan.
+			const sent = (await twice(walk, 6, "10:00")).filter((r: { kind: string }) => r.kind === "start");
+			assert.equal(sent.length, 1);
+			assert(sent[0].body.startsWith("Socks do not wash themselves\n"));
+			await sees(walk, sent[0].body);
+		},
+	},
+	{
+		name: "settings",
+		needs: ["zone"],
+		run: async (walk) => {
+			const { page } = walk;
+			await opens(walk, "notifications");
+			const form = page.locator(".reach-times");
+			// The walk's browser is set to English (US): hours, minutes, then AM or PM.
+			await types(walk, form.getByLabel("Evening wrap-up"), "0715PM", 95);
+			await expect(form.getByLabel("Evening wrap-up")).toHaveValue("19:15");
+			await form.getByLabel("At most in a day").selectOption("3");
+			await form.getByRole("button", { name: "Save", exact: true }).click();
+			await expect
+				.poll(async () => [...(await walk.rows`select to_char(evening_at,'HH24:MI') as evening, max_per_day::int as most from outreach_settings where user_id = ${walk.user.id}`)])
+				.toEqual([{ evening: "19:15", most: 3 }]);
+			await page.reload();
+			await form.waitFor();
+			await expect(form.getByLabel("Evening wrap-up")).toHaveValue("19:15");
+			// This test site has no keys for browser messages, and says so in words.
+			await page.getByText("Browser messages are not set up on this site yet.").waitFor();
+			await fits(walk);
+		},
+	},
+	{
+		name: "other account",
+		needs: ["zone"],
+		run: async (walk) => {
+			const body = `Private plan of the other tester ${walk.width}`;
+			const later = (await clock(walk)).at(7, "10:00");
+			const [theirs] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
+				values (${walk.other.id}, 'morning', ${later}, ${later}, ${body}, 'sent', ${"walk:" + walk.width}, 1, 1) returning id`;
+			try {
+				const { status, data } = await walk.api("reach", "inbox", { u: walk.other.id, userId: walk.other.id });
+				assert.equal(status, 200);
+				assert(!data.items.some((i: { id: string }) => i.id === theirs.id));
+				for (const action of ["open", "snooze", "skip"])
+					assert.deepEqual(await walk.api("reach", "answer", { id: theirs.id, action }), { status: 404, data: { error: "missing" } });
+				// The server's own work is closed to a signed-in person.
+				for (const op of ["tick", "job", "gone"]) assert.equal((await walk.api("reach", op, { now: later, userId: walk.other.id })).status, 400);
+				for (const path of ["today", "notifications"]) {
+					await opens(walk, path);
+					await expect(walk.page.getByText(body)).toHaveCount(0);
+				}
+				assert.equal(await state(walk, theirs.id), "sent");
+			} finally {
+				// Out of the way of the other tester's own walk.
+				await walk.rows`update coach_outreach set state = 'opened' where id = ${theirs.id}`;
+			}
+		},
+	},
+	{
+		name: "message worker",
+		run: async ({ beta, page }) => {
+			// Without any cookie, as the browser itself may ask for it. The app pages stay closed.
+			const file = await fetch(beta + "/sw.js", { redirect: "manual" });
+			assert.equal(file.status, 200);
+			assert.match(file.headers.get("content-type") ?? "", /javascript/);
+			assert((await file.text()).includes("Tempo has a message for you"));
+			assert.equal((await fetch(beta + "/notifications", { redirect: "manual" })).status, 307);
+			assert.equal((await page.request.get(beta + "/sw.js")).status(), 200);
+		},
+	},
+	{
+		name: "shared browser",
+		needs: ["zone"],
+		run: async (walk) => {
+			// The walk blocks service workers and no real push address may be asked for. So this tab gets an invented one
+			// that the other tester left on. The screen, the route and the database are the real ones.
+			const endpoint = `https://fcm.googleapis.com/fcm/send/walk-${walk.width}-${crypto.randomUUID()}`;
+			const keys = { p256dh: "A".repeat(87), auth: "B".repeat(22) };
+			const words = `Words of the other tester ${walk.width}`;
+			const later = (await clock(walk)).at(7, "11:00");
+			await walk.rows`insert into push_subscriptions(user_id, endpoint, keys, created_at) values (${walk.other.id}, ${endpoint}, ${JSON.stringify(keys)}::text::jsonb, 1)`;
+			const [theirs] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
+				values (${walk.other.id}, 'morning', ${later}, ${later}, ${words}, 'sent', ${"walk:shared:" + walk.width}, 1, 1) returning id`;
+			const owners = async () => (await walk.rows`select user_id from push_subscriptions where endpoint = ${endpoint} and deleted_at is null`).map((r: { user_id: string }) => r.user_id);
+			const tab = await walk.page.context().newPage();
+			try {
+				await tab.addInitScript(
+					({ endpoint, keys }) => {
+						const push = {
+							endpoint,
+							toJSON: () => ({ endpoint, keys }),
+							unsubscribe: async () => (localStorage.setItem("walk-push", "off"), true),
+						};
+						const pushManager = { getSubscription: async () => (localStorage.getItem("walk-push") === "off" ? null : push) };
+						Object.defineProperty(navigator.serviceWorker, "getRegistration", { value: async () => ({ pushManager }) });
+					},
+					{ endpoint, keys },
+				);
+				const look = async () => {
+					await tab.goto(walk.beta + "/notifications");
+					await tab.locator(".reach-times").waitFor();
+				};
+				await look();
+				await expect.poll(owners).toEqual([]);
+				await expect.poll(() => tab.evaluate(() => localStorage.getItem("walk-push"))).toBe("off");
+				await tab.getByText("Off. Turn this on to hear from the coach").waitFor();
+				await expect(tab.getByText(words)).toHaveCount(0);
+				// The same browser, turned on by the signed-in person: now it says On, and stays on.
+				assert.deepEqual(await walk.api("reach", "subscribe", { endpoint, keys }), { status: 200, data: { on: true } });
+				await tab.evaluate(() => localStorage.removeItem("walk-push"));
+				await look();
+				await tab.getByText("On. The coach can reach you here").waitFor();
+				assert.deepEqual(await owners(), [walk.user.id]);
+				await tab.getByRole("button", { name: "Turn off here", exact: true }).click();
+				await tab.getByText("Off. Turn this on to hear from the coach").waitFor();
+				assert.deepEqual(await owners(), []);
+			} finally {
+				await tab.evaluate(() => localStorage.removeItem("walk-push")).catch(() => {});
+				await tab.close();
+				await walk.rows`update coach_outreach set state = 'opened' where id = ${theirs.id}`;
+			}
+		},
+	},
+];

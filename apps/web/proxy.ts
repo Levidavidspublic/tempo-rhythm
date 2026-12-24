@@ -167,6 +167,9 @@ export async function betaProxy(
       ? NextResponse.next()
       : closed();
 
+  // The browser fetches its message worker by itself. A static file, without private data.
+  if (pathname === "/sw.js" && method === "GET") return NextResponse.next();
+
   const launch = decideLaunchRequest(pathname, method, false);
   if (launch.action !== "not-found") return publicSurfaceResponse(request, launch);
   if (pathname.startsWith("/_next")) {
