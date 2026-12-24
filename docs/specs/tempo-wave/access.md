@@ -5,6 +5,8 @@ branch: wave2/tempo-access  head: 8221b78846617efc7dec560c8894358bf89ca698 (code
 
 The builder does not mark this work as passed. A reviewer does.
 
+Patch (lead's decision, not a fix round): new code head b2328e8be91f20c3474cc0146931c408be8d0536. The approved patch to `beta-admission.test.ts` is applied, 4 of 4 pass, so the note below that asks for it is done.
+
 ## Fix round 1 (attempt 2 of 3)
 
 The review is `review-wave2-tempo-access.md`, FAIL 8 on 31f6daa. The lead's decisions set the scope. This section is the current state. Where a section below says something else, this one counts.
