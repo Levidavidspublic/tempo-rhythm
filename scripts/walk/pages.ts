@@ -406,9 +406,11 @@ const keepSteps: AreaStep[] = [
 					});
 				}
 				expect(await page.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain("text/html");
-				await editor.click();
+				// At phone width the editor centre is the task's clickable label.
+				await editor.locator("p").first().click();
 				await press("Control+a");
 				await press("Control+v");
+				await expect(page.getByText("Unsaved changes")).toBeVisible();
 			} else if (name.startsWith("drag")) {
 				await editor.getByText("Hello").click();
 				await press("Home");
@@ -448,7 +450,11 @@ const keepSteps: AreaStep[] = [
 			} else {
 				await expect(editor.locator(":scope > .page-tempo input")).toHaveCount(name.includes("header") ? 2 : 1);
 				await expect(editor.locator("li input").first()).toBeChecked();
-				if (name === "Preview") expect(saved).not.toContain(call.id);
+				if (name === "Preview") {
+					expect(saved).not.toContain(call.id);
+					await expect(editor.getByRole("checkbox", { name: "Call" })).not.toBeChecked();
+					await expect(editor.locator("p")).toHaveText(["Hello", "tea", "Tail"]);
+				}
 				if (name === "handle") await expect(editor.locator(":scope > .page-tempo + ul")).toHaveCount(1);
 				if (name.includes("header")) {
 					expect(saved.startsWith(header)).toBe(true);
