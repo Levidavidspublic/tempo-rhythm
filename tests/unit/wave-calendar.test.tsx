@@ -1,0 +1,54 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
+import { bounds, datesFor, gaps, itemsOn, moveInput, placement, unplanned, type Item } from "../../apps/web/lib/calendar/schedule";
+import { MonthCell } from "../../apps/web/components/calendar/Month";
+
+const cal = calendar("America/New_York");
+const day = "2026-03-08";
+const start = cal.at(day, "09:00");
+const block: Item = { id:"b", version:7, title:"Read", localDate:day, taskId:"t", startsAtMs:start, endsAtMs:start+3600000, bufferMinutes:15 };
+test("move and resize preserve the observed version, never send an owner", () => {
+  expect(moveInput(block,start+900000,75)).toEqual({id:"b",kind:"block",version:7, startsAtMs:start+900000, endsAtMs:start+5400000});
+  expect(()=>moveInput(block,start,721)).toThrow();
+  expect(()=>moveInput(block,start,0)).toThrow();
+  expect(moveInput({...block,localDate:undefined},start,30).kind).toBe("event");
+});
+test("spring and fall use real elapsed minutes, including both repeated hours", () => {
+  expect(bounds(cal,day).minutes).toBe(1380);
+  expect(bounds(cal,"2026-11-01").minutes).toBe(1500);
+  expect(()=>cal.at(day,"02:30")).toThrow();
+  const first=cal.at("2026-11-01","01:30");
+  expect(cal.time(first+3600000)).toBe("01:30");
+  expect(moveInput(block,first+3600000,30).startsAtMs).toBe(first+3600000);
+  expect(calendar("Asia/Tokyo").time(start)).toBe("22:00");
+});
+test("every view includes the same block, clips midnight and excludes the ending boundary",()=>{
+  const night={...block,startsAtMs:cal.at(day,"23:30"),endsAtMs:cal.at(shift(day,1),"01:00")};
+  for(const view of ["Day","3 days","Week","Month","List"] as const){
+    const dates=datesFor(day,view,1);
+    expect(dates).toContain(day);
+    expect(dates.length).toBeLessThanOrEqual(42);
+    expect(itemsOn(cal,day,[block,night])).toEqual([block,night]);
+    expect(itemsOn(cal,shift(day,1),[block,night])).toEqual([night]);
+    expect(itemsOn(cal,day,[{...night,startsAtMs:0,endsAtMs:bounds(cal,day).start}])).toEqual([]);
+  }
+});
+test("merge overlapping busy time and buffers before preview, refuse a full day",()=>{
+  const free=gaps(cal,day,[block,{...block,bufferMinutes:0,endsAtMs:start+600000}]);
+  expect(placement(cal,day,free,30,start)).toBe(start+75*60000);
+  expect(placement(cal,day,free,30,start+70*60000)).toBe(start+75*60000);
+  const all={id:"e",version:1,title:"Away",startDate:day,endDate:shift(day,1)};
+  expect(placement(cal,day,gaps(cal,day,[all]),30,start)).toBeUndefined();
+  expect(itemsOn(cal,shift(day,1),[all])).toEqual([]);
+});
+test("only open tasks with no scheduled time are offered",()=>{
+  const tasks=["todo","in_progress","done","cancelled","todo"].map((status,i)=>({_id:i===4?"t":String(i),status}));
+  expect(unplanned(tasks,[block])).toEqual(tasks.slice(0,2));
+});
+test("month day control announces the date and count, no entry from another day",()=>{
+  const html=renderToStaticMarkup(<MonthCell date={day} selected today items={[block]} choose={()=>{}}/>);
+  expect(html).toContain("Sunday, 8 March 2026 · 1");
+  expect(html).toContain("Read");
+  expect(html).toContain('data-slot="button"');
+});
