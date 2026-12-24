@@ -16,7 +16,8 @@ create function pg_temp.f(who text, op text, a jsonb) returns jsonb language sql
 $$;
 create function pg_temp.new(n int, provider text, model text) returns jsonb language sql as $$
   select jsonb_build_object('id', '00000000-0000-4000-9000-' || lpad(n::text,12,'0'), 'provider', provider, 'label', 'Key ' || n,
-    'base_url', 'https://llm.example.com/v1', 'models', jsonb_build_array(model), 'sealed', 'sealed-' || n, 'hint', lpad(n::text,4,'0'))
+    'base_url', 'https://llm.example.com/v1', 'models', jsonb_build_array(model), 'sealed', 'sealed-' || n, 'hint', lpad(n::text,4,'0'),
+    'mark', md5('one ' || n) || md5('two ' || n))
 $$;
 
 -- A double tap makes one key, and the first one stays.
@@ -26,9 +27,57 @@ begin
   perform pg_temp.ok(pg_temp.k('a','add',x)->>'id' = x->>'id', 'add');
   perform pg_temp.ok(pg_temp.k('a','add',x||'{"sealed":"second"}')->>'id' = x->>'id', 'the same add again');
   perform pg_temp.ok((select count(*)=1 and min(secret_ciphertext)='sealed-1' from public.ai_keys where id=(x->>'id')::uuid), 'one row');
+  perform pg_temp.ok((select form_mark=x->>'mark' and version=1 from public.ai_keys where id=(x->>'id')::uuid), 'the mark is kept');
   r := pg_temp.k('a','list','{}');
   perform pg_temp.ok(jsonb_array_length(r->'keys')=1 and (r#>>'{keys,0,version}')='1', 'list has the version');
   perform pg_temp.ok(r::text not like '%sealed%', 'list has no sealed text');
+  perform pg_temp.ok(r::text not like '%mark%' and r::text not like '%'||(x->>'mark')||'%', 'list has no mark');
+end $$;
+
+-- The same number with anything else in it is never a silent yes, and writes nothing.
+do $$
+declare x jsonb := pg_temp.new(1,'deepinfra','m1'); was public.ai_keys; is_now public.ai_keys; other jsonb;
+begin
+  select * into was from public.ai_keys where id=(x->>'id')::uuid;
+  for other in select value from jsonb_array_elements(jsonb_build_array(
+    jsonb_build_object('mark',repeat('a',64)), '{"mark":null}'::jsonb, '{"provider":"xai"}'::jsonb, '{"label":"Other"}'::jsonb,
+    '{"base_url":"https://other.example.com/v1"}'::jsonb, '{"models":["m1","m2"]}'::jsonb, '{"hint":"zzzz"}'::jsonb)) loop
+    perform pg_temp.ok(pg_temp.k('a','add',x||other) = '{"changed":true}', 'changed: '||other::text);
+  end loop;
+  perform pg_temp.ok(pg_temp.k('a','add',x-'mark') = '{"changed":true}', 'no mark is not the same');
+  select * into is_now from public.ai_keys where id=(x->>'id')::uuid;
+  perform pg_temp.ok(was = is_now, 'nothing was written');
+  perform pg_temp.ok((select count(*)=1 from public.ai_keys where user_id=current_setting('test.a')::uuid), 'still one row');
+  -- A mark is 64 hex characters, or nothing.
+  begin
+    perform pg_temp.k('a','add',pg_temp.new(40,'xai','m')||'{"mark":"a key"}');
+    perform pg_temp.ok(false, 'a wrong mark must fail');
+  exception when check_violation then null; end;
+end $$;
+
+-- Replace with a whole form changes all of it at once, with the version it saw. After it the first form is `changed`.
+do $$
+declare x jsonb := pg_temp.new(41,'xai','first'); y jsonb; r public.ai_keys;
+begin
+  perform pg_temp.k('a','add',x);
+  y := jsonb_build_object('id',x->>'id','provider','custom','label','Second','base_url','https://second.example.com/v1',
+    'models',jsonb_build_array('second'),'sealed','sealed-second','hint','2222');
+  perform pg_temp.ok(pg_temp.k('b','replace',y)->>'missing' = 'true', 'B replaces no form of A');
+  perform pg_temp.ok(pg_temp.k('a','replace',y||'{"version":2}') = '{"stale":true}', 'a wrong version');
+  begin
+    perform pg_temp.k('a','replace',y||'{"models":[],"version":1}');
+    perform pg_temp.ok(false, 'no models must fail');
+  exception when check_violation then null; end;
+  select * into r from public.ai_keys where id=(x->>'id')::uuid;
+  perform pg_temp.ok(r.provider='xai' and r.secret_ciphertext='sealed-41' and r.version=1, 'the first one stays');
+  perform pg_temp.k('a','replace',y||'{"version":1}');
+  select * into r from public.ai_keys where id=(x->>'id')::uuid;
+  perform pg_temp.ok(r.provider='custom' and r.label='Second' and r.base_url='https://second.example.com/v1' and r.model_list='["second"]'
+    and r.secret_ciphertext='sealed-second' and r.secret_hint='2222' and r.version=2 and r.form_mark is null, 'all of it changed');
+  perform pg_temp.ok(pg_temp.k('a','add',x) = '{"changed":true}', 'the first form arrives late');
+  perform pg_temp.k('a','remove',jsonb_build_object('id',x->>'id'));
+  perform pg_temp.ok(pg_temp.k('a','add',x) = '{"changed":true}', 'a removed key does not come back');
+  perform pg_temp.ok((select deleted_at is not null and secret_ciphertext is null and form_mark is null from public.ai_keys where id=(x->>'id')::uuid), 'it stays empty');
 end $$;
 
 -- Replace changes the sealed key and its hint, and nothing else.
@@ -40,7 +89,7 @@ begin
   perform pg_temp.ok(r = the_id||'{"hint":"wxyz"}', 'replace answers id and hint: '||r::text);
   select * into is_now from public.ai_keys k where k.id=(the_id->>'id')::uuid;
   perform pg_temp.ok(is_now.secret_ciphertext='sealed-new' and is_now.secret_hint='wxyz' and is_now.version=2, 'replaced');
-  perform pg_temp.ok((to_jsonb(was)-'{secret_ciphertext,secret_hint,version}'::text[]) = (to_jsonb(is_now)-'{secret_ciphertext,secret_hint,version}'::text[]), 'the rest stays');
+  perform pg_temp.ok((to_jsonb(was)-'{secret_ciphertext,secret_hint,version,form_mark}'::text[]) = (to_jsonb(is_now)-'{secret_ciphertext,secret_hint,version,form_mark}'::text[]), 'the rest stays');
   perform pg_temp.ok(pg_temp.k('a','resolve','{"model":"m1"}')#>>'{key,sealed}'='sealed-new', 'the new key answers');
   -- Second tap, with the version of the first.
   perform pg_temp.ok(pg_temp.k('a','replace',the_id||'{"sealed":"late","hint":"late","version":1}') = '{"stale":true}', 'stale replace');

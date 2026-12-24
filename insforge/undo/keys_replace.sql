@@ -1,4 +1,4 @@
--- Undo for 20261225130000_keys-replace.sql. Keeps the data: the column is renamed, never dropped. A replaced key still works.
+-- Undo for 20261225130000_keys-replace.sql. Keeps the data: the two columns are renamed, never dropped. A replaced key still works.
 create or replace function public.ai_key(u uuid,op text,a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare k public.ai_keys;
@@ -46,4 +46,6 @@ do $$
 begin
   execute format('alter table public.ai_keys rename column version to %I',
     '_to_delete_version_'||to_char(clock_timestamp(),'YYYYMMDDHH24MISSUS'));
+  execute format('alter table public.ai_keys rename column form_mark to %I',
+    '_to_delete_form_mark_'||to_char(clock_timestamp(),'YYYYMMDDHH24MISSUS'));
 end $$;
