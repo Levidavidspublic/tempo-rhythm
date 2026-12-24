@@ -257,8 +257,8 @@ const base: Proposal = {
   createdAt: 1,
   undoUntil: null,
 };
-function card(proposal: Proposal) {
-  const view = { cal, run: () => {}, mock: false } as unknown as View;
+function card(proposal: Proposal, zone = cal) {
+  const view = { cal: zone, run: () => {}, mock: false } as unknown as View;
   return renderToStaticMarkup(
     createElement(Context.Provider, { value: view }, createElement(ProposalCard, { proposal, area: "coach" }))
   );
@@ -308,6 +308,47 @@ describe("ProposalCard", () => {
     expect(editedPayload(page, { after: "z" }, cal)).toEqual({ noteId: A, before: "x", after: "z" });
     expect(editedPayload(base, { title: "Call", timeEstimate: "", description: "" }, cal)).toEqual({ title: "Call", timeEstimate: null });
   });
+  test("shows both offsets across repeated and skipped hours and for a repeated time alone", () => {
+    const event = (start: string, end?: string) =>
+      card({
+        ...base,
+        kind: "event",
+        payload: { title: "Trip", startsAtMs: Date.parse(start), endsAtMs: end && Date.parse(end) },
+      });
+    expect(event("2027-10-30T22:45Z", "2027-10-30T23:15Z")).toContain(
+      "2027-10-31 01:45 +03 – 2027-10-31 01:15 +02"
+    );
+    expect(event("2027-10-30T23:15Z")).toContain("2027-10-31 01:15 +02, no end time");
+    expect(event("2027-03-25T23:45Z", "2027-03-26T00:15Z")).toContain(
+      "2027-03-26 01:45 +02 – 2027-03-26 03:15 +03"
+    );
+    expect(event("2027-01-01T12:00Z", "2027-07-01T12:00Z")).toContain(
+      "2027-01-01 14:00 +02 – 2027-07-01 15:00 +03"
+    );
+  });
+
+  test("shows fractional seconds even within a single second", () => {
+    const start = Date.UTC(2027, 0, 1, 10, 0, 5);
+    const payload = { title: "Call", startsAtMs: start + 123, endsAtMs: start + 456 };
+    expect(card({ ...base, kind: "event", payload }, calendar("UTC"))).toContain(
+      "2027-01-01 10:00:05.123 – 2027-01-01 10:00:05.456"
+    );
+  });
+
+  test("moving both dates across the epoch preserves the exact time within each minute", () => {
+    const utc = calendar("UTC");
+    const payload = { title: "Call", startsAtMs: -55000, endsAtMs: -10000 };
+    const event: Proposal = { ...base, kind: "event", payload };
+    const fields = Object.fromEntries(editFields(event, utc).map((f) => [f.name, f.value]));
+    const day = "1970-01-01";
+    expect(editedPayload(event, { ...fields, day, endDay: day }, utc)).toEqual({
+      title: "Call",
+      startsAtMs: Date.UTC(1970, 0, 1, 23, 59, 5),
+      endsAtMs: Date.UTC(1970, 0, 1, 23, 59, 50),
+    });
+    expect(card(event, utc)).toContain("1969-12-31 23:59:05 – 1969-12-31 23:59:50");
+  });
+
   test("shows the title and the times that Accept saves, not the title beside them", () => {
     const starts = cal.at("2027-01-02", "22:00");
     const ends = cal.at("2027-01-04", "09:30");
