@@ -11,13 +11,14 @@ create function pg_temp.signs_up(n text) returns void language sql as $$
   insert into auth.users(id,email,email_verified) values(pg_temp.who(n),pg_temp.mail(n),n not in ('unproven','unproven2')) $$;
 -- What a browser reads with a token of this account, through row security.
 create function pg_temp.sees(n text, t text, claims jsonb default '{}') returns integer language plpgsql as $$
-declare k integer;
+declare k integer; caller name := current_user;
 begin
   perform set_config('request.jwt.claim.sub',pg_temp.who(n)::text,true),
     set_config('request.jwt.claims',(jsonb_build_object('sub',pg_temp.who(n),'role','authenticated')||claims)::text,true);
   set local role authenticated;
   execute format('select count(*) from public.%I x where to_jsonb(x)->>''deleted_at'' is null',t) into k;
-  set local role project_admin;
+  -- Whoever runs this file goes on as themselves.
+  execute format('set local role %I',caller);
   return k;
 end $$;
 select pg_temp.signs_up('admin'), pg_temp.signs_up('tester');
@@ -39,7 +40,7 @@ begin
   assert public.flow_access(pg_temp.who('tester'),'me','{}')='{"state":"in","admin":false}';
   assert public.flow_access(boss,'me','{}')='{"state":"in","admin":true}';
   -- No signed-in person can ask for the server's own work.
-  foreach o in array array['attempt','admit','agent_login','agent_open','agent_seen'] loop
+  foreach o in array array['attempt','admit','agent_login','agent_open','agent_seen','agent_leave'] loop
     assert public.flow_access(boss,o,'{}')->>'error'='validation', o;
   end loop;
 
@@ -135,8 +136,9 @@ declare
   me jsonb := jsonb_build_object('id',pg_temp.who('robot'));
   s1 text := repeat('1',64);
   s2 text := repeat('2',64);
-  old jsonb := '{"iat":1000,"exp":9000000000}';
+  old jsonb := '{"iat":1000,"exp":9000000000,"jti":"token-of-the-first-visit"}';
   r jsonb;
+  k jsonb;
   t text;
 begin
   perform pg_temp.signs_up('robot');
@@ -190,12 +192,25 @@ begin
   assert public.flow_access(boss,'agent_switch',me||'{"limitUsd":"1"}')->>'error'='validation';
   assert public.flow_access(boss,'agent_switch',me)->>'error'='validation';
   perform public.flow_access(boss,'agent_switch',me||'{"limitUsd":0.01}');
-  assert public.ai_budget('reserve',jsonb_build_object('user_id',pg_temp.who('tester'),'usd',99))='{"ok":true,"hold":null}';
-  r := public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.006));
+  assert public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',pg_temp.who('tester'),'usd',99))='{"ok":false}', 'the site''s limit is for everyone';
+  assert public.ai_budget('reserve',jsonb_build_object('user_id',pg_temp.who('tester'),'usd',0.001))='{"ok":false}', 'no limit named, no room';
+  -- Set aside for one person counts for the whole site, until it is given back or paid.
+  r := public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',pg_temp.who('tester'),'usd',4.99));
+  assert public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',boss,'usd',0.02))='{"ok":false}';
+  assert public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',bot,'usd',0.002))->>'ok'='true', 'the agent fits in what is left';
+  assert public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id','','usd',0.0081))='{"ok":false}';
+  assert public.ai_budget('reserve',jsonb_build_object('cap',5,'app','other','user_id',boss,'usd',5))->>'ok'='true', 'each app has its own';
+  -- Midnight comes between: the day that made room pays.
+  update public.ai_holds set day=day-1 where id=(r->>'hold')::uuid;
+  perform public.ai_budget('record',jsonb_build_object('user_id',pg_temp.who('tester'),'hold',r->'hold','provider','x','model','y','cost_usd',4.9));
+  assert (public.ai_budget('spent_today','{}')->>'usd')::numeric=0 and exists(select from public.ai_usage where cost_usd=4.9
+    and day=(clock_timestamp() at time zone 'utc')::date-1);
+  delete from public.ai_usage; delete from public.ai_holds;
+  r := public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',bot,'usd',0.006));
   assert r->>'ok'='true';
-  assert public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.006))='{"ok":false}';
+  assert public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',bot,'usd',0.006))='{"ok":false}';
   perform public.ai_budget('release',r);
-  r := public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.006,'session',s1));
+  r := public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',bot,'usd',0.006,'session',s1));
   perform public.ai_budget('record',jsonb_build_object('user_id',bot,'hold',r->'hold','provider','x','model','y','cost_usd',0.004));
   assert public.access_agent_spent(bot)=0.004;
   assert public.ai_budget('record',jsonb_build_object('user_id',bot,'provider','fake','model','fake','cost_usd',0,'estimate',0.006,'session',s1))->>'ok'='true';
@@ -216,7 +231,7 @@ begin
   perform public.flow_access(boss,'agent_switch',me||'{"on":false}');
   assert public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s2,'device','x'))='{"ok":false}';
   assert public.flow_access(zero,'agent_login',jsonb_build_object('email',pg_temp.mail('robot')))='{}';
-  assert public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.0001))='{"ok":false}';
+  assert public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',bot,'usd',0.0001))='{"ok":false}';
   perform public.flow_access(boss,'agent_switch',me||'{"on":true,"limitUsd":5}');
   assert public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s2,'device','x'))='{"ok":false}';
   perform public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s2,'device','x','hash',pg_temp.hash('one')));
@@ -236,24 +251,48 @@ begin
     s1 := encode(sha256(t::bytea),'hex');
     perform public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s1,'device','x','hash',pg_temp.hash('two')));
     assert pg_temp.sees('robot','tasks',old)=0, 'an old token woke up after '||t;
-    -- A session from an emailed code: a good token, and no password behind it.
-    assert pg_temp.sees('robot','tasks','{"iat":3000,"exp":9000000000}')=0, 'emailed code';
-    old := jsonb_build_object('iat',(old->>'iat')::bigint+1000,'exp',9000000000);
+    -- Issued in the very same second as the new one: the ended session's token, an emailed code's, and one without an id.
+    k := old;
+    old := old || jsonb_build_object('jti','token-after-'||t);
     perform public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x','token',old));
     assert pg_temp.sees('robot','tasks',old)=3;
+    assert pg_temp.sees('robot','tasks',k)=0 and pg_temp.sees('robot','notes',k)=0, 'an old token woke up beside '||t;
+    assert pg_temp.sees('robot','tasks',old||'{"jti":"from-an-emailed-code"}')=0, 'emailed code';
+    assert pg_temp.sees('robot','tasks',old-'jti')=0, 'no id, no data';
+  end loop;
+  -- A token without an id of its own is never let in, even when an open session shows it.
+  foreach k in array array[old-'jti',old||'{"jti":""}',old||'{"jti":null}',old||'{"jti":"short"}',old-'exp'] loop
+    perform public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x','token',k));
+    assert pg_temp.sees('robot','tasks',k)=0 and pg_temp.sees('robot','notes',k)=0, k::text;
   end loop;
 
-  -- Two devices at once: each has its own money and its own last moment.
+  -- An ordinary sign-out closes this device's session, and leaves the other one alone.
   perform public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s2,'device','Second','hash',pg_temp.hash('two')));
+  k := old || '{"jti":"token-of-the-second-device"}';
+  perform public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s2,'device','Second','token',k));
+  assert public.flow_access(boss,'agent_leave',jsonb_build_object('session',s1))->>'error'='validation';
+  perform public.flow_access(zero,'agent_leave',jsonb_build_object('session',s1));
+  assert pg_temp.sees('robot','tasks',old)=0 and pg_temp.sees('robot','notes',old)=0, 'signed out';
+  assert public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x','token',old))='{"ok":false}';
+  assert pg_temp.sees('robot','tasks',k)=3 and pg_temp.sees('robot','notes',k)=1;
+  perform public.flow_access(zero,'agent_leave',jsonb_build_object('session',s2));
+  assert pg_temp.sees('robot','tasks',k)=0 and (select is_active from public.account_gate where user_id=bot) is false, 'nobody is left';
+  perform public.flow_access(zero,'agent_leave',jsonb_build_object('session',repeat('9',64)));
+  s1 := repeat('3',64);
+  perform public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s1,'device','x','hash',pg_temp.hash('two')));
+
+  -- Two devices at once: each has its own money and its own last moment.
+  s2 := repeat('4',64);
+  perform public.flow_access(zero,'agent_open',me||jsonb_build_object('session',s2,'device','Third','hash',pg_temp.hash('two')));
   update public.agent_visits set seen_at=seen_at-1000000 where user_id=bot and is_open;
-  r := public.ai_budget('reserve',jsonb_build_object('user_id',bot,'usd',0.02,'session',s1));
+  r := public.ai_budget('reserve',jsonb_build_object('cap',5,'user_id',bot,'usd',0.02,'session',s1));
   perform public.ai_budget('record',jsonb_build_object('user_id',bot,'hold',r->'hold','provider','x','model','y','cost_usd',0.011));
   perform public.ai_budget('record',jsonb_build_object('user_id',bot,'provider','fake','model','fake','estimate',0.007,'session',s2));
   perform public.ai_budget('record',jsonb_build_object('user_id',bot,'provider','fake','model','fake','estimate',0.003));
   perform public.flow_access(zero,'agent_seen',me||jsonb_build_object('session',s1,'device','x'));
   r := public.flow_access(boss,'agent_visits','{}');
   assert (select (v->>'costUsd')::numeric from jsonb_array_elements(r->'visits') v where v->>'id'=(select id::text from public.agent_visits where session_hash=s1 and is_open))=0.011;
-  assert (select (v->>'costUsd')::numeric from jsonb_array_elements(r->'visits') v where v->>'device'='Second')=0.007;
+  assert (select (v->>'costUsd')::numeric from jsonb_array_elements(r->'visits') v where v->>'device'='Third')=0.007;
   assert (r#>>'{agents,0,backgroundUsd}')::numeric=0.003, 'work without a visit is not somebody''s';
   assert (select max(seen_at) filter (where session_hash=s1)-max(seen_at) filter (where session_hash=s2) from public.agent_visits where is_open)>=1000000;
   -- The quiet of one device is not broken by the other.
@@ -277,7 +316,7 @@ end $$;
 do $$
 declare t text; f record;
 begin
-  foreach t in array array['access_emails','access_attempts','agent_accounts','agent_visits','agent_tokens','agent_holds'] loop
+  foreach t in array array['access_emails','access_attempts','agent_accounts','agent_visits','agent_tokens','ai_holds','ai_budget_days'] loop
     assert not has_table_privilege('anon','public.'||t,'select,insert,update,delete'), t;
     assert not has_table_privilege('authenticated','public.'||t,'select,insert,update,delete'), t;
     assert (select relrowsecurity from pg_class where oid=('public.'||t)::regclass), t;

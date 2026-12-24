@@ -42,7 +42,6 @@ drop function public.access_agent_reset(uuid);
 drop function public.access_agent_seed(uuid);
 drop function public.access_agent_visit(uuid,text,text,text);
 drop function public.access_agent_close(uuid);
-drop function public.access_agent_fits(public.agent_accounts,numeric);
 drop function public.access_agent_spent(uuid);
 drop trigger access_agent_refused on public.connections;
 drop trigger access_agent_refused on public.oauth_pending;

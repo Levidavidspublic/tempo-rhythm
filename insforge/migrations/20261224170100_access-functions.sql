@@ -10,11 +10,11 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
   select exists(select from public.agent_accounts where user_id=u)
 $$;
 
--- The part of a token that tells it from the account's other tokens. Null when the token does not say when it was issued.
+-- The one thing that tells a token from every other: its own id. A token without one is nobody's here. The moment it was
+-- issued is not enough, because two sessions can begin in the same second.
 create function public.access_token_key(claims jsonb) returns text
 language sql immutable set search_path = pg_catalog, pg_temp as $$
-  select case when claims->>'iat' ~ '^[0-9]{1,15}$' and claims->>'exp' ~ '^[0-9]{1,15}$'
-    then (claims->>'iat')||':'||(claims->>'exp')||':'||left(coalesce(claims->>'jti',''),150) end
+  select case when length(claims->>'jti') between 8 and 200 and claims->>'exp' ~ '^[0-9]{1,12}$' then claims->>'jti' end
 $$;
 
 -- True when the caller's own token came through an open password session.
@@ -89,65 +89,77 @@ create function public.access_agent_spent(u uuid) returns numeric
 language sql stable set search_path = pg_catalog, pg_temp as $$
   select coalesce((select sum(cost_usd) from public.ai_usage
       where user_id=u and day=(clock_timestamp() at time zone 'utc')::date and not byok),0)
-    + coalesce((select sum(usd) from public.agent_holds
+    + coalesce((select sum(usd) from public.ai_holds
       where user_id=u and day=(clock_timestamp() at time zone 'utc')::date and closed_at is null),0)
 $$;
 
--- True when an agent account may spend this much more. Call it with the account's row locked.
-create function public.access_agent_fits(g public.agent_accounts, usd numeric) returns boolean
-language sql stable set search_path = pg_catalog, pg_temp as $$
-  select g.switched_on and public.access_agent_spent(g.user_id) + usd <= g.limit_usd
-$$;
-
--- The usage ledger of 20261221010000_tempo-ai-usage.sql, with a limit for each agent account.
--- reserve: a = {user_id, usd, session?}. The session names the visit that pays. Sets money aside before a call. {ok:false} when it does not fit.
--- release: a = {hold}. The call failed, so the money is free again.
--- record:  as before. With a hold, the real cost takes the hold's place. With an estimate (the fake model, which has
---          no real cost) the check and the row are one step, and an agent account is charged the estimate.
+-- The usage ledger of 20261221010000_tempo-ai-usage.sql, with money set aside before each call.
+-- reserve: a = {app?, user_id, usd, cap, session?}. One step for both limits: cap for the site, and an agent account's
+--          own. Both rows are locked, always the site's first. {ok:false} when it does not fit in either.
+-- release: a = {hold}. The call cost nothing, so the money is free again.
+-- record:  as before. With a hold, the real cost takes its place, on the day that made room for it. With an estimate
+--          (the fake model, which has no real cost) the check and the row are one step, and an agent account is charged
+--          the estimate.
 create or replace function public.ai_budget(op text,a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare today date := (clock_timestamp() at time zone 'utc')::date;
+ site text := coalesce(a->>'app','tempo');
  own boolean := coalesce((a->>'byok')::boolean,false);
  who uuid := nullif(a->>'user_id','')::uuid;
  cost numeric := case when own then 0 else greatest(coalesce((a->>'cost_usd')::numeric,0),0) end;
  want numeric;
  g public.agent_accounts;
- held uuid;
+ h public.ai_holds;
  visit uuid;
+ fits boolean;
 begin
- if op='reserve' or (op='record' and a ? 'estimate' and not own) then
-   -- Two calls at one moment wait for each other here.
+ if op='reserve' then
+   want := ceil((a->>'usd')::numeric*10000)/10000;
+   if want is null or want < 0 or a->>'cap' is null then return jsonb_build_object('ok',false); end if;
+   insert into public.ai_budget_days(app,day) values(site,today) on conflict do nothing;
+   perform from public.ai_budget_days where app=site and day=today for update;
    select * into g from public.agent_accounts where user_id=who for update;
-   if found then
-     visit := public.access_agent_current(who,a->>'session');
-     want := greatest(round((a->>(case op when 'reserve' then 'usd' else 'estimate' end))::numeric,4),0.0001);
-     if want is null or not public.access_agent_fits(g,want) then return jsonb_build_object('ok',false); end if;
-     if op='reserve' then
-       insert into public.agent_holds(user_id,visit_id,day,usd,created_at) values(who,visit,today,want,public.access_ms()) returning id into held;
-     else
-       cost := want;
-     end if;
-   end if;
-   if op='reserve' then return jsonb_build_object('ok',true,'hold',held); end if;
- end if;
- if op='release' then
-   update public.agent_holds set closed_at=public.access_ms() where id=(a->>'hold')::uuid and closed_at is null;
+   if found then visit := public.access_agent_current(who,a->>'session'); end if;
+   -- One statement, after both locks: what is spent and what is set aside are seen at the same moment.
+   select coalesce((select sum(cost_usd) from public.ai_usage where app=site and day=today and not byok and provider<>'fake'),0)
+       + coalesce((select sum(usd) from public.ai_holds where app=site and day=today and closed_at is null),0)
+       + want <= (a->>'cap')::numeric
+     and (g.user_id is null or (g.switched_on and public.access_agent_spent(who) + want <= g.limit_usd)) into fits;
+   if fits is not true then return jsonb_build_object('ok',false); end if;
+   insert into public.ai_holds(app,user_id,visit_id,day,usd,created_at) values(site,who,visit,today,want,public.access_ms())
+     returning * into h;
+   return jsonb_build_object('ok',true,'hold',h.id);
+ elsif op='release' then
+   update public.ai_holds set closed_at=public.access_ms() where id=(a->>'hold')::uuid and closed_at is null;
    return jsonb_build_object('ok',true);
  elsif op='record' then
+   if a ? 'estimate' and not own then
+     select * into g from public.agent_accounts where user_id=who for update;
+     if found then
+       cost := greatest(ceil((a->>'estimate')::numeric*10000)/10000,0.0001);
+       if cost is null or not g.switched_on or public.access_agent_spent(who) + cost > g.limit_usd then
+         return jsonb_build_object('ok',false); end if;
+       visit := public.access_agent_current(who,a->>'session');
+     end if;
+   end if;
    -- The visit that set the money aside pays, whichever device was busy since.
    if a->>'hold' is not null then
-     update public.agent_holds set closed_at=public.access_ms() where id=(a->>'hold')::uuid and user_id=who and closed_at is null
-       returning visit_id into visit;
+     update public.ai_holds set closed_at=public.access_ms() where id=(a->>'hold')::uuid and user_id is not distinct from who
+       and closed_at is null returning * into h;
+     if found then
+       visit := h.visit_id;
+       today := h.day;
+     end if;
    end if;
-   insert into public.ai_usage(user_id,app,provider,model,tokens_in,tokens_out,cost_usd,byok,price_known,visit_id)
-   values(who,coalesce(a->>'app','tempo'),a->>'provider',a->>'model',
+   insert into public.ai_usage(user_id,app,day,provider,model,tokens_in,tokens_out,cost_usd,byok,price_known,visit_id)
+   values(who,site,today,a->>'provider',a->>'model',
      greatest(coalesce((a->>'tokens_in')::integer,0),0),greatest(coalesce((a->>'tokens_out')::integer,0),0),
      cost,own,coalesce((a->>'price_known')::boolean,true),visit);
    return jsonb_build_object('ok',true);
  elsif op='spent_today' then
    -- The fake model costs nothing, so its made-up charges never use up the site's day.
    return jsonb_build_object('usd',coalesce((select sum(cost_usd) from public.ai_usage
-     where app=coalesce(a->>'app','tempo') and day=today and not byok and provider<>'fake'),0));
+     where app=site and day=today and not byok and provider<>'fake'),0));
  end if;
  raise invalid_parameter_value;
 end $$;
@@ -289,6 +301,18 @@ begin
       return coalesce((select jsonb_build_object('id',t.user_id,'hash',t.password_hash)
         from public.agent_accounts t join auth.users x on x.id=t.user_id join public.account_gate q on q.user_id=t.user_id
         where lower(x.email)=lower(a->>'email') and t.switched_on and q.approval_status='approved' and q.deleted_at is null),'{}');
+    elsif op = 'agent_leave' then
+      -- An ordinary sign-out ends one session. The last one to go closes the gate.
+      select t.* into agent from public.agent_accounts t join public.agent_visits v on v.user_id=t.user_id
+        where v.session_hash=a->>'session' limit 1 for update of t;
+      if found then
+        update public.agent_visits set is_open=false where user_id=agent.user_id and session_hash=a->>'session' and is_open;
+        delete from public.agent_tokens where user_id=agent.user_id and session_hash=a->>'session';
+        if not exists(select from public.agent_visits where user_id=agent.user_id and is_open) then
+          perform public.access_agent_close(agent.user_id);
+        end if;
+      end if;
+      return jsonb_build_object('ok',true);
     elsif op in ('agent_open','agent_seen') then
       select * into agent from public.agent_accounts where user_id=(a->>'id')::uuid for update;
       if not found or not agent.switched_on then return jsonb_build_object('ok',false); end if;
@@ -445,7 +469,6 @@ revoke execute on function
   public.access_gate_guard(),
   public.access_agent_refused(),
   public.access_agent_spent(uuid),
-  public.access_agent_fits(public.agent_accounts,numeric),
   public.access_agent_close(uuid),
   public.access_agent_visit(uuid,text,text,text),
   public.access_agent_seed(uuid),

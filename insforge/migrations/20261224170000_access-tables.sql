@@ -53,23 +53,33 @@ create index agent_visits_session on public.agent_visits(session_hash) where is_
 create table public.agent_tokens (
   user_id uuid not null references public.agent_accounts(user_id) on delete cascade,
   session_hash text not null check (session_hash ~ '^[0-9a-f]{64}$'),
-  -- When it was issued, when it ends, and its own id when it has one. Never the token.
-  token_key text not null check (length(token_key) between 3 and 200),
+  -- The token's own id, its jti. Never the token.
+  token_key text not null check (length(token_key) between 8 and 200),
   expires_at bigint not null,
   primary key (user_id,token_key,session_hash)
 );
 
--- Money set aside while a model call runs. A call that never comes back keeps its share until the day ends.
-create table public.agent_holds (
+-- One row for each app and day. Whoever sets money aside holds it, so two calls at one moment take turns.
+create table public.ai_budget_days (
+  app text not null check (length(app) between 1 and 40),
+  day date not null,
+  primary key (app,day)
+);
+
+-- Money set aside while a model call runs, for everyone. It counts for the site's day, and for an agent account's own
+-- day too. A call that never comes back keeps its share until the day ends.
+create table public.ai_holds (
   id uuid primary key default pg_catalog.gen_random_uuid(),
-  user_id uuid not null references public.agent_accounts(user_id) on delete cascade,
+  app text not null,
+  user_id uuid references auth.users(id) on delete set null,
   visit_id uuid references public.agent_visits(id) on delete set null,
   day date not null,
-  usd numeric(10,4) not null check (usd > 0),
+  usd numeric(10,4) not null check (usd >= 0),
   created_at bigint not null,
   closed_at bigint
 );
-create index agent_holds_open on public.agent_holds(user_id,day) where closed_at is null;
+create index ai_holds_site on public.ai_holds(app,day) where closed_at is null;
+create index ai_holds_user on public.ai_holds(user_id,day) where closed_at is null;
 create index if not exists ai_usage_user_day on public.ai_usage(user_id,day);
 
 -- Which visit of an agent account a model call belongs to. Null for everyone else, and for work in the background.
@@ -81,6 +91,7 @@ alter table public.access_attempts enable row level security;
 alter table public.agent_accounts enable row level security;
 alter table public.agent_visits enable row level security;
 alter table public.agent_tokens enable row level security;
-alter table public.agent_holds enable row level security;
+alter table public.ai_budget_days enable row level security;
+alter table public.ai_holds enable row level security;
 revoke all on public.access_emails, public.access_attempts, public.agent_accounts, public.agent_visits,
-  public.agent_tokens, public.agent_holds from public, anon, authenticated;
+  public.agent_tokens, public.ai_budget_days, public.ai_holds from public, anon, authenticated;

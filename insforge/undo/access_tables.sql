@@ -4,7 +4,8 @@ update public.account_gate set is_active = false, legacy_convex_id = null where 
 drop index public.ai_usage_user_day;
 drop index public.ai_usage_visit;
 alter table public.ai_usage drop column visit_id;
-drop table public.agent_holds;
+drop table public.ai_holds;
+drop table public.ai_budget_days;
 drop table public.agent_tokens;
 drop table public.agent_visits;
 drop table public.agent_accounts;
