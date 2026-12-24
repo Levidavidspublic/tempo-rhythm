@@ -3,13 +3,13 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 10:25 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 10:28 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
   wave1/tempo-capture merged 8425d47 (merge 260f620; Astra re-review PASS after fix round 2)
   wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
-  wave2/tempo-pages building 19e8a2e (Milkdown editor, keeps links, daily page, proposals, restore; Astra; review Opus)
+  wave2/tempo-pages review waiting 7e7dced (Milkdown; K1-K7 pass at 390, all but one at 1280; Opus review starts when load is under 16)
   wave1/tempo-coach parked f4081f2 (three tries used; Astra re-review 2 FAIL 2)
   wave2/tempo-coach re-reviewing 98a36bd (fix round 1 DONE under the stricter rules; Astra re-review running)
   fix/tempo-link-front merged 0873000 (merge 610b2b6; Astra review PASS)
@@ -26,6 +26,7 @@ TEST LINK up on 610b2b6 (private). Supervising chat 10:02: works through the pri
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+10:28 pages builder ended at 7e7dced: Milkdown in, every K step passes at 390; at 1280 one reload timed out on the last of three walks (an earlier walk: 70 PASS, 0 FAIL) at load 17 to 24. Under the load rule that is run again alone before anyone calls it a bug: the Opus review does that, and starts when load is under 16
 10:25 access review FAIL 8. DECISIONs: pre-approval opens the gate only at verification; agent sign-out, password change and switch-off end every earlier session for data too; the cap reserves an upper bound before the call (characters/2 + 200, full max_tokens) and refuses before dispatch; a counter error never lets a code through; spend follows the visit id. One separate commit may register access in the shared test lists (walk, e2e, SQL denial matrix, preview smoke), never loosening a check. Fix round 1 and the coach re-review started when load fell under 16
 10:18 Amit's new rules read (151866d): merging as a proof, no new worker over load 16, nine workers once Cursor is signed in (six until then), one CodeRabbit review per merged wave. ~/w/merge-proof.sh written: review PASS for exactly the head, files in its own row, migration numbers free, merge into a trial tree, then install, lint, typecheck, full test, scans, build, test count and skips, every migration, the branch's undo and reapply, every SQL fixture, walk at both widths (a timed-out area is run again alone once). The wave branch moves only when every line is true. Coach fix round 1 DONE at 98a36bd; its re-review waits for load under 16 (now 23)
 10:07 supervising chat tried the link: the front fix works. Seven findings placed by owner: today (stuck button, small-day words, dates, time zone shift, plan never in the past), jobs (planner knows its tools), coach (no "I'll remember" without a row, knows the time now, one step with the real model). wave2/tempo-access DONE at 31f6daa, Astra review running. wave2/tempo-today started; wave2/tempo-jobs next free slot. Craft pass (contract 5a9c11f) after wave 3 base, keys, rooms, updates start
