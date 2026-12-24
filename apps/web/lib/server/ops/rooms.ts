@@ -424,14 +424,17 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
     let body = (reply.text || "(empty reply)").slice(0, 20000);
     if (reply.call) {
       try {
-        const note = await appCall({u,db,tools:deps.tools ?? []},
-          {roomId:room,handle,version:agent.version,messageId:message.id,apps:agent.apps},reply.call);
-        body = body.slice(0,10000) + "\n" + note;
+        const note = await appCall(
+          { u, db, tools: deps.tools ?? [] },
+          { roomId: room, handle, version: agent.version, messageId: message.id, apps: agent.apps },
+          reply.call
+        );
+        body = body.slice(0, 10000) + "\n" + note;
       } catch {
         const text = `@${handle} could not use that app. Check its access and connection.`;
         await system(text);
-        await setStatus(handle,"failed");
-        return {handle,outcome:"failed",text};
+        await setStatus(handle, "failed");
+        return { handle, outcome: "failed", text };
       }
     }
     const onward = parseMentions(reply.text, snap.agents).known.filter((h) => h !== handle);
@@ -539,7 +542,9 @@ export async function stopRoom(
   deps: Pick<EngineDeps, "db" | "adapters">,
   handle?: string
 ): Promise<{ stopped: number }> {
-  const running = [...(inFlight.get(room) ?? [])].filter((r) => r.u === u && (!handle || r.handle === handle));
+  const running = [...(inFlight.get(room) ?? [])].filter(
+    (r) => r.u === u && (!handle || r.handle === handle)
+  );
   for (const r of running) r.control.abort(new DOMException("Stopped", "AbortError"));
   if (!handle)
     await Promise.all(
@@ -768,11 +773,9 @@ export async function decideJob(
 ): Promise<DecideResult> {
   const aps = await roomCall(u, "approvals", {}, deps.db);
   const pending = Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : [];
-  if (pending.some(a => a.id === input.id && a.payload?.change))
-    return {ok:false,error:"already_decided"};
-  const linked = pending.find(
-    (a) => a.connect_job_id === input.id
-  );
+  if (pending.some((a) => a.id === input.id && a.payload?.change))
+    return { ok: false, error: "already_decided" };
+  const linked = pending.find((a) => a.connect_job_id === input.id);
   if (linked) return decideApproval(u, { id: linked.id, decision: input.decision }, deps);
   if (!deps.jobs) return { ok: false, error: "no_jobs" };
   const job = (await deps.jobs.needsYou(u)).find((j) => j.id === input.id);
@@ -951,7 +954,15 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
     if (!isUuid(a.room)) throw new RoomInputError("bad_room");
     const edit = editFromInput(rest);
     if (!edit) throw new RoomInputError("bad_brief");
-    return (await saveUserBrief(u, a.room, edit, deps.db)) as unknown as Input;
+    if (a.version !== undefined && !Number.isSafeInteger(a.version))
+      throw new RoomInputError("bad_version");
+    return (await saveUserBrief(
+      u,
+      a.room,
+      edit,
+      deps.db,
+      a.version as number | undefined
+    )) as unknown as Input;
   }
   if (op === "stop") {
     if (typeof a.room !== "string") throw new RoomInputError("bad_room");

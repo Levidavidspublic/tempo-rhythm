@@ -3,8 +3,14 @@
 import { FAKE_REPLIES } from "../fake-replies";
 
 export const roomsReplies: Readonly<Record<string, string>> = {
-  "tool:rooms-write": JSON.stringify({text:"I drafted a line for the garden plan.",call:{path:"tools.paper.append",value:"Plant two rows of peas."}}),
-  "tool:rooms-read": JSON.stringify({text:"I checked the planting notes.",call:{path:"tools.paper.find",value:"peas"}}),
+  "tool:rooms-write": JSON.stringify({
+    text: "I drafted a line for the garden plan.",
+    call: { path: "tools.paper.append", value: "Plant two rows of peas." },
+  }),
+  "tool:rooms-read": JSON.stringify({
+    text: "I checked the planting notes.",
+    call: { path: "tools.paper.find", value: "peas" },
+  }),
 };
 
 Object.assign(FAKE_REPLIES, roomsReplies);
