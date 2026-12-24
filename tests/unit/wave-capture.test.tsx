@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { addCards, Capture, dayWords, openCards, sortedWords } from "../../apps/web/components/flow/Capture";
+import { editedSteps, StepsCard } from "../../apps/web/components/flow/Tasks";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
 import { captureReplies, messyText } from "../../apps/web/lib/ai/fakes/capture";
@@ -393,6 +394,25 @@ describe("the screen", () => {
     expect(say("accepted", "accepted")).toBe("Sorted. Your cards are below. Saved: 2.");
     expect(say("undone", "rejected")).toBe("Sorted. Your cards are below. Nothing is saved.");
     expect(sortedWords([], [])).toBe("No cards this time. Your words are still here.");
+  });
+  test("a steps card can be edited: the same task, with the person's steps", () => {
+    const step = (id: string, text: string) => ({ id, text, completed: false });
+    const proposal = {
+      id: "p", kind: "task", title: "Dig", why: null, status: "pending", undoUntil: null,
+      payload: { taskId: TASK, title: "Dig", checklist: [step("1", "Find the spade"), step("2", "Dig a hole")] },
+    } as unknown as Proposal;
+    expect(editedSteps(proposal, [step("2", "  Dig a small hole "), step("3", "Rest"), step("4", "  ")])).toEqual({
+      taskId: TASK, title: "Dig", checklist: [step("2", "Dig a small hole"), step("3", "Rest")],
+    });
+    const show = (given: Proposal) =>
+      renderToStaticMarkup(
+        createElement(Context.Provider, { value: { cal, run: () => {} } as unknown as View }, createElement(StepsCard, { proposal: given, onChange: () => {} }))
+      );
+    const html = show(proposal);
+    for (const words of ["Find the spade", "Dig a hole", "Not saved yet", ">Accept<", ">Edit<", ">Reject<"]) expect(html).toContain(words);
+    const accepted = show({ ...proposal, status: "accepted", undoUntil: Date.now() + 60000 });
+    expect(accepted).toContain(">Undo<");
+    expect(accepted).not.toContain(">Edit<");
   });
   test("uses the shared parts, the tokens and calm words only", () => {
     for (const file of ["components/flow/Capture.tsx", "components/flow/Tasks.tsx", "components/flow/areas/capture.css"]) {

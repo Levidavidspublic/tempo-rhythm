@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { Capture } from "./Capture";
+import { Capture, useCards } from "./Capture";
 import { MarkdownEditor, usePlannerText } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { Today } from "./Today";
@@ -314,7 +314,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           />
         </div>
       </Form>
-      {!mock && open(task) && <BreakDown key={task._id} task={task} />}
+      {!mock && <BreakDown key={task._id} task={task} />}
     </Sheet>
   );
 }
@@ -323,36 +323,121 @@ type Broken = {
   steps: { text: string; minutesLow: number; minutesHigh: number }[];
   firstStep: string;
 };
+type Step = NonNullable<Task["checklist"]>[number];
+const stepsOf = ({ payload }: Proposal) => (Array.isArray(payload.checklist) ? payload.checklist : []) as Step[];
+
+/** The same proposal with the person's own steps. Empty steps are left out. */
+export function editedSteps({ payload }: Proposal, steps: Step[]) {
+  const checklist = steps.map((s) => ({ ...s, text: s.text.trim() })).filter((s) => s.text);
+  return { ...payload, checklist };
+}
+
+/**
+ * Steps that wait for a yes. ProposalCard's own Edit has no fields for steps, so this card has them.
+ * After the decision it is a ProposalCard again, with Undo.
+ */
+export function StepsCard({ proposal, onChange }: { proposal: Proposal; onChange: (next: Proposal) => void }) {
+  const { run } = useFlow();
+  const [draft, edit] = useState<Step[]>();
+  const add = useRef<HTMLButtonElement>(null);
+  if (proposal.status !== "pending") return <ProposalCard proposal={proposal} area="capture" onChange={onChange} />;
+  async function decide(op: "accept" | "reject", input: Record<string, unknown> = {}) {
+    const out = await callFlow<{ proposal: Proposal }>("capture", `proposals.${op}`, { ...input, id: proposal.id });
+    edit(undefined);
+    onChange(out.proposal);
+  }
+  return (
+    <section className="proposal-card" aria-label={proposal.title} data-component="StepsCard" data-status="pending">
+      <div>
+        <small>Steps for a task</small>
+        <h3 dir="auto">{proposal.title}</h3>
+        {proposal.why && <p className="quiet">{proposal.why}</p>}
+      </div>
+      {draft ? (
+        <Form label="Save and accept" submit={() => decide("accept", { payload: editedSteps(proposal, draft) })}>
+          {draft.map((step, i) => (
+            <div className="line" key={step.id}>
+              <Field
+                label={`Step ${i + 1}`}
+                required
+                maxLength={500}
+                value={step.text}
+                onChange={(e) => edit(draft.map((s) => (s.id === step.id ? { ...s, text: e.target.value } : s)))}
+              />
+              <Button
+                aria-label={`Remove step ${i + 1}`}
+                disabled={draft.length === 1}
+                onClick={() => {
+                  edit(draft.filter((s) => s.id !== step.id));
+                  add.current?.focus();
+                }}
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+          <Button
+            ref={add}
+            disabled={draft.length >= 100}
+            onClick={() => edit([...draft, { id: uuid(), text: "", completed: false }])}
+          >
+            Add a step
+          </Button>
+          <Button onClick={() => edit(undefined)}>Cancel</Button>
+        </Form>
+      ) : (
+        <ol>
+          {stepsOf(proposal).map((step) => (
+            <li key={step.id} dir="auto">
+              {step.text}
+            </li>
+          ))}
+        </ol>
+      )}
+      <output>Not saved yet. It waits for your yes.</output>
+      {!draft && (
+        <div className="line">
+          <Button className="primary" onClick={() => run(() => decide("accept"))}>
+            Accept
+          </Button>
+          <Button onClick={() => edit(stepsOf(proposal))}>Edit</Button>
+          <Button onClick={() => run(() => decide("reject"))}>Reject</Button>
+        </div>
+      )}
+    </section>
+  );
+}
 function BreakDown({ task }: { task: Task }) {
   const { run } = useFlow();
   const [level, setLevel] = useState("3");
   const [busy, setBusy] = useState(false);
   const [broken, show] = useState<Broken>();
-  const [card, setCard] = useState<Proposal>();
+  const { cards, change, load, failed } = useCards(false, task._id);
   // Not through run(): it would say "Saved", and this saves nothing.
   async function start() {
     setBusy(true);
     try {
-      const out = await callFlow<Broken>("capture", "break_down", { taskId: task._id, level: Number(level) });
-      const from = { area: "capture", id: task._id };
-      const { proposals } = await callFlow<{ proposals: Proposal[] }>("capture", "proposals.list", { status: "pending", from });
-      show(out);
-      setCard(proposals.at(-1));
+      show(await callFlow<Broken>("capture", "break_down", { taskId: task._id, level: Number(level) }));
+      await load(true);
     } catch (error) {
       run(() => Promise.reject(error));
     } finally {
       setBusy(false);
     }
   }
+  // A finished task needs no new steps, but its cards stay, so Undo does too.
+  if (!open(task) && !cards.length && !failed) return null;
   return (
     <section className="break-down">
       <h3>Break it down</h3>
-      <div className="line">
-        <Select label="Size of the steps" items={sizes} value={level} disabled={busy} onChange={(e) => setLevel(e.target.value)} />
-        <Button disabled={busy} onClick={start}>
-          {busy ? "Thinking…" : "Show me steps"}
-        </Button>
-      </div>
+      {open(task) && (
+        <div className="line">
+          <Select label="Size of the steps" items={sizes} value={level} disabled={busy} onChange={(e) => setLevel(e.target.value)} />
+          <Button disabled={busy} onClick={start}>
+            {busy ? "Thinking…" : "Show me steps"}
+          </Button>
+        </div>
+      )}
       <output dir="auto">
         {broken && (
           <>
@@ -372,7 +457,15 @@ function BreakDown({ task }: { task: Task }) {
           ))}
         </ol>
       )}
-      {card && <ProposalCard proposal={card} area="capture" onChange={setCard} />}
+      {failed && (
+        <p className="line">
+          Couldn’t load the steps that wait for you. They are safe.
+          <Button onClick={() => load(true)}>Try again</Button>
+        </p>
+      )}
+      {cards.map((card) => (
+        <StepsCard key={card.id} proposal={card} onChange={change} />
+      ))}
     </section>
   );
 }
