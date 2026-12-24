@@ -162,6 +162,7 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		await signIn(adminPage, "/sign-in?lang=en", admin);
 		await reachesToday(adminPage);
 		await adminPage.goto(origin + "/admin/approvals");
+		await adminPage.locator(".access-list").waitFor();
 		const line = adminPage.locator(".access-list li").filter({ hasText: newcomer });
 		await expect(line).toContainText("Waiting");
 		await press(adminPage, `Approve ${newcomer}`).click();
