@@ -3,23 +3,25 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-24 08:50 UTC  WAVE 1-2  STATE building
+UPDATED 2026-12-24 08:59 UTC  WAVE 1-2  STATE building
 SPEND TODAY $0 of $5
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
   wave1/tempo-capture merged 8425d47 (merge 260f620; Astra re-review PASS after fix round 2)
-  wave1/tempo-pages re-reviewing 19e8a2e (fix round 2 DONE: fence above other blocks, Shift+Enter, trailing line break; Opus re-review running)
-  wave1/tempo-coach fixing de14ad8 (Astra re-review FAIL 2: an old fact can still reach the model in its first wording, some long steps and colon lists pass; fix round 2 of 3, the last, Opus)
+  wave1/tempo-pages parked 19e8a2e (three tries used; re-review 2 FAIL 3; merge e5685f5 reverted at a9f1917)
+  wave2/tempo-pages building 19e8a2e (Milkdown editor, keeps links, daily page, proposals, restore; Astra; review Opus)
+  wave1/tempo-coach re-reviewing f4081f2 (fix round 2 of 3 DONE: retired facts kept out by source message and exact wording, long or list steps refused; Astra re-review 2 running)
   wave1/tempo-reach merged 14b1ea3 (merge e8ad1e8; Astra re-review PASS)
   wave1/tempo-jobs merged 39c6a54 (merge b2e39fd; Opus review PASS; follow-up merged 2ea19b7, merge 5d9134d, Opus review PASS)
   wave1/tempo-link merged 79251c7 (merge b3a8dae; Astra re-review PASS)
   wave2/tempo-access building e2e2d06 (goals 13, 14: open sign-up with a waiting list, agent test account; Opus; review Astra)
   wave0/tempo-card-times merged 3e31e79 (merge 0e2ab11; Opus review PASS)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK starting on 13bff8f (private, address goes to the supervising chat, not here)
+TEST LINK up on 13bff8f since 08:55 (private; real model, $5 a day, limit proved before the first call; key in 0 logs). Moves to 5d9134d when its merged-tree check passes
 NEEDS AMIT none (boat plan paid 07:41; thank you)
 UNKNOWN none
 LOG
+08:59 pages parked: re-review 2 FAIL 3 on the last try, so the rule says stop. I had merged it as the lead's call (e5685f5); reverted at a9f1917, so the proto tree is 5d9134d again. wave2/tempo-pages started from 19e8a2e with Milkdown: every failed sequence is a real-key-press walk step (K1-K7) at 390 and 1280, plus a byte-for-byte Markdown round trip. Test link up on 13bff8f (private address with the supervising chat). Coach fix round 2 DONE at f4081f2, Astra re-review 2 running. Merged-tree check at 5d9134d running
 08:50 merged-tree checks at 13bff8f DONE: install, lint, typecheck, full test, scans, build exit 0; walk 216 PASS, 4 FAIL = the 4 known (OTP alone and diagnostics at both widths). First merged tree that passes: the test link starts on it (real model, $5 a day, limit proved first). Merged the jobs follow-up at 2ea19b7 (5d9134d; Opus review PASS). Merged-tree checks started at 5d9134d (adds reach, capture, jobs follow-up)
 08:39 merged wave1/tempo-capture at 8425d47 (260f620; Astra re-review PASS). Merged-tree checks at 13bff8f: install, lint, typecheck, full test (incl. task-views browser suite) and scans exit 0; build and walk running
 08:37 jobs follow-up ended at 2ea19b7 with S1, S2, S3, S6 done; it marked itself STUCK only on the task-views browser test (/tasks/energy reload timeout), the same one pages hit, not a jobs file. Opus review started; it reruns that spec once. If the merged-tree test shows it too, it gets its own diagnosis
