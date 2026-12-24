@@ -160,7 +160,10 @@ export const steps: AreaStep[] = [
 		name: "backlinks",
 		needs: ["blocks"],
 		async run({ page, button, width, api }) {
-			await button("Garden " + width).click();
+			await button("Preview").click();
+			const preview = page.locator(".prose");
+			await expect(preview).not.toContainText("/notes/");
+			await preview.getByRole("button", { name: "Garden " + width }).click();
 			await page.getByText("Backlinks", { exact: true }).waitFor();
 			await button("Planting " + width).waitFor();
 			const noteId = new URL(page.url()).pathname.split("/").at(-1);
