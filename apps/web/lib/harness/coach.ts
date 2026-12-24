@@ -3,14 +3,14 @@ import { userEndpointResolver } from "../ai/byok";
 import { fail } from "../insforge/flow/contract";
 import type { Input, Rpc } from "../server/ops/connect";
 
-import { planningInstructions, planLimits } from "./planner";
+import { approvedStep, type PlanStep, planningInstructions, planLimits } from "./planner";
 
 export type Work = {
   owner: string;
   id: string;
   goal: string;
   doneWhen?: string;
-  plan: string[];
+  plan: PlanStep[];
   results: string[];
   lease: string;
   limitation?: string;
@@ -83,7 +83,7 @@ export async function planJob(db: Rpc, owner: string, input: Input) {
     );
   }
   const { plan, ...notice } = limits.finish(result.plan);
-  return { ...request, ...notice, plan: parsePlan({ steps: plan }) };
+  return { ...request, ...notice, plan: parsePlan({ steps: plan }).map(approvedStep) };
 }
 
 export async function workStep(db: Rpc, work: Work) {
