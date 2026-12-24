@@ -476,7 +476,7 @@ export const steps: AreaStep[] = [
 			await expect(editor.locator("a")).toHaveText("Garden " + width);
 			await expect(editor.getByRole("checkbox")).toHaveCount(2);
 			await save(area);
-			expect(await read()).toBe(source);
+			expect(await read()).toBe(original);
 
 		},
 	},
