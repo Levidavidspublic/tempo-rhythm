@@ -4,7 +4,7 @@ import { betaProxy } from "../../apps/web/proxy";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { Progress, Week } from "../../apps/web/components/habits/History";
-import { action, countLabel, type Habit, visible, anchor, parts, canGoOn, keepsDay } from "../../apps/web/lib/habits/model";
+import { action, countLabel, type Habit, visible, anchor, parts, canGoOn, opensAgain } from "../../apps/web/lib/habits/model";
 import { recall, touch } from "../../apps/web/lib/habits/recent";
 import { HabitAction } from "../../apps/web/components/habits/HabitAction";
 import { Context, type View } from "../../apps/web/components/flow/ui";
@@ -122,6 +122,9 @@ test("a goal made larger on a done day can go on, keeps Undo and does not contra
   const raised = { ...water, amount: 3, history: { [day]: { count: 1, done: true } } };
   expect(canGoOn(raised, day)).toBe(true);
   expect(countLabel(raised, day)).toBe("Done · 1 glass · The goal is now 3");
+  const further = { ...raised, history: { [day]: { count: 2, done: true } } };
+  expect(countLabel(further, day)).toBe("Done · 2 glasses · The goal is now 3");
+  expect(names(actions(further))).toEqual(["Water Undo", "Water + 1"]);
   expect(names(actions(raised))).toEqual(["Water Undo", "Water + 1"]);
   expect(names(actions({ ...raised, unit: "minutes" }))).toEqual(["Water Undo", "Water Start"]);
   const reached = { ...raised, history: { [day]: { count: 3, done: true } } };
@@ -135,15 +138,29 @@ test("a goal made larger on a done day can go on, keeps Undo and does not contra
   expect(names(actions(old))).toEqual(["Read Did it"]);
 });
 
-test("saving a past day as it stands changes nothing, except a tick it has earned by now", () => {
+test("only a button that switches a tick on and off says pressed", () => {
+  const pressed = (habit: Habit) => [...actions(habit).matchAll(/<button[^>]*>/g)].map(([tag]) =>
+    [tag.match(/aria-label="([^"]+)"/)?.[1], tag.match(/aria-pressed="([^"]+)"/)?.[1]]);
+  const on = (habit: Habit, count: number, done: boolean) => ({ ...habit, history: { [day]: { count, done } } });
+  expect(pressed(old)).toEqual([["Read Did it", "false"]]);
+  expect(pressed(on(old, 1, true))).toEqual([["Read Undo", "true"]]);
+  const three = { ...water, amount: 3 };
+  expect(pressed(on(three, 1, true))).toEqual([["Water Undo", undefined], ["Water + 1", undefined]]);
+  expect(pressed(on(three, 1, false))).toEqual([["Water Undo", undefined], ["Water + 1", undefined]]);
+  expect(pressed(on(three, 3, true))).toEqual([["Water Undo", undefined]]);
+  expect(pressed(on({ ...three, unit: "minutes" }, 1, true))).toEqual([["Water Undo", undefined], ["Water Start", undefined]]);
+  // The goal was made smaller: Did it confirms the amount that is there.
+  expect(pressed(on(three, 3, false))).toEqual([["Water Undo", undefined], ["Water Did it", undefined]]);
+  expect(pressed(on(old, 1, false))).toEqual([["Read Undo", undefined], ["Read Did it", undefined]]);
+});
+
+test("a done past day opens again only when its amount goes down, under the goal", () => {
   const past = "2028-02-28";
-  const at = (count: number, done: boolean): Habit => ({ ...water, amount: 3, history: { [past]: { count, done } } });
-  expect(keepsDay(at(1, true), past, 1)).toBe(true);
-  expect(keepsDay(at(1, false), past, 1)).toBe(true);
-  expect(keepsDay(at(1, true), past, 2)).toBe(false);
-  expect(keepsDay({ ...water, history: {} }, past, 0)).toBe(true);
-  // The goal was made smaller: the same amount now earns its tick.
-  expect(keepsDay(at(3, false), past, 3)).toBe(false);
+  const at = (count: number, done = true): Habit => ({ ...water, amount: 3, history: { [past]: { count, done } } });
+  expect([0, 1, 2, 3, 4].map(n => opensAgain(at(2), past, n))).toEqual([true, true, false, false, false]);
+  expect([2, 3, 4].map(n => opensAgain(at(4), past, n))).toEqual([true, false, false]);
+  expect(opensAgain(at(2, false), past, 1)).toBe(false);
+  expect(opensAgain({ ...water, history: {} }, past, 0)).toBe(false);
 });
 
 test("a small day shows one habit: the one just made or touched, then the choice, then the first", () => {

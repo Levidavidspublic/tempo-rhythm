@@ -33,7 +33,7 @@ async function begin({ user, rows, api }: AreaWalk, goals: [name:string, amount:
   assert.equal((await send("list",{})).day,day);
   const ticks = async (id:string, date=day) => (await rows`select id,updated_at from habit_check_ins
     where user_id=${user.id} and habit_id=${id} and local_date=${date} and deleted_at is null`) as {id:string;updated_at:string}[];
-  return { ids, day, tomorrow, move, send, ticks };
+  return { ids, day, zone, tomorrow, move, send, ticks };
 }
 
 export const steps: AreaStep[] = [{
@@ -440,7 +440,7 @@ export const steps: AreaStep[] = [{
 }, {
   name: "a past day keeps its tick after the goal was made larger",
   async run(walk) {
-    const { page, flow, button, rows } = walk;
+    const { page, flow, button, rows, width } = walk;
     const { ids:[water], day, send, ticks } = await begin(walk,[["Water",1]]);
     const past = shift(day,-1);
     await send("history",{id:water,version:1,date:past,today:false,past:true,count:1});
@@ -454,7 +454,8 @@ export const steps: AreaStep[] = [{
     await expect(page.locator(".habit-row")).toContainText("0 of 3 glasses");
     await button("Water").click();
     await button("Edit habit").click();
-    const entries = async () => (await rows`select count(*)::int as n from habit_entries where habit_id=${water}`)[0].n;
+    const entries = async () => (await rows`select count(*)::int as n from habit_entries
+      where habit_id=${water} and action<>'noop'`)[0].n;
     const before = await entries();
     const cell = button("Water "+past);
     const field = page.getByRole("dialog").getByLabel("Amount in glasses");
@@ -466,18 +467,35 @@ export const steps: AreaStep[] = [{
     await expect(cell).toHaveAttribute("aria-pressed","true");
     assert.deepEqual(await ticks(water,past),[earned]);
     assert.equal(await entries(),before);
-    // A larger amount that reaches today's goal is saved and keeps the tick too.
+    // A larger amount keeps the tick too, before it reaches the goal and when it does.
+    const note = page.getByRole("dialog").getByText("this day opens again");
+    const save = async (amount:string, opens:boolean, saved:number) => {
+      await cell.click();
+      await expect(note).toHaveCount(0);
+      await field.fill(amount);
+      await expect(note).toHaveCount(opens ? 1 : 0);
+      if (opens) {
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await page.screenshot({path:`${pictures}/opens-again-${width}.png`});
+      }
+      await button("Save amount").click();
+      await field.waitFor({state:"hidden"});
+      await expect.poll(entries).toBe(before+saved);
+      await expect(cell).toHaveAttribute("aria-pressed",String(!opens));
+    };
+    await save("2",false,1);
+    assert.deepEqual(await ticks(water,past),[earned]);
+    // Down, under the goal: the screen says so first, and Undo gives the tick back.
+    await save("1",true,2);
+    assert.equal((await ticks(water,past)).length,0);
     await cell.click();
-    const note = page.getByRole("dialog").getByText("another amount below that opens it again");
-    await expect(note).toHaveCount(0);
-    await field.fill("2");
-    await expect(note).toBeVisible();
-    await field.fill("3");
-    await expect(note).toHaveCount(0);
-    await button("Save amount").click();
+    await button("Water Undo "+past).click();
     await field.waitFor({state:"hidden"});
-    await expect.poll(entries).toBe(before+1);
-    assert.equal((await ticks(water,past))[0]?.id,earned.id);
+    await expect(cell).toHaveAttribute("aria-pressed","true");
+    const [again] = await ticks(water,past);
+    assert(again);
+    await save("3",false,4);
+    assert.deepEqual(await ticks(water,past),[again]);
   }
 }, {
   name: "a goal made larger on a done day can go on",
@@ -502,14 +520,16 @@ export const steps: AreaStep[] = [{
     const [earned] = await ticks(water);
     await button("Water + 1").focus();
     await page.keyboard.press("Enter");
-    await expect(words).toHaveText("2 of 3 glasses");
+    const further = "Done · 2 glasses · The goal is now 3";
+    await expect(words).toHaveText(further);
     await button("Water Undo").click();
     await expect(words).toHaveText(larger);
-    assert(earned && (await ticks(water)).length===1);
     await button("Water + 1").click();
-    await expect(words).toHaveText("2 of 3 glasses");
+    await expect(words).toHaveText(further);
     await button("Water + 1").click();
     await expect(words).toHaveText("3 of 3 glasses · Done");
+    // The very same tick all the way: never taken off and put back.
+    assert.deepEqual(await ticks(water),[earned]);
     await expect(button("Water + 1")).toHaveCount(0);
     await expect(button("Water Undo")).toBeVisible();
   }
@@ -560,5 +580,131 @@ export const steps: AreaStep[] = [{
     await flow("habits");
     await only("Soup");
     await feel(4);
+  }
+}, {
+  name: "an unchanged save asks the server before it closes",
+  async run(walk) {
+    const { page, beta } = walk;
+    const { ids:[water], day, send } = await begin(walk,[["Water",1]]);
+    const past = shift(day,-1);
+    const set = (count:number, seen?:string) => send("history",{id:water,version:1,date:past,today:false,past:true,count,seen});
+    const { seen } = await set(1);
+    await walk.rows`update habits set amount=3 where id=${water}`;
+    // A tab of its own: the conflict is an answer of 409, which is expected here.
+    const tab = await page.context().newPage();
+    try {
+      await tab.goto(beta+"/habits");
+      await tab.getByRole("button",{name:"Water",exact:true}).click();
+      await tab.getByRole("button",{name:"Edit habit",exact:true}).click();
+      await tab.getByRole("button",{name:"Water "+past,exact:true}).click();
+      const dialog = tab.getByRole("dialog");
+      const field = dialog.getByLabel("Amount in glasses");
+      await expect(field).toHaveValue("1");
+      const other = await set(2,seen);
+      const save = tab.getByRole("button",{name:"Save amount",exact:true});
+      await save.click();
+      await expect(dialog).toContainText("The latest amount is shown.");
+      await expect(field).toHaveValue("2");
+      // Nothing changed since: the same amount can be saved, and stays what it was.
+      await save.click();
+      await field.waitFor({state:"hidden"});
+      const [entry] = await walk.rows`select total,request_id from habit_entries where habit_id=${water}
+        and local_date=${past} and action<>'noop' order by sequence_id desc limit 1`;
+      assert.deepEqual({...entry},{total:2,request_id:other.seen});
+    } finally {
+      await tab.close();
+    }
+  }
+}, {
+  name: "a habit made after midnight stays in view on a small day",
+  async run(walk) {
+    const { page, flow, button, api } = walk;
+    const { day, zone, tomorrow, move } = await begin(walk,[["Water",4],["Walk",4]]);
+    const next = shift(day,1);
+    await move(tomorrow);
+    assert.equal((await api("today","set_mood",{date:next,mood:2})).status,200);
+    await move(zone);
+    await flow("habits");
+    await button("+ New").click();
+    await page.getByRole("dialog").locator("input[name=name]").fill("Stretch");
+    await move(tomorrow);
+    await button("Add habit").click();
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    const row = page.locator(".habit-row");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Stretch");
+    await page.reload();
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Stretch");
+  }
+}, {
+  name: "choosing a habit by name is a touch",
+  async run(walk) {
+    const { page, flow, button, api } = walk;
+    const { day } = await begin(walk,[["Tea",4],["Soup",4],["Bread",4]]);
+    const feel = async (mood:number) => assert.equal((await api("today","set_mood",{date:day,mood})).status,200);
+    const row = page.locator(".habit-row");
+    await feel(4);
+    await flow("habits");
+    await button("Soup").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator('.habit-row[data-selected="true"]')).toContainText("Soup");
+    await feel(1);
+    await flow("habits");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Soup");
+    // By its name in the week, which opens its page.
+    await feel(4);
+    await flow("habits");
+    await page.getByRole("tab",{name:"Week"}).click();
+    await button("Bread").click();
+    await button("Remove").waitFor();
+    await feel(1);
+    await flow("habits");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Bread");
+    await feel(4);
+  }
+}, {
+  name: "a tap that failed or came earlier is not the habit just touched",
+  async run(walk) {
+    const { page, beta, api, rows } = walk;
+    const { ids:[,soup], day } = await begin(walk,[["Tea",4],["Soup",4],["Bread",4]]);
+    const feel = async (mood:number) => assert.equal((await api("today","set_mood",{date:day,mood})).status,200);
+    await feel(4);
+    // A tab of its own: the refused tap is an answer of 409, which is expected here.
+    const tab = await page.context().newPage();
+    try {
+      const button = (name:string) => tab.getByRole("button",{name,exact:true}).first();
+      const row = tab.locator(".habit-row");
+      const only = async (name:string) => {
+        await feel(1);
+        await tab.goto(beta+"/habits");
+        await expect(row).toHaveCount(1);
+        await expect(row).toContainText(name);
+        await feel(4);
+        await tab.goto(beta+"/habits");
+        await expect(row).toHaveCount(3);
+      };
+      await tab.goto(beta+"/habits");
+      await button("Bread + 1").click();
+      await expect(row.filter({hasText:"Bread"})).toContainText("1 of 4 glasses");
+      // Soup was changed elsewhere, so this tap is refused.
+      await rows`update habits set updated_at=updated_at+1 where id=${soup}`;
+      await button("Soup + 1").click();
+      await expect(tab.getByText(/changed in another tab/)).toBeVisible();
+      await only("Bread");
+      // The answer to an earlier tap arrives after another habit was chosen.
+      await tab.route("**/api/flow/habits",async route=>{
+        if (route.request().postDataJSON().op==="add") await new Promise(done=>setTimeout(done,600));
+        await route.continue();
+      });
+      await button("Tea + 1").click();
+      await button("Soup").click();
+      await expect(row.filter({hasText:"Tea"})).toContainText("1 of 4 glasses");
+      await only("Soup");
+    } finally {
+      await tab.close();
+    }
   }
 }];
