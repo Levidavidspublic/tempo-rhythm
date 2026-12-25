@@ -262,7 +262,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     <div className="coach-start">
       <p>
         {mock
-          ? "You can review a local action here."
+          ? "Live replies are off, but you can still draft and review an action here."
           : "Tell me what you’re stuck on. I’ll give you one small step."}
       </p>
       <div className="line">

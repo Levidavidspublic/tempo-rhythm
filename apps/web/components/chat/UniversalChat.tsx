@@ -737,9 +737,13 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         setPhase("Answer failed.");
         const reason = typeof out.error === "string" ? out.error : "";
         setFailureCode(typeof out.code === "string" ? out.code : "");
+        // The server uses the same provider code for missing setup and temporary failures.
+        const guidance = out.code === "provider" && reason === "No AI model is set up yet."
+          ? "Live replies are off, but you can still draft an action from Add."
+          : "";
         setError(
           coach
-            ? [reason, "Your message is still here."].filter(Boolean).join(" ")
+            ? [reason, guidance, "Your message is still here."].filter(Boolean).join(" ")
             : reason || t("uc.sendError")
         );
       }

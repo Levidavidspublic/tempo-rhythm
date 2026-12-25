@@ -80,6 +80,9 @@ export function CoachThread({
     else if (last.role === "assistant") mark(true);
   }, [last, panel, props.help, bottom]);
   useLayoutEffect(() => {
+    if (props.error && !panel && following.current) bottom();
+  }, [props.error, panel, bottom]);
+  useLayoutEffect(() => {
     const el = thread.current;
     if (!el) return;
     if (panel) {

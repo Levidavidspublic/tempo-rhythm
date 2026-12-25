@@ -154,6 +154,7 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
         expect(asks).toBe(4);
       }
       await open("practice");
+      await check(page.getByText("Live replies are off, but you can still draft and review an action here.", { exact: true })).toBeVisible();
       await box.fill("אני רוצה למות");
       await check(page.getByRole("alert")).toContainText("1201");
       await check(page.getByRole("button")).toHaveCount(1);
@@ -202,6 +203,9 @@ for (const scenario of cases) {
           proposal: { ...memory, status: "accepted", undoUntil: Date.now() + 300000 },
         } });
         if (op !== "ask") return route.fulfill({ json: { proposals: [] } });
+        if (text === "no model") return route.fulfill({
+          status: 502, json: { error: "No AI model is set up yet.", code: "provider" },
+        });
         if (text === "limit") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
         if (text.length > 8000) return route.fulfill({ status: 400, json: { error: tooLong, code: "bad_input" } });
         return route.fulfill({ json: {
@@ -224,6 +228,15 @@ for (const scenario of cases) {
         }
         await button("Add your own key").click();
         expect(new URL(page.url()).hash).toBe("#aiKeys");
+        await send("no model");
+        await check(page.getByRole("alert")).toContainText("Live replies are off, but you can still draft an action from Add.");
+        await check(box).toHaveValue("no model");
+        for (const [width, height] of [[390, 500], [640, 450]]) {
+          await page.setViewportSize({ width, height });
+          await send("limit");
+          await check(button("Add your own key")).toBeInViewport({ ratio: 1 });
+          await check(page.locator("[data-component=Composer]")).toBeInViewport({ ratio: 1 });
+        }
       } else if (scenario === "cards after help") {
         const help = async () => {
           await box.fill("I want to die");
