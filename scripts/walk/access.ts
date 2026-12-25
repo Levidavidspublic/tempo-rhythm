@@ -15,7 +15,7 @@ import { type Browser, chromium, expect as strict, type Locator, type Page } fro
 import { SQL, serve } from "bun";
 import { betaScreens, routes } from "../../apps/web/components/flow/routes";
 import { flowAreas } from "../../apps/web/lib/insforge/flow/contract";
-import { toSql } from "../link/insforge";
+import { deletePeople, idsIn, toSql } from "../link/insforge";
 import type { AreaStep } from "../tempo-walk";
 
 // A busy machine draws a screen later than five seconds.
@@ -92,6 +92,8 @@ async function main() {
 	async function insforge(db: SQL) {
 		const users = new Map<string, User>();
 		const passwords = new Map<string, string>();
+		/** Every password an account ever had here, also of one that is deleted. The log is searched for them at the end. */
+		const everPassword: string[] = [];
 		const sessions = new Map<string, User>();
 		const inbox = new Map<string, string>();
 		const errors: string[] = [];
@@ -136,20 +138,17 @@ async function main() {
 						if (token !== service || body.autoConfirm !== true) return json({}, 403);
 						if (users.has(body.email)) return json({}, 409);
 						passwords.set(body.email, body.password);
+						everPassword.push(body.password);
 						return json({ user: await add(body.email), accessToken: null });
 					}
 					if (road === "DELETE /api/auth/users") {
-						if (token !== service || !Array.isArray(body.userIds) || !body.userIds.length) return json({}, 403);
+						const ids = token === service ? idsIn(body) : null;
+						if (!ids) return json({}, 403);
 						// The server never follows this, so for it there is no answer.
-						if (body.userIds.some((id: string) => silent.has(id))) return new Response(null, { status: 307, headers: { location: "/" } });
-						// The real row, with the rights of the role that owns Tempo's tables. So the cascade is really tried.
-						const gone = await db.begin(async (tx) => {
-							await tx`set local role project_admin`;
-							const rows = [];
-							for (const id of body.userIds) rows.push(...(await tx`delete from auth.users where id=${id} returning email`));
-							return rows as { email: string }[];
-						});
-						for (const { email } of gone) {
+						if (ids.some((id) => silent.has(id))) return new Response(null, { status: 307, headers: { location: "/" } });
+						// The real rows, as on the test link.
+						const gone = await deletePeople(db, ids);
+						for (const email of gone) {
 							users.delete(email);
 							passwords.delete(email);
 						}
@@ -192,7 +191,7 @@ async function main() {
 				}
 			},
 		});
-		return { users, passwords, sessions, inbox, errors, stuck, silent, add, server };
+		return { users, passwords, everPassword, sessions, inbox, errors, stuck, silent, add, server };
 	}
 	type Local = Awaited<ReturnType<typeof insforge>>;
 
@@ -827,9 +826,28 @@ async function main() {
 			local.silent.add(gone.id);
 			await opener.click();
 			await question.getByRole("button", { name: "Delete my account" }).click();
-			await expect(question).toContainText("We couldn’t confirm this yet");
-			await expect(question.getByRole("button", { name: "Try again" })).toBeVisible();
+			await expect(question).toContainText("We could not confirm it yet");
 			await shot(leaver, "unsure");
+			const again = question.getByRole("button", { name: "Look again" });
+			await again.click();
+			await expect(again).toHaveText("Look again");
+			await expect(question).toContainText("We could not confirm it yet");
+			// A screen that is drawn anew goes on where it was.
+			await leaver.reload();
+			await opener.click();
+			await expect(question).toContainText("We could not confirm it yet");
+			await expect(question).not.toContainText("Nothing was deleted");
+			// A minute later nothing can be on its way any more. The note is made older instead of waiting.
+			const noted = await leaver.evaluate(() => {
+				const key = Object.keys(sessionStorage).find((one) => one.startsWith("tempo:deleting:"))!;
+				const note = JSON.parse(sessionStorage.getItem(key)!);
+				sessionStorage.setItem(key, JSON.stringify({ ...note, at: note.at - 61_000 }));
+				return key + JSON.stringify(note);
+			});
+			assert(!noted.includes(gone.id) && !noted.includes(gone.email));
+			await again.click();
+			await expect(question).toContainText("The account is still here, and no deletion is running");
+			await shot(leaver, "still-here");
 			assert.equal(await gate(gone.email), "approved");
 			local.silent.delete(gone.id);
 		});
@@ -837,7 +855,7 @@ async function main() {
 		await step("try again deletes it, and nothing of them is left", leaver, async () => {
 			token = (await tokenOf(device))!;
 			assert((await reads(token)).length > 0);
-			await question.getByRole("button", { name: "Try again" }).click();
+			await question.getByRole("button", { name: "Delete my account" }).click();
 			const title = leaver.getByRole("heading", { name: "Your account is deleted." });
 			await expect(title).toBeFocused();
 			assert.deepEqual(await rowsOf(gone.id), {});
@@ -902,6 +920,9 @@ async function main() {
 			await named(removed, "Removed");
 			const { id } = local.users.get(email)!;
 			await fill(id);
+			await removed.goto(beta + "/coach");
+			await types(removed, composer(removed), "Nobody else may read this");
+			await removed.waitForFunction(() => Object.keys(sessionStorage).some((key) => key.startsWith("tempo:own-ticket:")));
 			await refused(removed, "/api/flow/access", "delete_person", { id: boss.id });
 			await refused(admin, "/api/flow/access", "delete_person", { id: boss.id });
 			await approvals();
@@ -918,6 +939,11 @@ async function main() {
 			// A yes for the address is kept, and the line says so.
 			await expect(line(email)).toContainText("Gets in at sign-up");
 			assert.deepEqual(await access(admin, "delete_person", { id }), { status: 200, data: { state: "deleted" } });
+			// Their open tab was told nothing. It finds out when they come back to it, and keeps none of their words.
+			assert(await removed.evaluate(() => JSON.stringify(sessionStorage).includes("Nobody else may read this")));
+			await removed.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+			await removed.getByRole("heading", { name: "Your account is deleted." }).waitFor();
+			assert.deepEqual(await removed.evaluate(() => Object.keys(sessionStorage)), []);
 			await removed.goto(beta + "/today");
 			await removed.locator("#sign-in-email").waitFor();
 		});
@@ -963,7 +989,9 @@ async function main() {
 		await Promise.all([1280, 390].map((width) => walk(width, db!, local!, browser!)));
 		// Nothing secret was written down on the way.
 		const log = await Bun.file(join(root, "web.log")).text();
-		const words = [service, ...local.passwords.values(), ...typed];
+		const words = [service, ...local.everPassword, ...typed];
+		// Both agents are deleted by now, and their passwords still have to be looked for.
+		report("the log is searched for every password", local.everPassword.length >= 2 && local.everPassword.length > local.passwords.size ? "" : "some are missing");
 		report("no secret in the server's log", words.some((word) => log.includes(word)) ? "found one" : "");
 		// The walk asks for one refusal by the database itself: a token for the agent account.
 		const errors = local.errors.filter((line) => line !== "POST /api/database/rpc/connect_tokens PostgresError");
