@@ -124,9 +124,8 @@
 .tf[data-tempo-flow] .coach-row > button {
   min-width: 44px;
 }
-.tf[data-tempo-flow] .coach-row .voice-off {
+.tf[data-tempo-flow] .coach-row > button:last-child {
   margin-inline-start: auto;
-  gap: 4px;
 }
 .tf[data-tempo-flow] .coach-row [data-slot="field-label"] > span:first-child,
 .tf[data-tempo-flow] .coach-row label > span:first-child,
@@ -149,11 +148,6 @@
   outline-offset: 2px;
 }
 @container (max-width: 440px) {
-  .tf[data-tempo-flow] .coach-row .voice-off {
-    flex-direction: column;
-    font-size: 13px;
-    line-height: 1;
-  }
   .tf[data-tempo-flow] .coach-row button,
   .tf[data-tempo-flow] .coach-head button {
     padding-inline: 4px;
@@ -196,14 +190,12 @@
   font-weight: 400;
   color: var(--tp-accent);
 }
-.tf[data-tempo-flow] .coach-row .voice-off,
 .tf[data-tempo-flow] .coach-row [role="combobox"],
 .tf[data-tempo-flow] .coach-day h3,
 .tf[data-tempo-flow] .tp-chat-history [data-chat-id] button:not([title]) {
   color: var(--tp-ink-muted);
   font-weight: 400;
 }
-.tf[data-tempo-flow] .coach-row .voice-off,
 .tf[data-tempo-flow] .tp-chat-history [data-chat-id] button:not([title]) {
   font-size: 13px;
 }
@@ -250,5 +242,20 @@
     height: auto;
     flex: none;
     overflow: visible;
+  }
+  .tf[data-tempo-flow] .coach-space:has(.coach-scroll > div:not([hidden]) > .coach-start) {
+    gap: 4px;
+  }
+  .tf[data-tempo-flow] .coach-start p {
+    margin-block: 4px;
+    font-size: 18px;
+  }
+  .tf[data-tempo-flow] .coach-scroll:has(> div:not([hidden]) > .coach-start) {
+    padding-block: 0;
+    min-height: 0;
+  }
+  .tf[data-tempo-flow] .coach-below {
+    position: sticky;
+    bottom: 8px;
   }
 }

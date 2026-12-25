@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
+import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
 import { ASK_NAME, aboutMinutes, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
@@ -216,7 +217,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     if (panel === name || !name) {
       show(returnToStep ? "step" : "");
     } else {
-      resume((panel === "step" || returnToStep) && (name === "voice" || name === "options"));
+      resume((panel === "step" || returnToStep) && (name === "add" || name === "options"));
       setPanel(name);
     }
   }
@@ -257,7 +258,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     }
   }
   const help = crisis(text) ? <Help clear={() => write("")} /> : null;
-  const starters = (
+  const starters = (waiting: boolean) => (
     <div className="coach-start">
       <p>
         {mock
@@ -266,18 +267,21 @@ function Conversation({ storageKey }: { storageKey: string }) {
       </p>
       <div className="line">
         {!mock && <Button onClick={() => show("step")}>I’m stuck</Button>}
-        <Button onClick={() => show("draft")}>Draft an action</Button>
+        <Button disabled={waiting} onClick={() => show("draft")}>Draft an action</Button>
         <Button onClick={() => show("ground")}>I feel overwhelmed</Button>
         {mock && <Button onClick={() => show("options")}>Coach intensity</Button>}
       </div>
+      {waiting && <p>Wait for Coach to finish before drafting an action.</p>}
     </div>
   );
-  const tools = panel && (
+  const tools = (unread: boolean) => panel && (
     <div className="stack coach-tools">
-      <Button className="link" onClick={() => toggle("")}>
-        {panel === "ground" ? "Return" : panel === "voice" ? "Use text" :
-          returnToStep ? "Back to step" : "Back to messages"}
-      </Button>
+      <div className="line">
+        <Button className="link" onClick={() => toggle("")}>
+          {panel === "ground" ? "Return" : returnToStep ? "Back to step" : "Back to messages"}
+        </Button>
+        {unread && <span>New answer</span>}
+      </div>
       {!mock && (panel === "step" || returnToStep) && (
         <div hidden={panel !== "step"}><Stuck /></div>
       )}
@@ -286,12 +290,6 @@ function Conversation({ storageKey }: { storageKey: string }) {
           <Mascot pose="resting" />
           <h2>Feel the ground beneath your feet.</h2>
           <p>For ten seconds, name one thing you can see.</p>
-        </div>
-      )}
-      {panel === "voice" && (
-        <div>
-          <p>Voice is unavailable until a provider is approved. No microphone is in use.</p>
-          <To screen="tracking" />
         </div>
       )}
       {panel === "draft" && (
@@ -373,7 +371,9 @@ function Conversation({ storageKey }: { storageKey: string }) {
           <div className="line">
             {!mock && <To screen="memory">What Tempo remembers</To>}
             <To screen="history" />
+            <To screen="tracking" />
           </div>
+          {!mock && <ReadAloudSetting />}
           <h2>Coach intensity</h2>
           {loadError ? (
             <p role="alert">Coach intensity didn’t load. Reopen Settings to try again.</p>

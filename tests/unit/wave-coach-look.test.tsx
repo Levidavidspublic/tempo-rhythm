@@ -229,6 +229,7 @@ for (const scenario of cases) {
           await box.fill("I want to die");
           await check(page.getByRole("button")).toHaveCount(1);
           await button("Clear text").click();
+          await check(box).toBeFocused();
         };
         await send("Remember my bike");
         await button("Edit").click();
@@ -252,8 +253,14 @@ for (const scenario of cases) {
         await button("I’m stuck").click();
         await button("Done, next step").click();
         await page.getByText("Done so far").waitFor();
-        await button("Voice · Not on yet").click();
-        await button("Use text").click();
+        await check(page.getByText(/Not on yet/)).toHaveCount(0);
+        await button("Settings").click();
+        await check(page.locator('[data-component="ReadAloudSetting"]')).toBeVisible();
+        await button("Back to step").click();
+        await check(page.locator(".coach-step h2")).toContainText("Step 2");
+        await check(page.locator(".coach-stuck li")).toHaveText("Step 1");
+        await button("Add").click();
+        await button("Add").click();
         await check(page.locator(".coach-step h2")).toContainText("Step 2");
         await check(page.locator(".coach-stuck li")).toHaveText("Step 1");
         await button("Back to messages").click();
@@ -286,11 +293,16 @@ for (const scenario of cases) {
         if (size === 200) {
           for (let i = 12; i < size; i += 12) await button("Older").press("Enter");
           await check(limit).toBeVisible();
+          await check(page.getByTitle("Report 199")).toBeFocused();
+          await page.setViewportSize({ width: 640, height: 450 });
         }
         await page.getByTitle("Report 0").click();
         await check(page.locator("[data-role]")).toHaveCount(size);
         await check(page.getByText(/latest 200 messages/)).toHaveCount(size === 200 ? 1 : 0);
         if (size === 200) {
+          await check(box).toBeInViewport();
+          await check(page.getByText("Old 199")).toBeInViewport();
+          await page.setViewportSize({ width: 390, height: 844 });
           await page.locator(".coach-scroll").evaluate((el) => { el.scrollTop = 0; });
           await send("Next");
           await check(page.getByText("Next", { exact: true })).toBeInViewport();
@@ -311,3 +323,61 @@ for (const scenario of cases) {
     }
   }, 60000);
 }
+
+test("Coach checks the device zone on Send, Try again, stuck and a message from Draft an action", async () => {
+  const { browser, css, bundle } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 500 } });
+  try {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Jerusalem" });
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const box = page.getByLabel("Message", { exact: true });
+    const requests: { op: string; timeZone: string; text: string }[] = [];
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/*", async (route) => {
+      if (route.request().method() === "GET")
+        return route.fulfill({ contentType: "text/html", body:
+          `<style>*{box-sizing:border-box}fieldset{min-width:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+      const data = route.request().postDataJSON();
+      if (data.op !== "ask" && data.op !== "stuck") return route.fulfill({ json: { chats: [], proposals: [] } });
+      requests.push(data);
+      if (requests.length === 1) return route.fulfill({ json: { error: "Offline" } });
+      if (requests.length === 2) await waiting;
+      if (data.op === "stuck") return route.fulfill({ json: { firstStep: "Open it", minutes: 1 } });
+      return route.fulfill({ json: { text: "One answer", meta: { intensity: "fast" } } });
+    });
+    await page.goto("http://localhost:3115/coach");
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await box.fill("Help me start");
+    await button("Send").click();
+    await button("Try again").waitFor();
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "Pacific/Auckland" });
+    await button("Try again").click();
+    await button("Add").click();
+    await check(button("Draft an action")).toBeDisabled();
+    await check(page.getByText(/Wait for Coach/)).toBeVisible();
+    release();
+    await check(page.getByText("New answer", { exact: true })).toBeVisible();
+    await button("I’m stuck").click();
+    await page.getByLabel(/What is in the way/).fill("The report");
+    await button("I’m stuck").click();
+    await page.locator(".coach-step").waitFor();
+    await button("Back to messages").click();
+    await button("Add").click();
+    await button("Draft an action").click();
+    await box.fill("Draft a report outline");
+    await check(button("Send")).toBeDisabled();
+    await button("Back to messages").click();
+    await button("Send").click();
+    await check(page.locator("[data-role=assistant]")).toHaveCount(2);
+    expect(requests.map(({ op, timeZone }) => [op, timeZone])).toEqual([
+      ["ask", "Asia/Jerusalem"], ["ask", "Pacific/Auckland"],
+      ["stuck", "Pacific/Auckland"], ["ask", "Pacific/Auckland"],
+    ]);
+    expect(requests[3].text).toBe("Draft a report outline");
+  } finally {
+    await page.close();
+  }
+}, 30000);

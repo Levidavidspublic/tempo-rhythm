@@ -4,7 +4,7 @@
 // Layout follows the chat-list references in the universal chat spec; the look is Tempo's own classes.
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { dayDividerLabel, threadDateLabel, threadTitle, withDayDividers } from "@/lib/coach-threads";
 import type { ChatThreadSummary } from "@/lib/conversationHistory";
@@ -167,6 +167,11 @@ export function ChatHistory(props: ChatHistoryProps) {
   const [count, more] = useState(12);
   const [old, older] = useState(12);
   const [expanded, toggle] = useState(false);
+  const lastList = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    lastList.current?.querySelector<HTMLButtonElement>("[data-chat-id]:last-child button[title]")?.focus();
+    lastList.current = null;
+  }, [count, old]);
   const searching = query.trim().length > 0;
   function rows(list: readonly ChatThreadSummary[], count: number, archive: boolean) {
     const chats = list.slice(0, count).map((chat) => ({ ...chat, createdAt: chat.updatedAt }));
@@ -247,7 +252,10 @@ export function ChatHistory(props: ChatHistoryProps) {
         </ul>
       )}
       {count < chats.length && (
-        <Button variant="ghost" onClick={() => more(count + 12)}>
+        <Button variant="ghost" onClick={(event) => {
+          if (count + 12 >= chats.length) lastList.current = event.currentTarget.previousElementSibling;
+          more(count + 12);
+        }}>
           Older
         </Button>
       )}
@@ -272,7 +280,10 @@ export function ChatHistory(props: ChatHistoryProps) {
             </ul>
           )}
           {old < archived.length && (
-            <Button variant="ghost" onClick={() => older(old + 12)}>
+            <Button variant="ghost" onClick={(event) => {
+              if (old + 12 >= archived.length) lastList.current = event.currentTarget.previousElementSibling;
+              older(old + 12);
+            }}>
               Older
             </Button>
           )}

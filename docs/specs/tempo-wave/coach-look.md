@@ -8,10 +8,10 @@ Builder evidence for wave4/tempo-coach-look from 3cc6662. Independent review and
 | --- | --- |
 | B1 | Both Workspace registry entries resolve to Coach. Opening a chat renders all returned turns and restores proposals through the original calls. The browser fixture opens 60 messages. The walk exercises memory proposals, forget, corrections, stuck steps, Reject and Undo. Shared ProposalCard still owns Accept, Edit, Reject and Undo. The two shell links remain. |
 | B2 | CoachThread uses Message and MessageContent. Only the user bubble has a fill. A footer gives the effort, sources when present, personal key when used and the reading action. The fixture checks that the private model name stays out of the reply. |
-| B3 | The test checks the bounding box, Hebrew Shift+Enter and Enter, a fresh document at the other address and failure recovery. The draft stays in tab session storage under the account and practice mode. A storage error is stated. The dial and model choice are in Coach Settings. Voice says “Not on yet”. |
+| B3 | The test checks the bounding box, Hebrew Shift+Enter and Enter, a fresh document at the other address and failure recovery. The draft stays in tab session storage under the account and practice mode. A storage error is stated. The dial and model choice are in Coach Settings. Read answers aloud is in Settings. |
 | B4 | One controller guards each ask. Waiting lasts until response headers. Answering covers reading the body. Stopping aborts the client request. A failed or stopped turn keeps the message and offers one retry. The server sends a single JSON answer, so the answering state can be brief and there are no partial tokens to display. Stopping cannot guarantee that server work stops. |
 | B5 | Your chats opens search, active chats, archive and restore. Older reveals 12 more at a time in each list. Titles omit a truncated last word. Rename stores up to five words per account and chat on this device. Server search still uses the original text. |
-| B6 | Only the message area scrolls. A reader more than 24 pixels from the end stays in place. New answer below returns to the end. |
+| B6 | In short windows the page scrolls. In taller windows the message area scrolls. A reader more than 24 pixels from the end stays in place. New answer below returns to the end. |
 | B7 | The same component is mounted in a 380 px parent, a 1366 px page and a 390 px viewport in wave-coach-look. Shell integration beside Today needs the shell owner. |
 | B8 | A sentence and three buttons open a step, a local action or grounding. Practice replaces the online step with the intensity control. |
 
@@ -20,7 +20,7 @@ Builder evidence for wave4/tempo-coach-look from 3cc6662. Independent review and
 The original JSX and English string inventory is in the external picture folder in inventory.md. Both widths use the same controls. Small day does not branch in either screen.
 
 - Coach’s introduction now sits above the three starting actions. “Chat with Tempo” becomes the open composer. “I’m stuck” opens the task picker, Something else, the optional obstacle, first step, duration, Done so far, Done, next step, Make it smaller and That’s enough for now. A selected task opens this immediately.
-- “I feel overwhelmed” still offers the ten-second grounding exercise and Return. Voice moves to the microphone, with the original explanation, Use text and Tracking. Crisis words still replace all actions with the emergency text and Clear text.
+- “I feel overwhelmed” still offers the ten-second grounding exercise and Return. The unavailable microphone is hidden. Tracking moved to Settings. Crisis words still replace all actions with the emergency text and Clear text.
 - Draft an action uses the message field. Plan tasks, Note, Template, review, Accept and save, Cancel, Find a skill and Use steps as draft remain there. Add reopens these actions during a conversation and offers Add a file. File types, limits, readiness and upload errors stay with uploads.
 - Settings holds What Tempo remembers, Coach history, Coach intensity, Bad day, Save dial, Nowledge lookup, Connections and the confirmation to save. Model selection moves here. Fast, Think and Super thinking are now Quick, Think and Think deeply. Model names leave the reply. The generic chat introduction, empty message and speaker labels are replaced by the opening sentence, placement and the usage line.
 - New chat stays in the heading. Your chats contains Search chats, dates, open, Archive, Archived, Bring back, Rename and Older. Messages retain sources, read aloud and stop reading, OpenUI checklists, cards, tables and fallback text. The separate read-aloud preference is unchanged. Thinking and generic send errors now have explicit states and retry.
@@ -251,3 +251,12 @@ git diff --stat 3cc6662..HEAD
  tests/unit/wave-updates.test.tsx                   |  51 +-
  56 files changed, 5427 insertions(+), 373 deletions(-)
 ~~~
+
+## Join with the clock
+
+WALK on wave4/tempo-coach-look. Base 2d57f44. Merged the reviewed clock 92f66a8 at 8165a35, then proto/tempo-wave-20261223 (c223d81) at 47165ff. The two conflict resolutions add just one device-zone lookup per request to the reviewed UI. No shell or backend edits outside the merges. No push.
+
+- B1–B4. Send and Try again share the abortable request path. Each reads the device zone again. I’m stuck reads it on each step. The server chooses the zone and stamps a single dated clock line at provider send time. Draft an action offers local review and save. Opening it makes no model request. The fourth browser case writes there and uses Back to messages and Send. Find a skill is a keyword search. No new request or automatic sharing of draft text was added.
+- B3 and B8. Removed the microphone, unavailable notice and Use text. Settings contains the existing Read answers aloud switch and Focus & time link. Answer-level reading stays in place. Add and Settings keep the obstacle, current step and Done so far. Waiting turns off Draft an action and explains why. An answer arriving under a panel adds New answer beside the return button.
+- B5–B7. The last Older focuses the last chat in its list. Clear text focuses Message. Short windows use the enclosing scroll area for the composer, saved chats and New answer below. The empty layout uses less space above the composer. The shared two-hour draft policy stays as reviewed.
+- Test change in wave-coach-look.test.tsx, original lines 255–256. The removed Voice and Use text clicks now go through Settings, the read-aloud preference and Back to step. The same step and completed-step checks also run after Add twice. The other test files stayed unchanged. The original six files passed together before the microphone change.

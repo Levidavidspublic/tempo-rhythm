@@ -1,4 +1,4 @@
-import { ArrowUp, Mic, Plus, Square } from "lucide-react";
+import { ArrowUp, Plus, Square } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
@@ -18,8 +18,8 @@ export type CoachTools = {
   panel: string;
   show: (panel: string) => void;
   toggle: (panel: string) => void;
-  tools: ReactNode;
-  starters: ReactNode;
+  tools: (unread: boolean) => ReactNode;
+  starters: (waiting: boolean) => ReactNode;
   storageError: boolean;
 };
 
@@ -52,20 +52,66 @@ export function CoachThread({
   const following = useRef(true);
   const [below, mark] = useState(false);
   const last = turns.at(-1);
+  const [unread, setUnread] = useState(false);
+  const wasHelping = useRef(false);
+  const previousPanel = useRef(panel);
+  useLayoutEffect(() => {
+    if (wasHelping.current && !props.help) box.current?.focus();
+    else if (previousPanel.current && !panel && document.activeElement === document.body)
+      box.current?.focus({ preventScroll: true });
+    previousPanel.current = panel;
+    wasHelping.current = !!props.help;
+  }, [panel, props.help]);
   const bottom = useCallback(() => {
     const el = thread.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && getComputedStyle(el).overflowY === "visible")
+      box.current?.form?.scrollIntoView({ block: "end" });
+    else if (el) el.scrollTop = el.scrollHeight;
     following.current = true;
     mark(false);
   }, []);
   useLayoutEffect(() => {
     if (panel || props.help) return;
-    if (following.current) bottom();
-    else if (last?.role === "assistant") mark(true);
+    if (!last) {
+      mark(false);
+      if (thread.current && getComputedStyle(thread.current).overflowY === "visible")
+        box.current?.form?.scrollIntoView({ block: "nearest" });
+    } else if (following.current) bottom();
+    else if (last.role === "assistant") mark(true);
   }, [last, panel, props.help, bottom]);
   useLayoutEffect(() => {
-    if (panel && thread.current) thread.current.scrollTop = 0;
+    const el = thread.current;
+    if (!el) return;
+    if (panel) {
+      el.scrollTop = 0;
+      if (getComputedStyle(el).overflowY === "visible") el.scrollIntoView({ block: "start" });
+      if (panel === "history") following.current = true;
+    } else setUnread(false);
   }, [panel]);
+  const previous = useRef(last);
+  useLayoutEffect(() => {
+    if (panel && last !== previous.current && last?.role === "assistant") setUnread(true);
+    previous.current = last;
+  }, [panel, last]);
+  useLayoutEffect(() => {
+    const el = thread.current;
+    if (!el || panel || props.help) return;
+    // In short windows the enclosing page scrolls instead of the thread.
+    const paper = el.closest(".content");
+    function track() {
+      const form = box.current?.form;
+      if (!el || !form || getComputedStyle(el).overflowY !== "visible") return;
+      const edge = Math.min(innerHeight, paper?.getBoundingClientRect().bottom ?? innerHeight);
+      following.current = form.getBoundingClientRect().bottom <= edge + 24;
+      if (following.current) mark(false);
+    }
+    paper?.addEventListener("scroll", track);
+    window.addEventListener("scroll", track);
+    return () => {
+      paper?.removeEventListener("scroll", track);
+      window.removeEventListener("scroll", track);
+    };
+  }, [panel, props.help]);
   function send() {
     box.current?.focus();
     following.current = true;
@@ -128,7 +174,7 @@ export function CoachThread({
           history
         ) : panel ? (
           <>
-            {tools}
+            {tools(unread)}
             {panel === "options" && !mock && (
               <Select
                 label="Model"
@@ -157,14 +203,14 @@ export function CoachThread({
                     <p>Text or Markdown, up to 10 MB. Pictures are kept for later.</p>
                   </>
                 )}
-                {starters}
+                {starters(busy)}
               </div>
             )}
           </>
         ) : null}
         <div hidden={!!panel}>
           {limited && <p>This chat opens with the latest 200 messages.</p>}
-          {turns.length === 0 && starters}
+          {turns.length === 0 && starters(busy)}
           {turns.map((turn) => (
             <Message
               key={turn.id}
@@ -201,7 +247,7 @@ export function CoachThread({
         {props.notice && <p>{props.notice}</p>}
         <UploadChips uploads={props.uploads ?? []} />
       </div>
-      {below && !panel && <Button onClick={bottom}>New answer below</Button>}
+      {below && !panel && <Button className="coach-below" onClick={bottom}>New answer below</Button>}
       {phase && <output aria-live="polite">{phase}</output>}
       {props.error && (
         <div className="line" role="alert">
@@ -269,14 +315,6 @@ export function CoachThread({
               onChange={(e) => props.onIntensity(e.target.value as Intensity)}
             />
           )}
-          <Button
-            className="quiet-button voice-off"
-            aria-label="Voice · Not on yet"
-            onClick={() => toggle("voice")}
-          >
-            <Mic />
-            Not on yet
-          </Button>
           {busy && phase ? (
             <Button
               key="stop"
@@ -301,7 +339,7 @@ export function CoachThread({
             </Button>
           )}
         </div>
-        {mock && <small>Live replies · Not on yet. Chat is off in practice.</small>}
+        {mock && <small>Chat is off in practice.</small>}
       </form>
     </div>
     </>
