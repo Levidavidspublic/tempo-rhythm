@@ -1,5 +1,5 @@
 // Tests of the projects area: four views, the next small step, the board, and the two dates.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +27,8 @@ import {
 } from "../../apps/web/lib/projects/board";
 import { matches } from "../../apps/web/lib/projects/match";
 import { cardHasFocus, dragEnded, samePointer } from "../../apps/web/lib/projects/board";
-import { createTask, memoryStore, readTask, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
+import * as insforge from "../../apps/web/lib/insforge/client";
+import { createTask, liveStore, memoryStore, readTask, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
 import {
   settleQuickAdd,
   type OpenSend,
@@ -500,6 +501,37 @@ describe("quick add and the shown version", () => {
       expect(result.kind).toBe(["validation", "rate-limit"].includes(code) ? "refused" : "unknown");
     }
   });
+  for (const status of [409, 400]) {
+    test(`first POST ${status} then receipt lookup 429 keeps the send unconfirmed`, async () => {
+      const send = { id: crypto.randomUUID(), title: "Twice delivered", doOn: TODAY, projectId: null };
+      const calls: string[] = [];
+      const database = {
+        from() {
+          return {
+            insert() {
+              calls.push("insert");
+              return { select: async () => ({ status, error: { code: "23505" } }) };
+            },
+            select() {
+              calls.push("lookup");
+              return { eq: () => ({ eq: async () => ({ status: 429, error: {} }) }) };
+            },
+          };
+        },
+      };
+      const getter = spyOn(insforge, "default").mockReturnValue({ database } as ReturnType<typeof insforge.default>);
+      try {
+        const live = liveStore(A, false);
+        const result = await settleQuickAdd({
+          send, check: false, look: (id) => readTask(live, id), create: (input) => createTask(live, input),
+        });
+        expect(calls).toEqual(["insert", "lookup"]);
+        expect(result).toMatchObject({
+          kind: "unknown", message: "I couldn't check yet. Try Check again in a moment.",
+        });
+      } finally { getter.mockRestore(); }
+    });
+  }
   for (const code of failureCodes) {
     for (const phase of ["lookup", "retry"]) {
       test(`check keeps the original send or reports lost access on ${phase} error ${code}`, async () => {

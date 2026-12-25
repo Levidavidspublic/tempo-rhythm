@@ -370,6 +370,79 @@ function quickSteps(project: boolean): AreaStep[] {
         assert.deepEqual(posts, [id, id]);
       } finally { await page.unroute(match, handler); }
     }),
+    scenario("a throttled receipt after duplicate delivery keeps the first ID", async (walk) => {
+      const { page, rows, user } = walk;
+      const f = await form(walk);
+      const words = f.title("Duplicate delivery");
+      const posts: string[] = [];
+      let throttled = false;
+      const handler = async (route: Route) => {
+        const request = route.request();
+        if (request.method() === "POST") {
+          posts.push(request.postDataJSON().id);
+          if (posts.length === 1) {
+            // Deliver the same browser request twice. Map the fixture's duplicate error to HTTP 409.
+            const first = await route.fetch({ ignoreHTTPSErrors: true });
+            assert.equal(first.status(), 200);
+            const duplicate = await route.fetch({ ignoreHTTPSErrors: true });
+            assert.equal(duplicate.status(), 400);
+            return route.fulfill({ status: 409, json: { code: "23505", message: "Duplicate ID" } });
+          }
+        }
+        if (!throttled && request.method() === "GET" && new URL(request.url()).searchParams.get("id") === "eq." + posts[0]) {
+          throttled = true;
+          return route.fulfill({ status: 429, json: { message: "Please wait" } });
+        }
+        await route.continue();
+      };
+      await page.route(match, handler);
+      try {
+        await f.submit(words);
+        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: true });
+        await expect(wait.or(page.getByText("Please wait before trying again."))).toBeVisible();
+        assert.ok(throttled);
+        assert.equal(await f.read(words), posts[0]);
+        const add = walk.button("Add task");
+        const offeredAdd = await add.isVisible();
+        if (offeredAdd) await add.click();
+        else {
+          await expect(wait).toBeVisible();
+          await f.locked(words);
+          await expect(add).toHaveCount(0);
+          await f.check.click();
+        }
+        await f.done(words);
+        assert.equal(await f.read(words), posts[0]);
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 1);
+        assert.equal(offeredAdd, false);
+        assert.equal(posts.length, 1);
+      } finally { await page.unroute(match, handler); }
+    }),
+    scenario("a temporary access error on Check keeps the same approved account's send", async (walk) => {
+      const { page } = walk;
+      const f = await form(walk);
+      const words = f.title("Access check");
+      const gate = await dropLostReply(page);
+      try {
+        await f.submit(words);
+        await f.uncertain(words);
+      } finally { await gate.stop(); }
+      const id = await f.read(words);
+      for (const status of [401, 403]) {
+        const deny = (route: Route) => new URL(route.request().url()).searchParams.has("id")
+          ? route.fulfill({ status, json: { message: "Denied" } }) : route.continue();
+        await page.route(match, deny);
+        try {
+          const denied = page.waitForResponse(response => response.status() === status && response.url().includes("/records/tasks"));
+          await f.check.click();
+          await denied;
+          await f.uncertain(words);
+        } finally { await page.unroute(match, deny); }
+      }
+      await f.check.click();
+      await f.done(words);
+      assert.equal(await f.read(words), id);
+    }),
     scenario("a first rate limit returns the words for editing", async (walk) => {
       const { page } = walk;
       const f = await form(walk);
@@ -401,7 +474,7 @@ function quickSteps(project: boolean): AreaStep[] {
         await f.submit(words);
         await f.uncertain(words);
       } finally { await page.unroute(match, offline); }
-      await page.evaluate(() => {
+      const ageDraft = () => page.evaluate(() => {
         const key = "tempo:flow:tab:v1";
         const draft = JSON.parse(sessionStorage.getItem(key)!);
         draft.savedAt -= 2 * 60 * 60 * 1000;
@@ -411,8 +484,15 @@ function quickSteps(project: boolean): AreaStep[] {
         `We could not confirm that ${words} was saved. Look in your list before you add it again.`,
         { exact: true }
       );
-      await page.reload();
+      await ageDraft();
+      if (project) {
+        // The first reload is on a different screen. The project is opened after another draft lifetime.
+        await walk.flow("projects");
+        await ageDraft();
+        await f.open();
+      } else await page.reload();
       await expect(warning).toBeVisible();
+      await expect(f.date).toHaveValue(f.day);
       await expect(f.field).toHaveValue(words);
       await expect(f.field).toBeEnabled();
       await expect(f.check).toHaveCount(0);
