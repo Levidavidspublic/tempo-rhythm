@@ -11,6 +11,22 @@ const KNOWN =
 const UNKNOWN = "The person's own zone is not known: ask before you name a clock time.";
 export const CLOCK_PREFIX = "Now for this person:";
 
+export const SAVE_RULE = `Your answer alone saves nothing, adds nothing to a list and sets no reminder or alarm.
+Never say or imply you did it or will do it. Skip “Got it” and offers to set it.
+For reminders or additions, say how to keep a task for today in one line using these exact labels: {way} → Plan tasks → Accept and save.
+For these requests also say: Tempo will not ring at that time. For a sound, set an alarm on your phone yourself.
+A card you give is a suggestion to accept. In a room with an app, you may ask for approval of an app request.
+Then help as usual.`;
+
+/** Only replies to people. Room agents have a persona but no clock. */
+export function withSaveRule(messages: ChatMessage[], label: string | null = null): ChatMessage[] {
+  const clock = messages.findIndex((m) => m.role === "system" && m.content.startsWith(CLOCK_PREFIX));
+  const at = Math.max(0, clock) + 1;
+  const way = label ? `“${label}” under your message` : "Coach → Add → Draft an action";
+  const content = SAVE_RULE.replace("{way}", way);
+  return [...messages.slice(0, at), { role: "system", content }, ...messages.slice(at)];
+}
+
 export type SavedZone = {
   saved?: boolean;
   timeZone?: string | null;
