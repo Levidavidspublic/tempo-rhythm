@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { type Row } from "@/lib/insforge/flow/contract";
+import type { Row } from "@/lib/insforge/flow/contract";
 import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { shift } from "@/lib/insforge/flow/dates";
 import {
@@ -63,7 +63,11 @@ function useProjectState() {
     return loadExtras(uid, mock).then(setState);
   };
   useEffect(() => {
-    void reload();
+    if (mock) {
+      setState(mockSnapshot());
+      return;
+    }
+    void loadExtras(uid, mock).then(setState);
   }, [mock, uid]);
   return { ...state, reload, live: liveStore(uid, mock) };
 }
@@ -362,7 +366,7 @@ function Board({
                 </DropdownMenu>
                 {column !== "waiting" && (
                   <Field
-                    name={"wait-" + task._id}
+                    name={`wait-${task._id}`}
                     label="Waiting for"
                     placeholder="Who or what"
                     onBlur={(e) => {
@@ -421,7 +425,7 @@ function Dates({
                   Tomorrow
                 </Button>
                 <Field
-                  name={"due-" + id}
+                  name={`due-${id}`}
                   type="date"
                   label="Must be done by"
                   defaultValue={row.dueAt == null ? "" : cal.date(row.dueAt)}

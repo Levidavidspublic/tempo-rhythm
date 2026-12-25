@@ -139,7 +139,7 @@ export function liveStore(uid: string, mock: boolean): Live {
         .eq("user_id", uid)
         .eq("updated_at", version)
         .is("deleted_at", null)
-        .select("id,status,due_at,do_on,waiting_for,updated_at");
+        .select("id,status,due_at,do_on,waiting_for,updated_at,completed_at");
       if (error) fail("unavailable");
       const rows = (data ?? []) as Record<string, unknown>[];
       if (!rows.length) {
@@ -153,6 +153,7 @@ export function liveStore(uid: string, mock: boolean): Live {
         doOn: (row.do_on as string | null) ?? null,
         waitingFor: (row.waiting_for as string | null) ?? null,
         updatedAt: Number(row.updated_at),
+        completedAt: row.completed_at == null ? null : Number(row.completed_at),
         userId: uid,
       };
     },
