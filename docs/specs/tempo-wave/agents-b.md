@@ -1,6 +1,6 @@
 # Goal 16, half B: direct two agents
 
-status: part 1 (the report below) done; part 2 (the smallest cut) built, waits for review
+status: part 1 (the report below) done; part 2 (the smallest cut) built, repaired after the first review (try 2)
 branch: cloud/agents-b, from the wave at `10852ff1`
 
 # Part 2: what was built
@@ -23,7 +23,27 @@ One goal on the page Jobs goes to the Coach and the Conductor of a room, each wi
 - So ten single faults were put into a scratch copy, one at a time: no parking, any step number accepted, no waiting step, no key, no lock on the parent, a yes that survives Stop, a second end after Undo, a parent that never stops, a draft for each agent, a second plan for the same start. Each made at least one test fail. The unchanged copy passed.
 - The walk found two faults on the screen, each fixed after a failing test: "waits for your yes" stayed after the yes, and again after the draft.
 
-- An old walk step meets the new rule. `scripts/walk/updates.ts:222` says that this person has no message of kind `job` at all. That was true for everybody; now it is true for single jobs only. The file is not in this ticket, so it is unchanged. The jobs walk checks that the team's two messages are the only ones, and then removes those two rows of its own.
+- An old walk step meets the new rule. `scripts/walk/updates.ts:222` says that this person has no message of kind `job` at all. That is now true for single jobs only. The file is not in this ticket, so it is unchanged. The jobs walk checks that only the team wrote messages, and then removes those rows of its own.
+
+## Try 2: what the review found
+
+Each test failed on `e4b673b9` and passes now. All are in `tests/unit/wave-jobs-team.test.tsx`.
+
+| | Rule now | Test |
+|---|---|---|
+| 1 | The undo stops every team that is not over and leaves a guard: the older product can start none of its jobs, by no operation | "the undo leaves no team that the older product can move, in any state, and the migration puts each one back" |
+| 2 | The undo keeps each state in `undone`. The migration puts it back exactly, twice in a row | the same, and "one done and one stopped, then the undo and the migration before the join: the team is joined" |
+| 3 | Roles are compared, and kept, with Unicode white space made one and none at the ends | "roles are compared without the white space that nobody sees" |
+| 4 | One start key is planned once. Who comes beside it waits for the same team. A failed planning frees the key, a dead one after 15 minutes | "one start key is planned once, and a failed or dead planning gives the key back" |
+| 5 | The draft names the cause: stopped, had failed and was then stopped, or "did not finish" | "the draft names the real cause when an agent did not finish", "the draft says that an agent had failed before it was stopped" |
+| 6 | Titles like ours leave the draft, in every heading, in bold, in HTML, in Hebrew. A line says that all above it is from Tempo | "only the lists of our own code look like those lists" |
+| 7 | Every cut is between whole characters. The server makes the short labels, SQL cuts nothing any more | "long names, roles and goals are cut between whole characters, in the draft and in every update" |
+| 8 | A message goes, or closes, when its job goes on, stops or ends. An answer and a tick wait for each other | "a question that has its answer leaves the messages, for that job and step only" |
+| 9 | `Reach.tsx` keeps the target of a job message. Jobs opens the team for its own id and for those of its agents | "a message opens the team it speaks of, under four newer jobs, at 390" and "at 1280" |
+| 10 | After Yes and Stop the focus goes to the next button of that agent, or to the goal. The state line says the change, once | "after Yes and after Stop the focus stays in the team, at 390" and "at 1280" |
+| 11 | The state line says what each agent does | "the heading says the real state, for every combination of the two" |
+
+All words of a model in a team pass one function: `said` in `apps/web/lib/harness/team.ts:28`. A check on the words is one line there.
 
 ## Where it differs from the plan below
 
@@ -33,11 +53,15 @@ One goal on the page Jobs goes to the Coach and the Conductor of a room, each wi
 ## Known limits
 
 - The plan's own first yes does not go to Notifications. The person is looking at it. The page of agents shows it.
-- A message that quiet hours hold back can arrive after the yes was given on the page.
+- A question that waited in Notifications at an undo does not come back with the migration. The page of agents shows it.
+- A message about a job that is gone opens Jobs with the line "This job no longer exists".
+- After a lost answer and a reload, the same goal typed again makes a second team. The page Jobs keeps no drafts, so there is no place for the key.
+- `updates_clip` of the wave still cuts the names of rooms and single jobs by code point. A team does not use it.
+- Someone who plans the same start again after the server died waits up to a minute, then hears "Please wait". A changed goal has a new key and starts at once.
 - Accept, then Undo of the draft: no second "finished" in Notifications.
 - After the draft a stopped agent cannot go on. That needs a new goal.
 - A child whose model call fails becomes paused, as every job does. The join waits until the person resumes or stops it.
-- The undo file stops the teams that are not over and keeps their finished steps. The older code shows their three rows as single jobs. After the migration ran again they can go on.
+- While it is undone, the older code shows a team as three stopped jobs. Its Resume button is there and is refused.
 - `insforge/undo/jobs_team.sql` keeps the new columns, so nothing saved is lost.
 
 UNKNOWN: how well a real model splits a goal and joins two parts (only the fake one was used), a real 15 minutes, a real push message.
