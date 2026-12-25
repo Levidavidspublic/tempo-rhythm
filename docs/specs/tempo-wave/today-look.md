@@ -47,12 +47,12 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 | "1 or 2 keeps it small. 3 to 5 shows the full plan." and the other lines about it | the same in words, inside that button; beside it when a form is open or the mood could not be read |
 | "Next up" | the first of "Three things today" |
 | "Start this step", "Close" | "Start". The new step takes the place of the old one, so there is nothing to close |
-| chips: minutes, energy, project; description | minutes in the row; the rest under the step |
+| chips: minutes, energy, project; description | minutes in the row, the description under the step. Energy and project behind the feeling button |
 | "Steady" and "Resting" under the metronome | gone from the page. The drawing says it, and "Steady" is still in the bar at the top |
 | "Agenda", a block opened Plan | "Your day", a block opens its editor here. "Plan my day" is beside the heading |
 | "Drag Move up or down by 15 minutes, or tap to choose a time." | "Drag ⇕ by 15 minutes, or tap it to choose a time." |
 | "Planned" on a block | said to a screen reader. On the screen a block has a word only when it is now, over, done or skipped |
-| "Intention", "Energy" as sections | one line under "Three things today" |
+| "Intention", "Energy" as sections | behind the feeling button. In practice, which has no feelings, behind "About today" |
 | "Tasks" | "Three things today", "2 more" |
 | "Later" | "Left over from before". New beside "Bring to today": Tomorrow, No date, Let it go |
 | "Three main things", with Suggest my day | "Ideas for your day". Plan keeps the old heading |

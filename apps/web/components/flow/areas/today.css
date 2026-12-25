@@ -39,6 +39,16 @@
   margin-inline-start: auto;
   font-weight: 400;
 }
+.tf[data-tempo-flow] .day-about {
+  display: grid;
+  gap: 2px;
+  font-size: 0.9em;
+}
+.tf[data-tempo-flow] .day-about:not(:first-child) {
+  margin-block-start: var(--tp-space-2);
+  padding-block-start: var(--tp-space-3);
+  border-block-start: 1px solid var(--tp-line);
+}
 .tf[data-tempo-flow] .plan-choice {
   display: flex;
   align-items: center;

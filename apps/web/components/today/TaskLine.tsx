@@ -4,7 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { Row } from "@/lib/insforge/flow/contract";
 import { words } from "@/lib/time/words";
-import { Button, levels, useFlow } from "../flow/ui";
+import { Button, useFlow } from "../flow/ui";
 
 export type Task = Row<"tasks">;
 const useDrawn = typeof window === "undefined" ? () => {} : useLayoutEffect;
@@ -101,17 +101,5 @@ export function TaskLine({ task, draw, finished, note, children }: {
       {facts.length > 0 && <small className="today-when">{facts.join(", ")}</small>}
       {children && <div className="today-inside">{children}</div>}
     </li>
-  );
-}
-
-/** What else is known about the open thing, in one quiet line. */
-export function TaskFacts({ task }: { task: Task }) {
-  const facts = [task.energy && `Energy: ${levels[task.energy].toLowerCase()}`, task.projectName].filter(Boolean);
-  if (!facts.length && !task.description) return null;
-  return (
-    <div className="today-facts quiet">
-      {facts.length > 0 && <p dir="auto">{facts.join(" · ")}</p>}
-      {task.description && <p dir="auto">{task.description}</p>}
-    </div>
   );
 }

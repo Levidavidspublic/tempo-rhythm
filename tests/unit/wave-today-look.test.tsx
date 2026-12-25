@@ -211,7 +211,7 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, hold = false }) => {
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, zone = "Asia/Jerusalem", cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -224,8 +224,9 @@ const fixture = `
     const task = async (title, more = {}) => { const id = uuid(); await c.create(uid, "tasks", { id, title, status: "todo", priority: "medium", dueAt: at("00:00"), ...more }); ids.push(id); return id; };
     window.addFresh = async (title) => { fresh.add(title); await task(title); };
     if (!empty) {
-      for (const t of ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20 } : {});
+      for (const t of ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20, ...(about && { energy: "low", projectName: "Studio" }) } : {});
       await task("Bank", { dueAt: cal.at("2026-12-24") }); ids.pop();
+      if (about) await c.create(uid, "day_plans", { id: uuid(), localDate: day, timezone: zone, status: "committed", intention: "Finish before lunch", energy: "medium" });
       const block = async (title, s, m, kind, taskId) => { const id = uuid(), start = at(s); await c.writeTimeBlock(uid, { action: "create", id, localDate: day, title, startMinute: Number(s.slice(0,2))*60+Number(s.slice(3)), durationMinutes: m, startsAtMs: start, endsAtMs: start+m*60000, kind, ...(taskId && { taskId }) });
         blocks.push({ id, taskId: taskId ?? null, firstStep: taskId ? "Open the old one." : null, status: "planned" }); };
       await block("Invoice", "10:30", 30, "task", ids[0]); await block("Lunch", "12:30", 60, "break"); await block("Early", "07:00", 30, "focus");
@@ -350,6 +351,18 @@ describe("Today on the screen", () => {
     await button("2 more").click();
     await seen(page.locator("[data-task]").getByText("Photos", { exact: true })).toBeVisible();
     await close();
+  }, 60000);
+
+  test("the intention and the energy stand behind the feeling, also in practice", async () => {
+    for (const mock of [false, true]) {
+      const { page, button, close } = await show({ mock, about: true });
+      await page.locator(".today-three li").first().waitFor();
+      await seen(page.getByText(/Finish before lunch|Energy|Studio/)).toHaveCount(0);
+      await button(mock ? "About today" : "Feeling okay").click();
+      for (const words of ["Intention: Finish before lunch", "Energy today: medium", "Invoice: energy low, Studio"])
+        await seen(page.locator(".day-about").getByText(words, { exact: true })).toBeVisible();
+      await close();
+    }
   }, 60000);
 
   for (const width of [1366, 390])

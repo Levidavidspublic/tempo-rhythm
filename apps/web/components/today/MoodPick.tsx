@@ -1,17 +1,37 @@
 import { ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "../flow/ui";
 import { feelings } from "./coach-word";
 
+/** What is known about the day, out of the way: behind the feeling. Practice has no feelings, only this. */
+export function AboutDay({ children }: { children: ReactNode }) {
+  return (
+    <section className="day-mood">
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button className="quiet-button day-feeling">
+            About today
+            <ChevronDown size={17} aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" aria-label="About today" className="day-scale">
+          {children}
+        </PopoverContent>
+      </Popover>
+    </section>
+  );
+}
+
 /** "How are you feeling?", folded into one small button. Five steps, in words. */
-export function MoodPick({ mood, note, warn, editing, choose }: {
+export function MoodPick({ mood, note, warn, editing, choose, about }: {
   mood: number | null;
   note: string;
   /** The note matters now, so it is also said beside the button. */
   warn: boolean;
   editing: boolean;
   choose: (mood: number) => void;
+  about?: ReactNode;
 }) {
   const [open, set] = useState(false);
   return (
@@ -40,6 +60,7 @@ export function MoodPick({ mood, note, warn, editing, choose }: {
             </Button>
           ))}
           <small>{note}</small>
+          {about}
         </PopoverContent>
       </Popover>
       {warn && !open && <small>{note}</small>}

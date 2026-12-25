@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule } from "@/components/today/DayRule";
+import { AboutDay } from "@/components/today/MoodPick";
 import type { RuleItem } from "@/components/today/rule";
-import { Fold, type Task, TaskFacts, TaskLine } from "@/components/today/TaskLine";
+import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
 import { threeThings } from "@/components/today/three";
 import { useMessage } from "@/components/today/use-message";
 import { Card } from "@/components/ui/card";
@@ -95,7 +96,7 @@ export function Today() {
   const [hint, remember] = useState<{ day: string; taskId: string; text: string }>();
   const [block, edit] = useState<Row<"time_blocks"> | null>(null);
   const [, redraw] = useState(0);
-  const { mood, proposals, small, undo, state, loading, steps, isSmall, idea } =
+  const { feeling, proposals, small, undo, state, loading, steps, isSmall, idea } =
     useDay(day, hint?.day === day ? hint : undefined, block !== null, () => { shownFull = ""; });
   const [skipped, setSkipped] = useState(0);
   const [struck, strike] = useState<string[]>([]);
@@ -169,13 +170,26 @@ export function Today() {
       start: Number(idea.payload.startsAtMs), why: idea.why,
     } }),
   });
+  const known = [
+    plan?.intention && <>Intention: <bdi>{plan.intention}</bdi></>,
+    plan?.energy && `Energy today: ${levels[plan.energy].toLowerCase()}`,
+    isNext && (isNext.energy || isNext.projectName) && (
+      <><bdi>{isNext.title}</bdi>: {[isNext.energy && `energy ${levels[isNext.energy].toLowerCase()}`, isNext.projectName].filter(Boolean).join(", ")}</>
+    ),
+  ].filter(Boolean);
+  const about = known.length > 0 && (
+    <div className="day-about quiet">
+      {known.map((words, i) => <p key={i} dir="auto">{words}</p>)}
+    </div>
+  );
+  const mood = mock ? about && <AboutDay>{about}</AboutDay> : feeling(about);
   const line = (task: Task) => (
     <TaskLine key={task._id} task={task} draw={struck.includes(task._id)}
       finished={() => strike((old) => [...old, task._id])}>
       {task === next && (
         <>
           {step(task)}
-          <TaskFacts task={task} />
+          {task.description && <p dir="auto" className="quiet today-facts">{task.description}</p>}
         </>
       )}
     </TaskLine>
@@ -242,13 +256,6 @@ export function Today() {
         )}
         <section className="today-three">
           <h2>Three things today</h2>
-          {(plan?.intention || plan?.energy) && (
-            <p className="quiet" dir="auto">
-              {plan.intention && <>Intention: <bdi>{plan.intention}</bdi></>}
-              {plan.intention && plan.energy && " · "}
-              {plan.energy && `Energy: ${levels[plan.energy].toLowerCase()}`}
-            </p>
-          )}
           {three.length > 0 && <ul className="today-list">{three.map(line)}</ul>}
           {fresh.length > 0 && (
             <ul className="today-list today-fresh">

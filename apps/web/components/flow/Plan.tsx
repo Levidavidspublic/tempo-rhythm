@@ -257,8 +257,9 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
       }
     });
   }
-  const mood = !mock && (
+  const feeling = (about?: ReactNode) => !mock && (
     <MoodPick
+      about={about}
       mood={state?.plan.mood ?? null}
       editing={busy}
       warn={error || busy}
@@ -322,7 +323,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
       </SmallSteps>
     );
   return {
-    mood, proposals, undo, state, loading, steps, isSmall,
+    mood: feeling(), feeling, proposals, undo, state, loading, steps, isSmall,
     /** The first idea that waits for a yes. */
     idea: cards.find((p) => p.status === "pending"),
     // Before the day is known there is only its shape: never the full page for a moment.
