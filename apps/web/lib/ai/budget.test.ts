@@ -106,3 +106,6 @@ describe("budget guard", () => {
     expect(dailyCapUsd({ TEMPO_AI_DAILY_BUDGET_USD: "lots" })).toBe(5);
   });
 });
+
+import { expect as e2, test as t2 } from "bun:test";
+t2("broken on purpose", () => { e2(1).toBe(2); });
