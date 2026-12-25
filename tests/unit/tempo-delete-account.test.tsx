@@ -1,5 +1,5 @@
 // Deleting an account. Who may do it runs on a real Postgres: insforge/tests/access-delete.sql.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
@@ -12,7 +12,7 @@ import { routes } from "../../apps/web/components/flow/routes";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { GONE_HEADER } from "../../apps/web/lib/access/client";
 import { goneTicket, removeUser } from "../../apps/web/lib/access/delete";
-import { forgetPerson, ownAccount, someoneElse } from "../../apps/web/lib/access/gone";
+import { forgetPerson, isGone, keepTicket, ownAccount, someoneElse } from "../../apps/web/lib/access/gone";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
 import { betaProxy } from "../../apps/web/proxy";
@@ -164,13 +164,28 @@ describe("the answer is what was read back", () => {
   });
   test("InsForge's word alone is not enough, in either direction", async () => {
     site();
-    expect(await remove(db(true).rpc)).toBe("here");
+    expect(await remove(db(true).rpc)).toBe("unsure");
     expect(await remove(db(Error("down")).rpc)).toBe("unsure");
     site({ remove: () => Response.json({}, { status: 500 }) });
-    expect(await remove(db(true).rpc)).toBe("here");
+    expect(await remove(db(true).rpc)).toBe("unsure");
     // It was gone already.
     site({ remove: () => Response.json({}, { status: 404 }) });
     expect(await remove(db(false).rpc)).toBe("deleted");
+  });
+  test("once it was asked for, a row that is still there proves nothing: the deletion can be on its way", async () => {
+    const answers = [
+      ...[408, 429, 500, 502, 503, 504, 400, 401, 403].map((status) => () => Response.json({}, { status })),
+      () => new Response("<html>gateway", { status: 200 }),
+      () => Response.json({ deletedCount: 0 }),
+    ];
+    for (const answer of answers) {
+      site({ remove: answer });
+      const still = db(true);
+      expect(await remove(still.rpc)).toBe("unsure");
+      expect(still.asked.length).toBeGreaterThan(2);
+      // It went through between two looks.
+      expect(await remove(db(true, true, false).rpc)).toBe("deleted");
+    }
   });
   test("without the server's settings nothing is called and nothing is claimed", async () => {
     const seen = site();
@@ -203,16 +218,31 @@ describe("a second try after a lost reply", () => {
     site({ sql: { person_here: () => ({}) as never } });
     expect((await look(ticket))[0]).toBe(503);
   });
-  test("a ticket is for one account and one hour, and only this server writes it", async () => {
+  test("a ticket is for one account and one day, names nobody, and only this server writes it", async () => {
     const seen = site();
     const ticket = goneTicket(id);
+    expect(ticket + Buffer.from(ticket, "base64url").toString("latin1")).not.toContain(id);
     for (const wrong of [
-      "", "x", id, ticket.replace(id, other), `${ticket}0`, `${ticket}.x`, ticket.slice(0, -1),
-      goneTicket(id, Date.now() - 3_600_001),
+      "", "x", id, other, `${ticket}0`, `${ticket}.x`, ticket.slice(0, -1), `${ticket[0] === "A" ? "B" : "A"}${ticket.slice(1)}`,
+      ticket.slice(0, 30) + goneTicket(other).slice(30),
+      goneTicket(id, Date.now() - 86_400_001),
     ])
       expect(await look(wrong)).toEqual([403, { error: "forbidden" }]);
     expect((await look(ticket, { "x-tempo-session": "" }))[0]).toBe(403);
     expect((await look(ticket, { "sec-fetch-site": "cross-site" }))[0]).toBe(403);
+    expect(seen).toEqual([]);
+  });
+
+  test("the question has one address, and on the others the header means nothing", async () => {
+    const seen = site();
+    for (const action of ["skills", "memory", "executor", "agents"]) {
+      const request = new NextRequest(`${origin}/api/connect/${action}`, {
+        method: "POST",
+        headers: { "x-tempo-session": "1", [GONE_HEADER]: goneTicket(id) },
+      });
+      const response = await connectPost(request, { params: Promise.resolve({ action }) });
+      expect([response.status, await response.json()]).toEqual([403, {}]);
+    }
     expect(seen).toEqual([]);
   });
 
@@ -224,40 +254,134 @@ describe("a second try after a lost reply", () => {
       const next = list.length > 1 ? list.shift() : list[0];
       if (next === "lost" || !next) throw Error("lost");
       return next.clone();
-    }) ;
+    });
   }
+  /** Someone new, so nothing of another test is still open. */
+  const me = () => crypto.randomUUID();
   const asked = (seen: Seen[]) => seen.map(({ body }) => body.op ?? "look");
   const ticketed = [Response.json({ ticket: "t" })];
   const forbidden = new Response("Forbidden", { status: 403 });
 
   test("the browser looks by itself, and Try again looks before it asks again", async () => {
     let seen = browser({ delete_ask: ticketed, delete_me: ["lost"], look: [Response.json({ state: "deleted" })] });
-    expect(await ownAccount()()).toBe("deleted");
+    expect(await ownAccount(me())()).toBe("deleted");
     expect(asked(seen)).toEqual(["delete_ask", "delete_me", "look"]);
 
     seen = browser({ delete_ask: ticketed, delete_me: ["lost"], look: ["lost", Response.json({ state: "deleted" })] });
-    const again = ownAccount();
+    const again = ownAccount(me());
     expect(await again()).toBe("unsure");
     expect(await again()).toBe("deleted");
     expect(asked(seen)).toEqual(["delete_ask", "delete_me", "look", "look"]);
 
     // The proxy refuses a session that ended for another reason. That is no proof of anything.
     browser({ delete_ask: ticketed, delete_me: [forbidden], look: [Response.json({ state: "here" })] });
-    expect(await ownAccount()()).toBe("unsure");
-    browser({ delete_ask: ticketed, delete_me: [Response.json({ state: "here" })] });
-    expect(await ownAccount()()).toBe("here");
+    expect(await ownAccount(me())()).toBe("unsure");
+    browser({ delete_ask: ticketed, delete_me: [Response.json({ state: "unsure" })], look: [Response.json({ state: "here" })] });
+    expect(await ownAccount(me())()).toBe("unsure");
   });
   test("nothing is asked for before the server gave a ticket", async () => {
     const seen = browser({ delete_ask: ["lost"] });
-    await expect(ownAccount()()).rejects.toMatchObject({ code: "unavailable" });
+    await expect(ownAccount(me())()).rejects.toMatchObject({ code: "unavailable" });
     expect(asked(seen)).toEqual(["delete_ask"]);
   });
-  test("an admin's lost reply is unsure, and a refusal is a refusal", async () => {
-    browser({ delete_person: ["lost", Response.json({ state: "deleted" })] });
-    const ask = someoneElse(other);
+  test("an admin's lost reply is unsure, and a refusal before anything was sent is a refusal", async () => {
+    const seen = browser({
+      delete_ask_person: ticketed,
+      delete_person: ["lost"],
+      look: ["lost", Response.json({ state: "deleted" })],
+    });
+    const ask = someoneElse(me());
     expect([await ask(), await ask()]).toEqual(["unsure", "deleted"]);
-    browser({ delete_person: [Response.json({ error: "forbidden" }, { status: 403 })] });
-    await expect(ask()).rejects.toMatchObject({ code: "forbidden" });
+    expect(asked(seen)).toEqual(["delete_ask_person", "delete_person", "look", "look"]);
+    const no = [Response.json({ error: "forbidden" }, { status: 403 })];
+    browser({ delete_ask_person: no });
+    await expect(someoneElse(me())()).rejects.toMatchObject({ code: "forbidden" });
+    browser({ delete_ask_person: ticketed, delete_person: no });
+    await expect(someoneElse(me())()).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  test("after a lost reply no refusal makes it 'not deleted', also on a screen that is drawn anew", async () => {
+    const no = [Response.json({ error: "session" }, { status: 403 })];
+    for (const [make, ask, send] of [[ownAccount, "delete_ask", "delete_me"], [someoneElse, "delete_ask_person", "delete_person"]] as const) {
+      const who = me();
+      browser({ [ask]: ticketed, [send]: ["lost"], look: ["lost"] });
+      const first = make(who);
+      expect(await first()).toBe("unsure");
+      const seen = browser({ [ask]: no, [send]: no, look: [Response.json({ state: "here" })] });
+      for (const again of [first, make(who)]) expect(await again()).toBe("unsure");
+      // It only looked. Nothing was sent a second time.
+      expect(new Set(asked(seen))).toEqual(new Set(["look"]));
+      browser({ look: [Response.json({ state: "deleted" })] });
+      expect(await make(who)()).toBe("deleted");
+    }
+  });
+
+  test("still here is said only when nothing can be on its way any more, and then it can be asked for again", async () => {
+    const who = me();
+    const answers = { delete_ask: ticketed, delete_me: ["lost" as const], look: [Response.json({ state: "here" })] };
+    let seen = browser(answers);
+    const ask = ownAccount(who);
+    expect(await ask()).toBe("unsure");
+    const now = Date.now();
+    setSystemTime(now + 61_000);
+    try {
+      // The database says that a deletion holds the row right now.
+      browser({ look: [Response.json({ state: "busy" })] });
+      expect(await ask()).toBe("unsure");
+      browser({ look: [Response.json({ state: "here" })] });
+      expect(await ask()).toBe("here");
+      seen = browser({ ...answers, delete_me: [Response.json({ state: "deleted" })] });
+      expect(await ask()).toBe("deleted");
+      expect(asked(seen)).toEqual(["delete_ask", "delete_me"]);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("a ticket that ran out ends the looking, and says so", async () => {
+    browser({ delete_ask: ticketed, delete_me: ["lost"], look: ["lost"] });
+    const ask = ownAccount(me());
+    expect(await ask()).toBe("unsure");
+    browser({ look: [Response.json({ error: "forbidden" }, { status: 403 })] });
+    expect(await ask()).toBe("expired");
+  });
+
+  test("the browser's note of an open deletion names nobody, and another person never sees it", async () => {
+    const notes = new Map<string, string>();
+    const store = { getItem: (k: string) => notes.get(k) ?? null, setItem: (k: string, v: string) => void notes.set(k, v), removeItem: (k: string) => void notes.delete(k) };
+    Object.assign(globalThis, { sessionStorage: store });
+    try {
+      const who = me();
+      browser({ delete_ask: ticketed, delete_me: ["lost"], look: ["lost"] });
+      expect(await ownAccount(who)()).toBe("unsure");
+      expect(notes.size).toBe(1);
+      expect(JSON.stringify([...notes])).not.toContain(who);
+      expect([ownAccount(who).open(), ownAccount(me()).open(), someoneElse(who).open()]).toEqual([true, false, false]);
+      browser({ look: [Response.json({ state: "deleted" })] });
+      expect(await ownAccount(who)()).toBe("deleted");
+      expect(notes.size).toBe(0);
+    } finally {
+      Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+  });
+
+  test("a tab that is signed out finds out whether its account is gone", async () => {
+    const who = me();
+    let seen = browser({ gone_ticket: ticketed, look: [Response.json({ state: "deleted" })] });
+    expect(await isGone(who)).toBe(false);
+    expect(seen).toEqual([]);
+    await keepTicket(who);
+    await keepTicket(who);
+    expect(await isGone(who)).toBe(true);
+    expect(asked(seen)).toEqual(["gone_ticket", "look"]);
+    for (const answer of [Response.json({ state: "here" }), forbidden, "lost" as const]) {
+      browser({ look: [answer] });
+      expect(await isGone(who)).toBe(false);
+    }
+    seen = site();
+    const [status, { ticket }] = await ask({ op: "gone_ticket" });
+    expect([status, typeof ticket]).toEqual([200, "string"]);
+    expect((await ask({ op: "gone_ticket", id: other }))[0]).toBe(400);
   });
 });
 
@@ -270,8 +394,10 @@ test("an admin deletes the one the database allowed, and someone who is gone alr
   expect(deletes(seen)).toEqual([]);
   seen = site({ sql: { delete_person: () => ({ error: "forbidden" }) } as never });
   expect((await ask({ op: "delete_person", id: other }))[0]).toBe(403);
-  for (const input of [{}, { id: "no" }, { id: [other] }])
-    expect((await ask({ op: "delete_person", ...input }))[0]).toBe(400);
+  for (const op of ["delete_person", "delete_ask_person"])
+    for (const input of [{}, { id: "no" }, { id: [other] }]) expect((await ask({ op, ...input }))[0]).toBe(400);
+  // The ticket for a look comes from the same check, and deletes nobody.
+  expect((await ask({ op: "delete_ask_person", id: other }))[0]).toBe(403);
   expect(deletes(seen)).toEqual([]);
 });
 

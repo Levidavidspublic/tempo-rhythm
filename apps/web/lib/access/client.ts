@@ -37,8 +37,11 @@ export type Visit = {
   costUsd: number;
 };
 
-/** Was an account deleted? `unsure`: nobody can say yet. Only `deleted` was read back from the database. */
-export type Gone = "deleted" | "here" | "unsure";
+/**
+ * Was an account deleted? `deleted`: it was read back, and it is gone. `here`: it is there, and no deletion is on its way.
+ * `expired`: this browser may not ask any more. `unsure`: nobody can say yet.
+ */
+export type Gone = "deleted" | "here" | "expired" | "unsure";
 /** Carries the ticket of someone who asks that about their own account. */
 export const GONE_HEADER = "x-tempo-gone";
 

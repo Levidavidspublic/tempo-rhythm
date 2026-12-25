@@ -21,8 +21,11 @@ const fields: Record<string, readonly string[]> = {
   agent_switch: ["id", "on", "limitUsd"],
   agent_visits: [],
   agent_reset_data: ["id"],
-  // Before a person deletes their own account: may they, and the ticket to look with if the answer gets lost.
+  // The ticket a tab keeps, to ask later whether its own account is gone. It deletes nothing.
+  gone_ticket: [],
+  // Before a deletion: is it allowed, and the ticket to look with if the answer gets lost.
   delete_ask: [],
+  delete_ask_person: ["id"],
   delete_me: [],
   delete_person: ["id"],
 };
@@ -37,15 +40,17 @@ export const makeAccess =
       a.email = typeof a.email === "string" ? normalizeSignInEmail(a.email) : null;
       if (!a.email) return fail("validation");
     }
+    if (op === "gone_ticket") return Object.keys(input).length ? fail("validation") : { ticket: goneTicket(u) };
     if (op === "delete_ask" || op === "delete_me") {
       // The session says whose account it is. A request that names anyone, even its own sender, is refused whole.
       if (Object.keys(input).length) return fail("validation");
       await flowSql(db, "flow_access", u, "delete_me", {});
       return op === "delete_ask" ? { ticket: goneTicket(u) } : { state: await remove(u, db) };
     }
-    if (op === "delete_person") {
+    if (op === "delete_ask_person" || op === "delete_person") {
       if (!("id" in a)) return fail("validation");
-      const { gone } = await flowSql(db, "flow_access", u, op, a);
+      const { gone } = await flowSql(db, "flow_access", u, "delete_person", a);
+      if (op === "delete_ask_person") return { ticket: goneTicket(a.id as string) };
       return { state: gone === true ? "deleted" : await remove(a.id as string, db) };
     }
     if (op !== "agent_set_password") return flowSql(db, "flow_access", u, op, a);

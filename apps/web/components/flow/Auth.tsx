@@ -4,7 +4,7 @@ import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
 import { useEffect, useRef, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
-import { watchGone } from "@/lib/access/gone";
+import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { Workspace } from "./App";
 import { AccountDeleted } from "./DeleteAccount";
 import { Button, Field, Form, useFlow } from "./ui";
@@ -53,6 +53,13 @@ export function LiveFlow({ path }: { path: string }) {
   useEffect(() => {
     if (leaving || gone) return;
     let epoch = 0;
+    /** The session is over. When that is because the account is gone, this tab clears up like the one that deleted it. */
+    async function wasDeleted(token: number) {
+      const id = owner.current;
+      if (!id || !(await isGone(id)) || token !== epoch) return false;
+      announceGone(id);
+      return true;
+    }
     async function check() {
       const token = ++epoch;
       setChecking(true);
@@ -60,13 +67,17 @@ export function LiveFlow({ path }: { path: string }) {
       try {
         const next = await live.restore();
         if (token !== epoch) return;
-        if (next.status === "approved") setSession(next);
-        else {
+        if (next.status === "approved") {
+          setSession(next);
+          void keepTicket(next.account.user.id);
+        } else {
+          if (await wasDeleted(token)) return;
+          if (token !== epoch) return;
           setSession(undefined);
           location.replace("/sign-in");
         }
       } catch {
-        if (token !== epoch) return;
+        if (token !== epoch || (await wasDeleted(token)) || token !== epoch) return;
         setSession(undefined);
         setFailed(true);
       } finally {
