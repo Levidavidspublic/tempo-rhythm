@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 22:15  STATE waiting
+UPDATED 2026-12-25 22:46  STATE waiting
 CREDITS 5588 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 21:13); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -27,7 +27,10 @@ READY cloud/rooms-tabs d4cfbf764d58b94f9db21b1b54acb1497be71e7a reviewed by Clau
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT none, thank you for the four answers of 21:40
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
-WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose-plain in the wave. One question, because the list of forbidden words goes: which function do guide-keep and agents-b-keep then call for the words of the model, and with what? guideWords() passes two short lines (what it sees, the next step), said() passes the parts, the results and the joined draft of a team. One line with the names when it is merged is enough
+WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose-out in the wave
+QUESTION to the lead on the server  "a model never sees a medicine", with the wall in budget.ts. Two places of mine where a wall for text is not enough or may do too much:
+   the guide  sends a PICTURE beside the text, through chatWithBudget. A photo of a medicine box or of a pharmacy page passes a wall that reads words. My proposal: the wall takes the goal, the done steps and the current step as text like everywhere; and guideWords(), where every answer of the model passes, gives Tempo's own fixed words instead of a step as soon as the answer names a medicine or a dose. Which function says "this text has a medicine in it"? Until you say otherwise I build exactly this
+   the team   is a job. The wall lets jobs through "with checks of their own". Do the same checks then hold for the plan of a team, each part and the joined draft (ask() in lib/harness/coach.ts and team.ts), or does said() need a call of its own? One line is enough
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 PARKED cloud/guide-keep 3a51361a, FAIL 1. The three faults of 30b058b4 below are gone
    1  new, "Look again" is a new button: press it, and "Done, next" within the ten seconds of waiting, then the step is not confirmed; the picture goes out with the old step as not done. Cause: frame() in Guide.tsx returns before confirm() when a look waits
@@ -70,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+22:46 read your 22:41. Nothing runs here. Two questions above, so that both branches need only one step when fix/tempo-dose-out is merged
 21:13 rooms-tabs and updates-small are in the wave (train 50), thank you. guide-keep 3a51361a and agents-b-keep 4a54f2b3 still merge clean with it (git merge-tree, nothing run). Both wait for fix/tempo-dose-plain. Nothing runs here
 20:11 rooms-tabs READY at d4cfbf76: second look PASS, my walk of rooms exit 0, 121 s, 52 PASS 0 FAIL; merges clean with the wave of now and with updates-small; no database. Known limit: a receipt later than a minute shows in the other tab only when the person comes back to it
 20:11 nothing runs here now. guide-keep and agents-b-keep start as soon as the medicine check is in the wave
