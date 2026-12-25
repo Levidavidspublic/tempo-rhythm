@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { NextRequest } from "../../apps/web/node_modules/next/server";
+import { betaProxy } from "../../apps/web/proxy";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { Progress, Week } from "../../apps/web/components/habits/History";
@@ -85,4 +87,19 @@ test("only today's own block can become a cue, and small day comes from Today", 
   expect(calls).not.toContain("flow_habits.edit");
   await call("edit",{blockId:"lunch",after:"Lunch"});
   expect(calls.at(-1)).toBe("flow_habits.edit");
+});
+
+test("the beta proxy admits only an approved session at the exact habits POST path", async () => {
+  const id = "00000000-0000-4000-8000-00000000000a";
+  const request = (suffix = "") =>
+    new NextRequest("https://beta.example.invalid/api/flow/habits" + suffix, { method: "POST" });
+  const session = (approval_status: string) => async () => ({
+    user: { id, email: "tester@example.invalid", emailVerified: true },
+    gate: { user_id: id, approval_status, is_active: true, deleted_at: null },
+  });
+  const approved = await betaProxy(request(), session("approved"));
+  expect(approved.headers.get("x-middleware-next")).toBe("1");
+  expect((await betaProxy(request(), async () => null)).status).toBe(403);
+  expect((await betaProxy(request(), session("pending"))).status).toBe(403);
+  expect((await betaProxy(request("/x"), session("approved"))).status).toBe(404);
 });
