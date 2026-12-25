@@ -21,6 +21,7 @@ export type CoachTools = {
   tools: (unread: boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
   storageError: boolean;
+  actionSaved?: boolean;
 };
 
 const effort = { fast: "Quick", think: "Think", super: "Think deeply" };
@@ -251,6 +252,7 @@ export function CoachThread({
         <UploadChips uploads={props.uploads ?? []} />
       </div>
       {below && !panel && <Button className="coach-below" onClick={bottom}>New answer below</Button>}
+      {coach.actionSaved && <output>Action saved.</output>}
       {phase && <output aria-live="polite">{phase}</output>}
       {props.error && (
         <div className="line" role="alert">
