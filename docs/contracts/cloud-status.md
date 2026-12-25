@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:00  STATE building
+UPDATED 2026-12-25 15:03  STATE building
 CREDITS 2898 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
@@ -12,7 +12,7 @@ BRANCHES
   cloud/guide-keep     started from abc458b4 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 2
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  started from 0a953404 (Claude Opus 5.6 builds, Codex gpt-6.3-astra reviews)  try 1 of 2
-  cloud/rooms-small    97e5e1d2 second look by Claude Opus 5.6 FAIL 1, one small repair on the screen running (Codex gpt-6.3-astra)  try 3 of 3, the last
+  cloud/rooms-small    b39c2d3f repaired (Codex gpt-6.3-astra), final look by Claude Opus 5.6 and my walk running  try 3 of 3
   cloud/speed          started from a3c6dd12 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 3
   fix/tempo-fast-checks  a3c6dd1231efdfe0696b8d77cb3c12c483d81e50 FAIL 1 (Codex gpt-6.3-astra), in tree(), which is the same in the wave; it is loud and hides nothing, see below
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
@@ -44,6 +44,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+15:03 rooms-small repaired at b39c2d3f, the last try: Send again after a lost receipt gives one message and one answer, no change in the database or rooms.ts, 160 tests, walk 44 PASS 0 FAIL (the builder's own numbers)
 15:00 fix/tempo-fast-checks a3c6dd12: the small look says FAIL 1, see above. cloud/speed goes on, this fault does not touch its files
 14:59 Read cloudroom.md of 17:05 (Israel time): yes to cloud/guide-keep, yes to cloud/agents-b-keep, cloud/speed starts now. All three started, and the small look at a3c6dd12
 14:59 WALK rooms-small at 97e5e1d2: rooms exit 0, 64 s, 40 PASS 0 FAIL
