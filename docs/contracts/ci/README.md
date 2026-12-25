@@ -81,8 +81,13 @@ What did not work, so that nobody tries it again:
 2. **Eleven parts at once:** steps timed out that are fine. Now seven places (`CI_SLOTS`) for all tests and walks together, the longest first, started three seconds apart.
 3. **One part for each screen width:** the privacy steps at 390 look for what the other person saved at 1280. Split by width they have nothing to look for. The step list caught it. Now each part walks both widths.
 
-Rules that keep it honest:
-- `TEMPO_WALK_LIST=1` prints every step of the commit. Each one needs its own PASS at its own width. One missing step is a FAIL.
-- A part that fails runs again, whole and alone. If it fails again, the check fails.
-- After a failed test the whole old test command runs, alone, and decides.
+Lint, types and build came from Turbo's cache in both columns, because the code was the same. For new code they take 20 to 30 seconds, beside the walk.
+
+Rules that keep it honest. Two reviews by the other model found 21 ways in which a gap would not have been seen. All but one are closed (the one is named below), and four browser files that nobody runs are now named with their reason instead of being forgotten:
+- Each part is measured against its own list (`TEMPO_WALK_LIST=1`), and the lists together against the list of the whole walk. Each name counts as often as it is there.
+- Only the report of the walk counts (`TEMPO_WALK_REPORT`), not what a step prints. Its last line, `END` and the exit code, is written after everything is closed. Without it the part was stopped.
+- The two known failures may fail, but they must have run.
+- Which test files there are says `bun scripts/test-suites.ts list`, from the commit itself. Every file must have run at least one test. `test.only` is never allowed, and a browser file that no command runs must be named with a reason.
+- What fails runs again, alone. In the repeat every test of the first time must run again, by its name. If it fails twice, the check fails.
+- Accepted: a step that writes into the report on purpose. That is cheating, and the review of the code has to see it.
 - What the parts no longer see: an effect of one area on another in the same session. So the old way, one after another, runs once a day on the newest wave commit, with `CI_WHOLE=1`.
