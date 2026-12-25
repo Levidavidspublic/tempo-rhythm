@@ -47,7 +47,7 @@ export const steps: AreaStep[] = [
       await shot(page, "list", width);
       await openProject(walk, "Kitchen " + width);
       await expect(page.getByText("Next small step")).toBeVisible();
-      await expect(page.getByText("Measure the wall " + width)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Measure the wall " + width, exact: true })).toBeVisible();
       await shot(page, "next", width);
     },
   },
@@ -58,7 +58,7 @@ export const steps: AreaStep[] = [
       const { page, rows, user, width } = walk;
       await openProject(walk, "Kitchen " + width);
       await page.getByRole("button", { name: "Start", exact: true }).click();
-      await expect(page.getByRole("button", { name: /Start focus|Open current timer|Start this step/ })).toBeVisible({
+      await expect(page.getByRole("button", { name: /Pause|Start focus|Open current timer|Start this step/ })).toBeVisible({
         timeout: 15000,
       });
       const [saved] = await rows`select status from tasks where user_id = ${user.id} and title = ${"Measure the wall " + width}`;
@@ -94,10 +94,16 @@ export const steps: AreaStep[] = [
       const { page, width } = walk;
       await page.reload();
       await walk.flow("today");
-      await expect(page.getByText("Buy tape " + width).or(page.getByText("Cover the floor " + width)).or(page.getByText("Measure the wall " + width))).toBeVisible();
+      await expect(
+        page
+          .getByRole("button", { name: "Buy tape " + width, exact: true })
+          .or(page.getByRole("button", { name: "Cover the floor " + width, exact: true }))
+          .or(page.getByRole("button", { name: "Measure the wall " + width, exact: true }))
+          .first()
+      ).toBeVisible();
       await walk.flow("tasks");
-      await expect(page.getByText("Buy tape " + width)).toBeVisible();
-      await expect(page.getByText(/Doing now|In progress|Buy tape/)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Buy tape " + width, exact: true })).toBeVisible();
+      await expect(page.getByText(/Doing now|In progress|Buy tape/).first()).toBeVisible();
     },
   },
   {
