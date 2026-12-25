@@ -1,5 +1,13 @@
 # wave1/tempo-capture: results
 
+## Brain dump prices and earlier days
+
+Compare prices without changing the box, card, quote or saved title. A sign next to the first number stays with it in `2€ 30`. A separate sign goes with the next number in `2 €30` and `2 € 30`. A trailing sign in `900 €` belongs to 900. This also applies to ₪ in Hebrew.
+
+On entry, show cards from today in the person's calendar. Use the creation time, even if a task is planned for another day. Earlier unanswered cards wait in **From before (n)**, closed at first. After sorting, the main list shows today's cards from that result. Other unanswered cards wait in the fold. Earlier decisions keep their Undo when available.
+
+Accept counts only ticked cards in the main list outside open edits. Cards in From before are answered individually, even when expanded. At midnight an open edit stays in place until it closes. The box and changed card fields use the same account's existing two-hour tab draft. A load failure leaves the draft available for retry. Cancel discards that edit.
+
 ## fix/tempo-capture-again (24 December)
 
 A second dump names what the person already has. The server matches saved open tasks and waiting cards. Small words, case, punctuation and word order do not matter. A match is never dropped and never merged. The card says "You already have this" with the saved title, and starts unticked. Numbers and “from” count. Events and planned tasks compare days in the person’s time zone. Sorting again and reloading both check the waiting cards against saved tasks and earlier cards. A second occurrence in one text says “You wrote this twice” and starts unticked. The Accept button counts ticked cards outside open edit forms. It leaves edits in place. Only IDs returned by the latest sort belong under Your cards. Other unanswered cards, including late arrivals, go under a closed heading "From before (n)" as soon as a new text is sent. Account B's tasks never match account A.
