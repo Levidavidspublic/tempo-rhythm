@@ -1,6 +1,6 @@
 // Tests of the guide area. Its wave 3 branch adds to this file.
 import { expect, test } from "bun:test";
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 import { guideReplies } from "../../apps/web/lib/ai/fakes/guide";
 import { guide } from "../../apps/web/lib/server/ops/flow/guide";
 
@@ -1262,16 +1262,18 @@ test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, 
     const data=Buffer.from(text);
     return Buffer.concat([Buffer.from([255,marker,0,data.length+2]),data]);
   }
-  function chunk(name:string,text:string){
-    const body=Buffer.from(name+text),tail=Buffer.alloc(4);
+  function chunk(name:string,text:string|Buffer){
+    const body=Buffer.concat([Buffer.from(name),Buffer.from(text)]),tail=Buffer.alloc(4);
     tail.writeUInt32BE(crc32(body));
     return Buffer.concat([Buffer.from([0,0,0,body.length-4]),body,tail]);
   }
-  const place="II*\0\x08\0\0\0GPS Sample Cove",xmp="<x:xmpmeta>Lake Example</x:xmpmeta>";
+  // Little-endian TIFF. ImageDescription points to the invented place at offset 26.
+  const place="II*\0\x08\0\0\0\x01\0\x0e\x01\x02\0\x0c\0\0\0\x1a\0\0\0\0\0\0\0Sample Cove\0";
+  const xmp="<x:xmpmeta>Lake Example</x:xmpmeta>";
   for(const clean of [jpeg,blank]){
     const picture=part(clean), bytes=Buffer.from(picture.data,"base64"),j=clean===jpeg;
-    const metadata=j?[segment(225,"Exif\0\0"+place),segment(225,"http://ns.adobe.com/xap/1.0/\0"+xmp),segment(254,"Exif"),segment(254,"private note")]:
-      [chunk("eXIf",place),chunk("iTXt","XML:com.adobe.xmp\0\0\0\0\0"+xmp),chunk("tEXt","Comment\0private note"),chunk("zTXt","City\0\0Sample Cove")];
+    const metadata=j?[segment(225,"Exif"),segment(225,"Exif\0\0"+place),segment(225,"http://ns.adobe.com/xap/1.0/\0"+xmp),segment(254,"Exif"),segment(254,"private note")]:
+      [chunk("eXIf",place),chunk("iTXt","XML:com.adobe.xmp\0\0\0\0\0"+xmp),chunk("tEXt","Comment\0private note"),chunk("zTXt",Buffer.concat([Buffer.from("City\0\0"),deflateSync("Sample Cove")]))];
     const pos=j?2:33;
     const dirty=Buffer.concat([bytes.subarray(0,pos),...metadata,bytes.subarray(pos)]);
     let identical=false;

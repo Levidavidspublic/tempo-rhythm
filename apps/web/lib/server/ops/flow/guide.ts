@@ -20,11 +20,14 @@ import { maxBytes, maxEncoded, maxSide } from "../../../guide/picture";
 import { fail } from "../../../insforge/flow/contract";
 import { type AreaHandler, flowSql } from "./proposals";
 
-// Inspect canvas JPEG markers without decoding entropy data. The only application
-// segments allowed are a thumbnail-free JFIF header and a bounded colour profile.
-function checkJpeg(bytes: Buffer) {
+type OmitRange = (start: number, end: number) => void;
+
+// Keep JFIF and a bounded colour profile. Drop APP1 (EXIF/XMP) and comments
+// at marker boundaries only, never by searching compressed image data.
+function checkJpeg(bytes: Buffer, omit: OmitRange) {
   if (bytes.readUInt16BE(0) !== 0xffd8) throw Error();
-  let components = 0,
+  let first = 2,
+    components = 0,
     progressive = false,
     scanned = false,
     profile = false,
@@ -39,9 +42,12 @@ function checkJpeg(bytes: Buffer) {
     const start = i + 4,
       end = i + 2 + length;
     if (length < 2 || end > bytes.length) throw Error();
-    if (marker === 0xe0) {
+    if (marker === 0xe1 || marker === 0xfe) {
+      omit(i, end);
+      if (first === i) first = end;
+    } else if (marker === 0xe0) {
       if (
-        i !== 2 ||
+        i !== first ||
         length !== 16 ||
         bytes.toString("latin1", start, start + 5) !== "JFIF\0" ||
         bytes[end - 1] ||
@@ -137,16 +143,23 @@ function readPicture(input: unknown, fake: boolean) {
     part.data.length > maxEncoded
   )
     throw Error();
-  const picture: Picture = { type: part.type, data: part.data };
   const bytes = Buffer.from(part.data, "base64");
   if (bytes.length > maxBytes || bytes.toString("base64") !== part.data) throw Error();
-  if (picture.type === "image/jpeg") checkJpeg(bytes);
+  const kept: Buffer[] = [];
+  let from = 0;
+  const omit: OmitRange = (start, end) => {
+    kept.push(bytes.subarray(from, start));
+    from = end;
+  };
+  if (part.type === "image/jpeg") checkJpeg(bytes, omit);
   const reading =
-    picture.type === "image/png" ? checkPng(bytes, fake) : { field: "unknown", text: "" };
+    part.type === "image/png" ? checkPng(bytes, fake, omit) : { field: "unknown", text: "" };
+  const data = from ? Buffer.concat([...kept, bytes.subarray(from)]).toString("base64") : part.data;
+  const picture: Picture = { type: part.type, data };
   return { picture, reading };
 }
 
-function checkPng(png: Buffer, fake: boolean) {
+function checkPng(png: Buffer, fake: boolean, omit: OmitRange) {
   if (png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error();
   const width = png.readUInt32BE(16);
   const height = png.readUInt32BE(20);
@@ -170,7 +183,8 @@ function checkPng(png: Buffer, fake: boolean) {
     const kind = png.toString("latin1", pos + 4, pos + 8);
     if (pos === 8) {
       if (kind !== "IHDR" || length !== 13) throw Error();
-    } else if (kind === "IDAT") chunks.push(png.subarray(pos + 8, end));
+    } else if (["eXIf", "tEXt", "zTXt", "iTXt"].includes(kind)) omit(pos, end + 4);
+    else if (kind === "IDAT") chunks.push(png.subarray(pos + 8, end));
     else if (kind === "IEND" && !length && end + 4 === png.length) {
       const compressed = Buffer.concat(chunks);
       const channels = png[25] === 6 ? 4 : 3;
