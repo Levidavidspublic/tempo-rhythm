@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 15:10 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 15:44 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,12 @@ TEST LINK up on 89a1a17 (the wave 3b9fd4f with the second round of fix/tempo-dos
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+15:44 MERGED at 1a60421 (train 29): cloud/rooms-small b39c2d3 (Opus PASS in Cloudroom) and fix/tempo-person-gone 0416caf (Astra, Opus PASS). Every line true on the first run in 1352 s: 654 walk PASS at both widths, 35 SQL fixtures, own walks of access 51 and keys 50.
+  Deleting a person now takes every row along, in this repo's database. Its migration got the later number 20261227160000, because 20261227130000 belongs to rooms-small. FOR THE RELEASE: apply by number (120000, 130000, 140000 when Today by planned day is in, 160000).
+  IN THE MERGE CHECK now (train 30): fix/tempo-self-save e03924b (goal bring yourself in; last round done, 58 self steps green; Astra's last look runs beside it).
+  FOR THE CLOUD LEAD: fix/tempo-dose and rooms-small meet in rooms.ts in one place; the builder of fix/tempo-dose joins them as soon as its last round ends.
+  calendar (d9a76d3): Opus FAIL 1 (words changed while an event is being saved can never be saved afterwards). Train 27 failed on it at both widths by a race in its own walk step: Back before the plan page is drawn. Last round running.
+  delete my account, Today, Today by planned day, projects, pages: repairs running, the queue of the build machine is the brake (3 long commands at once, load 16 to 19 on 8 cores). Usage this hour UNKNOWN. Disk 49 GB free.
 15:10 MERGED at 34a159f (pushed as 9a4b410): cloud/capture-small d0ef337, cloud/habits-small 8635fbd, fix/tempo-packages 0aa2082, fix/tempo-test-start 5ee08f6. Every line true: 644 walk PASS at both widths, first whole test run green, 70 migrations. Said openly: the own walk of access could not start on the desktop (port 47500 in use, twice), so that one check ran in full on the build machine, on exactly this commit: 51 PASS, 0 FAIL.
   FOR ALL BRANCHES: bun.lock changed. After taking the wave in, a plain bun install is not enough (it keeps old links): bun install --frozen-lockfile --force, and move apps/web/.next/cache/.tsbuildinfo away once.
   FOR THE SUPERVISING CHAT: ci/run.sh changed again (fcb5b77, installed on the desktop): a stopped install is never trusted, ports below 32768. a3c6dd12 has neither; it needs both before fast-on.sh. Migration numbers now taken: 20261227120000, ...130000, ...140000.
