@@ -346,9 +346,10 @@ test("Preview supplies native checked and unchecked inputs and a copyable task p
 	expect(html).toContain(JSON.parse(task.split("\n")[1]).id);
 });
 
-import { mergeTaskChanges } from "../../apps/web/lib/insforge/flow/markdown";
+import * as pageMarkdownTools from "../../apps/web/lib/insforge/flow/markdown";
 
 test("continuing a draft takes a later completion but keeps the local title and every surrounding word", () => {
+	const { mergeTaskChanges } = pageMarkdownTools;
 	const remote = toggleBlock(task, JSON.parse(task.split("\n")[1]).id);
 	const local = "Words\n" + task.replace("Call", "Call home") + "\nTail";
 	expect(mergeTaskChanges(task, remote, local)).toBe("Words\n" + remote.replace("Call", "Call home") + "\nTail");

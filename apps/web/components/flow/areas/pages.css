@@ -101,3 +101,9 @@
   font-family: var(--tp-font-mono);
   min-height: 12rem;
 }
+/* Only the reading area scrolls, so Close remains reachable on phones. */
+.page-preview {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

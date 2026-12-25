@@ -152,3 +152,36 @@ export function moveBlock(blocks: string[], from: number, to: number) {
 export function pageLink(id: string, title: string) {
   return "[" + title.replace(/[\\[\]]/g, "\\$&").replace(/[\r\n]/g, " ") + "](/notes/" + id + ")";
 }
+
+// Apply only changes made in Tasks since the draft's base. Match by block
+// identity, so moving a task, changing its heading or cutting it stays local.
+export function mergeTaskChanges(before: string, incoming: string, draft: string) {
+  function tasks(body: string) {
+    return new Map(parseTempoBlocks(body).flatMap(p =>
+      p.kind === "valid" && p.block.type === "task" ? [[p.block.id, { data: p.block.data, source: p.source }] as const] : []
+    ));
+  }
+  const prior = tasks(before);
+  const remote = tasks(incoming);
+  const parts = parseTempoBlocks(draft);
+  for (const part of parts) {
+    if (part.kind !== "valid" || part.block.type !== "task") continue;
+    const { id, data } = part.block;
+    const old = prior.get(id);
+    const fresh = remote.get(id);
+    if (!old || !fresh || old.source === fresh.source) continue;
+    const ending = part.source.match(/(\r\n?|\n)$/)?.[0] ?? "";
+    if (part.source.trimEnd() === old.source.trimEnd()) {
+      part.source = fresh.source.trimEnd() + ending;
+      continue;
+    }
+    const next = { ...data };
+    if (data.title === old.data.title) next.title = fresh.data.title;
+    if (fresh.data.status !== old.data.status || fresh.data.doneAt !== old.data.doneAt) {
+      next.status = fresh.data.status;
+      next.doneAt = fresh.data.doneAt;
+    }
+    part.source = tempoFence({ ...part.block, data: next }).trimEnd() + ending;
+  }
+  return serializeTempoBlocks(parts);
+}

@@ -109,9 +109,13 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
     return state.tr.insertText(text);
 
   const nested = $from.depth > 1;
-  if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text))) return null;
+  const atItemEnd = nested && $from.node(-1).type.name === "list_item" &&
+    $from.parentOffset > 0 && $from.parentOffset === $from.parent.content.size;
+  if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text)) && !atItemEnd) return null;
   const content = rich?.content ?? parse(text).content;
-  if (!hasTask(content) && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
+  const firstItem = content.firstChild?.firstChild;
+  const checklist = atItemEnd && firstItem?.type.name === "list_item" && typeof firstItem.attrs.checked === "boolean";
+  if (!checklist && !hasTask(content) && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
 
   const taken = new Set<string>();
   state.doc.descendants(node => {
@@ -160,33 +164,45 @@ export function hasTask(content: Fragment) {
 // Milkdown reads task state from the list item. Translate native inputs
 // before ProseMirror discards form controls, keeping nested items separate.
 export function checklistHTML(html: string) {
-  if (!/<input\b/i.test(html)) return html;
+  if (!/<input\b|aria-checked/i.test(html)) return html;
   const template = document.createElement("template");
   template.innerHTML = html;
-  for (const box of template.content.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
-    const item = box.closest("li");
-    if (!item || box.closest("[data-tempo]")) continue;
+  for (const box of template.content.querySelectorAll<HTMLElement>('input[type="checkbox"], [role="checkbox"][aria-checked]')) {
+    if (box.closest("[data-tempo]")) continue;
+    let item = box.closest("li");
+    const line = box.closest("p,div,label") ?? box.parentElement;
+    if (!item && line) {
+      const list = document.createElement("ul");
+      line.replaceWith(list);
+      item = list.appendChild(document.createElement("li"));
+      item.append(line);
+    }
+    if (!item) continue;
     item.dataset.itemType = "task";
-    item.dataset.checked = String(box.checked);
+    item.dataset.checked = String(box instanceof HTMLInputElement ? box.checked : box.getAttribute("aria-checked") === "true");
     item.dataset.listType = item.parentElement?.tagName === "OL" ? "ordered" : "bullet";
-    box.remove();
+    if (box instanceof HTMLInputElement) box.remove();
   }
   return template.innerHTML;
 }
 
-function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void) {
-  const cut = new Set<string>();
+function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   let plain = false;
   return {
     transformPastedHTML: checklistHTML,
     handleDOMEvents: {
-      copy() { cut.clear(); return false; },
-      cut(view: EditorView) {
-        cut.clear();
-        view.state.selection.content().content.descendants(node => {
-          if (node.type.name === "tempo") cut.add(node.attrs.payload);
-        });
-        return false;
+      cut(view: EditorView, event: ClipboardEvent) {
+        const slice = view.state.selection.content();
+        if (!event.clipboardData || !view.editable || !hasTask(slice.content)) return false;
+        // The editor can unmount between cut and paste. Carry the intent
+        // alongside ProseMirror's normal HTML, never on a copy or drag.
+        const { dom, text } = view.serializeForClipboard(slice);
+        event.clipboardData.setData("text/html", dom.innerHTML);
+        event.clipboardData.setData("text/plain", text);
+        event.clipboardData.setData("application/x-tempo-cut", "1");
+        event.preventDefault();
+        view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
+        return true;
       },
     },
     transformPasted(slice: Slice, _view: EditorView, asText: boolean) {
@@ -204,6 +220,14 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
       if (!data || !view.editable || view.state.selection.$from.parent.type.spec.code) return false;
       const text = data.getData("text/plain");
       const rich = !plain && data.getData("text/html") ? slice : null;
+      const cut = new Set<string>();
+      if (rich && data.getData("application/x-tempo-cut") === "1") {
+        rich.content.descendants(node => {
+          if (node.type.name !== "tempo") return;
+          const id = blockId(node.attrs.payload);
+          if (id && !claimed?.(id)) cut.add(node.attrs.payload);
+        });
+      }
       const tr = pagePaste(view.state, text, rich, cut, parse);
       if (tr) {
         view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
@@ -216,7 +240,7 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
 
 export const pageMarkdown = getMarkdown();
 
-export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void, refuse?: (y: number) => void) {
+export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   const editor = Editor.make()
     .config(ctx => {
       ctx.set(defaultValueCtx, body);
@@ -250,7 +274,7 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
     });
     ctx.set(editorViewOptionsCtx, {
       attributes: { "aria-label": "Page content" },
-      ...taskClipboard(text => ctx.get(parserCtx)(text), refuse),
+      ...taskClipboard(text => ctx.get(parserCtx)(text), refuse, claimed),
       handleKeyDown: pageKey,
       handleTextInput: pageInput,
       nodeViews: {
@@ -366,13 +390,42 @@ function units(doc: Node) {
   return result;
 }
 
-export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void, refuse: (y: number) => void) {
-  const editor = await createPageEditor(body, root, change, tick, refuse).create();
+export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void, refuse: (y: number) => void, claimed?: (id: string) => boolean) {
+  const editor = await createPageEditor(body, root, change, tick, refuse, claimed).create();
   const view = editor.action(ctx => ctx.get(editorViewCtx));
   return {
     destroy: () => editor.destroy(),
     add: (check: boolean) => appendBlock(editor, check),
     load(value: string, previous: string | null) {
+      // A tick from another view is not an edit to undo. Patch attributes
+      // in place, preserving selection, empty paragraphs and history.
+      if (previous !== null) {
+        const before = parseTempoBlocks(previous);
+        const after = parseTempoBlocks(value);
+        const patches = new Map<string, string>();
+        if (before.length === after.length && after.every((part, i) => {
+          const old = before[i];
+          if (part.source === old.source) return true;
+          if (part.kind !== "valid" || old.kind !== "valid" || part.block.type !== "task" ||
+              old.block.type !== "task" || part.block.id !== old.block.id) return false;
+          patches.set(part.block.id, part.source.trimEnd().split(/\r?\n/).slice(1, -1).join("\n"));
+          return true;
+        })) {
+          const { doc, tr } = view.state;
+          doc.forEach((node, pos) => {
+            if (node.type.name !== "tempo") return;
+            const id = blockId(node.attrs.payload);
+            if (id && patches.has(id)) {
+              tr.setNodeAttribute(pos, "payload", patches.get(id));
+              patches.delete(id);
+            }
+          });
+          if (!patches.size) {
+            view.dispatch(tr.setMeta("addToHistory", false));
+            return;
+          }
+        }
+      }
       // The page picker and task button append Markdown. Insert parsed nodes
       // so even an empty paragraph before a task remains available to type in.
       if (previous !== null && value.startsWith(previous + "\n")) {
