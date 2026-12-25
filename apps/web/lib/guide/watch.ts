@@ -1,5 +1,4 @@
-// Sample locally twice a second. Only a settled change in several neighbouring
-// tiles is worth a request. Per-tile history keeps a playing video out of the vote.
+// Sample locally twice a second. Per-tile history keeps playing video out of the vote.
 const cols = 32;
 const rows = 18;
 const side = 20;
@@ -36,7 +35,7 @@ export class Changes {
     // to the last picture sent, even after typing, scrolling or a transition.
     const votes = new Map<
       number,
-      { left: number; right: number; top: number; bottom: number; pixels: number }
+      { left: number; right: number; top: number; bottom: number; pixels: number; darker: number }
     >();
     for (let tile = 0; tile < this.still.length; tile++) {
       const x0 = (tile % cols) * side;
@@ -46,6 +45,7 @@ export class Changes {
         top = height,
         bottom = 0,
         pixels = 0,
+        darker = 0,
         motion = 0;
       for (let y = y0; y < y0 + side; y++) {
         for (let x = x0; x < x0 + side; x++) {
@@ -53,6 +53,7 @@ export class Changes {
           if (Math.abs(grey[i] - prev[i]) >= 10) motion++;
           if (Math.abs(grey[i] - this.base[i]) < 14) continue;
           pixels++;
+          if (grey[i] < this.base[i]) darker++;
           left = Math.min(x, left);
           right = Math.max(x, right);
           top = Math.min(y, top);
@@ -61,7 +62,7 @@ export class Changes {
       }
       this.still[tile] = motion >= 2 ? 0 : Math.min(2, this.still[tile] + 1);
       if (this.still[tile] === 2 && pixels >= 3)
-        votes.set(tile, { left, right, top, bottom, pixels });
+        votes.set(tile, { left, right, top, bottom, pixels, darker });
     }
     if (!votes.size) return false;
     // A name can be smaller than one tile. Measure nearby ink in source
@@ -74,7 +75,8 @@ export class Changes {
           right = 0,
           top = height,
           bottom = 0,
-          pixels = 0;
+          pixels = 0,
+          darker = 0;
         for (let j = 0; j < 4; j++)
           for (let i = 0; i < 5; i++) {
             const vote = votes.get((y + j) * cols + x + i);
@@ -85,8 +87,12 @@ export class Changes {
             top = Math.min(vote.top, top);
             bottom = Math.max(vote.bottom, bottom);
             pixels += vote.pixels;
+            darker += vote.darker;
           }
         if (total >= 7) return true;
+        // Newly typed letters add ink. Replacing digits in a clock both
+        // removes and adds ink, even when several digits roll over at once.
+        if (Math.min(darker, pixels - darker) > pixels * 0.1) continue;
         const w = right - left + 1,
           h = bottom - top + 1;
         if (

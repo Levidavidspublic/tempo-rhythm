@@ -451,6 +451,15 @@ describe("the guide in a browser", () => {
         }
       }
       draw("");
+      c.font = "16px sans-serif";
+      c.fillText("12:59", 550, 20);
+      changes.sample(form, true);
+      c.fillStyle = "white";
+      c.fillRect(540, 0, 100, 30);
+      c.fillStyle = "black";
+      c.fillText("13:00", 550, 20);
+      const clock = [changes.sample(form), changes.sample(form), changes.sample(form)];
+      draw("");
       changes.sample(form, true);
       let count = 0;
       const sample = () => {
@@ -488,9 +497,10 @@ describe("the guide in a browser", () => {
         sample();
       }
       out.push(settle());
-      return out;
+      return { out, clock };
     });
-    expect(looks).toEqual([0, 1, 2, 3, 4]);
+    expect(looks.clock).toEqual([false, false, false]);
+    expect(looks.out).toEqual([0, 1, 2, 3, 4]);
     await p.close();
   });
   test("R1 blinks and a running video never trigger a look or interrupt voice", async () => {
