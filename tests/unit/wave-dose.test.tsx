@@ -806,6 +806,62 @@ describe.serial("what the third look found", () => {
   });
 });
 
+describe.serial("what the look at the small branch found", () => {
+  const FENCE = "```";
+  const memory = (...facts: string[]) => `Done.\n${FENCE}tempo-memory\n${JSON.stringify({ remember: facts.map((content) => ({ content })) })}\n${FENCE}`;
+  const kept = async (said: string, ...facts: string[]) => (await ask(said, memory(...facts), { cards: true })).proposals?.map((p) => p.payload.content);
+  const split = async (text: string, items: object[]) =>
+    (await withModel(JSON.stringify({ items: items.map((item) => ({ confidence: 0.95, ...item })) }), () =>
+      capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }),
+    )) as { proposals: { kind: string; title: string; payload: Record<string, unknown> }[]; later: string[] };
+
+  test("1: a second fact stays the second fact", async () => {
+    const said = "Remember that I take my medication at 8. I take my pill at 10.";
+    expect(await kept(said, "I take my pill at 10.")).toEqual(["I take my pill at 10."]);
+    expect(await kept(said, "I take my medication at 8.", "I take my pill at 10.")).toEqual(["I take my medication at 8.", "I take my pill at 10."]);
+  });
+  test("2: a sentence that is too long is cut at the length of the field", async () => {
+    const full = `I take my medication at 8 ${"a".repeat(1974)}`;
+    expect(await kept(`Remember that ${full}`, full)).toEqual([full]);
+    expect(await kept(`Remember that ${full}!`, full)).toEqual([full]);
+  });
+  test("3: a quote belongs to the sentence where it stands", async () => {
+    const text = "Take medication at 10. Take medication at 1";
+    const quote = "Take medication at 1";
+    const one = await split(text, [{ kind: "event", title: quote, quote, day: "tomorrow", start: "01:00" }]);
+    expect(one).toMatchObject({ proposals: [{ payload: { title: quote, startsAtMs: 1798153200000 } }], later: ["Take medication at 10."] });
+    const two = await split(text, ["Take medication at 10", quote].map((q) => ({ kind: "task", title: q, quote: q })));
+    expect([two.proposals.map((p) => p.payload.title), two.later]).toEqual([["Take medication at 10.", quote], []]);
+  });
+  test("4: a note keeps all of its quote", async () => {
+    const text = "- Take medication at 8.\n- Call home.";
+    expect(await split(text, [{ kind: "note", title: "Routine", quote: text }])).toMatchObject({ proposals: [{ kind: "page", title: "Routine", payload: { body: text } }], later: [] });
+    const both = "Take medication at 14:00. Call at 16:00.";
+    expect(await split(both, [{ kind: "note", title: "Routine", quote: both }])).toMatchObject({ proposals: [{ payload: { body: both } }], later: [] });
+  });
+  test("5: a case for a tablet stays, also in bold", async () => {
+    const text = "Buy a **tablet case** for the office";
+    const program = `root = Card("Plan","${text}")`;
+    expect(await ask("What first?", `Here.\n${FENCE}openui\n${program}\n${FENCE}`)).toMatchObject({ text: "Here.", artifact: { program } });
+  });
+  test("6: a question that one agent passes on to another gets its answer", async () => {
+    const seen: Seen[] = [];
+    const agents = ["helper", "other"].map((handle) => ({ id: handle, handle, kind: "webhook" }));
+    const messages = [
+      { id: "1", sender_kind: "human", sender_handle: null, body: "@other Plan the meeting.", mentions: ["other"] },
+      { id: "2", sender_kind: "agent", sender_handle: "other", body: "@helper Show my calendar.", mentions: ["helper"] },
+    ];
+    const db = fakeDb((name, op) => (name !== "room" ? undefined : op === "get" ? { room: { id: TASK, answer_rule: "all" }, agents, messages } : { ok: true }), seen);
+    for (const text of ["Meeting at 3.", "Buy a **tablet case** for the office"]) {
+      seen.length = 0;
+      const raw = JSON.stringify({ room: TASK, from: "helper", kind: "final", text });
+      const request = new Request("https://tempo.test/x", { method: "POST", headers: { [SIGNATURE_HEADER]: await signBody("s", raw) }, body: raw });
+      expect((await agentReplyRoute(request as never, db, async () => ({ u: A, secret: "s" }))).status).toBe(200);
+      expect(seen.filter((x) => x.op === "post").map((x) => x.a.body)).toEqual([text]);
+    }
+  });
+});
+
 describe.serial("several open turns of one agent", () => {
   const fixed = `${EN}\n${MORE_EN}`;
   /** A room that keeps its messages, and an outside agent that says "I am on it" and answers later. */
@@ -843,6 +899,14 @@ describe.serial("several open turns of one agent", () => {
       expect(await room.answer(second, "Yes, that is fine.")).toEqual([200, "Yes, that is fine."]);
       expect(await room.answer(first, "Yes, that is fine.")).toEqual([200, fixed]);
     });
+  test("7: a turn whose message is not there any more is not answered for another one", async () => {
+    const room = waiting();
+    await room.ask("Show my calendar.");
+    room.messages.shift();
+    await room.ask("I missed my pill");
+    expect(await room.answer(room.turns[0], "Meeting at 3.")).toEqual([503, "I missed my pill"]);
+    expect(await room.answer(room.turns[1], "Yes, that is fine.")).toEqual([200, fixed]);
+  });
   test("the error text of an agent that names a dose does not reach the room, at once or later", async () => {
     const room = waiting();
     await room.ask("Set a timer.");

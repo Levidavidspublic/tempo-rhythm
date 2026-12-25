@@ -10,7 +10,7 @@ export type Fact = { id: string; content: string };
 export type CoachContext = { memories: Fact[]; tasks: { id: string; title: string }[]; notes: { id: string; title: string }[] };
 
 export const EMPTY_COACH_CONTEXT: CoachContext = { memories: [], tasks: [], notes: [] };
-const MAX_FACT = 2000;
+export const MAX_FACT = 2000;
 const MAX_ITEMS = 3;
 
 /** The answer of the `context` operation. Rows without an id or a text are dropped. */

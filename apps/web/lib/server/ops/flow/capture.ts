@@ -5,7 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { doseSentence, doseTalk, isMedicineTask, namesMedicine, ownSentence, saysMedicine } from "../../../ai/dose";
+import { doseSentence, doseTalk, isMedicineTask, namesMedicine, ownSentences, saysMedicine } from "../../../ai/dose";
 import { ProviderError } from "../../../ai/provider";
 import {
   fail,
@@ -228,7 +228,7 @@ const CLOCK = new RegExp(
 function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext): ProposalItem {
   const { cal, today, projects } = ctx;
   // About a medicine the person's own sentence is the title, whatever the AI made of it.
-  const title = namesMedicine(quote) ? words(quote, 500) : words(saysMedicine(String(raw.title)) ? quote : raw.title, 200) || words(quote, 200);
+  const title = raw.kind !== "note" && namesMedicine(quote) ? words(quote, 500) : words(saysMedicine(String(raw.title)) ? quote : raw.title, 200) || words(quote, 200);
   const confidence = Math.min(1, sureness(raw));
   const base = { title, confidence, why: said(quote) };
   const day = readDay(raw.day, today);
@@ -290,6 +290,7 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
   const saved: Span[] = [];
   const seen = new Map<string, Span[]>();
   let about = Array.isArray(list) && !list.length;
+  const sentences = ownSentences(text);
   const notes = doseNotes(text).slice(0, MAX_CARDS);
   const noted = ({ start, end }: Span) => notes.some((n) => start < n.end && end > n.start);
   for (const { item, start, end } of notes) {
@@ -310,13 +311,12 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
       loose.push(...spans);
       continue;
     }
-    if (namesMedicine(quote)) {
-      // The AI may have quoted a part of it, or more. The card has the whole sentence, and only that.
-      const from = Math.max(text.lastIndexOf("\n", spans[0].start) + 1, 0);
-      const till = text.indexOf("\n", spans[0].end);
-      quote = ownSentence(text.slice(from, till < 0 ? undefined : till), quote)?.replace(BULLET, "") ?? quote;
-      const start = text.indexOf(quote, from);
-      spans.splice(0, 1, { start, end: start + quote.length });
+    // The AI may have quoted a part of the sentence, or more. The card has the whole one, and only that. A note keeps its quote.
+    const own = raw.kind !== "note" && sentences.find((o) => o.start < spans[0].end && o.end > spans[0].start);
+    if (own && namesMedicine(quote)) {
+      const bullet = BULLET.exec(own.text)?.[0].length ?? 0;
+      quote = own.text.slice(bullet);
+      spans.splice(0, 1, { start: own.start + bullet, end: own.end });
     }
     const item = toItem(raw, quote, text, ctx);
     const key = saves(item);

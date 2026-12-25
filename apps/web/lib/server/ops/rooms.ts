@@ -430,8 +430,9 @@ function newTurn(key: string): string {
 }
 
 /**
- * The talks that a late answer may belong to: the one of the turn it names, else of the message it names, else every
- * question that people put to this agent since its last answer. Null when there is none: nobody can say what was asked.
+ * The talks that a late answer may belong to: the one of the turn it names, else of the message it names. When it names
+ * neither: every message that was put to this agent since its last answer. Null when there is none, or when what it
+ * names is not here: then nobody can say what was asked.
  */
 function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?: string): string[][] | null {
   const { messages, agents } = snap;
@@ -440,14 +441,14 @@ function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?
     messages.find((m) => turn?.slice(24) === turnMark(turn?.slice(0, 24) ?? "", m.request_id ?? m.id)) ??
     messages.find((m) => m.id === messageId);
   if (asked) return [talkUpTo(messages, asked)];
-  if (messageId !== undefined) return null;
+  if (turnId !== undefined || messageId !== undefined) return null;
   const person = { kind: "human", handle: HUMAN } as const;
   const toThis = messages.filter(
     (m) =>
-      m.sender_kind === "human" &&
-      (m.mentions?.length
-        ? m.mentions.includes(handle)
-        : agents.length < 2 || pickTargets(snap, [], person).some((a) => a.handle === handle))
+      m.mentions?.includes(handle) ||
+      (m.sender_kind === "human" &&
+        !m.mentions?.length &&
+        (agents.length < 2 || pickTargets(snap, [], person).some((a) => a.handle === handle)))
   );
   if (!toThis.length) return null;
   const answered = messages.reduce((at, m, i) => (m.sender_handle === handle ? i : at), -1);

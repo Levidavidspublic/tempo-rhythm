@@ -15,7 +15,7 @@ Chat, Coach and "I'm stuck" then ask no model. In "I'm stuck" the answer has `al
 
 **B. What a model wrote and names a medicine goes.** `withoutMedicine` for a text, `saysMedicine` for one title, step, reason or memory. The whole sentence, list line, table or card goes. In a talk about a medicine "take it", "skip that one", "wait two hours" go too. There is no exemption for errands or for other people.
 
-Only the person's own words stay. On a page: every line that the page had before, letter by letter, set aside before anything is read. In a brain dump and a kept memory code puts the person's whole sentence about the medicine (`ownSentence`) where the model wrote its own words, so nothing has to be compared. A page draft that lost lines says so in its reason, never on the page.
+Only the person's own words stay. On a page: every line that the page had before, letter by letter, set aside before anything is read. In a brain dump and a kept memory code puts the person's whole sentence about the medicine (`ownSentences`) where the model wrote its own words, found by its place in the text. A note keeps all of its quote. A page draft that lost lines says so in its reason, never on the page.
 
 Every check reads a text through one function, `plain`: one form for each letter, a trademark sign as a space, the escapes of JSON as JSON reads them, and a Markdown mark both as nothing and as a space, each for itself.
 
@@ -25,7 +25,7 @@ Nothing left: one line, "I leave your medicine to you and your doctor."
 
 **Times in a brain dump.** One question: does the person's sentence hold a digit, noon, midnight, or an hour in words? Then day and time stay as the model gave them, and the person sees the card, with their own sentence as its title, before anything is saved. If not, there is no time.
 
-**A late answer of a webhook agent.** One agent can have several open turns, each for its own message. The callback names its turn, and the end of a turn id is a short hash of its start and its message (`newTurn` in `rooms.ts`), so the check reads the talk up to that message. Without a turn it can read, `messageId` says it, and without that every question that was put to this agent since its last answer counts. When nothing was asked of it, or the talk cannot be read, nothing is posted and the agent gets 503, so it can try again.
+**A late answer of a webhook agent.** One agent can have several open turns, each for its own message. The callback names its turn, and the end of a turn id is a short hash of its start and its message (`newTurn` in `rooms.ts`), so the check reads the talk up to that message. Without a turn it can read, `messageId` says it, and without that every message that was put to this agent since its last answer counts, also from another agent. When nothing was asked of it, when the turn or message it names is not there, or when the talk cannot be read, nothing is posted and the agent gets 503, so it can try again.
 
 **A new place where a model's words reach a person must call B itself**, and A when a person asks something there.
 

@@ -26,6 +26,7 @@ import {
   memoryMessage,
   parseCoachContext,
   askedToRemember,
+  MAX_FACT,
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
@@ -407,8 +408,8 @@ export async function chatOp(
       // A fact about a medicine is kept in the person's own sentence, or not at all.
       (content) => {
         if (!saysMedicine(content, said)) return content;
-        const sentence = ownSentence(text);
-        return sentence && (askedToRemember(sentence) ?? sentence);
+        const sentence = ownSentence(text, content);
+        return sentence && (askedToRemember(sentence) ?? sentence).slice(0, MAX_FACT);
       }
     );
     const came = withoutOpenCard(memory.text);
