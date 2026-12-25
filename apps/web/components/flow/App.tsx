@@ -433,7 +433,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       onClickCapture={(event) => {
         // A second tap can land on Sign out as the phone panel disappears.
         const tap = lastClose.current;
-        if (!tap || !event.detail || performance.now() > tap.until) return;
+        if (panel === "open" || !tap || !event.detail || performance.now() > tap.until) return;
         const { left, right, top, bottom } = tap.rect;
         if (event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom) {
           event.preventDefault();

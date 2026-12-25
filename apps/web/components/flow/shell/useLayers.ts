@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 type Dialog = "find" | "more" | "mailbox";
 type Layers = { coach?: boolean; dialog?: Dialog };
@@ -42,6 +42,13 @@ export function useLayers() {
     }
     set(next);
   }, []);
+  // A desktop pane becomes a covering layer at the phone breakpoint.
+  // Wait for any dialog above it to close before adding its own Back entry.
+  useLayoutEffect(() => {
+    if (!narrow || !desktop.current || !layers.coach || layers.dialog) return;
+    desktop.current = false;
+    history.pushState({ tempo: { coach: true, depth: 1 } }, "");
+  }, [narrow, layers]);
   const close = () => {
     if (history.state?.tempo) history.back();
     else {
