@@ -1388,6 +1388,12 @@ export const steps: AreaStep[] = [
             await control(page, action).click();
             await page.getByText("This record changed or expired. Reload to continue.").waitFor();
             assert.deepEqual(await read(), saved);
+            await expect(page.locator(".saved")).toHaveCount(0);
+            // Recover from the intentional conflict before using the menu again.
+            await page.locator("#flow-error").getByRole("button", { name: "Reload" }).click();
+            await page.locator(ready).waitFor();
+            await expect(page.locator("#flow-error")).toHaveCount(0);
+            await expect(page.locator('[data-task="' + task.id + '"]')).toHaveCount(clear ? 1 : 0);
           }
         }
       } finally {
