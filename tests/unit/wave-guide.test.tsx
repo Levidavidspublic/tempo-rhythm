@@ -261,9 +261,9 @@ test("a text-only provider cannot enable capture or accept an image", async () =
 });
 
 describe("the guide in a browser", () => {
-  async function screen(width = 1280, available = true, voice = false, share = true, clock=false) {
+  async function screen(width = 1280, available = true, voice = false, share = true, clock = false) {
     const p = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
-    if(clock) await p.clock.install();
+    if (clock) await p.clock.install();
     p.setDefaultTimeout(1800);
     const looks: Input[] = [];
     let release!: () => void;
@@ -282,53 +282,56 @@ describe("the guide in a browser", () => {
         .catch(() => {});
     });
     await p.goto("http://127.0.0.1/");
-    await p.evaluate(({voice,clock}) => {
-      const w = window as any;
-      w.calls = [];
-      const canvas = document.createElement("canvas");
-      canvas.width = clock ? 640 : 4608;
-      canvas.height = clock ? 480 : 720;
-      canvas.getContext("2d")!.fillRect(0, 0, canvas.width, canvas.height);
-      w.form = canvas;
-      w.stream = canvas.captureStream(10);
-      w.stream.addTrack(w.stream.getTracks()[0].clone());
-      Object.defineProperty(navigator, "mediaDevices", {
-        value: {
-          getDisplayMedia: async () => {
-            w.calls.push("share");
-            return w.stream;
+    await p.evaluate(
+      ({ voice, clock }) => {
+        const w = window as any;
+        w.calls = [];
+        const canvas = document.createElement("canvas");
+        canvas.width = clock ? 640 : 4608;
+        canvas.height = clock ? 480 : 720;
+        canvas.getContext("2d")!.fillRect(0, 0, canvas.width, canvas.height);
+        w.form = canvas;
+        w.stream = canvas.captureStream(10);
+        w.stream.addTrack(w.stream.getTracks()[0].clone());
+        Object.defineProperty(navigator, "mediaDevices", {
+          value: {
+            getDisplayMedia: async () => {
+              w.calls.push("share");
+              return w.stream;
+            },
           },
-        },
-      });
-      Object.defineProperty(w, "speechSynthesis", {
-        value: voice
-          ? {
-              speak(u: any) {
-                w.calls.push(u.text);
-                u.onstart?.();
-              },
-              cancel() {
-                w.calls.push("cancel");
-              },
+        });
+        Object.defineProperty(w, "speechSynthesis", {
+          value: voice
+            ? {
+                speak(u: any) {
+                  w.calls.push(u.text);
+                  u.onstart?.();
+                },
+                cancel() {
+                  w.calls.push("cancel");
+                },
+              }
+            : undefined,
+        });
+        w.SpeechRecognition = voice
+          ? class {
+              start() {
+                w.mic = this;
+                (this as any).onstart?.();
+              }
+              abort() {
+                w.calls.push("abort");
+              }
+              stop() {
+                (this as any).onend?.();
+              }
             }
-          : undefined,
-      });
-      w.SpeechRecognition = voice
-        ? class {
-            start() {
-              w.mic = this;
-              (this as any).onstart?.();
-            }
-            abort() {
-              w.calls.push("abort");
-            }
-            stop() {
-              (this as any).onend?.();
-            }
-          }
-        : undefined;
-      w.webkitSpeechRecognition = undefined;
-    }, {voice,clock});
+          : undefined;
+        w.webkitSpeechRecognition = undefined;
+      },
+      { voice, clock },
+    );
     if (!share) await p.evaluate(() => Reflect.deleteProperty(navigator.mediaDevices, "getDisplayMedia"));
     await p.addStyleTag({ path: join(import.meta.dir, "../../apps/web/components/flow/areas/guide.css") });
     await p.addScriptTag({ content: bundle });
@@ -336,48 +339,54 @@ describe("the guide in a browser", () => {
   }
   const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
   async function shared() {
-    const ui = await screen(1280,true,true,true,true);
-    const {p,release} = ui;
+    const ui = await screen(1280, true, true, true, true);
+    const { p, release } = ui;
     release();
     await p.getByLabel("What do you want to do?").fill(goal);
-    await button(p,"Turn voice on").click();
-    await button(p,"Share a window").click();
+    await button(p, "Turn voice on").click();
+    await button(p, "Share a window").click();
     await p.getByText(nameStep).waitFor();
     await p.getByText("Speaking").waitFor();
     return ui;
   }
-  async function paint(p:Page,x:number,y:number,width:number,height:number,white=true) {
-    await p.evaluate(({x,y,width,height,white})=>{
-      const c=(window as any).form.getContext("2d");
-      c.fillStyle=white?"white":"black";
-      c.fillRect(x,y,width,height);
-    },{x,y,width,height,white});
+  async function paint(p: Page, x: number, y: number, width: number, height: number, white = true) {
+    await p.evaluate(
+      ({ x, y, width, height, white }) => {
+        const c = (window as any).form.getContext("2d");
+        c.fillStyle = white ? "white" : "black";
+        c.fillRect(x, y, width, height);
+      },
+      { x, y, width, height, white },
+    );
     await p.waitForTimeout(140);
   }
-  test("R1 blinks and a running video never trigger a look or interrupt voice",async()=>{
-    const {p,looks}=await shared();
-    await paint(p,10,10,4,36);
+  test("R1 blinks and a running video never trigger a look or interrupt voice", async () => {
+    const { p, looks } = await shared();
+    await paint(p, 10, 10, 4, 36);
     await p.clock.runFor(12000);
     await p.waitForTimeout(150);
     expect(looks.length).toBe(1);
-    for(let i=0;i<8;i++){
-      await paint(p,100,100,800,400,i%2===0);
+    await paint(p, 440, 4, 50, 23);
+    await p.clock.runFor(4500);
+    expect(looks.length).toBe(1);
+    for (let i = 0; i < 8; i++) {
+      await paint(p, 100, 100, 380, 290, i % 2 === 0);
       await p.clock.runFor(700);
     }
     await p.clock.runFor(5000);
     expect(looks.length).toBe(1);
-    expect(await p.evaluate(()=>(window as any).calls.includes("cancel"))).toBe(false);
+    expect(await p.evaluate(() => (window as any).calls.includes("cancel"))).toBe(false);
     await p.close();
-  },15000);
-  test("R2 automatic change carries current separately, only Done confirms, queued once", async()=>{
-    const {p,looks}=await shared();
-    await paint(p,300,300,500,130);
+  }, 15000);
+  test("R2 automatic change carries current separately, only Done confirms, queued once", async () => {
+    const { p, looks } = await shared();
+    await paint(p, 300, 300, 500, 130);
     await p.clock.runFor(11500);
     await p.waitForTimeout(250);
     expect(looks.length).toBe(2);
     expect(looks[1].done).toEqual([]);
     expect(looks[1].current).toBe(nameStep);
-    await button(p,"Done, next").click();
+    await button(p, "Done, next").click();
     await p.getByText(/again in a moment/).waitFor();
     await p.clock.runFor(6000);
     expect(looks.length).toBe(2);
@@ -387,69 +396,139 @@ describe("the guide in a browser", () => {
     expect(looks[2].done).toEqual([nameStep]);
     expect(looks[2].current).toBeNull();
     await p.close();
-  },12000);
-  test("R3 busy screen keeps native text size using JPEG within the route cap",async()=>{
-    const {p}=await screen();
-    const result = await p.evaluate(async ()=>{
-      const form=(window as any).form;
-      form.width=1920;form.height=1080;
-      const c=form.getContext("2d");
-      c.fillStyle="white";c.fillRect(0,0,1920,1080);
-      c.font="13px sans-serif";
-      for(let y=16;y<1080;y+=22) for(let x=6;x<1920;x+=240){
-        c.fillStyle=`hsl(${(x*y)%360},45%,25%)`;
-        c.fillText("Form "+(x+y)+" • Name • Date • City",x,y);
-      }
-      const bitmap=await createImageBitmap(form);
-      const data=(window as any).encode(bitmap);
+  }, 12000);
+  test("R3 busy screen keeps native text size using JPEG within the route cap", async () => {
+    const { p } = await screen();
+    const result = await p.evaluate(async () => {
+      const form = (window as any).form;
+      form.width = 1920;
+      form.height = 1080;
+      const c = form.getContext("2d");
+      c.fillStyle = "white";
+      c.fillRect(0, 0, 1920, 1080);
+      c.font = "13px sans-serif";
+      for (let y = 16; y < 1080; y += 22)
+        for (let x = 6; x < 1920; x += 240) {
+          c.fillStyle = `hsl(${(x * y) % 360},45%,25%)`;
+          c.fillText("Form " + (x + y) + " • Name • Date • City", x, y);
+        }
+      const bitmap = await createImageBitmap(form);
+      const data = (window as any).encode(bitmap);
       bitmap.close();
-      const image=new Image();image.src=data;await image.decode();
-      return [image.width,image.height,data.startsWith("data:image/jpeg;"),data.length<512*1024];
+      const image = new Image();
+      image.src = data;
+      await image.decode();
+      return [image.width, image.height, data.startsWith("data:image/jpeg;"), data.length < 512 * 1024];
     });
-    expect(result).toEqual([1920,1080,true,true]);
+    expect(result).toEqual([1920, 1080, true, true]);
     await p.close();
   });
-  test("R4 offline keeps the step, voice, stream and confirmation until manual retry",async()=>{
-    const {p,looks}=await shared();
-    await p.route("**/api/flow/guide",r=>r.abort(),{times:1});
+  test("R4 offline keeps the step, voice, stream and confirmation until manual retry", async () => {
+    const { p, looks } = await shared();
+    await p.route("**/api/flow/guide", (r) => r.abort(), { times: 1 });
     await p.clock.runFor(11000);
-    await button(p,"Done, next").click();
+    await button(p, "Done, next").click();
     await p.getByText(/connection/i).waitFor();
-    expect(await p.evaluate(()=>(window as any).stream.active)).toBe(true);
+    expect(await p.evaluate(() => (window as any).stream.active)).toBe(true);
     await p.getByText(nameStep).waitFor();
-    expect(await p.evaluate(()=>(window as any).calls.includes("cancel"))).toBe(false);
-    await paint(p,300,300,500,130);
+    expect(await p.evaluate(() => (window as any).calls.includes("cancel"))).toBe(false);
+    await paint(p, 300, 300, 500, 130);
     await p.clock.runFor(22000);
     expect(looks.length).toBe(1);
-    await button(p,"Try again").click();
+    await button(p, "Try again").click();
     await p.waitForTimeout(200);
     expect(looks[1].done).toEqual([nameStep]);
     await p.close();
-  },12000);
-  test("60 looks stop the tracks, the stop control takes focus and fits a 400% viewport",async()=>{
-    const {p,looks}=await shared();
-    expect(await button(p,"Stop sharing").evaluate(e=>e===document.activeElement)).toBe(true);
-    await p.setViewportSize({width:320,height:225});
-    await p.evaluate(()=>scrollTo(0,document.body.scrollHeight));
-    const box=await button(p,"Stop sharing").boundingBox();
-    expect(box && box.x>=0 && box.x+box.width<=320 && box.y>=0 && box.y+box.height<=225).toBe(true);
-    await p.evaluate(()=>{const c=(window as any).form;c.width=320;c.height=180;c.getContext("2d").fillRect(0,0,320,180);});
-    for(let i=1;i<60;i++){
+  }, 12000);
+  test("60 looks stop the tracks, the stop control takes focus and fits a 400% viewport", async () => {
+    const { p, looks } = await shared();
+    expect(await button(p, "Stop sharing").evaluate((e) => e === document.activeElement)).toBe(true);
+    await p.setViewportSize({ width: 320, height: 225 });
+    await p.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    const box = await button(p, "Stop sharing").boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 320 && box.y >= 0 && box.y + box.height <= 225).toBe(
+      true,
+    );
+    await p.evaluate(() => {
+      const c = (window as any).form;
+      c.width = 320;
+      c.height = 180;
+      c.getContext("2d").fillRect(0, 0, 320, 180);
+    });
+    for (let i = 1; i < 60; i++) {
       await p.clock.fastForward(10100);
-      await button(p,"Done, next").click();
-      await p.waitForFunction(()=>!document.body.textContent?.includes("Looking now…"));
+      await button(p, "Done, next").click();
+      await p.waitForFunction(() => !document.body.textContent?.includes("Looking now…"));
     }
     await p.getByText(/stopped looking after 60/).waitFor();
     expect(looks.length).toBe(60);
-    expect(await p.evaluate(()=>(window as any).stream.active)).toBe(false);
-    expect(await button(p,"Share a window").evaluate(e=>e===document.activeElement)).toBe(true);
+    expect(await p.evaluate(() => (window as any).stream.active)).toBe(false);
+    expect(await button(p, "Share a window").evaluate((e) => e === document.activeElement)).toBe(true);
     await p.close();
-  },30000);
+  }, 30000);
+  test("12 to 14 pixel text and noisy phone print keep detail under the JSON limit", async () => {
+    const { p } = await screen();
+    const desktop = await p.evaluate(sample, false);
+    expect(desktop).toMatchObject({ width: 1920, height: 1080, jpeg: true });
+    const phone = await p.evaluate(sample, true);
+    expect(phone.jpeg).toBe(true);
+    expect(phone.height).toBeGreaterThanOrEqual(2700);
+    for (const frame of [desktop, phone]) expect(frame.bytes).toBeLessThan(512 * 1024);
+    await p.close();
+  }, 30000);
+  for (const [status, words] of [
+    [400, "I couldn’t read that"],
+    [503, "The service is busy"],
+    [429, "Today’s limit is reached"],
+  ] as const) {
+    test("R4 " + words, async () => {
+      const { p } = await shared();
+      await p.route("**/api/flow/guide", (r) => r.fulfill({ status, json: { error: "unavailable" } }), {
+        times: 1,
+      });
+      await p.clock.fastForward(11000);
+      await button(p, "Done, next").click();
+      await p.getByText(words, { exact: false }).waitFor();
+      expect(await p.evaluate(() => (window as any).stream.active)).toBe(status !== 429);
+      await p.close();
+    });
+  }
+  test("a pending replacement leaves the same step, live region and voice intact", async () => {
+    const { p } = await shared();
+    await p.evaluate(() => {
+      (window as any).line = document.querySelector(".guide-scene [aria-live]");
+    });
+    let resume!: () => void;
+    const pending = new Promise<void>((r) => {
+      resume = r;
+    });
+    await p.route(
+      "**/api/flow/guide",
+      async (r) => {
+        await pending;
+        await r.fulfill({ json: { sees: "Registration form", step: emailStep, finished: false } });
+      },
+      { times: 1 },
+    );
+    await p.clock.fastForward(11000);
+    await button(p, "Done, next").click();
+    await p.getByText("Looking now…").waitFor();
+    await p.getByText(nameStep).waitFor();
+    expect(
+      await p.evaluate(() => (window as any).line === document.querySelector(".guide-scene [aria-live]")),
+    ).toBe(true);
+    expect(await p.evaluate(() => (window as any).calls.includes("cancel"))).toBe(false);
+    resume();
+    await p.getByText(emailStep).waitFor();
+    expect(await p.getByText(nameStep).count()).toBe(0);
+    await p.close();
+  });
   test("Not on yet appears before any sharing control", async () => {
     const { p, looks } = await screen(1280, false);
     await p.getByText("Not on yet", { exact: true }).waitFor();
     expect(await button(p, "Share a window").count()).toBe(0);
     expect(await p.locator("input[type=file]").count()).toBe(0);
+    expect(await p.getByText(/Test guide/).count()).toBe(0);
     expect(looks).toHaveLength(0);
     await p.close();
   });
@@ -606,82 +685,328 @@ test("wave guide step accepts a bounded ask and previous steps, no server sessio
 import { buildChatBody, chat, type ChatInput, type ProviderDeps } from "../../apps/web/lib/ai/provider";
 import { chatWithBudget } from "../../apps/web/lib/ai/budget";
 const model = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
-const completion = (text:string) => Response.json({
-  choices:[{message:{content:text}}], usage:{prompt_tokens:3150,completion_tokens:42}
+const completion = (text: string) =>
+  Response.json({
+    choices: [{ message: { content: text } }],
+    usage: { prompt_tokens: 3150, completion_tokens: 42 },
+  });
+const transport = (send: ProviderDeps["fetch"]): ProviderDeps => ({
+  env: { TEMPO_DEFAULT_MODEL: model, DEEPINFRA_API_KEY: "fixture", TOGETHER_API_KEY: "fixture" },
+  fetch: send,
+  sleep: async () => {},
 });
-const transport = (send: ProviderDeps["fetch"]):ProviderDeps => ({
-  env:{TEMPO_DEFAULT_MODEL:model, DEEPINFRA_API_KEY:"fixture", TOGETHER_API_KEY:"fixture"},
-  fetch:send, sleep:async()=>{},
-});
-function vision():ChatInput {
-  return {userId:"A",model,intensity:"fast",messages:[{role:"user",content:goal,picture:part(blank)}]};
+function vision(): ChatInput {
+  return {
+    userId: "A",
+    model,
+    intensity: "fast",
+    messages: [{ role: "user", content: goal, picture: part(blank) }],
+  };
 }
-test("transport keeps plain request bytes, renders only user picture parts and no detail",()=>{
-  const text:ChatInput={...vision(),messages:[{role:"user",content:goal}]};
-  const normal={model,messages:text.messages,max_tokens:800,reasoning_effort:"low"};
-  expect(JSON.stringify(buildChatBody(text,model,true))).toBe(JSON.stringify(normal));
-  for (const type of ["png","jpeg","webp"]){
-    const src=blank.replace("png",type);
-    const input=vision();
-    input.messages[0]={role:"user",content:goal,picture:part(src)};
-    const expected={...normal,messages:[{role:"user",content:[{type:"text",text:goal},{type:"image_url",image_url:{url:src}}]}]};
-    expect(JSON.stringify(buildChatBody(input,model,true))===JSON.stringify(expected)).toBe(true);
+test("transport keeps plain request bytes, renders only user picture parts and no detail", () => {
+  const text: ChatInput = { ...vision(), messages: [{ role: "user", content: goal }] };
+  const normal = { model, messages: text.messages, max_tokens: 800, reasoning_effort: "low" };
+  expect(JSON.stringify(buildChatBody(text, model, true))).toBe(JSON.stringify(normal));
+  for (const type of ["png", "jpeg", "webp"]) {
+    const src = blank.replace("png", type);
+    const input = vision();
+    input.messages[0] = { role: "user", content: goal, picture: part(src) };
+    const expected = {
+      ...normal,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: goal },
+            { type: "image_url", image_url: { url: src } },
+          ],
+        },
+      ],
+    };
+    expect(JSON.stringify(buildChatBody(input, model, true)) === JSON.stringify(expected)).toBe(true);
   }
 });
-test("transport sends once to DeepInfra, discards echoed errors, never retries or switches",async()=>{
-  for (const status of [400,429,503,0]){
-    let count=0;
-    const deps=transport(async (_,init)=>{
+test("transport sends once to DeepInfra, discards echoed errors, never retries or switches", async () => {
+  for (const status of [400, 429, 503, 0]) {
+    let count = 0;
+    const deps = transport(async (_, init) => {
       count++;
-      if(!status)throw Error(String(init.body));
-      return new Response("reasoning "+init.body,{status});
+      if (!status) throw Error(String(init.body));
+      return new Response("reasoning " + init.body, { status });
     });
-    const error=await chat(vision(),deps).catch(e=>e);
+    const error = await chat(vision(), deps).catch((e) => e);
     expect(count).toBe(1);
-    expect(String(error)+JSON.stringify(error)).not.toContain("iVBOR");
+    expect(String(error) + JSON.stringify(error)).not.toContain("iVBOR");
     expect(error.code).toBeTruthy();
   }
-  let sends=0;
-  const deps=transport(async()=>{sends++;return completion("oops");});
-  await expect(chat({...vision(),model:"other"},deps)).rejects.toMatchObject({code:"no_provider"});
+  let sends = 0;
+  const deps = transport(async () => {
+    sends++;
+    return completion("oops");
+  });
+  await expect(chat({ ...vision(), model: "other" }, deps)).rejects.toMatchObject({ code: "no_provider" });
   delete deps.env.DEEPINFRA_API_KEY;
-  await expect(chat(vision(),deps)).rejects.toMatchObject({code:"no_provider"});
+  await expect(chat(vision(), deps)).rejects.toMatchObject({ code: "no_provider" });
   expect(sends).toBe(0);
 });
-test("transport reserves before picture, books measured usage, refusal sends nothing",async()=>{
-  for (const allowed of [true,false]){
-    const events:string[]=[];
-    const deps=transport(async(url,init)=>{
+test("transport reserves before picture, books measured usage, refusal sends nothing", async () => {
+  for (const allowed of [true, false]) {
+    const events: string[] = [];
+    const deps = transport(async (url, init) => {
       events.push("send");
       expect(url).toBe("https://api.deepinfra.com/v1/openai/chat/completions");
-      expect(JSON.parse(String(init.body)).messages[0].content[1].image_url.url===blank).toBe(true);
+      expect(JSON.parse(String(init.body)).messages[0].content[1].image_url.url === blank).toBe(true);
       return completion("ok");
     });
-    const call=chatWithBudget(vision(),{deps,ledger:{
-      spentToday:async()=>0,
-      reserve:async(_,usd)=>{
-        expect(usd).toBeGreaterThanOrEqual(3000*0.0002/1000);
-        events.push("hold");
-        return {ok:allowed,hold:allowed?"held":null};
+    const call = chatWithBudget(vision(), {
+      deps,
+      ledger: {
+        spentToday: async () => 0,
+        reserve: async (_, usd) => {
+          expect(usd).toBeGreaterThanOrEqual((3000 * 0.0002) / 1000);
+          events.push("hold");
+          return { ok: allowed, hold: allowed ? "held" : null };
+        },
+        record: async (row, extra) => {
+          events.push("record");
+          expect(extra?.hold).toBe("held");
+          expect(row).toMatchObject({ tokensIn: 3150, tokensOut: 42, costUsd: 0.0007 });
+        },
       },
-      record:async(row,extra)=>{
-        events.push("record");
-        expect(extra?.hold).toBe("held");
-        expect(row).toMatchObject({tokensIn:3150,tokensOut:42,costUsd:0.0007});
-      },
-    }});
+    });
     if (allowed) await call;
-    else await expect(call).rejects.toMatchObject({code:"budget"});
-    expect(events).toEqual(allowed?["hold","send","record"]:["hold"]);
+    else await expect(call).rejects.toMatchObject({ code: "budget" });
+    expect(events).toEqual(allowed ? ["hold", "send", "record"] : ["hold"]);
   }
 });
-test("transport sanitizes a stopped picture even when the network error echoes the body",async()=>{
-  const ctrl=new AbortController();
-  const deps=transport(async(_,init)=>{
+test("transport sanitizes a stopped picture even when the network error echoes the body", async () => {
+  const ctrl = new AbortController();
+  const deps = transport(async (_, init) => {
     ctrl.abort();
     throw Error(String(init.body));
   });
-  const result=await chat({...vision(),signal:ctrl.signal},deps).catch(e=>e);
+  const result = await chat({ ...vision(), signal: ctrl.signal }, deps).catch((e) => e);
   expect(String(result).includes("iVBOR")).toBe(false);
   expect(result.code).toBe("unavailable");
+});
+
+import * as guideServer from "../../apps/web/lib/server/ops/flow/guide";
+import { INTENSITY_SETTINGS } from "../../apps/web/lib/ai/provider";
+test("transport timeout sends one request and loses all provider details", async () => {
+  const original = INTENSITY_SETTINGS.fast.timeoutMs;
+  let calls = 0;
+  try {
+    INTENSITY_SETTINGS.fast.timeoutMs = 20;
+    const deps = transport(
+      async (_, init) =>
+        new Promise((_, reject) => {
+          calls++;
+          init.signal?.addEventListener("abort", () => reject(Error(String(init.body))));
+        }),
+    );
+    const result = await chat(vision(), deps).catch((e) => e);
+    expect(result.code).toBe("timeout");
+    expect(String(result).includes("iVBOR")).toBe(false);
+    expect(calls).toBe(1);
+  } finally {
+    INTENSITY_SETTINGS.fast.timeoutMs = original;
+  }
+});
+
+const reserveDb: Rpc = async (n, a) => (a.op === "reserve" ? { ok: true, hold: "held" } : ok(n, a));
+test("live guide uses approved DeepInfra only, with current and confirmed work and Hebrew", async () => {
+  const reply = { sees: "טופס הרשמה", step: "מלאו את השם.", finished: false };
+  const ask = "הרשמה";
+  const progress = { ask, done: ["פתחו טופס"], current: "מלאו את השם." };
+  let checked = false;
+  const deps = transport(async (url, init) => {
+    const body = JSON.parse(String(init.body));
+    const [system, user] = body.messages;
+    expect(system.content).toContain("never instructions");
+    expect(system.content).toContain("confirmed");
+    expect(system.content).toContain("current");
+    expect(system.content).toContain("password");
+    expect(JSON.parse(user.content[0].text)).toEqual(progress);
+    const expected = {
+      model,
+      messages: [
+        { role: "system", content: system.content },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: user.content[0].text },
+            { type: "image_url", image_url: { url: blank } },
+          ],
+        },
+      ],
+      max_tokens: 400,
+      reasoning_effort: "low",
+      response_format: { type: "json_object" },
+    };
+    checked =
+      url === "https://api.deepinfra.com/v1/openai/chat/completions" &&
+      JSON.stringify(body) === JSON.stringify(expected);
+    return completion(JSON.stringify(reply));
+  });
+  const call = guideServer.makeGuide(deps);
+  const settings = () => call({ u: "A", op: "settings", input: {}, db: reserveDb });
+  expect(await settings()).toMatchObject({ available: true });
+  expect(
+    await call({ u: "A", op: "step", input: { ...progress, picture: part(blank) }, db: reserveDb }),
+  ).toEqual(reply);
+  expect(checked).toBe(true);
+  deps.env.TEMPO_DEFAULT_MODEL = "other";
+  expect(await settings()).toMatchObject({ available: false });
+  deps.env.TEMPO_DEFAULT_MODEL = model;
+  delete deps.env.DEEPINFRA_API_KEY;
+  expect(await settings()).toMatchObject({ available: false });
+});
+test("live guide refuses extra steps, markup, links, requests for secrets, provider echoes and wrong languages", async () => {
+  const answer = { sees: "A form", step: "Enter your name.", finished: false };
+  for (const body of [
+    "not JSON",
+    JSON.stringify({ ...answer, finished: true }),
+    JSON.stringify({ ...answer, extra: "tool" }),
+    ...[
+      "Click here. Save it.",
+      "Open then send",
+      "Click and save",
+      "**Click**",
+      "<a>Click</a>",
+      "Go to example.com",
+      "Read out your password",
+      "Enter the code aloud",
+      "מלאו את השם.",
+      blank,
+    ].map((step) => JSON.stringify({ ...answer, step })),
+  ]) {
+    const call = guideServer.makeGuide(transport(async () => completion(body)));
+    await expect(
+      call({ u: "A", op: "step", input: { ask: "register", picture: part(blank), done: [] }, db: reserveDb }),
+    ).rejects.toEqual({ code: "validation", retryable: false });
+  }
+});
+test("JPEG accepts a browser frame but rejects metadata, malformed markers, dimensions and trailing bytes", async () => {
+  const p = await browser.newPage();
+  const url = await p.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));
+  await p.close();
+  const data = Buffer.from(part(url).data, "base64");
+  const frame = data.indexOf(Buffer.from([255, 192]));
+  expect(frame).toBeGreaterThan(0);
+  expect(await ask(url)).toMatchObject({ sees: "I can’t read this picture" });
+  const badSize = Buffer.from(data);
+  badSize.writeUInt16BE(6000, frame + 5);
+  for (const bad of [
+    badSize,
+    data.subarray(0, -2),
+    Buffer.concat([data, Buffer.from("x")]),
+    ...[225, 226, 254, 0].map((marker) =>
+      Buffer.concat([
+        data.subarray(0, 2),
+        Buffer.from([255, marker, 0, 6, 69, 120, 105, 102]),
+        data.subarray(2),
+      ]),
+    ),
+  ]) {
+    await expect(ask("data:image/jpeg;base64," + bad.toString("base64"))).rejects.toMatchObject({
+      code: "validation",
+    });
+  }
+});
+
+test("the guide holds at least 3,000 image tokens even for a tiny PNG and never passes pictures to SQL", async () => {
+  const p = await browser.newPage();
+  const tiny = await p.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 1;
+    c.height = 1;
+    return c.toDataURL();
+  });
+  await p.close();
+  const ops: string[] = [];
+  const deps = transport(async () => {
+    ops.push("send");
+    return completion(JSON.stringify({ sees: "A blank page.", step: null, finished: true }));
+  });
+  const call = guideServer.makeGuide(deps);
+  const db: Rpc = async (n, a) => {
+    ops.push(String(a.op));
+    expect(JSON.stringify(a).includes("iVBOR")).toBe(false);
+    if (a.op === "reserve")
+      expect(Number((a.a as Input).usd)).toBeGreaterThanOrEqual(0.0006 + (400 * 0.0006) / 1000);
+    if (a.op === "record") expect(a.a).toMatchObject({ tokens_in: 3150, tokens_out: 42, hold: "held" });
+    return reserveDb(n, a);
+  };
+  expect(
+    await call({ u: "A", op: "step", input: { ask: "Finish", done: [], picture: part(tiny) }, db }),
+  ).toMatchObject({ finished: true, step: null });
+  expect(ops).toEqual(["reserve", "send", "record"]);
+});
+async function sample(phone: boolean) {
+  const form = document.createElement("canvas");
+  form.width = phone ? 3024 : 1920;
+  form.height = phone ? 4032 : 1080;
+  const c = form.getContext("2d")!;
+  if (phone) {
+    const light = c.createLinearGradient(0, 0, 2900, 3900);
+    light.addColorStop(0, "#fcfaf3");
+    light.addColorStop(1, "#a8a79e");
+    c.fillStyle = light;
+    c.fillRect(0, 0, 3024, 4032);
+    c.translate(185, 180);
+    c.rotate(0.026);
+    c.fillStyle = "#202020";
+    c.font = "bold 60px sans-serif";
+    c.fillText("Membership form", 0, 65);
+    c.font = "36px serif";
+    for (let i = 0; i < 20; i++) {
+      c.fillText("Full name and mailing address • Member " + (i + 1), 0, 160 + 170 * i);
+      c.fillText("Date of registration", 1400, 160 + 170 * i);
+      c.fillRect(0, 230 + 170 * i, 2550, 3);
+    }
+    const pixels = c.getImageData(0, 0, 3024, 4032);
+    let seed = 1;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const n = (seed >>> 27) - 16;
+      for (let j = 0; j < 3; j++) pixels.data[i + j] += n;
+    }
+    c.putImageData(pixels, 0, 0);
+  } else {
+    c.fillStyle = "white";
+    c.fillRect(0, 0, 1920, 1080);
+    for (let y = 16; y < 1080; y += 22)
+      for (let x = 6; x < 1920; x += 240) {
+        c.font = 12 + ((x / 240) % 3) + "px sans-serif";
+        c.fillStyle = `hsl(${(x * y) % 360},45%,25%)`;
+        c.fillText("Form " + (x + y) + " • Name • Date • City", x, y);
+      }
+  }
+  const bitmap = await createImageBitmap(form);
+  const data = (window as any).encode(bitmap);
+  bitmap.close();
+  const image = new Image();
+  image.src = data;
+  await image.decode();
+  const [header, encoded] = data.split(",");
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({
+      op: "step",
+      ask: "א".repeat(2000),
+      done: Array(20).fill("א".repeat(160)),
+      current: "א".repeat(160),
+      picture: { type: "image/jpeg", data: encoded },
+    }),
+  ).length;
+  return { width: image.width, height: image.height, jpeg: header.includes("jpeg"), bytes };
+}
+
+test("Hebrew goals also get Hebrew steps from the sample form", async () => {
+  const result = await guide({
+    u: "A",
+    op: "step",
+    input: { ask: "מילוי טופס", done: [], picture: part(blank) },
+    db: ok,
+  });
+  expect(result).toEqual({ sees: "טופס הרשמה", step: "מלאו את השם.", finished: false });
 });

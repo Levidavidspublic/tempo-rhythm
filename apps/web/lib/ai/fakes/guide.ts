@@ -2,11 +2,17 @@
 import { inflateSync } from "node:zlib";
 import { FAKE_REPLIES } from "../fake-replies";
 
+const reply = (sees: string, step: string | null) =>
+  JSON.stringify({ sees, step, finished: step === null });
 export const guideReplies: Readonly<Record<string, string>> = {
-  "tool:guide-name": '{"field":"name"}',
-  "tool:guide-email": '{"field":"email"}',
-  "tool:guide-finished": '{"field":"finished"}',
-  "tool:guide-unknown": '{"field":"unknown"}',
+  "tool:guide-name": reply("Registration form", "Enter your name in Name."),
+  "tool:guide-email": reply("Registration form", "Enter your email in Email."),
+  "tool:guide-finished": reply("The form is filled in.", null),
+  "tool:guide-unknown": reply("I can’t read this picture", "Show me the form more closely."),
+  "tool:guide-name-he": reply("טופס הרשמה", "מלאו את השם."),
+  "tool:guide-email-he": reply("טופס הרשמה", "מלאו את כתובת הדוא״ל."),
+  "tool:guide-finished-he": reply("הטופס מלא.", null),
+  "tool:guide-unknown-he": reply("התמונה אינה ברורה", "צלמו את הטופס מקרוב."),
 };
 Object.assign(FAKE_REPLIES, guideReplies);
 
