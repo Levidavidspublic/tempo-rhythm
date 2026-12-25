@@ -101,7 +101,7 @@ one_walk() ( # one_walk <name> <environment> <log>   one part, on the shared bui
 lane_walk() {
   tree walk1 || { line "walk tree installs" false ""; return; }
   local s p e; s=$(date +%s)
-  if ! grep -q TEMPO_WALK_BUILD_ONLY scripts/tempo-walk.ts || ! bwrap --unshare-net --dev-bind / / true; then env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"; return; fi
+  if [ -n "${CI_WHOLE:-}" ] || ! grep -q TEMPO_WALK_BUILD_ONLY scripts/tempo-walk.ts || ! bwrap --unshare-net --dev-bind / / true; then env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"; return; fi
   TEMPO_WALK_LIST=1 bun scripts/tempo-walk.ts | grep -E '^(1280|390) ' | sort -u > "$O/walk.list"; parts $(bins) > "$O/walk.parts"
   rm -rf apps/web/.next; mkdir -p playwright-report; env $(wenv 1) TEMPO_WALK_BUILD_ONLY=1 bun scripts/tempo-walk.ts > "$O/walk-build.log" 2>&1; took walk-build "$s"; mkdir -p apps/web/.next/cache
   while IFS='|' read -r p e; do one_walk "$p" "$e" "walk-$p.log" < /dev/null & sleep "${CI_STAGGER:-3}"; done < "$O/walk.parts"; wait   # the pause: not all servers cold at the same second
