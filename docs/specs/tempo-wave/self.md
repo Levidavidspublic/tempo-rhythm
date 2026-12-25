@@ -1,6 +1,6 @@
 # Self area, goal 16 half A: results
 
-status: ready for review, attempt 1 of 3. The builder does not mark this work as passed. A reviewer does.
+status: ready for review, attempt 2 of 3. Fix round 1 is at the end. What follows first is attempt 1, as it was. The builder does not mark this work as passed. A reviewer does.
 branch: wave3/tempo-self  base: bdfde2e  code: 4c1c20d (the commit with this file follows it)
 
 A person brings in their memories, words, rules and skills on one screen, and "Plan my day with me" makes day cards that follow them. **It ran only with the pretend model. How well a real model follows the facts is UNKNOWN**, and that is half A's own gate.
@@ -67,7 +67,7 @@ Heavy commands ran through `/home/user/w/heavy`, one at a time, Bun 1.3.9.
 
 The Flow failures are "a deleted top task frees a Plan slot and is omitted on save" and "Santiago's skipped midnight keeps the month and block counts usable". They are in Plan and Calendar, which this branch does not change, and `proof-train1.md` names the same two. I did not run them at BASE myself.
 
-**Found on the way, and fixed:** my first version broke two merged browser tests of the practice import screen. That screen is back as it was. The first two self walks failed on mistakes in the walk itself: no saved time zone, a `uuid[]` read as text, and a name that both testers had. 
+**Found on the way, and fixed:** my first version broke two merged browser tests of the practice import screen. That screen is back as it was. The first two self walks failed on mistakes in the walk itself: no saved time zone, a `uuid[]` read as text, and a name that both testers had.
 A plan could also start within the next five minutes. Such a card could be over before it was read, and a slow answer made the whole plan fail. A plan now starts at least ten minutes from now.
 
 ## The today walk leaves the clock of the page ahead. This will hit your merge proof
@@ -136,3 +136,62 @@ Not run: the full unit suite, the build on its own and the full walk. The lead's
  25 files changed, 3106 insertions(+), 121 deletions(-)
 (and this file)
 ```
+
+# Fix round 1 (attempt 2 of 3)
+
+After the review FAIL 4 at 8983025. Merged first, without conflicts: `wave2/tempo-today-trim` e476d1c, then `proto/tempo-wave-20261223` 65e8a62. The builder does not mark this as passed.
+
+| | What was wrong | What holds now | Proof |
+|---|---|---|---|
+| M1 | Undo of an import brought corrected wordings back | A coach card that is undone later does not bring such a wording back either. Undo hides only facts that this import brought, that no other standing import has, and that the person did not type again or correct another fact into. It never touches an older wording | 13 SQL cases in `undo-cases.fixture.ts`, among them both of the reviewer's cases, three corrections across two imports in both orders, and a forgotten fact. Walk "undo keeps what the person did since", through the screens |
+| M2 | Undo could end over 4,000 characters, and the last rule vanished | The whole undo is refused: "Undoing this would bring back 992 characters too many. Remove a word or a rule first." When the total is over the limit anyway, the screen names what the coach does not get | SQL case, unit, walk "an undo with no room changes nothing" |
+| M3 | The Coach screen did not send the words | It sends them as the chat does, through the same function and guard, on every ask | Unit reads what goes to the provider. Walk "the Coach screen knows the words" |
+| M4 | A forgotten wording could appear when markers were taken out | The guard itself compares each text as saved and as sent. So the plan, the chat and the Coach screen all use the one check | Unit: facts, words, skills, tasks, calendar and the morning text, in the plan and in the chat |
+| S1 | One fact of two imports belonged to the first only | It belongs to both, and so do words and skills. The list says "You already have this" and starts with a tick | SQL case in both orders, unit, walk |
+| S2 | Trailing space | Gone. `git diff --check` is clean | |
+| S3 | A paste of 5,000 lines was not verified | A real paste (clipboard and Ctrl+V) shows the first 2,000 new lines and says so | Walk "paste 5,000 lines" |
+
+D0: the screen says, beside each undo: "An old chat that repeats one of these lines may still turn up in search."
+
+## What to know
+
+- **`flow_coach` is now a small function around the old one**, which is called `coach_ops`. It marks an imported fact as the person's own when they type it again. A later migration that replaces `flow_coach` whole would lose that mark: replace `coach_ops` instead. The undo file puts the old name back.
+- **The morning text of a plan is checked too.** Lines that repeat an old fact are left out, and the note under the plan says so. The newest version of a corrected fact may stand in it. What someone types in a chat, or as the first text for "I'm stuck", still goes as it is: "Forget that ..." needs it, and a merged test fixes it.
+- **A word or rule that the guard holds back is named on the screen too**, not only one that has no room.
+- **One test expectation changed, because S1 asks for it:** a line that is here already now starts with a tick and says "You already have this". It was "already here", without a tick. The practice screen, which has no undo, is as before.
+- Found on the way: in a numbered list, "1000. ..." was split into two facts. Fixed.
+- After 2,000 lines, the same paste again brings the next ones.
+
+## Checks of round 1
+
+Code: 5a673ae. All through `/home/user/w/heavy`, Bun 1.3.9.
+
+| Command | Exit | Result |
+|---|---:|---|
+| `bun run lint`, `bun run typecheck` | 0, 0 | |
+| `bun test tests/unit/wave-self.test.tsx tests/unit/wave-coach.test.tsx` | 0 | 91 pass |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0 | 10 pass |
+| migrations, undo, reapply on 55550 | 0 | after the undo every function is as before; 13 undo cases pass |
+| walk `self,coach`, first, at c4b2959 | **1** | 5,000 lines took 7.9 s at 1280, fixed in 5a673ae. `coach: memory other account` timed out at 390 |
+| walk `self,coach`, second, at 5a673ae | **1** | 78 PASS, 2 FAIL, both coach at 390: "a correction excuses only its own old words" timed out, and "a saved card keeps its undo" then found the facts it left behind. Every self step passes at both widths |
+| walk `coach` alone, once, at 5a673ae | 0 | 52 PASS, 0 FAIL |
+| the four scans | 0 | |
+| `env -u CLAUDECODE bun run test`, first | **1** | 24 fail, all in `kb-74.test.tsx`: it read an empty port file. The command stopped there |
+| the same, second | **1** | 1 fail: a speed check in `packages/utils/src/page-summary.test.ts`, 3.45 s where 3 s is allowed |
+| the same, third, the whole command | 0 | 5856 pass, 0 fail |
+
+No single walk with both areas is green: self passed in the second, coach alone after it. The two test files that failed are not changed by this branch.
+
+| Second walk | 1280 | 390 |
+|---|---:|---|
+| Paste 5,000 lines, then the list | 0.6 + 1.0 s | 0.7 + 1.5 s |
+| One tick in the list of 2,000 | 0.9 s | 0.5 s |
+| Import of the invented person | 7.9 s | 6.5 s |
+
+Saved rows were read back in the walk for M1, M2 and M3. M3 there uses the pretend model, which can only name the right thing when the word's meaning is in the prompt.
+
+- The coach's own file for the step (`coach-stuck.ts`) did not need a change. `ops/flow/coach.ts` changes in four places near the end, close to the lines of fix/tempo-coach-clock. Expect a small conflict there: keep its `now: clock` and this branch's `askWithWords` around the ask.
+- **For the lead: `kb-74.test.tsx` can fail by itself.** Its server writes a port file, and the test reads it as soon as it exists, also when it is still empty. It is not my file.
+- My test database held the short queue's lock for about five minutes at about 21:53. Short checks of other trees waited, nothing failed. The script is fixed.
+- The test command leaves its pictures in `work/`. They are not committed.
+- UNKNOWN as before: a real model, a real drop of files, a screen reader.
