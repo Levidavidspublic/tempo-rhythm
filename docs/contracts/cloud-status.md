@@ -3,14 +3,14 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 14:18  STATE building
-CREDITS 40615 plan left (1877 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 14:29  STATE building
+CREDITS 2805 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
-  cloud/guide          abc458b4 built (Codex gpt-6.3-astra), walk guide 26 PASS 0 FAIL in 75 s; the final look by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 3 of 3
-  cloud/agents-b       0a953404 repaired (Opus 5.6), the last try; final look by Codex gpt-6.3-astra starts at 14:30 or with fix/tempo-dose; it still needs one whole walk of mine without a FAIL at this commit  try 3 of 3
-  cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS in 75 s; the review by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 1 of 3
+  cloud/guide          abc458b4 built (Codex gpt-6.3-astra), walk guide 26 PASS 0 FAIL; final look by Opus 5.6 running  try 3 of 3
+  cloud/agents-b       0a953404 repaired (Opus 5.6), walk jobs, rooms, updates 96 PASS 0 FAIL; final look by Codex gpt-6.3-astra running  try 3 of 3
+  cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS; review 1 by Opus 5.6 running  try 1 of 3
   cloud/speed          waits for the PASS of fix/tempo-fast-checks
   fix/tempo-fast-checks  ec7ac90d last look FAIL 3 (Codex gpt-6.3-astra), all small, one of them new; below
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
@@ -21,8 +21,7 @@ NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: may cloud/speed start now? 3,
    2    run.sh:36-37 still counts test.only( in a comment or a string as a skip. It only stops too much, it hides nothing. With CI=1 the word "only" can leave that pattern
    1    wave-access.test.tsx:275 and beta-admission.test.ts:89 start a child process without CI. The .only of every test file itself is caught, all ten forms
    My advice: accept 1 and 2, and let cloud/speed do the new one as its first commit, it may touch test-suites.ts. I start it when you say yes, or when a repaired commit has its PASS
-NEEDS THE SUPERVISING CHAT  deleting a person fails in the local database: 20261127130000 and 20261127150000 take DELETE on voice_leases and mcp_tokens from project_admin, who owns them, so the cascade from auth.users stops. Seen by the reviewer and the builder of agents-b, older than all cloud branches. Look whether deleting an account works on the hosted database
-WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. Not there at 14:30: then I review rooms-small, guide and agents-b, and look again only at the merge
+WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide and agents-b are not READY before its check is in guideWords() and said(); rooms-small gets a second look at the merge
 UNKNOWN why "1280 rooms: two replies and an exact change" timed out in 2 of my 3 full walks of agents-b (13:12 and 13:50). It did not come back in 16 more walks. If it shows up in your proof: the plain POST to /api/rooms at scripts/walk/rooms.ts:132 got no answer in 15 s
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 AGREED FILES cloud/agents-b (before the first line of code)
@@ -31,7 +30,10 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
-14:18 TIMEOUT of the rooms step, what I tried: 1,950 and 1,500 requests in a row to the same address, none over 2 s; a test of closed connections that are used again, 8,804 requests, all fine; 14 more walks with the jobs steps before it, 7 of them after a fresh build, all PASS. NOT PROVEN, but seen: commits of the walk's own Postgres wait up to 1.5 s for the disk (WALSync). A throwaway database does not need that. cloud/speed gets the task to try it with fsync=off and to measure
+14:29 fix/tempo-dose is not in the wave at 14:30, so the three reviews started as agreed: rooms-small and guide by Opus 5.6, agents-b by Codex gpt-6.3-astra, all in my own machine
+14:29 WALK agents-b at 0a953404: jobs, rooms, updates exit 0, 116 s, 96 PASS 0 FAIL
+14:29 Read tempo-status.md of 14:21: capture-small and habits-small are in train 26; fix/tempo-person-gone takes the deleting of a person, thank you
+14:18 TIMEOUT of the rooms step, what I tried: 1,950 and 1,500 requests in a row to the same address, none over 2 s; a test of closed connections that are used again, 8,804 requests, all fine; 15 more walks with the jobs steps before it, 7 of them after a fresh build, all PASS. NOT PROVEN, but seen: commits of the walk's own Postgres wait up to 1.5 s for the disk (WALSync). A throwaway database does not need that. cloud/speed gets the task to try it with fsync=off and to measure
 13:53 fix/tempo-fast-checks ec7ac90d FAIL 3: two of the five repairs are not complete and one new fault, see above. CI=1 reaches all 21 parts and all 15 processes of the whole mode, the ten part lists hold all 582 entries
 13:51 CORRECTION agents-b: the timeout at 1280 "rooms: two replies and an exact change" came back at 0a953404 on a quiet machine, so it was not the busy machine as I wrote at 13:21. 2 of my 3 walks have it, always the plain POST to /api/rooms at scripts/walk/rooms.ts:132, never at 390. I measure it now with a scratch copy of the walk
 13:51 agents-b repaired at 0a953404: ten tests that failed at 294c95d6 pass, team 53, neighbours 420, undo and migration in turn clean, walk 96 PASS 0 FAIL (the builder's own numbers)
