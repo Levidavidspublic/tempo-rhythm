@@ -66,12 +66,12 @@ suites() { bun -e 'const t = await Bun.file("scripts/test-suites.ts").text(); co
 ran() { cat "$@" 2>/dev/null | grep -oE '^Ran [0-9]+ tests' | awk '{s+=$2} END {print s+0}'; }
 lane_test() { # the same files as "bun run test", in separate processes beside each other. Every group must have run; the total is written down.
   tree test || { line "test tree installs" false ""; return; }
-  local s L; s=$(date +%s); L=$(suites) || L=""
+  local s L g; s=$(date +%s); L=$(suites) || L=""
   if [ -z "$L" ] || ! grep -q '^B ' <<< "$L" || ! grep -q '^U ' <<< "$L"; then bun run test > "$O/test.log" 2>&1; echo $? > "$O/test.rc"; took test "$s"; return; fi
   { echo "t-convex bun test convex"; echo "t-lib bun test apps/web/lib"; echo "t-components bun test apps/web/components"
-    echo "t-unit bun test packages $(sed -n 's/^U //p' <<< "$L" | tr '\n' ' ')"
+    for g in 0 1 2; do echo "t-unit$g bun test $([ $g = 0 ] && echo packages) $(sed -n 's/^U //p' <<< "$L" | awk -v g=$g 'NR%3==g' | tr '\n' ' ')"; done
     sed -n 's/^B //p' <<< "$L" | awk '{k=($0 ~ /kb-(59|61|64|74)|habit-goal/) ? 0 : 1; print k, $0}' | sort -s -n -k1,1 | cut -d' ' -f2- | while read -r f; do echo "t-$(basename "$f" | sed 's/\..*//') bun test $f --max-concurrency=1"; done; } | pool
-  cat "$O"/t-*.log > "$O/test.log"; local bad; bad=$(grep -Lx 0 "$O"/t-*.rc | wc -l); [ "$bad" = 0 ] && [ "$(ls "$O"/t-*.rc | wc -l)" = $(( 4 + $(grep -c '^B ' <<< "$L") )) ]; echo $? > "$O/test.rc"
+  cat "$O"/t-*.log > "$O/test.log"; local bad; bad=$(grep -Lx 0 "$O"/t-*.rc | wc -l); [ "$bad" = 0 ] && [ "$(ls "$O"/t-*.rc | wc -l)" = $(( 6 + $(grep -c '^B ' <<< "$L") )) ]; echo $? > "$O/test.rc"
   took test "$s"
 }
 
@@ -88,11 +88,12 @@ lane_own() {
     [ $rc = 0 ] || { env $(wenv $i) bun scripts/walk/$a.ts > "$O/own-$a-again.log" 2>&1; rc=$?; grep -qE '^FAIL' "$O/own-$a-again.log" && rc=1; }
     took "own-$a" "$s"; [ $rc = 0 ] && line "own walk of $a passes" true "$(grep -cE '^PASS' "$O/own-$a.log") PASS" || line "own walk of $a passes" false "twice: $(grep -hE '^FAIL|rror:' "$O/own-$a-again.log" | head -4 | tr '\n|' ';/' | cut -c1-500)"; done; }
 parts() { # name|environment for each part of the walk. Together they are the whole walk; the step list proves it below.
-  local w b; echo "basic|TEMPO_WALK_BASIC=1"   # both widths in one, because the second tries what the first saved
-  for w in 1280 390; do echo "pages1-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=pages TEMPO_WALK_SLICE=1/2"; echo "pages2-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=pages TEMPO_WALK_SLICE=2/2"
-    for b in "$@"; do echo "${b//,/_}-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=$b"; done; done; }
-bins() { # the other areas in three groups of about the same size
-  local a; for a in $(areas | grep -vx pages); do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" || echo "$(stat -c %s "scripts/walk/$a.ts") $a"; done | sort -rn | awk '{m=1; for(i=2;i<=3;i++) if (n[i]+0<n[m]+0) m=i; n[m]+=$1; l[m]=l[m] (l[m]?",":"") $2} END {for(i=1;i<=3;i++) if (l[i]) print l[i]}'; }
+  # Every part does both widths, 1280 first: at 390 the other person looks for what the first one saved and must not find it.
+  local b i; echo "basic|TEMPO_WALK_BASIC=1"
+  for i in 1 2 3 4; do echo "pages$i|TEMPO_WALK_AREAS=pages TEMPO_WALK_SLICE=$i/4"; done
+  for b in "$@"; do echo "${b//,/_}|TEMPO_WALK_AREAS=$b"; done; }
+bins() { # the other areas in five groups of about the same size
+  local a; for a in $(areas | grep -vx pages); do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" || echo "$(stat -c %s "scripts/walk/$a.ts") $a"; done | sort -rn | awk '{m=1; for(i=2;i<=5;i++) if (n[i]+0<n[m]+0) m=i; n[m]+=$1; l[m]=l[m] (l[m]?",":"") $2} END {for(i=1;i<=5;i++) if (l[i]) print l[i]}'; }
 one_walk() ( # one_walk <name> <environment> <log>   one part, on the shared build, with a network and ports of its own; it can only write its pictures
   slot; T=$C/trees/walk1; s=$(date +%s)
   bwrap --unshare-net --dev-bind / / --ro-bind "$T" "$T" --bind "$T/playwright-report" "$T/playwright-report" --tmpfs "$T/apps/web/.next/cache" --chdir "$T" \
