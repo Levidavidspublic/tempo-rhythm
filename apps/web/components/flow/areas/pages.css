@@ -102,8 +102,15 @@
   min-height: 12rem;
 }
 /* Only the reading area scrolls, so Close remains reachable on phones. */
-.page-preview {
+.tf[data-tempo-flow] .page-preview {
+  max-height: 58dvh;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.tf[data-tempo-flow] [data-slot="dialog-content"]:has(> .page-preview) > [data-slot="dialog-header"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--tp-paper);
 }

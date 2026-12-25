@@ -188,6 +188,7 @@ export function checklistHTML(html: string) {
 
 function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   let plain = false;
+  let localCut: string | undefined;
   return {
     transformPastedHTML: checklistHTML,
     handleDOMEvents: {
@@ -199,7 +200,8 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
         const { dom, text } = view.serializeForClipboard(slice);
         event.clipboardData.setData("text/html", dom.innerHTML);
         event.clipboardData.setData("text/plain", text);
-        event.clipboardData.setData("application/x-tempo-cut", "1");
+        localCut = newBlockId();
+        event.clipboardData.setData("application/x-tempo-cut", localCut);
         event.preventDefault();
         view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
         return true;
@@ -221,11 +223,14 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
       const text = data.getData("text/plain");
       const rich = !plain && data.getData("text/html") ? slice : null;
       const cut = new Set<string>();
-      if (rich && data.getData("application/x-tempo-cut") === "1") {
+      const transfer = data.getData("application/x-tempo-cut");
+      if (rich && transfer) {
         rich.content.descendants(node => {
           if (node.type.name !== "tempo") return;
           const id = blockId(node.attrs.payload);
-          if (id && !claimed?.(id)) cut.add(node.attrs.payload);
+          // Imported notes may already contain the same block id. Within
+          // this editor only the live document can claim its original.
+          if (id && (transfer === localCut || !claimed?.(id))) cut.add(node.attrs.payload);
         });
       }
       const tr = pagePaste(view.state, text, rich, cut, parse);

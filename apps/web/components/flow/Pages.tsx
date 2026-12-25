@@ -150,6 +150,18 @@ export function usePlannerText(
   defaults: Record<string, string> = {}
 ) {
   const drafts = useContext(Drafts);
+  // Quick add is mounted in both Tasks and Today. Signal a confirmed
+  // refresh to other visible windows without transmitting any row data.
+  const { rows, mock } = useFlow();
+  const previous = useRef(rows.tasks);
+  useEffect(() => {
+    const changed = previous.current !== rows.tasks;
+    previous.current = rows.tasks;
+    if (!changed || mock || scope !== "add:inbox" || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("tempo-page-tasks");
+    channel.postMessage("refresh");
+    channel.close();
+  }, [scope, mock, rows.tasks]);
   const key = "form:" + scope;
   const [edit, set] = useState(() => drafts?.pages.get(key));
   const [restored, show] = useState(Boolean(edit));
@@ -331,10 +343,14 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
       if (!mock && !document.hidden) void read(true);
     }
     if (daily && !rows.tasks) void read(false);
+    const channel = !mock && typeof BroadcastChannel !== "undefined"
+      ? new BroadcastChannel("tempo-page-tasks") : undefined;
+    if (channel) channel.onmessage = () => { void read(true); };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       generation++;
+      channel?.close();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };

@@ -626,7 +626,7 @@ const keepSteps: AreaStep[] = [
 		async run({ flow, page, rows, user, width }) {
 			const prefix = "Browse " + width;
 			await rows`insert into notes(user_id,title,body,created_at,updated_at)
-				select ${user.id}, ${prefix}::text || ' ' || i, repeat('Reading ',500), i, i from generate_series(1,30) i`;
+				select ${user.id}, ${prefix}::text || ' ' || i, repeat('Reading ',case when i=11 then 500 else 1 end), i, i from generate_series(1,30) i`;
 			await flow("notes");
 			const filter = page.getByLabel("Search pages");
 			await write(filter, prefix);
@@ -650,7 +650,9 @@ const keepSteps: AreaStep[] = [
 				await expect(dialog).toContainText("Reading");
 				const close = dialog.getByRole("button", {name: "Close"});
 				if (mode === "back") {
-					await dialog.locator(".prose").last().evaluate(el => el.scrollIntoView({ block: "end" }));
+					const prose = dialog.locator(".prose").last();
+					expect(await prose.evaluate(el => el.scrollHeight > window.innerHeight)).toBe(true);
+					await prose.evaluate(el => el.scrollIntoView({ block: "end" }));
 					await expect(close).toBeInViewport();
 					await page.goBack();
 				} else if (mode === "touch") await tap(close);
