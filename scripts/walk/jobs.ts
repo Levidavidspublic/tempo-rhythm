@@ -410,4 +410,20 @@ export const steps: AreaStep[] = [
       await team(walk).waitFor();
     },
   },
+  {
+    name: "only the team told Notifications, once each",
+    needs: ["a team of another account"],
+    async run(walk) {
+      const { rows, user, tick } = walk;
+      expect((await tick(clock + 720000)).status).toBe(200);
+      const [mine, , coach] = await saved(walk);
+      // Every job of this walk is asked: the single ones said nothing, the team a needed yes and the end.
+      const told = await rows`select id, target_id, body from coach_outreach where user_id=${user.id} and kind='job' order by created_at`;
+      expect(told.map((t) => t.target_id)).toEqual([coach.id, mine.id]);
+      expect(told[0].body).toContain("Coach, Checker needs your yes for step 2 of 2");
+      expect(told[1].body).toContain("I finished");
+      // The updates area walks as the same person and proves that its single job sends nothing. So these rows go.
+      await rows`delete from coach_outreach where user_id=${user.id} and id in (${told[0].id}, ${told[1].id})`;
+    },
+  },
 ];

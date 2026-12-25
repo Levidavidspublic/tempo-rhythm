@@ -23,6 +23,8 @@ One goal on the page Jobs goes to the Coach and the Conductor of a room, each wi
 - So ten single faults were put into a scratch copy, one at a time: no parking, any step number accepted, no waiting step, no key, no lock on the parent, a yes that survives Stop, a second end after Undo, a parent that never stops, a draft for each agent, a second plan for the same start. Each made at least one test fail. The unchanged copy passed.
 - The walk found two faults on the screen, each fixed after a failing test: "waits for your yes" stayed after the yes, and again after the draft.
 
+- An old walk step meets the new rule. `scripts/walk/updates.ts:222` says that this person has no message of kind `job` at all. That was true for everybody; now it is true for single jobs only. The file is not in this ticket, so it is unchanged. The jobs walk checks that the team's two messages are the only ones, and then removes those two rows of its own.
+
 ## Where it differs from the plan below
 
 - The key is called `team_key`, not `once_key`.
