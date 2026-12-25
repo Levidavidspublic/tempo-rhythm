@@ -1,0 +1,326 @@
+// Deleting an account. Who may do it runs on a real Postgres: insforge/tests/access-delete.sql.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { NextRequest } from "../../apps/web/node_modules/next/server";
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { POST as connectPost } from "../../apps/web/app/api/connect/[action]/route";
+import { POST } from "../../apps/web/app/sign-in/access/route";
+import { DeleteAccount } from "../../apps/web/components/flow/DeleteAccount";
+import { routes } from "../../apps/web/components/flow/routes";
+import { Context, type View } from "../../apps/web/components/flow/ui";
+import { GONE_HEADER } from "../../apps/web/lib/access/client";
+import { goneTicket, removeUser } from "../../apps/web/lib/access/delete";
+import { forgetPerson, ownAccount, someoneElse } from "../../apps/web/lib/access/gone";
+import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
+import { jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
+import { betaProxy } from "../../apps/web/proxy";
+
+const id = "10000000-0000-4000-8000-000000000001";
+const other = "10000000-0000-4000-8000-000000000002";
+const origin = "https://beta.example.invalid";
+const settings = {
+  NEXT_PUBLIC_INSFORGE_URL: "https://insforge.example.invalid",
+  NEXT_PUBLIC_INSFORGE_ANON_KEY: crypto.randomUUID(),
+  INSFORGE_API_KEY: crypto.randomUUID(),
+  TEMPO_SURFACE: "invite-beta",
+  BETA_ALLOWLIST_EMAILS: "listed@example.invalid",
+  NEXT_PUBLIC_DATA_BACKEND: "insforge",
+};
+const saved = Object.keys(settings).map((name) => [name, process.env[name]] as const);
+const realFetch = globalThis.fetch;
+beforeAll(() => void Object.assign(process.env, settings));
+beforeEach(() => {
+  globalThis.fetch = realFetch;
+});
+afterAll(() => {
+  globalThis.fetch = realFetch;
+  for (const [name, value] of saved) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
+
+type Seen = { road: string; body: Input; key: string | null };
+/** Every call that would leave this process, answered here. */
+function network(answer: (seen: Seen) => Response) {
+  const seen: Seen[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init: RequestInit = {}) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), origin);
+      const one = {
+        road: `${init.method ?? "GET"} ${url.pathname}`,
+        body: JSON.parse(String(init.body ?? "{}")),
+        key: new Headers(init.headers).get("authorization"),
+      };
+      seen.push(one);
+      return answer(one);
+    },
+    { preconnect: realFetch.preconnect }
+  ) as typeof fetch;
+  return seen;
+}
+const DELETE = "DELETE /api/auth/users";
+/** InsForge with one signed-in person. `sql` answers flow_access by operation. */
+function site(change: { user?: Response; gate?: Input; sql?: Record<string, () => Input>; remove?: () => Response } = {}) {
+  return network(({ road, body }) => {
+    if (road.endsWith("/api/auth/sessions/current"))
+      return change.user ?? Response.json({ user: { id, email: "a@example.invalid", emailVerified: true } });
+    if (road.includes("/account_gate"))
+      return Response.json({ user_id: id, approval_status: "approved", is_active: true, deleted_at: null, legacy_convex_id: null, ...change.gate });
+    if (road === DELETE) return (change.remove ?? (() => Response.json({ deletedCount: 1 })))();
+    if (road.endsWith("/rpc/flow_access")) {
+      const answers = { delete_me: () => ({ id, gone: false }), person_here: () => ({ here: false }), ...change.sql };
+      return Response.json(answers[body.op as keyof typeof answers]?.() ?? {});
+    }
+    return Response.json({}, { status: 404 });
+  });
+}
+const own = { "content-type": "application/json", "x-tempo-session": "1", cookie: "insforge_access_token=x" };
+async function ask(body: Input, headers: Record<string, string> = own) {
+  const response = await POST(new NextRequest(`${origin}/sign-in/access`, { method: "POST", headers, body: JSON.stringify(body) }));
+  return [response.status, await response.json()];
+}
+const deletes = (seen: Seen[]) => seen.filter(({ road }) => road.startsWith("DELETE"));
+
+describe("a person deletes their own account", () => {
+  test("the id is the session's, the server's key is used, and the answer comes after a look", async () => {
+    const seen = site();
+    expect(await ask({ op: "delete_me" })).toEqual([200, { state: "deleted" }]);
+    const work = seen.filter(({ road }) => road.includes("/rpc/") || road.startsWith("DELETE"));
+    expect(work.map(({ road, body }) => body.op ?? road)).toEqual(["delete_me", DELETE, "person_here"]);
+    expect(work[0].body).toEqual({ u: id, op: "delete_me", a: {} });
+    expect(work[1]).toEqual({ road: DELETE, body: { userIds: [id] }, key: `Bearer ${settings.INSFORGE_API_KEY}` });
+    expect(work[2].body.a).toEqual({ id });
+  });
+
+  test("a body that names anyone is refused whole", async () => {
+    for (const extra of [{ id: other }, { id }, { userIds: [other] }, { u: other }, { email: "b@example.invalid" }]) {
+      const seen = site();
+      expect(await ask({ op: "delete_me", ...extra })).toEqual([400, { error: "validation" }]);
+      expect(deletes(seen)).toEqual([]);
+    }
+  });
+
+  test("no session, an ended one, a closed account and another site delete nothing", async () => {
+    const { cookie: _, ...signedOut } = own;
+    const cases: [Parameters<typeof site>[0], Record<string, string>][] = [
+      [{}, signedOut],
+      [{ user: Response.json({}, { status: 401 }) }, own],
+      [{ gate: { approval_status: "revoked" } }, own],
+      [{ gate: { approval_status: "pending" } }, own],
+      [{ gate: { is_active: false } }, own],
+      [{ gate: { user_id: other } }, own],
+      [{}, { ...own, "x-tempo-session": "" }],
+      [{}, { ...own, "sec-fetch-site": "cross-site" }],
+      [{}, { ...own, "content-type": "text/plain" }],
+    ];
+    for (const [change, headers] of cases) {
+      const seen = site(change);
+      expect((await ask({ op: "delete_me" }, headers))[0]).toBe(403);
+      expect(deletes(seen)).toEqual([]);
+    }
+  });
+
+  test("the database can say no: a shared account, the last admin", async () => {
+    for (const [error, status] of [["forbidden", 403], ["conflict", 409], ["approval", 403]] as const)
+      for (const op of ["delete_ask", "delete_me"]) {
+        const seen = site({ sql: { delete_me: () => ({ error }) as never } });
+        expect(await ask({ op })).toEqual([status, { error }]);
+        expect(deletes(seen)).toEqual([]);
+      }
+  });
+});
+
+describe("the answer is what was read back", () => {
+  const down = () => {
+    throw Error("late");
+  };
+  const db = (...looks: (boolean | Error)[]) => {
+    const asked: unknown[] = [];
+    const rpc: Rpc = async (_, { a }) => {
+      asked.push(a);
+      const here = looks.length > 1 ? looks.shift() : looks[0];
+      if (here instanceof Error) throw here;
+      return { here };
+    };
+    return { rpc, asked };
+  };
+  const waited: number[] = [];
+  const remove = (rpc: Rpc) => removeUser(id, rpc, async (ms) => void waited.push(ms));
+
+  test("an unclear answer is looked up by id", async () => {
+    site({ remove: down });
+    const first = db(false);
+    expect(await remove(first.rpc)).toBe("deleted");
+    expect(first.asked).toEqual([{ id }]);
+    // Still busy at the first look, done at the second.
+    expect(await remove(db(true, false).rpc)).toBe("deleted");
+    // Not a yes, and not a no either.
+    expect(await remove(db(true).rpc)).toBe("unsure");
+    expect(await remove(db(Error("down")).rpc)).toBe("unsure");
+    expect(waited).toEqual([500, 500, 1500, 500, 1500]);
+  });
+  test("InsForge's word alone is not enough, in either direction", async () => {
+    site();
+    expect(await remove(db(true).rpc)).toBe("here");
+    expect(await remove(db(Error("down")).rpc)).toBe("unsure");
+    site({ remove: () => Response.json({}, { status: 500 }) });
+    expect(await remove(db(true).rpc)).toBe("here");
+    // It was gone already.
+    site({ remove: () => Response.json({}, { status: 404 }) });
+    expect(await remove(db(false).rpc)).toBe("deleted");
+  });
+  test("without the server's settings nothing is called and nothing is claimed", async () => {
+    const seen = site();
+    delete process.env.INSFORGE_API_KEY;
+    expect(await remove(db(true).rpc)).toBe("unsure");
+    process.env.INSFORGE_API_KEY = settings.INSFORGE_API_KEY;
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("a second try after a lost reply", () => {
+  const look = async (ticket: string, headers: Record<string, string> = {}) => {
+    const request = new NextRequest(`${origin}/api/connect/tokens`, {
+      method: "POST",
+      headers: { "x-tempo-session": "1", [GONE_HEADER]: ticket, ...headers },
+    });
+    // The proxy opens this address without a session.
+    expect((await betaProxy(request, async () => null)).headers.get("x-middleware-next")).toBe("1");
+    const response = await connectPost(request, { params: Promise.resolve({ action: "tokens" }) });
+    return [response.status, await response.json()];
+  };
+  test("ends as deleted, without a session and without deleting again", async () => {
+    site();
+    const [, { ticket }] = await ask({ op: "delete_ask" });
+    const seen = site();
+    expect(await look(ticket)).toEqual([200, { state: "deleted" }]);
+    expect(seen.map(({ body }) => [body.op, body.a])).toEqual([["person_here", { id }]]);
+    site({ sql: { person_here: () => ({ here: true }) as never } });
+    expect(await look(ticket)).toEqual([200, { state: "here" }]);
+    site({ sql: { person_here: () => ({}) as never } });
+    expect((await look(ticket))[0]).toBe(503);
+  });
+  test("a ticket is for one account and one hour, and only this server writes it", async () => {
+    const seen = site();
+    const ticket = goneTicket(id);
+    for (const wrong of [
+      "", "x", id, ticket.replace(id, other), `${ticket}0`, `${ticket}.x`, ticket.slice(0, -1),
+      goneTicket(id, Date.now() - 3_600_001),
+    ])
+      expect(await look(wrong)).toEqual([403, { error: "forbidden" }]);
+    expect((await look(ticket, { "x-tempo-session": "" }))[0]).toBe(403);
+    expect((await look(ticket, { "sec-fetch-site": "cross-site" }))[0]).toBe(403);
+    expect(seen).toEqual([]);
+  });
+
+  /** The browser's side. Each road has its answers in order, and the last one stays. */
+  function browser(answers: Record<string, (Response | "lost")[]>) {
+    return network(({ road, body }) => {
+      const list = answers[String(body.op ?? "look")];
+      if (!list) throw Error(road);
+      const next = list.length > 1 ? list.shift() : list[0];
+      if (next === "lost" || !next) throw Error("lost");
+      return next.clone();
+    }) ;
+  }
+  const asked = (seen: Seen[]) => seen.map(({ body }) => body.op ?? "look");
+  const ticketed = [Response.json({ ticket: "t" })];
+  const forbidden = new Response("Forbidden", { status: 403 });
+
+  test("the browser looks by itself, and Try again looks before it asks again", async () => {
+    let seen = browser({ delete_ask: ticketed, delete_me: ["lost"], look: [Response.json({ state: "deleted" })] });
+    expect(await ownAccount()()).toBe("deleted");
+    expect(asked(seen)).toEqual(["delete_ask", "delete_me", "look"]);
+
+    seen = browser({ delete_ask: ticketed, delete_me: ["lost"], look: ["lost", Response.json({ state: "deleted" })] });
+    const again = ownAccount();
+    expect(await again()).toBe("unsure");
+    expect(await again()).toBe("deleted");
+    expect(asked(seen)).toEqual(["delete_ask", "delete_me", "look", "look"]);
+
+    // The proxy refuses a session that ended for another reason. That is no proof of anything.
+    browser({ delete_ask: ticketed, delete_me: [forbidden], look: [Response.json({ state: "here" })] });
+    expect(await ownAccount()()).toBe("unsure");
+    browser({ delete_ask: ticketed, delete_me: [Response.json({ state: "here" })] });
+    expect(await ownAccount()()).toBe("here");
+  });
+  test("nothing is asked for before the server gave a ticket", async () => {
+    const seen = browser({ delete_ask: ["lost"] });
+    await expect(ownAccount()()).rejects.toMatchObject({ code: "unavailable" });
+    expect(asked(seen)).toEqual(["delete_ask"]);
+  });
+  test("an admin's lost reply is unsure, and a refusal is a refusal", async () => {
+    browser({ delete_person: ["lost", Response.json({ state: "deleted" })] });
+    const ask = someoneElse(other);
+    expect([await ask(), await ask()]).toEqual(["unsure", "deleted"]);
+    browser({ delete_person: [Response.json({ error: "forbidden" }, { status: 403 })] });
+    await expect(ask()).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
+test("an admin deletes the one the database allowed, and someone who is gone already is deleted", async () => {
+  let seen = site({ sql: { delete_person: () => ({ id: other, gone: false }) } as never });
+  expect(await ask({ op: "delete_person", id: other })).toEqual([200, { state: "deleted" }]);
+  expect(deletes(seen).map(({ body }) => body)).toEqual([{ userIds: [other] }]);
+  seen = site({ sql: { delete_person: () => ({ id: other, gone: true }) } as never });
+  expect(await ask({ op: "delete_person", id: other })).toEqual([200, { state: "deleted" }]);
+  expect(deletes(seen)).toEqual([]);
+  seen = site({ sql: { delete_person: () => ({ error: "forbidden" }) } as never });
+  expect((await ask({ op: "delete_person", id: other }))[0]).toBe(403);
+  for (const input of [{}, { id: "no" }, { id: [other] }])
+    expect((await ask({ op: "delete_person", ...input }))[0]).toBe(400);
+  expect(deletes(seen)).toEqual([]);
+});
+
+test("nothing of a person stays in the browser's storage, only how the device looks", () => {
+  const store = (entries: Record<string, string>) => {
+    const map = new Map(Object.entries(entries));
+    return {
+      map,
+      get length() { return map.size; },
+      key: (i: number) => [...map.keys()][i] ?? null,
+      removeItem: (key: string) => void map.delete(key),
+    };
+  };
+  const tab = store({ "tempo:flow:tab:v1": "draft", "tempo:tasks:draft": "x", "tempo:brain-dump:session": "y" });
+  const browser = store({ "tempo-theme": "dark", "chat-name:1": "Private", "tempo-text-size": "l", later: "new key" });
+  const broken = { get length(): number { throw Error("off"); }, key: () => null, removeItem: () => {} };
+  forgetPerson(() => [broken, tab, browser]);
+  expect([...tab.map.keys(), ...browser.map.keys()]).toEqual(["tempo-theme", "tempo-text-size"]);
+});
+
+describe("a job whose person goes in the middle", () => {
+  const lookup = { action: "lookup", text: "Look for useful details in your chats and sources" };
+  const tick = (answers: Record<string, () => Input>) => {
+    const ops: unknown[] = [];
+    const done = jobsTick(1000, async (name, args) => {
+      if (name !== "flow_jobs") throw Error("no such person");
+      ops.push(args.op);
+      if (args.op === "_claim")
+        return { work: [{ owner: id, id: other, lease: "l", goal: "g", plan: [lookup], results: [] }] };
+      return answers[String(args.op)]?.() ?? {};
+    });
+    return { ops, done };
+  };
+  test("ends without a word", async () => {
+    const { ops, done } = tick({ _pause: () => ({ error: "missing" }) });
+    expect(await done).toBeUndefined();
+    expect(ops).toEqual(["_claim", "_pause"]);
+  });
+  test("and a job whose person is here still says what is wrong", async () => {
+    await expect(tick({}).done).rejects.toMatchObject({ code: "unavailable" });
+    await expect(tick({ _pause: () => ({ error: "unavailable" }) }).done).rejects.toMatchObject({ code: "unavailable" });
+  });
+});
+
+test("the button is where the privacy page says it is, and practice has none", () => {
+  const draw = (mock: boolean) =>
+    renderToStaticMarkup(createElement(Context.Provider, { value: { mock, uid: id } as View }, createElement(DeleteAccount)));
+  expect(draw(true)).toBe("");
+  expect(draw(false)).toMatch(/<button[^>]*>Delete my account<\/button>/);
+  const page = readFileSync(join(import.meta.dir, "../../apps/web/app/privacy/page.tsx"), "utf8");
+  expect(page).toContain(`${routes.settings.en} → ${routes.privacy.en} → Delete my account. Tempo asks you once.`);
+});
