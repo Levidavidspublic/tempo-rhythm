@@ -46,8 +46,8 @@ export function short(text: string, longest: number) {
 
 export async function startTeam(db: Rpc, owner: string, input: Input) {
   // Who waits for the plan of another start waits a minute in all. One call takes ten seconds at most (connect.ts),
-  // so the last one begins before this.
-  const until = Date.now() + 50_000;
+  // so none begins after this.
+  const until = Date.now() + 48_000;
   const goal = typeof input.goal === "string" ? input.goal.trim() : "";
   const { room, key } = input;
   if (!goal || goal.length > 500 || typeof room !== "string" || typeof key !== "string" || !validId(key)) return fail("validation");
@@ -65,8 +65,9 @@ export async function startTeam(db: Rpc, owner: string, input: Input) {
   }
   // Someone else plans this start. Wait for that team, and never plan or pay twice.
   for (let pause = 250; found.busy; pause = Math.min(2 * pause, 2000)) {
-    if (Date.now() + pause > until) return fail("rate-limit");
+    if (Date.now() > until) return fail("rate-limit");
     await new Promise((resolve) => setTimeout(resolve, pause));
+    if (Date.now() > until) return fail("rate-limit");
     found = await call("_team", { wait: true });
   }
   return found;
@@ -129,19 +130,24 @@ export async function teamStep(db: Rpc, work: TeamWork) {
 /** A person's or a model's words inside our own lines: one line, and no Markdown. */
 const plain = (text: string) => short(text, 200).replace(/[\\`*_[\]<>#|~]/g, "\\$&");
 
-/** The titles of our two lists, and what a model may make of them. */
-const titles = ["who made what", "what is missing", "what s missing", "מי עשה מה", "מה חסר"];
-/** The letters of a line as a person reads it: a link or a picture is its text. Without marks and what nobody sees. */
+/** The letters of the titles of our two lists, and what a model may make of them. */
+const titles = ["whomadewhat", "whatismissing", "whatsmissing", "מיעשהמה", "מהחסר"];
+/** Only the letters of a line. No pattern here looks further than the next "<" or "&", so a broken draft costs no time. */
 const letters = (line: string) =>
-  line.replace(/<img\s(?:[^>]*?\s)?alt\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/gi, " $1$2 ")
-    .replace(/\[\^[^\]]*\]|\](?:\((?:\\.|[^()\\]|\([^()]*\))*\)|\[[^\]]*\])/g, "]")
-    .replace(/&#(x[\da-f]{1,5}|\d{1,6});/gi, (_, code: string) => String.fromCodePoint(Number(`0${code}`)))
-    .replace(/&(?:shy|zwn?j|[lr]rm);/g, "")
-    .replace(/<(?:"[^"]*"|'[^']*'|[^'">])*>|&#?\w+;/g, " ").replace(/[\p{Cf}\p{M}]/gu, "").replace(/\P{L}+/gu, " ").trim().toLowerCase();
-/** A draft that uses one of our titles keeps all its words. Only the title says whose it is. */
+  line.replace(/&#(x[\da-f]+|\d+);/gi, (_, code: string) => {
+    const point = Number(`0${code}`);
+    return point <= 0x10ffff ? String.fromCodePoint(point) : "";
+  }).replace(/<(?:"[^"<]*"|'[^'<]*'|[^'"<>])*>|<[^<>]*>|&\w+;/g, "").replace(/\P{L}+/gu, "").toLowerCase();
+/**
+ * A draft keeps all its words. A short line that begins like one of our titles says whose it is, whatever follows:
+ * the note is true of every line of a draft, so one too many does no harm.
+ */
 const owned = (body: string) =>
-  body.replace(/^.+$/gm, (line) =>
-    titles.includes(letters(line)) ? `${line.trimEnd()} (the draft’s own words, not checked by Tempo)` : line);
+  body.replace(/^.+$/gm, (line) => {
+    const start = letters(line);
+    return start.length <= 80 && titles.some((title) => start.startsWith(title))
+      ? `${line.trimEnd()} (the draft’s own words, not checked by Tempo)` : line;
+  });
 
 /** What is known about an agent that did not finish. Only its own stop is the person's. */
 function why(name: string, { status, reason, steps }: Part) {

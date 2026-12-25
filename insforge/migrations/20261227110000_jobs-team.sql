@@ -297,20 +297,20 @@ language sql stable set search_path=pg_catalog,pg_temp as $$
   select replace(words,public.updates_clip(j.goal,80),public.jobs_team_label(j,case when j.parent is null then 'team' else 'part' end))
 $$;
 
--- What a running team does now. It names only who works. When nobody does, it names who waits for a yes.
+-- What a running team does now, for the page of agents only: who works, and when nobody does, who waits for a yes.
 create function public.jobs_team_goes(j public.harness_runs) returns text
 language sql stable set search_path=pg_catalog,pg_temp as $$
   select case when j.lease_until is distinct from 'infinity' then 'I am putting both parts of '||g.goal||' together.' else (
     select string_agg(coalesce(c.agent#>>'{short,name}','Tempo'),' and ' order by c.agent->>'n')
-      ||case when c.status='paused' then case count(*) when 1 then ' waits' else ' wait' end||' for your yes for '
-        when exists(select from public.agent_updates o where o.user_id=j.user_id and o.who_key='job:'||j.id and o.kind='start'
-          and o.run<>(j.version-j.completed)::text) then ' went on with ' else ' started on ' end||g.goal||'.'
+      ||case when c.status='running' then ' work' else ' wait' end||case when count(*)=1 then 's' else '' end
+      ||case when c.status='running' then ' on ' else ' for your yes for ' end||g.goal||'.'
     from public.harness_runs c where c.user_id=j.user_id and c.parent=j.id and c.status in ('running','paused')
     group by c.status order by c.status='running' desc limit 1) end
   from (select '“'||public.jobs_team_label(j,'team')||'”' as goal) g
 $$;
 
 -- The updates are written as for every job. A team only says who it is, and leaves out what is said elsewhere.
+-- A saved line of the team itself says what happened. It names no agent and nothing that can change later.
 create function public.jobs_team_update() returns trigger
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare
@@ -334,11 +334,12 @@ begin
       else new.name||' needs your yes for step '||asking||' of '||jsonb_array_length(j.plan)||' of '||goal||': '||(j.plan->(asking-1)->>'text')||'.' end;
   elsif new.kind='working' then return null;
   elsif new.kind='start' then
-    words := public.jobs_team_goes(j);
+    words := 'Work on '||goal||case when exists(select from public.agent_updates o where o.user_id=j.user_id and o.who_key=new.who_key
+      and o.kind='start') then ' went on.' else ' started.' end;
   elsif new.kind='needs_yes' and j.status='paused' then
-    words := 'I could not put both parts of '||goal||' together yet. I need your yes to try again.';
+    words := 'Putting both parts of '||goal||' together did not work. Open the job to try again.';
   elsif new.kind='done' and j.status='stopped' and not j.deferred then
-    words := 'Both agents on '||goal||' are stopped, so there is no draft. What they finished is saved.';
+    words := 'Work on '||goal||' stopped, without a draft. What was finished is saved.';
   end if;
   -- One odd row never stops the updates of the others: it keeps the words of every job.
   if length(words) between 1 and 280 then new.body := words; end if;
@@ -389,8 +390,7 @@ begin
         ||jsonb_build_object('name',public.jobs_team_label(j,'who'),'handle',j.agent->'handle')) end
       || case when item#>>'{last,body}' is null or (j.parent is null and j.team_key is null) then '{}' else jsonb_build_object('last',(item->'last')
         ||jsonb_build_object('body',coalesce(
-          -- What a team does changes with its agents, also when no new update is written for the team itself.
-          case when j.team_key is not null and j.status='running' and item#>>'{last,kind}'='start' then public.jobs_team_goes(j) end,
+          case when j.team_key is not null and j.status='running' then public.jobs_team_goes(j) end,
           public.jobs_team_words(j,item#>>'{last,body}')))) end order by n),'[]')
     from jsonb_array_elements(reply->'agents') with ordinality x(item,n)
     left join public.harness_runs j on item#>>'{who,kind}'='job' and j.user_id=u and j.id=(item#>>'{who,id}')::uuid
