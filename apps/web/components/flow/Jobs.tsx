@@ -25,21 +25,45 @@ type Job = {
   deferred?: boolean;
 };
 
+/** The jobs, with the one that another screen chose. It can be older than the list, or gone. */
+export async function withChosen<T extends { id: string }>(
+  jobs: T[],
+  id: string,
+  get: (id: string) => Promise<T>
+) {
+  if (!id || jobs.some((job) => job.id === id)) return { jobs, gone: false };
+  try {
+    return { jobs: [...jobs, await get(id)], gone: false };
+  } catch (error) {
+    if (reason(error) !== "missing") throw error;
+    return { jobs, gone: true };
+  }
+}
+
 export function Jobs() {
   const { uid } = useFlow();
   return <JobList key={uid} />;
 }
 
 function JobList() {
-  const { run } = useFlow();
+  // "Who is doing what" opens this screen with one job's id.
+  const { run, id: chosen } = useFlow();
   const [jobs, setJobs] = useState<Job[]>();
   const [cards, setCards] = useState<Proposal[]>([]);
+  const [gone, setGone] = useState(false);
   const [offline, setOffline] = useState(false);
+  const target = useRef<HTMLElement>(null);
+  const shown = useRef("");
   const generation = useRef(0);
   const refresh = useCallback(async () => {
     const current = ++generation.current;
     try {
-      const { runs } = await callFlow<{ runs: Job[] }>("jobs", "list");
+      const { runs: all } = await callFlow<{ runs: Job[] }>("jobs", "list");
+      const { jobs: runs, gone } = await withChosen(
+        all,
+        chosen,
+        async (id) => (await callFlow<{ run: Job }>("jobs", "get", { id })).run
+      );
       const { proposals } = runs.some((item) => item.status === "done")
         ? await callFlow<{ proposals: Proposal[] }>("jobs", "proposals.list", {
             from: { area: "jobs" },
@@ -48,11 +72,12 @@ function JobList() {
       if (current !== generation.current) return;
       setJobs(runs);
       setCards(proposals);
+      setGone(gone);
       setOffline(false);
     } catch {
       if (current === generation.current) setOffline(true);
     }
-  }, []);
+  }, [chosen]);
 
   useEffect(() => {
     void refresh();
@@ -62,6 +87,14 @@ function JobList() {
       window.removeEventListener("focus", refresh);
     };
   }, [refresh]);
+
+  // Once for each choice, so a later refresh never moves the page.
+  useEffect(() => {
+    if (!jobs || !chosen || shown.current === chosen || !target.current) return;
+    shown.current = chosen;
+    target.current.focus({ preventScroll: true });
+    target.current.scrollIntoView({ block: "start" });
+  }, [jobs, chosen]);
 
   const working = jobs?.some((item) => item.status === "running");
   useEffect(() => {
@@ -89,6 +122,11 @@ function JobList() {
 
   return (
     <>
+      {gone && (
+        <section className="job" ref={target} tabIndex={-1} aria-label="The job you chose">
+          <p>This job no longer exists..</p>
+        </section>
+      )}
       <section>
         <Form
           clear
@@ -132,7 +170,13 @@ function JobList() {
           : job.limitation;
         const act = (op: string) => run(() => change(op, { id, version }, status));
         return (
-          <section className="job" key={id} aria-label={job.goal}>
+          <section
+            className="job"
+            key={id}
+            aria-label={job.goal}
+            ref={id === chosen ? target : undefined}
+            tabIndex={id === chosen ? -1 : undefined}
+          >
             <div>
               <output className="job-state">{labels[status]}</output>
               {status === "paused" && (
