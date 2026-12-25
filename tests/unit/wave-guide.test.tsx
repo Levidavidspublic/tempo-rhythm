@@ -489,22 +489,24 @@ describe("the guide in a browser", () => {
     await p.close();
     expect(counts).toEqual([[0,1],[0,1],[0,1],[0,1]]);
   },15000);
-  test("keep b: pausing video at start or later costs nothing until five seconds after it ends", async () => {
+  for(const offset of [0,9,11])test("keep b: one minute of film and camera, immediate and late, offset "+offset, async () => {
     const { p } = await screen();
-    const counts = await p.evaluate(() => {
+    const counts = await p.evaluate((offset) => {
       const form = document.createElement("canvas");
       form.width = 640;
       form.height = 360;
       const c = form.getContext("2d")!;
+      c.translate(offset,offset);
       return [0, 30].map((delay) => {
+        const camera=offset===9?!delay:!!delay;
         const changes = new (window as any).Changes();
         let looks = 0,
           now = 0;
         function frame(color: string, reset = false) {
           c.fillStyle = color;
           c.fillRect(80, 60, 480, 240);
-          // Late camera feed with a stationary background and a moving face.
-          if (delay && (color === "navy" || color === "orange")) {
+          // Camera feed with a stationary background and a moving face.
+          if (camera && (color === "navy" || color === "orange")) {
             c.fillStyle = "lightgrey";
             c.fillRect(80, 60, 480, 240);
             c.fillStyle = color;
@@ -518,7 +520,7 @@ describe("the guide in a browser", () => {
             changes.sample(form, true, now);
           }
         }
-        frame("white", true);
+        frame(camera && !delay?"navy":"white", true);
         for (let i = 0; i < delay; i++) frame("white");
         // Motion followed by pauses of up to four seconds.
         for (let i = 0; i < 120; i++) frame(i % 18 < 9 ? "navy" : "orange");
@@ -532,7 +534,7 @@ describe("the guide in a browser", () => {
         for (let i = 0; i < 25; i++) frame(last);
         return [playing, paused, ended, looks];
       });
-    });
+    },offset);
     await p.close();
     expect(counts).toEqual([
       [0, 0, 1, 1],

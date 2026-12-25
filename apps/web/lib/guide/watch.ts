@@ -6,6 +6,18 @@ const side = 20;
 const width = cols * side;
 const height = rows * side;
 
+function* regions(tiles: Set<number>) {
+  for (const start of tiles) {
+    const group = new Set([start]);
+    for (const tile of group) {
+      tiles.delete(tile);
+      for (const next of [tile - cols, tile + cols, tile - 1, tile + 1])
+        if (tiles.has(next) && Math.abs((next % cols) - (tile % cols)) <= 1) group.add(next);
+    }
+    yield group;
+  }
+}
+
 export class Changes {
   private base?: Uint8Array;
   private last?: Uint8Array;
@@ -53,14 +65,44 @@ export class Changes {
       else tiles.set(tile, [i]);
     }
 
-    // Treat adjoining changes as one area. A camera that opens later can
-    // have a still background around a moving face. Other areas stay independent.
+    // A newly opened video can change a whole surface, including its backdrop.
+    // Identify that dense surface separately so touching text stays independent.
+    const dense = new Set<number>();
+    for (const [tile, points] of tiles) if (points.length >= side * side * 0.65) dense.add(tile);
+    const videoTiles = new Set<number>();
+    for (const group of regions(dense)) {
+      let moving = 0;
+      for (const tile of group)
+        for (const i of tiles.get(tile)!) if (this.quietAt[i] > now) moving++;
+      if (moving < 3 * side * side) continue;
+      // Include partial edge tiles when the video does not align with the grid.
+      for (const tile of group)
+        for (const y of [-cols, 0, cols])
+          for (const x of [-1, 0, 1])
+            if ((tile % cols) + x >= 0 && (tile % cols) + x < cols) videoTiles.add(tile + y + x);
+    }
+    for (const tile of videoTiles) tiles.delete(tile);
+
+    // Exclude moving pixels and their immediate neighbours before grouping
+    // the still changes. A spinner cannot veto its surrounding paragraph.
+    const until = this.quietAt;
+    for (const [tile, points] of tiles) {
+      const still = points.filter(
+        (i) =>
+          until[i] <= now &&
+          !(
+            until[i - 1] > now ||
+            until[i + 1] > now ||
+            until[i - width] > now ||
+            until[i + width] > now
+          )
+      );
+      if (still.length) tiles.set(tile, still);
+      else tiles.delete(tile);
+    }
     const scale = (source.videoWidth || source.width) / width;
-    for (const start of tiles.keys()) {
-      const group = new Set([start]);
-      let motionLeft = width,
-        motionRight = 0,
-        returned = 0,
+    for (const group of regions(new Set(tiles.keys()))) {
+      let returned = 0,
         pixels = 0,
         darker = 0,
         left = width,
@@ -68,19 +110,9 @@ export class Changes {
         top = height,
         bottom = 0;
       for (const tile of group) {
-        const changed = tiles.get(tile)!;
-        tiles.delete(tile);
-        for (const next of [tile - cols, tile + cols, tile - 1, tile + 1]) {
-          if (tiles.has(next) && Math.abs((next % cols) - (tile % cols)) <= 1) group.add(next);
-        }
-        for (const i of changed) {
+        for (const i of tiles.get(tile)!) {
           const x = i % width,
             y = Math.floor(i / width);
-          if (this.quietAt[i] > now) {
-            motionLeft = Math.min(x, motionLeft);
-            motionRight = Math.max(x, motionRight);
-            continue;
-          }
           if (Math.abs(grey[i] - this.base[i]) < 14) {
             returned++;
             continue;
@@ -93,9 +125,6 @@ export class Changes {
           bottom = Math.max(y, bottom);
         }
       }
-      // Moving pixels never count. A blinking caret beside a settled name
-      // need not delay the rest of the group.
-      if ((motionRight - motionLeft) * scale > 4) continue;
       // A spinner can run for a long time too. Only count a return to the
       // original picture if a video-sized area moved.
       if (returned >= 7 * side * side || (group.size >= 7 && pixels >= 21)) return true;
