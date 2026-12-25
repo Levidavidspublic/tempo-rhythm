@@ -114,4 +114,37 @@ export const steps: AreaStep[] = [
 				.toEqual([{ priority: "low", energy: "high" }]);
 		},
 	},
+	{
+		name: "the focus after a real save",
+		needs: ["a small day"],
+		async run({ page, flow, button }) {
+			await flow("tasks");
+			const title = "Send Maya the invoice";
+			const sheet = page.getByRole("dialog", { name: "Task details" });
+			const press = async (what: ReturnType<typeof button>, pointer: boolean) => {
+				if (pointer) return what.click();
+				await what.focus();
+				await page.keyboard.press("Enter");
+			};
+			for (const pointer of [false, true]) {
+				for (const end of ["Save", "Close"]) {
+					await press(button(title), pointer);
+					await press(sheet.getByRole("button", { name: end, exact: true }), pointer);
+					await expect(sheet).toHaveCount(0);
+					await expect(button(title)).toBeFocused();
+				}
+			}
+			// Done moves it to another list: the focus goes to the next task, or to the heading.
+			const row = page.locator(".row", { has: button(title) });
+			const next = await row.evaluate((el) => (el.nextElementSibling?.matches(".row") ? el.nextElementSibling.getAttribute("data-task") : null));
+			await press(button(title), false);
+			await press(sheet.getByRole("combobox", { name: "Status", exact: true }), false);
+			await press(page.getByRole("option", { name: "Done", exact: true }), false);
+			await press(sheet.getByRole("button", { name: "Save", exact: true }), false);
+			await expect(sheet).toHaveCount(0);
+			await expect(
+				next ? page.locator(`.row[data-task="${next}"] button`).first() : page.getByRole("heading", { name: /^Open ·/ }),
+			).toBeFocused();
+		},
+	},
 ];

@@ -57,6 +57,8 @@ export function makeInbox(addresses: string[], now = Date.now) {
 				.filter((email) => !addresses.includes(email) && live(email))
 				.map((email) => ({ email, mail: live(email) })),
 		],
+		/** The live code for one address, or null. Other addresses stay hidden. */
+		mailFor: (email: string) => live(email),
 	};
 }
 export type Inbox = ReturnType<typeof makeInbox>;
