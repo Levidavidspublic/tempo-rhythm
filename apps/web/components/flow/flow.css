@@ -119,10 +119,10 @@
   content: none;
 }
 .tf main,
-.tf :where(button, input, label, textarea, select, div, section, fieldset, bdi, form, nav) {
+.tf :where(button, input, label, textarea, select, div, section, fieldset, bdi, form, nav):where(:not([data-slot])) {
   min-width: 0;
 }
-.tf :is(fieldset, form, section, .stack, .content, .rail, nav) {
+.tf :is(fieldset, form, section:where(:not([aria-live])), .stack, .content, .rail, nav) {
   display: flex;
   flex-direction: column;
   gap: var(--gap);
@@ -172,7 +172,7 @@
 .tf p {
   margin: 0;
 }
-.tf :is(.eyebrow, kbd, small, .count, .tag) {
+.tf :is(.eyebrow, kbd:where(:not([data-slot])), small, .count, .tag) {
   color: var(--tp-ink-muted);
   font: 400 0.765em / 1.5 var(--tp-font-mono);
   letter-spacing: 0;
@@ -218,12 +218,14 @@
 .tf .skip:focus {
   top: 12px;
 }
-.tf a {
+.tf a:where(:not([data-slot])) {
   color: var(--tp-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.tf button {
+/* Controls come from components/ui, drawn by ui.tsx. The rules with :not([data-slot]) are only for
+   the ones a screen still draws by itself, and go when its builder uses the part. */
+.tf button:where(:not([data-slot])) {
   font: 600 1em / 1.3 var(--tp-font-sans);
   min-height: 44px;
   min-width: 44px;
@@ -237,56 +239,33 @@
   border: 1px solid var(--tp-line-control);
   border-radius: 10px;
   cursor: pointer;
-  transition:
-    background-color 120ms var(--ease),
-    border-color 120ms var(--ease),
-    box-shadow 180ms var(--ease);
 }
-.tf :is(button.text, button.link, button.remove, .quiet-button) {
-  background: transparent;
-  border-color: transparent;
-  color: var(--tp-accent);
-  justify-content: flex-start;
-  text-align: start;
-  padding-inline: 6px;
-}
-.tf button.text {
-  font-weight: 400;
-  color: var(--tp-ink);
-}
-.tf :is(button.link, button.remove) {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.tf button.remove {
-  color: var(--tp-ink-muted);
-  font-size: 0.9em;
-}
-.tf button[aria-pressed="true"],
-.tf button[aria-current="page"] {
-  background: var(--tp-accent-wash);
-  color: var(--tp-accent);
-  border-color: transparent;
-}
-.tf button:hover:not(:disabled) {
+.tf button:where(:not([data-slot])):hover:not(:disabled) {
   background: var(--tp-hover);
 }
-.tf button.primary:not(:disabled) {
-  min-height: 48px;
-  align-self: flex-start;
-  background: var(--tp-accent);
-  border-color: var(--tp-accent);
-  color: var(--tp-on-accent);
-  padding-inline: 20px;
-}
-.tf button.primary:hover:not(:disabled) {
-  box-shadow: var(--tp-shadow-lift);
-}
-.tf button:disabled {
+.tf button:where(:not([data-slot])):disabled {
   color: var(--tp-ink-muted);
   background: var(--tp-sunken);
   border-color: var(--tp-line);
   cursor: not-allowed;
+}
+/* Buttons that are rows, tabs or days: flat, so the place they stand in draws the shape. */
+.tf :where(
+    :is(.rail nav, .dock, .segmented, .board, .grid7, .palette-list, .settings-list, .hero-head + .line) button,
+    button.result
+  ):where([data-slot]:not(.primary)) {
+  background: transparent;
+  box-shadow: none;
+}
+.tf :where(
+    :is(.rail nav, .dock, .segmented, .board, .grid7, .palette-list, .settings-list, .hero-head + .line) button,
+    button.result
+  ):where([data-slot]:not(.primary)):hover:where(:not(:disabled)) {
+  background: var(--tp-hover);
+}
+.tf :where(.rail nav, .dock, .grid7) button:is([aria-current="page"], [aria-pressed="true"]) {
+  background: var(--tp-accent-wash);
+  color: var(--tp-accent);
 }
 .tf :focus-visible {
   outline: 2px solid var(--tp-accent);
@@ -300,7 +279,7 @@
 .tf form.line button.primary {
   align-self: flex-end;
 }
-.tf label {
+.tf label:where(:not([data-slot])) {
   font-weight: 600;
   font-size: 0.94em;
   display: grid;
@@ -310,7 +289,7 @@
 .tf :is(.line, .row) > label {
   flex: 1 1 160px;
 }
-.tf :is(input, textarea, select) {
+.tf :is(input, textarea, select):where(:not([data-slot], [aria-hidden="true"])) {
   width: 100%;
   max-width: 100%;
   font: 400 1.0625em / 1.45 var(--tp-font-sans);
@@ -322,22 +301,17 @@
   padding: 10px 12px;
   accent-color: var(--tp-accent);
 }
-.tf :is(input, textarea)::placeholder {
+.tf :is(input, textarea):where(:not([data-slot]))::placeholder {
   color: var(--tp-ink-subtle);
 }
 .tf :is([type="date"], [type="time"], [type="number"], [inputmode="numeric"]) {
-  font: 400 0.95em / 1.5 var(--tp-font-mono);
   direction: ltr;
 }
-.tf textarea {
+.tf textarea:where(:not([data-slot])) {
   resize: vertical;
   min-height: 90px;
   line-height: 1.6;
   unicode-bidi: plaintext;
-}
-.tf [type="range"] {
-  padding: 0;
-  cursor: pointer;
 }
 .tf [type="checkbox"] {
   flex: none;
@@ -375,7 +349,7 @@
   text-decoration: line-through;
   color: var(--tp-ink-muted);
 }
-.tf :is(section, dialog, .content, .paper) {
+.tf :is(section:where(:not([aria-live])), .content, .paper) {
   background: var(--light), var(--tp-paper);
   border-radius: 14px;
   border: 1px solid var(--tp-line);
@@ -438,29 +412,7 @@
 .tf[dir="rtl"] .saved {
   translate: 50% 0;
 }
-.tf dialog {
-  color: inherit;
-  background-color: var(--tp-paper);
-  max-height: 90dvh;
-  overflow: auto;
-  overscroll-behavior: contain;
-  max-width: none;
-  width: min(92vw, 560px);
-  margin: auto;
-  box-shadow: var(--tp-shadow-lift);
-  border-radius: 20px;
-}
-.tf dialog:not([open]) {
-  display: none;
-}
-.tf dialog::backdrop {
-  background: var(--tp-scrim);
-}
-.tf dialog > .line {
-  justify-content: space-between;
-  margin-block-end: 16px;
-}
-.tf fieldset:has(dialog[open]) > :not(dialog) .primary {
+.tf fieldset:has(> [data-slot="dialog-content"]) > :not([data-slot="dialog-content"]) .primary {
   background: transparent;
   color: var(--tp-ink);
   border-color: var(--tp-line-control);
@@ -999,13 +951,6 @@
   .tf .topbar .brand {
     font-size: 1em;
   }
-  .tf dialog {
-    width: 100%;
-    margin: auto auto 0;
-    max-height: 92dvh;
-    border-radius: 20px 20px 0 0;
-    padding-block-end: calc(24px + env(safe-area-inset-bottom));
-  }
   .tf .grid7 {
     column-gap: clamp(0px, calc(16.67vw - 57px), 8px);
   }
@@ -1034,8 +979,7 @@
   .tf .row {
     gap: 8px;
   }
-  .tf .line > button,
-  .tf button.primary {
+  .tf .line > button {
     padding-inline: 12px;
   }
   .tf .segmented button {
@@ -1293,10 +1237,6 @@
 .tf :is(.result, .note-row) span {
   min-width: 0;
 }
-.tf [type="search"] {
-  border-radius: 14px;
-  padding: 12px 16px;
-}
 .tf .stats {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -1387,6 +1327,7 @@
 }
 .tf .set-card > label {
   display: flex;
+  flex-direction: row;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
@@ -1397,7 +1338,7 @@
 .tf .set-card > label:last-child {
   border: 0;
 }
-.tf .set-card label :is(select, input:not([type="checkbox"])) {
+.tf .set-card label :is([data-slot="select-trigger"], input:not([type="checkbox"])) {
   width: min(55%, 300px);
 }
 .tf .set-card > button {
@@ -1490,7 +1431,7 @@
     flex-direction: column;
     align-items: stretch;
   }
-  .tf .set-card label :is(select, input:not([type="checkbox"])) {
+  .tf .set-card label :is([data-slot="select-trigger"], input:not([type="checkbox"])) {
     width: 100%;
   }
   .tf .block-menu .grow {

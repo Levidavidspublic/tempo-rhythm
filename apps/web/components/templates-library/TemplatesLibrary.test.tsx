@@ -350,7 +350,18 @@ function installTestDom() {
   return documentNode;
 }
 
+// bun runs every test file in one process, so what installTestDom sets goes back as it was found.
+const found = Object.getOwnPropertyDescriptors(globalThis) as Record<string, PropertyDescriptor>;
 const documentNode = installTestDom();
+const installed = Object.entries(Object.getOwnPropertyDescriptors(globalThis))
+  .filter(([key, now]) => !found[key] || now.value !== found[key].value || now.get !== found[key].get)
+  .map(([key]) => key);
+afterAll(() => {
+  for (const key of installed) {
+    if (found[key]) Object.defineProperty(globalThis, key, found[key]);
+    else Reflect.deleteProperty(globalThis, key);
+  }
+});
 
 type ListedTemplate = {
   templateId: string;

@@ -78,8 +78,10 @@ test("new planner forms survive reload and rejected saves and stay with their ow
     for (const [path, label, values] of forms) {
       await open(path);
       for (const [name, value] of Object.entries(values)) {
-        if (name === "cadence") await field(name).selectOption(value);
-        else await field(name).fill(value);
+        if (name === "cadence") {
+          await page.locator(`form [data-slot=select-trigger][data-name="${name}"]`).click();
+          await page.locator(`[role=option][data-value="${value}"]`).click();
+        } else await field(name).fill(value);
       }
       await open();
       for (const [name, value] of Object.entries(values)) expect(await field(name).inputValue()).toBe(value);
