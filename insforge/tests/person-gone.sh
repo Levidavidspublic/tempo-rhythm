@@ -15,7 +15,7 @@ trap 'pg_ctl -D "$PGHOST/data" stop' EXIT
 
 sql() { psql -X -qw -v ON_ERROR_STOP=1 "$@"; }
 migrate() { sql -1 -c "set role $owner" -f "$1"; }
-fix=insforge/migrations/20261227130000_person-gone.sql
+fix=insforge/migrations/20261227160000_person-gone.sql
 for owner in project_admin postgres; do
   echo "Migration owner: $owner"
   export PGDATABASE="test_$owner"
