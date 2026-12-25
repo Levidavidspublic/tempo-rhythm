@@ -133,7 +133,10 @@ judge() { # judge <name> <walk|again>   what is wrong with this part; empty = no
   [ "$(tail -n 1 "$R.rep" 2>/dev/null)" = "END $want" ] && [ "$rc" = $want ] || echo "$1 was stopped (exit ${rc:-unknown})"
   grep -E '^(FAIL|NOT RUN) ' "$R.rep" | grep -vxE "FAIL $KNOWN"
   [ -s "$O/list-$1" ] || echo "$1 has no list"
-  LC_ALL=C comm -3 <(grep -E "^(PASS (1280|390) |FAIL $KNOWN\$)" "$R.rep" | sed -E 's/^(PASS|FAIL) //' | LC_ALL=C sort) "$O/list-$1" | sed -E "s/^\t/without a PASS: /; t; s/^/more often than in the list: /"; }
+  local had; had=$(grep -E "^(PASS (1280|390) |FAIL $KNOWN\$)" "$R.rep" | sed -E 's/^(PASS|FAIL) //' | LC_ALL=C sort)
+  LC_ALL=C comm -13 <(echo "$had") "$O/list-$1" | sed 's/^/without a PASS: /'
+  LC_ALL=C comm -23 <(echo "$had") "$O/list-$1" | while IFS= read -r e; do   # signing in tries a few steps more than a part has to: fine when the whole walk knows them
+    [ -z "$e" ] || { grep -qxF -- "$e" "$O/list-$1" && echo "more often than in the list: $e"; } || grep -qxF -- "$e" "$O/walk.list" || echo "in no list: $e"; done; }
 lane_walk() {
   tree walk1 || { line "walk tree installs" false ""; return; }
   local s p e; s=$(date +%s)
