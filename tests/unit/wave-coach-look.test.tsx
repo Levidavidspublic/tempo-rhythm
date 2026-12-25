@@ -170,7 +170,7 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
 
 const budget = "Today's built-in AI budget is used up. Add your own key or try tomorrow.";
 const tooLong = "That message is too long. Try a shorter one.";
-const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft", "keep a task"] as const;
+const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft", "keep a task", "one multiline task"] as const;
 for (const scenario of cases) {
   test("Coach " + scenario, async () => {
     const { browser, css, bundle } = await fixture();
@@ -280,12 +280,22 @@ for (const scenario of cases) {
           await button("Send").click();
           const keep = button(label);
           await check(keep).toBeEnabled();
+          const warning = page.getByText("Finish your current draft first.", { exact: true });
+          const reply = page.locator("[data-role=assistant]").last();
+          const before = await reply.boundingBox();
           await box.fill("Unsent draft");
-          await check(keep).toBeDisabled();
+          await check(keep).toBeEnabled();
+          await check(warning).toHaveCount(0);
+          await keep.click();
+          await check(warning).toHaveCount(1);
+          await check(box).toHaveValue("Unsent draft");
+          expect(await reply.boundingBox()).toEqual(before);
           await box.fill("");
           await keep.click();
+          await check(page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
           await check(box).toHaveValue(words);
           await button("Plan tasks").click();
+          await check(page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
           expect(await page.locator(".coach-tools section p").textContent()).toBe(words);
           await check(button("Accept and save")).toBeVisible();
           expect(await kept()).toEqual(saved);
@@ -295,6 +305,29 @@ for (const scenario of cases) {
           expect(await kept()).toEqual(saved);
           expect(asks).toBe(saved.length + 1);
         }
+      } else if (scenario === "one multiline task") {
+        const words = `Remind me to take my “blue” pills at 8:
+  2.5 mg  warfarin (not 25)
+תרופה ב-8, "אחרי" אוכל`;
+        const kept = () => page.evaluate(() => (window as Window & { kept: string[] }).kept);
+        await box.fill(words);
+        await button("Send").click();
+        await button("Keep as a task").click();
+        await check(box).toHaveValue(words);
+        await button("Plan tasks").click();
+        expect(await page.locator(".coach-tools section p").textContent()).toBe(words);
+        expect(await kept()).toEqual([]);
+        await button("Accept and save").click();
+        await check(page.getByText("Action saved.", { exact: true })).toBeVisible();
+        expect(await kept()).toEqual([words]);
+        await button("Add").click();
+        await button("Draft an action").click();
+        await check(page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
+        await box.fill("First\nSecond");
+        await button("Plan tasks").click();
+        await check(page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
+        await button("Accept and save").click();
+        expect(await kept()).toEqual([words, "First", "Second"]);
       } else if (scenario === "step and draft") {
         await button("I’m stuck").click();
         const obstacle = page.getByLabel(/What is in the way/);

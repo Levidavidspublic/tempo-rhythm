@@ -515,24 +515,37 @@ export const steps: AreaStep[] = [
 			await expect(answers(w)).toHaveCount(0);
 			await say(w, "What can I do today?");
 			await expect(w.button("Keep as a task")).toHaveCount(0);
-			const text = "Remind me at 8 to take  2.5 mg of medicine.";
-			const count = async () => (await w.rows`select count(*) as n from tasks where user_id = ${w.user.id}`)[0].n;
-			const before = await count();
-			await say(w, text);
-			await expect(w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" })).toBeVisible();
-			await fits(w);
-			await w.button("Keep as a task").click();
-			await expect(w.page.locator("[data-component=Composer] textarea")).toHaveValue(text);
-			await w.button("Plan tasks").click();
-			assert.equal(await w.page.locator(".coach-tools section p").textContent(), text);
-			assert.equal(await count(), before);
-			await w.button("Accept and save").click();
-			await w.page.getByText("Action saved.").waitFor();
-			const saved = await w.rows`select title, status from tasks where user_id = ${w.user.id}
-				and title = ${text} and deleted_at is null`;
-			assert.equal(saved.length, 1);
-			assert.deepEqual({ ...saved[0] }, { title: text, status: "todo" });
-			await fits(w);
+			for (const text of [
+				"Remind me at 8 to take  2.5 mg of medicine.",
+				`Remind me to take my “blue” pills at 8:
+  2.5 mg  warfarin (not 25)
+תרופה ב-8, "אחרי" אוכל`,
+			]) {
+				const count = async () => (await w.rows`select count(*) as n from tasks where user_id = ${w.user.id}`)[0].n;
+				const before = await count();
+				const n = await answers(w).count();
+				await w.page.locator("[data-component=Composer] textarea").fill(text);
+				await w.button("Send").click();
+				await expect(answers(w)).toHaveCount(n + 1);
+				await fits(w);
+				await expect(w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" })).toBeVisible();
+				await fits(w);
+				await w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" }).click();
+				await expect(w.page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
+				await expect(w.page.locator("[data-component=Composer] textarea")).toHaveValue(text);
+				await w.button("Plan tasks").click();
+				await expect(w.page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
+				assert.equal(await w.page.locator(".coach-tools section p").textContent(), text);
+				assert.equal(await count(), before);
+				await w.button("Accept and save").click();
+				await w.page.getByText("Action saved.").waitFor();
+				const saved = await w.rows`select title, status from tasks where user_id = ${w.user.id}
+					and title = ${text} and deleted_at is null`;
+				assert.equal(Number(await count()), Number(before) + 1);
+				assert.equal(saved.length, 1);
+				assert.deepEqual({ ...saved[0] }, { title: text, status: "todo" });
+				await fits(w);
+			}
 		},
 	},
 ];

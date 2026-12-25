@@ -49,11 +49,19 @@ async function withClock<T>(ms: number, run: () => Promise<T> | T): Promise<T> {
   }
 }
 
-function checkSaveRule(messages: ChatMessage[]) {
+function checkSaveRule(messages: ChatMessage[], label = "") {
   expect(SAVE_RULE).toContain("Accept and save");
-  expect(SAVE_RULE).toContain("phone alarm");
+  expect(SAVE_RULE).toContain("Tempo will not ring at that time. For a sound, set an alarm on your phone yourself.");
   expect(SAVE_RULE.split("\n").length).toBeLessThanOrEqual(6);
-  expect(messages.filter(m => m.content === SAVE_RULE)).toEqual([{ role: "system", content: SAVE_RULE }]);
+  const rules = messages.filter(m => m.content.startsWith(SAVE_RULE.split("\n")[0]));
+  expect(rules).toHaveLength(1);
+  expect(rules[0].role).toBe("system");
+  const rule = rules[0].content;
+  expect(rule.split("\n").length).toBeLessThanOrEqual(6);
+  expect(rule).toContain(label || "Coach → Add → Draft an action");
+  for (const name of ["Keep as a task", "לשמור כמשימה"])
+    if (name !== label) expect(rule).not.toContain(name);
+  expect(rule).toContain("Tempo will not ring at that time. For a sound, set an alarm on your phone yourself.");
 }
 
 function sentOf(messages: ChatMessage[]) {
@@ -467,14 +475,19 @@ async function withProdEnv<T>(run: () => Promise<T>): Promise<T> {
 
 describe.serial("each attempt sends one fresh clock", () => {
   test("every chat answer gets the save rule once, with and without cards", async () => {
-    for (const cards of [false, true]) {
+    for (const [cards, text, label] of [
+      [false, "Remind me at 8 to water the plants", ""],
+      [true, "Remind me at 8 to water the plants", "Keep as a task"],
+      [true, "תזכירי לי לקנות חלב", "לשמור כמשימה"],
+      [true, "Remind me what we said", ""],
+    ] as const) {
       const attempts: ChatMessage[][] = [];
       const provider = captureProvider(attempts, () => ({ content: "Okay." }));
-      await chatOp(A, { op: "ask", text: "Remind me at 8 to water the plants", cards }, {
+      await chatOp(A, { op: "ask", text, cards }, {
         db: zoneDb({}), provider, env: provider.env,
       });
       expect(attempts).toHaveLength(1);
-      checkSaveRule(attempts[0]);
+      checkSaveRule(attempts[0], label);
     }
   });
   test("built-in room replies get the same save rule once", async () => {
@@ -550,7 +563,7 @@ describe.serial("each attempt sends one fresh clock", () => {
       Date.now = real;
     }
     expect(attempts.length).toBeGreaterThanOrEqual(2);
-    attempts.forEach(checkSaveRule);
+    attempts.forEach(messages => checkSaveRule(messages));
     expect(clockOf(attempts[0])).toEqual([{ role: "system", content: KATHMANDU_2359 }]);
     expect(clockOf(attempts[1])).toEqual([{ role: "system", content: KATHMANDU_0000 }]);
   });
@@ -584,7 +597,7 @@ describe.serial("each attempt sends one fresh clock", () => {
       }
     });
     expect(attempts.length).toBeGreaterThanOrEqual(2);
-    attempts.forEach(checkSaveRule);
+    attempts.forEach(messages => checkSaveRule(messages));
     expect(clockOf(attempts[0])).toEqual([{ role: "system", content: KATHMANDU_2359 }]);
     expect(clockOf(attempts[1])).toEqual([{ role: "system", content: KATHMANDU_0000 }]);
   });
@@ -689,7 +702,7 @@ describe.serial("each attempt sends one fresh clock", () => {
       Date.now = real;
     }
     expect(attempts.length).toBeGreaterThanOrEqual(2);
-    attempts.forEach(checkSaveRule);
+    attempts.forEach(messages => checkSaveRule(messages));
     expect(clockOf(attempts[0])).toHaveLength(1);
     expect(clockOf(attempts[1])).toEqual([{ role: "system", content: AFTER_MIDNIGHT }]);
   });
