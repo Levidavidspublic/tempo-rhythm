@@ -30,19 +30,24 @@ const initialDevice = {
   reducedMotion: false,
   plainMode: false,
 };
+function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
+  if (drafts.focus || drafts.capture) return true;
+  return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
+}
+
 export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const { client } = session;
   // This workspace is keyed by account. Drafts never leave the session.
   const [drafts] = useState(() => openDrafts(mock ? null : session.account.user.id));
   const leave = () => {
-    if ((drafts.focus || drafts.capture || drafts.pages.size) &&
+    if (hasUnsavedChanges(drafts) &&
       !window.confirm("Leave and discard your unsaved changes?")) return;
     drafts.clear();
     exit();
   };
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (!drafts.focus && !drafts.capture && !drafts.pages.size) return;
+      if (!hasUnsavedChanges(drafts)) return;
       event.preventDefault();
       event.returnValue = true;
     };

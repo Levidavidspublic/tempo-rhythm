@@ -386,6 +386,44 @@ async function main() {
 			await code(listed, mail("listed"));
 			await listed.locator(".tf input[name=name]").waitFor();
 		});
+		await step("only unsaved work beside a Coach draft prompts on exit", early, async () => {
+			const prompts: string[] = [];
+			let unloads = 0;
+			early.on("dialog", async (dialog) => {
+				if (dialog.type() === "beforeunload") {
+					unloads++;
+					await dialog.accept();
+				} else {
+					prompts.push(dialog.message());
+					await dialog.dismiss();
+				}
+			});
+			const box = early.locator("[data-component=Composer] textarea");
+			const exit = early.locator(".topbar .exit");
+			await early.goto(beta + "/coach");
+			await types(early, box, "Unsent thought");
+			await early.reload();
+			await expect(box).toHaveValue("Unsent thought");
+			await early.goto(beta + "/week");
+			await early.getByText("Markdown source", { exact: true }).click();
+			const body = early.getByLabel("Edit the whole page");
+			const original = await body.inputValue();
+			await types(early, body, "Unsaved page text");
+			await exit.click();
+			await expect(body).toHaveValue("Unsaved page text");
+			assert.deepEqual(prompts.splice(0), ["Leave and discard your unsaved changes?"]);
+			await body.fill(original);
+			await early.goto(beta + "/chat");
+			await expect(box).toHaveValue("Unsent thought");
+			await exit.click();
+			assert.deepEqual({ prompts, unloads }, { prompts: [], unloads: 0 });
+			await early.locator("#sign-in-email").waitFor();
+			assert.equal(await early.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1")), null);
+			await code(early, mail("listed"), "/sign-in");
+			await named(early, "Listed");
+			await early.goto(beta + "/coach");
+			await expect(box).toHaveValue("");
+		});
 		const declined = await person();
 		await step("declined stays out", declined, async () => {
 			// Pre-approved first, then declined, and only then an account.
