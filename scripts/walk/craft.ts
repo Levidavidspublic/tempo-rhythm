@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { screenName } from "../../apps/web/components/flow/routes";
 import type { AreaStep } from "../tempo-walk";
 
@@ -15,6 +15,26 @@ const targets = [
   "agentMap",
 ] as const;
 
+// Let the local server commit. Deliver the reply only after the person has
+// moved and at least three seconds have elapsed, even on an idle machine.
+async function holdReply(tab: Page, saving: boolean) {
+  let writes = 0;
+  let release!: () => void;
+  let delivered = false;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const url = saving ? "**/api/database/rpc/flow_add_plan*" : "**/api/chat";
+  await tab.route(url, async (route) => {
+    const req = route.request();
+    if (req.method() !== "POST" || (!saving && req.postDataJSON().op !== "ask"))
+      return route.fallback();
+    writes++;
+    const [response] = await Promise.all([route.fetch(), gate, Bun.sleep(3100)]);
+    await route.fulfill({ response });
+    delivered = true;
+  });
+  return { writes: () => writes, release, delivered: () => delivered };
+}
+
 export const steps: AreaStep[] = [
   {
     name: "sign-out during an answer and a save clears both tabs",
@@ -25,8 +45,8 @@ export const steps: AreaStep[] = [
       const task = "Private trail plan " + width;
       const text = (p: typeof tab) => p.getByRole("textbox", { name: "Message", exact: true });
       const press = (name: string) => tab.getByRole("button", { name, exact: true }).first().click();
-      let release!: () => void;
-      const held = new Promise<void>((resolve) => { release = resolve; });
+      const ask = await holdReply(second, false);
+      const save = await holdReply(tab, true);
       try {
         await second.goto(beta + "/coach");
         await text(second).fill(words);
@@ -34,15 +54,6 @@ export const steps: AreaStep[] = [
         await text(tab).fill(task);
         await press("Draft an action");
         await press("Plan tasks");
-        for (const [page, path] of [[second, "**/api/chat"], [tab, "**/api/database/rpc/flow_add_plan*"]] as const) {
-          await page.route(path, async (route) => {
-            const req = route.request();
-            if (req.method() !== "POST" || (page === second && req.postDataJSON().op !== "ask"))
-              return route.fallback();
-            const [response] = await Promise.all([route.fetch(), held, Bun.sleep(3100)]);
-            await route.fulfill({ response });
-          });
-        }
         await second.getByRole("button", { name: "Send", exact: true }).click();
         await press("Accept and save");
         await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${task}`).length).toBe(1);
@@ -52,8 +63,10 @@ export const steps: AreaStep[] = [
         await tab.locator("#sign-in-email").waitFor();
         await second.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
         await second.locator("#sign-in-email").waitFor();
-        release();
-        await tab.waitForTimeout(3200);
+        ask.release();
+        save.release();
+        await expect.poll(() => ask.delivered() && save.delivered()).toBe(true);
+        expect([ask.writes(), save.writes()]).toEqual([1, 1]);
         for (const page of [tab, second]) {
           expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
           await expect(text(page)).toHaveCount(0);
@@ -61,53 +74,43 @@ export const steps: AreaStep[] = [
         expect(await rows`select id from messages where user_id=${other.id} and content=${words}`).toHaveLength(0);
         expect(await rows`select id from tasks where user_id=${other.id} and title=${task}`).toHaveLength(0);
       } finally {
-        release();
+        ask.release();
+        save.release();
         await tab.context().close();
       }
     },
   },
-  ...["reopen", "leave page", "find", "closed", "away", "two moves", "stop", "stop hidden", "save"].map(
+  ...["reopen", "leave page", "find", "closed", "away", "two moves", "stop", "stop hidden", "save", "save closed", "save find", "save two moves"].map(
     (way): AreaStep => ({
       name: "held Coach reply " + way,
       async run({ page, width, beta, rows, user }) {
         const tab = await page.context().newPage();
         const button = (name: string) => tab.getByRole("button", { name, exact: true }).first();
         const press = (name: string) => button(name).click();
-        const saving = way === "save";
+        const saving = way.startsWith("save");
         const words = "Check the trail " + way + " " + width;
         const text = tab.getByRole("textbox", { name: "Message", exact: true });
         const answer = tab.locator('.tp-msg[data-role="assistant"] .tp-msg__text');
-        const url = saving ? "**/api/database/rpc/flow_add_plan*" : "**/api/chat";
-        let writes = 0;
-        let release!: () => void;
-        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const held = await holdReply(tab, saving);
         try {
-          const full = saving || way === "leave page" || way === "away" || way === "two moves";
+          const full = ["save", "leave page", "away", "two moves", "save two moves"].includes(way);
           await tab.goto(beta + (full ? "/coach" : "/tasks"));
           if (!full) await press("Coach panel");
-          await tab.route(url, async (route) => {
-            const req = route.request();
-            if (req.method() !== "POST" || (!saving && req.postDataJSON().op !== "ask"))
-              return route.fallback();
-            writes++;
-            const [response] = await Promise.all([route.fetch(), gate, Bun.sleep(3100)]);
-            await route.fulfill({ response });
-          });
           await text.fill(words);
           if (saving) {
             await press("Draft an action");
             await press("Plan tasks");
             await press("Accept and save");
           } else await press("Send");
-          await expect.poll(() => writes).toBe(1);
+          await expect.poll(held.writes).toBe(1);
           if (full) {
             await press("Tasks");
             await expect(tab).toHaveURL(/\/tasks$/);
-            if (way === "two moves") {
+            if (way.endsWith("two moves")) {
               await press("Today");
               await expect(tab).toHaveURL(/\/today$/);
             }
-          } else if (way === "find") {
+          } else if (way.endsWith("find")) {
             await tab.keyboard.press("Control+k");
             await tab.getByRole("option", { name: "Coach", exact: true }).click();
             await expect(tab).toHaveURL(/\/coach$/);
@@ -117,17 +120,17 @@ export const steps: AreaStep[] = [
           }
           if (way === "reopen" || way === "leave page") await press("Coach panel");
           if (way.startsWith("stop")) await press("Stop");
-          release();
+          held.release();
           if (saving) {
             await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${words}`).length).toBe(1);
           } else {
             await expect.poll(async () => (await rows`select id from messages where user_id=${user.id} and conversation_id in
               (select conversation_id from messages where user_id=${user.id} and content=${words})`).length).toBe(2);
           }
+          await expect.poll(held.delivered).toBe(true);
           if (await text.isHidden()) {
             if (!saving && !way.startsWith("stop"))
               await expect(button("Coach panel")).toHaveAttribute("aria-description", "Coach answered");
-            else await tab.waitForTimeout(3300);
             await press("Coach panel");
           }
           if (saving) {
@@ -147,12 +150,14 @@ export const steps: AreaStep[] = [
             }
             await expect(tab.getByText(/Waiting for Coach/)).toHaveCount(0);
             await expect(button("Your chats")).toBeEnabled();
+            await press("Your chats");
+            await expect(button("Your chats")).toHaveAttribute("aria-expanded", "true");
             await press("New chat");
             await expect(answer).toHaveCount(0);
           }
-          expect(writes).toBe(1);
+          expect(held.writes()).toBe(1);
         } finally {
-          release();
+          held.release();
           await tab.close();
         }
       },
@@ -217,7 +222,7 @@ export const steps: AreaStep[] = [
           await expect(tab.getByText(/Found 1 of 1 records/)).toBeVisible();
           await expect(text).toHaveValue(lost);
           await expect(accept).toBeEnabled();
-          expect(writes).toBe(1);
+          expect(held.writes()).toBe(1);
           await tab.unroute(plan);
           expect(await rows`select id from tasks where user_id=${user.id} and title=${lost}`).toHaveLength(1);
           await text.fill("");
