@@ -29,11 +29,10 @@ import {
   type ViewName,
 } from "@/lib/projects/board";
 import { matches } from "@/lib/projects/match";
-import { addTask, liveStore, loadExtras, mockSnapshot, saveNote, saveTask, shownVersion } from "@/lib/projects/store";
-import { uuid } from "@/lib/insforge/flow/contract";
+import { liveStore, loadExtras, mockSnapshot, saveNote, saveTask, shownVersion } from "@/lib/projects/store";
 import { MarkdownEditor, usePlannerText } from "../flow/Pages";
 import { askForStep } from "../flow/Today";
-import { TaskRow, open } from "../flow/Tasks";
+import { QuickAdd, TaskRow, open } from "../flow/Tasks";
 import {
   Button,
   Empty,
@@ -343,7 +342,7 @@ function OneProject({
               <small>{dateWords({ doOn: hold.extras[task._id]?.doOn, dueAt: task.dueAt, today: day, cal, open: open(task) })}</small>
             </div>
           ))}
-          <ProjectAdd project={project} hold={hold} />
+          <QuickAdd project={project} reload={hold.reload} />
           <MarkdownEditor note={project} />
         </TabsContent>
         <TabsContent value="board">
@@ -677,123 +676,5 @@ function NewProject() {
       <Field name="title" label="Project name" required {...draft.title} />
       {draft.notice}
     </Form>
-  );
-}
-
-function ProjectAdd({ project, hold }: { project: Note; hold: ReturnType<typeof useProjectState> }) {
-  const { create, day, uid, mock } = useFlow();
-  const scope = "add:" + project._id;
-  const text = usePlannerText(scope);
-  const [planned, setPlanned] = useState(day);
-  const [note, setNote] = useState("");
-  const [clash, setClash] = useState<{ title: string; doOn: string | null } | null>(null);
-  const hadTitle = useRef(false);
-  useEffect(() => {
-    void import("@/lib/projects/send").then(({ readDraftDay, readSend }) => {
-      const send = readSend(uid, scope);
-      const kept = readDraftDay(uid, scope);
-      if (send?.doOn) setPlanned(send.doOn);
-      else if (kept) setPlanned(kept);
-    });
-  }, [uid, scope]);
-  useEffect(() => {
-    if (text.title.value) {
-      hadTitle.current = true;
-      return;
-    }
-    if (!hadTitle.current) return;
-    void import("@/lib/projects/send").then(({ clearDraftDay, clearSend }) => {
-      clearSend(uid, scope);
-      clearDraftDay(uid, scope);
-    });
-  }, [text.title.value, uid, scope]);
-  const saveNow = async (title: string, doOn: string, asNew = false) => {
-    const { liveStore, readTask, saveTask } = await import("@/lib/projects/store");
-    const { clearDraftDay, clearSend, readSend, settleQuickAdd, writeDraftDay, writeSend } = await import(
-      "@/lib/projects/send"
-    );
-    let send = asNew ? null : readSend(uid, scope);
-    if (!send) {
-      send = { id: uuid(), title, doOn, projectId: project._id };
-      writeSend(uid, scope, send);
-    }
-    writeDraftDay(uid, scope, doOn);
-    const live = liveStore(uid, mock);
-    if (!(await readTask(live, send.id))) {
-      send = { ...send, title, doOn, projectId: project._id };
-      writeSend(uid, scope, send);
-    }
-    const result = await settleQuickAdd({
-      send,
-      title,
-      doOn,
-      projectId: project._id,
-      look: (id) => readTask(live, id),
-      create: (input) =>
-        addTask({
-          mock,
-          uid,
-          id: input.id,
-          title: input.title,
-          doOn: input.doOn,
-          projectId: project._id,
-          projectName: project.title,
-          create,
-        }),
-      save: (id, version, patch) => saveTask(live, id, version, patch),
-    });
-    if (result.kind === "conflict") {
-      setClash({ title: result.saved.title, doOn: result.saved.doOn });
-      setNote(`Saved as ${result.saved.title}${result.saved.doOn ? `, planned for ${result.saved.doOn}` : ""}.`);
-      throw new Error("conflict");
-    }
-    setClash(null);
-    setNote(result.kind === "changed" ? "Saved with your changes" : "");
-    clearSend(uid, scope);
-    clearDraftDay(uid, scope);
-    return result;
-  };
-  return (
-    <>
-      <Form
-        after={() => {
-          text.clear();
-          setPlanned(day);
-          void hold.reload();
-        }}
-        clear
-        primary={false}
-        className="line"
-        label="Add task"
-        submit={async (data) => saveNow(value(data, "task"), planned || day)}
-      >
-        <Field label="Quick add" required maxLength={500} name="task" {...text.title} placeholder="A small thing to do" />
-        <DatePicker
-          name="do"
-          label="Day to work on it"
-          value={planned}
-          onValueChange={(next) => {
-            setPlanned(next);
-            void import("@/lib/projects/send").then(({ writeDraftDay }) => writeDraftDay(uid, scope, next));
-          }}
-        />
-        {text.notice}
-      </Form>
-      {note && <output>{note}</output>}
-      {clash && (
-        <Button
-          onClick={() => {
-            void saveNow(text.title.value, planned || day, true).then(() => {
-              text.clear();
-              setPlanned(day);
-              setClash(null);
-              void hold.reload();
-            });
-          }}
-        >
-          Add as a new task
-        </Button>
-      )}
-    </>
   );
 }

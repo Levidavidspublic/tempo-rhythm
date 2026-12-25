@@ -128,47 +128,34 @@ function sdk() {
 export function liveStore(uid: string, mock: boolean): Live {
   if (mock || !sdk()) return memoryLive(uid);
   const db = sdk()!;
+  const taskRow = (row: Record<string, unknown>) => ({
+    id: String(row.id),
+    title: String(row.title ?? ""),
+    projectId: (row.project_id as string | null) ?? null,
+    status: row.status as Task["status"],
+    dueAt: (row.due_at as number | null) ?? null,
+    doOn: (row.do_on as string | null) ?? null,
+    waitingFor: (row.waiting_for as string | null) ?? null,
+    updatedAt: Number(row.updated_at),
+    userId: uid,
+  });
+  const columns = "id,title,status,due_at,do_on,waiting_for,updated_at,project_id";
   return {
     async tasks() {
       const { data, error } = await db
         .from("tasks")
-        .select("id,title,status,due_at,do_on,waiting_for,updated_at,project_id")
+        .select(columns)
         .eq("user_id", uid)
         .is("deleted_at", null);
       if (error) fail("unavailable");
-      return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
-        id: String(row.id),
-        title: String(row.title ?? ""),
-        projectId: (row.project_id as string | null) ?? null,
-        status: row.status as Task["status"],
-        dueAt: (row.due_at as number | null) ?? null,
-        doOn: (row.do_on as string | null) ?? null,
-        waitingFor: (row.waiting_for as string | null) ?? null,
-        updatedAt: Number(row.updated_at),
-        userId: uid,
-      }));
+      return ((data ?? []) as Record<string, unknown>[]).map(taskRow);
     },
     async task(id: string) {
-      const { data, error } = await db
-        .from("tasks")
-        .select("id,title,status,due_at,do_on,waiting_for,updated_at,project_id")
-        .eq("id", id)
-        .eq("user_id", uid)
-        .is("deleted_at", null);
-      if (error) fail("unavailable");
-      const row = ((data ?? []) as Record<string, unknown>[])[0];
-      if (!row) return null;
-      return {
-        id: String(row.id),
-        title: String(row.title ?? ""),
-        projectId: (row.project_id as string | null) ?? null,
-        status: row.status as Task["status"],
-        dueAt: (row.due_at as number | null) ?? null,
-        doOn: (row.do_on as string | null) ?? null,
-        waitingFor: (row.waiting_for as string | null) ?? null,
-        updatedAt: Number(row.updated_at),
-        userId: uid,
-      };
+      // A receipt lookup includes soft-deleted tasks. The list still filters them out.
+      const { data, error, status } = await db.from("tasks").select(columns).eq("id", id).eq("user_id", uid);
+      if (status === 401 || status === 403) fail("session");
+      if (error || !Array.isArray(data)) fail("unavailable");
+      return data.length ? taskRow(data[0]) : null;
     },
     async notes() {
       const { data, error } = await db
@@ -187,7 +174,7 @@ export function liveStore(uid: string, mock: boolean): Live {
     },
     async createTask(input: TaskCreate) {
       const stamp = Date.now();
-      const { data, error } = await db
+      const { data, error, status } = await db
         .from("tasks")
         .insert({
           id: input.id,
@@ -202,41 +189,18 @@ export function liveStore(uid: string, mock: boolean): Live {
           created_at: stamp,
           updated_at: stamp,
         })
-        .select("id,title,status,due_at,do_on,waiting_for,updated_at,project_id");
-      if (error || !(data as unknown[] | null)?.length) {
-        const again = await db
-          .from("tasks")
-          .select("id,status,due_at,do_on,waiting_for,updated_at,title,project_id")
-          .eq("id", input.id)
-          .eq("user_id", uid)
-          .is("deleted_at", null);
-        const row = ((again.data ?? []) as Record<string, unknown>[])[0];
-        if (row)
-          return {
-            id: input.id,
-            title: String(row.title ?? ""),
-            projectId: (row.project_id as string | null) ?? null,
-            status: row.status as Task["status"],
-            dueAt: (row.due_at as number | null) ?? null,
-            doOn: (row.do_on as string | null) ?? null,
-            waitingFor: (row.waiting_for as string | null) ?? null,
-            updatedAt: Number(row.updated_at),
-            userId: uid,
-          };
-        fail("unavailable");
+        .select(columns);
+      if (!error && Array.isArray(data) && data[0]?.id === input.id) return taskRow(data[0]);
+      if (status === 401 || status === 403) fail("session");
+      if (status === 429) fail("rate-limit");
+      if (status === 422 || error?.code === "23514" || error?.code === "23503") fail("validation");
+      // A racing insert can win between the lookup and POST. Confirm ownership by ID.
+      if (status === 409 || status === 400 || error?.code === "23505") {
+        const existing = await this.task(input.id);
+        if (existing) return existing;
+        if (status === 400) fail("validation");
       }
-      const row = (data as Record<string, unknown>[])[0];
-      return {
-        id: input.id,
-        title: String(row.title ?? input.title),
-        projectId: (row.project_id as string | null) ?? input.projectId ?? null,
-        status: row.status as Task["status"],
-        dueAt: (row.due_at as number | null) ?? null,
-        doOn: (row.do_on as string | null) ?? null,
-        waitingFor: (row.waiting_for as string | null) ?? null,
-        updatedAt: Number(row.updated_at),
-        userId: uid,
-      };
+      fail("unconfirmed");
     },
     async saveTask(id: string, version: number, patch: TaskSave) {
       const stamp = Math.max(Date.now(), version + 1);
@@ -308,15 +272,7 @@ export async function createTask(live: Live, input: TaskCreate) {
   return live.createTask(input);
 }
 export async function readTask(live: Live, id: string) {
-  const row = await live.task(id);
-  if (!row) return null;
-  return {
-    id: row.id,
-    title: "title" in row ? String(row.title ?? "") : "",
-    doOn: row.doOn ?? null,
-    projectId: "projectId" in row ? ((row.projectId as string | null) ?? null) : null,
-    updatedAt: row.updatedAt,
-  };
+  return !!(await live.task(id));
 }
 
 /** One write for the task and its day. A retry uses the same id. */
@@ -331,21 +287,16 @@ export async function addTask(opts: {
   create: (key: "tasks", fields: { title: string; status: "todo"; priority: "medium"; projectId?: string; projectName?: string }, id?: string) => Promise<string>;
 }) {
   if (opts.mock) {
-    try {
-      await opts.create(
-        "tasks",
-        {
-          title: opts.title,
-          status: "todo",
-          priority: "medium",
-          ...(opts.projectId ? { projectId: opts.projectId, projectName: opts.projectName ?? undefined } : {}),
-        },
-        opts.id
-      );
-    } catch (error) {
-      if (!(error && typeof error === "object" && "code" in error && (error.code === "conflict" || error.code === "unconfirmed")))
-        throw error;
-    }
+    await opts.create(
+      "tasks",
+      {
+        title: opts.title,
+        status: "todo",
+        priority: "medium",
+        ...(opts.projectId ? { projectId: opts.projectId, projectName: opts.projectName ?? undefined } : {}),
+      },
+      opts.id
+    );
     memoryStore.task(opts.id, {
       userId: opts.uid,
       updatedAt: 1,
@@ -357,6 +308,7 @@ export async function addTask(opts: {
     });
     return opts.id;
   }
+  if (!sdk()) fail("unavailable");
   await createTask(liveStore(opts.uid, false), {
     id: opts.id,
     title: opts.title,

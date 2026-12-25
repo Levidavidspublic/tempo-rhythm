@@ -101,7 +101,7 @@
 @media (min-width: 900px) {
   .tf[data-tempo-flow] .projects-dates {
     display: grid;
-    grid-template-columns: minmax(8rem, 1.6fr) minmax(8rem, 1.2fr) auto auto auto auto;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.2fr) auto auto 15rem 7rem;
     align-items: center;
   }
 }
@@ -117,4 +117,9 @@
   .tf[data-tempo-flow] .projects-card {
     transition: none;
   }
+}
+
+/* A new draft supersedes the workspace's brief save confirmation. */
+.tf[data-tempo-flow] .content:has(.quick-add input[name="task"]:not(:placeholder-shown)) > .saved {
+  display: none;
 }
