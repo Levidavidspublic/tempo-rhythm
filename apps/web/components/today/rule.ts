@@ -175,7 +175,7 @@ export function ruleDay({
       };
       let laid = lay(true);
       if (lanes > 1 && laid.cards.some((c) => !fits(c.item.title, c.height))) laid = lay(false);
-      laid.cards.forEach(({ item, ...box }, i) => placed.push({ ...timed(item, shown[i].lane), ...box }));
+      placed.push(...laid.cards.map(({ item, ...box }, i) => ({ ...timed(item, shown[i].lane), ...box })));
       more.push(...laid.rows);
       floor = laid.floor;
       known = Math.max(known, until);
