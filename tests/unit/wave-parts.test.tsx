@@ -355,6 +355,60 @@ describe("the list", () => {
     await seen(level).toHaveText("Low");
     await t.close();
   }, 60000);
+  // Two keys that come right after each other: no wait between them, as when the machine is behind.
+  for (const [where, key] of [["Level", "Enter"], ["Level", "Space"], ["Pick", "Enter"]] as const)
+    test(`${where}, ${key}: the next key finds the focus on the list's button, not nowhere`, async () => {
+      const t = await open();
+      if (where === "Pick") await t.page.getByRole("button", { name: "Open sheet" }).press("Enter");
+      const list = t.page.locator("label", { hasText: where }).locator("[data-slot=select-trigger]");
+      await list.press("Enter");
+      await seen(option(t.page, "None")).toBeFocused();
+      await t.page.keyboard.press("ArrowDown");
+      await seen(option(t.page, "Low")).toBeFocused();
+      await t.page.evaluate(() => {
+        const keys: string[] = [];
+        Object.assign(window, { keys });
+        const say = (e: KeyboardEvent) => keys.push(`${e.key} on ${(e.target as HTMLElement).dataset.slot}`);
+        document.addEventListener("keydown", say, true);
+      });
+      const keyboard = await t.page.context().newCDPSession(t.page);
+      const send = (type: "keyDown" | "keyUp", name: string, code: number, text?: string) =>
+        keyboard.send("Input.dispatchKeyEvent", { type, key: name === "Space" ? " " : name, code: name, windowsVirtualKeyCode: code, ...(type === "keyDown" && text ? { text } : {}) });
+      const [code, text] = key === "Enter" ? [13, "\r"] : [32, " "];
+      await Promise.all([send("keyDown", key, code, text), send("keyUp", key, code), send("keyDown", "Tab", 9), send("keyUp", "Tab", 9)]);
+      await seen(list).toHaveText("Low");
+      expect(await t.page.evaluate(() => (window as unknown as { keys: string[] }).keys)).toEqual([
+        `${key === "Enter" ? "Enter" : " "} on select-item`,
+        "Tab on select-trigger",
+      ]);
+      await seen(t.page.getByRole("listbox")).toHaveCount(0);
+      if (where === "Level") await seen(t.list("Size")).toBeFocused();
+      // It is the last control of the sheet, and the sheet keeps the focus.
+      else await seen(t.page.getByRole("dialog").locator(":focus")).toHaveCount(1);
+      await t.close();
+    }, 60000);
+  test("the late focus of the list never takes it away from where someone is now", async () => {
+    const t = await open(1280, "light", slowJs);
+    await t.page.locator(".row").getByRole("button", { name: "Second", exact: true }).press("Enter");
+    const sheet = t.page.getByRole("dialog", { name: "Task details" });
+    await sheet.getByRole("combobox", { name: "Status", exact: true }).press("Enter");
+    await seen(option(t.page, "To do")).toBeFocused();
+    // Hold every "a moment later" of the page, so that moment comes between the focus on Save and the key.
+    await t.page.evaluate(() => {
+      const real = window.setTimeout;
+      const held: (() => void)[] = [];
+      window.setTimeout = ((run: () => void, ms = 0, ...rest: unknown[]) => (ms ? real(run, ms, ...rest) : held.push(run))) as typeof window.setTimeout;
+      Object.assign(window, { later: () => { window.setTimeout = real; for (const run of held) run(); return held.length; } });
+    });
+    await option(t.page, "Done").press("Enter");
+    const save = sheet.getByRole("button", { name: "Save", exact: true });
+    await save.focus();
+    expect(await t.page.evaluate(() => (window as unknown as { later: () => number }).later())).toBeGreaterThan(0);
+    await seen(save).toBeFocused();
+    await t.page.keyboard.press("Enter");
+    await seen(sheet).toHaveCount(0);
+    await t.close();
+  }, 60000);
   test("new choices and a new value together never call the screen or lose the value", async () => {
     const t = await open();
     await t.page.evaluate(() => (window as unknown as Win).setPair({ items: { c: "Corn", d: "Dates" }, value: "d" }));

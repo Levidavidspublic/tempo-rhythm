@@ -55,7 +55,7 @@ How the admin makes and sends a link:
 1. Open the full inbox with its key.
 2. Press "Make a personal mailbox". That page does not refresh.
 3. Type the tester's address and send the form.
-4. Copy the personal link, or press and hold it.
+4. Copy the personal link. "Copied" means the browser took it. If Copy cannot, press and hold the link.
 5. Send that link to the tester. It works before they sign up.
 
 Approval can take half a minute to show. The waiting page has "Check approval".
