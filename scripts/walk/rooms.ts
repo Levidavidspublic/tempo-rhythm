@@ -498,4 +498,69 @@ export const steps: AreaStep[] = [
       }
     },
   })),
+  {
+    name: "both tabs see a receipt saved after the second tab reloaded",
+    needs: ["reload and check the other account"],
+    async run({ page, button, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const url = beta + "/api/flow/rooms";
+      const headers = { "accept-encoding": "identity" };
+      await page.setExtraHTTPHeaders(headers);
+      await page.goto(beta + "/rooms/" + id);
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("@conductor propose that line again.");
+      await button("Send").click();
+      await button("Approve").waitFor();
+      const tab = await page.context().newPage();
+      const writing = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let writes = 0;
+      try {
+        await tab.setExtraHTTPHeaders(headers);
+        await tab.goto(page.url());
+        const second = tab.getByRole("button", { name: "Approve", exact: true });
+        await second.waitFor();
+        const receipt = "The app confirmed the change.";
+        const before = await tab.getByText(receipt, { exact: true }).count();
+        const approved = tab.getByText(/Approved · @conductor/);
+        const decisions = await approved.count();
+        // Hold the winning request between the two real database commits.
+        const { answerChange } = await import("../../apps/web/lib/server/ops/room-apps");
+        await page.route(url, async (route) => {
+          const input = route.request().postDataJSON();
+          if (input.op !== "answer_change") return route.continue();
+          const json = await answerChange({
+            u: user.id,
+            tools: [{ path: "tools.paper.append", field: "line", read: false }],
+            db: async (_, { u, op, a }) =>
+              (await rows`select flow_rooms(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result,
+            async send() {
+              writes++;
+              writing.resolve();
+              await release.promise;
+              return "Paper received the line.";
+            },
+          }, input);
+          await route.fulfill({ json });
+        });
+        await tab.route(url, async (route) => {
+          await writing.promise;
+          await route.continue({ headers: { ...route.request().headers(), ...headers } });
+        });
+        await Promise.all([button("Approve").click(), second.click()]);
+        await expect(approved).toHaveCount(decisions + 1);
+        await expect(second).toHaveCount(0);
+        await expect(tab.locator('[data-status="working"]')).toHaveCount(0);
+        await expect(tab.getByText(receipt, { exact: true })).toHaveCount(before);
+        release.resolve();
+        await expect(page.getByText(receipt, { exact: true })).toHaveCount(before + 1);
+        await expect(tab.getByText(receipt, { exact: true })).toHaveCount(before + 1);
+        expect(writes).toBe(1);
+      } finally {
+        writing.resolve();
+        release.resolve();
+        await page.unroute(url);
+        await tab.close();
+      }
+    },
+  },
 ];

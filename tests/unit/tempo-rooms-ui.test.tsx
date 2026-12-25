@@ -18,7 +18,7 @@ import {
   RoomListView,
 } from "../../apps/web/components/rooms/RoomList";
 import { RoomComposer } from "../../apps/web/components/rooms/RoomComposer";
-import { RoomViewBody } from "../../apps/web/components/rooms/RoomView";
+import { roomReceipts, RoomViewBody } from "../../apps/web/components/rooms/RoomView";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 import { MESSAGES } from "../../apps/web/lib/i18n";
 import { liveDeps, roomOptions, roomsOp } from "../../apps/web/lib/server/ops/rooms";
@@ -148,6 +148,26 @@ describe("P14 room view", () => {
     artifact: null,
     created_at: "2026-12-21T06:00:00Z",
     ...over,
+  });
+
+  test("only the matching system receipt or error ends the wait for each change", () => {
+    const note = (changeId: string, body: string) => msg({ sender_kind: "system", artifact: { changeId }, body });
+    const first = note("a", "Approved · @coach · paper append\nשלום");
+    const second = note("b", "Approved · @writer · paper append");
+    const now = Date.parse(first.created_at);
+    const confirmed = "The app confirmed the change.";
+    const messages = [first, second, note("c", "Declined · @coach · paper append"), note("b", confirmed),
+      { ...note("a", confirmed), sender_kind: "human" as const }];
+    expect(roomReceipts(messages, now).waiting).toBe(true);
+    expect(roomReceipts([...messages, note("a", confirmed)], now).waiting).toBe(false);
+    const failed = [...messages, note("a", "No confirmation. Check the app before trying again.")];
+    expect(roomReceipts(failed, now).waiting).toBe(false);
+    expect(roomReceipts(failed, now + 61000).messages).toEqual(failed);
+    expect(roomReceipts(messages, now + 59999).waiting).toBe(true);
+    const late = roomReceipts(messages, now + 60000);
+    expect(late.waiting).toBe(false);
+    expect(late.messages[0].body).toBe(first.body + "\nNo confirmation yet. Check the app before trying again.");
+    expect(late.messages.slice(1)).toEqual(messages.slice(1));
   });
 
   test("shows messages with who said them, the agents and the message box", () => {
