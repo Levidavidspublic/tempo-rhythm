@@ -11,6 +11,7 @@ create table public.page_tasks (
   foreign key (user_id,note_id) references public.notes(user_id,id) on delete cascade,
   foreign key (user_id,task_id) references public.tasks(user_id,id) on delete cascade
 );
+create index pages_detached on public.page_tasks(user_id,block_id) where start_pos=0;
 alter table public.page_tasks enable row level security;
 revoke all on public.page_tasks from public, anon, authenticated;
 
@@ -28,28 +29,43 @@ declare
   done boolean;
   due bigint;
 begin
-  if u is null or op is distinct from 'save_tasks' then raise insufficient_privilege; end if;
-  select * into n from public.notes where user_id=u and id=(a->>'noteId')::uuid and deleted_at is null for update;
-  if not found then return '{"error":"missing"}'; end if;
-  if n.body is distinct from previous_body then return '{"error":"stale"}'; end if;
+  if u is null or op is null or op not in ('save_tasks','from_template') then raise insufficient_privilege; end if;
+  -- A task update already holds the task row when its trigger starts.
+  -- Take locks in that same order, including detached rows that may move.
+  -- Serialize saves per owner so another save cannot change the candidate
+  -- set between this query and the note lock.
+  perform pg_advisory_xact_lock(hashtextextended(u::text, 127));
+  perform t.id from public.tasks t join public.page_tasks p on p.task_id=t.id
+    where t.user_id=u and (p.note_id=(a->>'noteId')::uuid or
+      (p.start_pos=0 and p.block_id in (select elem#>>'{block,id}' from jsonb_array_elements(a->'tasks') elem)))
+    order by t.id for update of t;
+  if op='from_template' then
+    insert into public.notes(user_id,title,body,page_type,created_at,updated_at)
+      values(u,a->>'title','','plain',stamp,stamp) returning * into n;
+  else
+    select * into n from public.notes where user_id=u and id=(a->>'noteId')::uuid and deleted_at is null for update;
+    if not found then return '{"error":"missing"}'; end if;
+    if n.body is distinct from previous_body then return '{"error":"stale"}'; end if;
+  end if;
 
-  -- Unlink removed blocks without discarding the person's task history.
-  delete from public.page_tasks p where p.note_id=n.id and p.user_id=u and not exists
-    (select from jsonb_array_elements(a->'tasks') t where t#>>'{block,id}'=p.block_id);
+  -- Position zero is detached. A cut never archives the task, and a
+  -- subsequent undo or paste can restore its link without a second row.
+  update public.page_tasks p set start_pos=0 where p.note_id=n.id and p.user_id=u;
   for item in select * from jsonb_array_elements(a->'tasks') loop
     key := item#>>'{block,id}';
     data := item#>'{block,data}';
     done := data->>'status'='done';
-    select task_id into tid from public.page_tasks where user_id=u and note_id=n.id and block_id=key;
+    select task_id into tid from public.page_tasks
+      where user_id=u and block_id=key and (note_id=n.id or (start_pos=0 and not (item->>'existing')::boolean))
+      order by (note_id=n.id) desc,task_id limit 1;
     if not found then
-      due := coalesce(floor(extract(epoch from (data->>'scheduledAt')::timestamptz)*1000)::bigint, (a->>'dueAt')::bigint);
+      due := case when not (item->>'existing')::boolean then
+        coalesce(floor(extract(epoch from (data->>'scheduledAt')::timestamptz)*1000)::bigint,
+                 (a->>'dueAt')::bigint) end;
       insert into public.tasks(user_id,title,status,priority,due_at,completed_at,created_at,updated_at)
         values(u,data->>'title',case when done then 'done' else 'todo' end,'medium',due,
           case when done then stamp end,stamp,stamp) returning id into tid;
     else
-      -- Refresh the mapping below, after all status changes. Suppress the
-      -- reverse edit for this row while saving its authoritative Markdown.
-      update public.page_tasks set start_pos=0 where task_id=tid;
       update public.tasks set title=data->>'title',
         status=case when done then 'done' when status='done' then 'todo' else status end,
         completed_at=case when done then coalesce(completed_at,stamp) end, updated_at=stamp
@@ -57,10 +73,10 @@ begin
           (title<>data->>'title' or (status='done')<>done);
     end if;
     insert into public.page_tasks values(u,n.id,key,tid,item->>'source',(item->>'start')::integer)
-      on conflict (note_id,block_id) do update set source=excluded.source,start_pos=excluded.start_pos;
+      on conflict (task_id) do update set note_id=excluded.note_id,source=excluded.source,start_pos=excluded.start_pos;
   end loop;
   update public.notes set title=a->>'title',body=a->>'body',updated_at=stamp where user_id=u and id=n.id;
-  return '{"saved":true}';
+  return jsonb_build_object('saved',true,'noteId',n.id);
 end $$;
 revoke execute on function public.flow_pages(uuid,text,jsonb,text) from public, anon, authenticated;
 
@@ -73,9 +89,12 @@ declare
   replacement text;
   body_text text;
 begin
+  -- The join locates the note. Read offsets and source only after the lock.
+  select n.body into body_text from public.notes n join public.page_tasks p on p.note_id=n.id
+    where p.task_id=new.id and p.user_id=new.user_id and p.start_pos>0 for update of n;
+  if not found then return new; end if;
   select * into link from public.page_tasks where task_id=new.id and user_id=new.user_id and start_pos>0;
   if not found then return new; end if;
-  select body into body_text from public.notes where id=link.note_id and user_id=new.user_id for update;
   if substr(body_text,link.start_pos,length(link.source)) is distinct from link.source then return new; end if;
   payload := substring(link.source from '(?s)^[^\n]*\n(.*)\n```')::jsonb;
   payload := jsonb_set(payload,'{data,title}',to_jsonb(new.title));
