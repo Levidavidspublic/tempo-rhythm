@@ -86,6 +86,8 @@ beforeAll(async () => {
             import {Guide} from "${web}/components/flow/Guide.tsx";
             import {Context} from "${web}/components/flow/ui.tsx";
             const root = createRoot(document.querySelector("main"));
+            import {picture} from "${web}/lib/guide/picture.ts";
+            window.encode=picture;
             window.leave = () => root.unmount();
             window.account = uid => root.render(h(Context.Provider,{value:{uid}},h(Guide)));
             window.account("A");
@@ -259,8 +261,9 @@ test("a text-only provider cannot enable capture or accept an image", async () =
 });
 
 describe("the guide in a browser", () => {
-  async function screen(width = 1280, available = true, voice = false, share = true) {
+  async function screen(width = 1280, available = true, voice = false, share = true, clock=false) {
     const p = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+    if(clock) await p.clock.install();
     p.setDefaultTimeout(1800);
     const looks: Input[] = [];
     let release!: () => void;
@@ -286,6 +289,7 @@ describe("the guide in a browser", () => {
       canvas.width = 2048;
       canvas.height = 1280;
       canvas.getContext("2d")!.fillRect(0, 0, 2048, 1280);
+      w.form = canvas;
       w.stream = canvas.captureStream(10);
       w.stream.addTrack(w.stream.getTracks()[0].clone());
       Object.defineProperty(navigator, "mediaDevices", {
@@ -331,6 +335,97 @@ describe("the guide in a browser", () => {
     return { p, looks, release };
   }
   const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
+  async function shared() {
+    const ui = await screen(1280,true,true,true,true);
+    const {p,release} = ui;
+    release();
+    await p.getByLabel("What do you want to do?").fill(goal);
+    await button(p,"Turn voice on").click();
+    await button(p,"Share a window").click();
+    await p.getByText(nameStep).waitFor();
+    await p.getByText("Speaking").waitFor();
+    return ui;
+  }
+  async function paint(p:Page,x:number,y:number,width:number,height:number,white=true) {
+    await p.evaluate(({x,y,width,height,white})=>{
+      const c=(window as any).form.getContext("2d");
+      c.fillStyle=white?"white":"black";
+      c.fillRect(x,y,width,height);
+    },{x,y,width,height,white});
+    await p.waitForTimeout(140);
+  }
+  test("R1 blinks and a running video never trigger a look or interrupt voice",async()=>{
+    const {p,looks}=await shared();
+    await paint(p,10,10,4,36);
+    await p.clock.runFor(12000);
+    await p.waitForTimeout(150);
+    expect(looks.length).toBe(1);
+    for(let i=0;i<8;i++){
+      await paint(p,100,100,800,400,i%2===0);
+      await p.clock.runFor(700);
+    }
+    await p.clock.runFor(5000);
+    expect(looks.length).toBe(1);
+    expect(await p.evaluate(()=>(window as any).calls.includes("cancel"))).toBe(false);
+    await p.close();
+  },15000);
+  test("R2 automatic change carries current separately, only Done confirms, queued once", async()=>{
+    const {p,looks}=await shared();
+    await paint(p,300,300,500,130);
+    await p.clock.runFor(11500);
+    await p.waitForTimeout(250);
+    expect(looks.length).toBe(2);
+    expect(looks[1].done).toEqual([]);
+    expect(looks[1].current).toBe(nameStep);
+    await button(p,"Done, next").click();
+    await p.getByText(/again in a moment/).waitFor();
+    await p.clock.runFor(6000);
+    expect(looks.length).toBe(2);
+    await p.clock.runFor(5000);
+    await p.waitForTimeout(200);
+    expect(looks.length).toBe(3);
+    expect(looks[2].done).toEqual([nameStep]);
+    expect(looks[2].current).toBeNull();
+    await p.close();
+  },12000);
+  test("R3 busy screen keeps native text size using JPEG within the route cap",async()=>{
+    const {p}=await screen();
+    const result = await p.evaluate(async ()=>{
+      const form=(window as any).form;
+      form.width=1920;form.height=1080;
+      const c=form.getContext("2d");
+      c.fillStyle="white";c.fillRect(0,0,1920,1080);
+      c.font="13px sans-serif";
+      for(let y=16;y<1080;y+=22) for(let x=6;x<1920;x+=240){
+        c.fillStyle=`hsl(${(x*y)%360},45%,25%)`;
+        c.fillText("Form "+(x+y)+" • Name • Date • City",x,y);
+      }
+      const bitmap=await createImageBitmap(form);
+      const data=(window as any).encode(bitmap);
+      bitmap.close();
+      const image=new Image();image.src=data;await image.decode();
+      return [image.width,image.height,data.startsWith("data:image/jpeg;"),data.length<512*1024];
+    });
+    expect(result).toEqual([1920,1080,true,true]);
+    await p.close();
+  });
+  test("R4 offline keeps the step, voice, stream and confirmation until manual retry",async()=>{
+    const {p,looks}=await shared();
+    await p.route("**/api/flow/guide",r=>r.abort(),{times:1});
+    await p.clock.runFor(11000);
+    await button(p,"Done, next").click();
+    await p.getByText(/connection/i).waitFor();
+    expect(await p.evaluate(()=>(window as any).stream.active)).toBe(true);
+    await p.getByText(nameStep).waitFor();
+    expect(await p.evaluate(()=>(window as any).calls.includes("cancel"))).toBe(false);
+    await paint(p,300,300,500,130);
+    await p.clock.runFor(22000);
+    expect(looks.length).toBe(1);
+    await button(p,"Try again").click();
+    await p.waitForTimeout(200);
+    expect(looks[1].done).toEqual([nameStep]);
+    await p.close();
+  },12000);
   test("Not on yet appears before any sharing control", async () => {
     const { p, looks } = await screen(1280, false);
     await p.getByText("Not on yet", { exact: true }).waitFor();
@@ -486,4 +581,87 @@ test("wave guide step accepts a bounded ask and previous steps, no server sessio
   expect(await settings()).toMatchObject({ settings: { voice: false } });
   expect(await settings({ voice: true })).toMatchObject({ settings: { voice: true } });
   expect(await settings()).toMatchObject({ settings: { voice: false } });
+});
+
+import { buildChatBody, chat, type ChatInput, type ProviderDeps } from "../../apps/web/lib/ai/provider";
+import { chatWithBudget } from "../../apps/web/lib/ai/budget";
+const model = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+const completion = (text:string) => Response.json({
+  choices:[{message:{content:text}}], usage:{prompt_tokens:3150,completion_tokens:42}
+});
+const transport = (send: ProviderDeps["fetch"]):ProviderDeps => ({
+  env:{TEMPO_DEFAULT_MODEL:model, DEEPINFRA_API_KEY:"fixture", TOGETHER_API_KEY:"fixture"},
+  fetch:send, sleep:async()=>{},
+});
+function vision():ChatInput {
+  return {userId:"A",model,intensity:"fast",messages:[{role:"user",content:goal,picture:part(blank)}]};
+}
+test("transport keeps plain request bytes, renders only user picture parts and no detail",()=>{
+  const text:ChatInput={...vision(),messages:[{role:"user",content:goal}]};
+  const normal={model,messages:text.messages,max_tokens:800,reasoning_effort:"low"};
+  expect(JSON.stringify(buildChatBody(text,model,true))).toBe(JSON.stringify(normal));
+  for (const type of ["png","jpeg","webp"]){
+    const src=blank.replace("png",type);
+    const input=vision();
+    input.messages[0]={role:"user",content:goal,picture:part(src)};
+    const expected={...normal,messages:[{role:"user",content:[{type:"text",text:goal},{type:"image_url",image_url:{url:src}}]}]};
+    expect(JSON.stringify(buildChatBody(input,model,true))===JSON.stringify(expected)).toBe(true);
+  }
+});
+test("transport sends once to DeepInfra, discards echoed errors, never retries or switches",async()=>{
+  for (const status of [400,429,503,0]){
+    let count=0;
+    const deps=transport(async (_,init)=>{
+      count++;
+      if(!status)throw Error(String(init.body));
+      return new Response("reasoning "+init.body,{status});
+    });
+    const error=await chat(vision(),deps).catch(e=>e);
+    expect(count).toBe(1);
+    expect(String(error)+JSON.stringify(error)).not.toContain("iVBOR");
+    expect(error.code).toBeTruthy();
+  }
+  let sends=0;
+  const deps=transport(async()=>{sends++;return completion("oops");});
+  await expect(chat({...vision(),model:"other"},deps)).rejects.toMatchObject({code:"no_provider"});
+  delete deps.env.DEEPINFRA_API_KEY;
+  await expect(chat(vision(),deps)).rejects.toMatchObject({code:"no_provider"});
+  expect(sends).toBe(0);
+});
+test("transport reserves before picture, books measured usage, refusal sends nothing",async()=>{
+  for (const allowed of [true,false]){
+    const events:string[]=[];
+    const deps=transport(async(url,init)=>{
+      events.push("send");
+      expect(url).toBe("https://api.deepinfra.com/v1/openai/chat/completions");
+      expect(JSON.parse(String(init.body)).messages[0].content[1].image_url.url===blank).toBe(true);
+      return completion("ok");
+    });
+    const call=chatWithBudget(vision(),{deps,ledger:{
+      spentToday:async()=>0,
+      reserve:async(_,usd)=>{
+        expect(usd).toBeGreaterThanOrEqual(3000*0.0002/1000);
+        events.push("hold");
+        return {ok:allowed,hold:allowed?"held":null};
+      },
+      record:async(row,extra)=>{
+        events.push("record");
+        expect(extra?.hold).toBe("held");
+        expect(row).toMatchObject({tokensIn:3150,tokensOut:42,costUsd:0.0007});
+      },
+    }});
+    if (allowed) await call;
+    else await expect(call).rejects.toMatchObject({code:"budget"});
+    expect(events).toEqual(allowed?["hold","send","record"]:["hold"]);
+  }
+});
+test("transport sanitizes a stopped picture even when the network error echoes the body",async()=>{
+  const ctrl=new AbortController();
+  const deps=transport(async(_,init)=>{
+    ctrl.abort();
+    throw Error(String(init.body));
+  });
+  const result=await chat({...vision(),signal:ctrl.signal},deps).catch(e=>e);
+  expect(String(result).includes("iVBOR")).toBe(false);
+  expect(result.code).toBe("unavailable");
 });
