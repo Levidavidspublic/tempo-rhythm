@@ -38,6 +38,8 @@ async function request(body: object, signal: AbortSignal) {
     throw Error("offline");
   });
   if (result.status === 429) throw Error("limit");
+  if (result.status === 503 && (await result.json().catch(() => null))?.error === "unconfirmed")
+    throw Error("unclear");
   if (!result.ok) throw Error(result.status === 400 || result.status === 413 ? "picture" : "busy");
   return result.json();
 }
@@ -149,7 +151,9 @@ function SessionGuide() {
         ? "The connection was lost. Try again when you’re online."
         : reason === "busy"
           ? "The service is busy. Try again soon."
-          : "I couldn’t read that. Try another picture.";
+          : reason === "unclear"
+            ? "I got no clear step. Try again."
+            : "I couldn’t read that. Try another picture.";
     active.paused = true;
     setBusy(false);
     if (limit) stop();

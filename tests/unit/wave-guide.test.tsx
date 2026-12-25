@@ -1006,10 +1006,10 @@ async function modelAnswer(text: string) {
 
 test("review 2: 20 English and 20 Hebrew answers keep their meaning", async () => {
   const english = [
-    "Click Terms and Conditions",
-    "Enter your postal code",
-    "Type your password in the Password field",
-    "Open the File menu, then choose Print",
+    "Choose the date and time field.",
+    "Paste the code in the Verification field.",
+    "Use the password box marked *.",
+    "Select View, then Full Screen.",
     "Press the + button.",
     "Pick 09:30.",
     "Use the PIN box.",
@@ -1089,6 +1089,17 @@ test("review 2: all 15 clear lists, links, markup and secret requests refused", 
 });
 test("review 2: fences, formatting, extra keys, finished with a step and the 300 character boundary", async () => {
   const reply = { sees: "A form", step: "Enter your name.", finished: false };
+  const noContent = guideServer.makeGuide(
+    transport(async () => Response.json({ choices: [{ message: { content: null } }] })),
+  );
+  await expect(
+    noContent({
+      u: "A",
+      op: "step",
+      input: { ask: "register", picture: part(blank), done: [] },
+      db: reserveDb,
+    }),
+  ).rejects.toMatchObject({ code: "unconfirmed" });
   for (const body of [
     { ...reply, finished: true },
     { ...reply, extra: "tool" },
@@ -1097,6 +1108,11 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
     expect(await modelAnswer("```json\n" + JSON.stringify(body) + "\n```")).toEqual(reply);
   }
   for (const step of [
+    "Click Terms and Conditions",
+    "Enter your postal code",
+    "Type your password in the Password field",
+    "Open the File menu, then choose Print",
+    "Type your user_id_number.",
     "Click here. Save it.",
     "Open then send",
     "Click and save",
