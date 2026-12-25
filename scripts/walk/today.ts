@@ -3,6 +3,22 @@ import { expect, type CDPSession, type Page } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
+// Both cities share the UTC date, with the plan one hour ahead. Keep this
+// choice through reloads and the draft clock jumps, even across UTC midnight.
+export function suggestionClock(now: number) {
+  const [plan, preference] = new Date(now).getUTCHours() < 10
+    ? ["Asia/Tokyo", "Asia/Singapore"]
+    : ["America/La_Paz", "America/Lima"];
+  const cal = calendar(plan);
+  // Plan hours are 06 through 19. Even the latest edit ends at 22:50.
+  const hour = Number(cal.time(now).slice(0, 2)) + 3;
+  const start = clock(hour * 60 + 15);
+  const edit = clock(hour * 60 + 30);
+  const twelveHourKeys = String(hour % 12 || 12).padStart(2, "0") + "30" + (hour >= 12 ? "p" : "a");
+  return { plan, preference, date: cal.date(now), start, edit, twelveHourKeys };
+}
+
+const suggestionClocks = new WeakMap<Page, ReturnType<typeof suggestionClock>>();
 const overrides = new WeakMap<Page, CDPSession>();
 const cards = "[data-component=ProposalCard][data-status=pending]";
 async function displayedTime(page: Page, ms: number, timeZone?: string) {
@@ -532,7 +548,9 @@ export const steps: AreaStep[] = [
     needs: ["rest and Later"],
     async run({ page, width, user, rows, flow, button, api }) {
       // Keep both clocks on the same day even when this runs near UTC midnight.
-      const zones = new Date().getUTCHours() < 21 ? ["UTC", "Etc/GMT-1"] : ["Etc/GMT+3", "Etc/GMT+2"];
+      const now = Date.now();
+      suggestionClocks.set(page, suggestionClock(now));
+      const zones = new Date(now).getUTCHours() < 21 ? ["UTC", "Etc/GMT-1"] : ["Etc/GMT+3", "Etc/GMT+2"];
       const [plan, preference] = width === 1280 ? zones : zones.reverse();
       const date = calendar(plan).date();
       const source = "today:" + date;
@@ -599,9 +617,7 @@ export const steps: AreaStep[] = [
     name: "edit title on Plan",
     needs: ["accept after zone change"],
     async run({ page, width, user, rows, flow, button, api }) {
-      const plan = "Europe/Paris";
-      const preference = "Europe/London";
-      const date = calendar(plan).date();
+      const { plan, preference, date } = suggestionClocks.get(page)!;
       const source = "today:" + date;
       for (const { id } of await rows`select id from flow_proposals
         where user_id=${user.id} and from_id=${source} and status='pending'`)
@@ -626,7 +642,7 @@ export const steps: AreaStep[] = [
       await card.getByRole("button", { name: "Edit" }).click();
       const start = card.locator("input[name=time]");
       await expect(start).toHaveValue(calendar(plan).time(startsAtMs));
-      await expect(start).toHaveAccessibleName(/Start.*Europe\/Paris/);
+      await expect(start).toHaveAccessibleName(new RegExp("Start.*" + plan));
       const title = "Revised " + width;
       await card.getByLabel("Title").selectText();
       await page.keyboard.type(title, { delay: 50 });
@@ -659,17 +675,17 @@ export const steps: AreaStep[] = [
     needs: ["edit title on Plan"],
     async run({ page, width, user, rows, flow, propose }) {
       const move = scenario === "tomorrow";
-      const plan = "Europe/Paris";
-      const preference = move ? plan : "Europe/London";
+      const fixture = suggestionClocks.get(page)!;
+      const { plan, date, edit } = fixture;
+      const preference = move ? plan : fixture.preference;
       const cal = calendar(plan);
-      const date = cal.date();
       const target = move ? shift(date, 1) : date;
       await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
       const title = "Draft " + scenario + width;
-      const startsAtMs = cal.at(date, "22:15");
+      const startsAtMs = cal.at(date, fixture.start);
       const [idea] = await propose([{
         kind: "block", title, confidence: 0.8, why: "A quiet moment.",
-        payload: { title, localDate: date, startMinute: 1335, durationMinutes: 15,
+        payload: { title, localDate: date, startMinute: minutes(fixture.start), durationMinutes: 15,
           startsAtMs, endsAtMs: startsAtMs + 900000 },
       }], { area: "coach", id: "today:" + date });
       await flow(scenario === "today" ? "today" : "plan");
@@ -707,13 +723,13 @@ export const steps: AreaStep[] = [
         await page.keyboard.type(revised, { delay: 50 });
         await start.focus();
         const twelve = await page.evaluate(() => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12);
-        await page.keyboard.type(twelve ? "1030p" : "2230", { delay: 90 });
+        await page.keyboard.type(twelve ? fixture.twelveHourKeys : edit.replace(":", ""), { delay: 90 });
         await minutes.selectText();
         await page.keyboard.type("2", { delay: 50 });
         await card.getByRole("button", { name: "Save and accept" }).click();
         await expect(card.getByRole("alert")).toContainText("5 to 720");
         await expect(name).toHaveValue(revised);
-        await expect(start).toHaveValue("22:30");
+        await expect(start).toHaveValue(edit);
         await expect(minutes).toHaveValue("2");
         assert.equal(await count(), before);
         await minutes.selectText();
@@ -723,12 +739,14 @@ export const steps: AreaStep[] = [
       assert.equal(await save(), 200);
       assert.equal(await count(), before + 1);
       await page.reload();
+      // The load summary and cards render together after open_day and proposals.list.
+      await page.locator(".day-ideas > small").waitFor();
       const [saved] = await rows`select b.id,b.title,b.local_date::text as day,b.starts_at_ms,b.ends_at_ms
         from time_blocks b join flow_proposals p on p.saved_id=b.id
         where b.user_id=${user.id} and p.id=${idea.id} and p.status='accepted'`;
       assert.equal(saved.title, revised);
       assert.equal(saved.day, target);
-      const expected = cal.at(target, move ? "22:15" : "22:30");
+      const expected = cal.at(target, move ? fixture.start : edit);
       assert.equal(Number(saved.starts_at_ms), expected);
       assert.equal(Number(saved.ends_at_ms), expected + (move ? 15 : 20) * 60000);
       const accepted = page.locator(".proposal-card[data-status=accepted]").filter({ hasText: revised });
@@ -743,9 +761,9 @@ export const steps: AreaStep[] = [
     name: "open drafts past start on Plan and Today",
     needs: ["edit title on Plan"],
     async run({ page, width, user, rows, propose, flow }) {
-      const cal = calendar("Europe/Paris");
-      const date = cal.date();
-      await rows`update user_preferences set time_zone='Europe/London' where user_id=${user.id}`;
+      const { plan, preference, date } = suggestionClocks.get(page)!;
+      const cal = calendar(plan);
+      await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
       await page.clock.install();
       for (const screen of ["plan", "today"]) {
         const label = screen + width;
