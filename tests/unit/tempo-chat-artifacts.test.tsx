@@ -211,7 +211,7 @@ describe("drawing", () => {
     );
     expect(out).toContain('data-renderer="openui"');
     expect(out).toContain('data-component="ChatChecklist"');
-    expect(out.match(/type="checkbox"/g)?.length).toBe(3);
+    expect(out.match(/role="checkbox"/g)?.length).toBe(3);
     expect(out).toContain("Open the calendar");
     expect(out).toContain('aria-label="Card in this answer"');
   });
@@ -225,7 +225,7 @@ describe("drawing", () => {
     expect(out).toContain('data-renderer="fallback"');
     expect(out).toContain("This card could not be shown. Here is its text.");
     expect(out).toContain("Morning start\nDrink water");
-    expect(out).not.toContain("type=\"checkbox\"");
+    expect(out).not.toContain("role=\"checkbox\"");
   });
 });
 

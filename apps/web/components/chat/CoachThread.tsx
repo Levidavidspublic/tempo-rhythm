@@ -1,0 +1,349 @@
+import { ArrowUp, Plus, Square } from "lucide-react";
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Button, Select, To } from "@/components/flow/ui";
+import { Input } from "@/components/ui/input";
+import { Message, MessageContent } from "@/components/ui/message";
+import { Textarea } from "@/components/ui/textarea";
+import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
+import { ChatArtifactView } from "./ChatArtifact";
+import { ReadAloudButton } from "./ReadAloudButton";
+import { SourceChips } from "./SourceChips";
+import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
+
+export type CoachTools = {
+  storageKey: string;
+  mock: boolean;
+  text: string;
+  write: (text: string) => void;
+  panel: string;
+  show: (panel: string) => void;
+  toggle: (panel: string) => void;
+  tools: (unread: boolean) => ReactNode;
+  starters: (waiting: boolean) => ReactNode;
+  storageError: boolean;
+};
+
+const effort = { fast: "Quick", think: "Think", super: "Think deeply" };
+
+export function CoachThread({
+  coach,
+  history,
+  phase,
+  announcement,
+  limited,
+  failureCode,
+  stop,
+  ...props
+}: UniversalChatViewProps & {
+  coach: CoachTools;
+  history: ReactNode;
+  onNew: () => void;
+  phase: string;
+  announcement: string;
+  limited: boolean;
+  failureCode: string;
+  stop: () => void;
+}) {
+  const { panel, show, toggle, mock, tools, starters } = coach;
+  const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const box = useRef<HTMLTextAreaElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const [below, mark] = useState(false);
+  const last = turns.at(-1);
+  const [unread, setUnread] = useState(false);
+  const wasHelping = useRef(false);
+  const previousPanel = useRef(panel);
+  useLayoutEffect(() => {
+    if (wasHelping.current && !props.help) box.current?.focus();
+    else if (previousPanel.current && !panel && document.activeElement === document.body)
+      box.current?.focus({ preventScroll: true });
+    previousPanel.current = panel;
+    wasHelping.current = !!props.help;
+  }, [panel, props.help]);
+  const bottom = useCallback(() => {
+    const el = thread.current;
+    if (el && getComputedStyle(el).overflowY === "visible")
+      box.current?.form?.scrollIntoView({ block: "end" });
+    else if (el) el.scrollTop = el.scrollHeight;
+    following.current = true;
+    mark(false);
+  }, []);
+  useLayoutEffect(() => {
+    if (panel || props.help) return;
+    if (!last) {
+      mark(false);
+      if (thread.current && getComputedStyle(thread.current).overflowY === "visible")
+        box.current?.form?.scrollIntoView({ block: "nearest" });
+    } else if (following.current) bottom();
+    else if (last.role === "assistant") mark(true);
+  }, [last, panel, props.help, bottom]);
+  useLayoutEffect(() => {
+    if (props.error && !panel && following.current) bottom();
+  }, [props.error, panel, bottom]);
+  useLayoutEffect(() => {
+    const el = thread.current;
+    if (!el) return;
+    if (panel) {
+      el.scrollTop = 0;
+      if (getComputedStyle(el).overflowY === "visible") el.scrollIntoView({ block: "start" });
+      if (panel === "history") following.current = true;
+    } else setUnread(false);
+  }, [panel]);
+  const previous = useRef(last);
+  useLayoutEffect(() => {
+    if (panel && last !== previous.current && last?.role === "assistant") setUnread(true);
+    previous.current = last;
+  }, [panel, last]);
+  useLayoutEffect(() => {
+    const el = thread.current;
+    if (!el || panel || props.help) return;
+    // In short windows the enclosing page scrolls instead of the thread.
+    const paper = el.closest(".content");
+    function track() {
+      const form = box.current?.form;
+      if (!el || !form || getComputedStyle(el).overflowY !== "visible") return;
+      const edge = Math.min(innerHeight, paper?.getBoundingClientRect().bottom ?? innerHeight);
+      following.current = form.getBoundingClientRect().bottom <= edge + 24;
+      if (following.current) mark(false);
+    }
+    paper?.addEventListener("scroll", track);
+    window.addEventListener("scroll", track);
+    return () => {
+      paper?.removeEventListener("scroll", track);
+      window.removeEventListener("scroll", track);
+    };
+  }, [panel, props.help]);
+  function send() {
+    box.current?.focus();
+    following.current = true;
+    onSend();
+  }
+  const draft = panel === "draft";
+  const canSend = !mock && !draft && !busy && !props.uploading && !!input.trim();
+  const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
+  return (
+    <>
+    {props.help && <div className="coach-space">{props.help}</div>}
+    <div hidden={!!props.help} className="coach-space" data-component="UniversalChat">
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement && `Coach: ${announcement}`}
+      </span>
+      <div className="coach-head">
+        <h1>Coach</h1>
+        {!mock && (
+          <>
+            <Button
+              className="text"
+              disabled={busy || props.uploading}
+              aria-expanded={panel === "history"}
+              onClick={() => toggle("history")}
+            >
+              Your chats
+            </Button>
+            <Button
+              className="text"
+              disabled={busy || props.uploading}
+              onClick={() => {
+                following.current = true;
+                props.onNew();
+              }}
+            >
+              New chat
+            </Button>
+          </>
+        )}
+        <Button
+          className="text"
+          aria-expanded={panel === "options"}
+          onClick={() => toggle("options")}
+        >
+          Settings
+        </Button>
+      </div>
+      <div
+        className="coach-scroll"
+        data-component="UniversalThread"
+        ref={thread}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (panel) return;
+          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+          if (following.current) mark(false);
+        }}
+      >
+        {panel === "history" ? (
+          history
+        ) : panel ? (
+          <>
+            {tools(unread)}
+            {panel === "options" && !mock && (
+              <Select
+                label="Model"
+                value={props.model}
+                disabled={busy}
+                items={Object.fromEntries(
+                  props.models.map((m) => [
+                    m.id,
+                    (m.id === DEFAULT_MODEL_ID ? "Tempo AI" : m.label) +
+                      (m.byok ? " · your key" : ""),
+                  ])
+                )}
+                onChange={(e) => props.onModel(e.target.value)}
+              />
+            )}
+            {panel === "add" && (
+              <div className="stack">
+                {!mock && (
+                  <>
+                    <Button
+                      onClick={() => file.current?.click()}
+                      disabled={busy || props.uploading}
+                    >
+                      Add a file
+                    </Button>
+                    <p>Text or Markdown, up to 10 MB. Pictures are kept for later.</p>
+                  </>
+                )}
+                {starters(busy)}
+              </div>
+            )}
+          </>
+        ) : null}
+        <div hidden={!!panel}>
+          {limited && <p>This chat opens with the latest 200 messages.</p>}
+          {turns.length === 0 && starters(busy)}
+          {turns.map((turn) => (
+            <Message
+              key={turn.id}
+              className="tp-msg"
+              data-role={turn.role}
+              align={turn.role === "user" ? "end" : "start"}
+            >
+              <MessageContent>
+                <p className="tp-msg__text" dir="auto">
+                  {turn.content}
+                </p>
+                {turn.role === "assistant" && (
+                  <>
+                    {turn.artifact && <ChatArtifactView artifact={turn.artifact} />}
+                    <div className="coach-used">
+                      <span>
+                        {[
+                          turn.sources?.length ? "Used sources" : "",
+                          turn.meta && effort[turn.meta.intensity],
+                          turn.meta?.byok && "your key",
+                        ].filter(Boolean).join(" · ")}
+                      </span>
+                      {turn.sources?.length ? <SourceChips sources={turn.sources} /> : null}
+                      <ReadAloudButton id={turn.id} text={turn.content} />
+                    </div>
+                  </>
+                )}
+              </MessageContent>
+            </Message>
+          ))}
+          {props.cards}
+        </div>
+        {props.uploading && <output>Adding a file…</output>}
+        {props.notice && <p>{props.notice}</p>}
+        <UploadChips uploads={props.uploads ?? []} />
+      </div>
+      {below && !panel && <Button className="coach-below" onClick={bottom}>New answer below</Button>}
+      {phase && <output aria-live="polite">{phase}</output>}
+      {props.error && (
+        <div className="line" role="alert">
+          {props.error}
+          {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
+          {!busy && phase && retryable && (
+            <Button onClick={() => {
+              box.current?.focus();
+              onSend();
+            }}>Try again</Button>
+          )}
+        </div>
+      )}
+      {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
+      <form
+        data-component="Composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSend) send();
+        }}
+      >
+        <Textarea
+          ref={box}
+          aria-label="Message"
+          dir="auto"
+          rows={1}
+          placeholder="Write to your coach"
+          value={input}
+          readOnly={busy}
+          onChange={(e) => onInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mock && !draft) {
+              e.preventDefault();
+              if (canSend && !e.repeat) send();
+            }
+          }}
+        />
+        <div className="coach-row">
+          {!mock && (
+            <Input
+              hidden
+              aria-label="Choose a file"
+              type="file"
+              ref={file}
+              accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp,.pdf,.docx"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) {
+                  show("");
+                  onUpload?.(f);
+                }
+              }}
+            />
+          )}
+          <Button className="quiet-button" aria-label="Add" onClick={() => toggle("add")}>
+            <Plus />
+          </Button>
+          {!mock && (
+            <Select
+              label="How hard it thinks"
+              items={effort}
+              value={props.intensity}
+              disabled={busy}
+              onChange={(e) => props.onIntensity(e.target.value as Intensity)}
+            />
+          )}
+          {busy && phase ? (
+            <Button
+              key="stop"
+              aria-label="Stop"
+              onClick={(event) => {
+                event.preventDefault();
+                box.current?.focus();
+                stop();
+              }}
+            >
+              <Square />
+            </Button>
+          ) : (
+            <Button
+              key="send"
+              className="primary"
+              type="submit"
+              aria-label="Send"
+              disabled={!canSend}
+            >
+              <ArrowUp />
+            </Button>
+          )}
+        </div>
+      </form>
+    </div>
+    </>
+  );
+}
