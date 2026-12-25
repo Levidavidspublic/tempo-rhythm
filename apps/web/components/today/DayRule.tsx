@@ -1,8 +1,8 @@
 import { ChevronsUpDown } from "lucide-react";
-import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { reason } from "@/lib/insforge/flow/contract";
-import { type calendar } from "@/lib/insforge/flow/dates";
+import { type calendar, minutes } from "@/lib/insforge/flow/dates";
 import { words } from "@/lib/time/words";
 import { Button, Field, Form, useFlow, value } from "../flow/ui";
 import { Fold, Struck } from "./TaskLine";
@@ -13,6 +13,8 @@ type Move = (item: RuleItem, startsAtMs: number) => Promise<unknown>;
 type Told = "moved" | "stale" | "back" | "kept" | null;
 
 const MINUTE = 60000;
+const QUARTER = 15 * MINUTE;
+const HOUR = 60 * MINUTE;
 /** A length of the rule. It grows with the text. */
 const long = (n: number) => `calc(var(--rule-unit) * ${n.toFixed(2)})`;
 /** "10:00", or "10 AM" where the clock has twelve hours. */
@@ -131,26 +133,53 @@ function backTo(id: string) {
   watch.observe(fields, { attributeFilter: ["disabled"] });
 }
 
+/** A new start, and where its card stands while it is dragged: pixels under the top of its own ruler. */
+type Lift = { start: number; y: number } | undefined;
+
 /** Moves one thing: drag by quarter hours, or press it (or Enter) and type the time. In a list it only has the second way. */
 function MoveHandle({ item, cal, move, lift, report, listed }: {
   item: RuleItem;
   cal: Cal;
   move: Move;
-  lift: (minutes: number) => void;
+  lift: (to: Lift) => void;
   report: (what: Told) => void;
   listed?: boolean;
 }) {
   const { run } = useFlow();
   const handle = useRef<HTMLButtonElement>(null);
-  /** The pointer that drags, and how far under the top of its rule it took hold. */
-  const drag = useRef<{ id: number; grip: number; stop: () => void } | null>(null);
+  /** The pointer that drags, where it took hold, and how far that is under the place of the card's time. */
+  const drag = useRef<{ id: number; from: number; grip: number; stop: () => void } | null>(null);
   useEffect(() => () => drag.current?.stop(), []);
   const [editing, edit] = useState(false);
-  function minutesOf(y: number) {
-    const part = handle.current?.closest<HTMLElement>("[data-rule]");
-    if (!drag.current || !part) return 0;
-    const hour = (part.offsetHeight / Number(part.dataset.long)) * Number(part.dataset.hour);
-    return Math.round(((y - part.getBoundingClientRect().top - drag.current.grip) / hour) * 4) * 15;
+  /** The rulers as they lie on the screen now, each with the time of both ends. */
+  function rulers() {
+    const all = handle.current?.closest(".rule-parts")?.querySelectorAll<HTMLElement>("[data-rule]") ?? [];
+    return [...all].map((el) => {
+      const box = el.getBoundingClientRect();
+      const [start, end] = [Number(el.dataset.start), Number(el.dataset.end)];
+      const hour = (box.height / Number(el.dataset.long)) * Number(el.dataset.hour);
+      const [first, last] = el.dataset.whole?.split(" ").map(Number) ?? [start, end];
+      return { el, start, end, first, last, hour, top: box.top, bottom: box.top + ((end - start) / HOUR) * hour };
+    });
+  }
+  const own = () => rulers().find((r) => r.el.contains(handle.current));
+  /** The time comes from the ruler under the top of the card, not from the way the hand went. */
+  function target(y: number): Lift {
+    const home = own();
+    if (!drag.current || !home || Math.abs(y - drag.current.from) < home.hour / 8) return;
+    const top = y - drag.current.grip;
+    const away = (r: { top: number; bottom: number }) => Math.max(r.top - top, top - r.bottom, 0);
+    const near = rulers().reduce((a, b) => (away(b) < away(a) ? b : a));
+    // Free time beside a ruler ("Free until 6 PM") counts on from its edge, up to the end of that part of the day.
+    const time = near.start + ((top - near.top) / near.hour) * HOUR;
+    const stop = Math.min(near.last, Math.max(near.first, time));
+    // Quarter hours from its own time. At a stop it is the stop itself.
+    let start = time === stop ? item.start + Math.round((time - item.start) / QUARTER) * QUARTER : stop;
+    if (start < near.first || start > near.last) start = stop === time ? item.start + Math.trunc((time - item.start) / QUARTER) * QUARTER : stop;
+    // Midnight at the end of the day is already the next day.
+    if (cal.date(start) !== cal.date(near.start)) start = start > near.start ? near.last - QUARTER : near.first;
+    if (start === item.start) return;
+    return { start, y: near.top + ((start - near.start) / HOUR) * near.hour - home.top };
   }
   /** Only where the rule can be seen under the hand something moves: not behind a bar, a sheet or a notice, not past the window. */
   function outside(x: number, y: number) {
@@ -168,9 +197,16 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
     // A notice lets presses through, so the look above does not find it.
     return [...document.querySelectorAll(".tf .saved, [data-sonner-toast]")].some((el) => inside(el.getBoundingClientRect()));
   }
+  /** The typed time. It stays on the same side of a clock change as the block when both sides have that time. */
+  function typed(time: string) {
+    const [from, to] = [cal.time(item.start), time].map(minutes);
+    const start = item.start + (to - from) * MINUTE - (to === from ? 0 : item.start % MINUTE);
+    const day = cal.date(item.start);
+    return cal.time(start) === time && cal.date(start) === day ? start : cal.at(day, time);
+  }
   const send = (start: number) =>
     move(item, start).catch((error) => {
-      lift(0);
+      lift(undefined);
       report(reason(error) === "stale" ? "stale" : null);
       throw error;
     });
@@ -186,7 +222,7 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
   function cancel() {
     if (!drag.current) return;
     release();
-    lift(0);
+    lift(undefined);
     report("kept");
   }
   function hold(id: number, y: number) {
@@ -196,8 +232,10 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
     window.addEventListener("pointerdown", (e) => e.pointerId !== id && cancel(), options);
     window.addEventListener("blur", (e) => e.target === window && cancel(), options);
     document.addEventListener("visibilitychange", cancel, options);
-    const top = handle.current?.closest("[data-rule]")?.getBoundingClientRect().top ?? 0;
-    drag.current = { id, grip: y - top, stop: () => listen.abort() };
+    const home = own();
+    // A card that had to move down for its words is held at the place of its time.
+    const place = home ? home.top + (Math.max(0, item.start - home.start) / HOUR) * home.hour : y;
+    drag.current = { id, from: y, grip: y - place, stop: () => listen.abort() };
   }
   return (
     <Popover open={editing} onOpenChange={edit}>
@@ -213,7 +251,7 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
             hold(e.pointerId, e.clientY);
           }}
           onPointerMove={(e) => {
-            if (drag.current?.id === e.pointerId) lift(outside(e.clientX, e.clientY) ? 0 : minutesOf(e.clientY));
+            if (drag.current?.id === e.pointerId) lift(outside(e.clientX, e.clientY) ? undefined : target(e.clientY));
           }}
           onPointerCancel={cancel}
           onLostPointerCapture={cancel}
@@ -223,24 +261,25 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
           onPointerUp={(e) => {
             if (drag.current?.id !== e.pointerId) return;
             const out = outside(e.clientX, e.clientY);
-            const minutes = out ? 0 : minutesOf(e.clientY);
+            const to = out ? undefined : target(e.clientY);
             release();
-            if (minutes) {
+            if (to) {
+              lift(to);
               let sent = false;
               run(() => {
                 sent = true;
-                return send(item.start + minutes * MINUTE);
+                return send(to.start);
               }, finish);
               // Something else is being saved, so this did not go out.
               if (!sent) {
-                lift(0);
+                lift(undefined);
                 report("kept");
               }
             } else if (out) {
-              lift(0);
+              lift(undefined);
               report("back");
             } else {
-              lift(0);
+              lift(undefined);
               report(null);
               edit(!editing);
             }
@@ -267,7 +306,7 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
         <Form
           label="Move time"
           after={finish}
-          submit={async (data) => send(cal.at(cal.date(item.start), value(data, "start")))}
+          submit={async (data) => send(typed(value(data, "start")))}
         >
           <Field type="time" name="start" required label="New start" defaultValue={cal.time(item.start)} />
         </Form>
@@ -281,7 +320,7 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
   cal: Cal;
   open: (item: RuleItem) => void;
   move?: Move;
-  report: (what: Told, id: string) => void;
+  report: (what: Told) => void;
   /** Room for one line of words only. */
   line: boolean;
   /** Room for one line of the name, with the time under it. */
@@ -292,16 +331,16 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
   half?: boolean;
   /** One of the things behind "+1 more". */
   listed?: boolean;
-  style?: (minutes: number) => CSSProperties;
+  style?: (y?: number) => CSSProperties;
   className?: string;
 }) {
   const { rows } = useFlow();
   // The place under the pointer holds until the saved times are read again, and not a moment longer.
-  const [lifted, lift] = useState({ rows, minutes: 0 });
-  const minutes = lifted.rows === rows ? lifted.minutes : 0;
+  const [lifted, lift] = useState<{ rows: typeof rows; to: Lift }>({ rows, to: undefined });
+  const to = lifted.rows === rows ? lifted.to : undefined;
   const dates = words(cal.timeZone);
-  const start = item.start + minutes * MINUTE;
-  const range = dates.range(start, item.end + minutes * MINUTE);
+  const start = to?.start ?? item.start;
+  const range = dates.range(start, start + item.end - item.start);
   const state =
     item.status === "done" ? "Done" : item.status === "skipped" ? "Skipped" : item.now ? "now" : item.over ? "over" : null;
   const source = item.kind === "event" ? "from your calendar" : null;
@@ -318,20 +357,20 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
       data-line={line}
       data-low={low}
       data-cut={item.cut}
-      data-lifted={minutes !== 0}
-      style={style?.(minutes)}
+      data-lifted={!!to}
+      style={style?.(to?.y)}
     >
       <Button className="text rule-open" onClick={() => open(item)}>
         <Struck done={item.status === "done"}><bdi>{item.title}</bdi></Struck>{" "}
         <small>
           {/* The rule shows the time by its place. A screen reader always gets the whole time. */}
-          <span className={short && !minutes ? "sr-only" : undefined}>
+          <span className={short && !to ? "sr-only" : undefined}>
             {today && <span className="sr-only">today </span>}
             {today ? range.slice(6) : range}
           </span>
           {seen && !short && <span aria-hidden="true"> · {seen}</span>}
           <span className="sr-only"> · {said}</span>
-          {short && !minutes && <span aria-hidden="true">{state ?? dates.time(start)}</span>}
+          {short && !to && <span aria-hidden="true">{state ?? dates.time(start)}</span>}
         </small>
       </Button>
       {move && (
@@ -339,8 +378,8 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
           item={item}
           cal={cal}
           move={move}
-          lift={(m) => lift({ rows, minutes: m })}
-          report={(what) => report(what, item.id)}
+          lift={(next) => lift({ rows, to: next })}
+          report={report}
           listed={listed}
         />
       )}
@@ -354,7 +393,7 @@ function More({ row, open, ...shared }: {
   cal: Cal;
   open: (item: RuleItem) => void;
   move?: Move;
-  report: (what: Told, id: string) => void;
+  report: (what: Told) => void;
 }) {
   const [shown, show] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -418,7 +457,8 @@ function RulePart({ part, cal, live, item, more }: {
   return (
     <>
     {part.freeBefore !== undefined && freeUntil(part.freeBefore)}
-    <div className="rule" data-rule data-long={part.height} data-hour={part.scale} style={{ height: long(part.height) }}>
+    <div className="rule" data-rule data-long={part.height} data-hour={part.scale} data-start={part.start} data-end={part.end}
+      data-whole={part.whole?.join(" ")} style={{ height: long(part.height) }}>
       <div aria-hidden="true">
         <span className="rule-wood" />
         {part.marks.map((mark) => (
@@ -467,11 +507,11 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   const { failure } = useFlow();
   const now = useClock();
   const [since] = useState(Date.now);
-  const [said, say] = useState<{ what: Told; id: string }>({ what: null, id: "" });
+  const [said, say] = useState<{ what: Told }>({ what: null });
   const told = said.what;
   useEffect(() => {
     if (!said.what || said.what === "stale") return;
-    const timer = setTimeout(() => say({ what: null, id: "" }), 8000);
+    const timer = setTimeout(() => say({ what: null }), 8000);
     return () => clearTimeout(timer);
   }, [said]);
   const column = useOneColumn();
@@ -480,21 +520,19 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   const fits = useFits(places);
   const { parts, earlier } = ruleDay({ cal, day, items, now, since, inParts: split, fits });
   const live = cal.date(since) === day;
-  const shared = { cal, open, move, report: (what: Told, id: string) => say({ what, id }) };
+  const shared = { cal, open, move, report: (what: Told) => say({ what }) };
   const words =
     told === "moved" && !failure ? "Time moved."
     : told === "back" ? "Not moved. You let go outside the day."
     : told === "kept" ? "Not moved."
     : null;
-  // It takes no room of its own, so the rule never moves away from the hand.
-  const sentence = words && <output className="rule-told">{words}</output>;
-  const home = parts.find((part) => [...part.placed, ...part.more.flatMap((m) => m.items)].some((p) => p.id === said.id)) ?? parts[0];
   const hint = move && items.length > 0 && (
-    <div className="rule-say" data-told={!split && !!words}>
+    // What happened to a drag stands in the room of the hint, which is always there. So it lies on nothing and nothing moves.
+    <div className="rule-say" data-told={!!words}>
       <small className="rule-hint">
         Drag <ChevronsUpDown size={14} aria-hidden="true" /><span className="sr-only">Move</span> by 15 minutes, or tap it to choose a time.
       </small>
-      {!split && sentence}
+      {words && <output className="rule-told">{words}</output>}
     </div>
   );
   const before = earlier.length > 0 && (
@@ -512,10 +550,10 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
       )}
       {!split && before}
       <div className="rule-parts" ref={places}>
-        {parts.map((part) => (
-          <div key={part.name ?? "day"} className="rule-part">
+        {parts.map((part, i) => (
+          <Fragment key={part.name ?? "day"}>
+          <div className="rule-part">
             {part.name && <h3>{part.name}</h3>}
-            {split && part === home && sentence}
             <RulePart
               part={part}
               cal={cal}
@@ -529,8 +567,8 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
                   low={p.lanes === 1 && p.height >= 50 && p.height < 72}
                   half={p.lanes > 1 && p.height < 90}
                   brief={p.height < 72 || p.lanes > 1}
-                  style={(minutes) => ({
-                    top: long(p.top + (minutes / 60) * part.scale),
+                  style={(y) => ({
+                    top: y === undefined ? long(p.top) : y,
                     height: long(p.height),
                     "--lane": p.lane,
                     "--lanes": p.lanes,
@@ -540,11 +578,13 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
               )}
             />
           </div>
+          {/* On a phone the day begins at once, and this stands under its first part. */}
+          {split && i === 0 && hint}
+          </Fragment>
         ))}
       </div>
       {/* In one column the day itself comes first. */}
       {split && before}
-      {split && hint}
     </div>
   );
 }

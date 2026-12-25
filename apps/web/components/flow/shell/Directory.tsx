@@ -22,10 +22,13 @@ export function DestinationList({
   choose,
   list: all,
   counts,
+  current,
 }: {
   choose: (key: Entry) => void;
   list: Entry[];
   counts?: Counts;
+  /** Where the person is now. */
+  current?: Screen;
 }) {
   const [query, search] = useState("");
   const list = all.filter((key) =>
@@ -49,6 +52,7 @@ export function DestinationList({
             <Button
               key={key}
               aria-label={label(key)}
+              aria-current={key === current ? "page" : undefined}
               aria-description={count ? `${count} waiting` : undefined}
               onClick={() => choose(key)}
             >

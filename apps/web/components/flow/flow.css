@@ -261,6 +261,11 @@
   ):where([data-slot]:not(.primary)):hover:where(:not(:disabled)) {
   background: var(--tp-hover);
 }
+.tf .palette-list button[aria-current="page"] {
+  background: var(--tp-accent-wash);
+  color: var(--tp-accent);
+  font-weight: 700;
+}
 .tf :where(.rail nav, .dock, .grid7) button:is([aria-current="page"], [aria-pressed="true"]) {
   background: var(--tp-accent-wash);
   color: var(--tp-accent);
@@ -1503,6 +1508,8 @@
 .tf:not(.auth)::before { background: url("./art/fibre.svg"); }
 .tf:not(.auth) main {
   display: grid;
+  /* A header with large letters never makes the page wider than the window. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
@@ -1727,7 +1734,8 @@
   color: var(--tp-accent);
 }
 .tf .rail[data-folded="true"] .menu-count { display: none; }
-@media (max-width: 370px) {
+/* The name goes when the buttons need its room. The em grows with the text size of the browser. */
+@media (max-width: 370px), (max-width: 22em) {
   .tf:not(.auth) .topbar .brand { font-size: 0; gap: 0; }
 }
 

@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
-import { ChatArtifactView } from "./ChatArtifact";
+import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
@@ -228,7 +228,7 @@ export function CoachThread({
                 </p>
                 {turn.role === "assistant" && (
                   <>
-                    {turn.artifact && <ChatArtifactView artifact={turn.artifact} />}
+                    {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     <div className="coach-used">
                       <span>
                         {[

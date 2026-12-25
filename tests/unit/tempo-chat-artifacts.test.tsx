@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ChatArtifactView } from "../../apps/web/components/chat/ChatArtifact";
+import { LazyArtifact } from "../../apps/web/components/chat/LazyArtifact";
 import { artifactDrawable } from "../../apps/web/components/chat/openui/ChatOpenUiLibrary";
 import { SourceChips } from "../../apps/web/components/chat/SourceChips";
 import { toTurns, UniversalChatView } from "../../apps/web/components/chat/UniversalChat";
@@ -214,6 +215,16 @@ describe("drawing", () => {
     expect(out.match(/role="checkbox"/g)?.length).toBe(3);
     expect(out).toContain("Open the calendar");
     expect(out).toContain('aria-label="Card in this answer"');
+  });
+
+  test("until the drawing part is there the saved words stand in its place, and the chat does not bring it along", () => {
+    const out = html(createElement(LazyArtifact, { artifact: { kind: "openui", program: CHECKLIST, fallback: "Open the calendar\nDrink water" } }));
+    expect(out).toContain("Open the calendar\nDrink water");
+    expect(out).not.toContain('role="checkbox"');
+    for (const file of ["UniversalChat", "CoachThread", "LazyArtifact"]) {
+      const code = readFileSync(join(import.meta.dir, `../../apps/web/components/chat/${file}.tsx`), "utf8");
+      expect(code).not.toMatch(/from "(\.\/ChatArtifact|\.\/openui\/[^"]*|@openuidev\/[^"]*)"/);
+    }
   });
 
   test("an invalid spec shows its fallback text instead", () => {

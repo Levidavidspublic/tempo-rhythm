@@ -82,7 +82,7 @@ const groups = {
   command: ["search", "command", "empty"],
 } satisfies Partial<Record<Screen, Screen[]>>;
 
-function parent(screen: Screen) {
+export function parent(screen: Screen) {
   return (Object.keys(groups) as (keyof typeof groups)[]).find((k) =>
     (groups[k] as Screen[]).includes(screen)
   );

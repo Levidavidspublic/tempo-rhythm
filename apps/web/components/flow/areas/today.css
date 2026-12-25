@@ -489,7 +489,7 @@
   display: inline;
   vertical-align: -2px;
 }
-/* What happened to a drag stands where the hint was, or beside the name of the part of the day. */
+/* What happened to a drag stands where the hint was. */
 .tf[data-tempo-flow] .rule-say {
   display: grid;
 }
@@ -502,14 +502,6 @@
 .tf[data-tempo-flow] .rule-told {
   font-size: 0.9em;
   line-height: 1.2;
-}
-.tf[data-tempo-flow] .rule-part > .rule-told {
-  position: absolute;
-  /* A second line grows up into the gap, never down onto the rule. */
-  inset: 27px 0 auto auto;
-  translate: 0 -100%;
-  max-width: calc(100% - 6.5rem);
-  text-align: end;
 }
 .tf[data-tempo-flow] .rule-parts {
   display: grid;

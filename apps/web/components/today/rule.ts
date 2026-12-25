@@ -41,6 +41,8 @@ export type Part = {
   now?: number;
   /** Free time before and after what is drawn, up to this moment. Only in parts, where the rule is short. */
   freeBefore?: number;
+  /** The whole part of the day, with the free time that has no ruler. */
+  whole?: [number, number];
   freeAfter?: number;
 };
 
@@ -227,6 +229,7 @@ export function ruleDay({
     const half = 30 * MINUTE;
     parts.push({
       ...part(name, a, b, here, 72, 46),
+      whole: [start, Math.max(end, b)],
       ...(a - (live ? Math.max(start, since) : start) >= half && { freeBefore: a }),
       ...(end - b >= half && { freeAfter: end }),
     });

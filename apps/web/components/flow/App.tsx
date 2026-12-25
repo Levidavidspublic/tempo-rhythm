@@ -602,6 +602,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
             choose={choose}
             narrow={narrow}
             more={dialog === "more"}
+            current={screen}
             counts={counts}
             close={close}
           />
