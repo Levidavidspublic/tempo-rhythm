@@ -263,7 +263,7 @@ for (const scenario of cases) {
         await check(page.getByText(/Not saved yet/)).toHaveCount(0);
       } else if (scenario === "keep a task") {
         await send("How do I add a task?");
-        await check(page.getByText("Add milk")).toBeVisible();
+        await check(page.getByText("Add milk", { exact: true })).toBeVisible();
         await check(button("Keep as a task")).toHaveCount(0);
         const words = "תזכירי לי לקחת  2.5 מ״ג בשעה 8";
         await box.fill(words);

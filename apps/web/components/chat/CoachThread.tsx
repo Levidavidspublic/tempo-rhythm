@@ -4,6 +4,7 @@ import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
+import { keepTaskLabel } from "@/lib/ai/keep-task";
 import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
 import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
@@ -121,6 +122,24 @@ export function CoachThread({
     following.current = true;
     onSend();
   }
+  function keepTask(text: string) {
+    const label = keepTaskLabel(text);
+    if (!label) return null;
+    const occupied = input !== "" && input !== text;
+    return (
+      <Button
+        className="link"
+        disabled={busy || props.uploading || occupied}
+        disabledReason={occupied ? "Finish your current draft first." : undefined}
+        onClick={() => {
+          onInput(text);
+          show("draft");
+        }}
+      >
+        {label}
+      </Button>
+    );
+  }
   const draft = panel === "draft";
   const canSend = !mock && !draft && !busy && !props.uploading && !!input.trim();
   const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
@@ -226,6 +245,7 @@ export function CoachThread({
                 <p className="tp-msg__text" dir="auto">
                   {turn.content}
                 </p>
+                {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
                   <>
                     {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
