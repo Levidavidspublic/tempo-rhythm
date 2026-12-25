@@ -1,10 +1,19 @@
-import { lazy, Suspense, useContext, useEffect, useRef, useState, type ComponentType } from "react";
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type ComponentType,
+} from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
-import { Drafts } from "../flow/Pages";
+import { Drafts, type SessionDrafts } from "../flow/Pages";
 import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
@@ -25,7 +34,15 @@ import {
 } from "@/lib/calendar/schedule";
 import { Timeline } from "./Timeline";
 import { useDrag } from "./useDrag";
-import { changedDuringSave, confirmDraft, ScheduleNotice, useSchedule } from "./useSchedule";
+import {
+  verifyDraft,
+  removedDraft,
+  checkFailed,
+  changedDuringSave,
+  confirmDraft,
+  ScheduleNotice,
+  useSchedule,
+} from "./useSchedule";
 
 const Month = lazy(() => import("./Month").then((m) => ({ default: m.Month })));
 
@@ -38,13 +55,54 @@ function asEvent(item?: Item): EventRow | undefined {
 export type EventProps = {
   day: string;
   event: EventRow | null;
+  scope: string;
   close: () => void;
   save: ReturnType<typeof useSchedule>["save"];
   message: string;
   busy: boolean;
 };
+type Block = Row<"time_blocks">;
+function blockBase(block?: Block) {
+  return {
+    title: block?.title ?? "",
+    body: "",
+    schedule:
+      block &&
+      JSON.stringify([block.localDate, block.startsAtMs, block.durationMinutes, block.updatedAt]),
+  };
+}
+
+export function DraftComparison({
+  saved,
+  title,
+  times,
+  keep,
+  useSaved,
+}: {
+  saved: { title: string; times: string };
+  title: ReactNode;
+  times: string;
+  keep: () => void;
+  useSaved: () => void;
+}) {
+  return (
+    <section>
+      <h3>The saved text changed</h3>
+      <p>Saved</p>
+      <p dir="auto">{saved.title}</p>
+      <p>{saved.times}</p>
+      <p>Your draft</p>
+      <div dir="auto">{title}</div>
+      <p>{times}</p>
+      <Button onClick={keep}>Keep my draft</Button>
+      <Button onClick={useSaved}>Use saved text</Button>
+    </section>
+  );
+}
+
 type Draft = {
-  existing?: Row<"time_blocks">;
+  existing?: Block;
+  compare?: boolean;
   id: string;
   at: number;
   item?: Item;
@@ -71,11 +129,34 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   const drafts = useContext(Drafts);
   const [draft, edit] = useState<Draft & { key: string; restored?: Record<string, string> }>();
   const newButton = useRef<HTMLButtonElement>(null);
-  const [event, setEvent] = useState<EventRow | null>();
-  function openEvent(row?: EventRow | null) {
-    changeEditor();
-    if (row !== undefined) offer(undefined);
-    setEvent(row);
+  const [event, setEvent] = useState<Pick<EventProps, "event" | "scope">>();
+  // An archived edit has no event button to reopen it. Offer the words
+  // through New on its day without leaving an inaccessible dirty form.
+  const removedEdits = useRef<SessionDrafts["pages"]>(new Map());
+  async function openEvent(row?: EventRow | null) {
+    const current = changeEditor();
+    if (row === undefined) return setEvent(undefined);
+    offer(undefined);
+    const scope = "event:" + (row?._id ?? day);
+    const key = "form:" + scope;
+    if (!row && drafts) {
+      const saved = drafts.pages.get(key) ?? removedEdits.current.get(day);
+      if (saved) {
+        try {
+          row =
+            (await client.list(uid, "calendar_events")).find((r) => r._id === saved.inline) ?? null;
+        } catch {
+          if (current()) tell(checkFailed);
+          return;
+        }
+        if (!current()) return;
+        if (!drafts.pages.has(key)) {
+          removedEdits.current.delete(day);
+          drafts.pages.set(key, saved);
+        }
+      }
+    }
+    setEvent({ event: row, scope });
   }
   const [creating, create] = useState(false);
   const [picker, pick] = useState(false);
@@ -120,7 +201,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   const zone = (date: string) =>
     data?.plans.find((p) => p.localDate === date)?.timezone ?? cal.timeZone;
   // The workspace supplies the complete event list, even outside the current view.
+  const timeZone = cal.timeZone;
   useEffect(() => {
+    const cal = calendar(timeZone);
     if (!drafts) return;
     let removed = false;
     let confirmed = false;
@@ -130,7 +213,14 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         if (!validDay(key.slice("calendar:".length)) || !saved.title.trim())
           drafts.pages.delete(key);
         else if (
-          rows.time_blocks.some((b) => b._id === saved.inline && b.title === saved.title.trim())
+          rows.time_blocks.some(
+            (b) =>
+              b._id === saved.inline &&
+              b.title === saved.title.trim() &&
+              saved.fields?.date === cal.date(b.startsAtMs) &&
+              saved.fields.time === cal.time(b.startsAtMs) &&
+              Number(saved.fields.length) === b.durationMinutes
+          )
         ) {
           drafts.pages.delete(key);
           confirmed = true;
@@ -141,9 +231,27 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       const isNew = validDay(scope);
       const row = rows.calendar_events.find((r) => r._id === (isNew ? saved.inline : scope));
       if (!isNew && !row) {
+        if (saved.fields?.start && saved.title.trim())
+          removedEdits.current.set(saved.fields.start, saved);
         drafts.pages.delete(key);
         removed = true;
-      } else if (row && row.title === saved.title.trim()) {
+      } else if (
+        row &&
+        row.title === saved.title.trim() &&
+        saved.fields &&
+        (row.startDate
+          ? saved.fields.mode === "All day" &&
+            saved.fields.start === row.startDate &&
+            saved.fields.end === row.endDate
+          : saved.fields.mode === "Timed" &&
+            row.startsAtMs != null &&
+            saved.fields.start === cal.date(row.startsAtMs) &&
+            saved.fields.startTime === cal.time(row.startsAtMs) &&
+            (row.endsAtMs == null
+              ? !saved.fields.endTime
+              : saved.fields.end === cal.date(row.endsAtMs) &&
+                saved.fields.endTime === cal.time(row.endsAtMs)))
+      ) {
         drafts.pages.delete(key);
         confirmed = true;
       } else if (!saved.title.trim() || saved.title === saved.base.title) {
@@ -151,17 +259,56 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       }
     }
     drafts.flush();
-    if (removed) tell("An event was removed. Its draft was cleared.");
+    if (removed) tell("An event was removed. Open New event on its day to recover your words.");
     else if (confirmed) tell("Saved");
-  }, [drafts, rows.calendar_events, rows.time_blocks, tell]);
+  }, [drafts, rows.calendar_events, rows.time_blocks, tell, timeZone]);
 
-  function begin(next: Draft) {
-    changeEditor();
+  async function begin(next: Draft) {
+    const current = changeEditor();
     summarize("");
     const key = "calendar:" + cal.date(next.at);
     const saved = next.item || next.task ? undefined : drafts?.pages.get(key);
-    const existing = saved && rows.time_blocks.find((row) => row._id === saved.inline);
-    edit({ ...next, key, restored: saved?.fields, id: saved?.inline || next.id, existing });
+    if (!saved) return edit({ ...next, key });
+    // A drag can have changed the row since the workspace snapshot.
+    let existing: Block | undefined;
+    try {
+      existing = (await client.list(uid, "time_blocks")).find((row) => row._id === saved.inline);
+    } catch {
+      if (current()) tell(checkFailed);
+      return;
+    }
+    if (!current()) return;
+    if (!existing && saved.base.schedule) {
+      saved.inline = uuid();
+      saved.base = blockBase();
+      drafts?.flush();
+      tell(removedDraft);
+    }
+    const compare =
+      !!existing &&
+      (saved.base.title !== existing.title || saved.base.schedule !== blockBase(existing).schedule);
+    edit({ ...next, key, restored: saved.fields, id: saved.inline, existing, compare });
+  }
+  function blockFields(row: Block) {
+    return {
+      title: row.title,
+      date: cal.date(row.startsAtMs),
+      time: cal.time(row.startsAtMs),
+      length: String(row.durationMinutes),
+    };
+  }
+  function chooseBlock(keep: boolean) {
+    if (!draft?.existing) return;
+    const saved = drafts?.pages.get(draft.key);
+    if (!keep) drafts?.pages.delete(draft.key);
+    else if (saved) saved.base = blockBase(draft.existing);
+    drafts?.flush();
+    edit({
+      ...draft,
+      compare: false,
+      restored: keep ? draft.restored : blockFields(draft.existing),
+    });
+    tell("");
   }
   function close() {
     if (!draft) return;
@@ -363,69 +510,60 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         };
         const read = async () =>
           (await client.list(uid, "time_blocks")).find((row) => row._id === d.id);
-        const matches = (row: Row<"time_blocks">) =>
-          row.title === details.title &&
-          row.startsAtMs === at &&
-          row.endsAtMs === details.endsAtMs &&
-          row.kind === details.kind;
-        function adopt(existing: Row<"time_blocks">) {
-          edit((live) => (live === d ? { ...live, existing } : live));
-        }
-        if (d.existing) {
-          let version = d.existing.updatedAt;
-          if (local.date !== d.existing.localDate && !mock) {
-            const { item } = await callToday<{ item: Item }>("move", {
-              kind: "block",
-              id: d.id,
-              version,
-              startsAtMs: at,
-              endsAtMs: details.endsAtMs,
-            });
-            version = item.version;
-            if (item.startsAtMs !== at)
-              throw new ScheduleNotice(
-                "Saved at a different time: " + clock.when(item.startsAtMs!)
-              );
+        const key = "calendar:" + cal.date(d.at);
+        function adopt(existing?: Block, id = d.id, compare = false) {
+          const saved = drafts?.pages.get(key);
+          if (!compare && saved?.inline === d.id) {
+            saved.inline = id;
+            saved.base = blockBase(existing);
+            drafts?.flush();
           }
-          await client.writeTimeBlock(uid, { action: "edit", id: d.id, version, ...details });
-        } else {
-          try {
-            await client.writeTimeBlock(uid, {
-              action: "create",
-              id: d.id,
-              localDate: local.date,
-              taskId: d.task?._id,
-              ...details,
-            });
-          } catch (error) {
-            // An unknown answer stays unknown until a retry. A refused ID
-            // may already belong to this account's earlier submission.
-            if (reason(error) === "unconfirmed") throw error;
-            const row = await read();
-            if (!row) throw error;
-            if (!matches(row)) {
-              adopt(row);
-              throw new ScheduleNotice(
-                "The block was already saved as “" +
-                  row.title +
-                  "”. Save again to apply your changes to that block."
-              );
-            }
-          }
+          const restored = Object.fromEntries(new FormData(element)) as Record<string, string>;
+          edit((live) => (live === d ? { ...live, existing, id, compare, restored } : live));
         }
-        if (!d.task)
-          await confirmDraft(
-            drafts,
-            "calendar:" + cal.date(d.at),
-            d.id,
-            element,
-            form,
-            async () => {
-              const row = await read();
-              if (!row || !matches(row)) return fail("stale");
-              adopt(row);
+        const row = await verifyDraft(
+          async () => {
+            if (!d.existing)
+              return client.writeTimeBlock(uid, {
+                action: "create",
+                id: d.id,
+                localDate: local.date,
+                taskId: d.task?._id,
+                ...details,
+              });
+            let version = d.existing.updatedAt;
+            if (local.date !== d.existing.localDate && !mock) {
+              const { item } = await callToday<{ item: Item }>("move", {
+                kind: "block",
+                id: d.id,
+                version,
+                startsAtMs: at,
+                endsAtMs: details.endsAtMs,
+              });
+              version = item.version;
+              if (item.startsAtMs !== at)
+                throw new ScheduleNotice(
+                  "Saved at a different time: " + clock.when(item.startsAtMs!)
+                );
             }
-          );
+            return client.writeTimeBlock(uid, { action: "edit", id: d.id, version, ...details });
+          },
+          read,
+          { ...details, localDate: local.date },
+          !!d.existing,
+          () => adopt(undefined, uuid()),
+          (current) => {
+            adopt(current, d.id, !!d.existing);
+            return d.existing
+              ? "This changed in another tab"
+              : "The block was already saved as “" +
+                  current.title +
+                  "” at " +
+                  clock.when(current.startsAtMs) +
+                  ". Save again to apply your changes to that block.";
+          }
+        );
+        if (!d.task) await confirmDraft(drafts, key, d.id, element, form, async () => adopt(row));
       },
       () => {
         choose(date);
@@ -704,7 +842,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             )
           }
           day={day}
-          event={event}
+          {...event}
           close={() => openEvent(undefined)}
         />
       )}
@@ -720,89 +858,104 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           close={close}
         >
           {retryLoad}
-          <form
-            onChange={(e) => {
-              const fields = new FormData(e.currentTarget);
-              // Keep edits across workspace navigation, using the account's existing tab store.
-              const title = String(fields.get("title") ?? "");
-              const date = value(fields, "date"),
-                time = value(fields, "time"),
-                length = value(fields, "length");
-              if (!draft.item && !draft.task && drafts) {
-                if (!title.trim()) drafts.pages.delete(draft.key);
-                else
-                  drafts.pages.set(draft.key, {
-                    title,
-                    body: "",
-                    inline: draft.id,
-                    base: { title: "", body: "" },
-                    fields: { title, date, time, length },
-                  });
-                drafts.flush();
-              }
-              try {
-                const at = cal.at(value(fields, "date"), value(fields, "time"));
-                summarize(clock.range(at, at + Number(value(fields, "length")) * minute));
-              } catch {
-                summarize("Choose a valid time.");
-              }
-            }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit(e.currentTarget, draft);
-            }}
-          >
-            {draft.restored && <p>Restored unsaved changes. Check the time before saving.</p>}
-            {draft.item || draft.task ? (
-              <>
-                <strong>{draft.item?.title ?? draft.task?.title}</strong>
-                <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
-              </>
-            ) : (
-              <Field name="title" label="Title" required defaultValue={draft.restored?.title} />
-            )}
-            <Field
-              name="date"
-              type="date"
-              label="Day"
-              required
-              defaultValue={draft.restored?.date ?? cal.date(draft.at)}
+          {draft.compare && draft.existing && draft.restored ? (
+            <DraftComparison
+              saved={{
+                title: draft.existing.title,
+                times: Object.values(blockFields(draft.existing)).slice(1).join(" · "),
+              }}
+              title={draft.restored.title}
+              times={[draft.restored.date, draft.restored.time, draft.restored.length].join(" · ")}
+              keep={() => chooseBlock(true)}
+              useSaved={() => chooseBlock(false)}
             />
-            <Field
-              name="time"
-              type="time"
-              label={"Start (" + cal.timeZone + ")"}
-              required
-              defaultValue={draft.restored?.time ?? cal.time(draft.at)}
-            />
-            <Field
-              name="length"
-              type="number"
-              label="Minutes"
-              required
-              min={editingEvent ? 1 : 5}
-              max={editingEvent ? undefined : 720}
-              defaultValue={draft.restored?.length ?? draft.length}
-            />
-            {message && <p role="alert">{message}</p>}
-            <Button disabled={busy} type="submit" className="primary">
-              {draft.task ? "Yes, schedule it" : "Save"}
-            </Button>
-            {draft.item?.localDate && (
-              <Button onClick={() => go("plan", draft.item?.localDate)}>Open in Plan</Button>
-            )}
-            {editingEvent && (
-              <Button
-                onClick={() => {
-                  edit(undefined);
-                  openEvent(editingEvent);
-                }}
-              >
-                Edit event
+          ) : (
+            <form
+              onChange={(e) => {
+                const fields = new FormData(e.currentTarget);
+                // Keep edits across workspace navigation, using the account's existing tab store.
+                const title = String(fields.get("title") ?? "");
+                const date = value(fields, "date"),
+                  time = value(fields, "time"),
+                  length = value(fields, "length");
+                if (!draft.item && !draft.task && drafts) {
+                  if (!title.trim()) drafts.pages.delete(draft.key);
+                  else
+                    drafts.pages.set(draft.key, {
+                      title,
+                      body: "",
+                      inline: draft.id,
+                      base: blockBase(draft.existing),
+                      fields: { title, date, time, length },
+                    });
+                  drafts.flush();
+                }
+                try {
+                  const at = cal.at(value(fields, "date"), value(fields, "time"));
+                  summarize(clock.range(at, at + Number(value(fields, "length")) * minute));
+                } catch {
+                  summarize("Choose a valid time.");
+                }
+              }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit(e.currentTarget, draft);
+              }}
+            >
+              {draft.restored && !draft.existing && !message && (
+                <p>Restored unsaved changes. Check the time before saving.</p>
+              )}
+              {draft.item || draft.task ? (
+                <>
+                  <strong>{draft.item?.title ?? draft.task?.title}</strong>
+                  <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
+                </>
+              ) : (
+                <Field name="title" label="Title" required defaultValue={draft.restored?.title} />
+              )}
+              <Field
+                name="date"
+                type="date"
+                label="Day"
+                required
+                defaultValue={draft.restored?.date ?? cal.date(draft.at)}
+              />
+              <Field
+                name="time"
+                type="time"
+                label={"Start (" + cal.timeZone + ")"}
+                required
+                defaultValue={draft.restored?.time ?? cal.time(draft.at)}
+              />
+              <Field
+                name="length"
+                type="number"
+                label="Minutes"
+                required
+                min={editingEvent ? 1 : 5}
+                max={editingEvent ? undefined : 720}
+                defaultValue={draft.restored?.length ?? draft.length}
+              />
+              {message && <p role="alert">{message}</p>}
+              <Button disabled={busy} type="submit" className="primary">
+                {draft.task ? "Yes, schedule it" : "Save"}
               </Button>
-            )}
-            {!draft.task && !draft.item && <To screen="plan" id={day} />}
-          </form>
+              {draft.item?.localDate && (
+                <Button onClick={() => go("plan", draft.item?.localDate)}>Open in Plan</Button>
+              )}
+              {editingEvent && (
+                <Button
+                  onClick={() => {
+                    edit(undefined);
+                    openEvent(editingEvent);
+                  }}
+                >
+                  Edit event
+                </Button>
+              )}
+              {!draft.task && !draft.item && <To screen="plan" id={day} />}
+            </form>
+          )}
         </Sheet>
       )}
     </fieldset>

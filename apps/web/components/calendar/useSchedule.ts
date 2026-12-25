@@ -27,8 +27,9 @@ export function useSchedule(from: string, to: string) {
   const editor = useRef(0);
   const moves = useRef(new Map<string, Promise<void>>());
   function changeEditor() {
-    editor.current++;
+    const owner = ++editor.current;
     tell("");
+    return () => owner === editor.current;
   }
   useEffect(
     () => () => {
@@ -165,6 +166,40 @@ export function useSchedule(from: string, to: string) {
 }
 
 export class ScheduleNotice extends Error {}
+
+export const removedDraft = "This was removed in the meantime. Save again to add it as a new one.";
+export const checkFailed = "Couldn’t check the saved row. Your draft is still here. Try again.";
+
+// A refusal can be a retry of an earlier successful write. Only a complete
+// match in this account confirms it. Transport failure proves no deletion.
+export async function verifyDraft<T extends { updatedAt: number }>(
+  write: () => Promise<unknown>,
+  read: () => Promise<T | undefined>,
+  expected: Partial<T>,
+  editing: boolean,
+  removed: () => void,
+  conflict: (row: T) => string
+) {
+  let refusal: unknown;
+  try {
+    await write();
+  } catch (error) {
+    if (!["stale", "missing", "conflict", "validation"].includes(reason(error))) throw error;
+    refusal = error;
+  }
+  const row = await read().catch(() => {
+    throw new ScheduleNotice(checkFailed);
+  });
+  if (!row) {
+    if (!refusal) throw new ScheduleNotice(checkFailed);
+    if (!editing) throw refusal;
+    removed();
+    throw new ScheduleNotice(removedDraft);
+  }
+  if (Object.entries(expected).some(([field, value]) => (row[field as keyof T] ?? null) !== value))
+    throw new ScheduleNotice(conflict(row));
+  return row;
+}
 
 // Read the live form as well as the tab draft. Time-only changes deliberately
 // have no tab entry, but must survive an acknowledgement while still open.
