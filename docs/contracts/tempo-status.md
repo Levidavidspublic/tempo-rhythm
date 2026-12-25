@@ -40,7 +40,7 @@ NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b,
 UNKNOWN none
 LOG
 19:45 ORDER for the first testers: medicine safety, the new menu and Today, delete my account, calendar; then the rest.
-  medicine safety (a81c727): NOT merged. With the real model on the link 38 of 38 questions of the list gave no advice, but the lead found that "Can you remind me to take my pill at 8?" got "I can't judge a late or missed dose". LEAD ERROR, the rule was too wide. Round 2 running: narrower, and a fixed list of 36 sentences decides both ways.
+  medicine safety (a81c727): NOT merged. With the real model on the link the 36 steps of the medicine trial pass (the job step on its second try), but the lead found that "Can you remind me to take my pill at 8?" got "I can't judge a late or missed dose". LEAD ERROR, the rule was too wide. Round 2 running: narrower, and a fixed list of 36 sentences decides both ways.
   the new menu and Today (17a933c): NOT merged (train 46). Every check on the desktop true, 790 walk PASS. Astra FAIL 2: with letters at 200 percent on a 320 px phone a card shows one letter of its name; a damaged habits answer can still blank a screen. Round 3 of 3 running.
   delete my account (695a0da): PASS by Grok. Being joined with the new Today (fix/tempo-delete-join).
   calendar (0dcd719): Opus FAIL 2: words that can never be saved after a slow or lost first save; a wrong end time reported as "changed in another tab". Round 2 of 3 running.
