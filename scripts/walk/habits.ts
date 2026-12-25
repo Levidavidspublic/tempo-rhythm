@@ -473,8 +473,9 @@ export const steps: AreaStep[] = [{
       await cell.click();
       await expect(note).toHaveCount(0);
       await field.fill(amount);
-      await expect(note).toHaveCount(opens ? 1 : 0);
-      if (opens) {
+      if (!opens) await expect(note).toHaveCount(0);
+      else {
+        await expect(note).toBeVisible();
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         await page.screenshot({path:`${pictures}/opens-again-${width}.png`});
       }

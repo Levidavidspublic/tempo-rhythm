@@ -5,7 +5,7 @@ import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { Progress, Week } from "../../apps/web/components/habits/History";
 import { action, countLabel, type Habit, visible, anchor, parts, canGoOn, opensAgain } from "../../apps/web/lib/habits/model";
-import { recall, touch } from "../../apps/web/lib/habits/recent";
+import { recall, tap, touch } from "../../apps/web/lib/habits/recent";
 import { HabitAction } from "../../apps/web/components/habits/HabitAction";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { habits } from "../../apps/web/lib/server/ops/flow/habits";
@@ -144,6 +144,8 @@ test("only a button that switches a tick on and off says pressed", () => {
   const on = (habit: Habit, count: number, done: boolean) => ({ ...habit, history: { [day]: { count, done } } });
   expect(pressed(old)).toEqual([["Read Did it", "false"]]);
   expect(pressed(on(old, 1, true))).toEqual([["Read Undo", "true"]]);
+  // Two taps under a goal of two, now one: Undo takes an amount away, and the day may stay done.
+  expect(pressed(on(old, 2, true))).toEqual([["Read Undo", undefined]]);
   const three = { ...water, amount: 3 };
   expect(pressed(on(three, 1, true))).toEqual([["Water Undo", undefined], ["Water + 1", undefined]]);
   expect(pressed(on(three, 1, false))).toEqual([["Water Undo", undefined], ["Water + 1", undefined]]);
@@ -178,8 +180,8 @@ test("a small day shows one habit: the one just made or touched, then the choice
 test("what was just touched lasts for this person, this day and until another choice", () => {
   const map = new Map<string, string>();
   const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
-  const now = { day, seen: null };
-  touch(store, "owner", now, "b");
+  const now = { day, seen: null, keep: null };
+  touch(store, now, "b", tap("owner", null));
   expect(recall(store, "owner", now)).toBe("b");
   expect(recall(store, "other", now)).toBeNull();
   expect(recall(store, "owner", { ...now, day: shift(day, 1) })).toBeNull();
