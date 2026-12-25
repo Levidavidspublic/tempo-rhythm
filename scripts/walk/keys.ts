@@ -589,6 +589,79 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "another provider after a saved key whose list could not be read",
+		needs: ["a saved key whose list could not be read"],
+		async run(walk) {
+			const { page, rows, user, flow } = walk;
+			const live = () =>
+				rows`select id, provider, model_list, version from ai_keys where user_id=${user.id} and provider in ('kimi','zai') and deleted_at is null order by created_at`;
+			const dropList = () =>
+				page.evaluate(() => {
+					const real = window.fetch;
+					window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+						const body = String(init?.body ?? "");
+						if (body.includes('"op":"list"')) {
+							window.fetch = real;
+							throw new TypeError("Failed to fetch");
+						}
+						return real(input, init);
+					}) as typeof fetch;
+				});
+			const twoRows = async (kimiId: string) => {
+				const now = await live();
+				assert.equal(now.length, 2);
+				const kimi = now.find((r: { provider: string }) => r.provider === "kimi");
+				const zai = now.find((r: { provider: string }) => r.provider === "zai");
+				assert(kimi && zai && kimi.id === kimiId && zai.id !== kimiId);
+				assert.deepEqual(kimi.model_list, ["first"]);
+				assert.deepEqual(zai.model_list, ["second"]);
+				await reload(page);
+				await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Connected");
+				await expect(row(page, "zai").locator(".keys-state")).toHaveText("Connected");
+				await opener(page, "kimi").click();
+				await expect(row(page, "kimi")).toContainText("Answers for first");
+				await opener(page, "zai").click();
+				await expect(row(page, "zai")).toContainText("Answers for second");
+				const after = await live();
+				assert.equal(after.length, 2);
+				assert.equal(after.find((r: { provider: string }) => r.provider === "kimi")?.id, kimiId);
+				assert.notEqual(after.find((r: { provider: string }) => r.provider === "zai")?.id, kimiId);
+			};
+			try {
+				for (const read of [true, false]) {
+					await rows`delete from ai_keys where user_id=${user.id} and provider in ('kimi','zai')`;
+					await flow("settings/ai-keys");
+					await opener(page, "kimi").waitFor();
+					await opener(page, "kimi").click();
+					await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
+					await types(page, row(page, "kimi").getByLabel("Models"), "first");
+					await dropList();
+					await page.keyboard.press("Enter");
+					await expect(note(page, "kimi")).toHaveText("Connected. The list could not be read. Read it again");
+					await expect(row(page, "kimi").getByRole("button", { name: "Read it again" })).toBeVisible();
+					const [saved, ...none] = await live();
+					assert(none.length === 0 && saved.provider === "kimi" && saved.version === 1);
+					const kimiId = saved.id as string;
+					if (read) {
+						await row(page, "kimi").getByRole("button", { name: "Read it again" }).click();
+						await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+						const [same, ...still] = await live();
+						assert(still.length === 0 && same.id === kimiId && same.version === 1);
+					}
+					await opener(page, "zai").click();
+					await types(page, row(page, "zai").getByLabel("Your key"), RIGHT2);
+					await types(page, row(page, "zai").getByLabel("Models"), "second");
+					await page.keyboard.press("Enter");
+					await expect(note(page, "zai")).toHaveText(/Connected/);
+					await twoRows(kimiId);
+					await sound(page);
+				}
+			} finally {
+				await rows`delete from ai_keys where user_id=${user.id} and provider in ('kimi','zai')`;
+			}
+		},
+	},
+	{
 		name: "whose key answered",
 		needs: ["test and replace"],
 		async run({ page, rows, user, other }) {

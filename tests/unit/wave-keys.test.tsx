@@ -798,22 +798,34 @@ describe("the page", () => {
   });
   test("a failure is tied to its field, and the Models field keeps its help", () => {
     const field = (html: string, name: string) => new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)?.[0] ?? "";
+    const invalid = (html: string, name: string) => /\saria-invalid="([^"]*)"/.exec(field(html, name))?.[1];
+    const marked = (html: string) => [...html.matchAll(/<input\b[^>]*>/g)].filter((m) => /\saria-invalid=/.test(m[0]));
     const note = (more: Partial<Note>): Note => ({ row: "xai", text: "Words.", wrong: true, ...more });
     const clean = draw({});
-    expect(clean).not.toContain("aria-invalid");
+    expect(marked(clean)).toEqual([]);
+    expect(invalid(clean, "key")).toBeUndefined();
+    expect(invalid(clean, "models")).toBeUndefined();
     expect(field(clean, "models")).toContain('aria-describedby="keys-models-help"');
     const model = draw({}, { note: note({ field: "models" }) });
-    expect(field(model, "models")).toContain('aria-invalid="true"');
+    expect(invalid(model, "models")).toBe("true");
     expect(field(model, "models")).toContain('aria-describedby="keys-models-help keys-note-xai"');
-    expect(field(model, "key")).not.toContain("aria-");
+    expect(invalid(model, "key")).toBeUndefined();
+    expect(/\saria-describedby=/.test(field(model, "key"))).toBe(false);
     expect(model).toMatch(/<output id="keys-note-xai"[^>]*>Words\./);
     const wrong = draw({}, { note: note({ field: "key" }) });
-    expect(field(wrong, "key")).toMatch(/aria-invalid="true".*aria-describedby="keys-note-xai"|aria-describedby="keys-note-xai".*aria-invalid="true"/);
-    expect(field(wrong, "models")).not.toContain("aria-invalid");
+    expect(invalid(wrong, "key")).toBe("true");
+    expect(field(wrong, "key")).toContain('aria-describedby="keys-note-xai"');
+    expect(invalid(wrong, "models")).toBeUndefined();
     const address = draw({ id: "custom", name: "Custom" }, { note: note({ row: "custom", field: "address" }) });
+    expect(invalid(address, "address")).toBe("true");
     expect(field(address, "address")).toContain('aria-describedby="keys-note-custom"');
     // Nothing is marked for good news, for a reason without a field, or for another key's news.
-    for (const more of [{ wrong: false, field: "key" as const }, {}, { field: "key" as const, item: A }]) expect(draw({}, { note: note(more) })).not.toContain("aria-invalid");
+    for (const more of [{ wrong: false, field: "key" as const }, {}, { field: "key" as const, item: A }]) {
+      const html = draw({}, { note: note(more) });
+      expect(marked(html)).toEqual([]);
+      expect(invalid(html, "key")).toBeUndefined();
+      expect(invalid(html, "models")).toBeUndefined();
+    }
   });
   test("which field each reason is about", () => {
     const all = ["key", "models", "address"] as const;

@@ -435,8 +435,10 @@ function Providers() {
   const [apart, setApart] = useState<string>();
   /** The row whose save worked, and whose list could not be read after it. */
   const [unread, setUnread] = useState<string>();
-  /** What the open form last sent, so a later Replace can tell whether anything still waits. */
+  /** Non-secret fields of the open draft. The key is never kept. */
   const draft = useRef<Record<string, unknown> | undefined>(undefined);
+  /** The provider whose open form owns `sending`. */
+  const draftOf = useRef<string | undefined>(undefined);
   /** The number of the form that is being sent. */
   const sending = useRef(submission());
   const list = useRef<HTMLUListElement>(null);
@@ -500,6 +502,26 @@ function Providers() {
   }
   /** The version that the person sees. A key without one was added after the list was read: 0 is always `stale`. */
   const version = (id: string) => saved.get(id)?.version ?? 0;
+  /** A new id, for a draft that is not the one that owns the current id. */
+  function fresh() {
+    sending.current = submission();
+    draftOf.current = undefined;
+    draft.current = undefined;
+  }
+  /** The open add form as it is now. The key field is not read. */
+  function typedNow(rowId: string) {
+    const root = list.current?.querySelector(`#keys-${rowId}`);
+    const models = root?.querySelector<HTMLInputElement>('form.keys-form input[name="models"]');
+    if (!root || !models) return undefined;
+    const label = root.querySelector<HTMLInputElement>('input[name="label"]');
+    const address = root.querySelector<HTMLInputElement>('input[name="address"]');
+    return {
+      models: models.value,
+      ...(label ? { label: label.value } : {}),
+      ...(address ? { baseUrl: address.value } : {}),
+      provider: rowId,
+    };
+  }
   /** The person changed this saved key on purpose, so a form that is sent again is not about it any more. */
   function settled(id: string) {
     if (sending.current.id !== id) return;
@@ -515,8 +537,8 @@ function Providers() {
   const act: RowActions = {
     toggle(id) {
       setNote(undefined);
-      // What was typed is gone with the form, so the next one is a new one.
-      if (sending.current.spent) sending.current = submission();
+      // A closed form, or another provider, is a new draft.
+      fresh();
       setApart(undefined);
       setOpen(open === id ? undefined : id);
     },
@@ -524,8 +546,18 @@ function Providers() {
       change(
         row.id,
         async () => {
-          draft.current = { ...form, provider: row.id };
-          if (asNew && sending.current.spent) sending.current = submission();
+          draft.current = {
+            label: form.label,
+            models: form.models,
+            provider: row.id,
+            ...(typeof form.baseUrl === "string" ? { baseUrl: form.baseUrl } : {}),
+          };
+          const held = saved.get(sending.current.id);
+          const otherRow = rows?.some((r) => r.id !== row.id && r.keys.some((k) => k.id === sending.current.id));
+          // One id belongs to one draft. Another provider, or "Save it as a new key", starts a new one.
+          if (asNew || (draftOf.current && draftOf.current !== row.id) || (held && held.provider !== row.id) || otherRow)
+            sending.current = submission();
+          draftOf.current = row.id;
           const kept = sending.current;
           const { next, code, said, stays } = await connect(kept, { ...form, provider: row.id });
           if (code || !said) {
@@ -572,20 +604,24 @@ function Providers() {
         if (code) return { ...(await notMade(code)), field: fieldFor(code, ["key"]), item };
         const { providers, saved: listed } = await load();
         const now = providers.find((p) => p.id === row.id)?.keys.find((k) => k.id === item);
-        const typed = draft.current;
+        const typed = typedNow(row.id);
+        draft.current = typed;
         const seen = listed.get(item);
         const waits =
           Boolean(typed) &&
           Boolean(now) &&
-          beyondKey(typed!, {
-            id: item,
-            base_url: seen?.base_url ?? "",
-            version: 0,
-            as_sent: false,
-            models: now!.models,
-            label: now!.label,
-            provider: row.id,
-          });
+          beyondKey(
+            { ...typed!, label: typed!.label ?? now!.label },
+            {
+              id: item,
+              base_url: seen?.base_url ?? "",
+              version: 0,
+              as_sent: false,
+              models: now!.models,
+              label: now!.label,
+              provider: row.id,
+            },
+          );
         if (waits) setApart(row.id);
         else settled(item);
         return { text: practice ? `Replaced. ${PRACTICE}` : "Replaced. The new key works." };
@@ -594,7 +630,9 @@ function Providers() {
       void change(id, async () => {
         await load();
         setUnread(undefined);
-        // The form is still filled. Its id stays, so a later press cannot make a second row.
+        // The save was acknowledged and the list was read, so the next send is a new draft.
+        sending.current = submission();
+        draftOf.current = undefined;
         return { text: "Connected. The key works." };
       }),
     remove: (row, key) =>
