@@ -3,38 +3,31 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 13:25  STATE building
+UPDATED 2026-12-25 13:51  STATE building
 CREDITS 40615 plan left (1877 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
   cloud/guide          abc458b4 built (Codex gpt-6.3-astra), walk guide 26 PASS 0 FAIL in 75 s; the final look by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 3 of 3
-  cloud/agents-b       294c95d6 second look by Codex gpt-6.3-astra FAIL 10, one a blocker in the undo; last repair running (Opus 5.6)  try 3 of 3
+  cloud/agents-b       0a953404 repaired (Opus 5.6), the last try; one rooms step times out now and then in my walk, cause being looked for; final look by Codex waits for fix/tempo-dose, at the latest until 14:30  try 3 of 3
   cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS in 75 s; the review by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 1 of 3
   cloud/speed          waits for the PASS of fix/tempo-fast-checks
-  fix/tempo-fast-checks  c1d85a37 third look FAIL 8 (Codex gpt-6.3-astra), cases and my advice below
+  fix/tempo-fast-checks  ec7ac90d last look running (Codex gpt-6.3-astra), only the five repairs and what held before
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: five small repairs (1, 2, 3, 4, 7 below), and a yes to accept 5, 6 and 8. cloud/speed waits for it
+NEEDS THE SUPERVISING CHAT  deleting a person fails in the local database: 20261127130000 and 20261127150000 take DELETE on voice_leases and mcp_tokens from project_admin, who owns them, so the cascade from auth.users stops. Seen by the reviewer and the builder of agents-b, older than all cloud branches. Look whether deleting an account works on the hosted database
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. Not there at 14:30: then I review rooms-small, guide and agents-b, and look again only at the merge
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
-FAIL 8 fix/tempo-fast-checks c1d85a37 (seven of the nine repaired cases are caught; the looser rule for extra sign-in steps hides nothing; all 582 entries covered)
-   1  run.sh:33,37 test.only in a .test.js file, "test.only (" with a space, and it.each([1]).only each hide a failing test
-   2  run.sh:36-38 too strict: test.only( in a comment or a string fails the guard
-   3  run.sh:79 two tests of one name in one file: one fails, then is skipped the second time, the other passes: PASS
-   4  run.sh:79 a first report that is cut off is left out of the comparison, so its failed test may be replaced the second time: PASS
-   5  run.sh:87-89 whole mode accepts a unit file without tests beside one that passes
-   6  run.sh:162-163 whole mode accepts a failed test that is replaced or skipped, when the total is the same
-   7  test-suites.ts:69 a forgotten e2e/x.browser.ts is not noticed
-   8  run.sh:128 too strict: the same step name in two parts fails, because the lists are compared by the largest count, not the sum
-  My advice: 1 and 2 together are one word. Run bun test with CI=1: I tried it on Bun 1.3.9, then every kind of .only ends with exit 1, and a comment is fine; the pattern can go. 3: compare how often each name ran. 4: an unreadable first report is a FAIL, or both runs again. 7: look in the whole repo except node_modules. 5 and 6 only concern the old whole mode, 8 is loud and has no case today: accept all three and write them down
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
   changed  apps/web/lib/server/ops/flow/jobs.ts, apps/web/lib/ai/fakes/jobs.ts, apps/web/components/flow/Jobs.tsx (as few lines as possible), apps/web/components/flow/areas/jobs.css, scripts/walk/jobs.ts (steps added), docs/specs/tempo-wave/agents-b.md
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:51 CORRECTION agents-b: the timeout at 1280 "rooms: two replies and an exact change" came back at 0a953404 on a quiet machine, so it was not the busy machine as I wrote at 13:21. 2 of my 3 walks have it, always the plain POST to /api/rooms at scripts/walk/rooms.ts:132, never at 390. I measure it now with a scratch copy of the walk
+13:51 agents-b repaired at 0a953404: ten tests that failed at 294c95d6 pass, team 53, neighbours 420, undo and migration in turn clean, walk 96 PASS 0 FAIL (the builder's own numbers)
+13:51 fix/tempo-fast-checks ec7ac90d: last look by Codex started in the narrow frame of 13:36. The route of cloud/speed is written and starts with its PASS
 13:25 habits-small READY at 8635fbd4: final look by Codex PASS, 237 tests pass, lint 0, typecheck 0, my walk 36 PASS 0 FAIL. It brings one migration, 20261227120000_habits-keep-tick.sql, with its undo
 13:25 NOTE habits, two older small points for later: after a change of account in one tab the first account's habit on a small day is forgotten; a list that fails to load during "Keep only" and "Show all" can lose which habit was touched last
 13:24 WALK guide at abc458b4: guide exit 0, 75 s, 26 PASS 0 FAIL
