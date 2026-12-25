@@ -75,6 +75,7 @@ test("the message box names every action and explains unavailable tools before u
 });
 
 import { chromium } from "@playwright/test";
+import { launchChrome } from "./launch-chrome";
 import { createRequire } from "node:module";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -111,7 +112,7 @@ test("message box fits at 1366 and sends by keyboard, with Shift+Enter for anoth
     'process.env={"NODE_ENV":"production"}',
   ]);
   if (!built.success) throw Error(built.stderr.toString());
-  const browser = await chromium.launch({
+  const browser = await launchChrome({
     executablePath: chromium.executablePath(),
     args: ["--no-sandbox"],
   });
@@ -162,7 +163,7 @@ beforeAll(async () => {
     "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
   if (!built.success) throw Error(built.stderr.toString());
   bundle = built.stdout.toString();
-  browser = await chromium.launch({ args: ["--no-sandbox"] });
+  browser = await launchChrome({ args: ["--no-sandbox"] });
 }, 60000);
 afterAll(async () => browser?.close());
 

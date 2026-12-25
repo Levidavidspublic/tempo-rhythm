@@ -10,6 +10,7 @@ import { coachWord, type WordInput } from "../../apps/web/components/today/coach
 import { ruleDay, type RuleItem } from "../../apps/web/components/today/rule";
 import { threeThings } from "../../apps/web/components/today/three";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+import { launchChrome } from "./launch-chrome";
 
 const HOUR = 3600000;
 const zone = "Asia/Jerusalem";
@@ -374,7 +375,7 @@ beforeAll(async () => {
   const inline = (file: string): string => read(file).replace(/@import "(.*?)";/g, (_, p) => inline(join(file, "..", p)));
   const made = await load("postcss")([load("@tailwindcss/postcss")({ base: web })]).process(read(from), { from });
   css = [made.css, read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")), inline(join(flow, "flow.css"))].join("\n");
-  browser = await chromium.launch({
+  browser = await launchChrome({
     executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome", Bun.which("chromium") ?? ""].find(existsSync),
     args: ["--no-sandbox"],
   });
