@@ -1017,6 +1017,8 @@ export const steps: AreaStep[] = [
       await expect(box).toHaveValue(text);
       // Between the two parts: a reload, and the list made again.
       await page.reload();
+      // The screen first reads all 2,000 facts, a hundred at a time. That can take longer than the usual five seconds.
+      await box.waitFor({ timeout: 60000 });
       await expect(box).toHaveValue(text);
       await w.button("Show me the list").click();
       await page.getByText("You already have 2,000 of these lines.").waitFor();
