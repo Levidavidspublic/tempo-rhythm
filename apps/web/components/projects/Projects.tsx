@@ -111,9 +111,11 @@ function ProjectList({
       {resting.length > 0 && (
         <section>
           <h2>Resting</h2>
-          {resting.map((p) => (
-            <ProjectTile key={p._id} project={p} tasks={tasks} extras={hold.extras} resting />
-          ))}
+          <div className="collection">
+            {resting.map((p) => (
+              <ProjectTile key={p._id} project={p} tasks={tasks} extras={hold.extras} resting />
+            ))}
+          </div>
         </section>
       )}
     </>
@@ -319,6 +321,11 @@ function Board({
   move: (task: Task, column: Column, waitingFor?: string | null) => void;
 }) {
   const shown = tasks.filter((task) => task.status !== "cancelled");
+  const [dragId, setDragId] = useState<string | null>(null);
+  const drop = (column: Column, id: string | null) => {
+    const task = tasks.find((row) => row._id === id);
+    if (task && boardColumn(task, extras[task._id]) !== column) move(task, column);
+  };
   return (
     <div className="projects-board">
       {(Object.keys(COLUMNS) as Column[]).map((column) => (
@@ -328,9 +335,12 @@ function Board({
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            const id = e.dataTransfer.getData("application/tempo-task");
-            const task = tasks.find((row) => row._id === id);
-            if (task) move(task, column);
+            drop(column, e.dataTransfer.getData("application/tempo-task") || dragId);
+            setDragId(null);
+          }}
+          onPointerUp={() => {
+            drop(column, dragId);
+            setDragId(null);
           }}
         >
           <h2>{COLUMNS[column]}</h2>
@@ -342,7 +352,14 @@ function Board({
                 className="projects-card"
                 draggable
                 tabIndex={0}
-                onDragStart={(e) => e.dataTransfer.setData("application/tempo-task", task._id)}
+                onDragStart={(e) => {
+                  setDragId(task._id);
+                  e.dataTransfer.setData("application/tempo-task", task._id);
+                }}
+                onPointerDown={(e) => {
+                  if ((e.target as HTMLElement).closest("button, input, textarea, a")) return;
+                  setDragId(task._id);
+                }}
                 onKeyDown={(e) => {
                   const order: Column[] = ["todo", "doing", "waiting", "done"];
                   const at = order.indexOf(column);
