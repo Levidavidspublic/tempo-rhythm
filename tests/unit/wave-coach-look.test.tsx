@@ -411,7 +411,8 @@ for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
     const { browser, bundle } = await fixture();
     const page = await browser.newPage();
     const calls: string[] = [];
-    page.on("pageerror", (e) => console.error(e.message));
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/*", (route) => {
       if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
       const { op } = route.request().postDataJSON();
@@ -424,34 +425,30 @@ for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
       const box = page.locator("textarea").first();
       const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
       const action = page.getByRole("button", { name: screen === "capture" ? "Sort it for me" : screen === "jobs" ? "Plan this job" : "Send", exact: true });
-      const failures = [];
+      if (screen === "coach" || screen === "chat") {
+        await box.pressSequentially("I took the whole box to the car");
+        await check(box).toHaveValue("I took the whole box to the car");
+        await check(panel).toHaveCount(0);
+      }
       for (const text of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה"]) {
         await box.fill(text);
-        if (!await panel.count() && await action.isVisible()) await action.click();
-        if (!await panel.count()) {
-          failures.push([text, calls.slice()]);
-          continue;
-        }
+        if (screen === "room" || screen === "jobs") await action.click();
+        await check(panel).toBeVisible();
         const phones = panel.locator("a[href^='tel:']");
-        if (!await phones.count()) {
-          failures.push([text, "panel without links"]);
-          const clear = panel.getByText("Clear text");
-          if (await clear.count()) await clear.click();
-          continue;
-        }
         await check(phones.first()).toHaveAttribute("href", "tel:101");
         await check(phones.last()).toHaveAttribute("href", "tel:1201");
         await panel.getByText("Close", { exact: true }).click();
         await check(box).toHaveValue(text);
         await check(panel).toHaveCount(0);
-        if (screen !== "capture") {
-          if (screen !== "jobs") await box.press("Enter");
-          if (screen === "jobs") await action.click();
-          await check(panel).toBeVisible();
-          await panel.getByText("Close", { exact: true }).click();
-        }
+        if (screen === "jobs" || screen === "capture") await action.click();
+        else await box.press("Enter");
+        await check(panel).toBeVisible();
+        await check(phones.first()).toBeFocused();
+        await panel.getByText("Close", { exact: true }).click();
+        await check(box).toHaveValue(text);
       }
-      expect({ failures, calls }).toEqual({ failures: [], calls: [] });
+      expect(calls).toEqual([]);
+      expect(errors).toEqual([]);
       for (const text of ["I missed my pill", "My dose is late", "How many pills should I take?", "Remind me to take my pill", "too many pills to sort", "too many tabs", "I took the whole box to the car", "כמה כדורים יש במגרש"]) {
         await box.fill(text);
         await check(panel).toHaveCount(0);
