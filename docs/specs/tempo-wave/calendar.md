@@ -513,3 +513,66 @@ Needs me · None for this scope. Independent review and the full checks remain w
 UNKNOWN · Whole test and whole walk on the checking machine, real phone and real network. Browser responses were held locally. The copied-draft concurrency case exercises events. Blocks have separate lost-reply and second-Save coverage.
 
 DONE wave4/tempo-calendar-forms da2e98c4b5718182bc5b828293d11d77199291da
+
+# Calendar drafts · Round 1
+
+WALK · The drafts branch was already checked out at 8e66cea88f661b5f24a5731384eaade35baf861a. No origin remote was configured. The worktree shares its Git directory with /home/user/w/hub.git. I fetched proto/tempo-wave-20261223 by name there, merged 11453605 as 17ccccdc and ran the requested fresh install. No Calendar or walk source changed in that merge. No edits to the parked forms branch.
+
+## Failing evidence before the fix
+
+The old Calendar code was byte-identical to 8e66cea after the required merge. Commit f29bea54 added the probes first. The first baseline Calendar walk exited 1. All 70 existing Calendar checks passed. The two event fixtures for K2 and failed verification were inserted after the screen loaded, so their initial clicks timed out before the actual checks. Commit 089a3212 reloads those fixtures and adds the copied-draft case. I ran the affected walk slice against the same production build at both widths with TEMPO_WALK_BUILT=1 and TEMPO_WALK_SLICE=3/3. It exited 1 with all 10 new scenarios failing at both widths. The subsequent one-line test addition requires the restored title before looking for the removal notice. No check was removed or relaxed.
+
+K1 reached the SQL check of the newer saved time and then failed to find a comparison. K2 read the changed title and 13:00 from SQL after losing the answer, then the comparison with 10:00 failed. K3 read the original row, removed it in SQL and failed to find the recovery notice or a working Save. Selected output from the corrected baseline follows.
+
+```text
+FAIL 1280 calendar: K1 block conflict restore — timed out in toContainText on getByRole('dialog') at walk/calendar.ts:1443 < walk/calendar.ts:1486 < walk/calendar.ts:1407
+FAIL 1280 calendar: K2 lost edit never confirms a different time — timed out in toContainText on getByRole('dialog') at walk/calendar.ts:1443 < walk/calendar.ts:1546 < walk/calendar.ts:1407
+FAIL 1280 calendar: K3 replace removed event — timed out in toContainText on getByRole('dialog') at walk/calendar.ts:1594 < walk/calendar.ts:1407 < walk/calendar.ts:1569
+FAIL 1280 calendar: K3 replace removed block — timed out in toContainText on getByRole('dialog') at walk/calendar.ts:1594 < walk/calendar.ts:1407 < walk/calendar.ts:1569
+FAIL 390 calendar: K1 block conflict restore — timed out in toContainText on getByRole('dialog') at walk/calendar.ts:1443 < walk/calendar.ts:1486 < walk/calendar.ts:1407
+FAIL 390 calendar: K2 lost edit never confirms a different time — timed out in toContainText on getByRole('dialog') at walk/calendar.ts:1443 < walk/calendar.ts:1546 < walk/calendar.ts:1407
+FAIL 390 calendar: K3 replace removed event — timed out in toContainText on getByRole('dialog') at walk/calendar.ts:1594 < walk/calendar.ts:1407
+FAIL 390 calendar: K3 replace removed block — timed out in toContainText on getByRole('dialog') at walk/calendar.ts:1594 < walk/calendar.ts:1407 < walk/calendar.ts:1569
+```
+
+## Changes
+
+- K1. The existing tab draft holds the base title and a schedule snapshot with the saved local day, start instant, duration and version. Opening a block with a draft reads the signed-in account again. A changed row brings up the same inline choice as a stale edit. Keep my draft adopts the displayed version and requires a separate Save. Use saved text removes the draft without writing. SQL checks cover an external move, same-tab drag and an open editor refused after a rename and move.
+- K2. Both forms use verifyDraft. It reads the row under the current user after a successful write or a stale, missing, duplicate or validation refusal. A title alone cannot confirm the save. The event check includes the two instants and both all-day dates. Blocks also compare day, start minute, duration and kind. Lost acknowledgements remain unconfirmed until a retry. The walk checks that the SQL row and version stay unchanged before a choice and that the subsequent Save uses the chosen times.
+- K3. A missing confirmed row gets a new ID and a visible explanation. The next Save inserts one new row. The walk checks that the old ID remains deleted and the new ID has the newer words and time for both open and reopened event and block forms. A failed verification read preserves the original ID and words. Removed direct event edits have no event button to reopen them. Their words are offered through New on the same day while Calendar stays mounted, without leaving an inaccessible entry at Sign out.
+- S1. After a copied event draft collides with different content, Save as a new one submits a fresh ID. The test verifies both rows and compares the first with its original SQL result. The ordinary Save remains an explicit edit of the version shown.
+
+No migrations, dependencies, other Calendar screens or test settings changed in the builder diff. All new data uses existing stores. The browser checks use the local app and SQL fixtures, with a delayed or lost response where required.
+
+## Test results (cloud agent sandbox)
+
+Bun 1.3.9. Sequential through /home/user/w/heavy. Web 3113, Postgres 55513, InsForge 47213 and stub 47214 with PostgreSQL 16.
+
+| Command | Exit | Evidence |
+| --- | --- | --- |
+| bash /home/user/w/fresh-install.sh "$PWD" | 0 | 2588 packages, two build info files moved |
+| bun run lint | 0 | Five tasks |
+| bun run typecheck | 0 | Five tasks |
+| env -u CLAUDECODE bun test tests/unit/wave-calendar.test.tsx | 0 | 8 passed, 50 assertions |
+| TEMPO_WALK_AREAS=calendar bun scripts/tempo-walk.ts | 0 | 108 passes, 0 failures. 45 Calendar checks and 9 setup checks per width at 1280 and 390. |
+
+## Calendar runs after the change
+
+- The first walk exited 1 with 83 passes and 25 failures. One desktop test timed out navigating to Today. Four reopened removal probes raced the notice. The phone comparison clipped the Save button and left a draft that affected later checks. I put the choices side by side, shortened the text and made the reopened cases require both the restored title and the removal notice before Save. The viewport and draft checks are unchanged.
+- The second walk exited 1 with 106 passes and two failures. All ten new scenarios passed at each width. Both failures were the immediate reopen in “leave during switch save” at calendar.ts:1073. SQL showed the correct 13:00 to 14:00 event at desktop width. The view could still supply the old version while the range reloaded. Commit 7a25cb57 feeds verified edits through the same immediate update as moves before dismissing the form.
+- The third walk passed on 7a25cb57295041c5842a9f27711101f513b86f37. Both immediate reopen checks passed. Lint completed with warnings and no errors. No test time limit changed.
+
+### Builder changes since the wave merge, before this report
+~~~
+ apps/web/components/calendar/Planner.tsx    | 477 ++++++++++++++++++----------
+ apps/web/components/calendar/useSchedule.ts |  37 ++-
+ apps/web/components/flow/Calendar.tsx       | 229 +++++++------
+ scripts/walk/calendar.ts                    | 302 ++++++++++++++++++
+ 4 files changed, 787 insertions(+), 258 deletions(-)
+~~~
+
+Done · WALK. All paths match the drafts allow file. No pictures in the commit.
+Needs me · None.
+UNKNOWN · Whole test and walk left to the checking machine. Local Chromium and SQL with simulated replies do not verify a physical phone or hosted service.
+
+DONE wave4/tempo-calendar-drafts 7a25cb57295041c5842a9f27711101f513b86f37
