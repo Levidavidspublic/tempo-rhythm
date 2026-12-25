@@ -119,6 +119,8 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 			await expect(copy).toHaveText("Copied");
 			const shown = (await adminMail.locator("#full").innerText()).trim();
 			assert.ok(shown.startsWith(origin + INBOX_PATH + "?email="), shown);
+			assert.equal((await adminMail.evaluate(() => navigator.clipboard.readText())) === shown, true);
+			assert.equal(await adminMail.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
 			return shown;
 		};
 		const linkA = await personalLink(testerA);
