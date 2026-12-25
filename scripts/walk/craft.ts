@@ -49,6 +49,7 @@ export const steps: AreaStep[] = [
     async run({ page, width, flow, rows, user }) {
       const [old] =
         await rows`select theme from user_preferences where user_id=${user.id} and deleted_at is null`;
+      if (!old) await rows`insert into user_preferences(user_id) values(${user.id})`;
       try {
         for (const theme of ["light", "dark"]) {
           await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
