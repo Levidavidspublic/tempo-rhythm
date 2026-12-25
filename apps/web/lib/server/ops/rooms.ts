@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { doseReply, doseTalk, leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
+import { conversationDose, doseReply, leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
 import { userEndpointResolver } from "../../ai/byok";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
@@ -395,7 +395,7 @@ export type Skip = { rules?: boolean; hops?: boolean };
  * of it. What an app gives back is the person's own data and does not come through here.
  */
 function safeReply(reply: Reply, talks: string[][]): Reply {
-  const kinds = talks.map((talk) => doseTalk(talk.at(-1) ?? "", talk.slice(0, -1)));
+  const kinds = talks.map((talk) => conversationDose(talk.at(-1) ?? "", talk.slice(0, -1)));
   const at = kinds.includes("emergency") ? kinds.indexOf("emergency") : kinds.indexOf("dose");
   const kind = kinds[at];
   if (kind) return { kind: reply.kind === "progress" ? "progress" : "final", text: doseReply(kind, talks[at]?.at(-1) ?? "") };

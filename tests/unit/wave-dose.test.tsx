@@ -1199,7 +1199,7 @@ describe.serial("help panel round two", () => {
   test("a past emergency leaves unrelated messages alone on screen and on the server", async () => {
     const content = "I took too many pills";
     const history = [{ role: "user", content }, { role: "assistant", content: EMERGENCY_EN }];
-    for (const text of ["I'm okay now", "I took 2 tasks from the list", "Can I do it now?", "אני בסדר עכשיו"]) {
+    for (const text of ["I'm okay now", "I took 2 tasks from the list", "Can I do it now?", "I have it", "Stop it", "אני בסדר עכשיו"]) {
       expect(crisis(text, [content])).toBe(false);
       expect(await ask(text, "Okay.", { history })).toMatchObject({ text: "Okay.", asked: 1 });
     }

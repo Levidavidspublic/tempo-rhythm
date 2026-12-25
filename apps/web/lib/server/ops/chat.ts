@@ -29,7 +29,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { doseReply, doseTalk, leaveMedicine, withoutMedicine } from "../../ai/dose";
+import { conversationDose, doseReply, leaveMedicine, withoutMedicine } from "../../ai/dose";
 import { stuckOnMedicine, withoutMedicineLines } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
 import {
@@ -338,7 +338,7 @@ export async function chatOp(
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-  const dose = doseTalk(text, theirs);
+  const dose = conversationDose(text, theirs);
   const stuck = dose ? null : stuckTurn(text, history);
   if (dose) {
     // Tempo answers this itself: no model, no card, no cost.

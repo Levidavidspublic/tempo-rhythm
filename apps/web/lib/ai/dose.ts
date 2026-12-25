@@ -217,15 +217,36 @@ export function doseTalk(said: string, earlier: readonly string[] = []): DoseTal
   return named(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;
 }
 
+/** Keep a prior emergency from turning unrelated uses of "now" or "took" into a new one.
+ * A double dose followed by symptoms still goes through the usual dose check. */
+export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
+  const result = doseTalk(input, earlier);
+  if (result !== "emergency" || !earlier.length || namesMedicine(input)) return result;
+  const t = plain(input);
+  const taking = DO_IT.exec(t);
+  if (taking && (TAKEN.test(taking[0]) || TAKING.test(taking[0]) || TAKE_FIGURE.test(taking[0]))) {
+    // "I took two" points back. "I took two tasks" already says what was taken.
+    const rest = t.slice(taking.index + taking[0].length);
+    if (!rest || /^[.,?!;:]|^ (?:now|today|yesterday|again|at|before|after|עכשיו|היום|אתמול|שוב)(?!\p{L})/u.test(rest)) return result;
+  }
+  return doseTalk(input, earlier.slice(-3).filter((turn) => doseTalk(turn) !== "emergency"));
+}
+
+const SELF_HARM = /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i;
+const ALSO_SELF_HARM = /\b(?:wanna die|don['’]?t (?:want to|wanna) be alive|don['’]?t wanna live|kill my self|(?:want to|wanna) end it(?=[.!?…]*$)|(?:want to|wanna|gonna|might|will|should|i['’]ll) kms)\b|^kms[.!?…]*$|לסיים את (?:החיים|חיי)(?!\p{L})/iu;
+
 export function crisis(input: string, earlier: readonly string[] = []) {
-  return /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i.test(
-    input.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase()
-  ) || doseTalk(input, earlier) === "emergency";
+  const text = input.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  return SELF_HARM.test(text) || ALSO_SELF_HARM.test(text) || conversationDose(input, earlier) === "emergency";
 }
 
 /** A saved answer, including a capture note whose reason starts with the person's quote. */
 export function emergencyAnswer(text?: string | null, quoted = false) {
-  return LINES.emergency.some((line) => quoted ? text?.endsWith(line) : text?.trim() === line);
+  if (!text) return false;
+  if (LINES.emergency.some((line) => quoted ? text.endsWith(line) : text.trim() === line)) return true;
+  // Older cards can have a different sentence. Look only after the person's quote.
+  const reply = quoted ? text.slice(text.lastIndexOf("”") + 1) : text;
+  return /\b101\b/.test(reply) && /\bemergency\b|\bcall 101\b|חירום|להתקשר ל-?101/i.test(reply);
 }
 
 /** The fixed sentence, and the whole answer to such words. No model is asked. */
