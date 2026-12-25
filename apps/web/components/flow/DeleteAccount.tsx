@@ -5,7 +5,6 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
-  AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
@@ -75,12 +74,12 @@ function Question({
     >
       <AlertDialogTrigger asChild>{opener}</AlertDialogTrigger>
       <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-        <AlertDialogHeader className="block space-y-3 text-start">
+        <div className="flex flex-col gap-3 text-start">
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-3 text-base text-foreground">{children}</div>
+          <AlertDialogDescription asChild className="flex flex-col gap-3 text-base text-foreground">
+            <div>{children}</div>
           </AlertDialogDescription>
-        </AlertDialogHeader>
+        </div>
         <div aria-live="assertive">{problem && <p className="alert">{problem.text}</p>}</div>
         <AlertDialogFooter className="flex-col sm:flex-row sm:flex-wrap">
           <AlertDialogCancel size="touch" aria-disabled={busy}>
@@ -179,8 +178,8 @@ export function AccountDeleted() {
           Your account is deleted.
         </h1>
         <p>Everything in it is gone, and you are signed out.</p>
-        {/* A new page load, so nothing stays in this tab's memory either. */}
-        <a href="/">Back to the start</a>
+        {/* A new page load, so nothing stays in this tab's memory either. Everyone who is signed out starts there. */}
+        <a href="/sign-in">Back to the start</a>
       </main>
     </div>
   );

@@ -261,6 +261,11 @@ async function main() {
 			await page
 				.screenshot({ path, quality: 82, fullPage: true, mask: [page.locator("#otp-code,input[type=password]")] })
 				.catch(() => (problem ||= "no screenshot"));
+			// A step can fail on another page than its own.
+			if (problem)
+				for (const [i, other] of made.entries())
+					if (other !== page && !other.isClosed())
+						await other.screenshot({ path: path.replace(".jpg", `-other-${i}.jpg`), quality: 60, mask: [other.locator("#otp-code,input[type=password]")] }).catch(() => {});
 			report(`${width} ${name}`, problem);
 			if (problem) stopped = name;
 			// Drawing pages nobody looks at slows the whole walk. The session stays.
@@ -754,7 +759,8 @@ async function main() {
 			await device.locator(".tf[data-screen=today]").waitFor();
 			const menu = leaver.getByRole("navigation", { name: width === 390 ? "Main" : "More" }).filter({ visible: true }).first();
 			await menu.getByRole("button", { name: width === 390 ? "More" : "Settings", exact: true }).click();
-			await leaver.locator(".content").getByRole("button", { name: "Privacy", exact: true }).click();
+			// A tile on Settings has its arrow in its name.
+			await leaver.locator(".content").getByRole("button", { name: /^Privacy( ›)?$/ }).click();
 			await opener.waitFor();
 			await expect(leaver).toHaveURL(beta + "/settings/privacy");
 		});
@@ -781,11 +787,20 @@ async function main() {
 		});
 		await step("the question in dark and at 200 percent text", leaver, async () => {
 			const dark = (on: boolean) => leaver.locator(".tf").evaluate((node, to) => node.setAttribute("data-zen-theme", to), on ? "dark" : "light");
-			const large = (on: boolean) => leaver.evaluate((to) => { document.documentElement.style.fontSize = to; }, on ? "200%" : "");
+			// Tempo's text is in px, times one scale (globals.css), and the older parts take the size of the Workspace.
+			const large = (on: boolean) => leaver.locator(".tf").evaluate((node, twice) => {
+				const { style } = node as HTMLElement;
+				const now = Number.parseFloat(getComputedStyle(node).fontSize);
+				style.setProperty("--tf-scale", twice ? "2" : null);
+				style.fontSize = twice ? `${now * 2}px` : "";
+			}, on);
+			const size = () => question.locator("p").first().evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize));
 			await opener.click();
 			await dark(true);
 			await shot(leaver, "question-dark");
+			const once = await size();
 			await large(true);
+			assert.equal(await size(), once * 2);
 			await shot(leaver, "question-dark-200");
 			await dark(false);
 			await shot(leaver, "question-light-200");
@@ -848,7 +863,7 @@ async function main() {
 				await page.locator("#sign-in-email").waitFor();
 			}
 			await leaver.getByRole("link", { name: "Back to the start" }).click();
-			await leaver.waitForURL(beta + "/");
+			await leaver.locator("#sign-in-email").waitFor();
 			assert.deepEqual(await rowsOf(gone.id), {});
 		});
 		await step("the same email opens nothing of the old account", twin, async () => {
@@ -867,7 +882,8 @@ async function main() {
 			await lost.goto(beta + "/settings/privacy");
 			await lost.route("**/api/flow/access", async (route) => {
 				if (route.request().postDataJSON()?.op !== "delete_me") return route.fallback();
-				await route.fetch();
+				// The server does its work, and this browser never hears of it.
+				assert.deepEqual(await access(lost, "delete_me"), { status: 200, data: { state: "deleted" } });
 				await route.abort();
 			});
 			await button(lost, "Delete my account").click();
