@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { type Backend, type Row, uuid } from "../../apps/web/lib/insforge/flow/contract";
-import { memoryStore, plannedTasks } from "../../apps/web/lib/projects/store";
+import { liveStore, memoryStore, plannedTasks } from "../../apps/web/lib/projects/store";
 
 test("a new or changed task between reads never takes a missing or stale planned day", async () => {
   const uid = uuid();
@@ -17,9 +17,9 @@ test("a new or changed task between reads never takes a missing or stale planned
       return snapshot;
     },
   } as unknown as Backend;
-  const rows = await plannedTasks(client, uid, false);
+  const rows = await plannedTasks(client, uid, false, liveStore(uid, true));
   expect(rows.map(t => t.doOn)).toEqual(["2026-12-28", "2026-12-28"]);
   expect(calls).toBe(2);
   memoryStore.task(a, { updatedAt: 3 });
-  await expect(plannedTasks(client, uid, false)).rejects.toMatchObject({ code: "stale" });
+  await expect(plannedTasks(client, uid, false, liveStore(uid, true))).rejects.toMatchObject({ code: "stale" });
 });

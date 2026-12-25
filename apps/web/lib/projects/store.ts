@@ -143,13 +143,22 @@ export function liveStore(uid: string, mock: boolean): Live {
   const columns = "id,title,status,due_at,do_on,waiting_for,updated_at,project_id";
   return {
     async tasks() {
-      const { data, error } = await db
-        .from("tasks")
-        .select(columns)
-        .eq("user_id", uid)
-        .is("deleted_at", null);
-      if (error) fail("unavailable");
-      return ((data ?? []) as Record<string, unknown>[]).map(taskRow);
+      const rows: ReturnType<typeof taskRow>[] = [];
+      let cursor: string | undefined;
+      for (;;) {
+        let query = db.from("tasks").select(columns).eq("user_id", uid).is("deleted_at", null);
+        if (cursor) query = query.gt("id", cursor);
+        const { data, error, status } = await query.order("id", { ascending: true }).limit(100);
+        if (status === 401 || status === 403) fail("session");
+        if (error || !Array.isArray(data)) fail("unavailable");
+        const page = (data as Record<string, unknown>[]).map(taskRow);
+        for (const row of page) {
+          if (cursor && row.id <= cursor) fail("unavailable");
+          cursor = row.id;
+          rows.push(row);
+        }
+        if (page.length < 100) return rows;
+      }
     },
     async task(id: string) {
       // A receipt lookup includes soft-deleted tasks. The list still filters them out.
@@ -363,14 +372,30 @@ export type { Note };
 
 /** The shared facade does not select do_on. Join the owner-scoped Project rows
  * before rendering so a task planned for later never flashes on Today. */
-export async function plannedTasks(client: Backend, uid: string, mock: boolean) {
-  const [rows, extras] = await Promise.all([client.list(uid, "tasks"), liveStore(uid, mock || isPractice(client)).tasks()]);
-  const days = new Map(extras.map((row) => [row.id, row.doOn]));
-  return rows.map((row) => days.has(row._id) ? { ...row, doOn: days.get(row._id) } : row);
+export async function plannedTasks(
+  client: Backend, uid: string, mock: boolean,
+  store: Pick<Live, "tasks"> = liveStore(uid, mock || isPractice(client)),
+) {
+  const practice = mock || isPractice(client);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const [rows, extras] = await Promise.all([client.list(uid, "tasks"), store.tasks()]);
+    const days = new Map(extras.map((row) => [row.id, row]));
+    // Practice keeps optional day annotations separately. Live reads must agree
+    // on every version, including tasks added while either list was paging.
+    if (!practice && (days.size !== rows.length ||
+      rows.some((row) => days.get(row._id)?.updatedAt !== row.updatedAt))) continue;
+    return rows.map((row) => {
+      const extra = days.get(row._id);
+      return extra ? { ...row, doOn: extra.doOn } : row;
+    });
+  }
+  return fail("stale");
 }
 
 export async function planTask(client: Backend, uid: string, mock: boolean, task: Task, doOn: string | null) {
   if (mock || isPractice(client)) {
+    const current = (await client.list(uid, "tasks")).find((row) => row._id === task._id);
+    if (!current || current.updatedAt !== task.updatedAt) fail("stale");
     await client.update(uid, "tasks", task._id, { doOn });
     memoryStore.task(task._id, { userId: uid, doOn });
     return;

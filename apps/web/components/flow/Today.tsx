@@ -114,9 +114,9 @@ export function Today() {
   const { current, earlier } = dayLists(active, day, cal);
   const moved = change?.day === day && active.find((t) => t._id === change.id);
   function schedule(task: Task, doOn: string | null) {
-    run(async () => {
-      if ((task.doOn ?? null) !== doOn) await planTask(client, uid, mock, task, doOn);
-    }, () => {
+    // Even a matching day needs the version check. Another tab may have moved it.
+    setChange(undefined);
+    run(() => planTask(client, uid, mock, task, doOn), () => {
       const due = task.dueAt == null ? "" : new Intl.DateTimeFormat("en-GB", {
         timeZone: cal.timeZone, day: "numeric", month: "long",
       }).format(task.dueAt);
