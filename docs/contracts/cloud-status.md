@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 16:12  STATE building
+UPDATED 2026-12-25 16:13  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     3a51361a the smaller guide (Codex gpt-6.3-astra), last look by Claude Opus 5.6 and my walk running; the check of dose.ts comes after its merge  try 3, allowed at 18:00 of cloudroom.md
+  cloud/guide-keep     PARKED at 3a51361a3547ceefaeaca135f821a93b37cb3a42, the smaller guide, last look by Claude Opus 5.6 FAIL 1, about three lines; try 3 of 3 is used, one question below. It waits for fix/tempo-dose anyway
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  PARKED at 4a54f2b3aa022d3654b75dd020c7ebfd2fb5e626, last look by Codex gpt-6.3-astra FAIL 2, both rare; try 3 of 3 is used, one question below. It waits for fix/tempo-dose anyway
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
@@ -20,11 +20,17 @@ READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Co
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
 READY fix/tempo-fast-checks b094acf78e031d3b61031192c888e23eec031d3a reviewed by Codex gpt-6.3-astra at a3c6dd12, the difference compared by the cloud lead (Claude Opus 5.6) at 16:02
 NEEDS AMIT none
+NEEDS THE SUPERVISING CHAT  cloud/guide-keep 3a51361a: the same question. When fix/tempo-dose is in the wave, this branch is opened once more for its check in guideWords(). May the one fault below be repaired in that same step? Yes or no. About three lines in frame() of Guide.tsx: "Done, next" confirms the step also while a look already waits, and both buttons are off while an answer is on its way. No server code, no database. My advice is yes for both branches: then each needs one step and one small look, and the guide can still be READY before Sunday 06:00 if dose comes in time. With a no it stays parked and switched off on Monday
 NEEDS THE SUPERVISING CHAT  cloud/agents-b-keep 4a54f2b3: when fix/tempo-dose is in the wave, this branch must be opened once more for its check in said(). May the two faults below be repaired in that same step? Yes or no. Both need about five lines in team.ts and no database, and code goes away: (1) our own line above the draft says it once for the whole draft, "Tempo wrote everything above this line. The draft below, with its headings, is the agents' own words, not checked by Tempo."; no draft can hide that line, so the special words of the tenth note go; (2) when names are cut, the two agents get a 1 and a 2 in front. With a no it stays parked
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said()
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
-PARKED cloud/guide-keep 30b058b4, FAIL 3
+PARKED cloud/guide-keep 3a51361a, FAIL 1. The three faults of 30b058b4 below are gone
+   1  new, "Look again" is a new button: press it, and "Done, next" within the ten seconds of waiting, then the step is not confirmed; the picture goes out with the old step as not done. Cause: frame() in Guide.tsx returns before confirm() when a look waits
+   small, not counted  the Hebrew line stands on the left under a step on the right
+   What held: no picture without a press in 61 s of changing pages, a person on camera, offline and online; all other orders of presses; ten seconds, the 60th picture, Stop, late answers; the line under every step in both languages, spoken once; 390 with text at 200%; pictures, budget and provider unchanged; 55 guide tests, 184 provider and budget, lint, typecheck, my walk 26 PASS 0 FAIL
+   UNKNOWN  a real iPhone and a real model, both need the link
+WAS cloud/guide-keep 30b058b4, FAIL 3
    1  new since 17394d8f, watch.ts: things that keep moving cost looks again. A person on camera 5 in 60 s, a looping film 4 in 60 s, a large spinner now and then 1. A part that rests for five seconds while the rest moves counts by itself
    2  new since abc458b4, watch.ts: a next page in another background colour with a film on it gets no look, none in 25 s. The whole page is taken for video
    3  guideWords(): no warning for "Retype it in the second box.", "Key it in.", "ענו על שאלת האבטחה", nor for "Input the number", "הקישו", "הכניסו", "רשמו" without a known noun
@@ -60,6 +66,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+16:13 guide-keep 3a51361a FAIL 1, parked, its three tries are used. The smaller guide holds; one order of two presses loses a confirmation. Question above
+16:13 WALK guide-keep at 3a51361a: guide exit 0, 68 s, 26 PASS 0 FAIL, with requests without compression in my scratch copy only
 16:12 speed e57b0f97: b094acf7 merged in, the list of steps is that of the base, 328 at each width; lint, typecheck, walk of rooms, updates, reach 110 PASS 0 FAIL (the builder's own numbers). Review started
 16:11 guide-keep built smaller at 3a51361a, 166 lines in, 416 out: it looks at the start and after a press ("Done, next", "Look again", "Try again"), the fixed line stands under every step and is spoken once; watch.ts lies in _to_delete, the word lists are gone; five tests of the two things that are gone went with them; 55 guide tests, build, walk 26 PASS 0 FAIL (the builder's own numbers). Last look and my walk started
 16:08 agents-b-keep 4a54f2b3 FAIL 2, parked, its three tries are used. No draft is lost any more; both faults are about how our lines read in rare pages. Question above
