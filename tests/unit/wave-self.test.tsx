@@ -1,8 +1,11 @@
 // Tests of the self area (goal 16, half A): bring yourself in, my words, and "Plan my day with me".
 // The SQL runs for real in scripts/walk/self.ts, on a throwaway Postgres. The person here is invented.
-import { describe, expect, spyOn, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type Browser, expect as screen, type Page } from "@playwright/test";
+import { spawnSync } from "bun";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
@@ -30,7 +33,7 @@ import {
   wordList,
   zip,
 } from "../../apps/web/lib/self/invented-person.fixture";
-import { atRisk, keepFiles, keepTyped, NO_FILES, NOTHING, readFiles, readTyped } from "../../apps/web/lib/self/draft";
+import { atRisk, keepFiles, keepMorning, keepTyped, NO_FILES, NOTHING, readFiles, readMorning, readTyped } from "../../apps/web/lib/self/draft";
 import { importTimes } from "../../apps/web/lib/self/times";
 import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
@@ -45,6 +48,7 @@ import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { coach } from "../../apps/web/lib/server/ops/flow/coach";
 import { self } from "../../apps/web/lib/server/ops/flow/self";
 import { today } from "../../apps/web/lib/server/ops/flow/today";
+import { launchChrome } from "./launch-chrome";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -953,6 +957,20 @@ describe("the time of the typed words", () => {
         expect(readTyped(openDrafts(A))).toBe(NOTHING);
       });
   });
+  test("the words of the morning are the person's own, and emptied is gone, also when another draft is too big", () =>
+    inTab((kept) => {
+      const mine = openDrafts(A);
+      keepMorning(mine, "Keep lunch free for Mara");
+      expect([readMorning(mine), readMorning(openDrafts(A))]).toEqual(["Keep lunch free for Mara", "Keep lunch free for Mara"]);
+      const set = window.sessionStorage.setItem;
+      window.sessionStorage.setItem = (key, value) => { if (value.length > 1000) throw new Error("full"); set(key, value); };
+      unrelated(mine, "x".repeat(2000));
+      keepMorning(mine, "");
+      expect([...kept.values()].join()).not.toContain("Mara");
+      keepMorning(openDrafts(A), "Keep lunch free for Mara");
+      expect(readMorning(openDrafts(B))).toBe("");
+      expect(readMorning(openDrafts(A))).toBe("");
+    }));
   test("another source is kept, and gives the words no more time", () =>
     inTab((_kept, at) => {
       const drafts = openDrafts(A);
@@ -988,6 +1006,182 @@ describe("many presses and many imports", () => {
     expect(times.map((text) => /:\d\d:\d\d/.test(text))).toEqual([true, true, true, false]);
     expect(times.slice(1, 3).map((text) => text.slice(-3))).toEqual(["(2)", "(1)"]);
   });
+});
+
+/** The real Workspace on Today, with practice rows and answers that the test decides. */
+const webRoot = join(import.meta.dir, "../../apps/web");
+const todayPage = `
+  /** @jsxRuntime classic */
+  /** @jsx React.createElement */
+  import React from "${webRoot}/node_modules/react";
+  import { createRoot } from "${webRoot}/node_modules/react-dom/client";
+  import { LocaleProvider } from "${webRoot}/components/providers/LocaleProvider";
+  import { ThemeProvider } from "${webRoot}/components/providers/ThemeProvider";
+  import { calendar } from "${webRoot}/lib/insforge/flow/dates";
+  import { practice } from "${webRoot}/lib/insforge/flow/practice";
+  import { Workspace } from "${webRoot}/components/flow/App";
+  const zone = "Asia/Jerusalem", cal = calendar(zone);
+  const s = window.s = { mood: 3, card: "Prepare agenda", used: { memories: [], skills: [] }, hold: false };
+  let waiting = [];
+  // Every answer to "what did the plan use" that waits is given with what is true now.
+  window.release = (used) => { s.used = used; s.hold = false; waiting.splice(0).forEach((go) => go()); };
+  window.held = () => waiting.length;
+  window.fetch = async (url, init) => {
+    const u = String(url), b = JSON.parse(init?.body ?? "{}"), J = (x) => Response.json(x);
+    if (u.includes("area=self")) {
+      if (b.op !== "plan") return J({});
+      if (s.hold) await new Promise((go) => waiting.push(go));
+      return J(s.used);
+    }
+    if (u.endsWith("/today")) {
+      if (b.op === "open_day") return J({ plan: { date: b.date, timezone: zone, doneKeys: [], mood: s.mood, mode: s.mood <= 2 ? "small" : "normal", undoUntil: null }, blocks: [], tasks: [], load: { minutes: 0, limit: 240 } });
+      if (b.op === "range") return J({ blocks: [], events: [] });
+      if (b.op === "proposals.list") {
+        const day = b.from.id.slice(6), at = cal.at(day, "16:00");
+        return J({ proposals: [{ id: "c-" + day, kind: "block", title: s.card, confidence: .75, why: null, from: b.from, status: "pending", createdAt: 1, undoUntil: null,
+          payload: { title: s.card, localDate: day, startMinute: 960, durationMinutes: 15, startsAtMs: at, endsAtMs: at + 900000 } }] });
+      }
+    }
+    if (u.endsWith("/habits")) return J({ day: cal.date(), items: [], removed: [], keep: null, seen: null, mood: null, blocks: [] });
+    if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
+    return J({});
+  };
+  window.show = async () => {
+    const { client, account, signOut } = practice(), uid = account.user.id;
+    account.profile = await client.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
+    await client.create(uid, "user_preferences", { timeZone: zone, theme: "light" });
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    const leave = async () => { await signOut(); root.unmount(); window.left = true; };
+    root.render(<LocaleProvider><ThemeProvider><Workspace key={account.user.id} session={{ status: "approved", client, account }} mock={false} path="/today" exit={leave} invalidate={leave} /></ThemeProvider></LocaleProvider>);
+  };
+`;
+
+describe("Plan my day with me keeps the words", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: the page's own names on window
+  type Win = any;
+  const said = "Keep lunch free for Mara";
+  const uses = (text: string) => ({ memories: [{ id: uid(1), text }], skills: [] });
+  let browser: Browser;
+  let js = "";
+  beforeAll(async () => {
+    const folder = mkdtempSync(join(tmpdir(), "wave-self-today-"));
+    try {
+      writeFileSync(join(folder, "page.tsx"), todayPage);
+      const made = spawnSync(
+        [process.execPath, "build", join(folder, "page.tsx"), "--target", "browser", "--loader", ".css:text", "--define", 'process.env={"NODE_ENV":"production"}', "--tsconfig-override", join(webRoot, "tsconfig.json")],
+        { cwd: webRoot }
+      );
+      if (!made.success) throw new Error(made.stderr.toString());
+      js = made.stdout.toString();
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+    browser = await launchChrome({ args: ["--no-sandbox"] });
+  }, 90_000);
+  afterAll(async () => {
+    await browser?.close();
+  });
+  async function on(run: (page: Page, field: ReturnType<Page["getByLabel"]>) => Promise<void>, start: object = {}) {
+    const page = await browser.newPage({ timezoneId: "Asia/Jerusalem", locale: "en-GB" });
+    page.setDefaultTimeout(10_000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.clock.install({ time: new Date("2026-12-27T10:12:00+02:00") });
+    await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body></body></html>" }));
+    await page.goto("http://127.0.0.1/");
+    await page.addScriptTag({ content: js, type: "module" });
+    await page.waitForFunction(() => (window as Win).show);
+    await page.evaluate((more) => (Object.assign((window as Win).s, more), (window as Win).show()), start);
+    try {
+      await run(page, page.getByLabel("What is on your mind? (optional)"));
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+  const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
+  /** Opens the form when it is closed. */
+  const reopen = async (page: Page) => {
+    const open = page.getByRole("button", { name: "Plan my day with me", exact: true });
+    await open.or(page.getByLabel("What is on your mind? (optional)")).first().waitFor();
+    if (await open.isVisible()) await open.click();
+  };
+  const release = (page: Page, used: unknown) => page.evaluate((x) => (window as Win).release(x), used);
+
+  test("through every damaged answer to what the plan used", async () => {
+    const damaged = [{}, { memories: {}, skills: [] }, { skills: [null] }, { memories: [{ id: uid(1) }], skills: [] }, { memories: [{ id: uid(1), text: 7 }], skills: "x" }, []];
+    await Promise.all(damaged.map((used) =>
+      on(async (page, field) => {
+        await reopen(page);
+        await page.waitForFunction(() => (window as Win).held());
+        await field.fill(said);
+        await release(page, used);
+        await page.waitForFunction(() => !(window as Win).held());
+        await page.waitForTimeout(100);
+        await screen(page.getByText("Could not show", { exact: false }), JSON.stringify(used)).toHaveCount(0);
+        await screen(field, JSON.stringify(used)).toHaveValue(said);
+        await screen(page.locator(".self-used")).toHaveCount(0);
+        await screen(page.getByRole("heading", { name: "Prepare agenda" }).first()).toBeVisible();
+      }, { hold: true })));
+  }, 90_000);
+  test("the good entries of a list with a damaged one are still named", async () => {
+    await on(async (page) => {
+      await screen(page.locator(".self-used button")).toHaveCount(1);
+      await screen(page.locator(".self-used")).toContainText("Quiet before lunch");
+    }, { used: { memories: [null, { id: uid(1), text: "Quiet before lunch" }, { id: 4, text: "x" }], skills: [{}] } });
+  }, 30_000);
+  test("from the full day to the small one and back", async () => {
+    await on(async (page, field) => {
+      await press(page, "Show the full day");
+      await reopen(page);
+      await field.fill(said);
+      await press(page, "Back to the small day");
+      await screen(field).toHaveCount(0);
+      await press(page, "Show the full day");
+      await reopen(page);
+      await screen(field).toHaveValue(said);
+    }, { mood: 2 });
+  }, 30_000);
+  test("the line with what was used goes with the day and the cards it was asked for", async () => {
+    await on(async (page, field) => {
+      const line = page.locator(".self-used");
+      await screen(line).toContainText("Quiet before lunch");
+      await reopen(page);
+      await field.fill(said);
+      // A write loads the cards again. Until the new answer is there, nothing is named.
+      await page.evaluate(() => { (window as Win).s.hold = true; });
+      await page.getByLabel("Quick add").fill("Tape");
+      await press(page, "Add task");
+      await page.waitForFunction(() => (window as Win).held());
+      await screen(line).toHaveCount(0);
+      await release(page, uses("Quiet after lunch"));
+      await screen(line).toContainText("Quiet after lunch");
+      // The next day comes, with its own card, and the answer about it is late.
+      await page.evaluate(() => Object.assign((window as Win).s, { hold: true, card: "Call dentist" }));
+      await page.clock.fastForward(24 * 3_600_000);
+      await screen(page.getByRole("heading", { name: "Call dentist" }).first()).toBeVisible();
+      await screen(line).toHaveCount(0);
+      await page.waitForFunction(() => (window as Win).held());
+      await release(page, uses("Phone skills"));
+      await screen(line).toContainText("Phone skills");
+      await screen(field).toHaveValue(said);
+    }, { used: uses("Quiet before lunch") });
+  }, 60_000);
+  test("in this tab, until they are emptied or the person signs out", async () => {
+    await on(async (page, field) => {
+      await reopen(page);
+      await field.fill(said);
+      const kept = () => page.evaluate(() => JSON.stringify({ ...sessionStorage }));
+      expect(await kept()).toContain(said);
+      // Emptied is gone.
+      await field.fill("");
+      expect(await kept()).not.toContain(said);
+      await field.fill(said);
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.waitForFunction(() => (window as Win).left);
+      expect(await kept()).not.toContain(said);
+    });
+  }, 30_000);
 });
 
 describe("the help screens", () => {

@@ -310,3 +310,8 @@ After the review FAIL 4 at 971a24c.
 - Applying 20261225170700 closes every import that is there, also when it runs again after its undo.
 - The undo files are now `self_1-import.sql`, `self_2-chain.sql` and `self_3-check.sql`: the checking machine runs undo files from the last name to the first. Their old names had `self_import.sql` first, and then nothing else could run.
 - `insforge/tests/person-gone.sql` has rows for the four self tables, and for the ones that `self_1-import.sql` sets aside.
+
+## fix/tempo-self-join
+
+- "Plan my day with me" stands above "Suggest my day" on the new Today. Its words lie in the Workspace's drafts (`readMorning`, `keepMorning` in `lib/self/draft.ts`), so they come back after "Back to the small day", "Try again" or a reload, and are gone after a plan, when emptied, and at sign-out.
+- "This plan used" is read once (`readUsed`) and belongs to the cards it was asked for. While the day or the cards are read again, nothing is named. The line has its own `Safe` place and never takes the form with it.

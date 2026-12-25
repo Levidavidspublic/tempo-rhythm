@@ -1,12 +1,14 @@
 // "Plan my day with me" on Today. The answer is the normal day cards below it, and nothing is saved before Accept.
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { crisis } from "@/components/flow/Coach";
+import { Drafts } from "@/components/flow/Pages";
 import { Area, Button, To, useFlow } from "@/components/flow/ui";
 import { reason } from "../insforge/flow/contract";
-import { callSelf, type Used } from "./client";
+import { Safe } from "@/components/today/Safe";
+import { callSelf, readUsed, type Used } from "./client";
+import { keepMorning, readMorning } from "./draft";
 
 type Answer = { proposals?: unknown[]; waiting?: boolean; full?: boolean; cut?: boolean };
-const NONE: Used = { memories: [], skills: [] };
 export const NO_PLAN = "I couldn’t plan with you just now. Nothing changed. “Suggest my day” below still works.";
 
 /** One small line with what the plan used. Each one opens right here. */
@@ -22,7 +24,7 @@ export function UsedLine({ used }: { used: Used }) {
     let live = true;
     setBody("Loading…");
     callSelf<{ body: string }>("skill", { id: skill }).then(
-      (out) => live && setBody(out.body),
+      (out) => live && setBody(typeof out.body === "string" ? out.body : "Couldn’t open this skill. Try again."),
       () => live && setBody("Couldn’t open this skill. Try again.")
     );
     return () => {
@@ -58,13 +60,20 @@ export function UsedLine({ used }: { used: Used }) {
   );
 }
 
-export function PlanWithMe({ day }: { day: string }) {
+/** `cards`: the day as the server gave it, together with its cards. A new one each time they are read. */
+export function PlanWithMe({ day, cards }: { day: string; cards?: { plan: { date: string } } }) {
   const { rows, run } = useFlow();
-  const [opened, open] = useState(false);
-  const [text, write] = useState("");
+  const drafts = useContext(Drafts);
+  const [text, setText] = useState(() => readMorning(drafts));
+  // Words that wait here are shown, so nobody thinks they are gone.
+  const [opened, open] = useState(text !== "");
+  const write = (next: string) => {
+    setText(next);
+    keepMorning(drafts, next);
+  };
   const [busy, setBusy] = useState(false);
   const [note, say] = useState("");
-  const [used, setUsed] = useState<Used>(NONE);
+  const [used, setUsed] = useState<Used & { of: unknown }>();
   // The new cards come with a reload, and that flashes "Saved". It would be wrong here, so self.css hides it once.
   const [fresh, setFresh] = useState(false);
   useEffect(() => {
@@ -79,18 +88,24 @@ export function PlanWithMe({ day }: { day: string }) {
       live.current = false;
     };
   }, []);
+  // Every write loads the Workspace again, and then the cards. What the plan used belongs to the cards that are read now:
+  // before that, and until its own answer is there, nothing is named.
+  const [read, setRead] = useState<{ cards: typeof cards; rows: unknown }>();
+  const latest = useRef(rows.tasks);
+  latest.current = rows.tasks;
+  useEffect(() => setRead({ cards, rows: latest.current }), [cards]);
+  const now = read && read.cards === cards && read.rows === rows.tasks && cards?.plan.date === day ? read : undefined;
   useEffect(() => {
-    // Every write loads the Workspace again, so a fact that was forgotten leaves this line too.
-    if (!rows.tasks) return;
+    if (!now) return;
     let on = true;
-    callSelf<Used>("plan", { date: day }).then(
-      (out) => on && setUsed(out),
-      () => on && setUsed(NONE)
+    callSelf("plan", { date: now.cards?.plan.date }).then(
+      (out) => on && setUsed({ ...readUsed(out), of: now }),
+      () => on && setUsed(undefined)
     );
     return () => {
       on = false;
     };
-  }, [day, rows.tasks]);
+  }, [now]);
 
   async function plan() {
     setBusy(true);
@@ -98,7 +113,8 @@ export function PlanWithMe({ day }: { day: string }) {
     try {
       const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const out = await callSelf<Answer>("plan_day", { date: day, browserZone, text });
-      if (!live.current) return;
+      // The plan is made, so its words are done, also when this part is not on the screen any more.
+      if (!live.current) return void (!out.waiting && !out.full && keepMorning(drafts, ""));
       if (out.waiting) return say("Some cards still wait for your yes or no. Decide on those first, then ask again.");
       if (out.full) return say("There’s no free time left today. You can move a block to make space.");
       open(false);
@@ -151,7 +167,7 @@ export function PlanWithMe({ day }: { day: string }) {
         </form>
       )}
       {note && <output>{note}</output>}
-      <UsedLine used={used} />
+      {used && used.of === now && <Safe what="what the plan used"><UsedLine used={used} /></Safe>}
     </section>
   );
 }

@@ -30,11 +30,11 @@ export function readTyped(drafts: SessionDrafts | null): Typed {
 }
 
 /** Takes these words out of the stored drafts, also when the whole map is too big to write. The other drafts stay as stored. */
-function forgetStored() {
+function forgetStored(own = KEY) {
   try {
     const all = JSON.parse(window.sessionStorage.getItem(STORED) ?? "");
     const data = JSON.parse(all.data);
-    const pages = data.pages.filter(([key]: [string]) => key !== KEY);
+    const pages = data.pages.filter(([key]: [string]) => key !== own);
     if (pages.length === data.pages.length) return;
     if (pages.length || data.focus || data.capture) window.sessionStorage.setItem(STORED, JSON.stringify({ ...all, data: JSON.stringify({ ...data, pages }) }));
     else window.sessionStorage.removeItem(STORED);
@@ -54,6 +54,17 @@ export function keepTyped(drafts: SessionDrafts | null, typed: Typed, edited: "t
   else drafts.pages.delete(KEY);
   drafts.flush();
   if (empty) forgetStored();
+}
+
+/** The words in "Plan my day with me" lie in the same drafts, so no part of Today that goes away takes them along. */
+const MORNING = "tempo:coach:self-morning";
+export const readMorning = (drafts: SessionDrafts | null) => drafts?.pages.get(MORNING)?.body ?? "";
+export function keepMorning(drafts: SessionDrafts | null, body: string) {
+  if (!drafts) return;
+  if (body) drafts.pages.set(MORNING, { title: "", body, inline: "", base: { title: "", body: "" } });
+  else drafts.pages.delete(MORNING);
+  drafts.flush();
+  if (!body) forgetStored(MORNING);
 }
 
 export type Files = Record<Box, Doc[]>;
