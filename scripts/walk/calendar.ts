@@ -1939,3 +1939,119 @@ steps.push({
 		});
 	},
 });
+
+for (const block of [false, true]) {
+	const kind = block ? "block" : "event";
+	for (const reopen of [false, true]) {
+		const name = "E1 separate " + kind + (reopen ? " reopened" : " corrected");
+		steps.push({
+			name,
+			async run(w) {
+				const { rows, user } = w;
+				await withDraft(w, 42, async (first, day) => {
+					const original = name + " Dentist",
+						copy = name + " Groceries";
+					const read = async () =>
+						block
+							? rows`select * from time_blocks where user_id=${user.id} and title in (${original},${copy}) order by title`
+							: rows`select * from calendar_events where user_id=${user.id} and title in (${original},${copy}) order by title`;
+					await startDraft(first, block);
+					await input(first, "title").fill(original);
+					const popup = first.waitForEvent("popup");
+					await first.evaluate(() => {
+						window.open(location.href, "_blank");
+					});
+					const page = await popup;
+					try {
+						await pickDay(page, day);
+						await startDraft(page, block);
+						await seen(input(page, "title")).toHaveValue(original);
+						await input(page, "title").fill(copy);
+						await button(first, "Save").click();
+						await editor(first).waitFor({ state: "hidden" });
+						const before = await read();
+						assert.equal(before.length, 1);
+						assert.equal(before[0].title, original);
+						await button(page, "Save").click();
+						const field = input(page, block ? "length" : "endTime");
+						await button(page, "Save as a new one").waitFor();
+						await field.fill(block ? "3" : "08:00");
+						await button(page, "Save as a new one").click();
+						await seen(editor(page)).toContainText(
+							"Check the time and length.",
+						);
+						assert.deepEqual(await read(), before);
+						if (reopen) {
+							page.once("dialog", (d) => d.dismiss());
+							await button(page, "Close").click();
+							await editor(page).waitFor({ state: "hidden" });
+							await page.reload();
+							await pickDay(page, day);
+							await startDraft(page, block);
+							await seen(input(page, "title")).toHaveValue(copy);
+						}
+						await field.fill(block ? "45" : "10:00");
+						await button(page, "Save").click();
+						await editor(page).waitFor({ state: "hidden" });
+						const after = await read();
+						assert.equal(after.length, 2);
+						assert.deepEqual(after[0], before[0]);
+						assert.notEqual(after[0].id, after[1].id);
+						assert.equal(after[1].title, copy);
+						assert.equal(
+							Number(after[1].ends_at_ms) - Number(after[1].starts_at_ms),
+							(block ? 45 : 60) * 60000,
+						);
+						assert.deepEqual(await pageDrafts(page), []);
+					} finally {
+						await closeTab(page);
+					}
+				});
+			},
+		});
+	}
+	steps.push({
+		name: "E3 refused first " + kind,
+		async run(w) {
+			await withDraft(w, 43, async (page) => {
+				await startDraft(page, block);
+				const title = "Refused " + kind;
+				await input(page, "title").fill(title);
+				const path = block
+					? "**/rpc/flow_write_time_block*"
+					: "**/calendar_events*";
+				await page.route(path, (route) =>
+					route.request().method() === "POST"
+						? route.fulfill({ status: 400, body: "null" })
+						: route.fallback(),
+				);
+				await button(page, "Save").click();
+				await seen(editor(page)).toContainText(
+					"Couldn’t save this. Check it and try again.",
+				);
+				await seen(input(page, "title")).toHaveValue(title);
+				await seen(editor(page)).not.toContainText("removed");
+			});
+		},
+	});
+}
+steps.push({
+	name: "E2 Ends follows Starts without an end time",
+	async run(w) {
+		const { rows, user } = w;
+		await withDraft(w, 43, async (page, day, cal) => {
+			await startDraft(page, false);
+			await input(page, "title").fill("Day moved");
+			const next = shift(day, 1);
+			await input(page, "start").fill(next);
+			await seen(input(page, "end")).toHaveValue(next);
+			await button(page, "Save").click();
+			await editor(page).waitFor({ state: "hidden" });
+			const saved =
+				await rows`select starts_at_ms,ends_at_ms from calendar_events where user_id=${user.id} and title='Day moved'`;
+			assert.equal(saved.length, 1);
+			assert.equal(Number(saved[0].starts_at_ms), cal.at(next, "09:00"));
+			assert.equal(saved[0].ends_at_ms, null);
+		});
+	},
+});
