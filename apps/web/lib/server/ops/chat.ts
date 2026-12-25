@@ -28,6 +28,7 @@ import {
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
+import { personClock, withFreshClock } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -314,13 +315,15 @@ export async function chatOp(
   }
   const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
   history = await cleanHistory(u, history, ids, deps, guard);
+  const clockNow = personClock(deps.db, u, a.timeZone);
+  const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
   const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
     chatWithBudget(
       { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, ...input },
       {
         ledger: deps.ledger ?? rpcLedger(deps.db),
-        deps: deps.provider ?? liveProvider(deps.db, deps.env),
+        deps: provider,
       }
     );
   let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
@@ -334,7 +337,7 @@ export async function chatOp(
       text: stuck.text.slice(0, 4000),
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
-    const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial) }, async (messages) => {
+    const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial), now: clockNow }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
@@ -358,8 +361,10 @@ export async function chatOp(
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
     found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    const clock = await clockNow();
     const system = [
       SYSTEM,
+      clock,
       dialMessage(dial),
       ARTIFACT_PROMPT,
       cards ? MEMORY_PROMPT : null,
