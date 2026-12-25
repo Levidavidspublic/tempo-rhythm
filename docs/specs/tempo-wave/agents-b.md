@@ -64,17 +64,19 @@ Each test failed on `294c95d6` and passes now, in the same file. Twelve single f
 
 Run the undo in one transaction. Its first statement refuses anything else.
 
-## Branch agents-b-keep: what the final look found
+## Branch agents-b-keep: what the final looks found
 
-Tested on the code of `0a953404` first, in the same file.
+Tested on the code of `0a953404` first, in the same file. Try 2 changed b, c and d, each after a test that failed on `0ec4d994`.
 
 | | Rule now | Test |
 |---|---|---|
 | a | The app and its scheduler are stopped while the migration or the undo runs. Both say so in the first line. The locks and the guard stay: the guard is what keeps the older product from going on with a team later | "the migration and its undo say first that the app and its scheduler are stopped" |
-| b | A start that waits for another one answers within 60 seconds, from the first line of `startTeam`. A call takes 10 seconds at most and is not tried again, so the last one begins before second 50 | "a start answers within 60 seconds in all, from its first line, with few calls" |
-| c | A title is compared as a person reads it: a link or a picture is its text, in Markdown and HTML, also with a reference. Nothing is erased | "the draft keeps every word, and a title like ours says whose it is" |
-| d | The line of a team names only who works now. When nobody does, it says who waits for a yes. The page of agents works it out each time, so it is never older than the agents beside it | "the line of a team names who works now, and else who waits for a yes", "after an undo, a tick and the return the page says the real state" |
+| b | A start that waits for another one answers within 60 seconds, from the first line of `startTeam`. A call takes 10 seconds at most and is not tried again. The clock is read before and after every pause, and no call begins after second 48 | "a start answers within 60 seconds in all, from its first line, with few calls" |
+| c | A line of at most 80 letters whose letters begin with one of our titles gets the note, whatever follows. Nothing is erased, and no pattern gets slow on a broken draft | "the draft keeps every word, and a title like ours says whose it is", "a broken draft of any length is read at once" |
+| d | A saved line of a team says what happened, "Work on “Dinner” went on.", and names no agent. Who works and who waits stands in the live line of the page of agents, which is worked out each time, and in the updates of the agents themselves | "the line of a team names who works now, and else who waits for a yes", "after an undo, a tick and the return the page says the real state" |
 | e | The owner of `jobs_team_plans` keeps DELETE. A deleted person leaves nothing in the tables of a team. This held before; the test is new, and fails when the right or the link is taken away | "a deleted person takes the team, the plan under way and the messages along" |
+
+**One note too many is harmless.** "What is missing in the kitchen" is an honest heading of a draft and gets the note too. The note is true of every line of a draft, so links and pictures are not read any more. Without a note stay: a title after other words or after a picture, a title whose link address makes the line longer than 80 letters, and the text of an HTML picture. The line "Tempo wrote everything above this line" stands above all of them.
 
 The model has its own limit for each answer (`provider.ts`, 180 seconds). So the start that plans can take longer than the one that waits for it, which then hears "Please wait".
 
