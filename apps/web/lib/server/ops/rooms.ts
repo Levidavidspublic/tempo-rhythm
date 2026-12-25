@@ -5,6 +5,7 @@
 // The owner id `u` only ever comes from the server session.
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
+import { didNotCome } from "../../ai/cut";
 import { doseReply, doseTalk, leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
 import { userEndpointResolver } from "../../ai/byok";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
@@ -57,6 +58,8 @@ export type Envelope = {
   brief: RoomBrief | null;
   history: { from: string; text: string }[];
   hop: number;
+  /** The message this asks about. A webhook agent sends it back with a later answer. */
+  messageId?: string;
   /** The task this message is about, when it has one (the Executor adapter needs it). */
   taskId?: string | null;
 };
@@ -64,6 +67,8 @@ export type Envelope = {
 export type Reply = {
   kind: "final" | "progress" | "error" | "needs_you";
   text: string;
+  /** The message that a later answer belongs to. */
+  messageId?: string;
   artifact?: unknown;
   call?: AppRequest;
   approval?: { reason: string; message: string; requestId?: string; jobId?: string };
@@ -327,24 +332,45 @@ function roomTools(ctx: RunCtx) {
 export type Skip = { rules?: boolean; hops?: boolean };
 
 /**
- * What an agent says or asks for, as a person may read it (lib/ai/dose.ts). `said` is what people wrote in the room,
- * the newest last. About a dose, Tempo's own answer takes the place of all of it. What an app gives back is the
- * person's own data and does not come through here.
+ * What an agent says or asks for, as a person may read it (lib/ai/dose.ts). Each talk is what people wrote in the room
+ * up to one message that this may answer, that message last. About a dose, Tempo's own answer takes the place of all
+ * of it. What an app gives back is the person's own data and does not come through here.
  */
-function safeReply(reply: Reply, said: string[]): Reply {
-  const [last, all] = [said.at(-1) ?? "", said.join("\n")];
-  const kind = doseTalk(last, said.slice(0, -1));
-  if (kind && reply.kind !== "progress") return { kind: "final", text: doseReply(kind, last) };
+function safeReply(reply: Reply, talks: string[][]): Reply {
+  if (reply.kind === "progress") return reply;
+  const kinds = talks.map((talk) => doseTalk(talk.at(-1) ?? "", talk.slice(0, -1)));
+  const at = kinds.includes("emergency") ? kinds.indexOf("emergency") : kinds.indexOf("dose");
+  const kind = kinds[at];
+  if (kind) return { kind: "final", text: doseReply(kind, talks[at]?.at(-1) ?? "") };
+  const talk = talks.at(-1) ?? [];
+  const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
   const safe = (text: string) => (text.trim() ? withoutMedicine(text, { said: all }) || leaveMedicine(last) : text);
   return {
     ...reply,
-    text: safe(reply.text),
+    text: safe(reply.text) || (reply.kind === "final" ? didNotCome(last) : ""),
     ...(call && { call: call.value === last || !saysMedicine(call.value, all) ? call : undefined }),
     ...(approval && { approval: { ...approval, message: safe(approval.message) } }),
   };
 }
 const peopleIn = (history: Envelope["history"]) => history.filter((h) => h.from === HUMAN).map((h) => h.text);
+
+/**
+ * The talks that a late answer may belong to. An agent that sends `messageId` back says which message it answers.
+ * Without it: every message since the agent's last answer, so no question about a dose is overlooked.
+ * Null when the message it names is not there: then nobody can say what was asked.
+ */
+function talksOf(messages: readonly RoomMessage[], handle: string, messageId?: string): string[][] | null {
+  const upTo = (i: number) => messages.slice(0, i + 1).filter((m) => m.sender_kind === "human").map((m) => m.body);
+  if (messageId !== undefined) {
+    const at = messages.findIndex((m) => m.id === messageId);
+    return at < 0 ? null : [upTo(at)];
+  }
+  const people = messages.flatMap((m, i) => (m.sender_kind === "human" ? [i] : []));
+  const answered = messages.reduce((at, m, i) => (m.sender_handle === handle ? i : at), -1);
+  const open = people.filter((i) => i > answered);
+  return (open.length ? open : people).map(upTo);
+}
 
 /** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
 async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise<TargetOutcome> {
@@ -414,12 +440,13 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
     brief: snap.brief,
     history: historyOf(snap.messages),
     hop,
+    messageId: message.id,
     taskId: message.task_id,
   };
   try {
     const reply = safeReply(
       await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]),
-      sender.kind === "human" ? [...peopleIn(env.history).filter((h) => h !== env.text), env.text] : peopleIn(env.history)
+      [sender.kind === "human" ? [...peopleIn(env.history).filter((h) => h !== env.text), env.text] : peopleIn(env.history)]
     );
     clearTimeout(timer);
     // 7. Save the reply.
@@ -447,7 +474,7 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
       await system(text);
       return { handle, outcome: "failed", text };
     }
-    let body = (reply.text || "(empty reply)").slice(0, 20000);
+    let body = reply.text.slice(0, 20000);
     if (reply.call) {
       try {
         const note = await appCall(
@@ -1068,8 +1095,11 @@ export async function agentReplyRoute(
     const answer = parseReply(raw);
     if (!answer) return json({}, 400);
     if (answer.kind === "progress") return json({ ok: true });
-    const said = await snapshot(found.u, room, db).catch(() => null);
-    const reply = safeReply(answer, peopleIn(historyOf(said?.messages ?? [])));
+    // Without the talk nobody knows what this answers. Nothing is posted, and the agent can send it again.
+    const snap = await snapshot(found.u, room, db);
+    const talks = snap && talksOf(snap.messages, from, answer.messageId);
+    if (!talks) return json({ error: "try_again" }, 503);
+    const reply = safeReply(answer, talks);
     await roomCall(
       found.u,
       "post",
@@ -1085,7 +1115,7 @@ export async function agentReplyRoute(
             sender_kind: "agent",
             sender_handle: from,
             verb: "report",
-            body: reply.text || "(empty reply)",
+            body: reply.text,
           },
       db
     );

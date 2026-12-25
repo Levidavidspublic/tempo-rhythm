@@ -115,7 +115,7 @@ function withoutDose(patch: BriefPatch | null, said: string): BriefPatch | null 
   return {
     ...rest,
     ...(purpose && may(purpose) && { purpose }),
-    ...(roles && { roles: Object.fromEntries(Object.entries(roles).filter(([, duty]) => may(duty))) }),
+    ...(roles && { roles: Object.fromEntries(Object.entries(roles).filter(([who, duty]) => may(`${who.replaceAll("-", " ")} ${duty}`))) }),
     ...(decisions_add && { decisions_add: decisions_add.filter(may) }),
     ...(questions_add && { questions_add: questions_add.filter(may) }),
   };

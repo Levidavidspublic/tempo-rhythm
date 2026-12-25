@@ -525,8 +525,20 @@ export const steps: AreaStep[] = [
 			await expect(answers(w).last()).toContainText("I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. I can help with the rest of your day. What else is on it?");
 			await expect(w.page.getByText("do that first")).toHaveCount(0);
 			await fits(w);
-			const step = await w.api("coach", "stuck", { text: "I missed my pill" });
-			assert.equal(step.data.firstStep, "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.\nI can help with the rest of your day. What else is on it?");
+			// "I'm stuck": Tempo's own answer stands alone. No title, no minutes, no next step.
+			for (const [text, answer] of [["I took too many pills", "Call your local emergency number now."], ["I missed my pill", "I can't judge a late or missed dose."]]) {
+				await w.navigate("coach");
+				await w.button("I’m stuck").click();
+				const panel = w.page.locator(".coach-stuck");
+				await type(w, panel.getByLabel("What is in the way? (optional)"), text);
+				await panel.getByRole("button", { name: "I’m stuck", exact: true }).click();
+				await expect(panel.locator(".coach-step h2")).toContainText(answer);
+				await expect(panel.getByText(/First step|About \d|Only this|Done so far/)).toHaveCount(0);
+				await expect(panel.getByRole("button")).toHaveText(["Close"]);
+				await fits(w);
+				await panel.getByRole("button", { name: "Close", exact: true }).click();
+				await expect(panel.getByRole("heading", { name: "Stuck on something?" })).toBeVisible();
+			}
 		},
 	},
 	{

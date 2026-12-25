@@ -56,7 +56,7 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     dial: readDial(dial),
   };
   const own = stuckOnMedicine(guarded.text, guarded.task);
-  if (own) return { firstStep: own, minutes: 1, askNext: ASK_NEXT };
+  if (own) return { firstStep: own, minutes: 1, askNext: ASK_NEXT, alone: true };
   const clockNow = personClock(db, u, input.timeZone);
   const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
   return stuckStep({ ...guarded, task: withoutMedicineLines(guarded.task), now: clock }, async (messages) => {

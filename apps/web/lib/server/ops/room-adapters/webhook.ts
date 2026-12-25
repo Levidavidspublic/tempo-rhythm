@@ -54,6 +54,7 @@ export function parseReply(raw: string): Reply | null {
   if (!(REPLY_KINDS as readonly unknown[]).includes(r.kind) || typeof r.text !== "string")
     return null;
   const out: Reply = { kind: r.kind as Reply["kind"], text: r.text.slice(0, 20000) };
+  if (typeof r.messageId === "string") out.messageId = r.messageId;
   if (r.approval && typeof r.approval === "object") {
     const a = r.approval as Record<string, unknown>;
     if (typeof a.reason === "string" && typeof a.message === "string")

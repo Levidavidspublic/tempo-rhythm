@@ -116,13 +116,15 @@ function Stuck() {
     <section className="coach-stuck" aria-busy={busy}>
       {step && (
         <div className="coach-step">
-          <small>{done.length ? `Step ${done.length + 1}` : "First step"}</small>
+          {!step.alone && <small>{done.length ? `Step ${done.length + 1}` : "First step"}</small>}
           <h2 ref={heading} tabIndex={-1} dir="auto">
             {step.firstStep}
           </h2>
-          <p className="quiet">
-            {aboutMinutes(step.minutes)} {naming ? step.askNext : "Only this. The rest can wait."}
-          </p>
+          {!step.alone && (
+            <p className="quiet">
+              {aboutMinutes(step.minutes)} {naming ? step.askNext : "Only this. The rest can wait."}
+            </p>
+          )}
         </div>
       )}
       {!step && <h2>Stuck on something?</h2>}
@@ -149,6 +151,8 @@ function Stuck() {
             I’m stuck
           </Button>
         </form>
+      ) : step.alone ? (
+        <Button onClick={restart}>Close</Button>
       ) : (
         <div className="line">
           <Button
@@ -168,7 +172,7 @@ function Stuck() {
       )}
       {busy && <output>Finding one small step…</output>}
       {problem && <p role="alert">{problem}</p>}
-      {step && done.length > 0 && (
+      {step && !step.alone && done.length > 0 && (
         <div>
           <h3>Done so far</h3>
           <ul>

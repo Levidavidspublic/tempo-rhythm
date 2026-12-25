@@ -12,6 +12,7 @@ import {
   chat,
   INTENSITY_SETTINGS,
   isFakeMode,
+  ProviderError,
   type ProviderDeps,
 } from "./provider";
 
@@ -220,5 +221,7 @@ export async function chatWithBudget(input: ChatInput, options: BudgetOptions): 
     },
     hold ? { hold } : undefined
   );
+  // Half a JSON is no answer, also when it can be read. It was paid for all the same.
+  if (out.cut && input.json) throw new ProviderError("bad_response");
   return out;
 }

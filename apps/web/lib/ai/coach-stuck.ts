@@ -8,7 +8,13 @@ export const ASK_NEXT = "Say “done” and I’ll give you the next one.";
 export const ASK_NAME = "Then tell me what it is, and I’ll give you the first small step.";
 
 /** The exact output of the `stuck` operation. */
-export type StuckStep = { firstStep: string; minutes: number; askNext: string };
+export type StuckStep = {
+  firstStep: string;
+  minutes: number;
+  askNext: string;
+  /** An answer of Tempo itself about a medicine. It is no step, so it stands alone. */
+  alone?: true;
+};
 /** What someone is stuck on, the steps they have done, and the ones that were still too big. */
 export type StuckState = { text: string; done: string[]; tooBig: string[] };
 export type StuckTask = { title: string; description?: string | null; checklist?: unknown };

@@ -5,7 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { doseSentence, doseTalk, isMedicineTask, isQuote, saysMedicine } from "../../../ai/dose";
+import { doseSentence, doseTalk, isMedicineTask, isQuote, namesMedicine, saysMedicine } from "../../../ai/dose";
 import { ProviderError } from "../../../ai/provider";
 import {
   fail,
@@ -18,6 +18,7 @@ import {
 import { calendar, shift, validDay } from "../../../insforge/flow/dates";
 import type { Input, Rpc } from "../connect";
 import { type AreaHandler, flowSql, propose } from "./proposals";
+import { wroteAnyTime, wroteTime } from "./times";
 
 export const MAX_TEXT = 20000;
 const MAX_CARDS = 20;
@@ -197,36 +198,37 @@ const compact = (fields: Record<string, unknown>) =>
 
 const sureness = (raw: Record<string, unknown>) => (typeof raw.confidence === "number" ? raw.confidence : 0.7);
 
-/** Words about a dose that is not as planned are kept as a note, never as something to do. */
-function doseNote(quote: string): ProposalItem | null {
-  const kind = doseTalk(quote);
-  if (!kind) return null;
-  const title = words(quote, 200);
-  return {
-    kind: "page", title, payload: { title, body: quote, pageType: "plain" }, confidence: 0.7,
-    why: `${said(quote)} ${doseSentence(kind, quote)}`,
-  };
+type DoseNote = Span & { item: ProposalItem };
+/**
+ * Words about a dose that is not as planned are kept as a note, never as something to do. They are found here and not by
+ * the AI, so the note is there also when it leaves them out or is not sure. Sentence by sentence, else the whole line.
+ */
+function doseNotes(text: string): DoseNote[] {
+  const parts = pieces(text);
+  const inside = (line: Span) => parts.some((p) => p.start >= line.start && p.end <= line.end && doseTalk(p.text));
+  const whole = [...text.matchAll(/[^\r\n]+/g)].map((hit) => ({ text: hit[0].trim(), start: hit.index, end: hit.index + hit[0].length }));
+  return [...parts, ...whole.filter((line) => !inside(line))].flatMap(({ text: quote, start, end }) => {
+    const kind = doseTalk(quote);
+    if (!kind) return [];
+    const title = words(quote, 200);
+    const why = `${said(quote)} ${doseSentence(kind, quote)}`;
+    return [{ start, end, item: { kind: "page", title, payload: { title, body: quote, pageType: "plain" }, confidence: 0.7, why } }];
+  });
 }
-/** Does the person name a time in numbers that is still to come today? */
-const stillToCome = (quote: string, now: string) =>
-  [...quote.matchAll(/(?<!\d)(\d{1,2})(?::(\d\d))? ?(pm)?(?!\d)/gi)].some(([, h, m = "00", pm]) =>
-    `${String(Number(h) + (pm && Number(h) < 12 ? 12 : 0)).padStart(2, "0")}:${m}` > now);
 
 /** One checked item. An event without a day it can happen on becomes a task, so it is never dropped. */
 function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext): ProposalItem {
   const { cal, today, projects } = ctx;
-  const note = doseNote(quote);
-  if (note) return note;
   const given = words(raw.title, 200) || words(quote, 200);
   // The person's own words stay. The AI's words about a medicine do not, and neither does a time that they did not write.
-  const title = saysMedicine(given, quote) && !isQuote(given, quote) ? words(quote, 200) : given;
   const medicine = isMedicineTask(quote);
-  const toCome = stillToCome(quote, cal.time(Date.now()));
-  const start = medicine && !(toCome && quote.includes(String(raw.start))) ? null : raw.start;
+  const title = saysMedicine(given, quote) && !isQuote(given, quote) ? words(quote, 200) : given;
+  const theirs = (time: unknown) => (!medicine || wroteTime(quote, time) ? time : null);
+  const start = theirs(raw.start);
   const confidence = Math.min(1, sureness(raw));
   const base = { title, confidence, why: said(quote) };
-  const asked = readDay(raw.day, today);
-  const day = medicine && asked === today && !toCome ? null : asked;
+  // A wrong time beside the one they wrote: then the day is a guess too.
+  const day = raw.start && !start && wroteAnyTime(quote) ? null : readDay(raw.day, today);
   if (raw.kind === "note")
     // The page holds the person's own words, not the AI's version of them.
     return { ...base, kind: "page", payload: { title, body: quote, pageType: "plain" } };
@@ -241,7 +243,7 @@ function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: 
     const startsAtMs = at(start);
     if (startsAtMs === null)
       return { ...base, kind: "event", payload: { title, startDate: day, endDate: shift(day, 1) } };
-    const ends = at(raw.end);
+    const ends = at(theirs(raw.end));
     const endsAtMs = ends !== null && ends > startsAtMs ? ends : null;
     return { ...base, kind: "event", payload: compact({ title, startsAtMs, endsAtMs }) };
   }
@@ -283,16 +285,27 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
   const saved: Span[] = [];
   const seen = new Map<string, Span[]>();
   let about = Array.isArray(list) && !list.length;
+  const notes = doseNotes(text).slice(0, MAX_CARDS);
+  const noted = ({ start, end }: Span) => notes.some((n) => start < n.end && end > n.start);
+  for (const { item, start, end } of notes) {
+    if (!seen.has(saves(item))) items.push(item);
+    seen.set(saves(item), [{ start, end }]);
+    covered.push({ start, end });
+    saved.push({ start, end });
+  }
   for (const entry of Array.isArray(list) ? list : []) {
     const raw = object(entry);
     const spans = raw ? locate(text, raw.quote) : [];
     if (!raw || !spans.length) continue;
     about = true;
-    if (sureness(raw) < SURE && !doseTalk(text.slice(spans[0].start, spans[0].end))) {
+    // The note has these words. Something else in the same line can still be a task.
+    const quote = text.slice(spans[0].start, spans[0].end);
+    if (noted(spans[0]) && (namesMedicine(quote) || doseTalk(quote))) continue;
+    if (sureness(raw) < SURE) {
       loose.push(...spans);
       continue;
     }
-    const item = toItem(raw, text.slice(spans[0].start, spans[0].end), text, ctx);
+    const item = toItem(raw, quote, text, ctx);
     const key = saves(item);
     const twin = seen.get(key);
     // Two quotes of the same words at one location are one suggestion. Two whole
@@ -324,13 +337,14 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     }
   }
   if (!about) {
-    const lines = pieces(text);
+    const lines = pieces(text).filter((line) => !noted(line));
+    const room = MAX_CARDS - items.length;
     return {
-      items: lines.slice(0, MAX_CARDS).map((line): ProposalItem => {
+      items: items.concat(lines.slice(0, room).map((line): ProposalItem => {
         const title = words(line.text, 200);
-        return doseNote(line.text) ?? { kind: "task", title, payload: { title }, confidence: SURE, why: said(line.text) };
-      }),
-      later: lines.slice(MAX_CARDS).map((line) => line.text),
+        return { kind: "task", title, payload: { title }, confidence: SURE, why: said(line.text) };
+      })),
+      later: lines.slice(room).map((line) => line.text),
     };
   }
   return { items, later: leftOver(text, covered, loose, named, saved) };

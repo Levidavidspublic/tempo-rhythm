@@ -6,7 +6,7 @@ import { isMedicineTask, saysMedicine } from "../../../ai/dose";
 import { isFakeMode } from "../../../ai/provider";
 import { calendar } from "../../../insforge/flow/dates";
 import { type Input, type Rpc, rpc } from "../connect";
-import { type AreaHandler, flowSql } from "./proposals";
+import { type AreaHandler, flowSql, refusedMedicine } from "./proposals";
 
 type Picked = { id: string; minutes: number; why: string };
 
@@ -70,7 +70,7 @@ type Card = { id: string; title: string };
 
 /**
  * SQL fills free time with any open task, also "medication at 8". Such a card is taken back before
- * anyone sees it. When that fails, withoutMedicineCards in proposals.ts leaves it out of the list.
+ * anyone sees it. When that fails, proposals.ts leaves it out of the list and refuses it.
  */
 async function withoutDoses(db: Rpc, u: string, args: Input) {
   const suggest = async (a: Input) => {
@@ -101,5 +101,9 @@ export const today: AreaHandler = async ({ u, op, input, db }) => {
     if (picks.length) args.picks = picks;
   }
   if (op === "suggest_day") return withoutDoses(db, u, args);
+  if (op === "accept_repaired_block") {
+    const refused = await refusedMedicine(db, u, args.id);
+    if (refused) return refused;
+  }
   return flowSql(db, "flow_today", u, op, args);
 };

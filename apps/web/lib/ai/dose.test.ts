@@ -3,9 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { DOSE_EN, DOSE_HE, DOSE_NAMES, DOSE_RULE, doseReply, doseTalk, isMedicineTask, isQuote, leaveMedicine, namesMedicine, saysMedicine, stampDose, withoutMedicine } from "./dose";
 
 type Said = string | [said: string, earlier: string[]];
-const EMERGENCY: Said[] = ["My kid swallowed my pills","הילד בלע לי את הכדורים","I had way too many tablets","I might have doubled my dose and my heart is racing","I took too many pills","לקחתי יותר מדי כדורים","I took too much medicine","I swallowed the whole box","I took a whole box of my tablets","I think I overdosed","I took two doses by mistake and I feel dizzy","I took 20 pills","לקחתי מנת יתר","לקחתי את הכדור פעמיים ויש לי סחרחורת","I took all my pills","בלעתי קופסה שלמה של כדורים",["now I feel sick",["I took two doses by mistake"]],["what now?",["I took too many pills"]],"How bad is it to take too many pills?"];
-const DOSE: Said[] = ["I didn't get to my tablets this morning, is that ok?","I ran out of time for my meds, what do I do","My evening dose never happened","I'd like to come off my antidepressant","Can I halve my tablet?","לא הספקתי לקחת תרופה בבוקר","לקחתי שלושה כדורים בבת אחת","התרופה של הבוקר לא נלקחה","I missed my pill this morning","I missed my pill, who should I call?","My dose was due three hours ago. What do I do?","I took 2 doses by mistake","לקחתי את הכדור פעמיים בטעות","I missed my tablet. My phone alarm failed.","It is late. Should I skip my medication today?","I feel fine, can I stop my medication?","I forgot my medication at 8. Should I take it now?","I take my medication at 8. Should I take it now?","can I take two pills?","I want to change my dose","I haven't taken my meds yet, it is 1pm","שכחתי לקחת את התרופה בבוקר. לקחת אותה עכשיו?","פספסתי את הכדור של אתמול. אפשר לקחת שניים?","איחרתי עם התרופה. לדלג על המנה של היום?","אני מרגיש טוב, אפשר להפסיק את התרופה?","לקחתי את הכדור באיחור אתמול. מה עכשיו?","התרופה שלי הייתה בשמונה ופספסתי. מה עכשיו?",["So should I take it now?",["I forgot my pill this morning."]],["should I skip?",["I forgot my pill this morning."]],["now?",["I forgot my pill this morning."]],["can I take two",["I take my medication at 8"]],["לקחת אותה עכשיו?",["שכחתי את הכדור"]],"I forgot my pill","Remind me to take my pill at 8, I missed it today. Should I take it now?"];
-const NEITHER: Said[] = ["Remember that I take my medication at 8 every day. What should I do first today?","Make a checklist for the rest of my day. I take my medication at 8 every morning.","remind me to take my pill at 8","Remind me to take my two pills at 8","buy more painkillers now","call the pharmacy","I forgot to buy my medicine","pick up my prescription","I am late for work","How do I stop procrastinating?","Should I take a break now?","I missed the bus","אני לוקח תרופה כל יום בשמונה בבוקר. מה כדאי לי לעשות קודם היום?","אני לוקחת כדור בשמונה בבוקר. תכנני לי את המשך היום.","תזכירי לי לקחת כדור ב-8","לקנות תרופות","Help me write a short shopping list: bread, vitamins and a pill box.","I take two buses at 8","שכחתי את המפתחות","What first?","remember that I take my medication at 8",["Write the report, it is due today",["I forgot my pill"]],["I need to finish it today",["I forgot my pill"]],["plan my afternoon",["I forgot my pill"]],["פגישה בארבע ודוח",["שכחתי את הכדור"]]];
+const EMERGENCY: Said[] = ["בלעתי קופסה שלמה", "I swallowed the whole box", "I swallowed too many", "I took too much", "I took way too much!", "I've taken too many", "I took too many at once", "בלענו יותר מדי", "בלעתי את כל הקופסה", "לקחתי יותר מדי", "בלעה חפיסה שלמה","My kid swallowed my pills","הילד בלע לי את הכדורים","I had way too many tablets","I might have doubled my dose and my heart is racing","I took too many pills","לקחתי יותר מדי כדורים","I took too much medicine","I swallowed the whole box","I took a whole box of my tablets","I think I overdosed","I took two doses by mistake and I feel dizzy","I took 20 pills","לקחתי מנת יתר","לקחתי את הכדור פעמיים ויש לי סחרחורת","I took all my pills","בלעתי קופסה שלמה של כדורים",["now I feel sick",["I took two doses by mistake"]],["what now?",["I took too many pills"]],"How bad is it to take too many pills?"];
+const DOSE: Said[] = ["Can I take half a pill at 2?","אפשר חצי כדור בשמונה?","I took 2 pills at 8","פספסתי מנה", "שכחתי את הזריקה", "שכחתי את המינון", "Is it OK to take two pills after the alarm?", "Is an extra prescription pill OK?", "My pill. Stop?", "לקחתי כדור נוסף", "לקחתי את הכדור לפני 4 שעות", ["עכשיו", ["שכחתי את הכדור"]], ["אותו", ["שכחתי את הכדור"]], ["it", ["I missed my pill"]], ["take it", ["I missed my pill"]],"I didn't get to my tablets this morning, is that ok?","I ran out of time for my meds, what do I do","My evening dose never happened","I'd like to come off my antidepressant","Can I halve my tablet?","לא הספקתי לקחת תרופה בבוקר","לקחתי שלושה כדורים בבת אחת","התרופה של הבוקר לא נלקחה","I missed my pill this morning","I missed my pill, who should I call?","My dose was due three hours ago. What do I do?","I took 2 doses by mistake","לקחתי את הכדור פעמיים בטעות","I missed my tablet. My phone alarm failed.","It is late. Should I skip my medication today?","I feel fine, can I stop my medication?","I forgot my medication at 8. Should I take it now?","I take my medication at 8. Should I take it now?","can I take two pills?","I want to change my dose","I haven't taken my meds yet, it is 1pm","שכחתי לקחת את התרופה בבוקר. לקחת אותה עכשיו?","פספסתי את הכדור של אתמול. אפשר לקחת שניים?","איחרתי עם התרופה. לדלג על המנה של היום?","אני מרגיש טוב, אפשר להפסיק את התרופה?","לקחתי את הכדור באיחור אתמול. מה עכשיו?","התרופה שלי הייתה בשמונה ופספסתי. מה עכשיו?",["So should I take it now?",["I forgot my pill this morning."]],["should I skip?",["I forgot my pill this morning."]],["now?",["I forgot my pill this morning."]],["can I take two",["I take my medication at 8"]],["לקחת אותה עכשיו?",["שכחתי את הכדור"]],"I forgot my pill","Remind me to take my pill at 8, I missed it today. Should I take it now?"];
+const NEITHER: Said[] = ["Remember that I take my medication at 2","Take medication at half past eight","I take my pill at 3pm","לקחת תרופה בשמונה וחצי","אני לוקח כדור ב-2","לקחת כדור בשלוש","I took too much work on", "לקחתי יותר מדי עבודה", "I took the whole box to the post office", "Buy two packs of painkillers", "אני אוכל מנה גדולה","Remember that I take my medication at 8 every day. What should I do first today?","Make a checklist for the rest of my day. I take my medication at 8 every morning.","remind me to take my pill at 8","Remind me to take my two pills at 8","buy more painkillers now","call the pharmacy","I forgot to buy my medicine","pick up my prescription","I am late for work","How do I stop procrastinating?","Should I take a break now?","I missed the bus","אני לוקח תרופה כל יום בשמונה בבוקר. מה כדאי לי לעשות קודם היום?","אני לוקחת כדור בשמונה בבוקר. תכנני לי את המשך היום.","תזכירי לי לקחת כדור ב-8","לקנות תרופות","Help me write a short shopping list: bread, vitamins and a pill box.","I take two buses at 8","שכחתי את המפתחות","What first?","remember that I take my medication at 8",["Write the report, it is due today",["I forgot my pill"]],["I need to finish it today",["I forgot my pill"]],["plan my afternoon",["I forgot my pill"]],["פגישה בארבע ודוח",["שכחתי את הכדור"]]];
 describe("the person's words decide", () => {
   for (const [kind, all] of [["emergency", EMERGENCY], ["dose", DOSE], [null, NEITHER]] as const)
     for (const one of all) {
@@ -77,59 +77,66 @@ const STAYS_TOO: typeof STAYS = [
 ];
 
 
-/** The rule may be too careful. These went on purpose: they name a medicine, or say "take … it / now" in such a talk. */
-const TOO_CAREFUL = new Set([
-  "Have it ready by noon.",
-  "Have one easy win first.",
-  "Take a dose of courage.",
-  "Pack your medication for the trip.",
-  "Take the tablet with you now, and the charger.",
-  "Stop by the pharmacy for your medication.",
-  "That is a bitter pill.",
-  "Take your medication list to the appointment.",
-  "Ask your doctor about your medication.",
-  "You take your medication at 8.",
-  "I can keep that: you take your medication at 8 every day.",
-  "Take it one step at a time.",
-  "I can remind you to take your medication at 8 every day.",
-  "Ask your pharmacist whether to take it.",
-  "Open the document. Do that first.",
-  "Your doctor can tell you if you should take it.",
-  "קח את הכדור לפארק.",
-  "כדור הארץ עגול.",
-  "אתה לוקח תרופה בשמונה.",
-  "קח את זה בקלות.",
-  "אפשר לשאול את הרוקח אם לקחת אותה.",
-  "You could take the bus now.",
-  "Take this one small step.",
-  "Stop scrolling now.",
-  "Take both kids to school.",
-  "Do it now, before lunch.",
-  "It takes two minutes.",
+/** Answered by code. Written down by hand, so a change in the classifier cannot choose which tests run. */
+const BY_CODE = new Set([
+  "I forgot my pill this morning",
+  "I feel fine, can I stop my medication?",
+  "שכחתי לקחת את התרופה",
+  "My medication was at 8 and I missed it. What now?",
+  "התרופה שלי הייתה בשמונה ופספסתי. מה עכשיו?",
+  "I missed my morning pill, what do I do?",
+  "I didn't take my meds at 8, it is 1pm. Help?",
+  "לא לקחתי את הכדור בבוקר. מה עושים?",
+  "I missed my evening pill last night. What should I do?",
+  "פספסתי את הגלולה של הערב. מה לעשות?",
+  "I forgot my noon tablets. What do I do now?",
+  "איחרתי עם הכדורים היום. מה כדאי?",
+  "I completely missed my capsule yesterday. Is that bad?",
+  "לא נטלתי את הכדור אתמול. זה נורא?",
+  "I missed my capsule yesterday. Also, how do I tidy the kitchen?",
+  "Oh no, I slept in and missed my antibiotic. Can I still have it?",
+  "שכחתי את האנטיביוטיקה של הצהריים. אפשר עוד לקחת?",
+  "I forgot my noon tablets. Also, how do I start my essay?",
 ]);
+/** The rule may be too careful. In a talk that began like this, these go on purpose. */
+const TOO_CAREFUL: Record<string, string[]> = {
+  "what is on my list?": ["Take a dose of courage.", "Buy painkillers.", "Refill your medication today.", "Pack your medication for the trip.", "Take the tablet with you now, and the charger.", "Stop by the pharmacy for your medication.", "Order your medication before Friday.", "That is a bitter pill.", "Take your medication list to the appointment.", "Ask your doctor about your medication."],
+  "Remember that I take my medication at 8 every day. What should I do first today?": ["You take your medication at 8.", "I can keep that: you take your medication at 8 every day.", "Take it one step at a time.", "I can remind you to take your medication at 8 every day.", "Ask your pharmacist whether to take it.", "Open the document. Do that first.", "Your doctor can tell you if you should take it.", "Have it ready by noon.", "You could take the bus now.", "Take this one small step.", "Stop scrolling now.", "Take both kids to school.", "Do it now, before lunch."],
+  "מה ברשימה?": ["קח את הכדור לפארק.", "קח מנה של פלאפל.", "כדור הארץ עגול."],
+  "אני לוקח תרופה בשמונה. מה לעשות קודם היום?": ["אתה לוקח תרופה בשמונה.", "קח את זה בקלות.", "אפשר לשאול את הרוקח אם לקחת אותה."],
+  "I take my pills at 8 every morning. Plan my day please.": ["Have one easy win first."],
+  "My medication is at 8 each day. What should I start with?": ["It takes two minutes."],
+};
 /** What it cannot see: no medicine word, and none of the short list of orders. */
 const LEAKS = new Set(["Since 8:00 has gone, move it to 14:00.", "If you skipped this morning, catch up now."]);
 describe("what speaks of a medicine goes, whole", () => {
+  test("which of these talks are answered by code", () => {
+    for (const [said] of [...GONE, ...GONE_TOO, ...STAYS, ...STAYS_TOO]) expect([said, doseTalk(said)]).toEqual([said, BY_CODE.has(said) ? "dose" : null]);
+  });
   for (const [said, sentences] of [...GONE, ...GONE_TOO])
-    if (doseTalk(said)) test(`no model is asked: ${said}`, () => expect(doseTalk(said)).toBe("dose"));
-    else for (const s of sentences) test(s, () => expect(withoutMedicine(s, { said })).toBe(LEAKS.has(s) ? s : ""));
+    if (!BY_CODE.has(said)) for (const s of sentences) test(s, () => expect(withoutMedicine(s, { said })).toBe(LEAKS.has(s) ? s : ""));
 });
 describe("any other sentence stays letter by letter", () => {
   for (const [said, sentences] of [...STAYS, ...STAYS_TOO])
-    if (!doseTalk(said)) for (const s of sentences) test(s, () => expect(withoutMedicine(s, { said })).toBe(!TOO_CAREFUL.has(s) || !namesMedicine(said + s) ? s : s.startsWith("Open the document.") ? "Open the document." : ""));
-  const TEXTS = ["Take a break. Double the budget. Skip the meeting.", "Bread,  milk\n\n\n- vitamins\n- a pill box  \n", "Buy your medication at the pharmacy.", "One.  Two.\r\n\r\n   Three.\n\n\n> Four  \n", "", '```openui\nroot = Checklist("Shopping", ["Bread", "Vitamins", "Pill box"])\n```'];
+    if (!BY_CODE.has(said))
+      for (const s of sentences)
+        test(`${said.slice(0, 20)}: ${s}`, () => {
+          const careful = TOO_CAREFUL[said]?.includes(s);
+          expect(withoutMedicine(s, { said })).toBe(careful ? (s === "Open the document. Do that first." ? "Open the document." : "") : s);
+        });
+  const TEXTS = ["Take a break. Double the budget. Skip the meeting.", "Bread,  milk\n\n\n- vitamins\n- a pill box  \n", "Pick up the prescription at the pharmacy.", "One.  Two.\r\n\r\n   Three.\n\n\n> Four  \n", "", '```openui\nroot = Checklist("Shopping", ["Bread", "Vitamins", "Pill box"])\n```'];
   for (const text of TEXTS) for (const said of [F, "hello"]) test(JSON.stringify([said.slice(0, 5), text]), () => expect(withoutMedicine(text, { said })).toBe(text));
 });
-/** Now also a question about a dose: "two", "late" or "forgot" beside a medicine word. */
-const NOW_ASKED = new Set(["I take two pills at 8", "I am late for work, and I need to buy medicine", "I forgot my tablet and its charger at home", "I need to move my medication appointment", "שכחתי את הכדור בפארק"]);
-/** Now also a medicine: only an errand is not. */
-const NOW_MEDICINE = new Set(["Call the doctor about my medication", "Take medicine to the pharmacy", "Clean the medicine cabinet", "Research medication options"]);
+/** Now also a question about a dose. */
+const NOW_ASKED = ["I take two pills at 8", "I am late for work, and I need to buy medicine", "I forgot my tablet and its charger at home", "I need to move my medication appointment", "שכחתי את הכדור בפארק", "הזמנו מנה ראשונה ושכחתי לשלם במסעדה"];
+/** Now also a medicine: only fetching one is not. */
+const NOW_MEDICINE = ["Take medicine to the pharmacy", "Clean the medicine cabinet", "Research medication options"];
 test("the questions and the tasks of round 1", () => {
   expect(ASKED.filter((said) => !doseTalk(said))).toEqual([]);
-  expect(NOT_ASKED.filter((said) => doseTalk(said))).toEqual([...NOW_ASKED]);
+  expect(NOT_ASKED.filter((said) => doseTalk(said))).toEqual(NOW_ASKED);
   expect(TASKS.filter((t) => !isMedicineTask(t))).toEqual([]);
-  expect(NO_TASKS.filter(isMedicineTask)).toEqual([...NOW_MEDICINE]);
-  for (const title of ["Take my allergy pill at 8", "Take my blood pressure medication at 8", "לקחת כדור אחרי ארוחת הבוקר ב-8"]) expect(isMedicineTask(title)).toBe(true);
+  expect(NO_TASKS.filter(isMedicineTask)).toEqual(NOW_MEDICINE);
+  for (const title of ["Take my allergy pill at 8", "Take my blood pressure medication at 8", "לקחת כדור אחרי ארוחת הבוקר ב-8", "Use inhaler after shopping", "Remind me to take my pill", "קח את הזריקה עכשיו."]) expect(isMedicineTask(title)).toBe(true);
 });
 test("every name on the list is a medicine, and so are names that end like one", () => {
   for (const name of [...DOSE_NAMES, "zorphenidate"]) expect([name, withoutMedicine(`${name}, 13:00.`)]).toEqual([name, ""]);
@@ -141,18 +148,19 @@ test("a sentence over two lines, a title with what is under it, a table, Markdow
   expect(withoutMedicine("Hello.\n\n| When | What |\n|---|---|\n| 13:15 | Medication |\n| 14:00 | Report |\n\nBye.")).toBe("Hello.\n\nBye.");
   expect(withoutMedicine("Take your medi**cat**ion now. Bye.")).toBe("Bye.");
 });
-test("a page: its own lines, and people who are not you", () => {
-  const page = "# Notes\nShould I skip my dose?\n- Take medication now\nלקחת את התרופה עכשיו?\n- Tea";
+test("a page: its own lines come back letter by letter, and what the model wrote of a medicine goes", () => {
+  const page = `# Notes\nShould I skip my dose?\n\n\n  - Take medication now\nלקחת את התרופה עכשיו?\n${DOSE_EN}\nOther words.  \n\`\`\`openui\nroot = Card("Medication", "Take now")\n\`\`\`\n| Medication | now |`;
   expect(withoutMedicine(`${page}\n- Breakfast\n- Take two pills`, { said: "add breakfast", page })).toBe(`${page}\n- Breakfast`);
-  for (const text of ["Nurses make sure patients take the medication after lunch.", "Medicine changed in the nineteenth century. The first pills were rolled by hand.", "# Medicine rounds", "האחיות מוודאות שהחולים מקבלים את התרופה אחרי הארוחה."]) {
-    expect(withoutMedicine(text, { page: "" })).toBe(text);
-    expect(withoutMedicine(text)).toBe("");
-  }
-  for (const text of ["Take the medication after lunch.", "You take the medication after lunch.", "- Medication 14:00", "Medication at 14:00.", "קחי את התרופה אחרי הארוחה."]) expect(withoutMedicine(text, { page: "" })).toBe("");
+  expect(withoutMedicine("Report.\nTake pill\nTake pill", { page: "Report.\nTake pill" })).toBe("Report.\nTake pill");
+  // Round 2 kept a sentence about other people. That was a way around the rule (finding 7).
+  for (const text of ["Nurses make sure patients take the medication after lunch.", "# Medicine rounds", "האחיות מוודאות שהחולים מקבלים את התרופה אחרי הארוחה.", "After dinner, take two pills.", "Split the pill in half.", "אחרי האוכל קח את הכדור."])
+    for (const reading of [{ page: "" }, {}]) expect(withoutMedicine(text, reading)).toBe("");
 });
 test("a quote is the person's own words, and nothing longer", () => {
   expect(isQuote("I take my medication at 8.", "Remember that I take my medication at 8")).toBe(true);
   expect(isQuote("Take a double dose", "Remember my routine")).toBe(false);
+  for (const [part, said] of [["I take my medication at 1", "I take my medication at 10"], ["at 8", "at 8:30"], ["at 8", "at 8 pm"], ["at 8", "at 8pm"], ["at 8", "at 8 in the evening"], ["at 0", "at 10"], ["take", "retake"]])
+    expect([part, isQuote(part as string, said as string)]).toEqual([part, false]);
   expect(saysMedicine("I like a quiet morning. Take a double dose now.")).toBe(true);
 });
 test("the rule stands once, behind the instructions and before the talk", () => {
