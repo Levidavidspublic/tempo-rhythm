@@ -444,7 +444,7 @@ export function toTurns(raw: unknown): Turn[] {
 // The workspace outlives Activity's effect cleanup when the panel is hidden.
 export const CoachSession = createContext<{
   pending: (stop: (() => void) | null) => void;
-  answered: () => boolean;
+  completed: (success: boolean) => boolean;
 } | null>(null);
 
 export type UniversalChatProps = {
@@ -740,12 +740,13 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
               forget: Array.isArray(out.forget) ? (out.forget as Fact[]) : [],
             },
           ]);
-        if (!session || session.answered())
+        if (!session || session.completed(true))
           maybeAutoRead(readAloud, answerId, String(out.text), speechLang);
         if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         void loadChats(query);
       } else {
+        session?.completed(false);
         setPhase("Answer failed.");
         const reason = typeof out.error === "string" ? out.error : "";
         setFailureCode(typeof out.code === "string" ? out.code : "");
@@ -761,6 +762,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       }
     } catch {
       if (request.current !== controller) return;
+      session?.completed(false);
       setPhase("Answer failed.");
       setError("Your message is still here.");
     } finally {

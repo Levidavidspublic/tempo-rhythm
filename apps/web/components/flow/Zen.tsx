@@ -121,7 +121,7 @@ type NavProps = {
   go: (key: Screen) => void;
   coach?: () => void;
   panel?: boolean;
-  answered?: boolean;
+  coachNotice?: string;
   find?: () => void;
   more?: () => void;
 };
@@ -143,7 +143,7 @@ export function Rail({
   go,
   coach,
   panel,
-  answered,
+  coachNotice,
   find,
   more,
   counts,
@@ -173,14 +173,14 @@ export function Rail({
         aria-current={key === screen ? "page" : undefined}
         aria-label={key === "coach" ? "Coach panel" : name}
         aria-expanded={key === "coach" ? panel : undefined}
-        aria-description={key === "coach" && answered ? "Coach answered" : count ? `${count} waiting` : undefined}
+        aria-description={key === "coach" && coachNotice ? coachNotice : count ? `${count} waiting` : undefined}
         title={folded ? name : undefined}
         onClick={
           key === "coach" && coach ? coach : key === "command" && more ? more : () => go(key)
         }
       >
         <Icon aria-hidden="true" size={17} />
-        {key === "coach" && answered && <span className="waiting-dot" aria-hidden="true" />}
+        {key === "coach" && coachNotice && <span className="waiting-dot" aria-hidden="true" />}
         <span>{name}</span>
         {!!count && <span className="menu-count">{count}</span>}
       </Button>
@@ -230,7 +230,7 @@ export function Rail({
   );
 }
 
-export function Dock({ screen, go, coach, panel, answered }: NavProps) {
+export function Dock({ screen, go, coach, panel, coachNotice }: NavProps) {
   return (
     <nav className="dock" aria-label="Main">
       {(["today", "tasks", "dump", "notes", "coach"] as const).map((key) => {
@@ -243,13 +243,13 @@ export function Dock({ screen, go, coach, panel, answered }: NavProps) {
               key === "coach" ? "Coach panel" : key === "dump" ? "Empty your head" : undefined
             }
             aria-expanded={key === "coach" ? panel : undefined}
-            aria-description={key === "coach" && answered ? "Coach answered" : undefined}
+            aria-description={key === "coach" ? coachNotice : undefined}
             data-selected={key === parent(screen)}
             onClick={key === "coach" && coach ? coach : () => go(key)}
           >
             <Icon size={20} aria-hidden="true" />
             {key === "dump" ? null : key === "notes" ? "Pages" : routes[key].en}
-            {key === "coach" && answered && <span className="waiting-dot" aria-hidden="true" />}
+            {key === "coach" && coachNotice && <span className="waiting-dot" aria-hidden="true" />}
           </Button>
         );
       })}

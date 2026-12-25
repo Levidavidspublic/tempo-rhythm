@@ -126,7 +126,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   // A single React tree owns the draft in both locations. Activity pauses the
   // hidden coach's effects so opening it reads the current task list again.
   const [host, setHost] = useState<HTMLDivElement>();
-  const [answered, markAnswered] = useState(false);
+  const [coachNotice, setCoachNotice] = useState<string>();
   const [stopAnswer, setStopAnswer] = useState<(() => void) | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => stopRef.current?.(), []);
@@ -138,7 +138,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     if (!host) return;
     // Keep the portal alive without leaving a second composer on Chat.
     const slot = full ? pageSlot.current : panel === "open" ? sideSlot.current : null;
-    if (slot && answered) markAnswered(false);
+    if (slot && coachNotice) setCoachNotice(undefined);
     if (!slot) host.remove();
     else if (host.parentNode !== slot) slot.appendChild(host);
   });
@@ -150,6 +150,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     if (visible) return close();
     open();
   };
+  useLayoutEffect(() => {
+    if (panel === "open") lastClose.current = null;
+  }, [panel]);
   useEffect(() => {
     if (panel === "open") document.getElementById("coach-close")?.focus();
   }, [panel]);
@@ -169,7 +172,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     go(key === "updates" ? "agentMap" : key);
   };
   const more = () => open("more");
-  const nav = { go, screen, answered, panel: panel === "open", coach, more };
+  const nav = { go, screen, coachNotice, panel: panel === "open", coach, more };
   const invalidateRef = useRef(invalidate);
   useEffect(() => {
     invalidateRef.current = invalidate;
@@ -446,7 +449,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       onClickCapture={(event) => {
         // A second tap can land on Sign out as the phone panel disappears.
         const tap = lastClose.current;
-        if (panel === "open" || !tap || !event.detail || performance.now() > tap.until) return;
+        if (panel === "open" || !tap || !event.detail || event.timeStamp > tap.until) return;
         const { left, right, top, bottom } = tap.rect;
         if (event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom) {
           event.preventDefault();
@@ -544,8 +547,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
               <div className="line">
                 <h2 className="grow">Coach</h2>
                 <Button className="quiet-button" id="coach-close" onClick={(event) => {
-                  if (covered && event.detail)
-                    lastClose.current = { rect: event.currentTarget.getBoundingClientRect(), until: performance.now() + 400 };
+                  if (covered && lastClose.current) return;
+                  if (covered)
+                    lastClose.current = { rect: event.currentTarget.getBoundingClientRect(), until: event.timeStamp + 400 };
                   close();
                 }}>
                   Close coach
@@ -568,8 +572,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                           stopRef.current = stop;
                           setStopAnswer(() => stop);
                         },
-                        answered() {
-                          if (!host.isConnected) markAnswered(true);
+                        completed(success) {
+                          if (!host.isConnected)
+                            setCoachNotice(success ? "Coach answered" : "Coach could not answer");
                           return host.isConnected;
                         },
                       }}>
