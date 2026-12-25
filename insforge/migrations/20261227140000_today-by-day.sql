@@ -341,13 +341,13 @@ begin
           join public.tasks t on t.user_id=u and t.id=top.id
           where d.user_id=u and d.local_date=day and d.deleted_at is null
             and t.deleted_at is null and t.status in ('todo','in_progress')
-            and public.task_day_bucket(t.do_on,t.due_at,day,zone) in ('today','loose')
+            and public.task_day_bucket(t.do_on,t.due_at,day,zone) <> 'future'
         union all
         select coalesce(b.task_id,b.id)::text, b.id, b.title, 10, b.starts_at_ms from public.time_blocks b
           left join public.tasks t on t.user_id=u and t.id=b.task_id
           where b.user_id=u and b.local_date=day and b.deleted_at is null and b.status='planned' and b.kind <> 'break'
             and b.ends_at_ms > now_ms and (t.id is null or (t.deleted_at is null and t.status in ('todo','in_progress')
-              and public.task_day_bucket(t.do_on,t.due_at,day,zone) in ('today','loose')))
+              and public.task_day_bucket(t.do_on,t.due_at,day,zone) <> 'future'))
         union all
         select t.id::text, t.id, t.title, case when slot.bucket='loose' then 21 else 20 end, null
           from public.tasks t
