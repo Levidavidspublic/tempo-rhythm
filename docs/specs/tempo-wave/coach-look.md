@@ -122,3 +122,132 @@ git diff --stat 3cc6662..HEAD includes the requested shared merge and this repor
 ## UNKNOWN
 
 CI=1 bunx playwright test --reporter=line requires port 3000 in playwright.config.ts. The assigned web port is 3115 and overrides are prohibited. No hosted checks, real model, physical phone, screen reader or independent review.
+
+## Fix round 1
+
+WALK on wave4/tempo-coach-look. Started at 8793133. Merged b54a7fd locally in be648e6 without conflicts. The merge includes the shared parts and Agent Map assertion repairs. No remote, schema, operation or dependency changes by this builder. Independent review is pending.
+
+### Changes to the bar and control inventory
+
+- B1 and M3. Crisis help still exposes only Clear text. The hidden conversation keeps its card instances. The browser test checks edited memory text and an accepted card with Undo after clearing. The Coach walk now also checks the accepted status and Undo immediately after help.
+- B2 and S6. The line under an answer gives known sources, effort and personal key use. It no longer guesses that a reply used this chat.
+- B3, M2, S4 and S7. The composer uses the Workspace draft store, which clears on exit or session invalidation. It follows the existing two-hour reload policy and keeps practice in memory. An outstanding question appears only in the thread. Failure or Stop restores the original text. Send and Stop return focus to Message. A persistent atomic polite region receives the complete answer once on success. Opening history never populates it.
+- B4 and M1. The server sentence precedes “Your message is still here.” Budget, invalid input and invalid model errors have no retry. Budget offers Add your own key, which opens the existing AI providers screen. Offline and stopped requests keep Try again. The server-side duplicate after an interrupted save remains with the lead.
+- B5, M4 and S9. A 200-turn open says “This chat opens with the latest 200 messages.” The list says “Search finds older chats.” only at its 200-row end outside search. The server gives no total or continuation flag. These words describe the limit without asserting that a 201st record exists. Shorter results omit both lines. Names are grouped by local day. Rename and Archive appear on hover or keyboard focus and remain visible on touch. The name field explains that search uses the original words.
+- B6 and S5. Fresh Send follows the question to the end. Scrolling up while waiting still leaves the reader in place. The existing retry test retains the scroll-position and New answer below checks.
+- B7, S3 and S10. Short windows let the content scroll. The notice fixture with compiled CSS measures 200 px of reading space at 390 × 500 and 683 × 384. At 390 × 844 the composer ends at 768 and the dock starts at 780 with a Reload notice. The browser fixture also covers a 380 px parent.
+- B8, S1 and S8. Settings and Voice temporarily hide the stuck form and restore the obstacle, current step and Done so far. The action panel explains why Send is off and returns to messages after saving. Quick is plain text with its arrow. The textarea has one outer focus ring. Voice status is smaller, enabled Send uses the accent, and secondary actions in Settings, Add and Draft use less framing.
+
+### Browser evidence
+
+The new cases failed before implementation. The long-message alert omitted the reason, Send lost focus, the live-region observer recorded zero replies, Clear text lost the edit, and no search hint appeared after Older. The initial 200-row fixture had unstable ordering. Fixed timestamps put the same chat first at every hour. The existing two “Small steps” locators now require exact text so they identify the visible answer separately from the prefixed announcement. No assertions were removed. The first two focused runs timed out in the history case. Playwright logging showed Chromium hanging at the fifth process launch. Reusing one process with isolated browser contexts resolved it. All 132 tests in seven files completed, including the 200-row case.
+
+New pictures are outside the repository in coach-look/fix1-index.html, with the original after pictures beside the new views and drawing. The notice pictures use a simulated notice and dock. The fixture uses local replies. No physical phone, actual zoom, speech hardware, real model or paid budget was used.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. The shared heavy queue ran one command at a time for this branch. Port assignments were web 3115, Postgres 55515, InsForge 47217 and Convex stub 47218 with PG_BIN=/usr/lib/postgresql/16/bin. The Coach walk unsets TZ. The separate CI Playwright launcher requires port 3000. That port is outside the route and overriding its base URL is prohibited.
+
+- Frozen install, lint, typecheck, forbidden tech, RAM-only audit, design tokens, notices and build each exited 0. Review browser ran 10 tests with zero failures. Focused tests ran 132 with zero failures. The two existing answer selectors are at tests/unit/wave-coach-look.test.tsx lines 117 and 153.
+- The first walk timed out waiting for the desktop forget answer. The phone check then found the same test fact in the other account. The second walk timed out during a desktop validation POST before fixture cleanup. Its phone check then found an existing test memory. The third walk used the same code and a fresh local database. It exited 0 with all 52 steps, including all 17 Coach steps at each width. Both widths verified saved state and Undo after Clear text. The six corresponding Workspace pictures start with fix1-1280 or fix1-390.
+- The first whole suite exited 0 with 5,914 successful tests, 3 existing TODOs and zero failures. The count sums the separate Bun test processes.
+- The final whole suite after the clean walk also exited 0 with 5,914 successful tests, 3 existing TODOs and zero failures. No changes to tests or implementation between the two whole runs.
+- The empty box measured 106 px on desktop and 121 px on phone. The minimal fixture measured zero horizontal overflow at both widths. Lowest sampled solid-background contrast was 7.44 in light mode and 6.86 in dark mode.
+
+Commands below include intended red runs and reruns. The columns are run name, exit code and command.
+
+~~~
+install 0 bun install --frozen-lockfile
+red 1 env -u CLAUDECODE bun test tests/unit/wave-coach-look.test.tsx
+redLimits 1 env -u CLAUDECODE bun test tests/unit/wave-coach-look.test.tsx -t history limits|one announcement
+focused 1 env -u CLAUDECODE bun test tests/unit/wave-coach-look.test.tsx tests/unit/wave-coach.test.tsx tests/unit/tempo-chat-history.test.tsx tests/unit/tempo-source-search.test.tsx tests/unit/tempo-chat-artifacts.test.tsx tests/unit/tempo-read-aloud.test.tsx tests/unit/tempo-universal-chat.test.tsx
+lint 0 bun run lint
+typecheck 0 bun run typecheck
+scan:forbidden-tech 0 bun run scan:forbidden-tech
+scan:ram-only-audit 0 bun run scan:ram-only-audit
+scan:design-tokens 0 bun run scan:design-tokens
+check:notices 0 bun run check:notices
+review 0 env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts
+photos 0 env STAGE=fix1-after bun test /tmp/fixcoach/tests/unit/pics.test.ts
+focused2 1 env -u CLAUDECODE DEBUG=pw:api bun test tests/unit/wave-coach-look.test.tsx tests/unit/wave-coach.test.tsx tests/unit/tempo-chat-history.test.tsx tests/unit/tempo-source-search.test.tsx tests/unit/tempo-chat-artifacts.test.tsx tests/unit/tempo-read-aloud.test.tsx tests/unit/tempo-universal-chat.test.tsx
+focused3 0 env -u CLAUDECODE bun test tests/unit/wave-coach-look.test.tsx tests/unit/wave-coach.test.tsx tests/unit/tempo-chat-history.test.tsx tests/unit/tempo-source-search.test.tsx tests/unit/tempo-chat-artifacts.test.tsx tests/unit/tempo-read-aloud.test.tsx tests/unit/tempo-universal-chat.test.tsx
+lint-final 0 bun run lint
+typecheck-final 0 bun run typecheck
+scan:forbidden-tech-final 0 bun run scan:forbidden-tech
+scan:ram-only-audit-final 0 bun run scan:ram-only-audit
+scan:design-tokens-final 0 bun run scan:design-tokens
+check:notices-final 0 bun run check:notices
+photos-final 0 env STAGE=fix1-after bun test /tmp/fixcoach/tests/unit/pics.test.ts
+review-final 0 env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts
+walk 1 env -u TZ TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+walk2 1 env -u TZ TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+build 0 env NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build
+all 0 env -u CLAUDECODE bun run test
+walk3 0 env -u TZ TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+all-final 0 env -u CLAUDECODE bun run test
+~~~
+
+### Scope
+
+The full comparison includes the required shared merge. The builder's changes since be648e6 are limited to the five Coach and chat implementation files, scripts/walk/coach.ts, tests/unit/wave-coach-look.test.tsx and this specification.
+
+~~~
+git diff --stat 3cc6662..HEAD
+ apps/web/components/chat/ChatHistory.tsx           | 219 ++++++---
+ apps/web/components/chat/CoachThread.tsx           | 309 ++++++++++++
+ apps/web/components/chat/ReadAloudButton.tsx       |   6 +-
+ apps/web/components/chat/UniversalChat.tsx         | 179 +++++--
+ .../components/chat/openui/ChatOpenUiLibrary.tsx   |  12 +-
+ apps/web/components/flow/Coach.tsx                 | 347 ++++++++-----
+ apps/web/components/flow/areas/coach.css           | 242 +++++++++
+ apps/web/components/flow/areas/rooms.css           | 153 ++++++
+ apps/web/components/flow/reload.browser.ts         |   5 +
+ apps/web/components/flow/ui.tsx                    |  90 +++-
+ apps/web/components/rooms/AgentSetup.tsx           | 231 +++++++++
+ apps/web/components/rooms/AgentStrip.tsx           |  41 +-
+ apps/web/components/rooms/ApprovalCard.tsx         |  70 ++-
+ apps/web/components/rooms/RoomBrief.tsx            |  49 +-
+ apps/web/components/rooms/RoomComposer.tsx         |  34 +-
+ apps/web/components/rooms/RoomList.tsx             |   4 +-
+ apps/web/components/rooms/RoomView.tsx             |  37 +-
+ apps/web/components/ui/checkbox.tsx                |   2 +-
+ apps/web/components/ui/progress.tsx                |  13 +-
+ apps/web/components/ui/radio-group.tsx             |   2 +-
+ apps/web/components/ui/slider.tsx                  |  17 +-
+ apps/web/components/ui/switch.tsx                  |   2 +-
+ apps/web/lib/ai/fakes/rooms.ts                     |  12 +-
+ apps/web/lib/i18n-groups/rooms.ts                  |   5 +-
+ apps/web/lib/rooms/apps.ts                         |  22 +
+ apps/web/lib/rooms/brief.ts                        |  18 +
+ apps/web/lib/rooms/needs-you.ts                    |   4 +
+ apps/web/lib/server/ops/flow/rooms.ts              |  20 +-
+ apps/web/lib/server/ops/room-adapters/builtin.ts   | 129 ++++-
+ apps/web/lib/server/ops/room-adapters/executor.ts  |  14 +-
+ apps/web/lib/server/ops/room-apps.ts               | 109 +++++
+ apps/web/lib/server/ops/room-brief.ts              |  23 +-
+ apps/web/lib/server/ops/rooms-db.ts                |   4 +
+ apps/web/lib/server/ops/rooms.ts                   |  71 ++-
+ docs/contracts/tempo-status.md                     |  30 +-
+ docs/specs/tempo-wave/coach-look.md                | 253 ++++++++++
+ docs/specs/tempo-wave/craft.md                     |   8 +-
+ docs/specs/tempo-wave/link.md                      |  17 +-
+ docs/specs/tempo-wave/rooms.md                     | 538 +++++++++++++++++++++
+ .../migrations/20261225110000_rooms-agent-apps.sql | 171 +++++++
+ insforge/tests/rooms-wave3.sql                     |  87 ++++
+ insforge/undo/rooms_agent-apps.sql                 |  11 +
+ scripts/link/check.ts                              |  63 +++
+ scripts/link/front.ts                              | 137 +++++-
+ scripts/link/insforge.ts                           |   2 +
+ scripts/link/state.ts                              |   4 +-
+ scripts/tempo-link.ts                              |  12 +-
+ scripts/walk/coach.ts                              |  15 +-
+ scripts/walk/parts.ts                              |  33 ++
+ scripts/walk/rooms.ts                              | 295 ++++++++++-
+ tests/unit/tempo-chat-artifacts.test.tsx           |   4 +-
+ tests/unit/tempo-link.test.ts                      | 327 +++++++++++++
+ tests/unit/wave-coach-look.test.tsx                | 313 ++++++++++++
+ tests/unit/wave-parts.test.tsx                     | 397 ++++++++++++++-
+ tests/unit/wave-rooms.test.tsx                     | 537 ++++++++++++++++++++
+ tests/unit/wave-updates.test.tsx                   |  51 +-
+ 56 files changed, 5427 insertions(+), 373 deletions(-)
+~~~
