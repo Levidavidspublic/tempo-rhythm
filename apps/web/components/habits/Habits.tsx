@@ -5,7 +5,7 @@ import { request } from "@/lib/habits/client";
 import { recall, type Tap, tap, touch as remember } from "@/lib/habits/recent";
 import { action, needsCheck, countLabel, goal, isSmall, opensAgain, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
-import { shift } from "@/lib/insforge/flow/dates";
+import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { tabSessionStore } from "@/lib/task-draft-session";
 import { Button, Empty, Field, Missing, Sheet, To, useFlow } from "../flow/ui";
 import { HabitAction, type RecordAction } from "./HabitAction";
@@ -214,14 +214,37 @@ function Practice() {
   return <Overview simple data={{day,items,removed:[],mood:null,keep:null,seen:null,blocks:[]}} record={record} />;
 }
 
-/** A broken answer counts as no answer: the screen says so and offers to load again. */
-function whole(next: Journal) {
-  const named = (id: unknown, words: unknown) => typeof id === "string" && !!id && typeof words === "string";
-  const sound = Array.isArray(next?.items) && Array.isArray(next.removed) && Array.isArray(next.blocks) &&
-    next.items.every((h) => named(h?.id, h?.name) && h.history && typeof h.history === "object") &&
-    next.removed.every((h) => named(h?.id, h?.name)) && next.blocks.every((b) => named(b?.id, b?.title));
-  if (!sound) throw new Error("Broken answer");
-  return next;
+/**
+ * The one door for the answer of the habits server. It is good when every field that Habits and Today read has the
+ * kind and the values they work with. What may be empty may also be missing, as in an older answer. What nobody
+ * reads is not looked at. An answer that is not good is refused whole, so the rows on the screen stay.
+ */
+export function goodJournal(answer: unknown): answer is Journal {
+  type Fields = Record<string, unknown>;
+  type Check = (value: unknown) => boolean;
+  const fields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
+  const text: Check = (value) => typeof value === "string";
+  const id: Check = (value) => text(value) && value !== "";
+  const number: Check = (value) => Number.isFinite(value);
+  const whole = (from: number, to = Infinity): Check => (value) => Number.isInteger(value) && Number(value) >= from && Number(value) <= to;
+  const word = (...allowed: string[]): Check => (value) => allowed.some((one) => one === value);
+  const may = (check: Check): Check => (value) => value == null || check(value);
+  const date: Check = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && validDay(value);
+  const row = (checks: Record<string, Check>): Check => (value) => fields(value) && Object.entries(checks).every(([key, check]) => check(value[key]));
+  const list = (check: Check): Check => (value) => Array.isArray(value) && value.every(check);
+  const entry = row({ count: whole(0), done: (value) => typeof value === "boolean", seen: may(text) });
+  return row({
+    day: date,
+    items: list(row({
+      id, version: number, name: text, cadence: word("daily", "weekly"),
+      amount: may(whole(1)), unit: may(text), part: may(word(...Object.keys(parts))), days: may(whole(1, 7)), after: may(text),
+      // Only days are read from it.
+      history: (value) => fields(value) && Object.entries(value).every(([key, one]) => !date(key) || entry(one)),
+    })),
+    removed: list(row({ id, version: number, name: text, remaining: number })),
+    blocks: list(row({ id, title: text })),
+    mood: may(whole(1, 5)), keep: may(text), seen: may(text),
+  })(answer);
 }
 
 function JournalScreen() {
@@ -237,7 +260,8 @@ function JournalScreen() {
   const refresh = useCallback(async (touched?: string, at?: Tap) => {
     const n = ++sequence.current;
     try {
-      const next = whole(await request<Journal>("list"));
+      const next = await request<unknown>("list");
+      if (!goodJournal(next)) throw new Error("Broken answer");
       if (touched && at) remember(tabSessionStore(), next, touched, at);
       if (sequence.current !== n) return;
       latest.current = next;
