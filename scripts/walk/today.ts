@@ -1132,6 +1132,8 @@ export const steps: AreaStep[] = [
         await rows`update day_plans set mood=${mood},mode=${mode} where id=${plan.id}`;
         await flow("today");
         await expect(feeling(page)).toHaveText(mood === null ? "How are you feeling?" : mood === 5 ? "Feeling very good" : "Feeling very low");
+        // The feeling is there while the day is still read. The coach's word comes with the day.
+        await page.locator(".coach-says").waitFor();
         for (const wide of width === 390 ? [390, 320, 360, 430] : [1280, 1366]) {
           await page.setViewportSize({ width: wide, height: view.height });
           for (const longest of [false, true]) {
