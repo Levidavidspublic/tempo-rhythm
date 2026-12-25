@@ -3,14 +3,14 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 14:53  STATE building
+UPDATED 2026-12-25 14:57  STATE building
 CREDITS 2898 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe after three tries: final look by Claude Opus 5.6 FAIL 3, faults and a way on below. Walk 26 PASS 0 FAIL
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7 after three tries: final look by Codex gpt-6.3-astra FAIL 8, faults and a way on below. Walk 96 PASS 0 FAIL
-  cloud/rooms-small    97e5e1d2 repaired (Codex gpt-6.3-astra), second look by Claude Opus 5.6 and my walk running  try 2 of 3
+  cloud/rooms-small    97e5e1d2 second look by Claude Opus 5.6 FAIL 1, one small repair on the screen running (Codex gpt-6.3-astra)  try 3 of 3, the last
   cloud/speed          waits for the PASS of fix/tempo-fast-checks
   fix/tempo-fast-checks  ec7ac90d last look FAIL 3 (Codex gpt-6.3-astra), all small, one of them new; below
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
@@ -48,6 +48,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+14:57 rooms-small 97e5e1d2 FAIL 1: after a lost receipt the message is seen in the room, the words are still in the box, and Send again posts them twice. LEAD ERROR: my own rule for the repair caused it. Everything in the database held: 49 pairs of turns that end in every order, 0 deadlocks, migration and undo twice with turns open, account B 0 rows, 160 tests
+14:57 NOTE rooms, only during the upgrade: an old process that answers while a new turn is open leaves its own turn open, and after 55 s the room wrongly says "did not answer". The rule asked for agents-b, stop the app while the database changes, ends this too
 14:53 rooms-small repaired at 97e5e1d2: several open turns for one agent, both questions are answered, the result of a job is always written, 0 deadlocks in 2,929 changes (261 before), 160 tests, walk 40 PASS 0 FAIL (the builder's own numbers). Second look started
 14:38 rooms-small e9bd754c FAIL 4: the result of an approved job is lost when the person asks something else meanwhile; a second question ends the first without a word; the same words typed again are swallowed after a lost receipt; the line that an agent was removed is gone. Also a deadlock between room() and flow_rooms in a tiny window. Held: one message and one answer over two processes, offline 54 s after a kill, rights, account B, migration and undo twice, 160 tests
 14:38 DECISION rooms-small, inside its own migration (your rule of 13:00): an agent may have several open turns, each with its own lease, so that a new question never ends an older one, and the result of a job that ran is always written. No row of a person changes, rights stay, the undo and a test on a real local database come with it
