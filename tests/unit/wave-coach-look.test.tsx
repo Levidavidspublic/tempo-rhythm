@@ -1,0 +1,396 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium, expect as check } from "@playwright/test";
+
+async function launchFixture() {
+  const web = join(import.meta.dir, "../../apps/web");
+  const file = join(mkdtempSync(join(tmpdir(), "coach-width-")), "entry.tsx");
+  writeFileSync(
+    file,
+    `
+    /** @jsxRuntime classic */
+    /** @jsx React.createElement */
+    import React from "${web}/node_modules/react";
+    import {createRoot} from "${web}/node_modules/react-dom/client";
+    import {Context} from "${web}/components/flow/ui";
+    import {Coach, Chat} from "${web}/components/flow/Coach";
+    import { Drafts, openDrafts } from "${web}/components/flow/Pages";
+    const drafts=openDrafts("local");
+    window.leave=()=>drafts.clear();
+    const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
+    const Screen=location.pathname==="/chat"?Chat:Coach;
+    createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><Screen/></Drafts.Provider></Context.Provider>);
+  `,
+  );
+  const bundle = Bun.spawnSync([
+    process.execPath,
+    "build",
+    file,
+    "--target",
+    "browser",
+    "--minify",
+    "--define",
+    'process.env={"NODE_ENV":"production"}',
+  ]);
+  if (!bundle.success) throw Error(bundle.stderr.toString());
+  const css = await Bun.file(join(web, "components/flow/areas/coach.css")).text();
+  const browser = await chromium.launch({
+    executablePath: Bun.which("chromium") ?? undefined,
+    args: ["--no-sandbox"],
+  });
+  return { browser, css, bundle };
+}
+
+// One Chromium process, with isolated storage in each new page context.
+let running: ReturnType<typeof launchFixture> | undefined;
+function fixture() {
+  running ??= launchFixture();
+  return running;
+}
+afterAll(async () => {
+  if (running) await (await running).browser.close();
+});
+
+test("Coach at page and panel widths keeps a Hebrew draft, retries once and protects practice", async () => {
+  const { browser, css, bundle } = await fixture();
+  for (const width of [1366, 380, 390]) {
+      const page = await browser.newPage({
+        viewport: { width: width === 380 ? 1366 : width, height: 768 },
+      });
+      let asks = 0;
+      const chats = Array.from({ length: 13 }, (_, i) => ({
+        id: "12345678-0000-0000-0000-" + String(i).padStart(12, "0"),
+        title: "Report " + i + " for the next meeting",
+        updatedAt: 13 - i,
+      }));
+      const turns = Array.from({ length: 60 }, (_, i) => ({
+        role: i % 2 ? "assistant" : "user",
+        content: "Saved message " + i,
+        createdAt: i,
+      }));
+      await page.route("**/*", (route) => {
+        if (route.request().method() === "GET")
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<style>*{box-sizing:border-box}fieldset{margin:0;padding:0;border:none;min-width:0}${css}</style>
+          <div class="tf" data-tempo-flow style="width:${width}px"><fieldset></fieldset></div>`,
+          });
+        const { op, archived } = route.request().postDataJSON();
+        if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : chats } });
+        if (op === "open") return route.fulfill({ json: { chat: { turns } } });
+        if (op === "ask" && asks === 2) {
+          asks++;
+          return;
+        }
+        return route.fulfill({
+          json:
+            op === "ask"
+              ? ++asks === 1
+                ? { error: "Offline" }
+                : {
+                    text: "Small steps",
+                    proposals: [],
+                    meta: { model: "private-model", byok: true, intensity: "think" },
+                  }
+              : { chats: [] },
+        });
+      });
+      const open = async (screen: string) => {
+        await page.goto("http://localhost:3115/" + screen);
+        await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      };
+      await open("coach");
+      const box = page.locator("textarea");
+      await box.fill("שלום");
+      await box.press("Shift+Enter");
+      await open("chat");
+      await check(box).toHaveValue("שלום\n");
+      const settings = page.getByRole("button", { name: "Settings", exact: true });
+      await settings.click();
+      await check(page.getByText("Coach intensity · 7")).toBeVisible();
+      await settings.click();
+      await box.press("Enter");
+      await check(box).toHaveValue("שלום\n");
+      await page.getByRole("button", { name: "Try again", exact: true }).click();
+      await check(page.getByText("Small steps", { exact: true })).toBeVisible();
+      expect(asks).toBe(2);
+      await check(page.getByText(/your key/)).toBeVisible();
+      expect(await page.locator("body").innerText()).not.toContain("private-model");
+      expect(
+        await page.locator("fieldset").evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      const rect = await page.locator("[data-component=Composer]").boundingBox();
+      expect(rect?.height).toBeLessThanOrEqual(150);
+      expect((rect?.y ?? 0) + (rect?.height ?? 0)).toBeLessThanOrEqual(768);
+      if (width === 380) {
+        const button = (name: string) => page.getByRole("button", { name, exact: true });
+        await button("Your chats").click();
+        await button("Older").press("Enter");
+        await button("Rename: Report 12 for the next").click();
+        await page.locator("input[name=name]").fill("Meeting notes");
+        await button("Save name").press("Enter");
+        await page.getByTitle("Meeting notes").press("Enter");
+        await check(page.locator("[data-role]")).toHaveCount(60);
+        const thread = page.locator("[data-component=UniversalThread]");
+        await box.fill("Next step");
+        await box.press("Enter");
+        await check(page.getByText("Waiting for Coach…")).toBeVisible();
+        await check(box).toHaveValue("");
+        await button("Stop").click();
+        await check(box).toBeFocused();
+        await check(box).toHaveValue("Next step");
+        await check(page.getByText("Answer stopped.")).toBeVisible();
+        await thread.evaluate((el) => {
+          el.scrollTop = 0;
+          el.dispatchEvent(new Event("scroll"));
+        });
+        await button("Try again").click();
+        await check(button("New answer below")).toBeVisible();
+        expect(await thread.evaluate((el) => el.scrollTop)).toBe(0);
+        await button("New answer below").click();
+        await check(page.getByText("Small steps", { exact: true })).toBeInViewport();
+        expect(asks).toBe(4);
+      }
+      await open("practice");
+      await check(page.getByText("Live replies are off, but you can still draft and review an action here.", { exact: true })).toBeVisible();
+      await box.fill("אני רוצה למות");
+      await check(page.getByRole("alert")).toContainText("1201");
+      await check(page.getByRole("button")).toHaveCount(1);
+      await page.close();
+  }
+}, 90000);
+
+const budget = "Today's built-in AI budget is used up. Add your own key or try tomorrow.";
+const tooLong = "That message is too long. Try a shorter one.";
+const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft"] as const;
+for (const scenario of cases) {
+  test("Coach " + scenario, async () => {
+    const { browser, css, bundle } = await fixture();
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      page.setDefaultTimeout(10000);
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const box = page.getByRole("textbox", { name: "Message", exact: true });
+      const memory = {
+        id: "m", kind: "memory", status: "pending", title: "Green bike",
+        payload: { content: "Green bike" }, from: { area: "coach" },
+      };
+      const size = scenario === "history limits" ? 200 : 2;
+      const chats = Array.from({ length: size }, (_, i) => ({
+        id: "12345678-0000-0000-0000-" + String(i).padStart(12, "0"),
+        title: "Report " + i, updatedAt: 200 - i,
+      }));
+      const turns = chats.map((chat, i) => ({
+        ...chat, role: i % 2 ? "assistant" : "user", content: "Old " + i, createdAt: i,
+      }));
+      let step = 0;
+      const open = async () => {
+        await page.goto("http://localhost:3115/coach");
+        await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+        await box.waitFor();
+      };
+      await page.route("**/*", (route) => {
+        if (route.request().method() === "GET")
+          return route.fulfill({ contentType: "text/html", body:
+            `<style>*{box-sizing:border-box}fieldset{min-width:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+        const { op, text, archived } = route.request().postDataJSON();
+        if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : chats } });
+        if (op === "open") return route.fulfill({ json: { chat: { turns } } });
+        if (op === "stuck") return route.fulfill({ json: { firstStep: "Step " + ++step, minutes: 1 } });
+        if (op === "proposals.accept") return route.fulfill({ json: {
+          proposal: { ...memory, status: "accepted", undoUntil: Date.now() + 300000 },
+        } });
+        if (op !== "ask") return route.fulfill({ json: { proposals: [] } });
+        if (text === "no model") return route.fulfill({
+          status: 502, json: { error: "No AI model is set up yet.", code: "provider" },
+        });
+        if (text === "limit") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
+        if (text.length > 8000) return route.fulfill({ status: 400, json: { error: tooLong, code: "bad_input" } });
+        return route.fulfill({ json: {
+          text: "One whole answer.", meta: { intensity: "fast" },
+          proposals: scenario === "cards after help" ? [memory] : [],
+        } });
+      });
+      await open();
+      const send = async (text: string) => {
+        await box.fill(text);
+        await button("Send").click();
+        await check(page.locator("[data-role=user]").last()).toHaveText(text);
+      };
+      if (scenario === "failure reasons") {
+        for (const [message, error] of [["a".repeat(8100), tooLong], ["limit", budget]]) {
+          await send(message);
+          await check(page.getByRole("alert")).toContainText(error + " Your message is still here.");
+          await check(button("Try again")).toHaveCount(0);
+          await check(box).toHaveValue(message);
+        }
+        await button("Add your own key").click();
+        expect(new URL(page.url()).hash).toBe("#aiKeys");
+        await send("no model");
+        await check(page.getByRole("alert")).toContainText("Live replies are off, but you can still draft an action from Add.");
+        await check(box).toHaveValue("no model");
+        for (const [width, height] of [[390, 500], [640, 450]]) {
+          await page.setViewportSize({ width, height });
+          await send("limit");
+          await check(button("Add your own key")).toBeInViewport({ ratio: 1 });
+          await check(page.locator("[data-component=Composer]")).toBeInViewport({ ratio: 1 });
+        }
+      } else if (scenario === "cards after help") {
+        const help = async () => {
+          await box.fill("I want to die");
+          await check(page.getByRole("button")).toHaveCount(1);
+          await button("Clear text").click();
+          await check(box).toBeFocused();
+        };
+        await send("Remember my bike");
+        await button("Edit").click();
+        const edit = page.locator("textarea[name=content]");
+        await edit.fill("Green bicycle");
+        await help();
+        await check(edit).toHaveValue("Green bicycle");
+        await button("Cancel").click();
+        await button("Accept").click();
+        await button("Undo").waitFor();
+        await help();
+        await check(button("Undo")).toBeVisible();
+        await check(page.getByText(/Not saved yet/)).toHaveCount(0);
+      } else if (scenario === "step and draft") {
+        await button("I’m stuck").click();
+        const obstacle = page.getByLabel(/What is in the way/);
+        await obstacle.fill("Need a start");
+        await button("Settings").click();
+        await button("Settings").click();
+        await check(obstacle).toHaveValue("Need a start");
+        await button("I’m stuck").click();
+        await button("Done, next step").click();
+        await page.getByText("Done so far").waitFor();
+        await check(page.getByText(/Not on yet/)).toHaveCount(0);
+        await button("Settings").click();
+        await check(page.locator('[data-component="ReadAloudSetting"]')).toBeVisible();
+        await button("Back to step").click();
+        await check(page.locator(".coach-step h2")).toContainText("Step 2");
+        await check(page.locator(".coach-stuck li")).toHaveText("Step 1");
+        await button("Add").click();
+        await button("Add").click();
+        await check(page.locator(".coach-step h2")).toContainText("Step 2");
+        await check(page.locator(".coach-stuck li")).toHaveText("Step 1");
+        await button("Back to messages").click();
+        await button("Draft an action").click();
+        await check(page.getByText(/Send is off/)).toBeVisible();
+        await box.fill("A note");
+        await button("Note").click();
+        await button("Accept and save").click();
+        await check(button("Back to messages")).toHaveCount(0);
+        await box.fill("private draft");
+        await page.evaluate(() => (window as Window & { leave(): void }).leave());
+        await open();
+        await check(box).toHaveValue("");
+      } else {
+        await page.evaluate(() => {
+          const heard: string[] = [];
+          Object.assign(window, { heard });
+          new MutationObserver((changes) => {
+            for (const { target } of changes) {
+              const node = target instanceof Element ? target : target.parentElement;
+              const el = node?.closest('[aria-live="polite"],output,[role=status]');
+              if (el?.textContent?.match(/Old |whole answer/)) heard.push(el.textContent);
+            }
+          }).observe(document.body, { childList: true, subtree: true, characterData: true });
+        });
+        await button("Your chats").click();
+        await page.getByTitle("Report 0").waitFor();
+        const limit = page.getByText(/Search finds older chats/);
+        await check(limit).toHaveCount(0);
+        if (size === 200) {
+          for (let i = 12; i < size; i += 12) await button("Older").press("Enter");
+          await check(limit).toBeVisible();
+          await check(page.getByTitle("Report 199")).toBeFocused();
+          await page.setViewportSize({ width: 640, height: 450 });
+        }
+        await page.getByTitle("Report 0").click();
+        await check(page.locator("[data-role]")).toHaveCount(size);
+        await check(page.getByText(/latest 200 messages/)).toHaveCount(size === 200 ? 1 : 0);
+        if (size === 200) {
+          await check(box).toBeInViewport();
+          await check(page.getByText("Old 199")).toBeInViewport();
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.locator(".coach-scroll").evaluate((el) => { el.scrollTop = 0; });
+          await send("Next");
+          await check(page.getByText("Next", { exact: true })).toBeInViewport();
+        } else {
+          await send("Hello");
+          await check(page.locator("[data-role=assistant]").last()).toContainText("One whole answer.");
+          expect(await page.evaluate(() => (window as Window & { heard: string[] }).heard)).toEqual(["Coach: One whole answer."]);
+          await check(box).toBeFocused();
+          for (const [width, height] of [[390, 500], [683, 384]]) {
+            await page.setViewportSize({ width, height });
+            const rect = await page.locator(".coach-scroll").boundingBox();
+            expect(rect?.height).toBeGreaterThanOrEqual(200);
+          }
+        }
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+}
+
+test("Coach checks the device zone on Send, Try again, stuck and a message from Draft an action", async () => {
+  const { browser, css, bundle } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 500 } });
+  try {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Jerusalem" });
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const box = page.getByLabel("Message", { exact: true });
+    const requests: { op: string; timeZone: string; text: string }[] = [];
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/*", async (route) => {
+      if (route.request().method() === "GET")
+        return route.fulfill({ contentType: "text/html", body:
+          `<style>*{box-sizing:border-box}fieldset{min-width:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+      const data = route.request().postDataJSON();
+      if (data.op !== "ask" && data.op !== "stuck") return route.fulfill({ json: { chats: [], proposals: [] } });
+      requests.push(data);
+      if (requests.length === 1) return route.fulfill({ json: { error: "Offline" } });
+      if (requests.length === 2) await waiting;
+      if (data.op === "stuck") return route.fulfill({ json: { firstStep: "Open it", minutes: 1 } });
+      return route.fulfill({ json: { text: "One answer", meta: { intensity: "fast" } } });
+    });
+    await page.goto("http://localhost:3115/coach");
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await box.fill("Help me start");
+    await button("Send").click();
+    await button("Try again").waitFor();
+    await session.send("Emulation.setTimezoneOverride", { timezoneId: "Pacific/Auckland" });
+    await button("Try again").click();
+    await button("Add").click();
+    await check(button("Draft an action")).toBeDisabled();
+    await check(page.getByText(/Wait for Coach/)).toBeVisible();
+    release();
+    await check(page.getByText("New answer", { exact: true })).toBeVisible();
+    await button("I’m stuck").click();
+    await page.getByLabel(/What is in the way/).fill("The report");
+    await button("I’m stuck").click();
+    await page.locator(".coach-step").waitFor();
+    await button("Back to messages").click();
+    await button("Add").click();
+    await button("Draft an action").click();
+    await box.fill("Draft a report outline");
+    await check(button("Send")).toBeDisabled();
+    await button("Back to messages").click();
+    await button("Send").click();
+    await check(page.locator("[data-role=assistant]")).toHaveCount(2);
+    expect(requests.map(({ op, timeZone }) => [op, timeZone])).toEqual([
+      ["ask", "Asia/Jerusalem"], ["ask", "Pacific/Auckland"],
+      ["stuck", "Pacific/Auckland"], ["ask", "Pacific/Auckland"],
+    ]);
+    expect(requests[3].text).toBe("Draft a report outline");
+  } finally {
+    await page.close();
+  }
+}, 30000);
