@@ -90,15 +90,16 @@ export function judge(all: readonly Candidate[], answers: ReadonlyMap<string, An
   });
 }
 
-/** The most lines in one question to the server. A longer text takes a few. */
+/** The most lines and bytes in one question to the server, which reads 512 kB. A longer text takes a few. */
 export const MOST_ASKED = 5000;
+const BYTES_ASKED = 450_000;
 
 /** Asks the server about every line that can be saved: once, unless the text is very long. */
 export async function checked(all: readonly Candidate[], ask: (input: Asked) => Promise<Answers>): Promise<Candidate[]> {
   const answers = new Map<string, Answer>();
   const lines = all.filter((c) => c.fits);
-  for (const part of parts(lines, MOST_ASKED)) {
-    const byBox = requests(part, MOST_ASKED);
+  for (const part of parts(lines, MOST_ASKED, BYTES_ASKED, sentOf)) {
+    const byBox = requests(part, MOST_ASKED, BYTES_ASKED);
     const said = await ask(Object.fromEntries(byBox.map(({ box, items }) => [box, items])));
     for (const { box, ids } of byBox) {
       const own = said[box];
@@ -169,12 +170,12 @@ export function wordsAfter(words: readonly Kept[], list: readonly Candidate[]): 
 /** As many as the server takes in one request. */
 const MOST = 200;
 /** Parts that each fit in one request. */
-export function parts<T>(items: readonly T[], most = MOST, bytes = 300_000): T[][] {
+export function parts<T>(items: readonly T[], most = MOST, bytes = 300_000, sent: (item: T) => unknown = (item) => item): T[][] {
   const out: T[][] = [];
   const encoder = new TextEncoder();
   let size = 0;
   for (const item of items) {
-    const own = encoder.encode(JSON.stringify(item)).length;
+    const own = encoder.encode(JSON.stringify(sent(item))).length;
     const last = out.at(-1);
     if (!last || last.length >= most || size + own > bytes) {
       out.push([item]);
@@ -188,12 +189,14 @@ export function parts<T>(items: readonly T[], most = MOST, bytes = 300_000): T[]
 }
 
 const factOf = (c: Candidate) => ({ content: c.content, ...(c.day ? { validFrom: Date.parse(`${c.day}T00:00:00Z`) } : {}) });
+/** What goes to the server of one line. */
+const sentOf = (c: Candidate) => c.word ?? c.skill ?? factOf(c);
 /** The lines in parts for the server, the words first, and which line each part holds. */
-function requests(list: readonly Candidate[], most = MOST): { box: Box; ids: string[]; items: unknown[] }[] {
+function requests(list: readonly Candidate[], most?: number, bytes?: number): { box: Box; ids: string[]; items: unknown[] }[] {
   return (["words", "memories", "skills"] as const).flatMap((box) => {
     const mine = list.filter((c) => c.box === box);
     let at = 0;
-    return parts(mine.map((c) => c.word ?? c.skill ?? factOf(c)), most).map((items) => {
+    return parts(mine.map(sentOf), most, bytes).map((items) => {
       const ids = mine.slice(at, at + items.length).map((c) => c.id);
       at += items.length;
       return { box, ids, items };

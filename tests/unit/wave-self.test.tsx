@@ -291,6 +291,18 @@ describe("the list before saving", () => {
     expect(out.every((c) => !c.fits || c.box !== "memories" || c.key === c.content)).toBe(true);
     expect(sizes.sort((a, b) => a - b)).toEqual([1, 36, 200, 200, 200, 200, 200]);
     expect(most).toBeLessThanOrEqual(4);
+    // 5,000 lines are still one question, and no question is longer than the server reads.
+    const bodies: number[] = [];
+    const answer = async (input: Record<string, unknown>) => {
+      bodies.push(JSON.stringify({ op: "check", ...input }).length);
+      return { memories: (input.memories as object[]).map((_, i) => ({ key: `${bodies.length} ${i}`, is: "new" as const })) };
+    };
+    const shelf = (n: number, text: string) => reviewMemories(Array.from({ length: n }, (_, i) => `- Clay note number ${i + 1} ${text}`).join("\n"), "other");
+    await checked(shelf(5000, "is on the long shelf"), answer);
+    expect(bodies.length).toBe(1);
+    await checked(shelf(1000, "x".repeat(1500)), answer);
+    expect(bodies.length).toBeGreaterThan(3);
+    expect(Math.max(...bodies)).toBeLessThan(512 * 1024);
     await expect(checked(list, async () => ({ words: [], memories: [] }))).rejects.toMatchObject({ code: "unavailable" });
     await expect(self({ u: A, op: "check", input: { memories: [{ content: "Tea" }] }, db: async () => ({ memories: [] }) })).rejects.toMatchObject({ code: "unavailable" });
     for (const memories of ["Tea", Array(5001).fill({ content: "Tea" })]) await expect(self({ u: A, op: "check", input: { memories }, db })).rejects.toMatchObject({ code: "validation" });

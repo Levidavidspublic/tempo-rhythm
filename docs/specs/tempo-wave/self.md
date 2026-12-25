@@ -261,7 +261,7 @@ UNKNOWN as before: a real model, a real drop of files, a screen reader.
 After the review FAIL 5 at 3008ed3. The builder does not mark this as passed.
 
 - **One place says what is "the same".** `self_fact`, `self_name` and `self_word_key` in 20261225170700_self-check.sql. The save uses them (`coach_ops` remember, `flow_self` import), and so does the new operation `check`, which "Show me the list" asks before the person sees anything. The browser compares nothing itself: it groups lines by the key that the database gave.
-- **`check` only reads.** It takes the same lists as one call of `import`, with the same limits (200 of each, the same lengths), and the owner comes from the session. The browser asks the server once (a text over 5,000 lines or 300 kB takes a few questions), and the server asks SQL in parts of 200, four at a time.
+- **`check` only reads.** It takes the same lists as one call of `import`, with the same limits (200 of each, the same lengths), and the owner comes from the session. The browser asks the server once (a text over 5,000 lines or 450 kB takes a few questions), and the server asks SQL in parts of 200, four at a time.
 - **The migration changes two existing functions in place** (four spots in all) and stops when a spot is not as expected. The undo puts every function back exactly. A later migration that replaces `coach_ops` or `flow_self` whole must keep these calls.
 - **What the database knows takes no place among the 2,000 lines**, live or out. So the same file again goes on where the last time stopped.
 - **Two skills with one name, or one word with two meanings:** the second is off, says why, and a tick on it takes the tick from the first. The last one used to win without a word.

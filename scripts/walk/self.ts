@@ -18,14 +18,23 @@ const zone = `Etc/GMT${hours > 0 ? "-" : "+"}${Math.abs(hours)}`;
 const cal = calendar(zone);
 const clock = (ms: number) => cal.time(ms);
 
-/** POST to the self area, with the tester's own session. */
-async function call(w: AreaWalk, op: string, input: Record<string, unknown> = {}) {
-  const out = await w.page.request.post(`${w.beta}/api/chat?area=self`, {
-    headers: { "content-type": "application/json", "x-tempo-session": "1" },
-    data: { ...input, op },
+/**
+ * POST with the tester's own session. Not with `page.request`: under Bun that client sometimes loses the answer to a request
+ * that the server has finished, and then waits until it times out. Not from the page: there an expected refusal counts as an
+ * error of the screen.
+ */
+async function post(w: AreaWalk, path: string, body: Record<string, unknown>): Promise<{ status: number; data: any }> {
+  const cookie = (await w.page.context().cookies(w.beta)).map((c) => `${c.name}=${c.value}`).join("; ");
+  const out = await fetch(w.beta + path, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tempo-session": "1", cookie },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
   });
-  return { status: out.status(), data: await out.json().catch(() => null) };
+  return { status: out.status, data: await out.json().catch(() => null) };
 }
+const call = (w: AreaWalk, op: string, input: Record<string, unknown> = {}) => post(w, "/api/chat?area=self", { ...input, op });
+const area = (w: AreaWalk, name: string, op: string, input: Record<string, unknown> = {}) => post(w, `/api/flow/${name}`, { ...input, op });
 const count = async (w: AreaWalk, table: string, who = w.user.id) =>
   Number((await w.rows`select count(*) as n from ${w.rows(table)} where user_id = ${who} and deleted_at is null`)[0].n);
 async function fits({ page }: AreaWalk) {
@@ -93,7 +102,7 @@ export const steps: AreaStep[] = [
       await w.rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
         values(${user},'Kiln visit',${cal.at(cal.date(), "11:00")},${cal.at(cal.date(), "12:00")},1,1)`;
       // It has to be morning for the app too. In the evening no plan can break "not before 10:00".
-      assert.equal((await w.api("today", "open_day", { date: cal.date() })).data.plan.timezone, zone);
+      assert.equal((await area(w, "today", "open_day", { date: cal.date() })).data.plan.timezone, zone);
       const items = await plan(w);
       const breaks = broken(items);
       console.log(`INFO ${w.width} without the import it breaks ${breaks.length} facts`);
@@ -451,9 +460,9 @@ export const steps: AreaStep[] = [
     needs: ["bring yourself in"],
     async run(w) {
       const { page, user } = w;
-      const saveMem = async (content: string, replaces?: string) => (await w.api("coach", "remember", { content, ...(replaces ? { replaces } : {}) })).data.memory.id;
+      const saveMem = async (content: string, replaces?: string) => (await area(w, "coach", "remember", { content, ...(replaces ? { replaces } : {}) })).data.memory.id;
       const live = async () => (await w.rows`select content from memories where user_id = ${user.id} and deleted_at is null`).map((r: { content: string }) => r.content);
-      const context = async () => ((await w.api("coach", "context", { text: "print labels morning" })).data.memories as { content: string }[]).map((m) => m.content);
+      const context = async () => ((await area(w, "coach", "context", { text: "print labels morning" })).data.memories as { content: string }[]).map((m) => m.content);
       const show = async (text: string) => {
         await open(w);
         await page.getByLabel("Paste your memories").fill(text);
@@ -528,7 +537,7 @@ export const steps: AreaStep[] = [
     async run(w) {
       const { page, user } = w;
       const [whole, parts] = ["I write café on paper", "I write cafe\u0301 on paper"];
-      const remember = async (content: string, replaces?: string) => (await w.api("coach", "remember", { content, ...(replaces ? { replaces } : {}) })).data.memory.id;
+      const remember = async (content: string, replaces?: string) => (await area(w, "coach", "remember", { content, ...(replaces ? { replaces } : {}) })).data.memory.id;
       await remember(parts, await remember(whole));
       await open(w);
       await page.getByLabel("Paste your memories").fill(`- ${whole}\n- A clean sheet`);
@@ -591,11 +600,11 @@ export const steps: AreaStep[] = [
     name: "a fact corrected twice",
     needs: ["one press takes back a wrong import"],
     async run(w) {
-      const save = async (content: string, replaces?: string) => (await w.api("coach", "remember", { content, ...(replaces ? { replaces } : {}) })).data.memory.id;
+      const save = async (content: string, replaces?: string) => (await area(w, "coach", "remember", { content, ...(replaces ? { replaces } : {}) })).data.memory.id;
       const last = "My studio is Pier Nine upstairs by the window";
       await save(last, await save("My studio is Pier Nine upstairs", await save("My studio is Pier Nine")));
       await save("The old card says my studio is Pier Nine upstairs in red");
-      const { data } = await w.api("coach", "context", { text: "studio Pier Nine" });
+      const { data } = await area(w, "coach", "context", { text: "studio Pier Nine" });
       const given = data.memories.map((m: { content: string }) => m.content);
       assert(given.includes(last) && !given.some((text: string) => text.includes("old card")));
       await w.flow("settings/memory");
@@ -624,7 +633,7 @@ export const steps: AreaStep[] = [
       assert.equal(await count(w, "time_blocks"), blocks);
       for (const op of ["save_plan", "words", "memories"]) assert.equal((await call(w, op)).status, 400);
       assert.equal((await call(w, "plan", { date: cal.date() })).data.skills[0]?.text, name);
-      for (const p of data.proposals) await w.api("coach", "proposals.reject", { id: p.id });
+      for (const p of data.proposals) await area(w, "coach", "proposals.reject", { id: p.id });
       // A plan with no card left says nothing about what it used.
       assert.deepEqual((await call(w, "plan", { date: cal.date() })).data, { memories: [], skills: [] });
       assert.equal((await call(w, "undo", { id })).status, 200);
