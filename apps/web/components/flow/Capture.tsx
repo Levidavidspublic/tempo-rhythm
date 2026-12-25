@@ -188,7 +188,7 @@ export function sortedWords(ids: string[], cards: Proposal[]) {
  * The cards of the brain dump (`id` null) or of one task. They are in the database, so they are still here
  * after leaving the screen or a reload, and so is Undo for as long as it works.
  */
-export function useCards(off: boolean, id: string | null = null) {
+export function useCards(off: boolean, id: string | null = null, onLoaded?: (found: Proposal[]) => void) {
   const { cal } = useFlow();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [cards, set] = useState<Proposal[]>([]);
@@ -217,13 +217,14 @@ export function useCards(off: boolean, id: string | null = null) {
       const undoable = await callFlow<Found>("capture", "undoable", { id });
       if (mine !== turn.current) return;
       const found = openCards(waiting.proposals, undoable.proposals, Date.now()).map(shownProposal);
+      onLoaded?.(found);
       set((shown) => addCards(fresh ? shown.filter((p) => p.status !== "pending") : shown, found));
       setNotes((was) => ({ ...notesFor(waiting), ...was }));
       setFailed(false);
     } catch {
       if (mine === turn.current) setFailed(true);
     }
-  }, [off, id, cal.timeZone]);
+  }, [off, id, cal.timeZone, onLoaded]);
   useEffect(() => void load(), [load]);
   const change = (next: Proposal) =>
     set((shown) => shown.map((p) => (p.id === next.id ? shownProposal(next) : p)));
@@ -336,7 +337,20 @@ export function Capture() {
     drafts.flush();
   }, [drafts, text, rows, keep, noteId, planDay, saved, edits]);
   const accepted = rows.filter((r) => r.decision === "keep");
-  const { cards, add, change, load, failed, notes } = useCards(mock);
+  const restore = useRef(new Map(Object.entries(initial?.edits ?? {})));
+  const reconcileEdits = useCallback((found: Proposal[]) => {
+    // Both reads succeeded. Only reconcile edits from entry, never new typing during a slow load.
+    if (!restore.current.size) return;
+    const waiting = new Set(found.filter((p) => p.status === "pending").map((p) => p.id));
+    const answered = [...restore.current.keys()].filter((id) => !waiting.has(id));
+    for (const id of answered) restore.current.delete(id);
+    if (answered.length) setEdits((was) => {
+      const next = { ...was };
+      for (const id of answered) delete next[id];
+      return next;
+    });
+  }, []);
+  const { cards, add, change, load, failed, notes } = useCards(mock, null, reconcileEdits);
   const [sorting, setSorting] = useState(false);
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
   const [result, setResult] = useState<string[] | null>(null);
@@ -352,10 +366,9 @@ export function Capture() {
   const grouped = groupCards(cards, result, entryStart);
   const { before, fresh, decided } = holdPlaces(grouped, cards, pins);
   useLayoutEffect(() => {
-    const restore = new Map(Object.entries(initial?.edits ?? {}));
     let previous: Record<string, CardPlace> = {};
     const sync = () => {
-      if (restore.size) restoreEdits(restore);
+      if (restore.current.size) restoreEdits(restore.current);
       const open = pinsNow();
       const closed = Object.keys(previous).filter((id) => !open[id]);
       if (closed.length || Object.keys(open).some((id) => previous[id] !== open[id])) {
@@ -400,7 +413,8 @@ export function Capture() {
     };
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(document.body, { childList: true, subtree: true });
+    // The workspace disables its fieldset while saving. Restore when it becomes usable again.
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["disabled"] });
     document.addEventListener("input", remember);
     document.addEventListener("submit", stopSave, true);
     return () => {
@@ -408,7 +422,7 @@ export function Capture() {
       document.removeEventListener("input", remember);
       document.removeEventListener("submit", stopSave, true);
     };
-  }, [initial]);
+  }, []);
   function stopForOpenCard() {
     const form = changedCardForm();
     if (!form) {
