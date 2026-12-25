@@ -128,7 +128,7 @@ export async function teamStep(db: Rpc, work: TeamWork) {
 }
 
 /** A person's or a model's words inside our own lines: one line, and no Markdown. */
-const plain = (text: string) => short(text, 200).replace(/[\\`*_[\]<>#|~]/g, "\\$&");
+const plain = (text: string, longest = 200) => short(text, longest).replace(/[\\`*_[\]<>#|~]/g, "\\$&");
 
 /** The letters of the titles of our two lists, and what a model may make of them. */
 const titles = ["whomadewhat", "whatismissing", "whatsmissing", "מיעשהמה", "מהחסר"];
@@ -140,14 +140,16 @@ const letters = (line: string) =>
   }).replace(/<(?:"[^"<]*"|'[^'<]*'|[^'"<>])*>|<[^<>]*>|&\w+;/g, "").replace(/\P{L}+/gu, "").toLowerCase();
 /**
  * A draft keeps all its words. A short line that begins like one of our titles says whose it is, whatever follows:
- * the note is true of every line of a draft, so one too many does no harm.
+ * the note is true of every line of a draft, so one too many does no harm. The tenth note speaks for all lines after it.
  */
-const owned = (body: string) =>
-  body.replace(/^.+$/gm, (line) => {
+const owned = (body: string) => {
+  let notes = 0;
+  return body.replace(/^.+$/gm, (line) => {
     const start = letters(line);
-    return start.length <= 80 && titles.some((title) => start.startsWith(title))
-      ? `${line.trimEnd()} (the draft’s own words, not checked by Tempo)` : line;
+    if (notes === 10 || start.length > 80 || !titles.some((title) => start.startsWith(title))) return line;
+    return `${line.trimEnd()} (the draft’s own words, not checked by Tempo${++notes === 10 ? ", like every such line below" : ""})`;
   });
+};
 
 /** What is known about an agent that did not finish. Only its own stop is the person's. */
 function why(name: string, { status, reason, steps }: Part) {
@@ -159,15 +161,21 @@ function why(name: string, { status, reason, steps }: Part) {
 
 /**
  * Who made what, and what is missing. Code writes it from the saved rows, never the model. It stands above the draft
- * and says so, whatever the draft says about itself.
+ * and says so, whatever the draft says about itself. The database takes 12,000 characters. When the page is longer, our
+ * names, roles and parts get shorter, never the draft.
  */
 export function signed(body: string, parts: Part[]) {
+  const page = lists(body, parts, 200);
+  return page.length <= 12_000 ? page : lists(body, parts, 60);
+}
+
+function lists(body: string, parts: Part[], longest: number) {
   const texts = (part: Part, finished: boolean) =>
     part.steps.filter(({ result }) => (result !== null) === finished).map(({ text }) => plain(text)).join("; ");
   const made = parts.map((part) =>
-    `- ${plain(part.name)} (${plain(part.role)}), for “${plain(part.goal)}”: ${texts(part, true) || "nothing finished"}`);
+    `- ${plain(part.name, longest)} (${plain(part.role, longest)}), for “${plain(part.goal, longest)}”: ${texts(part, true) || "nothing finished"}`);
   const missing = parts.filter((part) => texts(part, false)).map((part) =>
-    `- ${why(plain(part.name), part)} Not done: ${texts(part, false)}. It was for “${plain(part.goal)}”.`);
+    `- ${why(plain(part.name, longest), part)} Not done: ${texts(part, false)}. It was for “${plain(part.goal, longest)}”.`);
   return [
     "## Who made what",
     made.join("\n"),
