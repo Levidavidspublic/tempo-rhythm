@@ -118,7 +118,7 @@ export async function checkedAgain(all: readonly Candidate[], id: string, ask: A
     const one = { ...now[i], duplicate: false };
     if (said.saved && (c.selected || c.saved)) return { ...one, saved: true, second: false, here: false, gone: false, selected: true, note: SAVED };
     if (said.seen === c.seen && !c.saved) return c;
-    return { ...one, selected: false, note: `${CHANGED}. ${one.note ?? AWAY}` };
+    return { ...one, selected: false, note: `${CHANGED}: ${one.note ?? AWAY}` };
   });
 }
 

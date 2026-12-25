@@ -528,7 +528,7 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
     const { id, out } = await me.keep(list);
     assert.equal(out.reduce((n, one) => n + (one.changed ?? 0), 0), 5);
     const now = await me.again(list, id);
-    const why = "Changed after you made this list. ";
+    const why = "Changed after you made this list: ";
     assert.deepEqual(now.map((c) => [c.content, c.saved, c.selected, c.note]), [
       ["spot = east", false, false, `${why}instead of “north”`],
       ["pier = new", false, false, `${why}you don’t have it any more`],

@@ -692,7 +692,7 @@ export const steps: AreaStep[] = [
         await w.button("Save 1").click();
         await page.getByText("1 line changed after you made this list, so I didn’t save it.").waitFor();
         await expect(page.getByLabel("spot = east")).not.toBeChecked();
-        await expect(page.getByText("Changed after you made this list. instead of “north”")).toBeVisible();
+        await expect(page.getByText("Changed after you made this list: instead of “north”")).toBeVisible();
         await expect(w.button("Save 0")).toBeDisabled();
         await fits(w);
         assert.deepEqual(await words(), [["east", false], ["north", true]]);
@@ -705,7 +705,7 @@ export const steps: AreaStep[] = [
         await page.getByText("1 line changed after you made this list, so I didn’t save it.").waitFor();
         await page.getByText("1 line is saved.", { exact: false }).first().waitFor();
         await expect(page.getByLabel("I prefer sea green")).not.toBeChecked();
-        await expect(page.getByText("Changed after you made this list. you changed or forgot this before")).toBeVisible();
+        await expect(page.getByText("Changed after you made this list: you changed or forgot this before")).toBeVisible();
         await expect(page.getByLabel("Fresh markers")).toBeDisabled();
         await fits(w);
         assert.deepEqual(await facts(), [["Fresh markers", true], ["I prefer sea blue", true], ["I prefer sea green", false]]);

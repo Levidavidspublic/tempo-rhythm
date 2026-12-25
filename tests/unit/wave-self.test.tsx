@@ -254,7 +254,7 @@ describe("the list before saving", () => {
     const off = tick(list, list[4].id);
     // One arrived. Another tab forgot the figs and saved the pears.
     const again = await checkedAgain(off, A, said({ saved: ["Reply stone"], memories: ["Reply stone", "Likes pears"], gone: ["Likes figs"] }));
-    const why = "Changed after you made this list. ";
+    const why = "Changed after you made this list: ";
     expect(again.map((c) => [c.saved, c.selected, c.note])).toEqual([
       [true, true, "Saved"],
       [false, true, null],
