@@ -1,5 +1,5 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -15,7 +15,7 @@ export type CoachTools = {
   storageKey: string;
   mock: boolean;
   text: string;
-  write: (text: string) => void;
+  write: (text: string, fromMessage?: boolean) => void;
   panel: string;
   show: (panel: string) => void;
   toggle: (panel: string) => void;
@@ -122,17 +122,24 @@ export function CoachThread({
     following.current = true;
     onSend();
   }
+  const [conflict, setConflict] = useState(false);
+  useEffect(() => {
+    if (!conflict) return;
+    const timer = setTimeout(() => setConflict(false), 4000);
+    return () => clearTimeout(timer);
+  }, [conflict]);
   function keepTask(text: string) {
     const label = keepTaskLabel(text);
     if (!label) return null;
-    const occupied = input !== "" && input !== text;
     return (
       <Button
         className="link"
-        disabled={busy || props.uploading || occupied}
-        disabledReason={occupied ? "Finish your current draft first." : undefined}
+        aria-disabled={busy || props.uploading}
         onClick={() => {
-          onInput(text);
+          if (busy || props.uploading) return;
+          if (input && input.trim() !== text) return setConflict(true);
+          setConflict(false);
+          onInput(text, true);
           show("draft");
         }}
       >
@@ -151,6 +158,7 @@ export function CoachThread({
         {announcement && `Coach: ${announcement}`}
       </span>
       <div className="coach-head">
+        {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
         {!mock && (
           <>
@@ -302,7 +310,10 @@ export function CoachThread({
           placeholder="Write to your coach"
           value={input}
           readOnly={busy}
-          onChange={(e) => onInput(e.target.value)}
+          onChange={(e) => {
+            setConflict(false);
+            onInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mock && !draft) {
               e.preventDefault();

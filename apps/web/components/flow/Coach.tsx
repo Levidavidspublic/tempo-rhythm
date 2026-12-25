@@ -196,6 +196,10 @@ export function Coach() {
   );
 }
 
+function focusHeading(node: HTMLHeadingElement | null) {
+  node?.focus();
+}
+
 function Conversation({ storageKey }: { storageKey: string }) {
   const { mock, id, rows, run, create, update, day, cal, client, uid } = useFlow();
   // Only /coach preloads this table. The other address uses the same account-scoped read.
@@ -240,7 +244,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
   }, [client, uid, panel, rows.coach_settings, loadedId]);
   const [ids, renew] = useState<string[]>([]);
   const [storageError, warn] = useState(false);
-  function write(value: string) {
+  // Keep the source with the tab draft, including edits made during review.
+  const oneTask = useRef(drafts?.pages.get(storageKey)?.fields?.source === "message");
+  function write(value: string, fromMessage = panel === "draft" && oneTask.current) {
+    oneTask.current = !!value && fromMessage;
     savedAction(false);
     draft(value);
     review("");
@@ -248,6 +255,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     if (value) {
       drafts.pages.set(storageKey, {
         title: "", body: value, inline: "", base: { title: "", body: "" },
+        fields: fromMessage ? { source: "message" } : undefined,
       });
     } else drafts.pages.delete(storageKey);
     drafts.flush();
@@ -296,7 +304,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       )}
       {panel === "draft" && (
         <>
-          <h2>Draft an action</h2>
+          <h2 tabIndex={-1} ref={focusHeading}>Draft an action</h2>
           <p>Send is off while you draft an action. Write below, then choose what to save.</p>
           {!mock && !proposal && <SkillCoach text={text} apply={write} />}
           {!proposal ? (
@@ -321,18 +329,18 @@ function Conversation({ storageKey }: { storageKey: string }) {
             </div>
           ) : (
             <section>
-              <h2>
+              <h2 tabIndex={-1} ref={focusHeading}>
                 Review ·{" "}
                 {proposal === "tasks" ? "Tasks" : proposal === "notes" ? "Note" : "Template"}
               </h2>
-              <p dir="auto">{text}</p>
+              <p dir="auto" className="coach-review-text">{text}</p>
               <Button
                 className="primary"
                 onClick={() =>
                   run(
                     async () => {
                       if (crisis(text)) return fail("validation");
-                      const lines = text
+                      const lines = proposal === "tasks" && oneTask.current ? [text] : text
                         .trim()
                         .split("\n")
                         .map((s) => s.trim())

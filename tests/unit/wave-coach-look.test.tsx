@@ -316,6 +316,7 @@ for (const scenario of cases) {
         await check(box).toHaveValue(words);
         await button("Plan tasks").click();
         expect(await page.locator(".coach-tools section p").textContent()).toBe(words);
+        await check(page.locator(".coach-tools section p")).toHaveCSS("white-space", "pre-wrap");
         expect(await kept()).toEqual([]);
         await button("Accept and save").click();
         await check(page.getByText("Action saved.", { exact: true })).toBeVisible();

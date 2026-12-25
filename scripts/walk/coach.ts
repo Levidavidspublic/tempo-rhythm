@@ -528,9 +528,10 @@ export const steps: AreaStep[] = [
 				await w.button("Send").click();
 				await expect(answers(w)).toHaveCount(n + 1);
 				await fits(w);
-				await expect(w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" })).toBeVisible();
+				const keep = w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" });
+				await expect(keep).toBeVisible();
 				await fits(w);
-				await w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" }).click();
+				await keep.click();
 				await expect(w.page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
 				await expect(w.page.locator("[data-component=Composer] textarea")).toHaveValue(text);
 				await w.button("Plan tasks").click();
