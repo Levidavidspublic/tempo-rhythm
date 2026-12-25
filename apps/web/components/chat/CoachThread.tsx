@@ -279,7 +279,6 @@ export function CoachThread({
         }}
       >
         <Textarea
-          id="coach-message"
           ref={box}
           aria-label="Message"
           dir="auto"

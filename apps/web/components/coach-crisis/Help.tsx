@@ -12,13 +12,8 @@ export function Help({ close, clear, typing, children }: Actions) {
   useEffect(() => {
     if (focus) phone.current?.focus();
   }, [focus]);
-  return (
-    <section role="alert" onKeyDown={(e) => {
-      if (close && e.key === "Escape") {
-        e.stopPropagation();
-        close();
-      }
-    }}>
+  const contents = (
+    <>
       {close ? <h2>Help is available</h2> : <h3>Help is available</h3>}
       <p>
         If you are in danger or thinking of hurting yourself, contact your local emergency number
@@ -27,9 +22,26 @@ export function Help({ close, clear, typing, children }: Actions) {
       </p>
       {children}
       {clear && <button className="tp-btn" type="button" onClick={clear}>Clear text</button>}
-      {close && (clear
-        ? <a href="#coach-message" onClick={(event) => { event.preventDefault(); close(); }}>Close</a>
-        : <button className="tp-btn" type="button" onClick={close}>Close</button>)}
+    </>
+  );
+  return (
+    <section role="alert" onKeyDown={(e) => {
+      if (close && e.key === "Escape") {
+        e.stopPropagation();
+        close();
+      }
+    }}>
+      {close && clear ? (
+        <details open onToggle={(event) => { if (!event.currentTarget.open) close(); }}>
+          <summary>Close</summary>
+          {contents}
+        </details>
+      ) : (
+        <>
+          {contents}
+          {close && <button className="tp-btn" type="button" onClick={close}>Close</button>}
+        </>
+      )}
     </section>
   );
 }
