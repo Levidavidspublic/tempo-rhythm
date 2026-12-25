@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect as check } from "@playwright/test";
@@ -7,7 +7,8 @@ import { launchChrome } from "./launch-chrome";
 
 async function launchFixture() {
   const web = join(import.meta.dir, "../../apps/web");
-  const file = join(mkdtempSync(join(tmpdir(), "coach-width-")), "entry.tsx");
+  const dir = mkdtempSync(join(tmpdir(), "coach-width-"));
+  const file = join(dir, "entry.tsx");
   writeFileSync(
     file,
     `
@@ -35,6 +36,7 @@ async function launchFixture() {
     "--define",
     'process.env={"NODE_ENV":"production"}',
   ]);
+  rmSync(dir, { recursive: true });
   if (!bundle.success) throw Error(bundle.stderr.toString());
   const css = await Bun.file(join(web, "components/flow/areas/coach.css")).text();
   const browser = await launchChrome({

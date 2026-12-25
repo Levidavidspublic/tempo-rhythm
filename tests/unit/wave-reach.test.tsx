@@ -489,26 +489,51 @@ describe("two people in one browser", () => {
       devtools.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => registrations[0] && found(registrations[0].registrationId))
     );
     await devtools.send("ServiceWorker.enable");
-    // Chrome says when the worker has finished with the message. Asking for the notifications before that can lose
-    // one for good: Chrome shows it, but its list stays empty.
-    const finished = new Promise<void>((done) =>
-      devtools.on("BackgroundService.backgroundServiceEventReceived", ({ backgroundServiceEvent }) => {
-        if (backgroundServiceEvent.eventName === "Push event completed") done();
-      })
-    );
-    await devtools.send("BackgroundService.setRecording", { shouldRecord: true, service: "pushMessaging" });
-    await devtools.send("BackgroundService.startObserving", { service: "pushMessaging" });
-    // A message that was already on its way, even one that carries A's words.
-    await devtools.send("ServiceWorker.deliverPushMessage", {
-      origin: site.url.href,
-      registrationId: await registered,
-      data: JSON.stringify({ id: "m1", body: words, url: "/tracking" }),
-    });
-    await finished;
-    const shown = await page.evaluate(async () => {
-      const all = await (await navigator.serviceWorker.ready).getNotifications();
-      return all.map((n) => ({ title: n.title, body: n.body, data: n.data }));
-    });
+    // Chrome says what it shows and when the worker has finished with the message. Asking for the notifications before
+    // that can lose one for good: Chrome shows it, but its list stays empty.
+    const displayed: Record<string, string>[] = [];
+    let completed = false;
+    let settle = () => {};
+    const finished = new Promise<void>((done) => (settle = done));
+    const heard = ({ backgroundServiceEvent: event }: { backgroundServiceEvent: { origin: string; eventName: string; eventMetadata: { key: string; value: string }[] } }) => {
+      if (new URL(event.origin).origin !== site.url.origin) return;
+      if (event.eventName === "Notification displayed") displayed.push(Object.fromEntries(event.eventMetadata.map(({ key, value }) => [key, value])));
+      if (event.eventName === "Push event completed") completed = true;
+      if (completed && displayed.length) settle();
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let shown: { title: string; body: string; data: unknown }[];
+    devtools.on("BackgroundService.backgroundServiceEventReceived", heard);
+    try {
+      for (const service of ["pushMessaging", "notifications"] as const) {
+        await devtools.send("BackgroundService.setRecording", { shouldRecord: true, service });
+        await devtools.send("BackgroundService.startObserving", { service });
+      }
+      // A message that was already on its way, even one that carries A's words.
+      await devtools.send("ServiceWorker.deliverPushMessage", {
+        origin: site.url.href,
+        registrationId: await registered,
+        data: JSON.stringify({ id: "m1", body: words, url: "/tracking" }),
+      });
+      const late = new Promise<never>((_, fail) => {
+        timer = setTimeout(
+          () => fail(Error(`5 seconds after the message: Chrome showed ${displayed.length} notifications, and the worker had ${completed ? "" : "not "}finished with it`)),
+          5000
+        );
+      });
+      const read = finished.then(() =>
+        page.evaluate(async () => {
+          const all = await (await navigator.serviceWorker.ready).getNotifications();
+          return all.map((n) => ({ title: n.title, body: n.body, data: n.data }));
+        })
+      );
+      shown = await Promise.race([read, late]);
+    } finally {
+      clearTimeout(timer);
+      devtools.off("BackgroundService.backgroundServiceEventReceived", heard);
+    }
+    // Everything that was on the screen, also what another notification replaced at once.
+    expect(displayed).toEqual([{ Title: "Tempo", Body: PUSH_LINE }]);
     expect(shown).toEqual([{ title: "Tempo", body: PUSH_LINE, data: null }]);
     expect(JSON.stringify(shown)).not.toContain("clinic");
     expect(await reachDoes("look")).toBe(false);

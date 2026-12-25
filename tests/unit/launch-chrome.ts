@@ -9,8 +9,19 @@ import { type Browser, chromium, type LaunchOptions } from "@playwright/test";
 import childProcess from "node:child_process";
 import { existsSync } from "node:fs";
 
-/** Every child started here, until this process ends. Letting one go is what does the damage. */
+/** Every Chrome started here, until this process ends. Letting one go is what does the damage. */
 const held: unknown[] = [];
+
+// Playwright does not hand out the process it starts, so it is noted while it starts. Starts can overlap: they share
+// one wrapper, and the last one to settle puts the original back.
+let starting = 0;
+let spawn: typeof childProcess.spawn;
+const noted = ((...args: Parameters<typeof spawn>) => {
+  const child = spawn(...args);
+  // Only a browser of Playwright has the two extra pipes.
+  if (Array.isArray(args[1]) && args[1].includes("--remote-debugging-pipe")) held.push(child);
+  return child;
+}) as typeof spawn;
 
 /**
  * Lets Bun finish with children that other files started and dropped, while the numbers are still free.
@@ -20,19 +31,16 @@ export const clearOldPipes = () => Bun.gc(true);
 
 export async function launchChrome(options: LaunchOptions): Promise<Browser> {
   clearOldPipes();
-  const spawn = childProcess.spawn;
-  // Playwright does not hand out the process it starts, so it is noted while it starts.
-  childProcess.spawn = ((...args: Parameters<typeof spawn>) => {
-    const child = spawn(...args);
-    held.push(child);
-    return child;
-  }) as typeof spawn;
+  if (starting++ === 0) {
+    spawn = childProcess.spawn;
+    childProcess.spawn = noted;
+  }
   try {
     return await chromium.launch({
       executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync),
       ...options,
     });
   } finally {
-    childProcess.spawn = spawn;
+    if (--starting === 0) childProcess.spawn = spawn;
   }
 }
