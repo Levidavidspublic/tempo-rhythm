@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 17:00 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 17:03 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,8 @@ TEST LINK moving to 7dc6da7 (a trial: the wave of 16:55 with fix/tempo-dose-smal
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+17:03 MERGED at 5b1fcb6 (train 34): cloud/speed 7b03437 (Opus PASS in Cloudroom). Every line true on the first run in 439 s: 6296 tests, 654 walk PASS, 35 fixtures. Requests of the walk ask without compression from now on; branches take it with their next merge of the wave.
+  IN THE MERGE CHECK (train 35): fix/tempo-dose-small f5a7278, its last look runs beside it.
 17:00 medicine safety: fix/tempo-dose-small f5a7278 DONE in one try (Opus): the person's own line is put there by code, the time guard is gone, one function makes a text plain. Started together: Astra's last look, the trial with the real model on the link, and its place in the merge check (train 35, right behind cloud/speed). FOR THE CLOUD LEAD: the function names stayed, only isQuote is gone.
   delete my account: 79961af DONE (Opus): Settings, Privacy; the admin can delete a person too. Astra's look running. The stand-in of the test link does not know the deletion yet, that comes with the next round. An approved address may sign up again and starts empty.
   pages: last round done at 9b46cb5 (Astra), Opus last look running.
