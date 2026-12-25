@@ -3,10 +3,10 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:48  STATE building
-CREDITS 41354 plan left (1138 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:50  STATE building
+CREDITS 41256 plan left (1236 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
-  cloud/habits-small   bf95c7dd in review (Codex gpt-6.3-astra); beside it the builder (Opus 5.6) adds 20261227120000_habits-keep-tick.sql  try 1 of 3
+  cloud/habits-small   bf95c7dd review FAIL 5 (Codex gpt-6.3-astra), repair and the allowed migration running (Opus 5.6)  try 2 of 3
   cloud/capture-small  8b6b88e5 repaired (Codex gpt-6.3-astra), second look by Opus 5.6 running  try 2 of 3
   cloud/guide          e16c74ad review FAIL 4 (Opus 5.6), repair and the real model running (Codex gpt-6.3-astra)  try 2 of 3
   cloud/agents-b       e4b673b9 built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
@@ -20,6 +20,7 @@ NEEDS THE SUPERVISING CHAT  cloud/rooms-small cannot keep its promise inside roo
   a  apps/web/components/rooms/RoomView.tsx, only send(): one id for each thing the person sends, kept for a retry. Today the browser sends none, so the server cannot tell a retry from the same words sent twice
   b  one migration with its undo, proposal 20261227130000_rooms-once.sql: the message is saved once for each id (in the database, so also with two server processes), and a turn of an agent has an id, so that Stop, a late answer and the state change only their own turn
   Without b, two server processes still save twice (the builder's test shows it), and a dead agent shows "working" for up to 7 minutes. With b most of the 300 added lines in rooms.ts can go again: I would have it rebuilt smaller on the database, not merged as it is
+NEEDS THE SUPERVISING CHAT  one more line in 20261227120000_habits-keep-tick.sql: before_count := coalesce(prev.total, case when tick.id is null then 0 else 1 end), today "else target". A tick from before amounts were saved is listed as 1, but "+ 1" starts from the goal: with the goal raised to 3 the shown 1 becomes 4, and Undo gives 3. Expected 2, then 1. The builder keeps this commit back until the yes
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 FAIL 11 fix/tempo-fast-checks 69535a82: can a step or a test go missing, or count as passed, without having run? Yes. Lines are of docs/contracts/ci/run.sh unless named. "Lead" = I read or tried it too
   New, the old way caught these:
@@ -43,6 +44,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:50 habits-small bf95c7dd: Codex FAIL 5: an unchanged save hides that another tab changed the day (new); an old tick jumps from 1 to 4; "+ 1" is announced as a switch that is off; a habit made over midnight stays hidden on a small day; a habit chosen by name is not kept in view. Point 1 held: the midnight fault was seen in the base at both widths and is gone
 12:48 habits-small: the allowed migration is being built, with its four conditions, as commits of its own
 12:48 Told that the counter-test of the faster checks ended in FAIL as it should. That shows it catches that case. The 11 cases above are other ones and stay open at 69535a82, so cloud/speed still waits
 12:47 rooms-small 7be31250: BLOCKED at two files outside its row, see NEEDS. Inside its row: 128 to 137 tests, rooms walk 38 PASS 0 FAIL (the builder's own numbers)
