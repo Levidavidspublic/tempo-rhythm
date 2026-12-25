@@ -214,19 +214,15 @@ export const steps: AreaStep[] = [{
     await page.locator(".habit-row").filter({hasText:"Water"}).getByText("Undo").click();
     await page.getByText(/1 of 4 glasses/).waitFor();
     await count(water,1);
-    // Hold the add response until Undo has been pressed on the existing partial row.
+    // Click in one browser task so the add response cannot arrive before Undo.
     const addResponse = page.waitForResponse(r=>r.url().endsWith("/api/flow/habits") && r.request().postDataJSON().op==="add");
-    let release!: () => void;
-    const held = new Promise<void>(resolve=>{release=resolve;});
-    await page.route("**/api/flow/habits",async route=>{
-      const response = await route.fetch();
-      await held;
-      await route.fulfill({response});
-    },{times:1});
-    await button("Water + 1").click();
     const undone = page.waitForResponse(r=>r.url().endsWith("/api/flow/habits") && r.request().postDataJSON().op==="undo");
-    await button("Water Undo").click();
-    release();
+    await expect(button("Water Undo")).toBeEnabled();
+    await button("Water + 1").evaluate(add=>{
+      const undo = add.closest(".habit-row")!.querySelector<HTMLButtonElement>('[aria-label="Water Undo"]')!;
+      (add as HTMLButtonElement).click();
+      undo.click();
+    });
     assert.equal((await addResponse).status(),200);
     assert.equal((await undone).status(),200);
     await count(water,1);
@@ -257,7 +253,7 @@ export const steps: AreaStep[] = [{
     await expect(past).toHaveValue("1");
     const pastTotal = async () => {
       const [row] = await rows`select total from habit_entries where habit_id=${water}
-        and local_date=${date} order by sequence_id desc limit 1`;
+        and local_date=${date} and action in ('add','undo','history') order by sequence_id desc limit 1`;
       return row.total;
     };
     assert.equal(await pastTotal(),1);
