@@ -473,12 +473,14 @@ export const steps: AreaStep[] = [
       // What the pretend model says it got about labels, read back from the saved card.
       const planned = async () => {
         const [task] = await w.rows`insert into tasks(user_id,title,status,priority,time_estimate,created_at,updated_at) values(${user.id},'Buy twine','todo','high',10,9,9) returning id`;
-        const { status, data } = await call(w, "plan_day", { date: cal.date(), text: "Each morning I print labels. Say what you got about labels" });
-        assert.equal(status, 200);
-        const got = (await waiting(w)).map((card) => card.why);
-        for (const p of data.proposals) await w.api("coach", "proposals.reject", { id: p.id });
-        await w.rows`update tasks set deleted_at = 1 where id = ${task.id}`;
-        return got.filter((why) => why?.startsWith("Got: "));
+        try {
+          assert.equal((await call(w, "plan_day", { date: cal.date(), text: "Each morning I print labels. Say what you got about labels" })).status, 200);
+          return (await waiting(w)).map((card) => card.why).filter((why) => why?.startsWith("Got: "));
+        } finally {
+          // Also after a failure, so the next steps find the day as it was.
+          await w.rows`update flow_proposals set status = 'rejected' where user_id = ${user.id} and status = 'pending'`;
+          await w.rows`update tasks set deleted_at = 1 where id = ${task.id}`;
+        }
       };
       const right = ["Got: I print 102 labels each morning"];
       assert.deepEqual(await planned(), right);
