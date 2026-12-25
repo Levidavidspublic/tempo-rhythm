@@ -2,7 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, expect as check } from "@playwright/test";
+import { expect as check } from "@playwright/test";
+import { launchChrome } from "./launch-chrome";
 
 async function launchFixture() {
   const web = join(import.meta.dir, "../../apps/web");
@@ -36,7 +37,7 @@ async function launchFixture() {
   ]);
   if (!bundle.success) throw Error(bundle.stderr.toString());
   const css = await Bun.file(join(web, "components/flow/areas/coach.css")).text();
-  const browser = await chromium.launch({
+  const browser = await launchChrome({
     executablePath: Bun.which("chromium") ?? undefined,
     args: ["--no-sandbox"],
   });
