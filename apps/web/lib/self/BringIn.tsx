@@ -643,7 +643,7 @@ export function BringIn() {
                 <span>
                   {times[at]}: {inside(item)}
                 </span>
-                <Button onClick={() => undo([item.id])}>Undo</Button>
+                <Button disabled={saving} onClick={() => undo([item.id])}>Undo</Button>
               </li>
             ))}
           </ul>

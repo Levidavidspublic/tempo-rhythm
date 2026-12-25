@@ -1030,7 +1030,8 @@ export const steps: AreaStep[] = [
       await fits(w);
       const standing = async () => Number((await w.rows`select count(*) as n from self_imports where user_id = ${user.id} and undone_at is null`)[0].n);
       await summary(w, "Earlier imports").click();
-      for (let left = 2; left > 0; left--) {
+      for (const brought of ["2,001 memories", "2,000 memories"]) {
+        await expect(page.locator(".self-imports li").first()).toContainText(brought, { timeout: 60000 });
         const before = await standing();
         await page.locator(".self-imports li button").first().click();
         await expect.poll(standing, { timeout: 60000 }).toBe(before - 1);
