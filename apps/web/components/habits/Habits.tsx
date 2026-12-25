@@ -200,6 +200,14 @@ function Practice() {
   return <Overview simple data={{day,items,removed:[],mood:null,keep:null,seen:null,blocks:[]}} record={record} />;
 }
 
+/** A broken answer counts as no answer: the screen says so and offers to load again. */
+function whole(next: Journal) {
+  const sound = Array.isArray(next?.items) && Array.isArray(next.removed) && Array.isArray(next.blocks) &&
+    next.items.every((h) => h?.id && typeof h.name === "string" && h.history && typeof h.history === "object");
+  if (!sound) throw new Error("Broken answer");
+  return next;
+}
+
 function JournalScreen() {
   const { rows, screen } = useFlow();
   const [data, set] = useState<Journal>();
@@ -208,7 +216,7 @@ function JournalScreen() {
   const refresh = useCallback(async () => {
     const n = ++sequence.current;
     try {
-      const next = await request<Journal>("list");
+      const next = whole(await request<Journal>("list"));
       if (sequence.current === n) set(next);
     } catch {
       if (sequence.current === n) report("Could not load habits. Try again.");

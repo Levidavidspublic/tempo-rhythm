@@ -122,12 +122,13 @@
 }
 
 /* ---- Today: two sheets on the desk ------------------------------------------------------- */
-.tf[data-tempo-flow][data-screen="today"] .content {
-  position: relative;
+.tf[data-tempo-flow][data-screen="today"] {
   --sheet:
     inset 0 1px 0 color-mix(in srgb, var(--tp-input) 90%, transparent),
     inset 0 -1px 0 color-mix(in srgb, var(--tp-line-strong) 40%, transparent), var(--tp-shadow-lift);
-  --hand: 5px 7px 5px 8px / 7px 5px 8px 5px;
+}
+.tf[data-tempo-flow][data-screen="today"] .content {
+  position: relative;
 }
 .tf[data-tempo-flow][data-screen="today"] .content section:not([data-slot], .reach-card) {
   padding: 0;
@@ -138,17 +139,22 @@
 .tf[data-tempo-flow][data-screen="today"] .content small {
   font: 400 0.9em / 1.4 var(--tp-font-sans);
 }
+/* The date, and the feeling beside it. Where they do not fit on one line the feeling goes under the date. */
 .tf[data-tempo-flow][data-screen="today"] .page-head {
-  grid-template-columns: auto auto 1fr;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0 10px;
+  gap: 0 16px;
   margin: 0;
-  min-height: 44px;
+  /* No smallest height of its own: with one, the page could squeeze two lines into it. */
+  flex: none;
 }
 .tf[data-tempo-flow][data-screen="today"] .page-head .display {
-  grid-row: 2;
-  grid-column: 1 / -1;
+  margin-inline-end: auto;
   font-size: 2.24em;
+}
+.tf[data-tempo-flow][data-screen="today"] .day-slot:empty {
+  display: none;
 }
 .tf[data-tempo-flow][data-screen="today"] .page-head .tag {
   padding: 0;
@@ -158,15 +164,13 @@
   font-weight: 400;
 }
 .tf[data-tempo-flow][data-screen="today"] .day-mood {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 20px;
-  inset-inline-end: 14px;
+  align-items: flex-start;
+}
+.tf[data-tempo-flow][data-screen="today"] .day-feeling {
+  padding-inline: 2px;
 }
 .tf[data-tempo-flow][data-screen="today"] .day-mood > small {
   max-width: 17rem;
-  text-align: end;
-  background: var(--tp-paper);
 }
 .tf[data-tempo-flow] :is(.today-main, .today-rest, .day-shape, .today-day) {
   display: flex;
@@ -206,7 +210,7 @@
   margin-block: 4px 2px;
 }
 .tf[data-tempo-flow] .coach-says .mascot {
-  width: 62px;
+  width: 48px;
 }
 .tf[data-tempo-flow] .coach-says p {
   max-width: 36em;
@@ -279,7 +283,8 @@
 .tf[data-tempo-flow] .today-facts {
   font-size: 0.9em;
 }
-.tf[data-tempo-flow] .day-start {
+/* The shell gives a card a light upper edge. On this paper it would look open, so all four sides are one line. */
+.tf[data-tempo-flow] .day-start.day-start {
   flex-direction: row;
   align-items: center;
   flex-wrap: wrap;
@@ -383,6 +388,9 @@
 .tf[data-tempo-flow] .day-ideas {
   align-items: flex-start;
   gap: 10px;
+}
+.tf[data-tempo-flow][data-screen="today"] .day-ideas > button {
+  padding-inline: 4px;
 }
 .tf[data-tempo-flow] .day-ideas > div {
   width: 100%;
@@ -721,56 +729,44 @@
   align-self: flex-start;
 }
 
+/* Two sheets beside each other, as in the drawing. The left one is the paper of the menu itself, made less wide:
+   it lies still, and the page scrolls on it. The day is the other sheet. A small day has the whole paper. */
 @container today-page (min-width: 940px) {
-  .tf[data-tempo-flow][data-screen="today"] .content {
+  .tf[data-tempo-flow][data-screen="today"]:not(.auth, [data-plain="true"], :has(.today-small)) main::before {
+    inset-inline-end: 410px;
+    box-shadow: var(--sheet);
+  }
+  .tf[data-tempo-flow][data-screen="today"]:not(.auth, :has(.today-small)) .content {
+    --inner: clamp(20px, 3vw, 42px);
     display: grid;
     grid-template-columns: minmax(0, 1fr) 372px;
     grid-template-rows: repeat(8, auto) 1fr;
     gap: 0 20px;
-    max-width: 1240px;
-    width: calc(100% - 40px);
-    margin: 4px auto 12px;
-    padding: 0;
+    margin-inline-end: 0;
+    padding: 0 18px 0 0;
     border: 0;
-    background: none;
+    border-radius: 18px 0 0 18px;
     box-shadow: none;
   }
-  /* The left sheet stands behind everything in the first column. */
-  .tf[data-tempo-flow][data-screen="today"] .content::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    grid-column: 1 / 2;
-    grid-row: 1 / -1;
-    z-index: -1;
-    border-radius: 18px;
-    background: var(--tp-paper);
-    box-shadow: var(--sheet);
-  }
-  .tf[data-tempo-flow][data-screen="today"] .content {
-    isolation: isolate;
-  }
-  .tf[data-tempo-flow][data-screen="today"] .content > fieldset {
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .content > fieldset {
     display: contents;
   }
-  .tf[data-tempo-flow][data-screen="today"]
-    :is(.page-head, .content > :is(.alert, .undo, output:not(.saved)), .today-main, .today-rest) {
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) :is(.content > :not(fieldset, .saved), .today-main, .today-rest) {
     grid-column: 1;
-    margin-inline: 40px;
+    margin-inline: var(--inner);
   }
-  .tf[data-tempo-flow][data-screen="today"] .page-head {
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .page-head {
     grid-row: 1;
-    padding-block-start: 12px;
+    padding-block-start: var(--inner);
   }
-  .tf[data-tempo-flow][data-screen="today"] .day-mood {
-    inset-block-start: 18px;
-    inset-inline-end: 422px;
-  }
-  .tf[data-tempo-flow] .today-main {
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .today-main {
     padding-block: 10px 20px;
   }
-  .tf[data-tempo-flow] .today-rest {
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .today-rest {
     padding-block-end: 32px;
+  }
+  .tf[data-tempo-flow][data-screen="today"] :is(.page-head, .today-main, .today-rest) {
+    max-width: 860px;
   }
   .tf[data-tempo-flow][data-screen="today"] .content section.today-day {
     grid-column: 2;
@@ -778,7 +774,7 @@
     align-self: start;
     position: sticky;
     top: 0;
-    max-height: calc(100dvh - 72px);
+    max-height: calc(100dvh - 74px);
     padding: 16px 8px 8px 20px;
     border-radius: 18px;
     background: var(--tp-paper);
@@ -792,6 +788,9 @@
   }
 }
 @container today-page (width < 940px) {
+  .tf[data-tempo-flow][data-screen="today"] .page-head {
+    margin-block-end: -10px;
+  }
   .tf[data-tempo-flow] .today-day {
     padding-block-start: 0;
   }
@@ -812,10 +811,6 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .tf[data-tempo-flow][data-screen="today"] .day-mood {
-    inset-block-start: 12px;
-    inset-inline-end: 8px;
-  }
   .tf[data-tempo-flow][data-screen="today"] .page-head .display {
     font-size: 1.82em;
   }
@@ -823,7 +818,7 @@
     gap: 12px;
   }
   .tf[data-tempo-flow] .coach-says .mascot {
-    width: 48px;
+    width: 38px;
   }
   .tf[data-tempo-flow] .coach-says p {
     font-size: 1.12em;

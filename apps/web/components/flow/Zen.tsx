@@ -105,6 +105,8 @@ export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
           {date}
         </time>
         <span className="tag">Daily</span>
+        {/* Today puts the feeling here, so it can never lie on the date. */}
+        <div className="day-slot" />
       </div>
     );
   }

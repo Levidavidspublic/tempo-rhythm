@@ -39,6 +39,12 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 
 **B8.** S1: `range`, an operation that was there, reads the day on the screen's clock when the plan has another one. The first step then shows on a small day too. S2: a walk step moves a block by keyboard with two zones. A small day waits while a form is open, also when the answer to a low mood comes late, and says so.
 
+## Together with the menu
+
+- **One paper.** From 940 pixels of page (not of window) Today has two sheets, as in the drawing. The left one is the menu's own paper, made less wide; it lies still and the page scrolls on it. The day is the other. Below that, with the coach open for example, and on a small day, Today lies on the menu's paper like every screen. `useOneColumn` counts the same 940.
+- **The feeling** goes into the place that the page's head keeps for it (`day-slot` in `Zen.tsx`). It stands beside the date, or under it when both do not fit. It can never lie on it.
+- **One list that fails** says so in its own place (`Safe.tsx` round messages and habits, and a check of the answer in `Habits.tsx`). The rest of Today stays.
+
 ## What moved
 
 | Before | Now |

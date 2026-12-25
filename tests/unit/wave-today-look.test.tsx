@@ -290,7 +290,7 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only }) => {
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, zone = "Asia/Jerusalem", cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -339,8 +339,8 @@ const fixture = `
         }
       }
       if (u.endsWith("/coach")) return J({ firstStep: "Find the envelope.", minutes: 1 });
-      if (u.endsWith("/habits")) return J({ day, items: empty ? [] : [{ id: "h", version: 1, name: "Walk", cadence: "daily", amount: null, unit: null, part: null, days: null, after: null, history: {} }], removed: [], keep: null, seen: null, mood: null, blocks: [] });
-      if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach ? (window.state.reach ?? reach).map((r, i) => ({ id: "r" + i, state: "sent", dueAt: r.sentAt, targetId: null, ...r })) : window.state.message ? [{ id: "r", kind: "morning", body: "Good morning.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: null }] : [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
+      if (u.endsWith("/habits")) return J(habits ?? { day, items: empty ? [] : [{ id: "h", version: 1, name: "Walk", cadence: "daily", amount: null, unit: null, part: null, days: null, after: null, history: {} }], removed: [], keep: null, seen: null, mood: null, blocks: [] });
+      if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach ? (window.state.reach ?? reach).map((r, i) => r && ({ id: "r" + i, state: "sent", dueAt: r.sentAt, targetId: null, ...r })) : window.state.message ? [{ id: "r", kind: "morning", body: "Good morning.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: null }] : [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
       return J({});
     };
     // What is saved, on the person's clock.
@@ -1042,5 +1042,98 @@ describe("Today on the screen", () => {
     await button("Tomorrow").click();
     await seen(page.getByText("Bank", { exact: true })).toHaveCount(0);
     await close();
+  }, 60000);
+});
+
+describe("Today and the menu are one page", () => {
+  for (const theme of ["light", "dark"])
+    test(`the date and the feeling never touch, in ${theme}`, async () => {
+      await Promise.all([320, 360, 390, 430, 768, 1280].map(async (width) => {
+        const { page, feel, close } = await show({ theme }, width);
+        await page.locator(".today-three li").first().waitFor();
+        for (const [date, feeling] of [["Wednesday 30 September", null], ["יום רביעי, 30 בספטמבר", null], ["Wednesday 30 September", "Very good"], ["Friday 1 May", "Low"]] as const) {
+          if (feeling === "Low") await feel("Good");
+          else if (feeling) await feel(feeling);
+          const boxes = await page.evaluate((date) => {
+            const time = document.querySelector(".page-head time")!;
+            time.firstChild!.nodeValue = date;
+            const words = document.createRange(); words.selectNodeContents(time);
+            const button = document.querySelector(".day-feeling")!.getBoundingClientRect();
+            return { lines: [...words.getClientRects()].map((r) => r.toJSON()), button: button.toJSON(), coach: document.querySelector(".coach-says")!.getBoundingClientRect().top, sideways: document.documentElement.scrollWidth - innerWidth };
+          }, date);
+          for (const line of boxes.lines) {
+            const b = boxes.button;
+            expect([width, date, line.right <= b.left || b.right <= line.left || line.bottom <= b.top + 1 || b.bottom <= line.top]).toEqual([width, date, true]);
+            expect(line.right).toBeLessThanOrEqual(width);
+          }
+          expect(boxes.button.right).toBeLessThanOrEqual(width);
+          expect(boxes.button.bottom).toBeLessThanOrEqual(boxes.coach + 6);
+          expect(boxes.sideways).toBe(0);
+        }
+        await close();
+      }));
+    }, 90000);
+
+  for (const width of [1280, 1366])
+    test(`one paper with one left edge at ${width}, and four sides on the small step`, async () => {
+      const { page, close } = await show({}, width);
+      await page.locator(".today-day").waitFor();
+      const look = () => page.evaluate(() => {
+        const main = document.querySelector("main")!;
+        const paper = getComputedStyle(main, "::before");
+        const box = main.getBoundingClientRect();
+        const content = document.querySelector(".content")!;
+        const step = getComputedStyle(document.querySelector(".day-start")!);
+        return {
+          own: getComputedStyle(content, "::before").content,
+          paper: { left: box.left + parseFloat(paper.left), top: box.top + parseFloat(paper.top), right: box.right - parseFloat(paper.right), bottom: box.bottom - parseFloat(paper.bottom) },
+          content: content.getBoundingClientRect().toJSON(), date: document.querySelector(".page-head time")!.getBoundingClientRect().toJSON(),
+          main: document.querySelector(".today-main")!.getBoundingClientRect().toJSON(), day: document.querySelector(".today-day")!.getBoundingClientRect().toJSON(),
+          sides: new Set([step.borderTopColor, step.borderRightColor, step.borderBottomColor, step.borderLeftColor]).size, wide: step.borderTopWidth,
+        };
+      });
+      const a = await look();
+      expect(a.own).toBe("none");
+      expect(a.content.left).toBe(a.paper.left);
+      expect(a.content.bottom).toBeCloseTo(a.paper.bottom, 0);
+      expect(a.main.right).toBeLessThan(a.paper.right);
+      expect(a.day.left).toBeGreaterThan(a.paper.right);
+      expect(a.day.top).toBeCloseTo(a.paper.top, 0);
+      expect(a.day.bottom).toBeLessThanOrEqual(a.paper.bottom + 1);
+      expect([a.sides, a.wide]).toEqual([1, "1px"]);
+      // As much room above the first words as on Tasks.
+      const room = a.date.top - a.paper.top;
+      await page.evaluate(() => (window as Win).go("/tasks"));
+      await page.locator("[data-screen=tasks] fieldset").waitFor();
+      const tasks = await page.evaluate(() => {
+        const main = document.querySelector("main")!;
+        return document.querySelector(".page-head")!.getBoundingClientRect().top - main.getBoundingClientRect().top - parseFloat(getComputedStyle(main, "::before").top);
+      });
+      expect(Math.abs(room - tasks)).toBeLessThanOrEqual(8);
+      await close();
+    }, 60000);
+
+  test("with the coach beside it the day goes under the three things, in parts", async () => {
+    const { page, button, close } = await show({}, 1280);
+    await seen(page.locator(".rule-day")).toHaveAttribute("data-parts", "false");
+    await button("Coach panel").click();
+    await seen(page.locator(".rule-day")).toHaveAttribute("data-parts", "true");
+    await seen(page.locator(".rule-part h3").first()).toBeVisible();
+    const [main, day] = [(await page.locator(".today-main").boundingBox())!, (await page.locator(".today-day").boundingBox())!];
+    expect(day.y).toBeGreaterThan(main.y + main.height - 1);
+    await button("Close coach").click();
+    await seen(page.locator(".rule-day")).toHaveAttribute("data-parts", "false");
+    await close();
+  }, 60000);
+
+  test("a broken answer about habits or messages takes nothing else away", async () => {
+    await Promise.all([{ habits: {} }, { habits: { items: [{ id: "h", name: "Walk" }], removed: [], day: "x" } }, { habits: [] }, { reach: [null] }].map(async (broken) => {
+      const { page, close } = await show(broken, 390);
+      await seen(page.locator(".today-three > .today-list > li")).toHaveCount(3);
+      await seen(page.locator(".today-day")).toBeVisible();
+      await seen(page.getByRole("heading", { name: "Habits" })).toBeVisible();
+      await seen(page.locator(".today-rest").getByRole("alert")).toContainText("habits" in broken ? /habits/ : /messages/);
+      await close();
+    }));
   }, 60000);
 });

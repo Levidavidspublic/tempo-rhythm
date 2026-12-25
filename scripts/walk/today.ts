@@ -1121,6 +1121,61 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "the date and the feeling never touch",
+    needs: ["edit title on Plan"],
+    async run({ page, width, flow, rows, user }) {
+      const { preference: zone, date } = suggestionClocks.get(page)!;
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      const view = page.viewportSize()!;
+      const [plan] = await rows`select id,mood,mode from day_plans where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+      for (const [mood, mode] of [[null, "normal"], [5, "normal"], [1, "small"]] as const) {
+        await rows`update day_plans set mood=${mood},mode=${mode} where id=${plan.id}`;
+        await flow("today");
+        await expect(feeling(page)).toHaveText(mood === null ? "How are you feeling?" : mood === 5 ? "Feeling very good" : "Feeling very low");
+        for (const wide of width === 390 ? [390, 320, 360, 430] : [1280, 1366]) {
+          await page.setViewportSize({ width: wide, height: view.height });
+          for (const longest of [false, true]) {
+            const found = await page.evaluate((longest) => {
+              const time = document.querySelector(".page-head time")!;
+              const was = time.firstChild!.nodeValue;
+              if (longest) time.firstChild!.nodeValue = "Wednesday 30 September";
+              const words = document.createRange();
+              words.selectNodeContents(time);
+              const button = document.querySelector(".day-feeling")!.getBoundingClientRect();
+              const apart = [...words.getClientRects()].every((r) =>
+                r.right <= button.left || r.bottom <= button.top + 1 || r.top >= button.bottom || r.left >= button.right);
+              const coach = document.querySelector(".coach-says")!.getBoundingClientRect().top;
+              time.firstChild!.nodeValue = was;
+              return { apart, inside: button.right <= innerWidth, above: button.bottom <= coach + 6, sideways: document.documentElement.scrollWidth <= innerWidth };
+            }, longest);
+            assert.deepEqual(found, { apart: true, inside: true, above: true, sideways: true }, `at ${wide}`);
+          }
+        }
+        await page.setViewportSize(view);
+      }
+      await rows`update day_plans set mood=${plan.mood},mode=${plan.mode} where id=${plan.id}`;
+    },
+  },
+  {
+    name: "a broken answer about habits leaves the rest of Today",
+    needs: ["edit title on Plan"],
+    async run({ page, width, flow, rows, user }) {
+      const { date } = suggestionClocks.get(page)!;
+      await rows`update day_plans set mood=4,mode='normal' where user_id=${user.id} and local_date=${date}`;
+      const [habit] = await rows`insert into habits(user_id,name,cadence,created_at,updated_at) values(${user.id},${"Stretch" + width},'daily',1,1) returning id`;
+      await page.route("**/api/flow/habits", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
+      await flow("today").catch(() => {});
+      await expect(page.locator(".today-rest").getByRole("alert")).toContainText("Could not load habits.");
+      await expect(page.locator(".today-three li").first()).toBeVisible();
+      await expect(page.locator(".today-day")).toBeVisible();
+      await page.unroute("**/api/flow/habits");
+      await page.locator(".today-rest").getByRole("button", { name: "Reload", exact: true }).click();
+      await expect(page.locator(".today-rest").getByText("Stretch" + width, { exact: true })).toBeVisible();
+      await expect(page.locator(".today-rest").getByRole("alert")).toHaveCount(0);
+      await rows`update habits set deleted_at=1 where id=${habit.id}`;
+    },
+  },
+  {
     name: "a message line only with a message",
     needs: ["edit title on Plan"],
     async run({ page, width, user, rows, flow, button, api }) {

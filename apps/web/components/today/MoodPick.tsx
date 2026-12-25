@@ -1,8 +1,18 @@
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "../flow/ui";
 import { feelings } from "./coach-word";
+
+const useSlot = typeof window === "undefined" ? () => {} : useLayoutEffect;
+
+/** Beside the date at the top of the page, or under it when there is no room. */
+export function BesideDate({ children }: { children: ReactNode }) {
+  const [slot, set] = useState<Element | null>(null);
+  useSlot(() => set(document.querySelector(".page-head .day-slot")), []);
+  return slot ? createPortal(children, slot) : children;
+}
 
 /** What is known about the day, out of the way: behind the feeling. Practice has no feelings, only this. */
 export function AboutDay({ children }: { children: ReactNode }) {

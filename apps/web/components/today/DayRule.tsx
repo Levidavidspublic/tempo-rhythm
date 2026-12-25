@@ -43,8 +43,16 @@ const under = (width: string) => {
   };
   return () => useSyncExternalStore(watch, () => matchMedia(media).matches, () => false);
 };
-/** One column: a phone, a tablet, or a small window. */
-export const useOneColumn = under("1179px");
+const page = () => document.querySelector<HTMLElement>(".tf main");
+const watchPage = (change: () => void) => {
+  const watch = new ResizeObserver(change);
+  const main = page();
+  if (main) watch.observe(main);
+  return () => watch.disconnect();
+};
+/** One column: a phone, a tablet, or a page that shares the window with the coach. The same 940 as in today.css. */
+export const useOneColumn = () =>
+  useSyncExternalStore(watchPage, () => (page()?.clientWidth ?? innerWidth) < 940, () => false);
 export const usePhone = under("640px");
 
 /**

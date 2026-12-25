@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
-import { AboutDay } from "@/components/today/MoodPick";
+import { AboutDay, BesideDate } from "@/components/today/MoodPick";
 import type { RuleItem } from "@/components/today/rule";
+import { Safe } from "@/components/today/Safe";
 import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
 import { threeThings } from "@/components/today/three";
 import { useMessage } from "@/components/today/use-message";
@@ -186,7 +187,7 @@ export function Today() {
       {known.map((words, i) => <p key={i} dir="auto">{words}</p>)}
     </div>
   );
-  const mood = mock ? about && <AboutDay>{about}</AboutDay> : feeling(about);
+  const mood = <BesideDate>{mock ? about && <AboutDay>{about}</AboutDay> : feeling(about)}</BesideDate>;
   const line = (task: Task) => (
     <TaskLine key={task._id} task={task} draw={struck.includes(task._id)}
       finished={() => strike((old) => [...old, task._id])}>
@@ -235,7 +236,7 @@ export function Today() {
             )}
           </div>
         )}
-        <div ref={waiting.ref} className="today-message" hidden={!message || !opens}><Reminders /></div>
+        <div ref={waiting.ref} className="today-message" hidden={!message || !opens}><Safe what="the messages"><Reminders /></Safe></div>
         {extra && <ul className="today-list">{arrived.map((t) => <TaskLine key={t._id} task={t} />)}</ul>}
         <p className="quiet today-whole">
           Everything else is still here.{" "}
@@ -357,11 +358,11 @@ export function Today() {
         <Links to={column ? ["dump", "tracking", "calendar", "daily", "weekly"] : ["calendar", "daily", "weekly"]} />
       </section>
       <div className="today-rest">
-        <Reminders />
+        <Safe what="the messages"><Reminders /></Safe>
         {proposals}
         <section>
           <h2>Habits</h2>
-          <HabitStrip />
+          <Safe what="your habits"><HabitStrip /></Safe>
           <To screen="habits" className="link" />
         </section>
       </div>
