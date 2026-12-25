@@ -126,7 +126,7 @@ test("caret follows a split into a checklist even before existing text", () => {
 	}
 });
 
-import { createPageEditor, pageMarkdown, pagePaste } from "../../apps/web/components/flow/editor/page-editor";
+import { checklistSelection, clipboardPaste, createPageEditor, pageMarkdown, pagePaste } from "../../apps/web/components/flow/editor/page-editor";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 
 const task = tempoFence(newTaskBlock("Call"));
@@ -279,3 +279,310 @@ test("drag guard distinguishes task selections from ordinary text", async () => 
 		await editor.destroy();
 	}
 });
+
+import { emptyPage } from "../../apps/web/lib/insforge/flow/markdown";
+import { parseTempoBlocks } from "@tempo/utils";
+
+test("doubling a page keeps one header, both paragraphs and independent tasks", () => {
+	const header = emptyPage("plain");
+	const page = header + "Morning\n" + task;
+	const saved = uniqueTaskIds(page + page);
+	expect(saved.startsWith(header)).toBe(true);
+	expect(saved.match(/Morning/g)).toHaveLength(2);
+	expect(saved.match(/page-meta/g)).toHaveLength(1);
+	expect(parseTempoBlocks(saved).filter(p => p.kind === "valid")).toHaveLength(3);
+	const other = uniqueTaskIds(page + header.replace("plain", "weekly") + "Evening");
+	expect(other).toContain("weekly");
+	expect(other.match(/```json/g)).toHaveLength(2);
+	expect(other).toContain("Evening");
+	expect(parseTempoBlocks(other).filter(p => p.kind !== "markdown")).toHaveLength(2);
+	expect(uniqueTaskIds(other)).toBe(other);
+});
+
+test("selected content containing any Tempo atom cannot be dropped into a list", async () => {
+	const editor = await createPageEditor("").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const parse = ctx.get<(s: string) => State["doc"]>("parser");
+			for (const source of [emptyPage("daily"), task.replace("later", "damaged"), task.replace("task", "template")])
+				expect(hasTask(parse("Before\n\n" + source + "After").content)).toBe(true);
+		});
+	} finally {
+		await editor.destroy();
+	}
+});
+
+test("only validated task blocks go to the page save operation", async () => {
+	await pages({
+		u: "owner", op: "save_tasks",
+		input: { noteId: target, title: "Day", before: "", body: task + task.replace("later", "invalid"), dueAt: 1, tasks: ["forged"] },
+		db: async (name, args) => {
+			expect(name).toBe("flow_pages");
+			expect(args.u).toBe("owner");
+			expect(args.a).toMatchObject({ tasks: [{ source: task, block: newTaskFromSource() }] });
+			return {};
+		},
+	});
+	function newTaskFromSource() {
+		return JSON.parse(task.split("\n")[1]);
+	}
+});
+
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { Prose } from "../../apps/web/components/flow/Pages";
+import { Context, type View } from "../../apps/web/components/flow/ui";
+
+test("Preview supplies native checked and unchecked inputs and a copyable task payload", () => {
+	const html = renderToStaticMarkup(
+		createElement(Context.Provider, { value: { rows: { notes: [] } } as unknown as View },
+			createElement(Prose, { body: "- [x] tea\n- [ ] milk\n\n" + task }))
+	);
+	const boxes = html.match(/<input[^>]*>/g)!;
+	expect(boxes).toHaveLength(3);
+	expect(boxes[0]).toContain("checked");
+	expect(boxes[1]).not.toContain("checked");
+	expect(html).toContain("data-tempo=");
+	expect(html).toContain(JSON.parse(task.split("\n")[1]).id);
+});
+
+import * as pageMarkdownTools from "../../apps/web/lib/insforge/flow/markdown";
+
+test("continuing a draft takes a later completion but keeps the local title and every surrounding word", () => {
+	const { mergeTaskChanges } = pageMarkdownTools;
+	const remote = toggleBlock(task, JSON.parse(task.split("\n")[1]).id);
+	const local = "Words\n" + task.replace("Call", "Call home") + "\nTail";
+	expect(mergeTaskChanges(task, remote, local)).toBe("Words\n" + remote.replace("Call", "Call home") + "\nTail");
+	expect(mergeTaskChanges(task, remote, "Cut")).toBe("Cut");
+	expect(mergeTaskChanges(remote, task, remote)).toBe(task);
+});
+
+test("old tasks are identified before assigning a day to newly inserted ones", async () => {
+	const newTask = tempoFence(newTaskBlock("Tea"));
+	await pages({
+		u: "owner", op: "save_tasks",
+		input: { noteId: target, title: "Day", before: task, body: task + newTask, dueAt: 1 },
+		db: async (_, args) => {
+			expect(args.a).toMatchObject({ tasks: [{ existing: true }, { existing: false }] });
+			return {};
+		},
+	});
+});
+
+test("checklist paste at the end of a nonempty item preserves its first check", async () => {
+	const editor = await createPageEditor("- [ ] item").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			let state = ctx.get<State>("editorState");
+			const parse = ctx.get<(s: string) => State["doc"]>("parser");
+			const selection = state.selection.constructor as { near(pos: State["selection"]["$from"]): State["selection"] };
+			state = state.apply(state.tr.setSelection(selection.near(state.doc.resolve(state.selection.$from.end()))));
+			const tr = pagePaste(state, "- [x] tea\n- [ ] milk", null, new Set(), parse)!;
+			expect(tr.doc.children.flatMap(n => n.children.map(i => [i.textContent, i.attrs.checked]))).toEqual([
+				["item", false], ["tea", true], ["milk", false],
+			]);
+		});
+	} finally { await editor.destroy(); }
+});
+
+test("an open slice of one checklist line pastes inline", async () => {
+	const editor = await createPageEditor("- [ ] item").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const state = ctx.get<State>("editorState");
+			const parse = ctx.get<(s: string) => State["doc"]>("parser");
+			const doc = parse("- [x] oat milk");
+			const Selection = state.selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+			const selected = Selection.create(doc, 7, 11);
+			const word = checklistSelection(selected.content(), selected);
+			expect(word.content.firstChild?.isText).toBe(true);
+			expect(word.content.firstChild?.textContent).toBe("milk");
+			const selection = state.selection.constructor as { near(pos: State["selection"]["$from"]): State["selection"] };
+			const end = state.apply(state.tr.setSelection(selection.near(state.doc.resolve(state.selection.$from.end()))));
+			expect(pagePaste(end, "milk", word, new Set(), parse)).toBeNull();
+		});
+	} finally { await editor.destroy(); }
+});
+
+test("the entire text of an item is still an inline selection", async () => {
+	const editor = await createPageEditor("- [x] solo").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const { selection, doc } = ctx.get<State>("editorState");
+			const text = selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+			const line = text.create(doc, selection.$from.start(), selection.$from.end());
+			const copied = checklistSelection(line.content(), line);
+			expect(copied.content.firstChild?.isText).toBe(true);
+			expect(copied.content.firstChild?.textContent).toBe("solo");
+		});
+	} finally { await editor.destroy(); }
+});
+
+for (const offset of [0, 4, 8]) {
+	test("checklist siblings preserve the whole target at offset " + offset, async () => {
+		const editor = await createPageEditor("- [ ] last one\n  - [x] child\n- [ ] solo\n").enableView(false).create();
+		try {
+			editor.action(ctx => {
+				let state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const text = state.selection.constructor as { near(pos: State["selection"]["$from"]): State["selection"] };
+				state = state.apply(state.tr.setSelection(text.near(state.doc.resolve(state.selection.from + offset))));
+				const pasted = "- [x] oat milk\n- [ ] item\n";
+				const tr = pagePaste(state, pasted, null, new Set(), parse)!;
+				const target = "- [ ] last one\n  - [x] child\n";
+				expect(tr.doc.childCount).toBe(1);
+				expect(serialize(tr.doc)).toBe((offset ? target + pasted : pasted + target) + "- [ ] solo\n");
+			});
+		} finally { await editor.destroy(); }
+	});
+}
+
+for (const [name, start, end, expected] of [
+	["itself", 3, 19, "- [x] oat milk\n- [ ] item\n- [ ] last one\n- [ ] solo\n"],
+	["two items", 23, 39, "- [x] oat milk\n- [ ] item\n- [x] oat milk\n- [ ] item\n"],
+	["one item", 23, 31, "- [x] oat milk\n- [ ] item\n- [x] oat milk\n- [ ] item\n- [ ] solo\n"],
+	["one word", 28, 31, "- [x] oat milk\n- [ ] item\n- [ ] last&#x20;\n- [x] oat milk\n- [ ] item\n- [ ] solo\n"],
+] as const) {
+	test("paste two items over " + name, async () => {
+		const editor = await createPageEditor("- [x] oat milk\n- [ ] item\n- [ ] last one\n- [ ] solo\n").enableView(false).create();
+		try {
+			editor.action(ctx => {
+				const state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const text = state.selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+				const selected = state.apply(state.tr.setSelection(text.create(state.doc, start, end)));
+				const tr = pagePaste(selected, "- [x] oat milk\n- [ ] item\n", null, new Set(), parse)!;
+				expect(serialize(tr.doc)).toBe(expected);
+			});
+		} finally { await editor.destroy(); }
+	});
+}
+
+test("copy inside one item keeps the link and all inline marks", async () => {
+	const editor = await createPageEditor("- [x] [shop](https://example.com/x) **bold** *italic* `code`\n").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const { selection, doc } = ctx.get<State>("editorState");
+			const text = selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+			const line = text.create(doc, selection.$from.start(), selection.$from.end());
+			const copied = checklistSelection(line.content(), line);
+			expect(copied.content.eq(line.$from.parent.content)).toBe(true);
+			expect(copied.content.firstChild!.marks[0].attrs.href).toBe("https://example.com/x");
+		});
+	} finally { await editor.destroy(); }
+});
+
+for (const mode of ["copy", "cut"]) {
+	test(mode + " mixed task blocks over selected items", async () => {
+		const editor = await createPageEditor("- [x] oat milk\n- [ ] item\n- [ ] last one\n").enableView(false).create();
+		try {
+			editor.action(ctx => {
+				const state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const text = state.selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+				const selected = state.apply(state.tr.setSelection(text.create(state.doc, 3, 19)));
+				const value = "* [ ] tea\n* [x] jam\n\nBetween\n\n" + task;
+				const payload = parse(task).firstChild!.attrs.payload;
+				const tr = pagePaste(selected, value, parse(value).slice(0), new Set(mode === "cut" ? [payload] : []), parse)!;
+				const pasted = tr.doc.children.find(node => node.type.name === "tempo")!.attrs.payload;
+				expect(pasted === payload).toBe(mode === "cut");
+				expect(serialize(tr.doc)).toBe(value.replace(payload, pasted) + "\n- [ ] last one\n");
+			});
+		} finally { await editor.destroy(); }
+	});
+}
+
+test("selection starting at a child omits the unselected parent tick", async () => {
+	const editor = await createPageEditor("- [x] parent\n  - [ ] kid\n- [ ] item\n").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const { selection, doc } = ctx.get<State>("editorState");
+			const text = selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+			const selected = text.create(doc, 13, doc.content.size - 3);
+			const copied = checklistSelection(selected.content(), selected);
+			expect(copied.content.firstChild!.children.map(item => [item.textContent, item.attrs.checked]))
+				.toEqual([["kid", false], ["item", false]]);
+		});
+	} finally { await editor.destroy(); }
+});
+
+function pasteLines(doc: State["doc"]) {
+	const lines: string[] = [];
+	doc.descendants((node, at, parent) => {
+		if (!node.isTextblock) return;
+		const tick = parent?.attrs.checked;
+		const indent = "  ".repeat(Math.max(0, (doc.resolve(at).depth - 2) / 2));
+		const prefix = tick != null ? (tick ? "[x] " : "[ ] ") : node.type.name === "heading" ? "## " : "";
+		lines.push(indent + prefix + node.textContent);
+	});
+	return lines;
+}
+
+for (const source of ["page", "web", "plain"]) {
+	for (const action of ["copy", "cut"]) {
+		for (const [place, offset] of [
+			["child", 0], ["child", 2], ["child", 5],
+			["paragraph", 0], ["paragraph", 1], ["paragraph", 3],
+			["heading", 3], ["empty", 0], ["twice", 3],
+		] as const) {
+			test(`reload ${source} ${action} at ${place} ${offset}`, async () => {
+				const child = place === "child";
+				const target = child ? "* [x] target one\n  * [ ] sub a\n  * [x] sub b\n* [ ] after\n" :
+					place === "empty" ? "" : place === "heading" ? "## Mid\n" : "Mid\n";
+				const editor = await createPageEditor(target).enableView(false).create();
+				try {
+					editor.action(ctx => {
+						const initial = ctx.get<State>("editorState");
+						const parse = ctx.get<(s: string) => State["doc"]>("parser");
+						const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+						const text = initial.selection.constructor as { create(doc: State["doc"], from: number, to?: number): State["selection"] };
+						let start = initial.selection.from;
+						initial.doc.descendants((node, at) => {
+							if (node.isTextblock && node.textContent === "sub a") start = at + 1;
+						});
+						const dest = initial.apply(initial.tr.setSelection(text.create(initial.doc, start + offset)));
+						for (const mixed of [true, false]) {
+							const list = "- [x] oat milk\n- [ ] eggs";
+							const value = mixed ? (child ? "Shop\n\n" : "") + list + "\n\nBye" : list;
+							const doc = parse(value);
+							const from = child && mixed ? 1 : 3;
+							const to = doc.content.size - (mixed ? 1 : 3);
+							const selected = text.create(doc, from, to);
+							// HTML enters pagePaste as an open slice. Local copy closes a list.
+							const rich = source === "web" ? selected.content() : source === "page" ?
+								checklistSelection(selected.content(), selected) : null;
+							if (action === "cut") {
+								const origin = initial.tr.replaceWith(0, initial.doc.content.size, doc.content);
+								origin.setSelection(text.create(origin.doc, from, to)).deleteSelection();
+								expect(origin.doc.textContent).toBe("");
+							}
+							let state = dest;
+							const added = ["[x] oat milk", "[ ] eggs"];
+							if (mixed) {
+								if (child) added.unshift("Shop");
+								added.push("Bye");
+							}
+							const copies = place === "twice" ? 2 : 1;
+							for (let i = 0; i < copies; i++) {
+								const tr = clipboardPaste(state, value, rich, new Set(), parse);
+								expect(tr).not.toBeNull();
+								state = state.apply(tr!);
+								const insert = Array(i + 1).fill(added).flat();
+								const expected = child ? ["[x] target one", "  [ ] sub a", "  [x] sub b", "[ ] after"] :
+									place === "empty" ? [] : place === "heading" ? ["## Mid"] :
+									["Mid".slice(0, offset), "Mid".slice(offset)].filter(Boolean);
+								if (child && !mixed) expected.splice(offset ? 2 : 1, 0, ...insert.map(line => "  " + line));
+								else expected.splice(child ? 3 : offset ? 1 : 0, 0, ...insert);
+								expect(pasteLines(parse(serialize(state.doc)))).toEqual(expected);
+								expect(pasteLines(state.doc)).toEqual(expected);
+							}
+						}
+					});
+				} finally { await editor.destroy(); }
+			});
+		}
+	}
+}

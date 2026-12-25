@@ -75,6 +75,8 @@ begin
       values(u,'Task','todo','low',1,1) returning id into task;
     insert into public.notes(user_id,title,body,created_at,updated_at)
       values(u,'Note','x',1,1) returning id into note;
+    insert into public.page_tasks(user_id,note_id,block_id,task_id,source,start_pos)
+      values(u,note,'block',task,'x',1);
     insert into public.note_blocks(user_id,note_id,type,position,block_id,v,data,created_at,updated_at)
       values(u,note,'task',0,'block',1,'{}',1,1);
     insert into public.page_operations(user_id,note_id,request_id,request_digest,kind,source,result,

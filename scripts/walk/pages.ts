@@ -1,3 +1,4 @@
+import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 import { expect } from "@playwright/test";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
@@ -363,7 +364,677 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 	},
 }));
 
+const header = tempoFence({ type: "page-meta", id: newTaskBlock("meta").id, v: 1, data: { pageType: "plain", tags: [] } });
+const template = tempoFence({ type: "template", id: newTaskBlock("template").id, v: 1,
+	data: { name: "Sample", tokens: [], isDefault: false, origin: "user", forPageType: "plain", status: "live", enabled: true } });
+
+const keepSteps: AreaStep[] = [
+	...["nested item", "paragraph"].map((place): AreaStep => ({
+		name: "Reload mixed paste at " + place,
+		async run(area) {
+			const { page, flow, rows, user } = area;
+			const nested = place === "nested item";
+			const items = "- [x] oat milk\n- [ ] eggs\n\nBye\n\n";
+			const shop = "Shop\n\n" + items;
+			const family = "* [x] target one\n  * [ ] sub a\n  * [x] sub b\n";
+			const after = "* [ ] after\n";
+			const body = shop + "Mid\n\n" + family + after;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${"Mixed " + place},${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const lines = editor.locator("p");
+			const source = page.locator(".page-source textarea");
+			await editor.focus();
+			await lines.evaluateAll((ps, nested) => {
+				getSelection()!.setBaseAndExtent(ps[nested ? 0 : 1].firstChild!, 0, ps[3].firstChild!, 3);
+			}, nested);
+			expect(await page.evaluate(() => getSelection()!.getRangeAt(0).toString()))
+				.toBe((nested ? "Shop" : "") + "oat milkeggsBye");
+			await page.keyboard.press(nested ? "Control+c" : "Control+x");
+			const prefix = (nested ? shop : "Shop\n\n- [x] <br />\n\n") + "Mid\n\n";
+			const before = prefix + family + after;
+			await expect(source).toHaveValue(before);
+			const target = lines.filter({ hasText: nested ? "sub a" : "Mid" });
+			await target.click();
+			await page.keyboard.press("End");
+			await expect.poll(() => target.evaluate(p => getSelection()?.anchorNode === p.firstChild &&
+				getSelection()?.anchorOffset === p.textContent?.length)).toBe(true);
+			await page.keyboard.press("Control+v");
+			const expected = prefix + (nested ? family + "\n" + shop : items + family) + after;
+			await expect(source).not.toHaveValue(before);
+			const pasted = await source.inputValue();
+			await page.keyboard.press("Control+z");
+			await expect(source).toHaveValue(before);
+			await page.keyboard.press("Control+Shift+z");
+			await expect(source).toHaveValue(pasted);
+			await save(area);
+			await page.reload();
+			await expect(editor).toBeVisible();
+			expect((await rows`select body from notes where user_id=${user.id} and id=${note.id}`)[0].body).toBe(expected);
+			expect(await lines.evaluateAll(ps => ps.map(p => {
+				const item = p.closest("li");
+				const box = item?.querySelector<HTMLInputElement>(":scope > input");
+				const level = item?.parentElement?.closest("li") ? "  " : "";
+				return level + (box ? (box.checked ? "[x] " : "[ ] ") : "") + (p.textContent || "<br />");
+			}))).toEqual(expected.trimEnd().split("\n").filter(Boolean).map(line => line.replace(/^( *)[-*] /, "$1")));
+		},
+	})),
+	...["over a selection of items", "items with a paragraph", "a link"].map((kind): AreaStep => ({
+		name: "Paste " + kind,
+		async run(area) {
+			const { page, flow, rows, user } = area;
+			const pair = "- [x] oat milk\n- [ ] item\n";
+			const tail = "- [ ] last one\n- [ ] solo\n";
+			const link = "[the shop](https://example.com/x)";
+			const inline = kind === "a link";
+			const mixed = kind === "items with a paragraph";
+			const target = "* [x] target one\n";
+			const after = "* [ ] after\n";
+			const body = inline ? "See " + link + " now\n\nlast one\n" :
+				pair + tail + (mixed ? "\nTail words\n\n" + target + after : "");
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${"Paste " + kind},${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const lines = editor.locator("p");
+			const source = page.locator(".page-source textarea");
+			const press = (key: string) => page.keyboard.press("Control+" + key);
+			async function select(first: number, start: number, last: number, end: number, words: string) {
+				await lines.nth(first).click();
+				const selected = await lines.evaluateAll((items, [first, start, last, end]) => {
+					const range = document.createRange();
+					range.setStart((items[first].querySelector("a") ?? items[first]).firstChild!, start);
+					range.setEnd((items[last].querySelector("a") ?? items[last]).firstChild!, end);
+					getSelection()!.removeAllRanges();
+					getSelection()!.addRange(range);
+					return getSelection()!.getRangeAt(0).toString();
+				}, [first, start, last, end]);
+				expect(selected).toBe(words);
+			}
+			if (inline) await select(0, 0, 0, 8, "the shop");
+			else if (mixed) await select(2, 0, 4, 10, "last onesoloTail words");
+			else await select(0, 0, 1, 4, "oat milkitem");
+			await press(inline || mixed ? "x" : "c");
+			const before = inline ? "See  now\n\nlast one\n" : mixed ? pair + "- [ ] <br />\n\n" + target + after : body;
+			await expect(source).toHaveValue(before);
+			if (inline) await select(1, 5, 1, 5, "");
+			else if (mixed) await select(3, 10, 3, 10, "");
+			else await select(2, 0, 3, 4, "last onesolo");
+			const expected = inline ? "See  now\n\nlast " + link + "one\n" : mixed ?
+				pair + "- [ ] <br />\n\n" + target + "\n" + tail + "\nTail words\n\n" + after : pair + pair;
+			await press("v");
+			await expect(source).toHaveValue(expected);
+			await press("z");
+			await expect(source).toHaveValue(before);
+			await press("Shift+z");
+			await expect(source).toHaveValue(expected);
+			await save(area);
+			await page.reload();
+			await expect(editor).toBeVisible();
+			expect((await rows`select body from notes where user_id=${user.id} and id=${note.id}`)[0].body).toBe(expected);
+			await expect(source).toHaveValue(expected);
+			if (inline) await expect(editor.locator("a")).toHaveAttribute("href", "https://example.com/x");
+			expect(await editor.locator("li input").evaluateAll(boxes => boxes.map(box => (box as HTMLInputElement).checked)))
+				.toEqual(Array.from(expected.matchAll(/\[([ x])\] /g), match => match[1] === "x"));
+		},
+	})),
+	...["whole", "solo", "pair", "parts", "nested", "empty"].map((kind): AreaStep => ({
+		name: "Paste lines " + kind,
+		async run(area) {
+			const { page, flow, rows, user } = area;
+			const pair = "- [x] oat milk\n- [ ] item\n";
+			const target = "- [ ] last one\n  - [x] child\n";
+			const nested = "- [x] parent\n  - [ ] last one\n";
+			const solo = "- [ ] solo\n";
+			const body = pair + (kind === "empty" ? "- [ ] <br />\n" : kind === "nested" ? nested : target) + solo;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${"Paste lines " + kind},${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const lines = editor.locator("p");
+			const press = (key: string) => page.keyboard.press(key);
+			if (kind === "solo") {
+				await lines.last().dblclick({ position: { x: 8, y: 8 } });
+				expect(await page.evaluate(() => getSelection()?.toString())).toBe("solo");
+			} else {
+				await lines.first().click();
+				await lines.evaluateAll((items, kind) => {
+					const range = document.createRange();
+					range.setStart(items[0].firstChild!, kind === "parts" ? 4 : 0);
+					range.setEnd(items[kind === "whole" ? 0 : 1].firstChild!, kind === "whole" ? 8 : kind === "parts" ? 2 : 4);
+					getSelection()!.removeAllRanges();
+					getSelection()!.addRange(range);
+				}, kind);
+				expect(await page.evaluate(() => getSelection()?.getRangeAt(0).toString())).toBe(
+					kind === "whole" ? "oat milk" : kind === "parts" ? "milkit" : "oat milkitem"
+				);
+			}
+			await press(kind === "solo" || kind === "parts" ? "Control+x" : "Control+c");
+			const dest = kind === "empty" ? lines.nth(2) : lines.filter({ hasText: "last one" });
+			await dest.click();
+			await press("Home");
+			if (kind === "solo" || kind === "parts")
+				for (let i = 0; i < 4; i++) await press("ArrowRight");
+			if (kind === "nested") await press("End");
+			await press("Control+v");
+			const expected = {
+				whole: pair + target.replace("last", "oat milklast") + solo,
+				solo: pair + target.replace("last", "lastsolo") + "- [ ] <br />\n",
+				pair: pair + pair + target + solo,
+				parts: "- [x] oat em\n" + target + "- [x] milk\n- [ ] it\n" + solo,
+				nested: pair + nested + "  - [x] oat milk\n  - [ ] item\n" + solo,
+				empty: pair + pair + solo,
+			}[kind]!;
+			await save(area);
+			await page.reload();
+			await expect(editor).toBeVisible();
+			expect((await rows`select body from notes where user_id=${user.id} and id=${note.id}`)[0].body).toBe(expected);
+			await expect(editor.locator(":scope > ul")).toHaveCount(1);
+			expect(await editor.locator("li").evaluateAll(items => items.map(item => {
+				const tick = item.querySelector<HTMLInputElement>(":scope > input")!.checked;
+				const words = item.querySelector(":scope > p")!.textContent || "<br />";
+				return (item.parentElement!.closest("li") ? "  " : "") + (tick ? "- [x] " : "- [ ] ") + words + "\n";
+			}).join(""))).toBe(expected);
+		},
+	})),
+	{
+		name: "Checkbox boundaries",
+		async run(area) {
+			const { flow, rows, user, page } = area;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Checkbox boundaries','',1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.click();
+			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+			await page.evaluate(async () => {
+				const html = '<div><input type="checkbox" checked>a<br><input type="checkbox">b</div>' +
+					'<div><input type="checkbox"><p>Body</p><p>Tail</p></div>' +
+					'<ul><li role="checkbox" aria-checked="true"><img alt="checked">tea</li>' +
+					'<li role="checkbox" aria-checked="false"><img alt="unchecked">milk</li></ul>';
+				await navigator.clipboard.write([new ClipboardItem({"text/html": new Blob([html], {type: "text/html"})})]);
+			});
+			await page.keyboard.press("Control+v");
+			await save(area);
+			await page.reload();
+			await expect(editor.locator("li p")).toHaveText(["tea", "milk"]);
+			await expect(editor.locator("li input").first()).toBeChecked();
+			await expect(editor.locator("li input").last()).not.toBeChecked();
+			await expect(editor).toContainText(/a\s*b\s*Body\s*Tail/);
+		},
+	},
+	{
+		name: "Day without page",
+		async run({ flow, rows, user, page, button, width }) {
+			await flow("daily-note");
+			await expect(button("Save page")).toBeEnabled();
+			const date = shift(await page.locator(".period-nav bdi").innerText(), 3);
+			const title = "Looking ahead " + width;
+			const [pref] = await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
+			const zone = pref?.time_zone ?? await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+			const due = calendar(zone).at(date, "12:00");
+			await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+				values(${user.id},${title},'todo','low',${due},1,1)`;
+			await page.reload();
+			for (let i = 0; i < 3; i++) await button("Next").click();
+			await expect(button("Open daily page")).toBeVisible();
+			await expect(page.getByRole("heading", { name: "Tasks for this day" })).toBeVisible();
+			const box = page.getByRole("checkbox", { name: title });
+			await box.click();
+			await expect.poll(async () => (await rows`select status from tasks where user_id=${user.id} and title=${title}`)[0].status).toBe("done");
+			await button("Open daily page").click();
+			await expect(button("Save page")).toBeEnabled();
+			await expect(box).toBeChecked();
+		},
+	},
+	...["copy", "cut"].map((action): AreaStep => ({
+		name: "Checklist selection " + action,
+		async run(area) {
+			const { page, flow, rows, user } = area;
+			const body = "- [x] oat milk\n- [ ] item\n- [ ] last\n\nText\n\n* bullet\n";
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${"Select " + action},${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const lines = editor.locator("p");
+			const press = (key: string) => page.keyboard.press(key);
+			const source = lines.first();
+			await source.click();
+			await press("End");
+			const point = await source.evaluate(el => {
+				const range = document.createRange();
+				range.setStart(el.firstChild!, 5);
+				range.setEnd(el.firstChild!, 7);
+				const rect = range.getBoundingClientRect();
+				return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+			});
+			await page.mouse.dblclick(point[0], point[1]);
+			expect(await page.evaluate(() => getSelection()?.toString())).toBe("milk");
+			const transfer = () => press(action === "copy" ? "Control+c" : "Control+x");
+			await transfer();
+			await lines.nth(1).click();
+			await press("End");
+			await press("Control+v");
+			await expect(lines.nth(1)).toHaveText("itemmilk");
+			await expect(editor.locator("ul")).toHaveCount(2);
+			await source.click({ position: { x: 8, y: 8 } });
+			await press("Home");
+			await expect.poll(() => source.evaluate(el => {
+				const selection = getSelection();
+				return selection?.anchorNode === el.firstChild && selection.anchorOffset === 0;
+			})).toBe(true);
+			for (let i = 0; i < 2; i++) await press("Shift+ArrowRight");
+			await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("oa");
+			await transfer();
+			for (const [index, offset] of [[1,0],[1,4],[2,4],[3,2],[4,3],[0,1]]) {
+				await lines.nth(index).click();
+				await press("Home");
+				for (let i = 0; i < offset; i++) await press("ArrowRight");
+				await press("Control+v");
+			}
+			const expected = [action === "copy" ? "ooaat milk" : "toa", "oaitoaemmilk", "lastoa", "Teoaxt", "buloalet"];
+			await expect(lines).toHaveText(expected);
+			await save(area);
+			await page.reload();
+			await expect(lines).toHaveText(expected);
+			await expect(editor.locator("ul")).toHaveCount(2);
+			for (const count of [2,1]) {
+				await lines.nth(1).click();
+				await press("Home");
+				if (count === 2) await press("Shift+ArrowDown");
+				await press("Shift+End");
+				await transfer();
+				await source.click();
+				await press("End");
+				await press("Control+v");
+				if (count === 2) {
+					await expect(lines.nth(1)).toHaveText(expected[1]);
+					await expect(lines.nth(2)).toHaveText(expected[2]);
+				} else {
+					await expect(source).toHaveText((action === "copy" ? "ooaat milk" : "toa ") + expected[1]);
+					await expect(lines.nth(1)).toHaveText(action === "copy" ? expected[1] : "");
+				}
+				const snapshot = await lines.allTextContents();
+				const ticks = () => editor.locator("li input").evaluateAll(nodes => nodes.map(n => (n as HTMLInputElement).checked));
+				const checks = await ticks();
+				await save(area);
+				await page.reload();
+				await expect(lines).toHaveText(snapshot);
+				expect(await ticks()).toEqual(checks);
+			}
+		},
+	})),
+	{
+		name: "Day editor sync",
+		async run(area) {
+			const { page, flow, rows, user, button, width } = area;
+			const title = "Day sync " + width;
+			await flow("daily-note");
+			await expect(button("Save page")).toBeEnabled();
+			await write(page.getByLabel("Inline task", { exact: true }), title);
+			await button("Insert").click();
+			await save(area);
+			const boxes = page.getByRole("checkbox", { name: title, exact: true });
+			await expect(boxes).toHaveCount(2);
+			const read = () => rows`select t.id,t.status,n.body from tasks t join page_tasks p on t.id=p.task_id
+				join notes n on n.id=p.note_id where t.user_id=${user.id} and t.title=${title}`;
+			const [first] = await read();
+			async function verify(checked: boolean) {
+				await expect.poll(async () => (await read()).map(t => [t.id,t.status])).toEqual([[first.id, checked ? "done" : "todo"]]);
+				await expect(boxes.first()).toBeChecked({ checked });
+				await expect(boxes.last()).toBeChecked({ checked });
+			}
+			await boxes.first().click();
+			await verify(true);
+			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			const editor = page.locator(".milkdown .ProseMirror");
+			await button("Text block").click();
+			await page.keyboard.type("keep words", {delay: 30});
+			await page.keyboard.press("ArrowLeft");
+			await boxes.first().click();
+			await expect(editor).toBeFocused();
+			await verify(false);
+			await editor.focus();
+			// The editor puts typing within half a second into one undo step: X must be a step of its own, also on a fast machine.
+			await page.waitForTimeout(600);
+			await page.keyboard.type("X", {delay: 30});
+			await expect(editor).toContainText("keep wordXs");
+			await expect(editor).toBeFocused();
+			await page.keyboard.press("Control+z");
+			await expect(editor).toContainText("keep words");
+			// Type without refocusing or waiting for the tick response.
+			await boxes.first().click();
+			await page.keyboard.type("Y", {delay: 30});
+			await verify(true);
+			await expect(editor).toContainText("keep wordYs");
+			await page.keyboard.press("Control+z");
+			await expect(editor).toContainText("keep words");
+			await boxes.last().click();
+			await page.keyboard.type("Z", {delay: 30});
+			await verify(false);
+			await expect(editor).toContainText("keep wordZs");
+			await page.keyboard.press("Control+z");
+			await expect(editor).toContainText("keep words");
+			await save(area);
+			expect((await read())[0].body).toContain("keep words");
+			await editor.getByText("keep words").click();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" across tabs", {delay: 30});
+			const focus = await page.context().newCDPSession(page);
+			await focus.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+			const other = await page.context().newPage();
+			try {
+				await other.goto(new URL("/tasks", page.url()).href);
+				await other.getByRole("checkbox", { name: title, exact: true }).click();
+				await expect.poll(async () => (await read())[0].status).toBe("done");
+				await expect(other.getByRole("checkbox", { name: title, exact: true })).toBeChecked();
+				await page.bringToFront();
+				await verify(true);
+				await expect(editor).toContainText("keep words across tabs");
+				await save(area);
+			} finally { await other.close(); await focus.detach(); }
+			await page.reload();
+			await verify(true);
+			expect((await read())[0].body).toContain("keep words across tabs");
+			await boxes.first().click();
+			await verify(false);
+			await editor.getByText("keep words across tabs").click();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" in draft", {delay: 30});
+			await expect(page.getByText("Unsaved changes")).toBeVisible();
+			page.once("dialog", dialog => dialog.accept());
+			await flow("tasks");
+			await page.getByRole("checkbox", { name: title, exact: true }).click();
+			await expect.poll(async () => (await read())[0].status).toBe("done");
+			await flow("daily-note");
+			await expect(page.getByRole("heading", { name: "Tasks for this day" })).toBeVisible();
+			await button("Continue editing my draft").click();
+			await verify(true);
+			await save(area);
+			await page.reload();
+			await verify(true);
+			expect((await read())[0].body).toContain("keep words across tabs in draft");
+		},
+	},
+	...["undo", "same", "move", "copy", "standing"].map((kind): AreaStep => ({
+		name: "Row " + kind,
+		async run(area) {
+			const { flow, rows, user, page, width } = area;
+			const title = "Linked " + kind + width;
+			const block = newTaskBlock(title);
+			const body = "Here\n\nHello\n\n" + tempoFence(block) + "\nTail\n";
+			const [a,b] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${title},${body},1,1),(${user.id},'Destination','There',1,1) returning id`;
+			const read = async () => Array.from(await rows`select t.id,p.note_id,p.block_id from tasks t left join page_tasks p on p.task_id=t.id
+				where t.user_id=${user.id} and t.title=${title} order by t.created_at`);
+			await flow("notes/" + a.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.waitFor();
+			await save(area);
+			const [first] = await read();
+			expect(first.block_id).toBe(block.id);
+			await editor.getByText("Hello").click();
+			const press = (key: string) => page.keyboard.press(key);
+			await press("Home");
+			await press("Control+Shift+End");
+			await press(kind === "copy" ? "Control+c" : "Control+x");
+			if (kind !== "copy") {
+				await expect(editor.locator(".page-tempo")).toHaveCount(0);
+				await save(area);
+				expect((await read()).map(t => t.id)).toEqual([first.id]);
+			}
+			if (kind === "standing") {
+				await editor.locator("p").first().click();
+				await press("Control+z");
+				await save(area);
+				expect(await read()).toEqual([first]);
+			}
+			if (kind === "move" || kind === "copy" || kind === "standing") await flow("notes/" + b.id);
+			await editor.locator("p").first().click();
+			await press("End");
+			await press(kind === "undo" ? "Control+z" : "Control+v");
+			await expect(editor.locator(".page-tempo")).toHaveText(title);
+			await save(area);
+			await page.reload();
+			await expect(editor.locator(".page-tempo")).toHaveText(title);
+			const result = await read();
+			if (kind === "copy" || kind === "standing") {
+				expect(result).toHaveLength(2);
+				expect(result[0]).toEqual(first);
+				expect(result[1].block_id).not.toBe(block.id);
+				expect(result[1].note_id).toBe(b.id);
+			} else expect(result).toEqual([{...first, note_id: kind === "move" ? b.id : a.id}]);
+		},
+	})),
+
+	...["web", "Preview", "handle", "header", "different header", "drag template", "drag damaged", "drag header"].map((name): AreaStep => ({
+		name: "Keep " + name,
+		async run(area) {
+			const { page, flow, rows, user, button, width } = area;
+			const title = "Keep " + name + width;
+			const atom = name === "drag template" ? template : name === "drag damaged" ? tempoFence(call).replace("later", "invalid") : header;
+			const body = name === "web" ? "" : name.startsWith("drag")
+				? "- [ ] item\n\nHello\n\n" + atom + "\nTail\n"
+				: name.includes("header") ? header + "\n" + original : original;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${title},${body},1,1) returning id`;
+			const read = async () => (await rows`select body from notes where user_id=${user.id} and id=${note.id}`)[0].body as string;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const press = (key: string) => page.keyboard.press(key);
+			await editor.waitFor();
+			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+			if (name === "Preview" || name === "web") {
+				if (name === "Preview") {
+					await button("Preview").click();
+					await page.locator(".prose").first().evaluate(node => {
+						const range = document.createRange();
+						range.selectNodeContents(node.parentElement!);
+						window.getSelection()!.removeAllRanges();
+						window.getSelection()!.addRange(range);
+					});
+					await press("Control+c");
+					await button("Edit").click();
+				} else {
+					await page.evaluate(async () => {
+						const html = '<ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" checked disabled> tea</li><li><label><input type="checkbox"> milk</label></li></ul>';
+						await navigator.clipboard.write([new ClipboardItem({
+							"text/plain": new Blob(["tea\nmilk"], {type: "text/plain"}),
+							"text/html": new Blob([html], {type: "text/html"}),
+						})]);
+					});
+				}
+				expect(await page.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain("text/html");
+				// At phone width the editor centre is the task's clickable label.
+				await editor.locator("p").first().click();
+				await press("Control+a");
+				await press("Control+v");
+				await expect(page.getByText("Unsaved changes")).toBeVisible();
+			} else if (name.startsWith("drag")) {
+				await editor.getByText("Hello").click();
+				await press("Home");
+				await press("Control+Shift+End");
+				await editor.scrollIntoViewIfNeeded();
+				const from = (await editor.getByText("Hello").boundingBox())!;
+				const to = (await editor.getByText("item").boundingBox())!;
+				await page.mouse.move(from.x + 10, from.y + 18);
+				await page.mouse.down();
+				await page.mouse.move(from.x + 22, from.y + 18, { steps: 5 });
+				await page.mouse.move(to.x + 55, to.y + 18, { steps: 15 });
+				await page.mouse.up();
+				await expect(page.locator(".page-drop-notice")).toBeVisible();
+			} else if (name === "handle") {
+				await button("Move block 3").dragTo(editor.locator("li p"));
+				await expect(editor.locator(":scope > .page-tempo + ul")).toHaveCount(1);
+			} else {
+				await page.getByText("Markdown source", { exact: true }).click();
+				await page.getByLabel("Edit the whole page").click();
+				await press("Control+a");
+				await press("Control+c");
+				if (name === "different header") await page.evaluate(async () =>
+					navigator.clipboard.writeText((await navigator.clipboard.readText()).replace("plain", "weekly")));
+				await press("Control+End");
+				await press("Enter");
+				await press("Control+v");
+			}
+			await save(area);
+			const saved = await read();
+			await page.reload();
+			await editor.waitFor();
+			if (name.startsWith("drag")) expect(saved).toBe(body);
+			else if (name === "web") {
+				await expect(editor.locator("li p")).toHaveText(["tea", "milk"]);
+				await expect(editor.locator("li input").first()).toBeChecked();
+				await expect(editor.locator("li input").last()).not.toBeChecked();
+			} else {
+				await expect(editor.locator(":scope > .page-tempo input")).toHaveCount(name.includes("header") ? 2 : 1);
+				await expect(editor.locator("li input").first()).toBeChecked();
+				if (name === "Preview") {
+					expect(saved).not.toContain(call.id);
+					await expect(editor.getByRole("checkbox", { name: "Call" })).not.toBeChecked();
+					await expect(editor.locator("p")).toHaveText(["Hello", "tea", "Tail"]);
+				}
+				if (name === "handle") await expect(editor.locator(":scope > .page-tempo + ul")).toHaveCount(1);
+				if (name.includes("header")) {
+					expect(saved.startsWith(header)).toBe(true);
+					expect(saved.match(/Hello/g)).toHaveLength(2);
+					if (name === "different header") await expect(editor).toContainText("weekly");
+					else expect(saved.match(/page-meta/g)).toHaveLength(1);
+				}
+			}
+			await save(area);
+			expect(await read()).toBe(saved);
+		},
+	})),
+	{
+		name: "One task",
+		async run(area) {
+			const { flow, rows, user, page, button, width } = area;
+			const title = "One shared task " + width;
+			await flow("notes/new");
+			await write(page.locator("input[name=title]"), "Shared " + width);
+			await button("Start blank").click();
+			await write(page.getByLabel("Inline task", { exact: true }), title);
+			await button("Insert").click();
+			await save(area);
+			const path = new URL(page.url()).pathname.slice(1);
+			const places = [path, "tasks", "daily-note"];
+			const read = () => rows`select id,status from tasks where user_id=${user.id} and title=${title}`;
+			const first = await read();
+			expect(first).toHaveLength(1);
+			const box = page.getByRole("checkbox", { name: title, exact: true });
+			for (const place of places) for (const checked of [true, false]) {
+				await flow(place);
+				await box.click();
+				await expect.poll(async () => Array.from(await read())).toEqual([{id: first[0].id, status: checked ? "done" : "todo"}]);
+				await page.reload();
+				// The daily list is read separately after the note loads.
+				await box.waitFor({ state: "visible" });
+				await expect(box).toBeChecked({ checked });
+				for (const other of places.filter(p => p !== place)) {
+					await flow(other);
+					await expect(box).toBeChecked({ checked });
+				}
+			}
+		},
+	},
+	{
+		name: "Return to list",
+		async run({ flow, page, rows, user, width }) {
+			const prefix = "Browse " + width;
+			await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				select ${user.id}, ${prefix}::text || ' ' || i, repeat('Reading ',case when i=11 then 500 else 1 end), i, i from generate_series(1,30) i`;
+			await flow("notes");
+			const filter = page.getByLabel("Search pages");
+			await write(filter, prefix);
+			const row = page.locator(".note-row").nth(19);
+			const peek = row.getByRole("button", { name: /^Preview/ });
+			const session = await page.context().newCDPSession(page);
+			async function tap(target: typeof peek) {
+				const box = (await target.boundingBox())!;
+				await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{x: box.x + box.width/2, y: box.y + box.height/2}] });
+				await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+			}
+			for (const mode of ["mouse", "keyboard", "touch", "back", "double", 0, 80, 150]) {
+				await row.evaluate(el => el.scrollIntoView({block: "center"}));
+				await peek.focus();
+				const top = async () => (await row.boundingBox())!.y;
+				const at = await top();
+				if (mode === "touch") await tap(peek);
+				else if (mode === "keyboard") await page.keyboard.press("Enter");
+				else await peek.click();
+				const dialog = page.getByRole("dialog");
+				await expect(dialog).toContainText("Reading");
+				const close = dialog.getByRole("button", {name: "Close"});
+				if (mode === "back") {
+					const prose = dialog.locator(".prose").last();
+					expect(await prose.evaluate(el => el.scrollHeight > window.innerHeight)).toBe(true);
+					await prose.evaluate(el => el.scrollIntoView({ block: "end" }));
+					await expect(close).toBeInViewport();
+					await page.goBack();
+				} else if (mode === "touch") await tap(close);
+				else if (mode === "keyboard") await page.keyboard.press("Escape");
+				else if (mode === "double") await close.dblclick();
+				else if (typeof mode === "number") {
+					const box = (await close.boundingBox())!;
+					const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+					await click();
+					if (mode) await page.waitForTimeout(mode);
+					await click();
+				} else await close.click();
+				await expect(dialog).toHaveCount(0);
+				await expect(peek).toBeFocused();
+				await expect(filter).toHaveValue(prefix);
+				expect(await top()).toBe(at);
+			}
+			await session.detach();
+		},
+	},
+];
+
 export const steps: AreaStep[] = [
+	{
+		name: "Checklist at item end",
+		async run(area) {
+			const { flow, rows, user, page } = area;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Checklist paste','- [ ] item',1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.getByText("item").click();
+			await page.keyboard.press("End");
+			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+			await page.evaluate(async () => {
+				const html = '<ul><li role="checkbox" aria-checked="true">tea</li><li><input type="checkbox">milk</li></ul><div><label><input type="checkbox" checked>toast</label></div>';
+				await navigator.clipboard.write([new ClipboardItem({"text/html": new Blob([html], {type: "text/html"})})]);
+			});
+			await page.keyboard.press("Control+v");
+			await expect(editor.locator("li p")).toHaveText(["item", "tea", "milk", "toast"]);
+			await save(area);
+			await page.reload();
+			await expect(editor.locator("li p")).toHaveText(["item", "tea", "milk", "toast"]);
+			for (const [i, checked] of [false,true,false,true].entries())
+				await expect(editor.locator("li input").nth(i)).toBeChecked({ checked });
+		},
+	},
+	{
+		name: "Template task",
+		async run({ flow, rows, user, page, button, width }) {
+			const title = "Fresh template " + width;
+			const body = tempoFence(newTaskBlock(title));
+			await rows`insert into templates(user_id,name,period_type,body,created_at,updated_at)
+				values(${user.id},${title},'none',${body},1,1)`;
+			await flow("notes/new");
+			await page.locator(".template-tile .tile-title").getByText(title).click();
+			await button("Create page").click();
+			await page.locator(".milkdown .page-tempo").waitFor();
+			expect(await rows`select t.id from tasks t join page_tasks p on t.id=p.task_id
+				join notes n on n.id=p.note_id where n.user_id=${user.id} and n.title=${title} and t.title=${title}`).toHaveLength(1);
+		},
+	},
+
+	...keepSteps,
 	...typingSteps,
 	{
 		name: "daily",
@@ -623,6 +1294,27 @@ export const steps: AreaStep[] = [
 				await flow("notes/" + n.id);
 				await page.getByText("This item is unavailable.").waitFor();
 			}
+		},
+	},
+	{
+		name: "Oversize draft",
+		async run({ flow, rows, user, page, button }) {
+			const body = "a".repeat(270000) + "\n" + tempoFence(newTaskBlock("Long note"));
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Long note',${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			await page.getByText("Markdown source", { exact: true }).click();
+			const source = page.getByLabel("Edit the whole page");
+			await source.focus();
+			await page.keyboard.press("Control+Home");
+			await page.keyboard.type("Keep", { delay: 30 });
+			await button("Save page").click();
+			await expect(page.getByText(/^This page is too long to save in one go/)).toBeVisible();
+			expect(await source.inputValue()).toBe("Keep" + body);
+			expect((await rows`select body from notes where id=${note.id}`)[0].body).toBe(body);
+			page.once("dialog", dialog => dialog.accept());
+			await page.reload();
+			await expect(source).toHaveValue("Keep" + body);
 		},
 	},
 ];
