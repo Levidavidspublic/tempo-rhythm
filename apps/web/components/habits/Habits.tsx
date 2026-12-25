@@ -44,7 +44,7 @@ function Removed({ item, detail }: {item: Journal["removed"][number]; detail?: b
   if (expired) return detail ? <Missing back="habits" /> : null;
   return (
     <div className="line">
-      <p role="status"><bdi>{item.name}</bdi> removed.</p>
+      <output><bdi>{item.name}</bdi> removed.</output>
       <Button aria-label={"Undo removing " + item.name}
         onClick={() => run(() => request("restore", {id:item.id,version:item.version}),
           () => { if (detail) go("habits"); })}>Undo</Button>
