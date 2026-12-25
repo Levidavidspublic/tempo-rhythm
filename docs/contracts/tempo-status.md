@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 11:28 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 11:17 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -38,8 +38,8 @@ TEST LINK up on 9436970 (private; same address, data and mailbox key; moved 09:2
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
-11:28 MERGED Capture (d4d3b62, Opus PASS) with two walk steps that depended on the hour of the day (1cbcf6a, Astra PASS): fce7b6e, train 17, whole table true on the desktop in 1077 s, 580 walk steps, tests 4799 to 4829. The first whole test run had one start that timed out ("behind a private forwarder"), the second was green. The two steps are the only reason why train 16 had failed. The link is moving to it.
-  SAFETY, found by the supervising chat on the link: asked about a missed medicine, the coach said to take it now. fix/tempo-dose STARTED 11:22 (Opus; Astra reviews): Tempo never says take, skip, double, stop or move a dose, in no place where a model speaks, English and Hebrew; it will be tried with the real model before it merges. It goes in before any tester.
+11:17 MERGED Capture (d4d3b62, Opus PASS) with two walk steps that depended on the hour of the day (1cbcf6a, Astra PASS): fce7b6e, train 17, whole table true on the desktop in 1077 s, 580 walk steps, tests 4799 to 4829. The first whole test run had one start that timed out ("behind a private forwarder"), the second was green. The two steps are the only reason why train 16 had failed. The link is moving to it.
+  SAFETY, found by the supervising chat on the link: asked about a missed medicine, the coach said to take it now. fix/tempo-dose STARTED 11:16 (Opus; Astra reviews): Tempo never says take, skip, double, stop or move a dose, in no place where a model speaks, English and Hebrew; it will be tried with the real model before it merges. It goes in before any tester.
   menu (craft-join baad591): Opus FAIL 1: words typed to the coach but not sent are lost when one access check fails (phone without network for a moment); everything else held; repair running (Astra). Menu and the new Today run together on the desktop now as a trial (1c06f45).
   today (d41fa69), keys-form (a5069ba): Astra reviews running. calendar-forms, pages-lines, self-save, projects: repairs running.
   fix/tempo-test-start STARTED (Opus): three browser tests that now and then never start; each costs five minutes of a run.
