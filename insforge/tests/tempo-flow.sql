@@ -33,6 +33,7 @@ declare
     $q$flow_today(gen_random_uuid(),'list','{}')$q$,
     $q$flow_capture(gen_random_uuid(),'list','{}')$q$,
     $q$flow_pages(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_pages(gen_random_uuid(),'save_tasks','{}','')$q$,
     $q$flow_coach(gen_random_uuid(),'list','{}')$q$,
     $q$flow_reach(gen_random_uuid(),'list','{}')$q$,
     $q$flow_jobs(gen_random_uuid(),'list','{}')$q$,
@@ -81,6 +82,11 @@ begin
         or exists(select from public.flow_items) then raise exception '%: exposed Flow data',scenario; end if;
       update public.flow_items set enabled=false;
       if found then raise exception '%: updated Flow data',scenario; end if;
+    end if;
+    if has_any_column_privilege('public.page_tasks','SELECT,INSERT,UPDATE,REFERENCES')
+       or has_table_privilege('public.page_tasks','DELETE,TRUNCATE,TRIGGER')
+       or has_function_privilege('public.pages_task_changed()','EXECUTE') then
+      raise exception '%: page task grants',scenario;
     end if;
     foreach call_sql in array calls loop
       begin
