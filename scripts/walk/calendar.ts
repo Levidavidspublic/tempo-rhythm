@@ -55,7 +55,11 @@ async function checkPicker(page: Page, width: number, theme: string) {
 				.map((a) => a.finished) ?? [],
 		);
 	});
-	const bounds = await picker.evaluate((el) => {
+	// The workspace can briefly hide during a session refresh. Check visibility
+	// and measure in one browser frame so a hidden frame cannot supply zeroes.
+	const measured = await page.waitForFunction(() => {
+		const el = document.querySelector("[data-slot=calendar]");
+		if (!el?.getClientRects().length) return;
 		const rect = (node: Element) => node.getBoundingClientRect().toJSON();
 		return {
 			arrows: Array.from(el.querySelectorAll("nav button"), rect),
@@ -63,6 +67,9 @@ async function checkPicker(page: Page, width: number, theme: string) {
 			dates: rect(el.querySelector("table")!),
 		};
 	});
+	const bounds = await measured.jsonValue();
+	await measured.dispose();
+	assert(bounds);
 	await page.screenshot({
 		path: folder + "/fix2-picker-" + width + "-" + theme + ".png",
 	});
@@ -158,6 +165,7 @@ export const steps: AreaStep[] = [
 				await input(page, "startTime").waitFor();
 				await page.keyboard.press("Escape");
 				await editor(page).waitFor({ state: "hidden" });
+				await seen(button(page, "New")).toBeFocused();
 				await show(page);
 				for (const mode of modes) {
 					await button(page, mode).click();
@@ -362,6 +370,7 @@ steps.push(
 				[shown, first.title, Number(first.starts_at_ms)],
 				["11:00", "Visit", at + 3600000],
 			);
+			assert.deepEqual(await pageDrafts(page), []);
 			await move(page, "Visit").click();
 			await button(page, "Edit event").click();
 			await rows`update calendar_events set starts_at_ms=starts_at_ms+900000,updated_at=updated_at+1 where id=${event.id}`;
@@ -377,6 +386,34 @@ steps.push(
 				[last.title, Number(last.starts_at_ms)],
 				["Visit", at + 4500000],
 			);
+			await seen(editor(page)).toContainText("Close and reopen");
+			await seen(page.locator(".cal")).toHaveAttribute("aria-busy", "false");
+			await page.keyboard.press("Escape");
+			await button(page, "Edit Visit").click();
+			await button(page, "Keep my draft").click();
+			await seen(input(page, "title")).toHaveValue("Stale");
+			const path = "**/calendar_events*";
+			await page.route(path, async (route) => {
+				if (route.request().method() !== "PATCH") return route.continue();
+				const response = await route.fetch();
+				assert(response.ok());
+				await route.fulfill({ response, body: "null" });
+			});
+			try {
+				await input(page, "title").press("Enter");
+				await seen(editor(page)).toContainText("confirm the save");
+			} finally {
+				await page.unroute(path);
+			}
+			const [written] =
+				await rows`select title,updated_at from calendar_events where id=${event.id}`;
+			assert.equal(written.title, "Stale");
+			await input(page, "title").press("Enter");
+			await editor(page).waitFor({ state: "hidden" });
+			const [retried] =
+				await rows`select title,updated_at from calendar_events where id=${event.id}`;
+			assert.deepEqual(retried, written);
+			assert.deepEqual(await pageDrafts(page), []);
 		},
 	},
 	{
@@ -515,6 +552,9 @@ steps.push(
 			await seen(button(page, "Try again")).toHaveCount(0);
 			await seen(input(page, "title")).toHaveValue("Keep this");
 			await seen(button(page, "Save")).toBeEnabled();
+			assert((await pageDrafts(page)).some((k) => k.startsWith("calendar:")));
+			await button(page, "Close").click();
+			assert.deepEqual(await pageDrafts(page), [], "refresh draft");
 		},
 	},
 	{
@@ -642,6 +682,222 @@ steps.push(
 						badge.x,
 					),
 			);
+		},
+	},
+);
+
+for (const [i, kind] of [
+	"block",
+	"event",
+	"length",
+	"undo",
+	"failed",
+	"stale",
+].entries()) {
+	steps.push({
+		name: "pending move preserves " + kind + " form",
+		async run(w) {
+			const { page, rows, user } = w;
+			const { seed, open, saved, cal, day } = await openDay(w, 75 + i);
+			const title = "Moving " + kind,
+				text = "Buy paint " + kind;
+			const at = await seed(title);
+			if (kind === "length") await seed(text, "12:00");
+			await open();
+			const dragIt = () => drag(page, "Open " + title + " in Plan", 24);
+			if (kind === "undo") {
+				await dragIt();
+				await button(page, "Undo").waitFor();
+				await seen(page.locator(".cal")).toHaveAttribute("aria-busy", "false");
+			}
+			let release!: () => void;
+			const held = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			const answer = page.waitForResponse(
+				(r) =>
+					r.url().endsWith("/api/flow/today") &&
+					r.request().postDataJSON().op === "move",
+			);
+			await page.route("**/api/flow/today", async (route) => {
+				if (route.request().postDataJSON().op !== "move")
+					return route.continue();
+				await Promise.all([held, page.waitForTimeout(4000)]);
+				if (kind === "failed")
+					return route.fulfill({ status: 503, body: "null" });
+				await route.continue();
+			});
+			const field = input(page, kind === "length" ? "length" : "title");
+			try {
+				if (kind === "undo") await button(page, "Undo").click();
+				else await dragIt();
+				if (kind === "stale")
+					await rows`update time_blocks set updated_at=updated_at+1 where user_id=${user.id} and title=${title}`;
+				if (kind === "event") {
+					await button(page, "New").click();
+					await button(page, "Add event").click();
+				} else if (kind === "length") await move(page, text).click();
+				else await newBlock(page);
+				await field.fill(kind === "length" ? "75" : text, { timeout: 3500 });
+				if (kind !== "length") await field.press("ArrowLeft");
+			} finally {
+				release();
+				await answer;
+				await page.unroute("**/api/flow/today");
+			}
+			await seen(page.locator(".cal")).toHaveAttribute("aria-busy", "false");
+			assert.deepEqual(await saved(title), [at + (i < 3 ? 900000 : 0)]);
+			assert.equal(await field.count(), 1);
+			await seen(field).toBeFocused();
+			await seen(field).toHaveValue(kind === "length" ? "75" : text);
+			if (kind !== "length")
+				assert.equal(
+					await field.evaluate((e) => (e as HTMLInputElement).selectionStart),
+					text.length - 1,
+				);
+			await seen(editor(page).locator("[role=alert]")).toHaveCount(0);
+			await field.press("Enter");
+			await editor(page).waitFor({ state: "hidden" });
+			if (kind === "event") {
+				const events =
+					await rows`select starts_at_ms from calendar_events where user_id=${user.id} and title=${text}`;
+				assert.deepEqual(
+					events.map((e) => Number(e.starts_at_ms)),
+					[cal.at(day, "09:00")],
+				);
+			} else if (kind === "length") {
+				const blocks =
+					await rows`select duration_minutes from time_blocks where user_id=${user.id} and title=${text}`;
+				assert.deepEqual(
+					blocks.map((b) => b.duration_minutes),
+					[75],
+				);
+			} else assert.deepEqual(await saved(text), [cal.at(day, "09:00")]);
+			if (kind !== "length") await seen(button(page, "New")).toBeFocused();
+			assert.deepEqual(await pageDrafts(page), []);
+		},
+	});
+}
+
+steps.push({
+	name: "New keeps text across navigation and close marks stay apart",
+	async run(w) {
+		const { page, rows, user } = w;
+		const { open, seed, cal, day } = await openDay(w, 81);
+		for (let i = 0; i < 3; i++) await seed("Nearby " + i, "15:00");
+		const at = cal.at(day, "15:05");
+		await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Five after',${at},${at + 900000},1,1)`;
+		await open();
+		const marks = page.locator(".cal-more");
+		await seen(marks).toHaveCount(2);
+		assert(
+			await marks.evaluateAll(
+				(els) =>
+					els[0].getBoundingClientRect().bottom <=
+					els[1].getBoundingClientRect().top,
+			),
+		);
+		await newBlock(page);
+		await input(page, "title").fill("Take the train");
+		await editor(page).getByRole("button", { name: "Plan my day" }).click();
+		await page.waitForURL("**/plan");
+		await page.goBack();
+		await page.waitForURL("**/calendar");
+		await pickDay(page, day);
+		await newBlock(page);
+		await seen(input(page, "title")).toHaveValue("Take the train");
+		await page.keyboard.press("Escape");
+		await seen(button(page, "New")).toBeFocused();
+	},
+});
+
+async function pageDrafts(page: Page) {
+	return page.evaluate(() => {
+		const raw = sessionStorage.getItem("tempo:flow:tab:v1");
+		if (!raw) return [];
+		const entries: [string, unknown][] = JSON.parse(JSON.parse(raw).data).pages;
+		return entries
+			.map(([key]) => key)
+			.filter((key) => !key.startsWith("tempo:coach:"));
+	});
+}
+
+steps.push(
+	{
+		name: "cancelled calendar forms release their drafts",
+		async run(w) {
+			const { page, rows, user } = w;
+			const { open, day, cal } = await openDay(w, 82);
+			const at = cal.at(day, "11:00");
+			const [event] =
+				await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Removed elsewhere',${at},${at + 900000},1,1) returning id`;
+			await open();
+			await newBlock(page);
+			await input(page, "title").fill("Revert");
+			await input(page, "title").fill("");
+			assert.deepEqual(await pageDrafts(page), []);
+			await page.keyboard.press("Escape");
+			for (const path of ["Close", "Escape", "removed"]) {
+				if (path === "removed")
+					await button(page, "Edit Removed elsewhere").click();
+				else {
+					await button(page, "New").click();
+					await button(page, "Add event").click();
+				}
+				await input(page, "title").fill("Unsaved event");
+				assert(
+					(await pageDrafts(page)).some((k) => k.startsWith("form:event:")),
+				);
+				if (path === "removed") {
+					await rows`update calendar_events set deleted_at=updated_at+1 where id=${event.id}`;
+					await input(page, "title").press("Enter");
+					await seen(editor(page)).toContainText("This changed in another tab");
+					await seen(input(page, "title")).toHaveValue("Unsaved event");
+				}
+				const discard = async (dialog: import("@playwright/test").Dialog) => {
+					assert.match(dialog.message(), /Discard your changes/);
+					await dialog.accept();
+				};
+				page.once("dialog", discard);
+				if (path === "Escape") await page.keyboard.press("Escape");
+				else await button(page, "Close").click();
+				await editor(page).waitFor({ state: "hidden" });
+				page.off("dialog", discard);
+				assert.deepEqual(await pageDrafts(page), [], path);
+			}
+		},
+	},
+	{
+		name: "Today sign out has no unsaved changes question",
+		async run({ page, flow }) {
+			await flow("today");
+			const remaining = await pageDrafts(page);
+			// A same-origin popup inherits a copy of the tab's drafts. Stop before revocation.
+			const popup = page.waitForEvent("popup");
+			await page.evaluate(() => {
+				window.open(location.href, "_blank");
+			});
+			const probe = await popup;
+			try {
+				await seen(probe.locator(".topbar .exit")).toBeVisible();
+				assert.deepEqual(await pageDrafts(probe), remaining);
+				let question: string | undefined;
+				probe.once("dialog", async (d) => {
+					question = d.message();
+					await d.dismiss();
+				});
+				await probe.route("**/api/auth/insforge/sign-out", async (route) => {
+					question = "";
+					await route.fulfill({ status: 204 });
+				});
+				await probe.locator(".topbar .exit").click();
+				await expect.poll(() => question).toBeDefined();
+
+				assert.equal(question, "");
+				assert.deepEqual(remaining, []);
+			} finally {
+				await probe.close();
+			}
 		},
 	},
 );

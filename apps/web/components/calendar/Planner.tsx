@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type ComponentType } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
+import { Drafts } from "../flow/Pages";
 import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
@@ -60,13 +61,13 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   });
   const mode = phone && view === "Week" ? "Day" : view;
   const [day, choose] = useState(id && validDay(id) ? id : today);
-  const [draft, edit] = useState<Draft>();
+  const drafts = useContext(Drafts);
+  const [draft, edit] = useState<Draft & { key: string; restored?: Record<string, string> }>();
+  const newButton = useRef<HTMLButtonElement>(null);
   const [event, setEvent] = useState<EventRow | null>();
   function openEvent(row?: EventRow | null) {
-    if (row !== undefined) {
-      tell("");
-      offer(undefined);
-    }
+    changeEditor();
+    if (row !== undefined) offer(undefined);
     setEvent(row);
   }
   const [creating, create] = useState(false);
@@ -102,13 +103,37 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     loadFailed,
     refreshing,
     acknowledge,
-    afterWrites,
+    earlierError,
+    dismissError,
+    afterMove,
+    changeEditor,
   } = useSchedule(dates[0], dates[dates.length - 1]);
   const entries = new Map(dates.map((date) => [date, itemsOn(cal, date, data?.items ?? [])]));
   const clock = words(cal.timeZone);
   const zone = (date: string) =>
     data?.plans.find((p) => p.localDate === date)?.timezone ?? cal.timeZone;
-  const close = () => edit(undefined);
+  function begin(next: Draft) {
+    changeEditor();
+    const key = "calendar:" + (next.item?.id ?? next.task?._id ?? cal.date(next.at));
+    const saved = drafts?.pages.get(key);
+    if (saved?.fields) {
+      const { date, time, length } = saved.fields;
+      try {
+        const at = cal.at(date, time);
+        summarize(clock.range(at, at + Number(length) * minute));
+      } catch {
+        summarize("Choose a valid time.");
+      }
+    } else summarize("");
+    edit({ ...next, key, restored: saved?.fields, id: saved?.inline || next.id });
+  }
+  function close() {
+    if (!draft) return;
+    changeEditor();
+    drafts?.pages.delete(draft.key);
+    drafts?.flush();
+    edit(undefined);
+  }
   function navigate(step: number) {
     const month = day.slice(0, 7) + "-01";
     choose(
@@ -180,9 +205,10 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           (!dates.includes(cal.date(at)) && cal.date(at + length * minute - 1) !== day)
         )
           choose(cal.date(at));
-        close();
+        if (!drag && !restoring) close();
       },
-      "move"
+      "move",
+      item.id
     );
   }
   function plan(task: Task, date: string, point?: number) {
@@ -201,16 +227,12 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       tell("No room left on this day. Choose another day.");
       return;
     }
-    tell("");
-    summarize("");
-    edit({ id: uuid(), at, task, length });
+    begin({ id: uuid(), at, task, length });
   }
   const { handlers, preview } = useDrag(cal, move, plan);
   function add(date: string, at = cal.at(date, "09:00")) {
     offer(undefined);
-    tell("");
-    summarize("");
-    edit({ id: uuid(), at, length: 30 });
+    begin({ id: uuid(), at, length: 30 });
   }
   function submit(form: FormData, d: Draft) {
     const date = value(form, "date"),
@@ -255,7 +277,6 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             durationMinutes: length,
           });
           if (block.startsAtMs !== at) {
-            close();
             throw new ScheduleNotice("Saved at a different time: " + clock.when(block.startsAtMs!));
           }
           return;
@@ -303,13 +324,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       );
     const show = (details = false) => {
       // A click can land before the move response or its React render.
-      void afterWrites(() => {
+      afterMove(item.id, () => {
         const last = previous.current?.after;
         const fresh = last?.id === item.id && last.version > item.version ? last : item;
         if (details) return openEvent(asEvent(fresh));
-        tell("");
-        summarize("");
-        edit({ id: uuid(), at: fresh.startsAtMs!, item: fresh, length: duration(fresh) });
+        begin({ id: uuid(), at: fresh.startsAtMs!, item: fresh, length: duration(fresh) });
       });
     };
     return (
@@ -454,7 +473,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           </ButtonGroup>
           <Popover open={creating} onOpenChange={create}>
             <PopoverTrigger asChild>
-              <Button className="primary">
+              <Button ref={newButton} className="primary">
                 <Plus />
                 New
               </Button>
@@ -462,6 +481,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             <PopoverContent align="end" className="flex w-auto gap-2 p-2">
               <Button
                 onClick={() => {
+                  newButton.current?.focus();
                   create(false);
                   add(day);
                 }}
@@ -471,6 +491,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               <Button
                 aria-label="Add event"
                 onClick={() => {
+                  newButton.current?.focus();
                   create(false);
                   openEvent(null);
                 }}
@@ -486,6 +507,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           )}
         </div>
         {!draft && retryLoad}
+        {earlierError && !draft && event === undefined && (
+          <div role="alert">
+            Earlier change: {earlierError} <Button onClick={dismissError}>Dismiss</Button>
+          </div>
+        )}
         {message && !draft && event === undefined && (
           <div className="cal-feedback">
             <output>{message}</output>
@@ -575,6 +601,28 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           <form
             onChange={(e) => {
               const fields = new FormData(e.currentTarget);
+              // Keep edits across workspace navigation, using the account's existing tab store.
+              const title = String(fields.get("title") ?? "");
+              const date = value(fields, "date"),
+                time = value(fields, "time"),
+                length = value(fields, "length");
+              if (
+                !title &&
+                date === cal.date(draft.at) &&
+                time === cal.time(draft.at) &&
+                length === String(draft.length)
+              ) {
+                drafts?.pages.delete(draft.key);
+              } else {
+                drafts?.pages.set(draft.key, {
+                  title,
+                  body: "",
+                  inline: draft.id,
+                  base: { title: "", body: "" },
+                  fields: { title, date, time, length },
+                });
+              }
+              drafts?.flush();
               try {
                 const at = cal.at(value(fields, "date"), value(fields, "time"));
                 summarize(clock.range(at, at + Number(value(fields, "length")) * minute));
@@ -587,21 +635,28 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               submit(new FormData(e.currentTarget), draft);
             }}
           >
+            {draft.restored && <p>Restored unsaved changes. Check the time before saving.</p>}
             {draft.item || draft.task ? (
               <>
                 <strong>{draft.item?.title ?? draft.task?.title}</strong>
                 <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
               </>
             ) : (
-              <Field name="title" label="Title" required />
+              <Field name="title" label="Title" required defaultValue={draft.restored?.title} />
             )}
-            <Field name="date" type="date" label="Day" required defaultValue={cal.date(draft.at)} />
+            <Field
+              name="date"
+              type="date"
+              label="Day"
+              required
+              defaultValue={draft.restored?.date ?? cal.date(draft.at)}
+            />
             <Field
               name="time"
               type="time"
               label={"Start (" + cal.timeZone + ")"}
               required
-              defaultValue={cal.time(draft.at)}
+              defaultValue={draft.restored?.time ?? cal.time(draft.at)}
             />
             <Field
               name="length"
@@ -610,7 +665,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               required
               min={editingEvent ? 1 : 5}
               max={editingEvent ? undefined : 720}
-              defaultValue={draft.length}
+              defaultValue={draft.restored?.length ?? draft.length}
             />
             {message && <p role="alert">{message}</p>}
             <Button disabled={busy} type="submit" className="primary">
@@ -622,7 +677,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             {editingEvent && (
               <Button
                 onClick={() => {
-                  close();
+                  edit(undefined);
                   openEvent(editingEvent);
                 }}
               >

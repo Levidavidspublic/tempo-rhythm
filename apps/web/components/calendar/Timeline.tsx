@@ -34,9 +34,14 @@ function lanes(items: Item[], start: number, end: number) {
   for (const piece of result) {
     if (piece.lane >= 2) overflow.set(piece.top, (overflow.get(piece.top) ?? 0) + 1);
   }
+  let nextMark = 0;
   return result.map((piece) => {
     const hidden = overflow.get(piece.top);
-    if (piece.lane >= 2) overflow.delete(piece.top);
+    if (piece.lane >= 2 && hidden) {
+      overflow.delete(piece.top);
+      piece.top = Math.max(nextMark, piece.top);
+      nextMark = piece.top + 24;
+    }
     const width =
       piece.group.length > 2
         ? "calc((100% - var(--cal-more-width)) / 2)"
@@ -167,6 +172,7 @@ export function Timeline({
                     <Button
                       key={item.id}
                       className="cal-more"
+                      title={cal.time(item.startsAtMs!)}
                       style={{ top }}
                       onClick={() => more(date)}
                     >

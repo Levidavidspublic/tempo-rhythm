@@ -3,9 +3,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
 import { Planner, type EventProps } from "../calendar/Planner";
 import "./areas/calendar.css";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { words, zoneLabel } from "@/lib/time/words";
-import { usePlannerText } from "./Pages";
+import { Drafts, usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
 import { reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
@@ -228,10 +228,20 @@ function PlanScreen() {
   );
 }
 function EventEditor({ event: e, day, close, save, busy, message }: EventProps) {
-  const { cal, run, remove, create, update, uid, mock } = useFlow();
+  const { cal, run, remove, create, update, uid, mock, client } = useFlow();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [id] = useState(uuid);
   const start = e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day);
-  const text = usePlannerText("event:" + (e?._id ?? day), e?.title, "", {
+  const drafts = useContext(Drafts);
+  const scope = "event:" + (e?._id ?? day);
+  const [removed, setRemoved] = useState(false);
+  const text = usePlannerText(scope, e?.title, "", {
     mode: e?.startDate ? "All day" : "Timed",
     start,
     startTime: e?.startsAtMs != null ? cal.time(e.startsAtMs) : "09:00",
@@ -246,17 +256,30 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
   }
   const all = text.fields.mode === "All day";
   const finish = () => {
+    if (!mounted.current) return;
     text.clear();
     close();
   };
+  function dismiss() {
+    if (drafts?.pages.has("form:" + scope)) {
+      const discard = window.confirm(
+        removed
+          ? "Discard your changes? Cancel keeps this editor open."
+          : "Discard your changes? Cancel keeps a draft for the next time you open this event."
+      );
+      if (discard) text.clear();
+      else if (removed) return;
+    }
+    close();
+  }
   if (text.review)
     return (
-      <Sheet close={close} label="Event">
+      <Sheet close={dismiss} label="Event">
         {text.review}
       </Sheet>
     );
   return (
-    <Sheet close={close} label="Event">
+    <Sheet close={dismiss} label="Event">
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
@@ -274,7 +297,23 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
             };
             if (!e) return create("calendar_events", fields, id);
             if (mock) return update("calendar_events", e._id, fields);
-            return editEvent(uid, e._id, e.updatedAt, fields);
+            try {
+              await editEvent(uid, e._id, e.updatedAt, fields);
+            } catch (error) {
+              if (reason(error) !== "stale" && reason(error) !== "missing") throw error;
+              // A previous response may have been lost. Only accept an exact saved match.
+              const current = (await client.list(uid, "calendar_events")).find(
+                (row) => row._id === e._id
+              );
+              setRemoved(!current);
+              if (
+                !current ||
+                Object.entries(fields).some(
+                  ([key, val]) => (current[key as keyof EventRow] ?? null) !== val
+                )
+              )
+                throw error;
+            }
           }, finish);
         }}
       >
@@ -323,6 +362,16 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
           )}
         </div>
         {message && <p role="alert">{message}</p>}
+        {e &&
+          message === "This changed in another tab" &&
+          (removed ? (
+            <p>This event was removed. Copy your changes before closing.</p>
+          ) : (
+            <p>
+              Close and reopen the event to compare both versions and choose “Keep my draft”. Choose
+              Cancel when asked to discard changes.
+            </p>
+          ))}
         <Button type="submit" className="primary" disabled={busy}>
           Save
         </Button>

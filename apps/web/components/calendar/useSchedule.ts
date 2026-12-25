@@ -20,7 +20,21 @@ export function useSchedule(from: string, to: string) {
   const [data, set] = useState<Snapshot>();
   const [revision, refresh] = useState(0);
   const [message, tell] = useState("");
+  const [earlierError, setEarlierError] = useState("");
   const [loadFailed, setFailed] = useState(false);
+  // Every opening and dismissal ends the previous editor's ownership of feedback.
+  const editor = useRef(0);
+  const moves = useRef(new Map<string, Promise<void>>());
+  function changeEditor() {
+    editor.current++;
+    tell("");
+  }
+  useEffect(
+    () => () => {
+      editor.current++;
+    },
+    []
+  );
   const queue = useRef(Promise.resolve());
   const [busy, lock] = useState(false);
   const key = [uid, cal.timeZone, from, to].join("/");
@@ -62,28 +76,38 @@ export function useSchedule(from: string, to: string) {
   }, [key, from, to, uid, client, mock, source, revision]);
   function save(
     write: () => Promise<unknown>,
-    close: () => void,
-    action: "move" | "event" | "create" = "create"
+    finish: () => void,
+    action: "move" | "event" | "create" = "create",
+    movingId?: string
   ) {
+    const owner = editor.current;
+    const report = (text: string) => {
+      if (editor.current === owner) tell(text);
+    };
+    const problem = (text: string) => {
+      if (editor.current === owner) tell(text);
+      else setEarlierError(text);
+    };
     lock(true);
     const pending = queue.current.then(async () => {
-      tell("");
-      const timer = action === "move" ? setTimeout(() => tell("Saving…"), 500) : undefined;
+      report("");
+      const timer = action === "move" ? setTimeout(() => report("Saving…"), 500) : undefined;
       try {
         await write();
-        close();
-        tell("Saved");
+        if (editor.current === owner) {
+          finish();
+          tell("Saved");
+        }
       } catch (error) {
         if (reason(error) === "stale" || reason(error) === "missing") {
-          if (action !== "event") close();
-          tell("This changed in another tab");
+          problem("This changed in another tab");
         } else if (error instanceof ScheduleNotice) {
-          tell(error.message);
+          problem(error.message);
         } else if (reason(error) === "validation") {
-          tell("Check the time and length.");
+          problem("Check the time and length.");
           return;
         } else {
-          tell("Couldn’t confirm the save. Checking the calendar again.");
+          problem("Couldn’t confirm the save. Checking the calendar again.");
         }
       } finally {
         clearTimeout(timer);
@@ -91,7 +115,9 @@ export function useSchedule(from: string, to: string) {
       refresh((n) => n + 1);
     });
     queue.current = pending;
+    if (movingId) moves.current.set(movingId, pending);
     void pending.finally(() => {
+      if (movingId && moves.current.get(movingId) === pending) moves.current.delete(movingId);
       if (queue.current === pending) lock(false);
     });
   }
@@ -101,7 +127,15 @@ export function useSchedule(from: string, to: string) {
     loadFailed,
     refreshing:
       !loadFailed && (data?.key !== key || data.revision !== revision || data.source !== source),
-    afterWrites: (show: () => void) => queue.current.then(show),
+    changeEditor,
+    afterMove(id: string, show: () => void) {
+      const owner = editor.current;
+      const pending = moves.current.get(id);
+      if (!pending) return show();
+      void pending.then(() => {
+        if (editor.current === owner) show();
+      });
+    },
     acknowledge(item: Item) {
       set(
         (current) =>
@@ -114,6 +148,8 @@ export function useSchedule(from: string, to: string) {
       );
     },
     save,
+    earlierError,
+    dismissError: () => setEarlierError(""),
     message,
     tell,
     retry: () => refresh((n) => n + 1),
