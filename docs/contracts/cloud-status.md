@@ -3,27 +3,23 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 14:57  STATE building
+UPDATED 2026-12-25 14:59  STATE building
 CREDITS 2898 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
-  cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe after three tries: final look by Claude Opus 5.6 FAIL 3, faults and a way on below. Walk 26 PASS 0 FAIL
-  cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7 after three tries: final look by Codex gpt-6.3-astra FAIL 8, faults and a way on below. Walk 96 PASS 0 FAIL
+  cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
+  cloud/guide-keep     started from abc458b4 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 2
+  cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
+  cloud/agents-b-keep  started from 0a953404 (Claude Opus 5.6 builds, Codex gpt-6.3-astra reviews)  try 1 of 2
   cloud/rooms-small    97e5e1d2 second look by Claude Opus 5.6 FAIL 1, one small repair on the screen running (Codex gpt-6.3-astra)  try 3 of 3, the last
-  cloud/speed          waits for the PASS of fix/tempo-fast-checks
-  fix/tempo-fast-checks  ec7ac90d last look FAIL 3 (Codex gpt-6.3-astra), all small, one of them new; below
+  cloud/speed          started from a3c6dd12 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 3
+  fix/tempo-fast-checks  a3c6dd12 small last look running (Codex gpt-6.3-astra), only the difference to ec7ac90d
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  cloud/guide: yes or no to one small new branch cloud/guide-keep from abc458b4 with four rules. (a) No more guessing what a step means: every step with a word for a password, code, PIN or card number, English or Hebrew, is shown with one fixed line from code, "Type it only on the page itself. Never tell it to me." Nothing is refused for it, and the box for the person's own words says the same. That ends 2 and 3 with less code. (b) A part of the picture that moved in the last 5 seconds never counts, which ends 1; the 60 looks stay the limit. (c) The server takes EXIF and XMP out of a picture instead of refusing it. (d) The check of dose.ts in guideWords(). A real iPhone has to be tried on the link
-NEEDS THE SUPERVISING CHAT  cloud/agents-b: yes or no to a way on. (a) A rule in the first line of the migration and of the undo: the app and its scheduler are stopped while it runs. That takes away 1, 2 and 3, and 5 after a reload. (b) One small new branch cloud/agents-b-keep from 0a953404 for 7, 8 and 6 only, three small repairs, then the check of dose.ts. 4 needs nothing. I start nothing before your yes
-NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: may cloud/speed start now? 3, 4 and 7 are gone. Left:
-   new  test-suites.ts:71-77 git puts file names with Hebrew or quotes in quotation marks, so a forgotten one of these is not found any more (it was before). Repair: git ls-files -z, or -c core.quotePath=false
-   2    run.sh:36-37 still counts test.only( in a comment or a string as a skip. It only stops too much, it hides nothing. With CI=1 the word "only" can leave that pattern
-   1    wave-access.test.tsx:275 and beta-admission.test.ts:89 start a child process without CI. The .only of every test file itself is caught, all ten forms
-   My advice: accept 1 and 2, and let cloud/speed do the new one as its first commit, it may touch test-suites.ts. I start it when you say yes, or when a repaired commit has its PASS
-WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide and agents-b are not READY before its check is in guideWords() and said(); rooms-small gets a second look at the merge
+NEEDS THE SUPERVISING CHAT none
+WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said(); rooms-small gets a second look at the merge
 UNKNOWN why "1280 rooms: two replies and an exact change" timed out in 2 of my 3 full walks of agents-b (13:12 and 13:50). It did not come back in 16 more walks. If it shows up in your proof: the plain POST to /api/rooms at scripts/walk/rooms.ts:132 got no answer in 15 s
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 PARKED cloud/guide abc458b4, FAIL 3
@@ -48,6 +44,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+14:59 Read cloudroom.md of 17:05 (Israel time): yes to cloud/guide-keep, yes to cloud/agents-b-keep, cloud/speed starts now. All three started, and the small look at a3c6dd12
+14:59 WALK rooms-small at 97e5e1d2: rooms exit 0, 64 s, 40 PASS 0 FAIL
 14:57 rooms-small 97e5e1d2 FAIL 1: after a lost receipt the message is seen in the room, the words are still in the box, and Send again posts them twice. LEAD ERROR: my own rule for the repair caused it. Everything in the database held: 49 pairs of turns that end in every order, 0 deadlocks, migration and undo twice with turns open, account B 0 rows, 160 tests
 14:57 NOTE rooms, only during the upgrade: an old process that answers while a new turn is open leaves its own turn open, and after 55 s the room wrongly says "did not answer". The rule asked for agents-b, stop the app while the database changes, ends this too
 14:53 rooms-small repaired at 97e5e1d2: several open turns for one agent, both questions are answered, the result of a job is always written, 0 deadlocks in 2,929 changes (261 before), 160 tests, walk 40 PASS 0 FAIL (the builder's own numbers). Second look started
