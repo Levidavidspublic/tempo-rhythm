@@ -563,4 +563,92 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  {
+    name: "keep Stop available across the gap between approved turns",
+    needs: ["reload and check the other account"],
+    async run({ page, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const tab = await page.context().newPage();
+      const done = Promise.withResolvers<void>();
+      let decisions = 0;
+      let second = false;
+      try {
+        await tab.setExtraHTTPHeaders({ "accept-encoding": "identity" });
+        await tab.route(beta + "/api/rooms", async (route) => {
+          const { op } = route.request().postDataJSON();
+          if (op === "decide") {
+            decisions++;
+            await done.promise;
+            return route.fulfill({ json: { ok: true } });
+          }
+          if (op === "approvals") return route.fulfill({ json: { approvals: decisions ? [] : [
+            { id: "rule", room_id: id, reason: "instruct", payload: { from: "human", to: "conductor" } },
+          ] } });
+          const agent = (handle: string, working: boolean) => ({
+            id: handle, room_id: id, handle, display_name: handle, status: working ? "working" : "idle",
+          });
+          return route.fulfill({ json: {
+            room: { id, title: title(width) },
+            agents: [agent("conductor", false), agent("coach", second)],
+            messages: decisions ? [{ id: "reply", sender_kind: "agent", sender_handle: "conductor", body: "@coach continue" }] : [],
+          } });
+        });
+        await tab.goto(beta + "/rooms/" + id);
+        await tab.getByRole("button", { name: "Approve", exact: true }).click();
+        await tab.getByText("@coach continue", { exact: true }).waitFor();
+        await expect(tab.locator('[data-component="ApprovalCard"], [data-status="working"]')).toHaveCount(0);
+        second = true;
+        await expect(tab.locator('[data-handle="coach"] [data-action="stop"]')).toBeVisible();
+        expect(decisions).toBe(1);
+      } finally {
+        done.resolve();
+        await tab.close();
+      }
+    },
+  },
+  ...[-1, 1].map((hours): AreaStep => ({
+    name: `receipt waits use time in this tab with the clock ${hours} hour off`,
+    needs: ["reload and check the other account"],
+    async run({ page, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const tab = await page.context().newPage();
+      const created_at = new Date().toISOString();
+      const note = (key: string, body: string) => ({
+        id: key, created_at, body, sender_kind: "system", artifact: { changeId: key[0] },
+      });
+      const messages = [note("a", "Approved · @coach · paper append")];
+      try {
+        await tab.setExtraHTTPHeaders({ "accept-encoding": "identity" });
+        await tab.addInitScript((offset) => {
+          const wall = Date.now;
+          Date.now = () => wall() + offset;
+        }, hours * 3600000);
+        await tab.route(beta + "/api/rooms", (route) => route.fulfill({ json: {
+          room: { id, title: title(width) }, messages, approvals: [],
+        } }));
+        await tab.goto(beta + "/rooms/" + id);
+        const late = tab.getByText(/No confirmation yet/);
+        await tab.getByText(/Approved · @coach/).waitFor();
+        await expect(late).toHaveCount(0);
+        const advance = (ms: number) => tab.evaluate((n) => {
+          const now = performance.now.bind(performance);
+          performance.now = () => now() + n;
+        }, ms);
+        await advance(30000);
+        messages.push(note("b", "Approved · @conductor · paper append"));
+        await expect(tab.getByText(/Approved · @conductor/)).toBeVisible();
+        await advance(30000);
+        await expect(late).toHaveCount(1);
+        await expect(late).toContainText("@coach");
+        await advance(30000);
+        await expect(late).toHaveCount(2);
+        messages.push(note("a-receipt", "The app confirmed the change."));
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await expect(late).toHaveCount(1);
+        await expect(late).toContainText("@conductor");
+      } finally {
+        await tab.close();
+      }
+    },
+  })),
 ];
