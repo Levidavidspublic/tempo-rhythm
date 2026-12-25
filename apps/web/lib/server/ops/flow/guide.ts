@@ -224,6 +224,9 @@ function plainLine(value: unknown) {
 }
 
 function asksForSecret(step: string) {
+  // A quoted button label such as “Send me a code” is a page action.
+  if (/^(?:click|tap|press|לחצו?|הקישו?)\s+(?:on |על )?["“'״][^"”'״]+["”'״][.!]?$/i.test(step))
+    return false;
   if (
     !/\b(?:password|passcode|code|pin|cvv|card number)\b|סיסמ|(?:^|[^א-ת])ה?קוד|מספר (?:ה?כרטיס|ה?אשראי)/i.test(
       step
@@ -231,10 +234,10 @@ function asksForSecret(step: string) {
   )
     return false;
   return (
-    /\b(?:tell me|say|read (?:me|out)|aloud|out loud)\b|\b(?:send|paste|read|tell)\b.*\b(?:me|here|chat|guide)\b/i.test(
+    /\b(?:tell me|say|read (?:me|out)|aloud|out loud)\b|\b(?:send|paste|read|tell)\b.*\b(?:me|here|chat|guide|this conversation)\b/i.test(
       step
     ) ||
-    /הקר[יא]|בקול|(?:^|\s)ו?(?:אמר|אימר|תגיד|ספר|שלח|הדב[יק]|מסר|קרא)\S*.*\s(?:לי|אליי?|כאן|פה|בצ['׳]?אט|למדריך)/.test(
+    /(?:^|\s)ו?(?:הקר[יא]|תקריא|אמר|אמור|אימר|תגיד)|בקול|(?:^|\s)ו?ת?(?:ספר|שלח|ה?דב[יק]|מסר|קרא)\S*.*\s(?:לי|אליי?|כאן|פה|בצ['׳]?אט|למדריך|בשיחה)/.test(
       step
     )
   );
