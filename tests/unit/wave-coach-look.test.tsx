@@ -170,7 +170,8 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
 
 const budget = "Today's built-in AI budget is used up. Add your own key or try tomorrow.";
 const tooLong = "That message is too long. Try a shorter one.";
-const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft", "keep a task", "one multiline task"] as const;
+const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft", "keep a task", "one multiline task",
+  "review back", "review reload", "review list", "review skill", "review length", "review choice", "short warning"] as const;
 for (const scenario of cases) {
   test("Coach " + scenario, async () => {
     const { browser, css, bundle } = await fixture();
@@ -205,6 +206,7 @@ for (const scenario of cases) {
         const { op, text, archived } = route.request().postDataJSON();
         if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : chats } });
         if (op === "open") return route.fulfill({ json: { chat: { turns } } });
+        if (op === "coach") return route.fulfill({ json: { name: "Plan", steps: ["First", "Second", "Third"] } });
         if (op === "stuck") return route.fulfill({ json: { firstStep: "Step " + ++step, minutes: 1 } });
         if (op === "proposals.accept") return route.fulfill({ json: {
           proposal: { ...memory, status: "accepted", undoUntil: Date.now() + 300000 },
@@ -329,6 +331,92 @@ for (const scenario of cases) {
         await check(page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
         await button("Accept and save").click();
         expect(await kept()).toEqual([words, "First", "Second"]);
+      } else if (scenario.startsWith("review ")) {
+        const words = "Remind me to take my blue pills at 8:\n  2.5 mg  warfarin (not 25)\nwith food";
+        const one = page.getByRole("radio", { name: "One task", exact: true });
+        const split = page.getByRole("radio", { name: "One task per line (3)" });
+        const shown = () => page.locator(".coach-tools section li p").allTextContents();
+        const kept = () => page.evaluate(() => (window as Window & { kept: string[] }).kept);
+        const plan = async () => {
+          await button("Add").click();
+          await button("Draft an action").click();
+          await button("Plan tasks").click();
+        };
+        const accept = async (expected: string[]) => {
+          expect(await shown()).toEqual(expected);
+          expect(await kept()).toEqual([]);
+          await button("Accept and save").click();
+          await check(page.getByText("Action saved.", { exact: true })).toBeVisible();
+          expect(await kept()).toEqual(expected);
+        };
+        await box.fill(words);
+        await button("Send").click();
+        await button("Keep as a task").click();
+        if (scenario === "review back" || scenario === "review reload") {
+          if (scenario === "review back") await button("Back to messages").click();
+          else await open();
+          await check(box).toHaveValue(words);
+          await box.press("End");
+          await box.press("Control+End");
+          await box.press("!");
+          await plan();
+          await check(one).toBeChecked();
+          await accept([words + "!"]);
+        } else if (scenario === "review skill") {
+          await button("Find a skill for this task").click();
+          await button("Use steps as draft").click();
+          await button("Plan tasks").click();
+          await check(split).toBeChecked();
+          await accept(["First", "Second", "Third"]);
+        } else if (scenario === "review list") {
+          await box.fill("milk\n  bread\n\neggs");
+          await button("Plan tasks").click();
+          await split.check();
+          await button("Cancel").click();
+          await check(page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
+          await button("Back to messages").click();
+          await box.fill("milk\n bread\n\neggs!");
+          await open();
+          await plan();
+          await check(split).toBeChecked();
+          await accept(["milk", "bread", "eggs!"]);
+        } else if (scenario === "review length") {
+          const long = "a".repeat(311) + "\n" + "b".repeat(311);
+          await box.fill(long);
+          await button("Plan tasks").click();
+          await one.check();
+          await check(page.getByText("This is too long for one task (623 of 500 characters).")).toBeVisible();
+          await check(button("Accept and save")).toBeDisabled();
+          await check(box).toHaveValue(long);
+          await page.getByRole("radio", { name: "One task per line (2)" }).check();
+          await accept(long.split("\n"));
+        } else {
+          await box.fill("");
+          await box.fill(words);
+          await button("Plan tasks").click();
+          await check(split).toBeChecked();
+          await one.check();
+          await open();
+          await box.fill(words + "!");
+          await plan();
+          await check(one).toBeChecked();
+          await accept([words + "!"]);
+        }
+      } else if (scenario === "short warning") {
+        await page.setViewportSize({ width: 390, height: 400 });
+        for (let i = 0; i < 6; i++) {
+          await box.fill("Add milk " + i);
+          await button("Send").click();
+          await check(page.locator("[data-role=assistant]")).toHaveCount(i + 1);
+        }
+        await box.fill("Another draft");
+        const keep = button("Keep as a task").last();
+        await keep.scrollIntoViewIfNeeded();
+        const reply = page.locator("[data-role=assistant]").last();
+        const before = await reply.boundingBox();
+        await keep.click();
+        await check(page.getByText("Finish your current draft first.")).toBeInViewport({ ratio: 1 });
+        expect(await reply.boundingBox()).toEqual(before);
       } else if (scenario === "step and draft") {
         await button("I’m stuck").click();
         const obstacle = page.getByLabel(/What is in the way/);

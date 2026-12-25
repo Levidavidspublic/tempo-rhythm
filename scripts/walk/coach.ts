@@ -536,7 +536,18 @@ export const steps: AreaStep[] = [
 				await expect(w.page.locator("[data-component=Composer] textarea")).toHaveValue(text);
 				await w.button("Plan tasks").click();
 				await expect(w.page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
+				const one = w.page.getByRole("radio", { name: "One task", exact: true });
+				const split = w.page.getByRole("radio", { name: "One task per line (3)" });
+				const shown = () => w.page.locator(".coach-tools section li p").allTextContents();
+				const lines = text.split("\n").map(line => line.trim());
+				if (lines.length > 1) {
+					await expect(one).toBeChecked();
+					await split.check();
+					assert.deepEqual(await shown(), lines);
+					await one.check();
+				} else await expect(w.page.locator(".coach-tools [type=radio]")).toHaveCount(0);
 				assert.equal(await w.page.locator(".coach-tools section p").textContent(), text);
+				assert.deepEqual(await shown(), [text]);
 				assert.equal(await count(), before);
 				await w.button("Accept and save").click();
 				await w.page.getByText("Action saved.").waitFor();
@@ -545,6 +556,20 @@ export const steps: AreaStep[] = [
 				assert.equal(Number(await count()), Number(before) + 1);
 				assert.equal(saved.length, 1);
 				assert.deepEqual({ ...saved[0] }, { title: text, status: "todo" });
+				if (lines.length > 1) {
+					await keep.click();
+					await w.button("Plan tasks").click();
+					await split.check();
+					const preview = await shown();
+					assert.deepEqual(preview, lines);
+					assert.equal(Number(await count()), Number(before) + 1);
+					await w.button("Accept and save").click();
+					await w.page.getByText("Action saved.").waitFor();
+					const rows = await w.rows`select title from tasks where user_id = ${w.user.id}
+						and title in (${lines[0]}, ${lines[1]}, ${lines[2]}) and deleted_at is null order by created_at`;
+					assert.deepEqual([...rows].map(row => row.title), preview);
+					assert.equal(Number(await count()), Number(before) + 4);
+				}
 				await fits(w);
 			}
 		},
