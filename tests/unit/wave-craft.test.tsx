@@ -147,3 +147,101 @@ test("message box fits at 1366 and sends by keyboard, with Shift+Enter for anoth
     await browser.close();
   }
 }, 90000);
+
+import { beforeAll, afterAll } from "bun:test";
+import type { Page, Browser } from "@playwright/test";
+
+let browser: Browser;
+let bundle: string;
+const web = join(import.meta.dir, "../../apps/web");
+const css = ["../../packages/ui/src/theme/tempo-flow-tokens.css", "components/flow/flow.css"]
+  .map((file) => readFileSync(join(web, file), "utf8").replaceAll(/@import .*;/g, ""))
+  .join("\n");
+beforeAll(async () => {
+  const built = Bun.spawnSync([process.execPath, "build", join(web, "components/flow/review.fixture.tsx"),
+    "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+  if (!built.success) throw Error(built.stderr.toString());
+  bundle = built.stdout.toString();
+  browser = await chromium.launch({ args: ["--no-sandbox"] });
+}, 60000);
+afterAll(async () => browser?.close());
+
+function scenario(name: string, width: number, check: (page: Page) => Promise<void>) {
+  test(name + " " + width, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    try {
+      page.setDefaultTimeout(4000);
+      await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<body></body>" }));
+      await page.goto("http://localhost/today");
+      await page.addStyleTag({ content: css });
+      await page.addScriptTag({ content: bundle });
+      await page.waitForFunction(() => window.reviewFixture);
+      await page.evaluate(() => {
+        history.pushState(null, "", "/tasks");
+        window.reviewFixture.open("/tasks");
+      });
+      await page.locator(".content fieldset").first().waitFor();
+      await check(page);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+}
+
+for (const width of [390, 1280]) {
+  scenario("coach shows a single failure, a successful retry and working Undo", width, async (page) => {
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Coach panel").click();
+    await page.getByLabel("Draft an action").fill("Pack lunch");
+    await button("Plan tasks").click();
+    await button("Accept and save").click();
+    const alert = page.locator("#flow-error");
+    expect(await alert.isVisible()).toBe(true);
+    expect(await alert.textContent()).toContain("Please wait before trying again");
+    await button("Accept and save").click();
+    expect(await page.locator(".saved").isVisible()).toBe(true);
+    await button("Close coach").click();
+    const task = page.getByRole("checkbox", { name: "One", exact: true });
+    await task.check();
+    await button("Coach panel").click();
+    await button("Undo").click();
+    await button("Close coach").click();
+    expect(await task.isChecked()).toBe(false);
+  });
+
+  scenario("unfocused coach textarea has an edge and fill in both themes", width, async (page) => {
+    await page.getByRole("button", { name: "Coach panel" }).click();
+    const field = page.getByLabel("Draft an action");
+    await field.waitFor();
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      expect(await field.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return parseFloat(s.borderWidth) > 0 && s.backgroundColor !== "rgba(0, 0, 0, 0)";
+      })).toBe(true);
+    }
+  });
+
+  for (const name of ["Coach panel", "Find", "More"]) {
+    if (name === "Coach panel" && width === 1280) continue;
+    scenario(name + " consumes one Back and repeated closes leave no entries", width, async (page) => {
+      const open = page.getByRole("button", { name, exact: true });
+      const layer = name === "Coach panel" ? page.locator(".side-coach") : page.getByRole("dialog");
+      await open.click();
+      await layer.waitFor();
+      if (name === "Coach panel") await page.getByLabel("Draft an action").fill("Keep this");
+      await page.goBack();
+      expect(new URL(page.url()).pathname).toBe("/tasks");
+      await layer.waitFor({ state: "hidden" });
+      for (let i = 0; i < 5; i++) {
+        await open.click();
+        await layer.waitFor();
+        if (name === "Coach panel") expect(await page.getByLabel("Draft an action").inputValue()).toBe("Keep this");
+        await page.keyboard.press("Escape");
+        await layer.waitFor({ state: "hidden" });
+      }
+      await page.goBack();
+      expect(new URL(page.url()).pathname).toBe("/today");
+    });
+  }
+}
