@@ -270,6 +270,9 @@ describe("a personal mailbox", () => {
     const page = await form.text();
     expect(page).toContain("<form");
     expect(page).toContain('name="email"');
+    expect(page).toContain('inputmode="email"');
+    expect(page).toContain('autocapitalize="off"');
+    expect(page).toContain('autocorrect="off"');
     expect(page).toContain('name="key"');
     expect(page).not.toContain('http-equiv="refresh"');
     expect(page).toMatch(/Back to all codes|way back/i);
@@ -316,6 +319,7 @@ describe("a personal mailbox", () => {
     expect(bad.status).toBe(200);
     const page = await bad.text();
     expect(page).toContain("That is not a full email address.");
+    expect(page).toMatch(/role="alert"/);
     expect(page).toContain(typed);
     expect(page).toContain('name="email"');
     expect(page).not.toContain('http-equiv="refresh"');
@@ -344,7 +348,8 @@ describe("a personal mailbox", () => {
     const page = await asked.text();
     expect(page).toContain(named);
     expect(page).not.toContain("evil.example");
-    expect(page).toContain(`href="${personalPath(fresh).replaceAll("&", "&amp;")}"`);
+    expect(page).toContain(`href="${named}${personalPath(fresh).replaceAll("&", "&amp;")}"`);
+    expect(page).not.toContain(`href="${personalPath(fresh).replaceAll("&", "&amp;")}"`);
   });
 
   test("every answer on the mailbox path has no-store, no-referrer and noindex", async () => {
@@ -837,6 +842,10 @@ describe("the settings of a start", () => {
     expect(bad.err).toMatch(/TEMPO_LINK_ORIGIN/);
     expect(bad.err.trim().split("\n").filter(Boolean)).toHaveLength(1);
     expect(existsSync("/tmp/not-made-origin")).toBe(false);
+    const ftp = run("ftp://x");
+    expect(ftp.code).not.toBe(0);
+    expect(ftp.err.trim()).toBe("TEMPO_LINK_ORIGIN is not a readable address.");
+    expect(existsSync("/tmp/not-made-origin")).toBe(false);
   });
 
   test("a data folder keeps one mailbox secret, and a folder made at BASE gets one without losing the rest", () => {
@@ -1148,4 +1157,139 @@ describe("behind a private forwarder", () => {
     const text = "console.log(1)";
     expect(await (await front(() => js(text)).get("/_next/static/chunks/b.js")).text()).toBe(text);
   });
+});
+
+describe("the personal link page on a phone", () => {
+  const fresh = "phone-tester@example.invalid";
+  let browser: Browser;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync),
+      args: ["--no-sandbox"],
+      timeout: 30_000,
+    });
+  }, 60_000);
+  afterAll(() => browser?.close(), 15_000);
+
+  async function openResult(more: Partial<FrontOptions> = {}, width = 390) {
+    const handler = makeFront({
+      app: "http://127.0.0.1:9",
+      insforgeAddress: ADDRESS,
+      insforge: async () => Response.json({}),
+      service: "server-only-key",
+      inbox: makeInbox(four),
+      inboxKey: KEY,
+      mailboxKey: MAILBOX,
+      ai: FAKE_MODEL,
+      ...more,
+    });
+    const door = openDoor(0, handler);
+    servers.push(door);
+    const origin = `http://127.0.0.1:${door.port}`;
+    const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: "block" });
+    context.setDefaultTimeout(15_000);
+    const page = await context.newPage();
+    await page.goto(`${origin}/__inbox?key=${KEY}&make=1`);
+    await page.locator("input[name=email]").fill(fresh);
+    await page.getByRole("button", { name: "Make a personal link", exact: true }).click();
+    await page.locator("#copy").waitFor();
+    return { context, page, origin };
+  }
+
+  test("Copied only after the browser said yes, and the clipboard holds the personal link", async () => {
+    const { context, page, origin } = await openResult();
+    try {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.evaluate(() => navigator.clipboard.writeText("kept-before-copy"));
+      await page.locator("#copy").click();
+      await page.locator("#copy").filter({ hasText: "Copied" }).waitFor();
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+      const shown = (await page.locator("#full").innerText()).trim();
+      expect(shown.startsWith(origin + "/__inbox?email=")).toBe(true);
+      expect(clip === shown).toBe(true);
+      expect(clip === "kept-before-copy").toBe(false);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a refused copy says to press and hold, selects the link, and leaves the clipboard", async () => {
+    const { context, page } = await openResult();
+    try {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.evaluate(() => navigator.clipboard.writeText("kept-before-copy"));
+      await page.evaluate(() => {
+        navigator.clipboard.writeText = () => Promise.reject(new DOMException("denied", "NotAllowedError"));
+      });
+      await page.locator("#copy").click();
+      await page.locator("#copy").filter({ hasText: "Press and hold the link to copy it" }).waitFor();
+      expect(await page.locator("#copy").innerText()).not.toBe("Copied");
+      const selected = await page.evaluate(() => getSelection()?.toString() ?? "");
+      const href = await page.locator("a[href*='email=']").innerText();
+      expect(selected.includes(href) || selected === href).toBe(true);
+      expect((await page.evaluate(() => navigator.clipboard.readText())) === "kept-before-copy").toBe(true);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a missing clipboard says to press and hold, selects the link, and leaves the clipboard", async () => {
+    const { context, page } = await openResult();
+    try {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.evaluate(() => navigator.clipboard.writeText("kept-before-copy"));
+      await page.evaluate(() => {
+        const kept = navigator.clipboard;
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+        (window as unknown as { restoreClipboard: Clipboard }).restoreClipboard = kept;
+      });
+      await page.locator("#copy").click();
+      await page.locator("#copy").filter({ hasText: "Press and hold the link to copy it" }).waitFor();
+      expect(await page.locator("#copy").innerText()).not.toBe("Copied");
+      const selected = await page.evaluate(() => getSelection()?.toString() ?? "");
+      const href = await page.locator("a[href*='email=']").innerText();
+      expect(selected.includes(href) || selected === href).toBe(true);
+      const clip = await page.evaluate(async () => {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: (window as unknown as { restoreClipboard: Clipboard }).restoreClipboard,
+        });
+        return navigator.clipboard.readText();
+      });
+      expect(clip === "kept-before-copy").toBe(true);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("at 320, 390 and 1280 the result page has no sideways scroll", async () => {
+    for (const width of [320, 390, 1280]) {
+      const { context, page } = await openResult({}, width);
+      try {
+        const fit = await page.evaluate(() => ({
+          scroll: document.documentElement.scrollWidth,
+          client: document.documentElement.clientWidth,
+        }));
+        expect(fit.scroll <= fit.client).toBe(true);
+        const wrap = await page.locator("a[href*='email=']").evaluate((el) => getComputedStyle(el).overflowWrap);
+        expect(["anywhere", "break-word"].includes(wrap)).toBe(true);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("with a set origin, the link and the shown address both use it", async () => {
+    const named = "https://named.example";
+    const { context, page } = await openResult({ origin: named });
+    try {
+      const href = await page.locator("a[href*='email=']").getAttribute("href");
+      expect(href?.startsWith(named + "/__inbox?email=")).toBe(true);
+      const shown = (await page.locator("#full").innerText()).trim();
+      expect(shown.startsWith(named + "/__inbox?email=")).toBe(true);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
 });

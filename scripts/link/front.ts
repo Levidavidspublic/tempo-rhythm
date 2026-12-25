@@ -67,7 +67,9 @@ const missing = () => new Response("Not found", { status: 404, headers: mailboxH
 /** TEMPO_LINK_ORIGIN as an origin. Throws when the value cannot be read. */
 export function readLinkOrigin(value: string | undefined) {
 	if (!value) return undefined;
-	const origin = new URL(value).origin;
+	const parsed = new URL(value);
+	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw Error("TEMPO_LINK_ORIGIN is not a readable address.");
+	const origin = parsed.origin;
 	if (!origin || origin === "null") throw Error("TEMPO_LINK_ORIGIN is not a readable address.");
 	return origin;
 }
@@ -89,7 +91,7 @@ function codeLine(mail: { code: string; at: number } | null) {
 }
 
 const inboxStyle =
-	"body{font:16px/1.5 system-ui;max-width:34rem;margin:2rem auto;padding:0 1rem;color-scheme:light dark}ul{list-style:none;padding:0}li{border:1px solid #8886;border-radius:12px;padding:1rem;margin:.75rem 0}span{display:block;overflow-wrap:anywhere;user-select:all}strong{font-size:2rem;letter-spacing:.15em;margin-right:1rem;user-select:all}form{margin:1.5rem 0}input,button{font:inherit;padding:.4rem .6rem}";
+	"body{font:16px/1.5 system-ui;max-width:34rem;margin:2rem auto;padding:0 1rem;color-scheme:light dark}ul{list-style:none;padding:0}li{border:1px solid #8886;border-radius:12px;padding:1rem;margin:.75rem 0}span,a,#full{display:block;overflow-wrap:anywhere;user-select:all}strong{font-size:2rem;letter-spacing:.15em;margin-right:1rem;user-select:all}form{margin:1.5rem 0}input,button{font:inherit;padding:.4rem .6rem}";
 
 function inboxPage(inbox: Inbox, ai: string, inboxKey: string) {
 	const rows = inbox
@@ -113,8 +115,8 @@ function formPage(inboxKey: string, typed = "", problem = "") {
 	const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Make a personal mailbox</title>
 <style>${inboxStyle}</style>
 <h1>Make a personal mailbox</h1>
-${problem ? `<p>${Bun.escapeHTML(problem)}</p>` : ""}
-<form method="post" action="${INBOX_PATH}"><input type="hidden" name="key" value="${Bun.escapeHTML(inboxKey)}"><label>Address <input name="email" type="text" value="${Bun.escapeHTML(typed)}" required></label> <button>Make a personal link</button></form>
+${problem ? `<p role="alert">${Bun.escapeHTML(problem)}</p>` : ""}
+<form method="post" action="${INBOX_PATH}"><input type="hidden" name="key" value="${Bun.escapeHTML(inboxKey)}"><label>Address <input name="email" type="text" inputmode="email" autocapitalize="off" autocorrect="off" value="${Bun.escapeHTML(typed)}" required></label> <button>Make a personal link</button></form>
 <p><a href="${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}">Back to all codes</a></p></html>`;
 	return new Response(html, {
 		headers: {
@@ -126,13 +128,14 @@ ${problem ? `<p>${Bun.escapeHTML(problem)}</p>` : ""}
 
 function resultPage(email: string, inboxKey: string, mailboxKey: string, named: string | undefined) {
 	const path = `${INBOX_PATH}?email=${encodeURIComponent(email)}&key=${personalKey(mailboxKey, email)}`;
+	const href = named ? named + path : path;
 	const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64");
-	const script = `(()=>{const p=${JSON.stringify(path)};const n=${JSON.stringify(named ?? "")};const full=(n||location.origin)+p;const line=document.getElementById("full");if(line)line.textContent=full;const b=document.getElementById("copy");if(b)b.addEventListener("click",()=>{const done=()=>{b.textContent="Copied"};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(full).then(done,done);else done()})})();`;
+	const script = `(()=>{const p=${JSON.stringify(path)};const n=${JSON.stringify(named ?? "")};const full=(n||location.origin)+p;const line=document.getElementById("full");if(line)line.textContent=full;const b=document.getElementById("copy");const link=document.querySelector("a[href*='email=']");const hold=()=>{if(b)b.textContent="Press and hold the link to copy it";if(link){const r=document.createRange();r.selectNodeContents(link);const s=getSelection();if(s){s.removeAllRanges();s.addRange(r)}}};if(b)b.addEventListener("click",()=>{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(full).then(()=>{b.textContent="Copied"},hold);else hold()})})();`;
 	const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Personal mailbox link</title>
 <style>${inboxStyle}</style>
 <h1>Personal mailbox link</h1>
 <p>For <span>${Bun.escapeHTML(email)}</span></p>
-<p><a href="${Bun.escapeHTML(path)}">${Bun.escapeHTML(path)}</a></p>
+<p><a href="${Bun.escapeHTML(href)}">${Bun.escapeHTML(href)}</a></p>
 <p id="full"></p>
 <p><button type="button" id="copy">Copy</button></p>
 <p><a href="${INBOX_PATH}?key=${encodeURIComponent(inboxKey)}&amp;make=1">Make another</a></p>

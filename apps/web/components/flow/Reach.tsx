@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { deviceZone, presentZone } from "@/lib/ai/now";
 import { fail, ulid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -33,7 +34,7 @@ function useReach() {
   /** This browser gets the messages of the signed-in person. */
   const [here, setHere] = useState(false);
   const turn = useRef(0);
-  const zone = cal.timeZone;
+  const zone = presentZone(cal.timeZone) ?? cal.timeZone;
   const load = useCallback(async () => {
     const mine = ++turn.current;
     try {
@@ -132,15 +133,66 @@ export function CoachMessage({
   );
 }
 
+type ClockItem = ReachItem & {
+  endsAtMs?: number;
+  startsAtMs?: number;
+  startDueMs?: number;
+  blockStatus?: string;
+  blockGone?: boolean;
+};
+
+/** A start card stays only while its block is still the one that was named and still running. */
+export function startStillOpen(item: ReachItem, now: number): boolean {
+  if (item.kind !== "start") return true;
+  const clock = item as ClockItem;
+  if (clock.blockGone === true) return false;
+  if (clock.blockStatus === "done" || clock.blockStatus === "skipped") return false;
+  if (typeof clock.startsAtMs === "number" && typeof clock.startDueMs === "number" && clock.startsAtMs !== clock.startDueMs)
+    return false;
+  if (typeof clock.endsAtMs === "number" && clock.endsAtMs <= now) return false;
+  return true;
+}
+
 /** A message from the last 18 hours that has no answer yet. Older ones only stay in the list. */
 const newest = (reach?: Reach) =>
-  reach?.items.find((i) => i.state === "sent" && i.sentAt > Date.now() - 18 * 3600_000);
+  reach?.items.find(
+    (i) => i.state === "sent" && i.sentAt > Date.now() - 18 * 3600_000 && startStillOpen(i, Date.now()),
+  );
+
+/** Both lists from one now: the waiting card, and everything else as history. */
+export function reachFocus(items: ReachItem[], now: number) {
+  const waiting = items.find(
+    (i) => i.state === "sent" && i.sentAt > now - 18 * 3600_000 && startStillOpen(i, now),
+  );
+  return { waiting, earlier: items.filter((i) => i !== waiting) };
+}
 
 /** One message at a time, so it stays calm. */
-function Newest({ reach, load }: { reach?: Reach; load: () => void }) {
+function Newest({
+  reach,
+  load,
+  now: given,
+}: {
+  reach?: Reach;
+  load: () => void;
+  now?: number;
+}) {
   const { run, go } = useFlow();
-  const item = newest(reach);
-  const paused = (reach?.settings.pausedUntil ?? 0) > Date.now();
+  const [, setTick] = useState(0);
+  const now = given ?? Date.now();
+  const item = reach ? reachFocus(reach.items, now).waiting : undefined;
+  const ends = item?.kind === "start" ? (item as ClockItem).endsAtMs : undefined;
+  useEffect(() => {
+    if (typeof ends !== "number") return;
+    const wait = ends - Date.now();
+    if (wait <= 0) {
+      setTick((n) => n + 1);
+      return;
+    }
+    const timer = setTimeout(() => setTick((n) => n + 1), wait + 20);
+    return () => clearTimeout(timer);
+  }, [ends]);
+  const paused = (reach?.settings.pausedUntil ?? 0) > now;
   return (
     // The box is always there, so a screen reader hears a message that arrives later.
     <div className="reach" aria-live="polite" data-loaded={reach ? "" : undefined}>
@@ -363,7 +415,10 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
               maxPerDay: Number(value(d, "maxPerDay")),
             },
           });
-          if (d.has("app") !== wanted) await preferences({ inAppNotifications: d.has("app") });
+          if (d.has("app") === wanted) return;
+          // A first row of preferences takes the zone this browser was seen in, so the screens keep their clock.
+          if (!prefs.timeZone) await callFlow("reach", "seen", { timeZone: deviceZone() });
+          await preferences({ inAppNotifications: d.has("app") });
         }}
       >
         <label>
@@ -393,12 +448,19 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
 export function Notifications() {
   const { rows, run, uid, client, mock, cal, day } = useFlow();
   const { reach, lost, load, here } = useReach();
-  const waiting = newest(reach);
-  const earlier = reach?.items.filter((i) => i !== waiting) ?? [];
+  const [now, setNow] = useState(() => Date.now());
+  const { waiting, earlier } = reachFocus(reach?.items ?? [], now);
+  const ends = waiting?.kind === "start" ? (waiting as ClockItem).endsAtMs : undefined;
+  useEffect(() => {
+    if (typeof ends !== "number") return;
+    const wait = ends - Date.now();
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(wait, 0) + 20);
+    return () => clearTimeout(timer);
+  }, [ends]);
   const when = (ms: number) => (cal.date(ms) === day ? "" : `${cal.date(ms)} `) + cal.time(ms);
   return (
     <>
-      <Newest reach={reach} load={load} />
+      <Newest reach={reach} load={load} now={now} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
       {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}
       {lost && !reach && (

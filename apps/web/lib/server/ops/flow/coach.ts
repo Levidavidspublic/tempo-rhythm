@@ -6,7 +6,8 @@ import { fail, validId } from "../../../insforge/flow/contract";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
-import { readStuck, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
+import { readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
+import { personClock, withFreshClock } from "../../../ai/now";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../../ai/retired-guard";
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
@@ -53,10 +54,12 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     task: taskWithoutRetired(task as StuckTask | null, out),
     dial: readDial(dial),
   };
-  return stuckStep(guarded, async (messages) => {
+  const clockNow = personClock(db, u, input.timeZone);
+  const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
+  return stuckStep({ ...guarded, now: clock }, async (messages) => {
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages },
-      { ledger: rpcLedger(db), deps: liveProvider(db, process.env) }
+      { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
   });

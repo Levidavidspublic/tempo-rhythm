@@ -28,7 +28,7 @@ import { createElement, type ReactNode } from "../../apps/web/node_modules/react
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { AgentMap, AgentRows, listed, opens, Said, together } from "../../apps/web/components/flow/AgentMap";
 import { withChosen } from "../../apps/web/components/flow/Jobs";
-import { Context, type View } from "../../apps/web/components/flow/ui";
+import { Context, Empty, type View } from "../../apps/web/components/flow/ui";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import * as operations from "../../apps/web/lib/insforge/flow/operations";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -60,18 +60,6 @@ function splitHidden(html: string) {
     })
     .transform(html);
   return { visible, hidden };
-}
-
-function tags(html: string, selector: string) {
-  let n = 0;
-  new Rewriter()
-    .on(selector, {
-      element() {
-        n++;
-      },
-    })
-    .transform(html);
-  return n;
 }
 import type { AgentNow, Update } from "../../apps/web/lib/updates/types";
 import { everyWords, since, when } from "../../apps/web/lib/updates/words";
@@ -195,8 +183,8 @@ describe("the screen", () => {
     const { visible, hidden } = splitHidden(html);
     expect(visible).toContain("Looking for who is working…");
     expect(hidden).not.toContain("Looking for who is working…");
-    const nobody = /No agents are working, and [^.]+\./g;
-    expect(hidden.match(nobody)).toHaveLength(1);
+    // The whole hidden text is this one sentence, and nothing after it.
+    expect(hidden.trim()).toMatch(/^No agents are working, and [^.]+\.$/);
     expect(visible).not.toMatch(/No agents are working, and [^.]+\./);
     expect(html.match(/No agents are working, and [^.]+\./g)).toHaveLength(1);
   });
@@ -204,10 +192,8 @@ describe("the screen", () => {
     const call = spyOn(operations, "callFlow");
     try {
       const html = draw(createElement(AgentMap), { mock: true });
-      const { visible, hidden } = splitHidden(html);
-      expect(visible.trim()).toBe("Agents do not work in practice.");
-      expect(hidden).toBe("");
-      expect(tags(html, "button, ul, ol, li")).toBe(0);
+      // The shared part with this one sentence, and not one element or word more.
+      expect(html).toBe(draw(createElement(Empty, null, "Agents do not work in practice.")));
       expect(call).not.toHaveBeenCalled();
     } finally {
       call.mockRestore();
