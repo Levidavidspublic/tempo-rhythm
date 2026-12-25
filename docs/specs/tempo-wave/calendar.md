@@ -232,3 +232,70 @@ Calendar changes since the shared merge, before the evidence-only commit, from `
 Tested implementation before the evidence commit. Independent review is pending.
 
 DONE wave4/tempo-calendar 79e9901e04dc9941e49e4e7dbf620d7b064eac71
+
+## Fix round 2
+
+WALK · 2026-12-25 · Attempt 3 of 3. Base `69429f4`. Tested code `e8b2e75f6ca063c4553e23d146279369b313f386`. Local branch only.
+
+### What changed and what the browser measured
+
+M1 · Only the shared picker in Calendar has `.tf .cal-picker nav { flex-direction: row }`. The walk waits for fonts and animation, measures both arrows, title and date table, and requires positive dimensions, horizontal separation and vertical clearance. On 69429f4 with the new assertion the walk exited 1 at both widths. The bottom arrow reached 48 px into the grid. After the fix the measurements below held in both themes.
+
+| Width | Previous arrow right | Title left–right | Next arrow left | Header bottom | Grid top |
+| --- | --- | --- | --- | --- | --- |
+| 1280 before | 446 | 369–479 | 402 | 263 | 215 |
+| 1280 after | 328 | 369–479 | 520 | 203 | 215 |
+| 390 before | 185 | 105.5–220.5 | 141 | 231 | 183 |
+| 390 after | 67 | 105.5–220.5 | 259 | 171 | 183 |
+
+B1, B2, B7 · The five desktop views and four phone views still show the same saved block after reload. The title picker replaces the focus-only date field. + New opens Block or Event. The Event choice keeps the accessible name “Add event” because three external tests use that name. FullCalendar and dependencies are unchanged. The walk opens the picker at lines 135, 155 and 327, Event at 156–158 and Block at 413, 506 and 526. No registration change in scripts/tempo-walk.ts.
+
+B3, B4 · Undo clears on creation and planning. Moves taking over 500 ms say “Saving…”. Touch in 3 days uses one handle to move, with length available on tap. A refused event edit keeps the words. A changed retry after a lost reply checks the saved block ID before explaining that the original already exists. The walk reads back the two drags, Undo, task placement, stale edit and lost reply, including the changed retry and the original repeated Save.
+
+B5, B6 · Crowded hours reserve room for each start time’s count. The walk checks 10 overlapping items, separate marks at noon and 15:00 clear of both visible lanes, and the remembered view after opening List. Phone Month checks event contrast against paper at 3:1 or better in both themes. Zone, overnight and clock change coverage remains in the walk and unit tests.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Sequential through /home/user/w/heavy. No tests removed, skipped or loosened.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| bun install --frozen-lockfile | 0 | installed |
+| bun run lint | 0 | 5 tasks succeeded |
+| bun run typecheck | 0 | web checked uncached |
+| bun run scan:forbidden-tech | 0 | OK |
+| bun run scan:ram-only-audit | 0 | OK |
+| bun run scan:design-tokens | 0 | OK |
+| bun run check:notices | 0 | OK |
+| env -u CLAUDECODE bun test tests/unit/wave-calendar.test.tsx tests/unit/wave-today.test.tsx | 0 | 37 passed |
+| env -u CLAUDECODE bun test ./apps/web/components/flow/Flow.test.tsx | 1 | 6 passed, browser wrapper failed |
+| env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts | 1 | 8 passed, 2 failed as below |
+| TEMPO_WALK_AREAS=calendar bun scripts/tempo-walk.ts | 0 | 36/36, 1280 and 390, route ports, production build and throwaway Postgres |
+
+whole test and walk: checking machine, asked
+
+### Known faults and notes for the lead
+
+S8 · Three quick drags on a slow connection can drop the third on a phone. Left as requested.
+
+- blocked: scope overflow apps/web/components/flow/review.browser.ts — outside the allow file. Line 73 waits for Add event before opening New. Line 218 fills the removed Calendar date field. Both timed out at 5000 ms in Flow and again in the separate review run. Open New and wait for the Add event button by role at 73. At 218 open the month title, navigate to September 2026 and choose September 1. Keep Plan’s date input at 230 and all month counts.
+- blocked: scope overflow apps/web/components/flow/reload.browser.ts — outside the allow file. The calendar branch needs to click New before button(action) at 184, 202, 220 and 227.
+- blocked: scope overflow apps/web/components/flow/practice.browser.ts — outside the allow file. Open New before the Add event click at 125. The choice is mounted only when New opens.
+
+Done · Four open-picker pictures and 18 view pictures saved outside the tree under /home/user/w/reports/calendar/fix2-*.png. No remote.
+Needs me · Lead to include the three browser files for selector-only updates.
+UNKNOWN · Whole checks on the checking machine, external reload and practice suites, physical phone.
+
+Code diff from 69429f4 to e8b2e75
+
+```text
+ apps/web/components/calendar/Planner.tsx    | 114 ++++++++++++-------
+ apps/web/components/calendar/Timeline.tsx   |  27 +++--
+ apps/web/components/calendar/useDrag.ts     |   3 +-
+ apps/web/components/calendar/useSchedule.ts |  11 +-
+ apps/web/components/flow/areas/calendar.css |  23 ++--
+ scripts/walk/calendar.ts                    | 163 +++++++++++++++++++++++++---
+ 6 files changed, 259 insertions(+), 82 deletions(-)
+```
+
+STUCK wave4/tempo-calendar external browser selectors outside allow file
