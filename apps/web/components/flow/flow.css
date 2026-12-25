@@ -1274,9 +1274,9 @@
   box-shadow: var(--tp-shadow-card);
 }
 .tf .composer textarea {
-  background: none;
-  border: 0;
-  padding-inline: 2px;
+  background: var(--tp-input);
+  border: 1px solid var(--tp-line-control);
+  padding: 10px 12px;
   min-height: 124px;
 }
 .tf .composer p {
@@ -1709,4 +1709,19 @@
 @media (max-width: 920px) {
   .tf:not(.auth, [data-plain="true"]) main::before { inset: 60px 10px 0; }
   .tf:not(.auth, [data-plain="true"]) #workspace-coach > div::before { inset: 4px 10px 0; }
+}
+
+.tf .side-coach :is(.alert, .undo) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.tf .menu-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--tp-accent);
+}
+.tf .rail[data-folded="true"] .menu-count { display: none; }
+@media (max-width: 370px) {
+  .tf:not(.auth) .topbar .brand { font-size: 0; gap: 0; }
 }

@@ -11,7 +11,7 @@ import { mkdtempSync, readdirSync, rmSync, mkdirSync, existsSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
-import { betaScreens, routes, type Screen } from "../apps/web/components/flow/routes";
+import { betaScreens, routes, screenName, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
@@ -886,14 +886,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"add note",
 	);
 	async function navigate(key: Screen) {
-		const item = routes[key];
+		const item = { ...routes[key], en: screenName(key) };
 		const nav = page.locator(width === 390 ? ".dock" : ".rail nav");
 		const link = (name: string) => nav.getByRole("button", { name, exact: true });
-		if (await link(item.en).isVisible()) await link(item.en).click();
+		if (key !== "command" && await link(item.en).isVisible()) await link(item.en).click();
 		else {
-			await link(width === 390 ? "More" : routes.command.en).click();
-			if (key !== "command")
-				await page.locator(".palette-list").getByRole("button", { name: item.en, exact: true }).click();
+			await page.locator(width === 390 ? ".topbar" : ".rail nav").getByRole("button", { name: "More", exact: true }).click();
+			await page.locator("[role=dialog] .palette-list").getByRole("button", { name: item.en, exact: true }).click();
 		}
 		await expect(page).toHaveURL(beta + item.path);
 		await page.locator(`.tf[data-screen="${key}"]`).waitFor();

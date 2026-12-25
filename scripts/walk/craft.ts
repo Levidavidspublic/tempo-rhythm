@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { routes } from "../../apps/web/components/flow/routes";
+import { screenName } from "../../apps/web/components/flow/routes";
 import type { AreaStep } from "../tempo-walk";
 
 const targets = [
@@ -31,8 +31,15 @@ export const steps: AreaStep[] = [
       await button("Close coach").click();
       await expect(quick).toHaveValue(width === 1280 ? "Still usable" : "Keep the page");
       await quick.fill("");
+      const title = "Fresh coach task " + width;
+      await quick.fill(title);
+      await quick.press("Enter");
+      await expect(page.getByRole("checkbox", { name: title, exact: true })).toBeVisible();
       await button("Coach panel").press("Enter");
       await expect(draft).toHaveValue("Keep the draft");
+      await coach.getByLabel("Which task?").click();
+      await page.getByRole("option", { name: title, exact: true }).click();
+      await expect(coach.getByLabel("Which task?")).toHaveText(title);
       await draft.press("Escape");
       await expect(coach).toBeHidden();
       await expect(button("Coach panel")).toBeFocused();
@@ -46,7 +53,7 @@ export const steps: AreaStep[] = [
   },
   {
     name: "More and Find open ten destinations with the keyboard",
-    async run({ page, width, flow, rows, user }) {
+    async run({ page, width, flow, rows, user, button }) {
       const [old] =
         await rows`select theme from user_preferences where user_id=${user.id} and deleted_at is null`;
       if (!old) await rows`insert into user_preferences(user_id) values(${user.id})`;
@@ -55,17 +62,66 @@ export const steps: AreaStep[] = [
           await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
           await flow("today");
           await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme", theme);
+          const capture = async (part: string) => {
+            const folder = process.env.TEMPO_CRAFT_PICTURES;
+            if (folder) {
+              await page.evaluate(() => document.fonts.ready.then(() => undefined));
+              await page.screenshot({ path: `${folder}/fix1-${part}-${width}-${theme}.png` });
+            }
+          };
+          await page.waitForLoadState("networkidle");
+          await capture("menu");
+          for (const part of ["More", "Find"]) {
+            await button(part).click();
+            const layer = page.getByRole("dialog");
+            await expect(layer).toBeVisible();
+            await capture(part.toLowerCase());
+            await page.goBack();
+            await expect(layer).toBeHidden();
+            await expect(page).toHaveURL(/\/today$/);
+          }
+          await button("Coach panel").click();
+          const draft = page.getByLabel("Draft an action");
+          await expect(draft).toBeVisible();
+          await expect(draft).not.toHaveCSS("border-top-width", "0px");
+          await expect(draft).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+          await page.waitForLoadState("networkidle");
+          await capture("coach");
+          await draft.fill("Keep my place");
+          await draft.press("Control+b");
+          if (width === 390) await page.goBack();
+          else {
+            await expect(button("Fold menu")).toBeVisible();
+            await button("Close coach").click();
+          }
+          await expect(draft).toBeHidden();
+          await expect(page).toHaveURL(/\/today$/);
+          await button("Find").click();
+          await page.getByRole("option", { name: "Coach", exact: true }).click();
+          await expect(page).toHaveURL(/\/coach$/);
+          await expect(draft).toHaveValue("Keep my place");
+          await button("Coach panel").click();
+          await expect(draft).toBeFocused();
+          await expect(page.locator(".side-coach")).toBeHidden();
+          await page.goBack();
+          await expect(page).toHaveURL(/\/today$/);
+          if (width === 390) {
+            await button("Empty your head").click();
+            await expect(page).toHaveURL(/\/brain-dump$/);
+            await page.goBack();
+            await expect(page).toHaveURL(/\/today$/);
+          }
           for (const key of targets) {
-            const name = routes[key].en;
+            const name = screenName(key);
             if (theme === "light") {
               await page
-                .locator(width === 390 ? ".dock" : ".rail")
+                .locator(width === 390 ? ".topbar" : ".rail")
                 .getByRole("button", {
-                  name: width === 390 ? "More" : routes.command.en,
+                  name: "More",
                   exact: true,
                 })
                 .press("Enter");
-              const list = page.locator(".palette-list");
+              const list = page.locator("[role=dialog] .palette-list");
               await expect(list.getByText("Private mailbox", { exact: true })).toBeVisible();
               await expect(list.getByText("Updates", { exact: true })).toBeVisible();
               await list.getByRole("button", { name, exact: true }).press("Enter");

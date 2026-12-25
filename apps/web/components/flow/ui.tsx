@@ -44,7 +44,7 @@ import type { calendar } from "@/lib/insforge/flow/dates";
 import type { operations } from "@/lib/insforge/flow/operations";
 import type { Timer } from "./Life";
 import type { candidates } from "./Memory";
-import { betaScreens, routes, type Screen } from "./routes";
+import { betaScreens, screenName, type Screen } from "./routes";
 
 export type Device = {
   largeText: boolean;
@@ -101,24 +101,48 @@ function disabledHint({ children, "aria-label": label }: ComponentProps<"button"
   const name = label ?? (typeof children === "string" ? children : "");
   if (name.startsWith("Remove step")) return "Keep at least one step.";
   if (name.startsWith("Mood ")) return "Finish editing the plan first.";
+  if (Array.isArray(children) && children[0] === "Add to plan (")
+    return "Keep 1 to 100 tasks with titles of 1 to 500 characters.";
   switch (name) {
+    case "Move up":
+      return "Already first.";
+    case "Move down":
+      return "Already last.";
+    case "Next":
+      return "All steps complete.";
+    case "Keep selected":
+      return "Select a memory first.";
+    case "Approve":
+      return "Already approved.";
+    case "Revoke":
+      return "Already revoked.";
+    case "Save elapsed time":
+    case "Save without the task":
+      return "Record some time, up to 8 hours.";
     case "Add a step":
       return "This list has reached 100 steps.";
     case "Mark all as read":
       return "Everything is read.";
     case "Enable":
       return "Accept a phrase first.";
+    case "Look up":
+      return "Enter a search and finish any current review first.";
+    case "Open builder":
+      return "Write a heading first.";
+    case "Insert":
+      return "Write a task first.";
+    case "Find a skill for this task":
     case "Plan tasks":
     case "Note":
     case "Template":
-      return "Draft an action first.";
+      return "Write something first.";
     case "Review tasks":
     case "Sort it for me":
       return "Enter text and finish any current review first.";
     case "Forget all":
       return "No memories to forget.";
     default:
-      return "Unavailable in this step.";
+      return "Wait for the current request to finish.";
   }
 }
 export function Button({
@@ -164,7 +188,7 @@ export function To({
   if (!mock && !betaScreens.has(screen)) return null;
   return (
     <Button {...props} onClick={() => go(screen, id)}>
-      {children ?? routes[screen].en}
+      {children ?? screenName(screen)}
     </Button>
   );
 }

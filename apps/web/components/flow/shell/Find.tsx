@@ -8,7 +8,9 @@ import {
 } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button, Field } from "../ui";
-import { type Entry, label } from "./Directory";
+import { type Counts, DestinationList, type Entry, label } from "./Directory";
+
+import { routes } from "../routes";
 
 function Mailbox({ email }: { email: string }) {
   const [invalid, warn] = useState(false);
@@ -56,12 +58,16 @@ export default function Find({
   choose,
   close,
   mailbox,
+  more,
+  counts,
   email,
 }: {
   list: Entry[];
   choose: (key: Entry) => void;
   close: () => void;
   mailbox: boolean;
+  more: boolean;
+  counts: Counts;
   email: string;
 }) {
   const [back] = useState(() => document.activeElement);
@@ -74,9 +80,11 @@ export default function Find({
           if (back instanceof HTMLElement && back.isConnected) back.focus();
         }}
       >
-        <DialogTitle>{mailbox ? "Private mailbox" : "Find"}</DialogTitle>
+        <DialogTitle>{mailbox ? "Private mailbox" : more ? "More" : "Find"}</DialogTitle>
         {mailbox ? (
           <Mailbox email={email} />
+        ) : more ? (
+          <DestinationList list={list} choose={choose} counts={counts} />
         ) : (
           <Command label="Find a screen">
             <CommandInput placeholder="Find a screen…" />
@@ -86,7 +94,7 @@ export default function Find({
                 <CommandItem
                   key={key}
                   value={label(key)}
-                  keywords={key === "notes" ? ["Pages"] : key === "notifications" ? ["Inbox"] : []}
+                  keywords={key === "mailbox" || key === "updates" ? [] : [routes[key].en]}
                   onSelect={() => choose(key)}
                 >
                   {label(key)}

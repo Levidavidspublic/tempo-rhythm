@@ -47,7 +47,7 @@ import { entries, label } from "../../apps/web/components/flow/shell/Directory";
 
 test("the directory includes the merged destinations and preserves the admin boundary", () => {
   const names = entries(false, false).map(label);
-  expect(names).toContain("Rooms");
+  expect(names).toContain("Agent rooms");
   expect(names).toContain("Updates");
   expect(names).toContain("Private mailbox");
   expect(names).not.toContain("Approvals");

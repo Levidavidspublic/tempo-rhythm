@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/components/providers/ThemeProvider";
-import { routes, type Screen } from "./routes";
+import { routes, screenName, type Screen } from "./routes";
 import { Button } from "./ui";
 
 // The seal and metronome are static, hand-drawn SVGs in art.
@@ -90,7 +90,7 @@ function parent(screen: Screen) {
 
 export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
   const area = parent(screen);
-  const crumb = area && area !== screen ? routes[area].en : "Pages";
+  const crumb = area && area !== screen ? screenName(area) : "Pages";
   if (screen === "today") {
     const date = new Intl.DateTimeFormat("en-GB", {
       timeZone: "UTC",
@@ -111,7 +111,7 @@ export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
   return (
     <div className="page-head">
       {screen !== "onboarding" && <p className="eyebrow">{crumb}</p>}
-      <h1 className="display">{routes[screen].en}</h1>
+      <h1 className="display">{screenName(screen)}</h1>
     </div>
   );
 }
@@ -122,6 +122,7 @@ type NavProps = {
   coach?: () => void;
   panel?: boolean;
   find?: () => void;
+  more?: () => void;
 };
 const icons = {
   today: Sun,
@@ -135,15 +136,16 @@ const icons = {
   command: Ellipsis,
   settings: SlidersHorizontal,
 };
-const labels = {
-  notifications: "Inbox",
-  notes: "Pages",
-  rooms: "Agent rooms",
-  needsYou: "Needs your yes",
-  command: "More",
-};
 const foldKey = "tempo.menu.folded";
-export function Rail({ screen, go, coach, panel, find }: NavProps) {
+export function Rail({
+  screen,
+  go,
+  coach,
+  panel,
+  find,
+  more,
+  counts,
+}: NavProps & { counts?: Partial<Record<Screen, number>> }) {
   const [folded, fold] = useState(() => {
     try {
       return localStorage.getItem(foldKey) === "true";
@@ -161,18 +163,23 @@ export function Rail({ screen, go, coach, panel, find }: NavProps) {
   };
   const link = (key: keyof typeof icons) => {
     const Icon = icons[key];
-    const name = key in labels ? labels[key as keyof typeof labels] : routes[key].en;
+    const name = screenName(key);
+    const count = counts?.[key];
     return (
       <Button
         key={key}
         aria-current={key === screen ? "page" : undefined}
-        aria-label={key === "coach" ? "Coach panel" : key === "command" ? routes.command.en : name}
+        aria-label={key === "coach" ? "Coach panel" : name}
         aria-expanded={key === "coach" ? panel : undefined}
+        aria-description={count ? `${count} waiting` : undefined}
         title={folded ? name : undefined}
-        onClick={key === "coach" && coach ? coach : () => go(key)}
+        onClick={
+          key === "coach" && coach ? coach : key === "command" && more ? more : () => go(key)
+        }
       >
         <Icon aria-hidden="true" size={17} />
         <span>{name}</span>
+        {!!count && <span className="menu-count">{count}</span>}
       </Button>
     );
   };
@@ -197,7 +204,7 @@ export function Rail({ screen, go, coach, panel, find }: NavProps) {
             onClick={find ?? (() => go("command"))}
           >
             <Search size={17} />
-            <span>Find or make</span>
+            <span>Find</span>
             <kbd>⌘ K</kbd>
           </Button>
           <nav aria-label="Main">
@@ -223,19 +230,21 @@ export function Rail({ screen, go, coach, panel, find }: NavProps) {
 export function Dock({ screen, go, coach, panel }: NavProps) {
   return (
     <nav className="dock" aria-label="Main">
-      {(["today", "tasks", "command", "notes", "coach"] as const).map((key) => {
-        const Icon = key === "command" ? Plus : icons[key];
+      {(["today", "tasks", "dump", "notes", "coach"] as const).map((key) => {
+        const Icon = key === "dump" ? Plus : icons[key];
         return (
           <Button
             key={key}
             aria-current={key === screen ? "page" : undefined}
-            aria-label={key === "coach" ? "Coach panel" : key === "command" ? "More" : undefined}
+            aria-label={
+              key === "coach" ? "Coach panel" : key === "dump" ? "Empty your head" : undefined
+            }
             aria-expanded={key === "coach" ? panel : undefined}
             data-selected={key === parent(screen)}
             onClick={key === "coach" && coach ? coach : () => go(key)}
           >
             <Icon size={20} aria-hidden="true" />
-            {key === "command" ? null : key === "notes" ? "Pages" : routes[key].en}
+            {key === "dump" ? null : key === "notes" ? "Pages" : routes[key].en}
           </Button>
         );
       })}
@@ -245,6 +254,7 @@ export function Dock({ screen, go, coach, panel }: NavProps) {
 
 export function TopBar({
   find,
+  more,
   intro,
   name,
   mock,
@@ -252,6 +262,7 @@ export function TopBar({
   exit,
 }: {
   find?: () => void;
+  more?: () => void;
   intro: boolean;
   name: string;
   mock: boolean;
@@ -274,6 +285,11 @@ export function TopBar({
         <span>{mock ? "Practice" : "Steady"}</span>
       </div>
 
+      {more && (
+        <Button className="quiet-button phone-find" onClick={more}>
+          More
+        </Button>
+      )}
       {find && (
         <Button className="quiet-button phone-find" aria-label="Find" onClick={find}>
           <Search size={19} />
