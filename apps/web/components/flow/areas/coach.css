@@ -138,7 +138,7 @@
   clip-path: inset(50%);
 }
 .tf[data-tempo-flow] .coach-row [role="combobox"] {
-  border-radius: 24px;
+  border-radius: 4px;
   width: auto;
 }
 .tf[data-tempo-flow] .coach-row input[hidden] {
@@ -182,4 +182,73 @@
 }
 .tf[data-tempo-flow] .coach-space .coach-head h1 {
   font-family: var(--tp-font-serif, Georgia, serif);
+}
+
+.tf[data-tempo-flow] .coach-space[hidden] {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-row [role="combobox"],
+.tf[data-tempo-flow] .coach-tools button:not(.primary, [role="combobox"]),
+.tf[data-tempo-flow] .coach-start button {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  font-weight: 400;
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .coach-row .voice-off,
+.tf[data-tempo-flow] .coach-row [role="combobox"],
+.tf[data-tempo-flow] .coach-day h3,
+.tf[data-tempo-flow] .tp-chat-history [data-chat-id] button:not([title]) {
+  color: var(--tp-ink-muted);
+  font-weight: 400;
+}
+.tf[data-tempo-flow] .coach-row .voice-off,
+.tf[data-tempo-flow] .tp-chat-history [data-chat-id] button:not([title]) {
+  font-size: 13px;
+}
+.tf[data-tempo-flow] .coach-day h3 {
+  margin-block: 12px 0;
+  font-size: 15px;
+}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .tf[data-tempo-flow] .tp-chat-history [data-chat-id]:not(:hover, :focus-within) button:not([title]) {
+    opacity: 0;
+  }
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"]:has(textarea:focus-visible) {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea:focus-visible {
+  outline: none;
+}
+.tf[data-tempo-flow] .coach-row .primary:enabled {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+.tf[data-tempo-flow] .coach-scroll {
+  min-height: 200px;
+}
+@media (max-width: 920px) {
+  .tf[data-tempo-flow] > main > .content:has(.coach-space) {
+    min-height: 0;
+    margin-block: 0;
+  }
+  .tf[data-tempo-flow] > main > .content:has(.coach-space) > fieldset,
+  .tf[data-tempo-flow] > main > .content > fieldset > .coach-space {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+}
+@media (max-height: 600px) {
+  .tf[data-tempo-flow] .coach-space,
+  .tf[data-tempo-flow] > main > .content > fieldset > .coach-space,
+  .tf[data-tempo-flow] > main > .content:has(.coach-space) > fieldset,
+  .tf[data-tempo-flow] .coach-scroll {
+    height: auto;
+    flex: none;
+    overflow: visible;
+  }
 }

@@ -1,10 +1,10 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect as check } from "@playwright/test";
 
-async function fixture() {
+async function launchFixture() {
   const web = join(import.meta.dir, "../../apps/web");
   const file = join(mkdtempSync(join(tmpdir(), "coach-width-")), "entry.tsx");
   writeFileSync(
@@ -43,10 +43,19 @@ async function fixture() {
   return { browser, css, bundle };
 }
 
+// One Chromium process, with isolated storage in each new page context.
+let running: ReturnType<typeof launchFixture> | undefined;
+function fixture() {
+  running ??= launchFixture();
+  return running;
+}
+afterAll(async () => {
+  if (running) await (await running).browser.close();
+});
+
 test("Coach at page and panel widths keeps a Hebrew draft, retries once and protects practice", async () => {
   const { browser, css, bundle } = await fixture();
-  try {
-    for (const width of [1366, 380, 390]) {
+  for (const width of [1366, 380, 390]) {
       const page = await browser.newPage({
         viewport: { width: width === 380 ? 1366 : width, height: 768 },
       });
@@ -105,7 +114,7 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
       await box.press("Enter");
       await check(box).toHaveValue("שלום\n");
       await page.getByRole("button", { name: "Try again", exact: true }).click();
-      await check(page.getByText("Small steps")).toBeVisible();
+      await check(page.getByText("Small steps", { exact: true })).toBeVisible();
       expect(asks).toBe(2);
       await check(page.getByText(/your key/)).toBeVisible();
       expect(await page.locator("body").innerText()).not.toContain("private-model");
@@ -141,7 +150,7 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
         await check(button("New answer below")).toBeVisible();
         expect(await thread.evaluate((el) => el.scrollTop)).toBe(0);
         await button("New answer below").click();
-        await check(page.getByText("Small steps")).toBeInViewport();
+        await check(page.getByText("Small steps", { exact: true })).toBeInViewport();
         expect(asks).toBe(4);
       }
       await open("practice");
@@ -149,9 +158,6 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
       await check(page.getByRole("alert")).toContainText("1201");
       await check(page.getByRole("button")).toHaveCount(1);
       await page.close();
-    }
-  } finally {
-    await browser.close();
   }
 }, 90000);
 
@@ -161,8 +167,9 @@ const cases = ["failure reasons", "one announcement", "cards after help", "histo
 for (const scenario of cases) {
   test("Coach " + scenario, async () => {
     const { browser, css, bundle } = await fixture();
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     try {
-      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(10000);
       const button = (name: string) => page.getByRole("button", { name, exact: true });
       const box = page.getByRole("textbox", { name: "Message", exact: true });
       const memory = {
@@ -300,7 +307,7 @@ for (const scenario of cases) {
         }
       }
     } finally {
-      await browser.close();
+      await page.close();
     }
   }, 60000);
 }

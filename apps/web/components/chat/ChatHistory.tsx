@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useId, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { threadDateLabel, threadTitle } from "@/lib/coach-threads";
+import { dayDividerLabel, threadDateLabel, threadTitle, withDayDividers } from "@/lib/coach-threads";
 import type { ChatThreadSummary } from "@/lib/conversationHistory";
 
 export type ChatHistoryProps = {
@@ -85,6 +85,7 @@ function ChatRow({ storageKey, chat, active, now, actionLabel, onOpen, onAction 
               defaultValue={title}
             />
           </label>
+          <p>Search still uses the original words.</p>
           {failed && <p role="alert">This browser couldn’t save that name.</p>}
           <div className="line">
             <Button type="submit">Save name</Button>
@@ -131,9 +132,9 @@ function ChatRow({ storageKey, chat, active, now, actionLabel, onOpen, onAction 
         >
           {title}
         </span>
-        <span className="tp-xs tp-muted">
+        {!storageKey && <span className="tp-xs tp-muted">
           {threadDateLabel(chat.updatedAt, now, lang, { yesterday: t("uc.yesterday") })}
-        </span>
+        </span>}
       </Button>
       {storageKey && (
         <Button
@@ -167,6 +168,32 @@ export function ChatHistory(props: ChatHistoryProps) {
   const [old, older] = useState(12);
   const [expanded, toggle] = useState(false);
   const searching = query.trim().length > 0;
+  function rows(list: readonly ChatThreadSummary[], count: number, archive: boolean) {
+    const chats = list.slice(0, count).map((chat) => ({ ...chat, createdAt: chat.updatedAt }));
+    return withDayDividers(chats, now).map((item) => {
+      if (item.type === "day") {
+        return props.storageKey ? (
+          <li className="coach-day" key={item.key}>
+            <h3>{dayDividerLabel(item, "en", { today: "Today", yesterday: "Yesterday" }, now)}</h3>
+          </li>
+        ) : null;
+      }
+      const chat = item.message;
+      return (
+        <ChatRow
+          key={chat.id}
+          storageKey={props.storageKey}
+          chat={chat}
+          active={chat.id === activeId}
+          now={now}
+          actionLabel={archive ? t("uc.unarchive") : t("uc.archive")}
+          onOpen={() => props.onOpen(chat.id)}
+          onAction={() => archive ? props.onUnarchive(chat.id) : props.onArchive(chat.id)}
+        />
+      );
+    });
+  }
+  const cap = !searching && !loading && !error && <p>Search finds older chats.</p>;
   return (
     <nav
       className="tp-chat-history"
@@ -216,18 +243,7 @@ export function ChatHistory(props: ChatHistoryProps) {
           data-list="live"
           style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 4 }}
         >
-          {chats.slice(0, count).map((chat) => (
-            <ChatRow
-              storageKey={props.storageKey}
-              key={chat.id}
-              chat={chat}
-              active={chat.id === activeId}
-              now={now}
-              actionLabel={t("uc.archive")}
-              onOpen={() => props.onOpen(chat.id)}
-              onAction={() => props.onArchive(chat.id)}
-            />
-          ))}
+          {rows(chats, count, false)}
         </ul>
       )}
       {count < chats.length && (
@@ -235,6 +251,7 @@ export function ChatHistory(props: ChatHistoryProps) {
           Older
         </Button>
       )}
+      {chats.length === 200 && count >= 200 && cap}
       <div data-component="ChatHistoryArchived">
         <Button
           variant="ghost"
@@ -251,18 +268,7 @@ export function ChatHistory(props: ChatHistoryProps) {
               data-list="archived"
               style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 4 }}
             >
-              {archived.slice(0, old).map((chat) => (
-                <ChatRow
-                  storageKey={props.storageKey}
-                  key={chat.id}
-                  chat={chat}
-                  active={chat.id === activeId}
-                  now={now}
-                  actionLabel={t("uc.unarchive")}
-                  onOpen={() => props.onOpen(chat.id)}
-                  onAction={() => props.onUnarchive(chat.id)}
-                />
-              ))}
+              {rows(archived, old, true)}
             </ul>
           )}
           {old < archived.length && (
@@ -270,6 +276,7 @@ export function ChatHistory(props: ChatHistoryProps) {
               Older
             </Button>
           )}
+          {archived.length === 200 && old >= 200 && cap}
         </div>
       </div>
     </nav>
