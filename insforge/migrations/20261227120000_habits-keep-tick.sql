@@ -1,7 +1,8 @@
 -- Undo: insforge/undo/habits_keep-tick.sql.
 -- A day that was ticked stays ticked while its count goes up, also when the goal was made larger since.
--- Only the line that sets done_after differs from 20261226100000. It compares with the count on screen:
--- prev.total, or 1 for a tick without a receipt (greatest ignores null). An amount of 0 never keeps a tick.
+-- Two lines differ from 20261226100000. done_after compares with the count on screen: prev.total, or 1 for a
+-- tick without a receipt (greatest ignores null). An amount of 0 never keeps a tick.
+-- before_count starts from that same 1, not from today's goal, so + 1 on an old tick gives 2 and Undo gives 1.
 -- Replacing the function leaves its owner and rights as they are.
 create or replace function public.flow_habits(u uuid, op text, a jsonb) returns jsonb
 language plpgsql set search_path = pg_catalog, pg_temp as $$
@@ -115,7 +116,7 @@ begin
   select * into tick from public.habit_check_ins where user_id=u and habit_id=key_id
     and local_date=d and deleted_at is null for update;
   target := coalesce(h.amount,1);
-  before_count := coalesce(prev.total,case when tick.id is null then 0 else target end);
+  before_count := coalesce(prev.total,case when tick.id is null then 0 else 1 end);
   top_write := case when prev.action='undo' then prev.previous_write else prev.request_id end;
   if op<>'add' and coalesce(prev.request_id,tick.id) is distinct from (a->>'seen')::uuid then
     return '{"error":"stale"}';

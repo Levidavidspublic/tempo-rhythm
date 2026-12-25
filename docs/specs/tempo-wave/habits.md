@@ -29,7 +29,7 @@ The past-day editor shows the latest saved amount after a conflict. An Undo acro
 
 A goal made larger on a day that is already done reads `Done · 1 glass · The goal is now 3`. The row offers Undo and the next step for that habit (+ 1, or Start for minutes).
 
-A day that was ticked stays ticked while its count goes up (`20261227120000_habits-keep-tick.sql`). Going on from 1 to 2 of 3, today or on a past day, keeps the tick. Only a lower amount that is also under the goal takes it, and the past-day editor says so before saving. Undo gives back count and tick. An amount of 0 never keeps a tick. `insforge/tests/habits-keep-tick.sql` checks each of these.
+A day that was ticked stays ticked while its count goes up (`20261227120000_habits-keep-tick.sql`). Going on from 1 to 2 of 3, today or on a past day, keeps the tick. Only a lower amount that is also under the goal takes it, and the past-day editor says so before saving. Undo gives back count and tick. An amount of 0 never keeps a tick. A tick from before amounts were saved counts as 1, on screen and in the next save: + 1 gives 2, ten minutes give 11, and Undo gives 1 again. `insforge/tests/habits-keep-tick.sql` checks each of these.
 
 Only Did it and its Undo, which switch one tick, are announced as pressed or not. + 1, Start and a Did it that confirms an amount are not.
 

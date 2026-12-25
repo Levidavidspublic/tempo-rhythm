@@ -146,9 +146,20 @@ begin
   r := public.flow_habits(u,'history',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen','count',0));
   if exists(select from ticks where habit_id=k and local_date=d-1) then
     failed := failed||'a tick without a receipt, to 0'::text; end if;
-  perform public.flow_habits(u,'add',jsonb_build_object('id',k,'version',1,'date',d,'request',gen_random_uuid()));
-  if not exists(select from ticks where habit_id=k and local_date=d) then
-    failed := failed||'a tick without a receipt, + 1'::text; end if;
+  -- + 1 goes from the 1 on screen to 2, and Undo back to 1.
+  a := jsonb_build_object('id',k,'version',1,'date',d);
+  r := public.flow_habits(u,'add',a||jsonb_build_object('request',gen_random_uuid()));
+  if r->>'count' is distinct from '2' or not exists(select from ticks where habit_id=k and local_date=d) then
+    failed := failed||('a tick without a receipt, + 1: '||(r->>'count')); end if;
+  r := public.flow_habits(u,'undo',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'));
+  if r->>'count' is distinct from '1' or not exists(select from ticks where habit_id=k and local_date=d) then
+    failed := failed||('a tick without a receipt, Undo: '||(r->>'count')); end if;
+  -- Minutes start from the same 1.
+  update public.habits set unit='minutes',amount=30 where id=keys[8];
+  a := a||jsonb_build_object('id',keys[8]);
+  r := public.flow_habits(u,'add',a||jsonb_build_object('request',gen_random_uuid(),'minutes',10));
+  if r->>'count' is distinct from '11' or not exists(select from ticks where habit_id=keys[8] and local_date=d) then
+    failed := failed||('a tick without a receipt, ten minutes: '||(r->>'count')); end if;
   k := keys[8];
   select id into strict first from ticks where habit_id=k and local_date=d-1;
   r := public.flow_habits(u,'history',jsonb_build_object('id',k,'version',1,'date',d-1,'seen',first,'request',gen_random_uuid()));
