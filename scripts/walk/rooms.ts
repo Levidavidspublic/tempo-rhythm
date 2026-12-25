@@ -619,13 +619,19 @@ export const steps: AreaStep[] = [
       const messages = [note("a", "Approved · @coach · paper append")];
       try {
         await tab.setExtraHTTPHeaders({ "accept-encoding": "identity" });
-        await tab.addInitScript((offset) => {
-          const wall = Date.now;
-          Date.now = () => wall() + offset;
-        }, hours * 3600000);
-        await tab.route(beta + "/api/rooms", (route) => route.fulfill({ json: {
-          room: { id, title: title(width) }, messages, approvals: [],
-        } }));
+        // The walk session itself lasts one hour. Skew the room clock after
+        // sign-in but before delivering the first approval to the screen.
+        const skew = (offset: number) => tab.evaluate((ms) => {
+          Date.now = () => new Date().getTime() + ms;
+        }, offset);
+        let first = true;
+        await tab.route(beta + "/api/rooms", async (route) => {
+          if (first && route.request().postDataJSON().op === "get") {
+            first = false;
+            await skew(hours * 3600000);
+          }
+          await route.fulfill({ json: { room: { id, title: title(width) }, messages, approvals: [] } });
+        });
         await tab.goto(beta + "/rooms/" + id);
         const late = tab.getByText(/No confirmation yet/);
         await tab.getByText(/Approved · @coach/).waitFor();
@@ -643,6 +649,7 @@ export const steps: AreaStep[] = [
         await advance(30000);
         await expect(late).toHaveCount(2);
         messages.push(note("a-receipt", "The app confirmed the change."));
+        await skew(0); // Returning to the tab also rechecks the session.
         await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
         await expect(late).toHaveCount(1);
         await expect(late).toContainText("@conductor");
