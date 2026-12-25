@@ -1,148 +1,215 @@
-import type { Row } from "@/lib/insforge/flow/contract";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Skeleton } from "@/components/ui/skeleton";
+import { request } from "@/lib/habits/client";
+import { countLabel, goal, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
+import { reason, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
-import { Button, Empty, Field, Form, Missing, Select, To, useFlow, value } from "../flow/ui";
-import { usePlannerText } from "../flow/Pages";
+import { Button, Empty, Missing, Sheet, To, useFlow } from "../flow/ui";
+import { HabitAction, type RecordAction } from "./HabitAction";
+import { HabitForm } from "./HabitForm";
+import { Progress, Week } from "./History";
+import "../flow/areas/habits.css";
 
-function Check({
-  habit,
-  date,
-  compact,
-}: {
-  habit: Row<"habits">;
-  date: string;
-  compact?: boolean;
+function HabitRow({ habit, day, record, select, selected }: {
+  habit: Habit; day: string; record: RecordAction; select?: () => void; selected?: boolean;
 }) {
-  const { rows, create, run, remove, screen } = useFlow();
-  const check = rows.habit_check_ins.find((c) => c.localDate === date && c.habitId === habit._id);
+  const entry = habit.history[day];
+  const fraction = Math.min(1, (entry?.count ?? 0) / (habit.amount ?? 1));
   return (
-    <Button
-      aria-label={`${habit.name} ${date}`}
-      title={date}
-      aria-pressed={!!check}
-      onClick={() =>
-        run(() =>
-          check
-            ? remove("habit_check_ins", check._id)
-            : create("habit_check_ins", {
-                localDate: date,
-                habitId: habit._id,
-                source: screen === "today" ? "today" : "habits",
-                checkedAt: Date.now(),
-              })
-        )
-      }
-    >
-      {check ? "✓ " : ""}
-      {compact ? date.slice(8) : check ? "Checked" : "Check"}
-    </Button>
+    <div className="habit-row" data-selected={selected}>
+      <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+        <circle cx="21" cy="21" r="17" fill="none" stroke="var(--tp-line)" strokeWidth="4" />
+        <circle cx="21" cy="21" r="17" fill="none" stroke={entry?.done ? "var(--tp-done)" : "var(--tp-accent)"}
+          strokeWidth="4" pathLength="1" strokeDasharray={`${entry?.done ? 1 : fraction} 1`} transform="rotate(-90 21 21)" />
+        {entry?.done && <path d="M12 21 Q15 23 19 29 L30 13" fill="none" stroke="var(--tp-done)" strokeWidth="3" />}
+      </svg>
+      <div className="habit-name">
+        {select ? <Button className="text" aria-pressed={selected} onClick={select}><bdi>{habit.name}</bdi></Button>
+          : <To className="text" screen="habit" id={habit.id}><bdi>{habit.name}</bdi></To>}
+        <small aria-live="polite">{countLabel(habit, day)}{habit.after && <> · After <bdi>{habit.after}</bdi></>}</small>
+      </div>
+      <HabitAction habit={habit} day={day} record={record} />
+    </div>
   );
 }
-export function HabitStrip() {
-  const { rows, day, screen } = useFlow();
-  if (!rows.habits.length) return <Empty />;
-  if (screen === "habits")
-    return (
-      <div className="collection">
-        {rows.habits.map((h) => {
-          const checked = new Set(
-            rows.habit_check_ins.filter((c) => c.habitId === h._id).map((c) => c.localDate)
-          );
-          const days = Array.from({ length: 7 }, (_, i) => shift(day, i - 6));
-          return (
-            <section key={h._id}>
-              <div className="line">
-                <To screen="habit" className="text tile-title grow" id={h._id}>
-                  <bdi>{h.name}</bdi>
-                </To>
-                <span className="tag">
-                  {h.cadence === "daily" ? "Daily" : "Weekly"}
-                </span>
-              </div>
-              <div className="dots" aria-hidden="true">
-                {days.map((d) => (
-                  <span key={d} data-checked={checked.has(d)} />
-                ))}
-              </div>
-              <div className="line">
-                <span className="grow quiet">
-                  Last 7 days · {days.filter((d) => checked.has(d)).length}
-                  /7
-                </span>
-                <Check habit={h} date={day} />
-              </div>
-            </section>
-          );
+
+function Detail({ habit, data, record, simple }: {
+  habit: Habit; data: Journal; record: RecordAction; simple: boolean;
+}) {
+  const { go, run, remove } = useFlow();
+  const [removed, setRemoved] = useState<{id: string; version: number}>();
+  if (removed) return (
+    <div className="line">
+      <p>Habit removed.</p>
+      <Button onClick={() => run(() => request("restore", removed), () => go("habits"))}>Undo</Button>
+      <To screen="habits" />
+    </div>
+  );
+  return (
+    <>
+      <HabitForm habit={habit} blocks={data.blocks} simple={simple} close={() => go("habits")} />
+      <h2>Last six weeks</h2>
+      <div className="grid7">
+        {Array.from({ length: 42 }, (_, i) => shift(data.day, i - 41)).map(date => {
+          const entry = habit.history[date];
+          const op = date !== data.day ? "history" : entry?.count ? "undo" : "add";
+          return <Button key={date} aria-label={habit.name + " " + date} title={date}
+            aria-pressed={!!entry?.done} onClick={() => record(op, habit, {date, minutes: 1})}>
+            {entry?.done && "✓ "}{date.slice(8)}
+          </Button>;
         })}
       </div>
-    );
-  return (
-    <>
-      {rows.habits.map((h) => (
-        <div className="row" key={h._id}>
-          <To screen="habit" className="text grow" id={h._id}>
-            <bdi>{h.name}</bdi>
-          </To>
-          <small>{h.cadence === "daily" ? "Daily" : "Weekly"}</small>
-          <Check habit={h} date={day} />
-        </div>
-      ))}
+      <Button className="remove" onClick={() => simple
+        ? run(() => remove("habits",habit.id), () => go("habits"))
+        : run(async () => setRemoved(await request("remove", {id:habit.id,version:habit.version})))}>
+        Remove
+      </Button>
     </>
   );
 }
-export function Habits() {
-  const { id, rows, day, go, run, update, remove, create } = useFlow();
-  const habit = rows.habits.find((r) => r._id === id);
-  const draft = usePlannerText("habit:" + (id || "new"), habit?.name, "", {
-    cadence: habit?.cadence ?? "daily",
-  });
-  if (id && !habit) return <Missing back="habits" />;
-  if (draft.review) return draft.review;
+
+function Overview({ data, record, simple }: { data: Journal; record: RecordAction; simple: boolean }) {
+  const { prefs, screen, id } = useFlow();
+  const [adding, add] = useState(false);
+  const [picking, pick] = useState(false);
+  const [selected, select] = useState("");
+  const { items, day, mood, keep } = data;
+  const list = visible(items, mood, keep);
+  const current = list.find(h => h.id === selected) ?? list[0];
+  const habit = items.find(h => h.id === id);
+  const strip = screen === "today";
+  const small = mood === 1 || mood === 2;
+  if (id && !strip) return habit ? <Detail habit={habit} data={data} record={record} simple={simple} /> : <Missing back="habits" />;
+  if (strip) return current ? <>{list.map(h =>
+    <HabitRow key={h.id} habit={h} day={day} record={record} />)}</> : <p>Add a habit to see it here.</p>;
+  const form = <HabitForm simple={simple} blocks={data.blocks} close={() => add(false)} />;
+  if (!current && simple) return form;
   return (
-    <>
-      <Form
-        className="line"
-        after={draft.clear}
-        label={habit ? "Save" : "Add habit"}
-        submit={(d) => {
-          const fields = {
-            name: value(d, "name"),
-            cadence: value(d, "cadence") as "daily" | "weekly",
-          };
-          return habit ? update("habits", id, fields) : create("habits", fields);
-        }}
-      >
-        {draft.notice}
-        <Field name="name" required label="Habit" {...draft.title} />
-        <Select
-          name="cadence"
-          label="How often"
-          {...draft.field("cadence")}
-          items={{ daily: "Daily", weekly: "Weekly" }}
-        />
-      </Form>
-      {habit ? (
-        <>
-          <h2>Last six weeks</h2>
-          <div className="grid7">
-            {Array.from({ length: 42 }, (_, i) => shift(day, i - 41)).map((date) => (
-              <Check compact key={date} date={date} habit={habit} />
-            ))}
+    <div className="habits">
+      {!current ? <Empty action={{label:"New habit",onClick:()=>add(true)}}>Choose one small thing to do today.</Empty> : (
+        <Tabs defaultValue="Today">
+          <div className="habit-bar">
+            <TabsList aria-label="Habit views">
+              {["Today","Week","Progress"].map(view => <TabsTrigger key={view} value={view}>{view}</TabsTrigger>)}
+            </TabsList>
+            <Button className="primary" onClick={() => add(true)}>+ New</Button>
           </div>
-          <Button
-            className="remove"
-            onClick={() =>
-              run(
-                () => remove("habits", id),
-                () => go("habits")
-              )
-            }
-          >
-            Remove
-          </Button>
-        </>
-      ) : (
-        <HabitStrip />
+          <TabsContent value="Today" className="habit-layout">
+            <div>
+              {Object.entries(parts).map(([key,title]) => {
+                const group = list.filter(h => (h.part ?? "any") === key);
+                return group.length > 0 && <div key={key} className="habit-group">
+                  <h2>{title}</h2>
+                  {group.map(h => <HabitRow key={h.id} habit={h} day={day} record={record}
+                    selected={current.id === h.id} select={simple ? undefined : () => select(h.id)} />)}
+                </div>;
+              })}
+              {!simple && items.length > 1 && <div className="line">
+                {keep && list.length === 1 && <small>The others rest until tomorrow.</small>}
+                {keep && !small && list.length === 1
+                  ? <Button className="link" onClick={() => record("show",current,{seen:data.seen})}>Show all</Button>
+                  : <Button className="link" onClick={() => pick(true)}>{small ? "Choose one" : "Keep only one"}</Button>}
+              </div>}
+            </div>
+            <aside className="habit-peek">
+              <h2><bdi>{current.name}</bdi></h2>
+              <small>{goal(current)} {goal(current)===1?"day":"days"} a week · {parts[current.part ?? "any"]}</small>
+              <Progress habit={current} day={day} />
+              <p>Nothing starts again from zero.</p>
+              <To screen="habit" id={current.id}>Edit habit</To>
+            </aside>
+          </TabsContent>
+          {["Week","Progress"].map(view => <TabsContent value={view} key={view}>
+            <div className="habit-facts">
+              {list.map(h => <div key={h.id}>
+                <To className="text" screen="habit" id={h.id}><bdi>{h.name}</bdi></To>
+                {view === "Week" ? <Week habit={h} day={day} start={prefs.weekStartsOn ?? 1} />
+                  : <Progress habit={h} day={day} />}
+              </div>)}
+            </div>
+            {view === "Progress" && <p>Nothing starts again from zero.</p>}
+          </TabsContent>)}
+        </Tabs>
       )}
-    </>
+      {adding && <Sheet label="New habit" close={() => add(false)}>{form}</Sheet>}
+      {picking && <Sheet label="Keep only one" close={() => pick(false)}>
+        <p>The others will rest until tomorrow.</p>
+        {items.map(h => <Button key={h.id} onClick={() => record("keep",h,{seen:data.seen},()=>pick(false))}>
+          <bdi>{h.name}</bdi>
+        </Button>)}
+      </Sheet>}
+    </div>
   );
 }
+
+// Practice has no server. Keep its original check-ins, draft form and six-week editor.
+function Practice() {
+  const { rows, day, create, remove, run } = useFlow();
+  const items = rows.habits.map(h => ({
+    ...h, id:h._id, version:h.updatedAt, amount:null, unit:null, days:null, part:null, after:null,
+    history:Object.fromEntries(rows.habit_check_ins.filter(c=>c.habitId===h._id)
+      .map(c=>[c.localDate,{count:1,done:true}])),
+  }));
+  const record: RecordAction = (_,h,args) => {
+    const localDate = String(args?.date ?? day);
+    const check = rows.habit_check_ins.find(c=>c.habitId===h.id && c.localDate===localDate);
+    run(()=>check ? remove("habit_check_ins",check._id) : create("habit_check_ins",{
+      localDate,habitId:h.id,source:"habits",checkedAt:Date.now(),
+    }));
+  };
+  return <Overview simple data={{day,items,mood:null,keep:null,seen:null,blocks:[]}} record={record} />;
+}
+
+function JournalScreen() {
+  const { rows, day, screen } = useFlow();
+  const [data, set] = useState<Journal>();
+  const [error, report] = useState("");
+  const sequence = useRef(0);
+  const refresh = useCallback(async () => {
+    const n = ++sequence.current;
+    try {
+      const next = await request<Journal>("list");
+      if (sequence.current === n) set(next);
+    } catch {
+      if (sequence.current === n) report("Could not load habits. Try again.");
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const focus = () => void refresh();
+    window.addEventListener("focus",focus);
+    return () => { sequence.current++; window.removeEventListener("focus",focus); };
+  },[day, rows, refresh]);
+
+  // The workspace save lock drops a second gesture while busy. Give every tap
+  // its own receipt and serialize this screen's writes without disabling Add.
+  const queue = useRef(Promise.resolve());
+  const record: RecordAction = (op,h,args,after) => {
+    if (!data) return;
+    const date = String(args?.date ?? data.day);
+    const payload = {id:h.id,version:h.version,request:uuid(),date,seen:h.history[date]?.seen,...args};
+    queue.current = queue.current.then(async () => {
+      try {
+        await request(op,payload);
+        after?.();
+      } catch (e) {
+        report(reason(e)==="stale" ? "This changed in another tab. Check the latest entry and try again." :
+          "Could not confirm the change. Check the latest entry.");
+      }
+      await refresh();
+    });
+  };
+  return <>
+    {error && <div role="alert">{error} <Button onClick={() => { report(""); void refresh(); }}>Reload</Button></div>}
+    {data ? <Overview data={data} record={record} simple={false} /> :
+      error ? !rows.habits.length && screen==="habits" && <Practice /> :
+        <Skeleton className="h-16" aria-label="Loading habits" />}
+  </>;
+}
+
+export function Habits() {
+  const { mock, uid } = useFlow();
+  return mock ? <Practice /> : <JournalScreen key={uid} />;
+}
+export { Habits as HabitStrip };
