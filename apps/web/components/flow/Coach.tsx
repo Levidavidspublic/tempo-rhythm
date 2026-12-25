@@ -1,4 +1,6 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { LocaleProvider } from "@/components/providers/LocaleProvider";
+import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
 import { ASK_NAME, aboutMinutes, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
@@ -6,9 +8,10 @@ import { fail, type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { normalize } from "./Memory";
 import { Nowledge } from "./Nowledge";
+import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
-import { Area, Button, Empty, Field, Select, To, useFlow } from "./ui";
+import { Button, Field, Select, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
 export function crisis(input: string) {
@@ -21,7 +24,9 @@ function Help({ clear }: { clear: () => void }) {
     <section role="alert">
       <h2>Help is available</h2>
       <p>
-        If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust. In Israel, call 101 for an emergency or 1201 for emotional support.
+        If you are in danger or thinking of hurting yourself, contact your local emergency number
+        now. Reach out to someone you trust. In Israel, call 101 for an emergency or 1201 for
+        emotional support.
       </p>
       <Button onClick={clear}>Clear text</Button>
     </section>
@@ -50,7 +55,8 @@ function Stuck() {
             .filter((t) => t.status === "todo" || t.status === "in_progress")
             .sort(
               (a, b) =>
-                Number(b.status === "in_progress") - Number(a.status === "in_progress") || b.updatedAt - a.updatedAt
+                Number(b.status === "in_progress") - Number(a.status === "in_progress") ||
+                b.updatedAt - a.updatedAt
             )
         );
       },
@@ -73,9 +79,13 @@ function Stuck() {
     try {
       const next = await callFlow<StuckStep>("coach", "stuck", {
         ...(taskId ? { taskId } : {}),
-        // With no task and no words, saying "I'm stuck" is still enough to get a step.
-        text: writeStuck({ text: text.trim() || (taskId ? "" : "I’m stuck"), done: nextDone, tooBig: nextTooBig }),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        // With no task and no words, saying "I'm stuck" is still enough to get a step.
+        text: writeStuck({
+          text: text.trim() || (taskId ? "" : "I’m stuck"),
+          done: nextDone,
+          tooBig: nextTooBig,
+        }),
       });
       setDone(nextDone);
       setTooBig(nextTooBig);
@@ -123,7 +133,10 @@ function Stuck() {
               label="Which task?"
               value={tasks.some((t) => t._id === taskId) ? taskId : ""}
               onChange={(e) => pick(e.target.value)}
-              items={{ "": "Something else", ...Object.fromEntries(tasks.map((t) => [t._id, t.title])) }}
+              items={{
+                "": "Something else",
+                ...Object.fromEntries(tasks.map((t) => [t._id, t.title])),
+              }}
             />
           )}
           <Field
@@ -138,7 +151,11 @@ function Stuck() {
         </form>
       ) : (
         <div className="line">
-          <Button className="primary" disabled={busy} onClick={() => void ask([...done, step.firstStep], tooBig)}>
+          <Button
+            className="primary"
+            disabled={busy}
+            onClick={() => void ask([...done, step.firstStep], tooBig)}
+          >
             Done, next step
           </Button>
           <Button disabled={busy} onClick={() => void ask(done, [...tooBig, step.firstStep])}>
@@ -168,75 +185,117 @@ function Stuck() {
 }
 
 export function Coach() {
-  const {mock}=useFlow();
-  const { rows, run, create, update, day, cal, client, uid } = useFlow();
-  const settings = rows.coach_settings[0];
-  const [dial, set] = useState(settings?.dial ?? 5);
-  const [text, write] = useState("");
-  const [proposal, review] = useState("");
-  const [panic, ground] = useState(false);
-  const [voice, panel] = useState(false);
-  const [ids, renew] = useState<string[]>([]);
-  if (crisis(text))
-    return (
-      <Help
-        clear={() => {
-          write("");
-          review("");
-        }}
-      />
-    );
-  if (panic)
-    return (
-      <section className="hero">
-        <Mascot pose="resting" />
-        <h2>Feel the ground beneath your feet.</h2>
-        <p>
-          For ten seconds, name one thing you can see.
-        </p>
-        <Button onClick={() => ground(false)}>Return</Button>
-      </section>
-    );
+  const { uid, mock } = useFlow();
   return (
-    <div className="coach-layout">
-      <div className="stack">
-        <div className="coach-turn">
-          <Mascot />
-          <p>
-            {mock
-              ? "Live replies need provider setup. You can review a local action here."
-              : "Tell me what you’re stuck on. I’ll give you one small step."}
-          </p>
+    <LocaleProvider>
+      <Conversation
+        key={uid + String(mock)}
+        storageKey={`tempo:coach:${mock ? "practice" : "live"}:${uid}`}
+      />
+    </LocaleProvider>
+  );
+}
+
+function Conversation({ storageKey }: { storageKey: string }) {
+  const { mock, id, rows, run, create, update, day, cal, client, uid } = useFlow();
+  // Only /coach preloads this table. The other address uses the same account-scoped read.
+  const [loadedId, setLoadedId] = useState<string | null>();
+  const [loadError, setLoadError] = useState(false);
+  const settings = rows.coach_settings?.[0];
+  const settingsId = settings?._id ?? loadedId;
+  const [dial, set] = useState(settings?.dial ?? 5);
+  const drafts = useContext(Drafts);
+  const [text, draft] = useState(() => drafts?.pages.get(storageKey)?.body ?? "");
+  const [proposal, review] = useState("");
+  const [panel, setPanel] = useState(id && !mock ? "step" : "");
+  const [returnToStep, resume] = useState(false);
+  const show = useCallback((name: string) => {
+    resume(false);
+    setPanel(name);
+  }, []);
+  function toggle(name: string) {
+    if (panel === name || !name) {
+      show(returnToStep ? "step" : "");
+    } else {
+      resume((panel === "step" || returnToStep) && (name === "add" || name === "options"));
+      setPanel(name);
+    }
+  }
+  useEffect(() => {
+    if (rows.coach_settings || loadedId !== undefined || panel !== "options") return;
+    let live = true;
+    setLoadError(false);
+    client.list(uid, "coach_settings").then(
+      (list) => {
+        if (!live) return;
+        setLoadedId(list[0]?._id ?? null);
+        set(list[0]?.dial ?? 5);
+      },
+      () => live && setLoadError(true)
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, uid, panel, rows.coach_settings, loadedId]);
+  const [ids, renew] = useState<string[]>([]);
+  const [storageError, warn] = useState(false);
+  function write(value: string) {
+    draft(value);
+    review("");
+    if (!drafts) return;
+    if (value) {
+      drafts.pages.set(storageKey, {
+        title: "", body: value, inline: "", base: { title: "", body: "" },
+      });
+    } else drafts.pages.delete(storageKey);
+    drafts.flush();
+    if (!mock && value) {
+      try {
+        if (!sessionStorage.getItem("tempo:flow:tab:v1")) warn(true);
+      } catch {
+        warn(true);
+      }
+    }
+  }
+  const help = crisis(text) ? <Help clear={() => write("")} /> : null;
+  const starters = (waiting: boolean) => (
+    <div className="coach-start">
+      <p>
+        {mock
+          ? "Live replies are off, but you can still draft and review an action here."
+          : "Tell me what you’re stuck on. I’ll give you one small step."}
+      </p>
+      <div className="line">
+        {!mock && <Button onClick={() => show("step")}>I’m stuck</Button>}
+        <Button disabled={waiting} onClick={() => show("draft")}>Draft an action</Button>
+        <Button onClick={() => show("ground")}>I feel overwhelmed</Button>
+        {mock && <Button onClick={() => show("options")}>Coach intensity</Button>}
+      </div>
+      {waiting && <p>Wait for Coach to finish before drafting an action.</p>}
+    </div>
+  );
+  const tools = (unread: boolean) => panel && (
+    <div className="stack coach-tools">
+      <div className="line">
+        <Button className="link" onClick={() => toggle("")}>
+          {panel === "ground" ? "Return" : returnToStep ? "Back to step" : "Back to messages"}
+        </Button>
+        {unread && <span>New answer</span>}
+      </div>
+      {!mock && (panel === "step" || returnToStep) && (
+        <div hidden={panel !== "step"}><Stuck /></div>
+      )}
+      {panel === "ground" && (
+        <div>
+          <Mascot pose="resting" />
+          <h2>Feel the ground beneath your feet.</h2>
+          <p>For ten seconds, name one thing you can see.</p>
         </div>
-        {!mock && <Stuck />}
-        <div className="line">
-          <Button onClick={() => ground(true)}>I feel overwhelmed</Button>
-          <Button onClick={() => panel(!voice)}>Voice</Button>
-          {!mock && <To screen="chat">Chat with Tempo</To>}
-          {!mock && <To screen="memory">What Tempo remembers</To>}
-          <To screen="history" />
-        </div>
-        {voice && (
-          <section className="voice">
-            <p>
-              Voice is unavailable until a provider is approved. No microphone is in use.
-            </p>
-            <Button className="link" onClick={() => panel(false)}>
-              Use text
-            </Button>
-            <To screen="tracking" />
-          </section>
-        )}
-        <div className="composer stack">
-          {" "}
-          <Area
-            label="Draft an action"
-            value={text}
-            onChange={(e) => {
-              write(e.target.value);
-              review("");
-            }}
-          />
+      )}
+      {panel === "draft" && (
+        <>
+          <h2>Draft an action</h2>
+          <p>Send is off while you draft an action. Write below, then choose what to save.</p>
           {!mock && !proposal && <SkillCoach text={text} apply={write} />}
           {!proposal ? (
             <div className="line">
@@ -262,11 +321,7 @@ export function Coach() {
             <section>
               <h2>
                 Review ·{" "}
-                {proposal === "tasks"
-                  ? "Tasks"
-                  : proposal === "notes"
-                    ? "Note"
-                    : "Template"}
+                {proposal === "tasks" ? "Tasks" : proposal === "notes" ? "Note" : "Template"}
               </h2>
               <p dir="auto">{text}</p>
               <Button
@@ -298,8 +353,8 @@ export function Coach() {
                       );
                     },
                     () => {
-                      review("");
                       write("");
+                      show("");
                     }
                   )
                 }
@@ -309,38 +364,62 @@ export function Coach() {
               <Button onClick={() => review("")}>Cancel</Button>
             </section>
           )}
-        </div>
-      </div>{" "}
-      <section className="coach-panel">
-        {!mock && <Nowledge />}
-        <h2>Coach intensity</h2>
-        <Mascot pose={dial < 4 ? "leaning" : "steady"} />
-        <Field
-          label={`${"Coach intensity"} · ${dial}`}
-          type="range"
-          min={0}
-          max={10}
-          value={dial}
-          onChange={(e) => set(Number(e.target.value))}
-        />
-        <div className="line">
-          <Button onClick={() => set(Math.max(0, dial - 2))}>
-            Bad day · {dial} → {Math.max(0, dial - 2)}
-          </Button>
-          <Button
-            onClick={() =>
-              run(() =>
-                settings
-                  ? update("coach_settings", settings._id, { dial })
-                  : create("coach_settings", { dial })
-              )
-            }
-          >
-            Save dial
-          </Button>
-        </div>
-      </section>
+        </>
+      )}
+      {panel === "options" && (
+        <>
+          <div className="line">
+            {!mock && <To screen="memory">What Tempo remembers</To>}
+            <To screen="history" />
+            <To screen="tracking" />
+          </div>
+          {!mock && <ReadAloudSetting />}
+          <h2>Coach intensity</h2>
+          {loadError ? (
+            <p role="alert">Coach intensity didn’t load. Reopen Settings to try again.</p>
+          ) : !rows.coach_settings && loadedId === undefined ? (
+            <output>Loading coach intensity…</output>
+          ) : (
+            <>
+              <Mascot pose={dial < 4 ? "leaning" : "steady"} />
+              <Field
+                label={`${"Coach intensity"} · ${dial}`}
+                type="range"
+                min={0}
+                max={10}
+                value={dial}
+                onChange={(e) => set(Number(e.target.value))}
+              />
+              <div className="line">
+                <Button onClick={() => set(Math.max(0, dial - 2))}>
+                  Bad day · {dial} → {Math.max(0, dial - 2)}
+                </Button>
+                <Button
+                  onClick={() =>
+                    run(async () => {
+                      if (settingsId) return update("coach_settings", settingsId, { dial });
+                      const saved = await create("coach_settings", { dial });
+                      if (!rows.coach_settings) setLoadedId(saved);
+                    })
+                  }
+                >
+                  Save dial
+                </Button>
+              </div>
+            </>
+          )}
+          {!mock && <Nowledge />}
+        </>
+      )}
     </div>
+  );
+  return (
+    <UniversalChat
+      embedded
+      coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError }}
+      help={() => help}
+      cards={(state) => <Cards {...state} />}
+    />
   );
 }
 
@@ -349,7 +428,12 @@ function ForgetCard({ fact }: { fact: Fact }) {
   const { run, remove } = useFlow();
   const [state, set] = useState<"ask" | "gone" | "kept">("ask");
   return (
-    <section className="proposal-card" aria-label={`Forget: ${fact.content}`} data-component="ForgetCard" data-status={state}>
+    <section
+      className="proposal-card"
+      aria-label={`Forget: ${fact.content}`}
+      data-component="ForgetCard"
+      data-status={state}
+    >
       <div>
         <small>Forget a memory</small>
         <h3 dir="auto">{fact.content}</h3>
@@ -363,7 +447,15 @@ function ForgetCard({ fact }: { fact: Fact }) {
       </output>
       {state === "ask" && (
         <div className="line">
-          <Button className="primary" onClick={() => run(() => remove("memories", fact.id), () => set("gone"))}>
+          <Button
+            className="primary"
+            onClick={() =>
+              run(
+                () => remove("memories", fact.id),
+                () => set("gone")
+              )
+            }
+          >
             Forget it
           </Button>
           <Button onClick={() => set("kept")}>Keep it</Button>
@@ -375,7 +467,11 @@ function ForgetCard({ fact }: { fact: Fact }) {
 
 /** The cards to show when a chat is opened again: those that wait, and those that can still be undone. */
 export const openCards = (all: readonly Proposal[], now: number) =>
-  all.filter((p) => p.status === "pending" || (p.status === "accepted" && p.undoUntil !== null && p.undoUntil > now));
+  all.filter(
+    (p) =>
+      p.status === "pending" ||
+      (p.status === "accepted" && p.undoUntil !== null && p.undoUntil > now)
+  );
 
 /** What the coach wants to keep or forget in this chat, each waiting for a yes. */
 function Cards({ opened, made }: ChatCards) {
@@ -397,12 +493,17 @@ function Cards({ opened, made }: ChatCards) {
     };
   }, [opened]);
   // An answer can come before the list of an opened chat, so one proposal may be in both.
-  const proposals = new Map([...waiting, ...made.flatMap((m) => m.proposals ?? [])].map((p) => [p.id, p]));
+  const proposals = new Map(
+    [...waiting, ...made.flatMap((m) => m.proposals ?? [])].map((p) => [p.id, p])
+  );
   const facts = new Map(made.flatMap((m) => m.forget).map((f) => [f.id, f]));
   return (
     <div className="stack" aria-live="polite">
       {[...proposals.values()].map((p) => (
-        <ProposalCard key={p.id} proposal={p} area="coach" />
+        <div key={p.id} className="coach-proposal">
+          {p.kind === "memory" && <h2>Remember this?</h2>}
+          <ProposalCard proposal={p} area="coach" />
+        </div>
       ))}
       {[...facts.values()].map((f) => (
         <ForgetCard key={f.id} fact={f} />
@@ -418,21 +519,5 @@ function Cards({ opened, made }: ChatCards) {
   );
 }
 
-/** The coach chat. It talks to /api/chat, so it has nothing to show in practice. */
-export function Chat() {
-  const { mock } = useFlow();
-  if (mock) return <Empty>Chat is off in practice.</Empty>;
-  return (
-    <div className="stack">
-      <div className="line">
-        <To screen="memory">What Tempo remembers</To>
-        <To screen="coach">I’m stuck</To>
-      </div>
-      <UniversalChat
-        embedded
-        help={(text, clear) => (crisis(text) ? <Help clear={clear} /> : null)}
-        cards={(state) => <Cards {...state} />}
-      />
-    </div>
-  );
-}
+/** Both Workspace addresses share the same screen and account draft. */
+export const Chat = Coach;
