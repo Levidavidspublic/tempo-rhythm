@@ -80,3 +80,130 @@ All MIT: `radix-ui` 1.9.1, `cmdk` 1.1.1, `react-day-picker` 10.0.3 (brings `date
 - `practice.browser.ts`, `scripts/connect/browser.ts`, `tests/e2e/flow-local.ts` and `flow-plan.ts` have changed lines and were not run. They need servers this route does not start.
 - A real phone and a real screen reader were not tried.
 - Table, avatar, sidebar, message, bubble, attachment, drawer, resizable, toast and context menu have our tokens, but no screen shows them yet, so nobody has seen them in place.
+
+## Stage 2 · Workspace shell · 25 December
+
+Branch `wave4/tempo-craft-shell`, starting at `47fd1bb`. Builder evidence for the lead and independent reviewer. No remote or deployment. Shell work did not edit existing selectors. The lead authorized merging the Stage 1 repairs at `7ae4c5b` and `59c83cc`. Local checks cover code head `9bddf41`. The external report records the final documentation commit.
+
+### Evidence by decision
+
+| Goal | Evidence and limits |
+|---|---|
+| B1 | Sidebar with six places, agents, approvals for effects, More and Settings. The fold preference is local to the browser. The resizable panel mounts the existing Coach and keeps it mounted while closed. In Chromium, the Tasks input stayed editable at 1280 and both widths retained the coach draft. The practice run opened ten destinations from each of More and Find at both widths. The unit test compares every fixed member destination and checks the original rail names. Existing paths and ID resolution are unchanged. Updates opens Who is doing what. The test mailbox is outside Workspace routing. Its entry accepts the personal link for this origin and account each time, with no persistence. No signed link was tried. |
+| B2 | At 390 the dock shows Today, Tasks, a central plus for More, Pages and Coach. Find is in the header. The practice run recorded zero horizontal overflow on the sheet, rail and dock for all 40 navigation samples across both widths. |
+| B3 | Desk, sheet, card and floating tokens include paired warm shadows. Generic sections, composers and proposal wrappers use dividers. The walk counts nested shadcn cards. Screen-owned surfaces still need visual review. |
+| B4 | The original 172 px SVG grain tiles on a fixed desk and stationary sheet backings. The sheet scrolls separately. No browser paint trace was taken. |
+| B5 | Original SVG seal and wooden metronome. The task row stroke transitions only when a checkbox becomes checked. Device and system reduced-motion rules disable the transition. |
+| B6 | Serif headings, 17 px body, 15 px small text, 16 px phone dock. The dateWords helper uses the account calendar and takes an explicit reference instant for tests. |
+| B7 | Shared buttons distinguish filled, quiet and underlined links. Later primary actions in a group become quiet. Disabled buttons accept disabledReason and expose visible associated text. A generic fallback cannot explain every screen-specific condition. |
+| B8 | MessageBox is a standalone part for chat to adopt. Text, Add, effort, microphone and Send have accessible names. Disconnected tools show “Not on yet”. Chromium measured 132.5 px empty at 1366×768. The browser test checked width at 390, Enter and Shift+Enter. |
+| B9 | Chromium practice fixture, Today and Tasks. A second screenshot with text fill transparent sampled the pixel beneath each visible text range's center against its computed foreground. Lowest sampled ratio on textured surfaces was 6.25 light and 6.35 dark, 238 samples. Keyboard focus returned to the opener at both widths. This samples two screens and does not certify every possible state. Real assistive devices untested. |
+| B10 | Before the Stage 1 sync, the same minified Bun browser bundle of review.fixture.tsx plus compiled globals, tokens and Flow CSS, gzip bytes before 863037 + 58349 and after 899182 + 60236. Increase 38032 bytes before SVG savings. This includes Find even though it loads on demand. Actual cold production Today network transfer and latency remain UNKNOWN. |
+| B11 | The only edit to the walk runner registers craft. The earlier selector changes all came from the authorized Stage 1 merge and are listed below. |
+
+### Picture evidence
+
+The external craft-shell folder contains the drawing at 1366×768, 1280×900 and 390×844, light and dark. The before and practice-after folders use the same local review fixture at 1280×900 and 390×844. The practice captures use synthetic data with Chat and Jobs in practice mode. The after folder has signed-in captures from the first full walk before the panel visibility fix. The final focus repair is not pictured. The two text files record the contrast samples and the keyboard navigation run.
+
+### Screen follow-ups
+
+- Today needs the coach greeting, three rows and a timeline beside them.
+- Tasks needs a tighter filter strip, task-specific disabled reasons and a checkbox part.
+- Chat needs to adopt MessageBox, simplify the transcript and keep the composer visible.
+- Coach needs its compact conversation view and an agreed handoff between full page and panel.
+- Pages needs inline change review and focusable block handles.
+- Jobs needs flatter plan details and one clear next action.
+- Plan needs the time ruler and a shadcn checkbox for selection.
+- Calendar needs to check narrow panels and the all-day checkbox.
+- Habits needs its progress display and small-day controls.
+- Projects needs a narrow board layout.
+- Rooms needs to migrate the older embedded controls.
+- Updates needs to check its empty state and long activity rows.
+- AI providers needs to migrate the older controls.
+- Memory needs specific reasons for disabled bulk actions.
+- Skills needs a shared attachment control.
+- Settings needs shared switches and review of the older connection form.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Heavy commands through the shared scheduler. No new dependency or hosted service. The standalone build is reserved for merge proof.
+
+| Command | Exit | Evidence |
+|---|---|---|
+| `bun --version` | 0 | 1.3.9 |
+| `bun install --frozen-lockfile` | 0 | 1324 installs checked, no changes |
+| `bun run lint` | 0 | 5 packages |
+| `bun run typecheck` | 0 | 5 packages. An earlier interrupted run exited 143. |
+| `env -u CLAUDECODE bun test tests/unit/wave-craft.test.tsx` with direct importers | 1 | 367 passed, 2 failed across 12 files. All 5 new checks passed. The two failures were in wave-updates.test.tsx lines 156 and 159. They assert old paragraph markup where Stage 1 introduced Empty. Those are outside this shell's selector changes. The authorized merge later repaired these checks. |
+| `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | Four checks, 78 notices |
+| `env -u CLAUDECODE bun run test` | 1 | 5911 passes across the browser and unit commands, 3 TODOs, 2 failures in Updates |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0 | All 10 passed. Without the leading ./ Bun treated the filename as a filter, exit 1. |
+| `bun scripts/tempo-walk.ts` | 1 | 460 passed, 39 failed, 55 dependent steps not run. 1280 and 390. See below. |
+| `bun run lint`, scans and notices after the pane fix | 0 | All completed |
+| `env -u CLAUDECODE bun test tests/unit/wave-craft.test.tsx` | 0 | 5 passed, 0 failed |
+| `env -u CLAUDECODE bun run test` at 5763a04 | 1 | 5901 passed, 3 TODOs, 2 failed. The two Updates assertions passed. A hook in tempo-pages-checkbox exceeded 15 seconds and the demo fixture could not start Postgres on its fixed port. No test config changes. |
+| `TEMPO_WALK_AREAS=craft bun scripts/tempo-walk.ts` at 5763a04 | 0 | All 22 steps passed at the two widths, including all four shell steps. 40 nested card counts were zero. Results in playwright-report/tempo-walk-tuGY41. |
+| Second local full walk | 143 | Withdrawn from the queue before it started, as the lead requested. The lead took over the final full checks. |
+| Final local `bun run lint` and `bun run typecheck` | 0 each | Five tasks successful per command |
+| Final local `bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices` | 0 | All four checks |
+| Final local `env -u CLAUDECODE bun test tests/unit/wave-craft.test.tsx` | 0 | All five shell tests |
+
+### First walk, before the repairs
+
+All walks used PG_BIN=/usr/lib/postgresql/16/bin and TEMPO_WALK_WEB_PORT=3120, TEMPO_WALK_PG_PORT=55520, TEMPO_WALK_INSFORGE_PORT=47220, TEMPO_WALK_CONVEX_PORT=47221. Full results in playwright-report/tempo-walk-JkhTzi. Signed-in navigation and all five parts steps passed at both widths. More and Find checked ten screens each, light and dark respectively, at both widths. Each check counted zero nested shadcn cards.
+
+The closed panel had zero width but still exposed its children. The phone page underneath had the same problem. The original walk caught both. Commit 779270b overrides the panel library's inline display and hides the phone page while keeping its popups available. After the fix the local Chromium probe saw a zero-width coach with display none on its parent, an editable task field at 1280 and a hidden task field at 390. Both retained the draft and restored focus. The original walk also logged canceled room-link requests during rapid navigation. Commit 92d1faa waits for the room list and network idle before moving on.
+
+Checks outside the moved shell used native selects in scripts/walk/pages.ts lines 452 and 542, coach.ts line 85 and updates.ts lines 70 and 156. The older shell redirected to sign-in for OTP alone, chat, rooms, needs-you and AI keys. Logout could not find the email input. Diagnostics recorded 82 and 81 events. The walk runner has no individual selector for these legacy steps. No selector, assertion, baseline or test configuration was removed or relaxed. The lead’s note then authorized merging the Stage 1 repairs and requested a second full walk.
+
+### Stage 1 merge at 5763a04
+
+The lead requested `git merge wave4/tempo-craft-base` at 7ae4c5b. Exit 0, clean merge. The following lines in that merge are the only differences beyond the shell allowlist. Locations use the starting tree, with added helper locations in the merged files.
+
+- scripts/walk/coach.ts L85 selects the named task through the combobox.
+- scripts/walk/pages.ts L450–452 and L542 select the linked page through the combobox.
+- scripts/walk/updates.ts L70, 91, 153, 155–159, 161, 204 and 351 address the new controls. Merged L16–23 and L231–245 cover interaction and keyboard checks.
+- tests/unit/wave-updates.test.tsx L21, 31, 155–156 and 159 update imports and the loading and practice checks. Merged L33 and L37–63 add test support.
+
+The shell and the full walk use the local mock provider only. No replacement data has been written to a hosted account. The merge proof owns the standalone build.
+
+### Final Stage 1 merge at 9bddf41
+
+At 05:50 UTC the lead authorized `git merge wave4/tempo-craft-base` at 59c83cc. Exit 0, clean merge. It changes Select and portal focus handling, adds checks at scripts/walk/updates.ts L326–328 and tests/unit/wave-parts.test.tsx L358–411, and adjusts the test DOM at apps/web/components/templates-library/TemplatesLibrary.test.tsx L353–354 and L356–364. No shell-owned changes outside the allowlist. No test removed, skipped or relaxed by the shell builder.
+
+The lead requested only lint, typecheck, scans, notices and shell unit tests locally at this point. The final whole suite, walk and any outstanding timeout verification are with the lead. Their results are UNKNOWN here. The earlier failures are retained to distinguish them from final-head evidence.
+
+### Changes from the starting commit
+
+`git diff --stat 47fd1bb..HEAD`
+
+```
+ apps/web/components/flow/App.tsx                   | 290 +++++++++++++-----
+ apps/web/components/flow/Zen.tsx                   | 178 ++++++++----
+ apps/web/components/flow/art/fibre.svg             |   7 +
+ apps/web/components/flow/art/tempo-seal.svg        |   3 +
+ apps/web/components/flow/art/tempo-wood.svg        |  14 +
+ apps/web/components/flow/flow.css                  | 323 +++++++++++++++++----
+ apps/web/components/flow/shell/Directory.tsx       |  40 +++
+ apps/web/components/flow/shell/Find.tsx            | 101 +++++++
+ apps/web/components/flow/shell/MessageBox.tsx      | 113 +++++++
+ apps/web/components/flow/shell/dateWords.ts        |  27 ++
+ apps/web/components/flow/shell/places.ts           |  13 +
+ apps/web/components/flow/ui.tsx                    |  67 ++++-
+ .../templates-library/TemplatesLibrary.test.tsx    |  11 +
+ apps/web/components/ui/portal.ts                   |   6 +-
+ apps/web/components/ui/select.tsx                  |  61 +++-
+ docs/specs/tempo-wave/craft.md                     | 127 ++++++++
+ packages/ui/src/theme/tempo-flow-tokens.css        |  24 ++
+ scripts/tempo-walk.ts                              |   2 +-
+ scripts/walk/coach.ts                              |   4 +-
+ scripts/walk/craft.ts                              | 109 +++++++
+ scripts/walk/pages.ts                              |   8 +-
+ scripts/walk/updates.ts                            |  46 ++-
+ tests/unit/wave-craft.test.tsx                     | 149 ++++++++++
+ tests/unit/wave-parts.test.tsx                     |  54 ++++
+ tests/unit/wave-updates.test.tsx                   |  51 +++-
+ 25 files changed, 1599 insertions(+), 229 deletions(-)
+```
+
+whole test and walk: checking machine, asked at 05:50 UTC
