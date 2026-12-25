@@ -30,14 +30,18 @@ function lanes(items: Item[], start: number, end: number) {
       group,
     });
   }
-  const overflow = new Map<number[], number>();
+  const overflow = new Map<number, number>();
   for (const piece of result) {
-    if (piece.lane >= 2) overflow.set(piece.group, (overflow.get(piece.group) ?? 0) + 1);
+    if (piece.lane >= 2) overflow.set(piece.top, (overflow.get(piece.top) ?? 0) + 1);
   }
   return result.map((piece) => {
-    const hidden = overflow.get(piece.group);
-    if (piece.lane === 2) overflow.delete(piece.group);
-    return { ...piece, hidden };
+    const hidden = overflow.get(piece.top);
+    if (piece.lane >= 2) overflow.delete(piece.top);
+    const width =
+      piece.group.length > 2
+        ? "calc((100% - var(--cal-more-width)) / 2)"
+        : 100 / piece.group.length + "%";
+    return { ...piece, hidden, width };
   });
 }
 
@@ -157,16 +161,17 @@ export function Timeline({
                   <span>Now</span>
                 </div>
               )}
-              {lanes(items, start, end).map(({ item, top, height, lane, group, hidden }) =>
+              {lanes(items, start, end).map(({ item, top, height, lane, group, hidden, width }) =>
                 lane >= 2 ? (
-                  lane === 2 && hidden ? (
+                  hidden ? (
                     <Button
                       key={item.id}
                       className="cal-more"
-                      style={{ top: top + Math.min(32, height / 2) }}
+                      style={{ top }}
                       onClick={() => more(date)}
                     >
-                      +{hidden} more
+                      +{hidden}
+                      <span className={single ? undefined : "sr-only"}> more</span>
                     </Button>
                   ) : null
                 ) : (
@@ -177,8 +182,8 @@ export function Timeline({
                     style={{
                       top,
                       height,
-                      left: (lane / Math.min(2, group.length)) * 100 + "%",
-                      width: 100 / Math.min(2, group.length) + "%",
+                      left: lane ? width : 0,
+                      width,
                     }}
                   >
                     {render(item, height < 60 || !single || group.length > 1)}

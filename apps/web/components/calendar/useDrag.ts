@@ -40,7 +40,8 @@ export function useDrag(
       const { item, resize } = source;
       const start = item.startsAtMs;
       if (start == null) return;
-      const stretch = resize && column;
+      // In narrow three-day columns one grip moves by touch and resizes by mouse.
+      const stretch = resize && column && !(source.handle && e.pointerType === "touch");
       const length = duration(item) + (stretch ? delta : 0);
       if (length < (item.localDate ? 5 : 1) || (item.localDate && length > 720)) return;
       let at = start;

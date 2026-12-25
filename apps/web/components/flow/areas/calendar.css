@@ -70,12 +70,8 @@
   font: inherit;
   padding-inline: 0;
 }
-.tf .cal-jump:not(:focus-within) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.tf .cal-picker nav {
+  flex-direction: row;
 }
 .tf .cal-feedback {
   display: flex;
@@ -217,11 +213,17 @@
   background: transparent;
   box-shadow: none;
 }
+.tf .cal-column {
+  --cal-more-width: 26px;
+}
+.tf .cal[data-view="Day"] .cal-column {
+  --cal-more-width: 68px;
+}
 .tf .cal .cal-more {
   position: absolute;
-  left: 0;
-  z-index: 4;
-  width: 100%;
+  right: 0;
+  width: var(--cal-more-width);
+  gap: 3px;
   min-width: 0;
   padding: 0;
   min-height: 24px;
@@ -427,6 +429,9 @@
   .tf[data-screen="calendar"] .cal .cal-month button.cal-date {
     height: 64px;
     gap: 1px;
+  }
+  .tf .cal-date [data-kind="event"] {
+    background: var(--tp-sakura);
   }
   .tf .cal-date bdi {
     width: 7px;

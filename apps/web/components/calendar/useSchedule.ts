@@ -60,17 +60,22 @@ export function useSchedule(from: string, to: string) {
       live = false;
     };
   }, [key, from, to, uid, client, mock, source, revision]);
-  function save(write: () => Promise<unknown>, close: () => void) {
+  function save(
+    write: () => Promise<unknown>,
+    close: () => void,
+    action: "move" | "event" | "create" = "create"
+  ) {
     lock(true);
     const pending = queue.current.then(async () => {
       tell("");
+      const timer = action === "move" ? setTimeout(() => tell("Saving…"), 500) : undefined;
       try {
         await write();
         close();
         tell("Saved");
       } catch (error) {
         if (reason(error) === "stale" || reason(error) === "missing") {
-          close();
+          if (action !== "event") close();
           tell("This changed in another tab");
         } else if (error instanceof ScheduleNotice) {
           tell(error.message);
@@ -80,6 +85,8 @@ export function useSchedule(from: string, to: string) {
         } else {
           tell("Couldn’t confirm the save. Checking the calendar again.");
         }
+      } finally {
+        clearTimeout(timer);
       }
       refresh((n) => n + 1);
     });

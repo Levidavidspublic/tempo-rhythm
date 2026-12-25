@@ -8,7 +8,23 @@ const folder = process.env.TEMPO_CALENDAR_PICTURES || "/tmp/tempo-calendar";
 const seen = expect.configure({ timeout: 15000 });
 const button = (page: Page, name: string) =>
 	page.getByRole("button", { name, exact: true });
-const dateField = (page: Page) => page.locator(".cal-actions input[type=date]");
+async function pickDay(p: Page, date: string) {
+	await p.locator(".cal-heading").click();
+	const picker = p.locator("[data-slot=calendar]");
+	await picker.waitFor();
+	const target = await p.evaluate(
+		(day) => new Date(day + "T12:00:00").toLocaleDateString(),
+		date,
+	);
+	const choice = picker.locator('button[data-day="' + target + '"]');
+	for (let i = 0; i < 3 && !(await choice.count()); i++)
+		await picker.getByRole("button", { name: /next month/i }).click();
+	await choice.click();
+}
+async function newBlock(page: Page) {
+	await button(page, "New").click();
+	await button(page, "Block").click();
+}
 const editor = (page: Page) => page.getByRole("dialog");
 const input = (page: Page, name: string) =>
 	editor(page).locator("input[name=" + name + "]");
@@ -26,6 +42,54 @@ async function drag(page: Page, name: string, dy: number) {
 	await page.mouse.move(x, y + dy, { steps: 8 });
 	await page.mouse.up();
 }
+async function checkPicker(page: Page, width: number, theme: string) {
+	await page.locator(".cal-heading").click();
+	const picker = page.locator("[data-slot=calendar]");
+	await picker.waitFor();
+	await picker.evaluate(async (el) => {
+		await document.fonts.ready;
+		await Promise.all(
+			el
+				.closest("[data-slot=popover-content]")
+				?.getAnimations()
+				.map((a) => a.finished) ?? [],
+		);
+	});
+	const bounds = await picker.evaluate((el) => {
+		const rect = (node: Element) => node.getBoundingClientRect().toJSON();
+		return {
+			arrows: Array.from(el.querySelectorAll("nav button"), rect),
+			title: rect(el.querySelector(".rdp-caption_label")!),
+			dates: rect(el.querySelector("table")!),
+		};
+	});
+	await page.screenshot({
+		path: folder + "/fix2-picker-" + width + "-" + theme + ".png",
+	});
+	await page.keyboard.press("Escape");
+	assert.equal(bounds.arrows.length, 2);
+	const [prev, next] = bounds.arrows;
+	const { title, dates } = bounds;
+	console.log(
+		"Calendar picker",
+		width,
+		theme,
+		prev.right,
+		title.left,
+		title.right,
+		next.left,
+		Math.max(prev.bottom, next.bottom, title.bottom),
+		dates.top,
+	);
+	assert(prev.width && next.width && title.width && dates.height);
+	assert(
+		prev.right <= title.left &&
+			title.right <= next.left &&
+			Math.max(prev.bottom, next.bottom, title.bottom) <= dates.top,
+		JSON.stringify({ width, theme, prev, title, next, dates }),
+	);
+}
+
 export const steps: AreaStep[] = [
 	{
 		name: "five views, persisted moves and placement",
@@ -68,17 +132,7 @@ export const steps: AreaStep[] = [
 				return Number(saved.updated_at);
 			};
 			const show = async (p: Page) => {
-				await p.locator(".cal-heading").click();
-				const picker = p.locator("[data-slot=calendar]");
-				await picker.waitFor();
-				const target = await p.evaluate(
-					(day) => new Date(day + "T12:00:00").toLocaleDateString(),
-					date,
-				);
-				const choice = picker.locator('button[data-day="' + target + '"]');
-				if (!(await choice.count()))
-					await picker.getByRole("button", { name: /next month/i }).click();
-				await choice.click();
+				await pickDay(p, date);
 				await move(p, title).waitFor();
 			};
 			const modes =
@@ -98,6 +152,12 @@ export const steps: AreaStep[] = [
 						"aria-pressed",
 						"true",
 					);
+				await checkPicker(page, width, theme);
+				await button(page, "New").click();
+				await button(page, "Add event").click();
+				await input(page, "startTime").waitFor();
+				await page.keyboard.press("Escape");
+				await editor(page).waitFor({ state: "hidden" });
 				await show(page);
 				for (const mode of modes) {
 					await button(page, mode).click();
@@ -125,12 +185,40 @@ export const steps: AreaStep[] = [
 							"phone toolbar must fit in two rows",
 						);
 					}
+					if (mode === "Month" && width === 390) {
+						const contrast = await page
+							.locator(".cal-date [data-kind=event]")
+							.first()
+							.evaluate((el) => {
+								const probe = document.createElement("span");
+								probe.style.backgroundColor = "var(--tp-paper)";
+								el.append(probe);
+								const luminance = (element: Element) => {
+									const [r, g, b] = getComputedStyle(element)
+										.backgroundColor.match(/\d+/g)!
+										.map((n) => {
+											const c = Number(n) / 255;
+											return c <= 0.04045
+												? c / 12.92
+												: ((c + 0.055) / 1.055) ** 2.4;
+										});
+									return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+								};
+								const dot = luminance(el),
+									paper = luminance(probe);
+								probe.remove();
+								return (
+									(Math.max(dot, paper) + 0.05) / (Math.min(dot, paper) + 0.05)
+								);
+							});
+						assert(contrast >= 3, theme + " event contrast " + contrast);
+					}
 					if (mode !== "Day")
 						await seen(page.locator(".cal-free")).toHaveCount(0);
 					await page.screenshot({
 						path:
 							folder +
-							"/fix1-" +
+							"/fix2-" +
 							mode.replace(" ", "-") +
 							"-" +
 							width +
@@ -174,6 +262,7 @@ export const steps: AreaStep[] = [
 			await input(page, "time").fill("16:00");
 			await input(page, "length").press("Enter");
 			await move(page, "Read a chapter").waitFor();
+			await seen(button(page, "Undo")).toHaveCount(0);
 			const [added] =
 				await rows`select starts_at_ms from time_blocks where user_id=${user.id} and title='Read a chapter'`;
 			assert.equal(Number(added.starts_at_ms), cal.at(date, "16:00"));
@@ -235,8 +324,7 @@ const openDay = async (w: import("../tempo-walk").AreaWalk, offset: number) => {
 	const open = async (date = day) => {
 		await flow("calendar");
 		await button(page, "Day").click();
-		await dateField(page).fill(date);
-		await dateField(page).blur();
+		await pickDay(page, date);
 		await page.locator('.cal-column[data-drop="' + date + '"]').waitFor();
 	};
 	const seed = async (title: string, time = "10:00", length = 60) => {
@@ -282,6 +370,7 @@ steps.push(
 			await page
 				.getByText("This changed in another tab", { exact: true })
 				.waitFor();
+			await seen(input(page, "title")).toHaveValue("Stale");
 			const [last] =
 				await rows`select title,starts_at_ms from calendar_events where id=${event.id}`;
 			assert.deepEqual(
@@ -321,7 +410,7 @@ steps.push(
 				await button(page, "Yes, schedule it").click();
 				await move(page, "Travel notes").waitFor();
 				assert.deepEqual(await saved("Travel notes"), [cal.at(day, "08:00")]);
-				await page.locator(".cal-tools .primary").click();
+				await newBlock(page);
 				await input(page, "title").fill("Zone conflict");
 				await input(page, "time").fill("14:00");
 				await input(page, "title").press("Enter");
@@ -372,6 +461,10 @@ steps.push(
 					: ["Day", "3 days", "Week", "List", "Month"]) {
 					await button(page, mode).click();
 					const title = button(page, "Open Scroll here in Plan");
+					if (mode === "3 days")
+						await seen(
+							title.locator("..").locator(".cal-grip,.cal-pull"),
+						).toHaveCount(1);
 					await title.evaluate((e) => e.scrollIntoView({ block: "center" }));
 					const box = await title.boundingBox();
 					assert(box);
@@ -410,7 +503,7 @@ steps.push(
 				await drag(page, "Open Refresh me in Plan", 24);
 				await button(page, "Try again").waitFor();
 				assert.deepEqual(await saved("Refresh me"), [at + 900000]);
-				await page.locator(".cal-tools .primary").click();
+				await newBlock(page);
 				await input(page, "title").fill("Keep this");
 				await seen(
 					editor(page).getByRole("button", { name: "Try again" }),
@@ -430,7 +523,7 @@ steps.push(
 			const { page } = w;
 			const { open, saved, day, cal } = await openDay(w, 54);
 			await open();
-			await page.locator(".cal-tools .primary").click();
+			await newBlock(page);
 			await input(page, "title").fill("Lost answer");
 			await page.route(
 				"**/rpc/flow_write_time_block*",
@@ -444,6 +537,11 @@ steps.push(
 			await input(page, "title").press("Enter");
 			await editor(page).locator("[role=alert]").waitFor();
 			const message = await editor(page).innerText();
+			await input(page, "title").fill("Changed after retry");
+			await input(page, "title").press("Enter");
+			await seen(editor(page)).toContainText("already saved");
+			assert.deepEqual(await saved("Changed after retry"), []);
+			await input(page, "title").fill("Lost answer");
 			assert.deepEqual(await saved("Lost answer"), [cal.at(day, "09:00")]);
 			await input(page, "title").press("Enter");
 			await editor(page).waitFor({ state: "hidden" });
@@ -477,6 +575,7 @@ steps.push(
 			try {
 				await drag(page, title, 24);
 				await drag(page, title, 24);
+				await seen(page.locator(".cal output")).toHaveText("Saving…");
 			} finally {
 				release();
 			}
@@ -501,6 +600,9 @@ steps.push(
 			await seen(page.locator(".cal-piece")).toHaveCount(2);
 			await button(page, "+8 more").click();
 			await seen(page.locator(".cal-list .cal-item")).toHaveCount(10);
+			await page.reload();
+			await seen(button(page, "Day")).toHaveAttribute("aria-pressed", "true");
+			await open();
 			await button(page, "Month").click();
 			await seen(page.locator(".cal-date")).toHaveCount(42);
 			assert.equal(
@@ -515,6 +617,31 @@ steps.push(
 				1,
 			);
 			await seen(button(page, "Add block")).toHaveCount(1);
+			const long = await openDay(w, 73);
+			await long.seed("First", "08:00", 480);
+			await long.seed("Second", "08:00", 480);
+			await long.seed("Noon", "12:00");
+			await long.seed("Later", "15:00");
+			await long.open();
+			const marks = page.locator(".cal-more");
+			await seen(marks).toHaveCount(2);
+			assert.deepEqual(
+				await marks.evaluateAll((els) =>
+					els.map((el) => (el as HTMLElement).offsetTop),
+				),
+				[12 * 96, 15 * 96],
+			);
+			const badge = await marks.first().boundingBox();
+			assert(badge);
+			assert(
+				await page
+					.locator(".cal-piece")
+					.evaluateAll(
+						(els, x) =>
+							els.every((el) => el.getBoundingClientRect().right <= x + 0.1),
+						badge.x,
+					),
+			);
 		},
 	},
 );

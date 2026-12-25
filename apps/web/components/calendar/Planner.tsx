@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
-import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
 import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
-import { fail, uuid, type Row } from "@/lib/insforge/flow/contract";
+import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { words } from "@/lib/time/words";
 import {
   datesFor,
@@ -69,6 +69,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     }
     setEvent(row);
   }
+  const [creating, create] = useState(false);
   const [picker, pick] = useState(false);
   const [summary, summarize] = useState("");
   const [undo, offer] = useState<{ restore: () => void }>();
@@ -180,10 +181,12 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         )
           choose(cal.date(at));
         close();
-      }
+      },
+      "move"
     );
   }
   function plan(task: Task, date: string, point?: number) {
+    offer(undefined);
     open(false);
     const length = Math.min(720, Math.max(5, task.timeEstimate || 25));
     const after = point ?? Math.max(Date.now(), cal.at(date, "09:00"));
@@ -204,6 +207,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   }
   const { handlers, preview } = useDrag(cal, move, plan);
   function add(date: string, at = cal.at(date, "09:00")) {
+    offer(undefined);
     tell("");
     summarize("");
     edit({ id: uuid(), at, length: 30 });
@@ -225,6 +229,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     }
     save(
       async () => {
+        offer(undefined);
         const plans = await client.list(uid, "day_plans");
         const local = planTime(cal, at, plans);
         if (!local.zone)
@@ -255,18 +260,29 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           }
           return;
         }
-        return client.writeTimeBlock(uid, {
-          action: "create",
-          id: d.id,
-          localDate: local.date,
-          title: d.task?.title ?? value(form, "title"),
-          kind: d.task ? "task" : "focus",
-          taskId: d.task?._id,
-          startMinute,
-          durationMinutes: length,
-          startsAtMs: at,
-          endsAtMs: at + length * minute,
-        });
+        return client
+          .writeTimeBlock(uid, {
+            action: "create",
+            id: d.id,
+            localDate: local.date,
+            title: d.task?.title ?? value(form, "title"),
+            kind: d.task ? "task" : "focus",
+            taskId: d.task?._id,
+            startMinute,
+            durationMinutes: length,
+            startsAtMs: at,
+            endsAtMs: at + length * minute,
+          })
+          .catch(async (error) => {
+            if (
+              reason(error) === "validation" &&
+              (await client.list(uid, "time_blocks")).some((b) => b._id === d.id)
+            )
+              throw new ScheduleNotice(
+                "The original block was already saved. Open it in Plan to change it."
+              );
+            throw error;
+          });
       },
       () => {
         choose(date);
@@ -310,7 +326,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             {item.status ? " · " + item.status : ""}
           </span>
         </Button>
-        {mode !== "Month" && mode !== "List" && (
+        {mode !== "3 days" && mode !== "Month" && mode !== "List" && (
           <Button
             className="quiet-button cal-grip"
             aria-label={"Move " + item.title}
@@ -325,7 +341,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             mode === "List" || mode === "Month" ? "Move to another day" : "Move or change length"
           }
           aria-label={"Move or change length of " + item.title}
-          {...handlers({ item, resize: true }, show)}
+          {...handlers({ item, resize: true, handle: mode === "3 days" }, show)}
         >
           ↕
         </Button>
@@ -398,6 +414,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               </PopoverTrigger>
               <PopoverContent align="start" className="w-auto p-0">
                 <Calendar
+                  className="cal-picker"
                   mode="single"
                   required
                   autoFocus
@@ -435,33 +452,38 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                 </Button>
               ))}
           </ButtonGroup>
-          <ButtonGroup aria-label="Create">
-            <Button className="primary" onClick={() => add(day)}>
-              <Plus />
-              New
-            </Button>
-            <Button title="New event" onClick={() => openEvent(null)}>
-              <CalendarPlus />
-              <span className="sr-only">Add event</span>
-            </Button>
-          </ButtonGroup>
+          <Popover open={creating} onOpenChange={create}>
+            <PopoverTrigger asChild>
+              <Button className="primary">
+                <Plus />
+                New
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="flex w-auto gap-2 p-2">
+              <Button
+                onClick={() => {
+                  create(false);
+                  add(day);
+                }}
+              >
+                Block
+              </Button>
+              <Button
+                aria-label="Add event"
+                onClick={() => {
+                  create(false);
+                  openEvent(null);
+                }}
+              >
+                Event
+              </Button>
+            </PopoverContent>
+          </Popover>
           {phone && (
             <Button className="cal-unplanned" onClick={() => open(true)}>
               Not planned yet
             </Button>
           )}
-        </div>
-        <div className="cal-actions">
-          <div className="cal-jump">
-            <Field
-              type="date"
-              label="Jump to date"
-              value={day}
-              onChange={(e) => {
-                if (validDay(e.target.value)) choose(e.target.value);
-              }}
-            />
-          </div>
         </div>
         {!draft && retryLoad}
         {message && !draft && event === undefined && (
@@ -486,7 +508,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             key={mode + day}
             more={(date) => {
               choose(date);
-              changeView("List");
+              setView("List");
             }}
             {...{ entries, cal, day, today, now, choose, add, render }}
           />
@@ -522,7 +544,17 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       )}
       {event !== undefined && (
         <EventEditor
-          {...{ save, message, busy }}
+          {...{ message, busy }}
+          save={(write, finish) =>
+            save(
+              write,
+              () => {
+                offer(undefined);
+                finish();
+              },
+              "event"
+            )
+          }
           day={day}
           event={event}
           close={() => openEvent(undefined)}
