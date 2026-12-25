@@ -21,6 +21,8 @@ type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
 export type AreaWalk = {
+	/** Independent login for sign-out checks. The caller closes its context. */
+	signedInTab: () => Promise<Page>;
 	page: Page;
 	/** 1280 or 390. */
 	width: number;
@@ -707,6 +709,12 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		return row.result.proposals as Proposal[];
 	}
 	const area: AreaWalk = {
+		async signedInTab() {
+			const tab = await context();
+			await submit(tab, await request(tab, name));
+			await tab.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+			return tab;
+		},
 		page,
 		width,
 		beta,

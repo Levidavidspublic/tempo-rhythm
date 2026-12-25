@@ -337,8 +337,23 @@ test("Coach never carries a draft across accounts or sign-out", async () => {
     expect(await more.locator(".waiting-dot").count()).toBe(0);
     expect(await more.getAttribute("aria-description")).toBeNull();
     expect(await page.getByText("Account A only").count()).toBe(0);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/chat", async (route) => {
+      if (route.request().postDataJSON().op !== "ask") return route.fallback();
+      await pending;
+      await route.fulfill({ json: { text: "Private reply", meta: { intensity: "fast" } } });
+    });
+    const sending = page.waitForRequest((req) => req.url().endsWith("/api/chat") && req.postDataJSON().op === "ask");
     await text.fill("Account B only");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const sent = await sending;
+    const aborted = page.waitForEvent("requestfailed", (request) => request === sent);
     await switchTo(0);
+    await aborted;
+    release();
+    expect(await page.getByText("Private reply").count()).toBe(0);
+    expect(await page.getByText("Account B only").count()).toBe(0);
     await text.fill("Discard this on sign-out");
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Sign out" }).click();
@@ -349,3 +364,28 @@ test("Coach never carries a draft across accounts or sign-out", async () => {
     await page.close();
   }
 }, 60000);
+
+scenario("a deliberate Close after reopening still works inside the tap guard", 390, async (page) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const task = page.getByRole("checkbox", { name: "One", exact: true });
+  await button("Coach panel").click();
+  // Keep the second Close inside the guard even on a busy test machine.
+  await page.evaluate(() => { performance.now = () => 100; });
+  await button("Close coach").click();
+  await task.check();
+  await button("Coach panel").click();
+  await button("Undo").click();
+  await button("Close coach").click();
+  await page.locator(".side-coach").waitFor({ state: "hidden" });
+  expect(new URL(page.url()).pathname).toBe("/tasks");
+  expect(await task.isChecked()).toBe(false);
+});
+
+scenario("Back dismisses a desktop panel after narrowing", 1280, async (page) => {
+  await page.getByRole("button", { name: "Coach panel" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('[data-covered=true]').waitFor();
+  await page.goBack();
+  expect(new URL(page.url()).pathname).toBe("/tasks");
+  await page.getByLabel("Quick add").waitFor();
+});

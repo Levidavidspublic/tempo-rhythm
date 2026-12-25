@@ -17,6 +17,148 @@ const targets = [
 
 export const steps: AreaStep[] = [
   {
+    name: "sign-out during an answer and a save clears both tabs",
+    async run({ signedInTab, user, other, rows, width, beta }) {
+      const tab = await signedInTab();
+      const second = await tab.context().newPage();
+      const words = "Private trail question " + width;
+      const task = "Private trail plan " + width;
+      const text = (p: typeof tab) => p.getByRole("textbox", { name: "Message", exact: true });
+      const press = (name: string) => tab.getByRole("button", { name, exact: true }).first().click();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      try {
+        await second.goto(beta + "/coach");
+        await text(second).fill(words);
+        await tab.goto(beta + "/coach");
+        await text(tab).fill(task);
+        await press("Draft an action");
+        await press("Plan tasks");
+        for (const [page, path] of [[second, "**/api/chat"], [tab, "**/api/database/rpc/flow_add_plan*"]] as const) {
+          await page.route(path, async (route) => {
+            const req = route.request();
+            if (req.method() !== "POST" || (page === second && req.postDataJSON().op !== "ask"))
+              return route.fallback();
+            const [response] = await Promise.all([route.fetch(), held, Bun.sleep(3100)]);
+            await route.fulfill({ response });
+          });
+        }
+        await second.getByRole("button", { name: "Send", exact: true }).click();
+        await press("Accept and save");
+        await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${task}`).length).toBe(1);
+        await expect.poll(async () => (await rows`select id from messages where user_id=${user.id} and conversation_id in
+          (select conversation_id from messages where user_id=${user.id} and content=${words})`).length).toBe(2);
+        await press("Sign out");
+        await tab.locator("#sign-in-email").waitFor();
+        await second.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await second.locator("#sign-in-email").waitFor();
+        release();
+        await tab.waitForTimeout(3200);
+        for (const page of [tab, second]) {
+          expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
+          await expect(text(page)).toHaveCount(0);
+        }
+        expect(await rows`select id from messages where user_id=${other.id} and content=${words}`).toHaveLength(0);
+        expect(await rows`select id from tasks where user_id=${other.id} and title=${task}`).toHaveLength(0);
+      } finally {
+        release();
+        await tab.context().close();
+      }
+    },
+  },
+  ...["reopen", "leave page", "find", "closed", "away", "two moves", "stop", "stop hidden", "save"].map(
+    (way): AreaStep => ({
+      name: "held Coach reply " + way,
+      async run({ page, width, beta, rows, user }) {
+        const tab = await page.context().newPage();
+        const button = (name: string) => tab.getByRole("button", { name, exact: true }).first();
+        const press = (name: string) => button(name).click();
+        const saving = way === "save";
+        const words = "Check the trail " + way + " " + width;
+        const text = tab.getByRole("textbox", { name: "Message", exact: true });
+        const answer = tab.locator('.tp-msg[data-role="assistant"] .tp-msg__text');
+        const url = saving ? "**/api/database/rpc/flow_add_plan*" : "**/api/chat";
+        let writes = 0;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        try {
+          const full = saving || way === "leave page" || way === "away" || way === "two moves";
+          await tab.goto(beta + (full ? "/coach" : "/tasks"));
+          if (!full) await press("Coach panel");
+          await tab.route(url, async (route) => {
+            const req = route.request();
+            if (req.method() !== "POST" || (!saving && req.postDataJSON().op !== "ask"))
+              return route.fallback();
+            writes++;
+            const [response] = await Promise.all([route.fetch(), gate, Bun.sleep(3100)]);
+            await route.fulfill({ response });
+          });
+          await text.fill(words);
+          if (saving) {
+            await press("Draft an action");
+            await press("Plan tasks");
+            await press("Accept and save");
+          } else await press("Send");
+          await expect.poll(() => writes).toBe(1);
+          if (full) {
+            await press("Tasks");
+            await expect(tab).toHaveURL(/\/tasks$/);
+            if (way === "two moves") {
+              await press("Today");
+              await expect(tab).toHaveURL(/\/today$/);
+            }
+          } else if (way === "find") {
+            await tab.keyboard.press("Control+k");
+            await tab.getByRole("option", { name: "Coach", exact: true }).click();
+            await expect(tab).toHaveURL(/\/coach$/);
+          } else if (way !== "stop") {
+            await press("Close coach");
+            await expect(text).toBeHidden();
+          }
+          if (way === "reopen" || way === "leave page") await press("Coach panel");
+          if (way.startsWith("stop")) await press("Stop");
+          release();
+          if (saving) {
+            await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${words}`).length).toBe(1);
+          } else {
+            await expect.poll(async () => (await rows`select id from messages where user_id=${user.id} and conversation_id in
+              (select conversation_id from messages where user_id=${user.id} and content=${words})`).length).toBe(2);
+          }
+          if (await text.isHidden()) {
+            if (!saving && !way.startsWith("stop"))
+              await expect(button("Coach panel")).toHaveAttribute("aria-description", "Coach answered");
+            else await tab.waitForTimeout(3300);
+            await press("Coach panel");
+          }
+          if (saving) {
+            await expect(text).toHaveValue("");
+            await expect(tab.getByText("Action saved.", { exact: true })).toBeVisible();
+            await expect(button("Accept and save")).toHaveCount(0);
+            expect(await rows`select id from tasks where title=${words}`).toHaveLength(1);
+          } else {
+            if (way.startsWith("stop")) {
+              await expect(tab.getByText(/Answer stopped/)).toBeVisible();
+              await expect(answer).toHaveCount(0);
+            } else {
+              await expect(answer).toHaveCount(1);
+              const saved = await rows`select content from messages where role='assistant' and user_id=${user.id}
+                and conversation_id in (select conversation_id from messages where user_id=${user.id} and content=${words})`;
+              expect(saved.map((row: { content: string }) => row.content)).toEqual([await answer.textContent()]);
+            }
+            await expect(tab.getByText(/Waiting for Coach/)).toHaveCount(0);
+            await expect(button("Your chats")).toBeEnabled();
+            await press("New chat");
+            await expect(answer).toHaveCount(0);
+          }
+          expect(writes).toBe(1);
+        } finally {
+          release();
+          await tab.close();
+        }
+      },
+    })
+  ),
+  {
     name: "A unconfirmed save keeps the open review through Reload",
     async run({ page, width, beta, rows, user }) {
       // Isolate deliberate network faults from the other signed-in steps.
