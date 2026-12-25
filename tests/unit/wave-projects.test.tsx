@@ -12,7 +12,7 @@ import { Context, type View } from "../../apps/web/components/flow/ui";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import { operations } from "../../apps/web/lib/insforge/flow/operations";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
-import type { Row, Tables } from "../../apps/web/lib/insforge/flow/contract";
+import { failureCodes, type Row, type Tables } from "../../apps/web/lib/insforge/flow/contract";
 import {
   boardColumn,
   dateWords,
@@ -500,6 +500,39 @@ describe("quick add and the shown version", () => {
       expect(result.kind).toBe(["validation", "rate-limit"].includes(code) ? "refused" : "unknown");
     }
   });
+  for (const code of failureCodes) {
+    for (const phase of ["lookup", "retry"]) {
+      test(`check keeps the original send or reports lost access on ${phase} error ${code}`, async () => {
+        const send = { id: crypto.randomUUID(), title: "Still sending", doOn: TODAY, projectId: null };
+        const error = { code };
+        const reads: string[] = [];
+        const writes: OpenSend[] = [];
+        const result = settleQuickAdd({
+          send, check: true,
+          look: async (id) => {
+            reads.push(id);
+            if (phase === "lookup") throw error;
+            return false;
+          },
+          create: async (input) => {
+            writes.push(input);
+            throw error;
+          },
+        });
+        if (["session", "approval", "forbidden"].includes(code)) {
+          await expect(result).rejects.toBe(error);
+        } else {
+          const answer = await result;
+          expect(answer.kind).toBe("unknown");
+          if (code === "rate-limit") expect(answer).toMatchObject({
+            message: "I couldn't check yet. Try Check again in a moment.",
+          });
+        }
+        expect(reads).toEqual([send.id]);
+        expect(writes).toEqual(phase === "lookup" ? [] : [send]);
+      });
+    }
+  }
   test("the version sent is the one on the task as shown, not an older cache", () => {
     expect(shownVersion(20, 10)).toBe(20);
     expect(shownVersion(20, undefined)).toBe(20);

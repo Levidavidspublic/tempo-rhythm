@@ -325,6 +325,102 @@ function quickSteps(project: boolean): AreaStep[] {
         assert.equal(await f.read(words), id);
       } finally { await page.unroute(match, handler); }
     }),
+    scenario("a rate-limited retry keeps the original ID until it arrives", async (walk) => {
+      const { page, rows, user } = walk;
+      const f = await form(walk);
+      const words = f.title("Slow");
+      let first: Route | undefined;
+      const posts: string[] = [];
+      const handler = async (route: Route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        posts.push(route.request().postDataJSON().id);
+        if (!first) { first = route; return; }
+        if (posts.length === 2) return route.fulfill({ status: 429, json: { message: "Please wait" } });
+        await route.continue();
+      };
+      await page.route(match, handler);
+      try {
+        await f.submit(words);
+        await expect.poll(() => !!first).toBe(true);
+        await f.locked(words);
+        await page.reload();
+        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: true });
+        const add = walk.button("Add task");
+        await expect(wait.or(page.getByText("Please wait before trying again."))).toBeVisible();
+        assert.ok(first);
+        const id = first.request().postDataJSON().id;
+        assert.deepEqual(posts, [id, id]);
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
+        const offeredAdd = await add.isVisible();
+        assert.equal((await first.fetch({ ignoreHTTPSErrors: true })).status(), 200);
+        assert.equal(await f.read(words), id);
+        // Follow the offered action on the old form too, to expose a duplicate in SQL.
+        if (offeredAdd) await add.click();
+        else {
+          await expect(wait).toBeVisible();
+          await f.locked(words);
+          await expect(add).toHaveCount(0);
+          await f.check.click();
+        }
+        await f.done(words);
+        assert.equal(await f.read(words), id);
+        assert.equal(offeredAdd, false);
+        assert.deepEqual(posts, [id, id]);
+      } finally { await page.unroute(match, handler); }
+    }),
+    scenario("a first rate limit returns the words for editing", async (walk) => {
+      const { page } = walk;
+      const f = await form(walk);
+      const words = f.title("Wait");
+      const deny = (route: Route) => route.request().method() === "POST"
+        ? route.fulfill({ status: 429, json: { message: "Please wait" } })
+        : route.continue();
+      await page.route(match, deny);
+      try {
+        await f.submit(words);
+        await expect(page.getByText("Please wait before trying again.")).toBeVisible();
+        await expect(f.field).toHaveValue(words);
+        await expect(f.field).toBeEnabled();
+        await expect(f.date).toHaveValue(f.day);
+        await expect(f.check).toHaveCount(0);
+      } finally { await page.unroute(match, deny); }
+      await f.field.press("Enter");
+      await f.done(words);
+      await f.read(words);
+    }),
+    scenario("an expired unconfirmed send returns the words and warns once", async (walk) => {
+      const { page, rows, user } = walk;
+      const f = await form(walk);
+      const words = f.title("Expired");
+      const offline = (route: Route) => route.request().method() === "POST"
+        ? route.abort("failed") : route.continue();
+      await page.route(match, offline);
+      try {
+        await f.submit(words);
+        await f.uncertain(words);
+      } finally { await page.unroute(match, offline); }
+      await page.evaluate(() => {
+        const key = "tempo:flow:tab:v1";
+        const draft = JSON.parse(sessionStorage.getItem(key)!);
+        draft.savedAt -= 2 * 60 * 60 * 1000;
+        sessionStorage.setItem(key, JSON.stringify(draft));
+      });
+      const warning = page.getByText(
+        `We could not confirm that ${words} was saved. Look in your list before you add it again.`,
+        { exact: true }
+      );
+      await page.reload();
+      await expect(warning).toBeVisible();
+      await expect(f.field).toHaveValue(words);
+      await expect(f.field).toBeEnabled();
+      await expect(f.check).toHaveCount(0);
+      await page.reload();
+      await expect(f.field).toHaveValue(words);
+      await expect(warning).toHaveCount(0);
+      assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
+      await walk.button("Discard draft").click();
+      await expect(f.field).toHaveValue("");
+    }),
     scenario("reopens the original draft after a refusal", async (walk) => {
       const { page } = walk;
       const f = await form(walk);
