@@ -296,8 +296,8 @@ export const steps: AreaStep[] = [
       const { page, rows, user, width, beta } = walk;
       const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
       // What remains in Postgres when the process exits. Only one deadline has passed.
-      await rows`update room_agents set status='working', turn_id=gen_random_uuid(),
-        turn_until=clock_timestamp()+case when handle='coach' then interval '-1 second' else interval '55 seconds' end
+      await rows`update room_agents set status='working', turns=jsonb_build_object(gen_random_uuid()::text,
+        clock_timestamp()+case when handle='coach' then interval '-1 second' else interval '55 seconds' end)
         where user_id=${user.id} and room_id=${id}`;
       await page.goto(beta + "/rooms/" + id);
       const stop = page.locator('[data-handle="conductor"] [data-action="stop"]');
@@ -364,6 +364,7 @@ export const steps: AreaStep[] = [
         sent.push(data.requestId);
         if (sent.length === 2) retry.resolve();
         if (sent.length === 5) await release.promise;
+        if (sent.length === 6) return route.fulfill({ json: { ok: false } });
         if (sent.length !== 1 && sent.length !== 4) return route.continue();
         // Commit on the real server, but replace the response before the screen sees it.
         const response = await route.fetch();
@@ -402,7 +403,16 @@ export const steps: AreaStep[] = [
         release.resolve();
         await expect(answers).toHaveCount(before + 4);
         expect(sent[4]).not.toBe(sent[3]);
+        await expect(button("Send")).toBeEnabled();
         await expect(field).toHaveValue("Next question שלום");
+        // Even without a visible receipt, clearing and retyping ends the retry.
+        await button("Send").click();
+        await page.locator('[data-component="RoomComposer"] [role="alert"]').waitFor();
+        await field.fill("");
+        await field.fill("Next question שלום");
+        await button("Send").click();
+        await expect(field).toHaveValue("");
+        expect(sent[6]).not.toBe(sent[5]);
         await fits(walk);
       } finally {
         retry.resolve();

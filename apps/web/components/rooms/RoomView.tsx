@@ -240,20 +240,37 @@ export function RoomScreen({ id }: { id: string }) {
     return () => clearInterval(timer);
   }, [busy, working, anyBusy, load]);
 
-  const pendingSend = useRef<{ room: string; body: string; requestId: string } | null>(null);
+  const pendingSend = useRef<{ room: string; body: string; requestId: string; edited: boolean } | null>(null);
+  // A poll can acknowledge a send even when its HTTP response was lost.
+  useEffect(() => {
+    const draft = pendingSend.current;
+    if (draft && data?.messages.some((m) => "request_id" in m && m.request_id === draft.requestId))
+      pendingSend.current = null;
+  }, [data]);
+
   const send = async (text: string) => {
     setBusy(true);
     setError(null);
     try {
-      if (pendingSend.current?.room !== id || pendingSend.current.body !== text)
-        pendingSend.current = { room: id, body: text, requestId: crypto.randomUUID() };
+      const field = document.querySelector<HTMLTextAreaElement>(
+        `[data-room-id="${CSS.escape(id)}"] [data-component="RoomComposer"] textarea`
+      );
+      if (pendingSend.current?.room !== id || pendingSend.current.body !== text) {
+        const draft = { room: id, body: text, requestId: crypto.randomUUID(), edited: false };
+        pendingSend.current = draft;
+        // The first edit ends this retry, even if the same words come back.
+        field?.addEventListener("input", () => {
+          draft.edited = true;
+          if (pendingSend.current === draft) pendingSend.current = null;
+        }, { once: true });
+      }
       const sending = pendingSend.current;
-      const pending = roomsApi({ op: "post", ...sending });
+      const pending = roomsApi({ op: "post", room: id, body: text, requestId: sending.requestId });
       setTimeout(() => void load(), 300);
       const out = await pending;
       if (out.ok !== true) throw new Error(String(out.error ?? "not_sent"));
       if (pendingSend.current === sending) pendingSend.current = null;
-      return true;
+      return !sending.edited && field?.value.trim() === text;
     } catch {
       setError(t("rooms.sendError"));
       return false;
