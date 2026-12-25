@@ -154,11 +154,12 @@ export const steps: AreaStep[] = [
     needs: ["one step"],
     async run(walk) {
       const { page, width, button } = walk;
+      await draw(walk, true);
       if (width === 1280) {
         await page.waitForTimeout(10000);
         assert.equal(looks, 1);
+        await button("Done, next").click();
       }
-      await draw(walk, true);
       await expect(page.getByText(second, { exact: true })).toBeVisible({ timeout: 8000 });
       await expect(page.getByText(first, { exact: true })).toHaveCount(0);
       assert.equal(looks, 2);

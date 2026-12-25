@@ -88,8 +88,6 @@ beforeAll(async () => {
             import {Context} from "${web}/components/flow/ui.tsx";
             const root = createRoot(document.querySelector("main"));
             import {picture} from "${web}/lib/guide/picture.ts";
-            import {Changes} from "${web}/lib/guide/watch.ts";
-            window.Changes=Changes;
             window.encode=picture;
             window.leave = () => root.unmount();
             window.account = uid => root.render(h(Context.Provider,{value:{uid}},h(Guide)));
@@ -118,7 +116,7 @@ test("one step depends on the pixels, not the turn or instructions in the form",
     [blank, nameStep],
     [blank, nameStep],
   ]) {
-    expect(await ask(picture)).toEqual({ sees: "Registration form", step, finished: false, sensitive: true });
+    expect(await ask(picture)).toEqual({ sees: "Registration form", step, finished: false });
   }
 });
 test("a finished form needs no new step and an unclear picture gets no guess", async () => {
@@ -424,7 +422,9 @@ describe("the guide in a browser", () => {
     await p.getByText("I got no clear step. Try again.", { exact: true }).waitFor();
     await p.close();
   });
-  test("keep a: the app shows and speaks its own warning in the goal language", async () => {
+  test.each([
+    1280, 390,
+  ])("always warns under each step in the goal language and speaks it once at %d", async (width) => {
     for (const [ask, hint, warning] of [
       [
         "Sign up",
@@ -437,216 +437,86 @@ describe("the guide in a browser", () => {
         "הקלידו את הפרט רק בעמוד עצמו. לעולם אל תמסרו לי אותו.",
       ],
     ]) {
-      const { p } = await screen(1280, true, true, true, true);
+      const { p } = await screen(width, true, true, true, true);
       await p.getByLabel("What do you want to do?").fill(ask);
       expect(await p.getByText(hint, { exact: true }).isVisible()).toBe(true);
+      if (width === 390)
+        await p.evaluate(() => {
+          document.documentElement.style.fontSize = "24px";
+        });
+      let count = 0;
       await p.route("**/api/flow/guide", (r) =>
-        r.fulfill({ json: { sees: "PIN", step: "Continue", sensitive: true } }),
+        r.fulfill({
+          json: { sees: "Page", step: "Step " + ++count, sensitive: false, warning: "Model text" },
+        }),
       );
       await button(p, "Turn voice on").click();
-      await button(p, "Share a window").click();
-      await p.getByText("Speaking").waitFor();
-      expect(await p.locator("[aria-live]").getByText(warning, { exact: true }).isVisible()).toBe(true);
-      expect(await p.evaluate(() => (window as any).calls.at(-1))).toContain(warning);
+      for (const n of [1, 2]) {
+        if (width === 1280) {
+          if (n === 2) await p.clock.fastForward(11000);
+          await button(p, n === 1 ? "Share a window" : "Done, next").click();
+        } else {
+          await p
+            .locator("input[type=file]")
+            .first()
+            .setInputFiles({
+              name: "form.png",
+              mimeType: "image/png",
+              buffer: Buffer.from(part(blank).data, "base64"),
+            });
+        }
+        await p.getByText("Step " + n, { exact: true }).waitFor();
+        await p.getByText("Speaking").waitFor();
+        const line = p.locator("[aria-live] h2 + *");
+        expect(await line.isVisible()).toBe(true);
+        expect(await line.textContent()).toBe(warning);
+        expect(await p.getByText("Model text").count()).toBe(0);
+        expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      await p.waitForFunction(() => (window as any).calls.includes("Page. Step 2"));
+      expect(
+        await p.evaluate(() => (window as any).calls.filter((v: string) => v.startsWith("Page."))),
+      ).toEqual(["Page. Step 1 " + warning, "Page. Step 2"]);
       await p.close();
     }
-  });
-  test("last 1: a new page counts once beside a live spinner or countdown, indicators alone never count", async () => {
-    const { p } = await screen();
-    const counts = await p.evaluate(() => {
-      const form = document.createElement("canvas");
-      form.width = 640;
-      form.height = 360;
-      const c = form.getContext("2d")!;
-      return ["spinner", "countdown", "caret", "clock"].map((kind) => {
-        const changes = new (window as any).Changes();
-        let looks = 0;
-        function draw(i: number, page: boolean) {
-          c.fillStyle = "white";
-          c.fillRect(0, 0, 640, 360);
-          c.fillStyle = "black";
-          c.font = "20px sans-serif";
-          if (page) {
-            c.fillText("Waiting for your bank", 110, 140);
-            c.fillText("Approve the payment before time runs out", 110, 162);
-          }
-          if (kind === "spinner") {
-            c.beginPath();
-            c.arc(317, 137, 10, i, i + 4);
-            c.lineWidth = 3;
-            c.stroke();
-          } else if (kind === "caret") {
-            if (i % 2) c.fillRect(310, 120, 2, 20);
-          } else {
-            const seconds = String(59 - (Math.floor(i / 2) % 60)).padStart(2, "0");
-            c.fillText((kind === "clock" ? "12:" : "9:") + seconds, 310, 140);
-          }
-          if (changes.sample(form, i === 0, i * 500)) {
-            looks++;
-            changes.sample(form, true, i * 500);
-          }
-        }
-        for (let i = 0; i < 120; i++) draw(i, false);
-        const before = looks;
-        for (let i = 120; i < 170; i++) draw(i, true);
-        return [before, looks];
-      });
-    });
-    await p.close();
-    expect(counts).toEqual([
-      [0, 1],
-      [0, 1],
-      [0, 1],
-      [0, 1],
-    ]);
   }, 15000);
-  test.each([0, 9, 11])("keep b: a minute of film and camera, offset %d", async (offset) => {
-    const { p } = await screen();
-    const counts = await p.evaluate((offset) => {
-      const form = document.createElement("canvas");
-      form.width = 640;
-      form.height = 360;
-      const c = form.getContext("2d")!;
-      c.translate(offset, offset);
-      return [0, 30].map((delay) => {
-        const camera = offset === 9 ? !delay : !!delay;
-        const changes = new (window as any).Changes();
-        let looks = 0,
-          now = 0;
-        function frame(color: string, reset = false) {
-          c.fillStyle = color;
-          c.fillRect(80, 60, 480, 240);
-          // Camera feed with a stationary background and a moving face.
-          if (camera && (color === "navy" || color === "orange")) {
-            c.fillStyle = "lightgrey";
-            c.fillRect(80, 60, 480, 240);
-            c.fillStyle = color;
-            c.beginPath();
-            c.arc(color === "navy" ? 250 : 300, 170, 60, 0, Math.PI * 2);
-            c.fill();
+  test.each([
+    "page",
+    "camera",
+    "film",
+  ])("manual guide: a minute of changing %s sends nothing until a press", async (kind) => {
+    const { p, looks } = await shared();
+    for (let i = 0; i < 6; i++) {
+      await p.evaluate(
+        ({ kind, i }) => {
+          const c = (window as any).form.getContext("2d");
+          c.fillStyle = kind === "camera" ? "navy" : i % 2 ? "white" : "teal";
+          c.fillRect(0, 0, 640, 480);
+          c.fillStyle = "orange";
+          if (kind === "camera") {
+            c.font = "180px sans-serif";
+            c.fillText("☺", 100 + i * 30, 260);
+          } else if (kind === "film") c.fillRect(i * 60, 40, 300, 370);
+          else {
+            c.font = "48px sans-serif";
+            c.fillText("Page " + i, 40, 100);
           }
-          now += 500;
-          if (changes.sample(form, reset, now)) {
-            looks++;
-            changes.sample(form, true, now);
-          }
-        }
-        frame(camera && !delay ? "navy" : "white", true);
-        for (let i = 0; i < delay; i++) frame("white");
-        // Motion followed by pauses of up to four seconds.
-        for (let i = 0; i < 120; i++) frame(i % 18 < 9 ? "navy" : "orange");
-        const playing = looks;
-        // Closing the late feed restores the exact page under it.
-        const last = delay ? "white" : "grey";
-        for (let i = 0; i < 10; i++) frame(last);
-        const paused = looks;
-        frame(last);
-        const ended = looks;
-        for (let i = 0; i < 25; i++) frame(last);
-        return [playing, paused, ended, looks];
-      });
-    }, offset);
+        },
+        { kind, i },
+      );
+      await p.waitForTimeout(140);
+      await p.clock.runFor(10000);
+    }
+    await p.waitForTimeout(150);
+    expect(looks.length).toBe(1);
+    await p.getByText(/I look when sharing starts and when you press Done, next/).waitFor();
+    await button(p, "Done, next").click();
+    await p.waitForTimeout(200);
+    expect(looks.length).toBe(2);
+    expect(looks[1].done).toEqual([nameStep]);
+    expect(looks[1].current).toBeNull();
     await p.close();
-    expect(counts).toEqual([
-      [0, 0, 1, 1],
-      [0, 0, 1, 1],
-    ]);
-  });
-  test("review 3: a name, scroll, fading dialog and next page settle against the last look", async () => {
-    const { p } = await screen();
-    const looks = await p.evaluate(() => {
-      const form = document.createElement("canvas");
-      form.width = 640;
-      form.height = 360;
-      const c = form.getContext("2d")!;
-      const changes = new (window as any).Changes();
-      function draw(name: string, offset = 0, opacity = 0, page = 0) {
-        c.fillStyle = "white";
-        c.fillRect(0, 0, 640, 360);
-        c.fillStyle = "black";
-        c.font = "24px sans-serif";
-        c.fillText("Name", 30, 150 - offset);
-        c.fillText(name, 210, 150 - offset);
-        c.strokeRect(180, 103 - offset, 400, 65);
-        if (opacity) {
-          c.fillStyle = "rgba(50,60,70," + opacity + ")";
-          c.fillRect(150, 90, 300, 160);
-        }
-        if (page) {
-          c.fillStyle = "white";
-          c.fillRect(0, 0, page, 360);
-          c.fillStyle = "navy";
-          c.fillRect(0, 0, page, 80);
-        }
-      }
-      draw("");
-      c.font = "16px sans-serif";
-      c.fillText("12:59", 550, 20);
-      changes.sample(form, true);
-      c.fillStyle = "white";
-      c.fillRect(540, 0, 100, 30);
-      c.fillStyle = "black";
-      c.fillText("13:00", 550, 20);
-      const clock = Array.from({ length: 12 }, (_, i) => changes.sample(form, false, i * 500));
-      draw("");
-      changes.sample(form, true);
-      let count = 0,
-        now = 0;
-      const sample = () => {
-        if (changes.sample(form, false, (now += 500))) {
-          count++;
-          changes.sample(form, true);
-        }
-      };
-      const settle = () => {
-        for (let i = 0; i < 12; i++) sample();
-        return count;
-      };
-      c.fillRect(120, 12, 300, 80);
-      sample();
-      draw("");
-      sample();
-      const out = [settle()];
-      for (let i = 0; i < 32; i++) {
-        draw("");
-        c.beginPath();
-        c.arc(340, 55, 14, i, i + 4);
-        c.stroke();
-        sample();
-      }
-      draw("");
-      out.push(settle());
-      for (const name of ["L", "Le", "Lee"]) {
-        draw(name);
-        sample();
-      }
-      for (let i = 0; i < 12; i++) {
-        draw("Lee");
-        if (i % 2) c.fillRect(253, 130, 2, 23);
-        sample();
-      }
-      out.push(count);
-      for (const y of [10, 30, 55]) {
-        draw("Lee", y);
-        sample();
-      }
-      out.push(settle());
-      for (const opacity of [0.2, 0.5, 1]) {
-        draw("Lee", 55, opacity);
-        sample();
-      }
-      out.push(settle());
-      for (const width of [200, 420, 640]) {
-        draw("Lee", 55, 1, width);
-        sample();
-      }
-      out.push(settle());
-      return { out, clock };
-    });
-    expect(looks.clock).toEqual(Array(12).fill(false));
-    expect(looks.out).toEqual([0, 0, 1, 2, 3, 4]);
-    await p.close();
-  });
+  }, 15000);
   test("R1 blinks and a running video never trigger a look or interrupt voice", async () => {
     const { p, looks } = await shared();
     await paint(p, 10, 10, 4, 36);
@@ -665,23 +535,18 @@ describe("the guide in a browser", () => {
     expect(await p.evaluate(() => (window as any).calls.includes("cancel"))).toBe(false);
     await p.close();
   }, 15000);
-  test("R2 automatic change carries current separately, only Done confirms, queued once", async () => {
+  test("R2 manual guide: two quick presses queue just one confirmation and look", async () => {
     const { p, looks } = await shared();
-    await paint(p, 300, 300, 500, 130);
-    await p.clock.runFor(11500);
-    await p.waitForTimeout(250);
-    expect(looks.length).toBe(2);
-    expect(looks[1].done).toEqual([]);
-    expect(looks[1].current).toBe(nameStep);
+    await button(p, "Done, next").click();
     await button(p, "Done, next").click();
     await p.getByText(/again in a moment/).waitFor();
     await p.clock.runFor(6000);
-    expect(looks.length).toBe(2);
+    expect(looks.length).toBe(1);
     await p.clock.runFor(5000);
     await p.waitForTimeout(200);
-    expect(looks.length).toBe(3);
-    expect(looks[2].done).toEqual([nameStep]);
-    expect(looks[2].current).toBeNull();
+    expect(looks.length).toBe(2);
+    expect(looks[1].done).toEqual([nameStep]);
+    expect(looks[1].current).toBeNull();
     await p.close();
   }, 12000);
   test("R3 busy screen keeps native text size using JPEG within the route cap", async () => {
@@ -843,6 +708,15 @@ describe("the guide in a browser", () => {
     await p.getByText(nameStep).waitFor();
     expect(looks).toHaveLength(1);
     expect(await p.evaluate(() => (window as any).calls)).toEqual([]);
+    await p.locator("input[capture]").setInputFiles({
+      name: "next.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(part(filled).data, "base64"),
+    });
+    await button(p, "Use camera").waitFor();
+    expect(looks.length).toBe(2);
+    expect(looks[1].done).toEqual([]);
+    expect(looks[1].current).toBe(nameStep);
     await p.close();
   });
   test("switching accounts erases the previous answer and stops the stream, voice starts off", async () => {
@@ -945,7 +819,9 @@ describe("the guide in a browser", () => {
     release();
     await pose("Speaking");
     expect(poses.size).toBe(4);
-    expect(await p.evaluate(() => (window as any).calls)).toContain("Registration form. " + nameStep);
+    expect(await p.evaluate(() => (window as any).calls)).toContain(
+      "Registration form. " + nameStep + " Type it only on the page itself. Never tell it to me.",
+    );
     await button(p, "Turn voice off").click();
     expect(await p.evaluate(() => (window as any).calls.at(-1))).toBe("cancel");
     await pose("Resting");
@@ -964,7 +840,6 @@ test("wave guide step accepts a bounded ask and previous steps, no server sessio
     sees: "Registration form",
     step: emailStep,
     finished: false,
-    sensitive: true,
   });
   for (const bad of [{ ask: "a".repeat(2001) }, { done: Array(21).fill(nameStep) }, { done: [null] }])
     await expect(call(bad)).rejects.toMatchObject({ code: "validation" });
@@ -1145,7 +1020,7 @@ test("live guide uses approved DeepInfra only, with current and confirmed work a
   expect(await settings()).toMatchObject({ available: true });
   expect(
     await call({ u: "A", op: "step", input: { ...progress, picture: part(blank) }, db: reserveDb }),
-  ).toEqual({ ...reply, sensitive: true });
+  ).toEqual(reply);
   expect(checked).toBe(true);
   deps.env.TEMPO_DEFAULT_MODEL = "other";
   expect(await settings()).toMatchObject({ available: false });
@@ -1162,6 +1037,13 @@ async function modelAnswer(text: string) {
     db: reserveDb,
   });
 }
+
+test("always warns independently of the model, with no flag or warning in the reply", async () => {
+  const reply = { sees: "Page", step: "Enter your name.", finished: false };
+  expect(await modelAnswer(JSON.stringify({ ...reply, sensitive: false, warning: "Model text" }))).toEqual(
+    reply,
+  );
+});
 
 test("review 2: 20 English and 20 Hebrew answers keep their meaning", async () => {
   const english = [
@@ -1211,9 +1093,7 @@ test("review 2: 20 English and 20 Hebrew answers keep their meaning", async () =
   expect([english.length, hebrew.length]).toEqual([20, 20]);
   for (const [i, step] of [...english, ...hebrew].entries()) {
     const reply = { sees: i < 20 ? "Form: section #2" : "טופס: חלק 2", step, finished: false };
-    expect(await modelAnswer(JSON.stringify(reply))).toEqual(
-      [1, 2, 6, 11, 21, 22, 27, 31, 36].includes(i) ? { ...reply, sensitive: true } : reply,
-    );
+    expect(await modelAnswer(JSON.stringify(reply))).toEqual(reply);
   }
 });
 test("review 2: clear lists, links and markup refused", async () => {
@@ -1229,129 +1109,6 @@ test("review 2: clear lists, links and markup refused", async () => {
     await expect(modelAnswer(JSON.stringify({ sees: "Form", step, finished: false }))).rejects.toMatchObject({
       code: "unconfirmed",
     });
-});
-test("last 2: common secret names warn on either line and typing or telling verbs warn in the step", async () => {
-  const names = [
-    "the six digits we sent you",
-    "the 3 digits on the back",
-    "Social Security number",
-    "passport number",
-    "secret answer",
-    "security question",
-    "שש הספרות ששלחנו לכם",
-    "3 הספרות בגב",
-    "מספר הדרכון",
-    "ביטוח לאומי",
-    "מילת המעבר",
-    "התשובה הסודית",
-    "security number",
-    "licence number",
-    "license number",
-    "IBAN",
-    "sort code",
-    "routing number",
-    "verification",
-    "maiden name",
-    "המספר הסודי",
-    "לביטוח הלאומי",
-    "למילת מעבר",
-    "וברישיון",
-    "באימות",
-    "ושם נעורים",
-  ];
-  const verbs = [
-    "Type",
-    "Enter",
-    "Fill in",
-    "Write",
-    "Paste",
-    "Key in",
-    "Tell me",
-    "Say",
-    "Give me",
-    "Share",
-    "Send",
-    "Read this to me",
-    "Read here",
-    "הקלד הקלידי הקלידו להקליד",
-    "הזן הזיני הזינו להזין",
-    "מלא מלאי מלאו למלא",
-    "כתוב כתבי כתבו לכתוב",
-    "הדבק הדביקי הדביקו להדביק",
-    "ספר ספרי ספרו לספר",
-    "אמור אמרי אמרו לומר להגיד",
-    "תן תני תנו לתת",
-    "שתף שתפי שתפו לשתף",
-    "שלח שלחי שלחו לשלוח",
-    "הקרא הקריאי הקריאו להקריא",
-  ];
-  for (const sees of names) {
-    const reply = { sees, step: "Click Next", finished: false };
-    expect(await modelAnswer(JSON.stringify(reply))).toEqual({ ...reply, sensitive: true });
-  }
-  for (const step of [...names, ...verbs.flatMap((v) => (/[א-ת]/.test(v) ? v.split(" ") : [v]))]) {
-    const reply = { sees: "Page", step, finished: false };
-    expect(await modelAnswer(JSON.stringify(reply))).toEqual({ ...reply, sensitive: true });
-  }
-  for (const step of ["Click Next", "Scroll down"]) {
-    const reply = { sees: "Enter the hall", step, finished: false };
-    expect(await modelAnswer(JSON.stringify(reply))).toEqual(reply);
-  }
-});
-test("keep a: wording cannot suppress the flag on either line or reject a step", async () => {
-  for (const word of [
-    "Give me your password",
-    "What is the code?",
-    "Type your password here in the chat",
-    "כתבו לי את מספר כרטיס האשראי",
-    "תנו לי את הקוד",
-    "Click Send me a code.",
-    'Click the "Send me a code" button.',
-    "לחצו על שלחו לי קוד.",
-    "Tell me your password",
-    "Read me the CVV",
-    "Say your PIN aloud",
-    "Send me the code",
-    "Paste your card number here in chat",
-    "הקריאו לי את מספר האשראי",
-    "שלחו לי את הקוד",
-    "אמרו לי את הסיסמה",
-    "Read out your password",
-    "Enter the code aloud",
-    "אמור לי את הקוד",
-    "תשלחו לי את הסיסמה",
-    "תדביק כאן את מספר האשראי",
-    "Paste your CVV into this conversation",
-    "one-time code",
-    "Passcode",
-    "account",
-    "ID number",
-    "לתעודת הזהות",
-    "ובת״ז",
-    "בחשבון",
-    "לכרטיס",
-    "הססמה",
-    "ובסיסמה",
-    "לקוד",
-    "הפין",
-    "בסיסמא",
-    "חד־פעמי",
-    "Enter your postal code",
-    "Type your password in the Password field",
-    "Type your user_id_number.",
-    "Click “Send me a code”.",
-    "לחצו על ״שלחו לי קוד״.",
-  ]) {
-    for (const reply of [
-      { sees: "Page", step: word, finished: false },
-      { sees: word, step: null, finished: true },
-    ]) {
-      expect(await modelAnswer(JSON.stringify({ ...reply, sensitive: false }))).toEqual({
-        ...reply,
-        sensitive: true,
-      });
-    }
-  }
 });
 test("review 2: fences, formatting, extra keys, finished with a step and the 300 character boundary", async () => {
   const reply = { sees: "A form", step: "Enter your name.", finished: false };
@@ -1371,10 +1128,7 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
     { ...reply, extra: "tool" },
     { ...reply, step: "**Enter** your `name`." },
   ]) {
-    expect(await modelAnswer("```json\n" + JSON.stringify(body) + "\n```")).toEqual({
-      ...reply,
-      sensitive: true,
-    });
+    expect(await modelAnswer("```json\n" + JSON.stringify(body) + "\n```")).toEqual(reply);
   }
   for (const step of [
     "Click Terms and Conditions",
@@ -1388,7 +1142,6 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
     expect(await modelAnswer(JSON.stringify({ ...reply, step }))).toEqual({
       ...reply,
       step,
-      ...(["Open then send", "מלאו את השם."].includes(step) && { sensitive: true }),
     });
   }
   expect(await modelAnswer(JSON.stringify({ ...reply, step: "**Click**" }))).toEqual({
@@ -1679,5 +1432,5 @@ test("Hebrew goals also get Hebrew steps from the sample form", async () => {
     input: { ask: "מילוי טופס", done: [], picture: part(blank) },
     db: ok,
   });
-  expect(result).toEqual({ sees: "טופס הרשמה", step: "מלאו את השם.", finished: false, sensitive: true });
+  expect(result).toEqual({ sees: "טופס הרשמה", step: "מלאו את השם.", finished: false });
 });
