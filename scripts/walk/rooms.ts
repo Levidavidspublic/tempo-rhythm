@@ -289,4 +289,57 @@ export const steps: AreaStep[] = [
       await fits(walk);
     },
   },
+  {
+    name: "reload after interrupted turns and stop the other agent",
+    needs: ["reload and check the other account"],
+    async run(walk) {
+      const { page, rows, user, width, beta } = walk;
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      // What remains in Postgres when the process exits. Only one deadline has passed.
+      await rows`update room_agents set status='working', updated_at=clock_timestamp() -
+        case when handle='coach' then interval '10 minutes' else interval '0' end
+        where user_id=${user.id} and room_id=${id}`;
+      await page.goto(beta + "/rooms/" + id);
+      const stop = page.locator('[data-handle="conductor"] [data-action="stop"]');
+      await stop.waitFor();
+      await page.getByText("@coach did not answer. You can ask again.", { exact: true }).waitFor();
+      await expect(page.locator('[data-handle="coach"] [data-status="offline"]')).toBeVisible();
+      const stopped = page.waitForResponse((r) =>
+        r.url() === beta + "/api/rooms" && r.request().postDataJSON()?.op === "stop");
+      await stop.click();
+      expect(await (await stopped).json()).toEqual({ stopped: 1 });
+      await expect(stop).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator('[data-status="working"]')).toHaveCount(0);
+      await expect(page.getByText("@conductor did not answer. You can ask again.", { exact: true })).toHaveCount(1);
+      await fits(walk);
+    },
+  },
+  {
+    name: "concurrent post, lost response and a deliberate repeat",
+    needs: ["an agent without apps keeps braces in the answer"],
+    async run({ page, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${"Draft " + width}`;
+      const body = "@coach שלום write a thank-you template.";
+      const send = async (requestId: string) => {
+        const res = await page.request.post(beta + "/api/rooms", {
+          headers: { "x-tempo-session": "1" },
+          data: { op: "post", room: id, body, requestId },
+        });
+        expect(res.ok()).toBe(true);
+        return res.json();
+      };
+      const read = () => rows`select sender_kind,body from room_messages
+        where user_id=${user.id} and room_id=${id} order by created_at`;
+      const before = (await read()).length;
+      const key = crypto.randomUUID();
+      const [a, b] = await Promise.all([send(key), send(key)]);
+      expect(a).toMatchObject({ ok: true, message: { body } });
+      expect(b).toEqual(a);
+      expect(await send(key)).toEqual(a);
+      expect((await read()).slice(before)).toMatchObject([{ sender_kind: "human", body }, { sender_kind: "agent" }]);
+      expect((await send(crypto.randomUUID())).message.id).not.toBe(a.message.id);
+      expect((await read()).slice(before).map((m) => m.sender_kind)).toEqual(["human", "agent", "human", "agent"]);
+    },
+  },
 ];

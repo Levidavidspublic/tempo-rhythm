@@ -23,6 +23,7 @@ import {
   postMessage,
   type RoomAdapter,
   type RoomRule,
+  roomsOp,
   roomsRoute,
   runningIn,
   stopRoom,
@@ -63,14 +64,14 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
       case "post": {
         if (a.sender_kind === "agent" && !agents.some((g) => g.handle === a.sender_handle))
           return { message: null, error: "unknown_sender" };
-        const m = { id: id(), room_id: ROOM, sender_kind: a.sender_kind, sender_handle: a.sender_handle ?? null, verb: a.verb ?? "chat", body: a.body, mentions: a.mentions ?? [], hop: a.hop ?? 0, task_id: a.task_id ?? null, artifact: null, created_at: new Date().toISOString() };
+        const m = { id: id(), room_id: ROOM, sender_kind: a.sender_kind, sender_handle: a.sender_handle ?? null, verb: a.verb ?? "chat", body: a.body, mentions: a.mentions ?? [], hop: a.hop ?? 0, task_id: a.task_id ?? null, artifact: a.artifact ?? null, created_at: new Date().toISOString() };
         messages.push(m);
         return { message: m };
       }
       case "set_status": {
         statuses.push({ handle: a.handle as string, status: a.status as string });
         const g = agents.find((x) => x.handle === a.handle);
-        if (g) g.status = a.status as RoomAgent["status"];
+        if (g) Object.assign(g, { status: a.status, updated_at: new Date().toISOString() });
         return { ok: !!g, agent: g ?? null };
       }
       case "approval_add": {
@@ -388,5 +389,85 @@ describe("P13 adapters", () => {
     expect((await roomsRoute(make(ok, { op: "post", room: ROOM, body: "hi" }), w.db, async () => U, () => ({ builtin: fake }))).status).toBe(200);
     expect(fake.calls.map((c) => c.env.to)).toEqual(["conductor"]);
     expect((await roomsRoute(make(ok, { op: "post", room: ROOM, body: "hi", verb: "shout" }), w.db, async () => U)).status).toBe(400);
+  });
+});
+
+// Bun evaluates a fresh module instance for each URL. Only the database is shared.
+async function freshEngine() {
+  const path = "../../apps/web/lib/server/ops/rooms.ts?" + crypto.randomUUID();
+  return (await import(path)) as typeof import("../../apps/web/lib/server/ops/rooms");
+}
+
+describe("room recovery", () => {
+  test("reload with no local calls keeps live turns and explains an interrupted turn once", async () => {
+    const w = world();
+    const old = new Date(Date.now() - 600_000).toISOString();
+    for (const a of w.agents) Object.assign(a, { status: "working", updated_at: old });
+    w.agents[1].timeout_s = 900;
+    w.agents[2].kind = "webhook";
+    const read = () => roomsOp(U, { op: "get", room: ROOM }, { db: w.db, adapters: {} });
+    const views = await Promise.all([read(), read()]);
+    for (const view of [...views, await read()]) {
+      expect(view.agents).toMatchObject([{ status: "offline" }, { status: "working" }, { status: "working" }]);
+      expect(view.messages).toMatchObject([{ sender_kind: "system", body: "@conductor did not answer. You can ask again." }]);
+    }
+    const fake = fakeAdapter();
+    await roomsOp(U, { op: "post", room: ROOM, body: "Try again" }, { db: w.db, adapters: { builtin: fake } });
+    expect(fake.calls).toHaveLength(1);
+    expect(w.agents[0].status).toBe("idle");
+  });
+
+  test("Stop without a local call clears only the chosen turn and counts it once", async () => {
+    const w = world({ handles: ["coach", "writer"] });
+    for (const a of w.agents) Object.assign(a, { status: "working", updated_at: new Date().toISOString() });
+    const stop = () => roomsOp(U, { op: "stop", room: ROOM, handle: "coach" }, { db: w.db, adapters: {} });
+    expect(await stop()).toEqual({ stopped: 1 });
+    expect(await stop()).toEqual({ stopped: 0 });
+    expect(w.agents.map((a) => a.status)).toEqual(["idle", "working"]);
+    expect(w.messages).toMatchObject([{ sender_kind: "system", body: "@coach did not answer. You can ask again." }]);
+  });
+
+  test("a remote Stop followed by another turn cannot publish the old answer", async () => {
+    const w = world({ handles: ["coach"] });
+    const remote = await freshEngine();
+    let stopped = 0;
+    const adapter: RoomAdapter = {
+      kind: "builtin",
+      async send() {
+        stopped = (await remote.stopRoom(U, ROOM, { db: w.db, adapters: {} }, "coach")).stopped;
+        Object.assign(w.agents[0], { status: "working", updated_at: new Date(Date.now() + 1).toISOString() });
+        return { kind: "final", text: "too late" };
+      },
+    };
+    const out = await postMessage(U, { room: ROOM, sender: human, body: "@coach hello" }, { db: w.db, adapters: { builtin: adapter } });
+    expect(out.ok && out.results[0].outcome).toBe("stopped");
+    expect(stopped).toBe(1);
+    expect(w.agents[0].status).toBe("working");
+    expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "system"]);
+  });
+
+  test("one request ID survives concurrent delivery and a retry with only persisted messages", async () => {
+    const w = world();
+    const fake = fakeAdapter({ delayMs: 10 });
+    const input = { op: "post", room: ROOM, body: "Hello שלום", requestId: crypto.randomUUID() };
+    const send = () => roomsOp(U, input, { db: w.db, adapters: { builtin: fake } });
+    const [first, second] = await Promise.all([send(), send()]);
+    expect(fake.calls).toHaveLength(1);
+    expect(first).toMatchObject({ ok: true, message: { body: input.body } });
+    expect(second).toEqual(first);
+    const retry = await (await freshEngine()).roomsOp(U, input, {
+      db: async (name, args) => {
+        expect(args.op).toBe("get");
+        return structuredClone(await w.db(name, args));
+      },
+      adapters: {},
+    });
+    expect(retry).toEqual(first);
+    expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent"]);
+    const other = await roomsOp(TASK, input, { db: async () => ({ room: null }), adapters: {} });
+    expect(other).toEqual({ ok: false, error: "no_room" });
+    const again = await roomsOp(U, { ...input, requestId: crypto.randomUUID() }, { db: w.db, adapters: { builtin: fake } });
+    expect(again.message).not.toEqual(first.message);
+    expect(fake.calls).toHaveLength(2);
   });
 });

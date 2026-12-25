@@ -299,6 +299,12 @@ describe("P14 server pieces for the screens", () => {
       throw new Error("no call expected");
     };
     await expect(roomsOp(U, { op: "stop", room: ROOM, handle: "Not OK" }, { db, adapters: {} })).rejects.toThrow("bad_handle");
-    expect(await roomsOp(U, { op: "stop", room: ROOM, handle: "coach" }, { db, adapters: {} })).toEqual({ stopped: 0 });
+    const reads: unknown[] = [];
+    const missing = async (name: string, args: unknown) => {
+      reads.push({ name, args });
+      return { room: null };
+    };
+    expect(await roomsOp(U, { op: "stop", room: ROOM, handle: "coach" }, { db: missing, adapters: {} })).toEqual({ stopped: 0 });
+    expect(reads).toEqual([{ name: "room", args: { u: U, op: "get", a: { room: ROOM } } }]);
   });
 });
