@@ -81,6 +81,12 @@
 .tf[data-tempo-flow] .projects-drag {
   width: auto;
 }
+.tf[data-tempo-flow] .projects-drag {
+  touch-action: none;
+}
+.tf[data-tempo-flow] .projects-card[data-dragging="true"] {
+  touch-action: none;
+}
 .tf[data-tempo-flow] .projects-board h2 {
   font-size: 1.05rem;
   line-height: 1.3;
@@ -91,6 +97,13 @@
   align-items: flex-start;
   gap: var(--tp-space-2);
   margin-block: var(--tp-space-3);
+}
+@media (min-width: 900px) {
+  .tf[data-tempo-flow] .projects-dates {
+    display: grid;
+    grid-template-columns: minmax(8rem, 1.6fr) minmax(8rem, 1.2fr) auto auto auto auto;
+    align-items: center;
+  }
 }
 .tf[data-tempo-flow] .projects-dates small,
 .tf[data-tempo-flow] .projects-card small,

@@ -17,7 +17,6 @@ import {
   cardHasFocus,
   COLUMNS,
   dateWords,
-  dragEnded,
   nextStep,
   progressWords,
   readView,
@@ -194,8 +193,17 @@ function OneProject({
   };
   useEffect(() => {
     if (!wantAdd || view !== "list") return;
-    document.querySelector<HTMLInputElement>("[name=task]")?.focus();
-    setWantAdd(false);
+    let tries = 0;
+    const focus = () => {
+      const input = document.querySelector<HTMLInputElement>("[name=task]");
+      if (input) {
+        input.focus();
+        setWantAdd(false);
+        return;
+      }
+      if (tries++ < 30) requestAnimationFrame(focus);
+    };
+    requestAnimationFrame(focus);
   }, [wantAdd, view]);
   const next = nextStep(tasks, hold.extras);
   const done = tasks.filter((t) => t.status === "done").length;
@@ -375,7 +383,14 @@ function Board({
 }) {
   const shown = tasks.filter((task) => task.status !== "cancelled");
   const [dragId, setDragId] = useState<string | null>(null);
-  const session = useRef<{ id: string; pointerId: number; started: boolean; timer: number | null } | null>(null);
+  const session = useRef<{
+    id: string;
+    pointerId: number;
+    started: boolean;
+    timer: number | null;
+    x: number;
+    y: number;
+  } | null>(null);
   const clearDrag = () => {
     if (session.current?.timer) window.clearTimeout(session.current.timer);
     session.current = null;
@@ -387,15 +402,57 @@ function Board({
     const task = tasks.find((row) => row._id === id);
     if (task && boardColumn(task, extras[task._id]) !== column) move(task, column);
   };
+  const dropRef = useRef(drop);
+  dropRef.current = drop;
+  const columnAt = (x: number, y: number) => {
+    const under = document.elementFromPoint(x, y);
+    const section = under?.closest("section[aria-label]");
+    const name = section?.getAttribute("aria-label");
+    return (Object.keys(COLUMNS) as Column[]).find((column) => COLUMNS[column] === name) ?? null;
+  };
+  const columnAtRef = useRef(columnAt);
+  columnAtRef.current = columnAt;
   useEffect(() => {
     const stop = () => {
+      if (session.current && !session.current.started) clearRef.current();
+    };
+    const cancel = () => {
       if (session.current) clearRef.current();
     };
+    const up = (e: PointerEvent) => {
+      const active = session.current;
+      if (!active || !samePointer(active.pointerId, e.pointerId)) return;
+      if (!active.started) {
+        clearRef.current();
+        return;
+      }
+      if ((e.target as HTMLElement | null)?.closest?.("[role=menu], [role=menuitem]")) {
+        clearRef.current();
+        return;
+      }
+      const column = columnAtRef.current(e.clientX, e.clientY);
+      if (column) dropRef.current(column, active.id);
+      clearRef.current();
+    };
+    const movePtr = (e: PointerEvent) => {
+      const active = session.current;
+      if (!active || !samePointer(active.pointerId, e.pointerId) || active.started) return;
+      if (Math.hypot(e.clientX - active.x, e.clientY - active.y) > 10) clearRef.current();
+    };
+    const holdMove = (e: TouchEvent) => {
+      if (session.current?.started) e.preventDefault();
+    };
     window.addEventListener("scroll", stop, true);
-    window.addEventListener("pointercancel", stop);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointermove", movePtr);
+    window.addEventListener("touchmove", holdMove, { passive: false });
     return () => {
       window.removeEventListener("scroll", stop, true);
-      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointermove", movePtr);
+      window.removeEventListener("touchmove", holdMove);
     };
   }, []);
   return (
@@ -410,15 +467,6 @@ function Board({
             drop(column, e.dataTransfer.getData("application/tempo-task") || dragId);
             clearDrag();
           }}
-          onPointerUp={(e) => {
-            const active = session.current;
-            if (!active || !samePointer(active.pointerId, e.pointerId) || !active.started) {
-              clearDrag();
-              return;
-            }
-            drop(column, active.id);
-            clearDrag();
-          }}
         >
           <h2>{COLUMNS[column]}</h2>
           {shown
@@ -429,36 +477,42 @@ function Board({
                 className="projects-card"
                 draggable
                 tabIndex={0}
+                data-dragging={dragId === task._id ? "true" : undefined}
                 onDragStart={(e) => {
                   setDragId(task._id);
                   e.dataTransfer.setData("application/tempo-task", task._id);
                 }}
                 onDragEnd={() => clearDrag()}
                 onPointerDown={(e) => {
-                  if ((e.target as HTMLElement).closest("button:not(.projects-drag), input, textarea, a")) return;
-                  const touch = e.pointerType === "touch";
+                  if (e.pointerType !== "touch") return;
+                  if ((e.target as HTMLElement).closest("button:not(.projects-drag), input, textarea, a, [role=menu]")) return;
                   const fromHandle = !!(e.target as HTMLElement).closest(".projects-drag");
-                  session.current = { id: task._id, pointerId: e.pointerId, started: !touch || fromHandle, timer: null };
-                  if (touch && !fromHandle) {
+                  const fromTitle = !!(e.target as HTMLElement).closest("bdi");
+                  if (!fromHandle && !fromTitle) return;
+                  session.current = {
+                    id: task._id,
+                    pointerId: e.pointerId,
+                    started: fromHandle,
+                    timer: null,
+                    x: e.clientX,
+                    y: e.clientY,
+                  };
+                  if (fromHandle) {
+                    e.preventDefault();
+                    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                    setDragId(task._id);
+                  } else {
                     session.current.timer = window.setTimeout(() => {
                       if (session.current && samePointer(session.current.pointerId, e.pointerId)) {
                         session.current.started = true;
+                        try {
+                          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                        } catch {
+                          /* the finger may already have lifted */
+                        }
                         setDragId(task._id);
                       }
                     }, 400);
-                  } else if (!touch) {
-                    setDragId(task._id);
-                  } else {
-                    setDragId(task._id);
-                  }
-                }}
-                onPointerUp={(e) => {
-                  const active = session.current;
-                  const over = (e.target as HTMLElement).closest("section[aria-label]");
-                  if (!active || !samePointer(active.pointerId, e.pointerId)) return;
-                  if (!active.started || dragEnded({ type: "pointerup", overColumn: !!over })) {
-                    clearDrag();
-                    return;
                   }
                 }}
                 onPointerCancel={() => clearDrag()}
@@ -503,7 +557,8 @@ function Board({
                     defaultValue={extras[task._id]?.waitingFor ?? ""}
                     onBlur={(e) => {
                       const who = e.currentTarget.value.trim();
-                      if (who) move(task, "waiting", who);
+                      const was = extras[task._id]?.waitingFor ?? "";
+                      if (who && who !== was) move(task, "waiting", who);
                     }}
                   />
                 )}
@@ -627,39 +682,118 @@ function NewProject() {
 
 function ProjectAdd({ project, hold }: { project: Note; hold: ReturnType<typeof useProjectState> }) {
   const { create, day, uid, mock } = useFlow();
-  const text = usePlannerText("add:" + project._id);
+  const scope = "add:" + project._id;
+  const text = usePlannerText(scope);
   const [planned, setPlanned] = useState(day);
-  const pending = useRef<string | null>(null);
-  return (
-    <Form
-      after={() => {
-        pending.current = null;
-        text.clear();
-        setPlanned(day);
-        void hold.reload();
-      }}
-      clear
-      primary={false}
-      className="line"
-      label="Add task"
-      submit={async (data) => {
-        const id = pending.current ?? uuid();
-        pending.current = id;
-        return addTask({
+  const [note, setNote] = useState("");
+  const [clash, setClash] = useState<{ title: string; doOn: string | null } | null>(null);
+  const hadTitle = useRef(false);
+  useEffect(() => {
+    void import("@/lib/projects/send").then(({ readDraftDay, readSend }) => {
+      const send = readSend(uid, scope);
+      const kept = readDraftDay(uid, scope);
+      if (send?.doOn) setPlanned(send.doOn);
+      else if (kept) setPlanned(kept);
+    });
+  }, [uid, scope]);
+  useEffect(() => {
+    if (text.title.value) {
+      hadTitle.current = true;
+      return;
+    }
+    if (!hadTitle.current) return;
+    void import("@/lib/projects/send").then(({ clearDraftDay, clearSend }) => {
+      clearSend(uid, scope);
+      clearDraftDay(uid, scope);
+    });
+  }, [text.title.value, uid, scope]);
+  const saveNow = async (title: string, doOn: string, asNew = false) => {
+    const { liveStore, readTask, saveTask } = await import("@/lib/projects/store");
+    const { clearDraftDay, clearSend, readSend, settleQuickAdd, writeDraftDay, writeSend } = await import(
+      "@/lib/projects/send"
+    );
+    let send = asNew ? null : readSend(uid, scope);
+    if (!send) {
+      send = { id: uuid(), title, doOn, projectId: project._id };
+      writeSend(uid, scope, send);
+    }
+    writeDraftDay(uid, scope, doOn);
+    const live = liveStore(uid, mock);
+    if (!(await readTask(live, send.id))) {
+      send = { ...send, title, doOn, projectId: project._id };
+      writeSend(uid, scope, send);
+    }
+    const result = await settleQuickAdd({
+      send,
+      title,
+      doOn,
+      projectId: project._id,
+      look: (id) => readTask(live, id),
+      create: (input) =>
+        addTask({
           mock,
           uid,
-          id,
-          title: value(data, "task"),
-          doOn: planned || day,
+          id: input.id,
+          title: input.title,
+          doOn: input.doOn,
           projectId: project._id,
           projectName: project.title,
           create,
-        });
-      }}
-    >
-      <Field label="Quick add" required maxLength={500} name="task" {...text.title} placeholder="A small thing to do" />
-      <DatePicker name="do" label="Day to work on it" value={planned} onValueChange={setPlanned} />
-      {text.notice}
-    </Form>
+        }),
+      save: (id, version, patch) => saveTask(live, id, version, patch),
+    });
+    if (result.kind === "conflict") {
+      setClash({ title: result.saved.title, doOn: result.saved.doOn });
+      setNote(`Saved as ${result.saved.title}${result.saved.doOn ? `, planned for ${result.saved.doOn}` : ""}.`);
+      throw new Error("conflict");
+    }
+    setClash(null);
+    setNote(result.kind === "changed" ? "Saved with your changes" : "");
+    clearSend(uid, scope);
+    clearDraftDay(uid, scope);
+    return result;
+  };
+  return (
+    <>
+      <Form
+        after={() => {
+          text.clear();
+          setPlanned(day);
+          void hold.reload();
+        }}
+        clear
+        primary={false}
+        className="line"
+        label="Add task"
+        submit={async (data) => saveNow(value(data, "task"), planned || day)}
+      >
+        <Field label="Quick add" required maxLength={500} name="task" {...text.title} placeholder="A small thing to do" />
+        <DatePicker
+          name="do"
+          label="Day to work on it"
+          value={planned}
+          onValueChange={(next) => {
+            setPlanned(next);
+            void import("@/lib/projects/send").then(({ writeDraftDay }) => writeDraftDay(uid, scope, next));
+          }}
+        />
+        {text.notice}
+      </Form>
+      {note && <output>{note}</output>}
+      {clash && (
+        <Button
+          onClick={() => {
+            void saveNow(text.title.value, planned || day, true).then(() => {
+              text.clear();
+              setPlanned(day);
+              setClash(null);
+              void hold.reload();
+            });
+          }}
+        >
+          Add as a new task
+        </Button>
+      )}
+    </>
   );
 }

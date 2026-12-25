@@ -26,7 +26,14 @@ import {
 } from "../../apps/web/lib/projects/board";
 import { matches } from "../../apps/web/lib/projects/match";
 import { cardHasFocus, dragEnded, samePointer } from "../../apps/web/lib/projects/board";
-import { createTask, memoryStore, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
+import { createTask, memoryStore, readTask, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
+import {
+  clearSend,
+  readSend,
+  settleQuickAdd,
+  writeSend,
+  type OpenSend,
+} from "../../apps/web/lib/projects/send";
 
 const ROOT = join(import.meta.dir, "../..");
 const A = "00000000-0000-4000-8000-00000000000a";
@@ -273,6 +280,9 @@ describe("the screens", () => {
       } as unknown as Tables,
     });
     expect(html).toContain("Add a task");
+    const source = readFileSync(join(ROOT, "apps/web/components/projects/Projects.tsx"), "utf8");
+    expect(source).toMatch(/wantAdd[\s\S]*\[name=task\]/);
+    expect(source).toMatch(/requestAnimationFrame|queueMicrotask/);
   });
   test("List shows the tasks, and Dates uses the shared day picker", () => {
     const source = readFileSync(join(ROOT, "apps/web/components/projects/Projects.tsx"), "utf8");
@@ -290,6 +300,15 @@ describe("the screens", () => {
     const store = readFileSync(join(ROOT, "apps/web/lib/projects/store.ts"), "utf8");
     expect(store).toMatch(/createTask/);
     expect(store).toMatch(/do_on/);
+    expect(store).toMatch(/readTask/);
+    expect(tasks).toMatch(/settleQuickAdd|readSend/);
+    expect(source).toMatch(/settleQuickAdd|readSend/);
+    const css = readFileSync(join(ROOT, "apps/web/components/flow/areas/projects.css"), "utf8");
+    expect(css).toMatch(/projects-drag[\s\S]*touch-action:\s*none/);
+    expect(css).toMatch(/@media \(min-width: 900px\)[\s\S]*projects-dates[\s\S]*grid-template-columns/);
+    expect(source).toMatch(/elementFromPoint/);
+    expect(source).toMatch(/setPointerCapture/);
+    expect(source).toMatch(/waitingFor[\s\S]*!==|who !==/);
   });
   test("the board has four columns, a menu and a keyboard way, and Waiting for can name who", () => {
     memoryStore.reset();
@@ -415,6 +434,85 @@ describe("quick add and the shown version", () => {
     const rows = (await memoryStore.live(A).tasks()).filter((row) => row.id === id);
     expect(rows).toHaveLength(1);
     expect(memoryStore.task(id)).toMatchObject({ doOn: FRIDAY, dueAt: null });
+  });
+  test("an open send stays with the draft and settles without a second row", async () => {
+    memoryStore.reset();
+    const mem = new Map<string, string>();
+    const store = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, v),
+      removeItem: (k: string) => void mem.delete(k),
+    };
+    const send: OpenSend = {
+      id: "00000000-0000-4000-8000-0000000000ab",
+      title: "Retry",
+      doOn: FRIDAY,
+      projectId: PROJECT,
+    };
+    writeSend(A, "add:" + PROJECT, send, store);
+    expect(readSend(A, "add:" + PROJECT, store)).toEqual(send);
+    expect(readSend(B, "add:" + PROJECT, store)).toBeNull();
+    const live = memoryStore.live(A);
+    const look = (id: string) => readTask(live, id);
+    const create = (input: { id: string; title: string; doOn: string; projectId?: string | null }) =>
+      createTask(live, { ...input, projectName: "Kitchen" });
+    const save = (id: string, version: number, patch: { title?: string; doOn?: string | null }) =>
+      saveTask(live, id, version, patch);
+
+    const missing = await settleQuickAdd({
+      send,
+      title: "Retry now",
+      doOn: FRIDAY,
+      projectId: PROJECT,
+      look,
+      create,
+      save,
+    });
+    expect(missing).toMatchObject({ kind: "saved" });
+    expect((await live.tasks()).filter((row) => row.id === send.id)).toHaveLength(1);
+    expect(await look(send.id)).toMatchObject({ title: "Retry now", doOn: FRIDAY });
+
+    writeSend(A, "add:" + PROJECT, { ...send, title: "Retry now" }, store);
+    const same = await settleQuickAdd({
+      send: { ...send, title: "Retry now" },
+      title: "Retry now",
+      doOn: FRIDAY,
+      projectId: PROJECT,
+      look,
+      create,
+      save,
+    });
+    expect(same).toMatchObject({ kind: "saved" });
+    expect((await live.tasks()).filter((row) => row.id === send.id)).toHaveLength(1);
+
+    const edited = await settleQuickAdd({
+      send: { ...send, title: "Retry now" },
+      title: "Retry new",
+      doOn: "2026-12-29",
+      projectId: PROJECT,
+      look,
+      create,
+      save,
+    });
+    expect(edited).toMatchObject({ kind: "changed" });
+    expect(await look(send.id)).toMatchObject({ title: "Retry new", doOn: "2026-12-29" });
+    expect((await live.tasks()).filter((row) => row.id === send.id)).toHaveLength(1);
+
+    memoryStore.task(send.id, { title: "Someone else", doOn: FRIDAY, updatedAt: 9, userId: A });
+    const clash = await settleQuickAdd({
+      send: { ...send, title: "Retry new", doOn: "2026-12-29" },
+      title: "Retry new",
+      doOn: "2026-12-29",
+      projectId: PROJECT,
+      look,
+      create,
+      save,
+    });
+    expect(clash.kind).toBe("conflict");
+    expect(clash).toMatchObject({ saved: { title: "Someone else" } });
+    expect(await look(send.id)).toMatchObject({ title: "Someone else" });
+    clearSend(A, "add:" + PROJECT, store);
+    expect(readSend(A, "add:" + PROJECT, store)).toBeNull();
   });
   test("the version sent is the one on the task as shown, not an older cache", () => {
     expect(shownVersion(20, 10)).toBe(20);

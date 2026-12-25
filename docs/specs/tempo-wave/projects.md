@@ -12,9 +12,9 @@ Each project shows its next step and progress in words ("5 of 12 steps") on the 
 
 The last view is remembered on this device. Next step, List, Board and Dates all keep the next small step at the top.
 
-List is the tasks, then Quick add, then the project notes so an old page still opens. Quick add with a day sets `do_on` in the same write as the task. A retry uses the same id.
+List is the tasks, then Quick add, then the project notes so an old page still opens. Quick add with a day sets `do_on` in the same write as the task. The first press keeps an open send (id, title, day, project) with the draft for this account and tab. A retry looks that id up: no row sends again; the same row with the same words is saved; the same row with new words is changed; a row changed elsewhere is left, and Add as a new task is offered.
 
-Board columns: To do, Doing now, Waiting for, Done. A card moves by drag, by its Move menu, or by the arrow keys. A save uses the version it saw. Another tab gets a clear message, and a failed save puts the card back. Waiting for can name who or what.
+Board columns: To do, Doing now, Waiting for, Done. A card moves by drag, by its Move menu, or by the arrow keys. On a finger, Drag starts at once and the title starts after a long press. A swipe on the card still scrolls. The drop uses the place under the finger. A save uses the version it saw. Another tab gets a clear message, and a failed save puts the card back. Waiting for can name who or what. An unchanged Waiting for field is not saved again.
 
 Dates say planned and due in different words, by week, with weekdays ("Friday"). A task with no day sits under "No day yet". Tomorrow sets `do_on` and never `due_at`. Must be done by uses the shared day picker and sets `due_at`. An old planned day reads "was planned for …" and "left over". Only a passed deadline is said as past: "the date was Friday".
 

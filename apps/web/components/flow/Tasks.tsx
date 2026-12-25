@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -144,46 +144,130 @@ export function TaskRow({
 }
 export function QuickAdd({ project, primary = !project }: { project?: Note; primary?: boolean }) {
   const { create, day, uid, mock } = useFlow();
-  const text = usePlannerText("add:" + (project?._id ?? "inbox"));
-  const pending = useRef<string | null>(null);
-  return (
-    <Form
-      after={() => {
-        pending.current = null;
-        text.clear();
-      }}
-      clear
-      primary={primary}
-      className="line"
-      label="Add task"
-      submit={async (data) => {
-        const planned = value(data, "do") || day;
-        const id = pending.current ?? uuid();
-        pending.current = id;
-        const { addTask } = await import("@/lib/projects/store");
-        return addTask({
+  const scope = "add:" + (project?._id ?? "inbox");
+  const text = usePlannerText(scope);
+  const [planned, setPlanned] = useState(day);
+  const [note, setNote] = useState("");
+  const [clash, setClash] = useState<{ title: string; doOn: string | null } | null>(null);
+  const fresh = useRef(false);
+  const hadTitle = useRef(false);
+  useEffect(() => {
+    void import("@/lib/projects/send").then(({ readDraftDay, readSend }) => {
+      const send = readSend(uid, scope);
+      const kept = readDraftDay(uid, scope);
+      if (send?.doOn) setPlanned(send.doOn);
+      else if (kept) setPlanned(kept);
+    });
+  }, [uid, scope]);
+  useEffect(() => {
+    if (text.title.value) {
+      hadTitle.current = true;
+      return;
+    }
+    if (!hadTitle.current) return;
+    void import("@/lib/projects/send").then(({ clearDraftDay, clearSend }) => {
+      clearSend(uid, scope);
+      clearDraftDay(uid, scope);
+    });
+  }, [text.title.value, uid, scope]);
+  const saveNow = async (title: string, doOn: string, asNew = false) => {
+    const { addTask, liveStore, readTask, saveTask } = await import("@/lib/projects/store");
+    const { clearDraftDay, clearSend, readSend, settleQuickAdd, writeDraftDay, writeSend } = await import(
+      "@/lib/projects/send"
+    );
+    const projectId = project?._id ?? null;
+    let send = asNew ? null : readSend(uid, scope);
+    if (!send) {
+      send = { id: uuid(), title, doOn, projectId };
+      writeSend(uid, scope, send);
+    }
+    writeDraftDay(uid, scope, doOn);
+    const live = liveStore(uid, mock);
+    if (!(await readTask(live, send.id))) {
+      send = { ...send, title, doOn, projectId };
+      writeSend(uid, scope, send);
+    }
+    const result = await settleQuickAdd({
+      send,
+      title,
+      doOn,
+      projectId,
+      look: (id) => readTask(live, id),
+      create: (input) =>
+        addTask({
           mock,
           uid,
-          id,
-          title: value(data, "task"),
-          doOn: planned,
-          projectId: project?._id,
+          id: input.id,
+          title: input.title,
+          doOn: input.doOn,
+          projectId: input.projectId,
           projectName: project?.title,
           create,
-        });
-      }}
-    >
-      <Field
-        label="Quick add"
-        required
-        maxLength={500}
-        name="task"
-        {...text.title}
-        placeholder="A small thing to do"
-      />
-      <Field name="do" type="date" label="Day to work on it" defaultValue={day} />
-      {text.notice}
-    </Form>
+        }),
+      save: (id, version, patch) => saveTask(live, id, version, patch),
+    });
+    if (result.kind === "conflict") {
+      setClash({ title: result.saved.title, doOn: result.saved.doOn });
+      setNote(`Saved as ${result.saved.title}${result.saved.doOn ? `, planned for ${result.saved.doOn}` : ""}.`);
+      throw new Error("conflict");
+    }
+    setClash(null);
+    setNote(result.kind === "changed" ? "Saved with your changes" : "");
+    clearSend(uid, scope);
+    clearDraftDay(uid, scope);
+    return result;
+  };
+  return (
+    <>
+      <Form
+        after={() => {
+          if (fresh.current) fresh.current = false;
+          text.clear();
+          setPlanned(day);
+        }}
+        clear
+        primary={primary}
+        className="line"
+        label="Add task"
+        submit={async (data) => saveNow(value(data, "task"), value(data, "do") || planned || day)}
+      >
+        <Field
+          label="Quick add"
+          required
+          maxLength={500}
+          name="task"
+          {...text.title}
+          placeholder="A small thing to do"
+        />
+        <Field
+          name="do"
+          type="date"
+          label="Day to work on it"
+          value={planned}
+          onChange={(e) => {
+            setPlanned(e.target.value);
+            void import("@/lib/projects/send").then(({ writeDraftDay }) => writeDraftDay(uid, scope, e.target.value));
+          }}
+        />
+        {text.notice}
+      </Form>
+      {note && <output>{note}</output>}
+      {clash && (
+        <Button
+          onClick={() => {
+            const title = text.title.value;
+            fresh.current = true;
+            void saveNow(title, planned || day, true).then(() => {
+              text.clear();
+              setPlanned(day);
+              setClash(null);
+            });
+          }}
+        >
+          Add as a new task
+        </Button>
+      )}
+    </>
   );
 }
 function TaskSheet({ task, close }: { task: Task; close: () => void }) {
