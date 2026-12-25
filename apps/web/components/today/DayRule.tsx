@@ -401,6 +401,9 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
       <PopoverContent
         align="end"
         aria-label={"Move " + item.title}
+        // Whole on the visible page: above the handle when there is no room under it, never behind the bar at the bottom.
+        collisionBoundary={handle.current?.closest(".content")}
+        collisionPadding={8}
         // Pressing the handle again closes it by itself.
         onInteractOutside={(e) => {
           if (handle.current?.contains(e.target as Node)) e.preventDefault();

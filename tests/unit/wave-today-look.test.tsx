@@ -1459,6 +1459,26 @@ describe("the rule at its edges", () => {
     await close();
   }, 60000);
 
+  test("the time form opens where it can be reached, also for a card just above the bar", async () => {
+    await Promise.all([[390, false], [390, true], [320, false], [1280, false]].map(async ([width, twice]) => {
+      const { page, button, close } = await show({ more: crowd, twice }, Number(width));
+      await block(page, "Lunch").waitFor();
+      for (const y of [90, 400, width === 1280 ? 640 : 700]) {
+        await bring(page, "Lunch", y);
+        await button("Move Lunch").focus();
+        await page.keyboard.press("Enter");
+        for (const one of [page.getByLabel("New start"), button("Move time")]) {
+          await seen(one).toBeVisible();
+          await frames(page);
+          expect([width, twice, y, await one.evaluate((el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); })]).toEqual([width, twice, y, true]);
+        }
+        await page.keyboard.press("Escape");
+        await seen(button("Move time")).toHaveCount(0);
+      }
+      await close();
+    }));
+  }, 60000);
+
   for (const letters of [...families, "own"])
     test(`a name of up to twelve letters is whole in as many lines as it needs, in ${letters ?? "the page's letters"}`, async () => {
       await Promise.all([320, 390, 1280].flatMap((width) => [true, false].map(async (twice) => {
