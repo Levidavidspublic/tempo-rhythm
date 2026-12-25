@@ -216,7 +216,7 @@ describe("the screens", () => {
     user_preferences: [],
   } as unknown as Tables;
 
-  test("a restored inbox send has one action and follows planner discard and account isolation", () => {
+  test("a restored inbox send has Check and Discard and follows planner discard and account isolation", () => {
     const drafts = openDrafts(null);
     drafts.pages.set("form:add:inbox", {
       title: "Waiting", body: "", inline: "", base: { title: "", body: "" },
@@ -227,6 +227,8 @@ describe("the screens", () => {
     expect(locked).toContain("Waiting");
     expect(locked).toContain("2026-12-28");
     expect(locked).toContain(">Check<");
+    expect(locked).toContain(">Discard<");
+    expect(locked).toContain("The task may have been saved.");
     expect(locked).not.toContain("Discard draft");
     expect(locked).not.toContain(">Add task<");
     expect(screen(B)).not.toContain("Waiting");
@@ -244,6 +246,11 @@ describe("the screens", () => {
     expect(form).toContain("We could not confirm that Waiting was saved. Look in your list before you add it again.");
     expect(form).toContain("2026-12-28");
     expect(form).toContain("Discard draft");
+    const draft = drafts.pages.get("form:add:inbox")!;
+    draft.fields = { ...draft.fields, id: crypto.randomUUID() };
+    const retry = draw({ screen: "tasks", rows: emptyRows }, drafts);
+    expect(retry).toContain("We could not confirm that Waiting was saved.");
+    expect(retry).toContain(">Discard<");
   });
   test("an empty list says one useful sentence and offers one button", () => {
     const html = draw({ rows: emptyRows, screen: "projects" });
@@ -503,15 +510,55 @@ describe("quick add and the shown version", () => {
     expect(result.kind).toBe("unknown");
     expect(writes).toBe(0);
   });
-  test("an explicit refusal releases the send, a lost reply does not", async () => {
+  test("no POST failure releases the send", async () => {
     const send = { id: crypto.randomUUID(), title: "Retry", doOn: TODAY, projectId: null };
     for (const code of ["validation", "rate-limit", "unavailable", "unconfirmed"]) {
       const result = await settleQuickAdd({
         send, check: false, look: async () => false, create: async () => { throw { code }; },
       });
-      expect(result.kind).toBe(["validation", "rate-limit"].includes(code) ? "refused" : "unknown");
+      expect(result.kind).toBe("unknown");
     }
   });
+  for (const status of [429, 400]) {
+    test(status === 429 ? "a second delivery throttled after commit keeps one ID" : "a lasting 400 stays unconfirmed across checks", async () => {
+      const send = { id: crypto.randomUUID(), title: "Keep me", doOn: TODAY, projectId: null };
+      const deliveries: string[] = [];
+      const rows = new Set<string>();
+      const database = {
+        from: () => ({
+          insert: ({ id }: OpenSend) => ({ select: async () => {
+            if (status === 429) {
+              deliveries.push(id);
+              rows.add(id);
+            }
+            deliveries.push(id);
+            return { status, error: {} };
+          } }),
+          select: () => ({ eq: (_: string, id: string) => ({ eq: async () =>
+            ({ status: 200, data: rows.has(id) ? [{ id }] : [] }) }) }),
+        }),
+      };
+      const getter = spyOn(insforge, "default").mockReturnValue({ database } as ReturnType<typeof insforge.default>);
+      try {
+        const live = liveStore(A, false);
+        const submit = (check: boolean) => settleQuickAdd({
+          send, check, look: (id) => readTask(live, id), create: (input) => createTask(live, input),
+        });
+        if (status === 429) {
+          expect(await submit(false)).toMatchObject({ kind: "unknown", message: "I couldn't check yet. Try Check again in a moment." });
+          expect(await submit(true)).toEqual({ kind: "saved" });
+          expect(deliveries).toEqual([send.id, send.id]);
+          expect([...rows]).toEqual([send.id]);
+        } else {
+          for (const check of [false, true, true, true]) {
+            expect(await submit(check)).toMatchObject({ kind: "unknown", message: "I can't tell yet if this was saved." });
+          }
+          expect(deliveries).toEqual(Array(4).fill(send.id));
+          expect(rows.size).toBe(0);
+        }
+      } finally { getter.mockRestore(); }
+    });
+  }
   for (const status of [409, 400]) {
     for (const response of [429, 400, 401, 403, 404, 409, 422, 500, 502, 503, 504, "timeout", "unreadable", "wrong ID", "empty"]) {
       test(`first POST ${status} then receipt lookup ${response} keeps the send unconfirmed`, async () => {

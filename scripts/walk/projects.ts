@@ -201,6 +201,8 @@ function quickSteps(project: boolean): AreaStep[] {
       await expect(check).toBeEnabled();
       await expect(walk.button("Add task")).toHaveCount(0);
       await expect(walk.button("Discard draft")).toHaveCount(0);
+      await expect(walk.button("Discard")).toBeEnabled();
+      await expect(page.getByText("The task may have been saved.", { exact: true })).toBeVisible();
     }
     async function submit(words: string) {
       await field.fill(words);
@@ -218,6 +220,101 @@ function quickSteps(project: boolean): AreaStep[] {
     return { open, field, date, today, day, check, title, read, locked, uncertain, submit, done };
   }
   return [
+    scenario("a second delivery answered 429 keeps the committed ID", async (walk) => {
+      const { page, rows, user } = walk;
+      const f = await form(walk);
+      const words = f.title("Second delivery");
+      const deliveries: string[] = [];
+      const handler = async (route: Route) => {
+        if (route.request().method() !== "POST" || deliveries.length) return route.continue();
+        const id = route.request().postDataJSON().id;
+        deliveries.push(id);
+        assert.ok((await route.fetch({ ignoreHTTPSErrors: true })).ok());
+        // Lose the first answer and throttle the duplicate before it reaches SQL.
+        const second = await route.fetch({
+          ignoreHTTPSErrors: true, headers: { ...route.request().headers(), "x-walk-throttle": id },
+        });
+        assert.equal(second.status(), 429);
+        deliveries.push((await second.json()).id);
+        return route.fulfill({ response: second });
+      };
+      await page.route(match, handler);
+      try {
+        await f.submit(words);
+        const wait = page.getByText("I couldn't check yet. Try Check again in a moment.", { exact: true });
+        await expect(wait.or(page.getByText("Please wait before trying again."))).toBeVisible();
+        const id = await f.read(words);
+        assert.deepEqual(deliveries, [id, id]);
+        const add = walk.button("Add task");
+        const offered = await add.isVisible();
+        if (offered) await add.click();
+        else {
+          await expect(wait).toBeVisible();
+          await f.locked(words);
+          await expect(walk.button("Discard")).toBeEnabled();
+          await f.check.click();
+        }
+        await f.done(words);
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 1);
+        assert.equal(await f.read(words), id);
+        assert.equal(offered, false);
+      } finally { await page.unroute(match, handler); }
+    }),
+    scenario("a lasting 400 allows discard after two checks and reload", async (walk) => {
+      const { page, rows, user } = walk;
+      const f = await form(walk);
+      const words = f.title("Persistent error");
+      const ids: string[] = [];
+      const handler = (route: Route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        ids.push(route.request().postDataJSON().id);
+        return route.fulfill({ status: 400, json: { message: "Bad request" } });
+      };
+      await page.route(match, handler);
+      try {
+        await f.submit(words);
+        for (const step of ["check", "check", "reload", ...(project ? [] : ["today"])]) {
+          await expect(f.check).toBeEnabled();
+          await f.locked(words);
+          if (step === "check") await f.check.click();
+          else if (step === "reload") await page.reload();
+          else await walk.flow("today");
+        }
+        await expect(f.check).toBeEnabled();
+        assert.equal(ids.length, project ? 4 : 5);
+        assert.equal(new Set(ids).size, 1);
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
+        await f.uncertain(words);
+        await walk.button("Discard").click();
+        await expect(f.field).toHaveValue("");
+        await expect(f.field).toBeEnabled();
+        await expect(f.date).toHaveValue(f.today);
+        await expect(f.check).toHaveCount(0);
+        await f.open();
+        await expect(f.field).toHaveValue("");
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
+      } finally { await page.unroute(match, handler); }
+    }),
+    scenario("rejects a NUL in the title before posting", async (walk) => {
+      const f = await form(walk);
+      const words = f.title("Invalid\0title");
+      let posts = 0;
+      const count = (route: Route) => {
+        if (route.request().method() === "POST") posts++;
+        return route.continue();
+      };
+      await walk.page.route(match, count);
+      try {
+        await f.submit(words);
+        await expect(walk.page.getByText("Check the task title and day.")).toBeVisible();
+        await expect(f.field).toHaveValue(words);
+        await expect(f.field).toBeEnabled();
+        await expect(f.date).toHaveValue(f.day);
+        assert.equal(posts, 0);
+        await f.field.fill("");
+        await pickDay(walk.page, f.today);
+      } finally { await walk.page.unroute(match, count); }
+    }),
     scenario("locks the day and restores the send", async (walk) => {
       const { page } = walk;
       const f = await form(walk);
@@ -428,7 +525,14 @@ function quickSteps(project: boolean): AreaStep[] {
         await f.uncertain(words);
       } finally { await gate.stop(); }
       const id = await f.read(words);
-      for (const status of [401, 403]) {
+      for (const [status, throttle] of [[401, false], [403, false], [403, true]] as const) {
+        const account = "**/api/database/records/account_gate*";
+        let limited = false;
+        const limit = (route: Route) => {
+          limited = true;
+          return route.fulfill({ status: 429, json: { message: "Please wait" } });
+        };
+        if (throttle) await page.route(account, limit);
         const deny = (route: Route) => new URL(route.request().url()).searchParams.has("id")
           ? route.fulfill({ status, json: { message: "Denied" } }) : route.continue();
         await page.route(match, deny);
@@ -437,13 +541,17 @@ function quickSteps(project: boolean): AreaStep[] {
           await f.check.click();
           await denied;
           await f.uncertain(words);
-        } finally { await page.unroute(match, deny); }
+          assert.equal(limited, throttle);
+        } finally {
+          await page.unroute(match, deny);
+          if (throttle) await page.unroute(account, limit);
+        }
       }
       await f.check.click();
       await f.done(words);
       assert.equal(await f.read(words), id);
     }),
-    scenario("a first rate limit returns the words for editing", async (walk) => {
+    scenario("a first rate limit keeps the words locked", async (walk) => {
       const { page } = walk;
       const f = await form(walk);
       const words = f.title("Wait");
@@ -453,13 +561,12 @@ function quickSteps(project: boolean): AreaStep[] {
       await page.route(match, deny);
       try {
         await f.submit(words);
-        await expect(page.getByText("Please wait before trying again.")).toBeVisible();
-        await expect(f.field).toHaveValue(words);
-        await expect(f.field).toBeEnabled();
-        await expect(f.date).toHaveValue(f.day);
-        await expect(f.check).toHaveCount(0);
+        await expect(page.getByText("I couldn't check yet. Try Check again in a moment.")).toBeVisible();
+        await f.locked(words);
+        await expect(f.check).toBeEnabled();
+        await expect(walk.button("Discard")).toBeEnabled();
       } finally { await page.unroute(match, deny); }
-      await f.field.press("Enter");
+      await f.check.click();
       await f.done(words);
       await f.read(words);
     }),
@@ -518,8 +625,23 @@ function quickSteps(project: boolean): AreaStep[] {
       await walk.button("Discard draft").click();
       await expect(f.field).toHaveValue("");
       await expect(warning).toHaveCount(0);
+      await page.route(match, offline);
+      try {
+        await f.submit(words);
+        await f.uncertain(words);
+        await ageDraft();
+        await page.reload();
+        await expect(warning).toBeVisible();
+        await f.field.press("Enter");
+        await f.uncertain(words);
+        await expect(warning).toBeVisible();
+      } finally { await page.unroute(match, offline); }
+      await f.check.click();
+      await f.done(words);
+      await expect(warning).toHaveCount(0);
+      await f.read(words);
     }),
-    scenario("reopens the original draft after a refusal", async (walk) => {
+    scenario("keeps the original send after a 422", async (walk) => {
       const { page } = walk;
       const f = await form(walk);
       const words = f.title("Refused");
@@ -529,13 +651,9 @@ function quickSteps(project: boolean): AreaStep[] {
       await page.route(match, deny);
       try {
         await f.submit(words);
-        await expect(page.getByText("Check the task title and day.")).toBeVisible();
-        await expect(f.field).toHaveValue(words);
-        await expect(f.field).toBeEnabled();
-        await expect(f.date).toHaveValue(f.day);
-        await expect(f.check).toHaveCount(0);
+        await f.uncertain(words);
       } finally { await page.unroute(match, deny); }
-      await f.field.press("Enter");
+      await f.check.click();
       await f.done(words);
       await f.read(words);
     }),
