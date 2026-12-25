@@ -369,6 +369,65 @@ const template = tempoFence({ type: "template", id: newTaskBlock("template").id,
 	data: { name: "Sample", tokens: [], isDefault: false, origin: "user", forPageType: "plain", status: "live", enabled: true } });
 
 const keepSteps: AreaStep[] = [
+	...["over a selection of items", "items with a paragraph", "a link"].map((kind): AreaStep => ({
+		name: "Paste " + kind,
+		async run(area) {
+			const { page, flow, rows, user } = area;
+			const pair = "- [x] oat milk\n- [ ] item\n";
+			const tail = "- [ ] last one\n- [ ] solo\n";
+			const link = "[the shop](https://example.com/x)";
+			const inline = kind === "a link";
+			const mixed = kind === "items with a paragraph";
+			const target = "* [x] target one\n";
+			const after = "* [ ] after\n";
+			const body = inline ? "See " + link + " now\n\nlast one\n" :
+				pair + tail + (mixed ? "\nTail words\n\n" + target + after : "");
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${"Paste " + kind},${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const lines = editor.locator("p");
+			const source = page.locator(".page-source textarea");
+			const press = (key: string) => page.keyboard.press("Control+" + key);
+			async function select(first: number, start: number, last: number, end: number, words: string) {
+				await lines.nth(first).click();
+				const selected = await lines.evaluateAll((items, [first, start, last, end]) => {
+					const range = document.createRange();
+					range.setStart((items[first].querySelector("a") ?? items[first]).firstChild!, start);
+					range.setEnd((items[last].querySelector("a") ?? items[last]).firstChild!, end);
+					getSelection()!.removeAllRanges();
+					getSelection()!.addRange(range);
+					return getSelection()!.getRangeAt(0).toString();
+				}, [first, start, last, end]);
+				expect(selected).toBe(words);
+			}
+			if (inline) await select(0, 0, 0, 8, "the shop");
+			else if (mixed) await select(2, 0, 4, 10, "last onesoloTail words");
+			else await select(0, 0, 1, 4, "oat milkitem");
+			await press(inline || mixed ? "x" : "c");
+			const before = inline ? "See  now\n\nlast one\n" : mixed ? pair + "- [ ] <br />\n\n" + target + after : body;
+			await expect(source).toHaveValue(before);
+			if (inline) await select(1, 5, 1, 5, "");
+			else if (mixed) await select(3, 10, 3, 10, "");
+			else await select(2, 0, 3, 4, "last onesolo");
+			const expected = inline ? "See  now\n\nlast " + link + "one\n" : mixed ?
+				pair + "- [ ] <br />\n\n" + target + "\n" + tail + "\nTail words\n\n" + after : pair + pair;
+			await press("v");
+			await expect(source).toHaveValue(expected);
+			await press("z");
+			await expect(source).toHaveValue(before);
+			await press("Shift+z");
+			await expect(source).toHaveValue(expected);
+			await save(area);
+			await page.reload();
+			await expect(editor).toBeVisible();
+			expect((await rows`select body from notes where user_id=${user.id} and id=${note.id}`)[0].body).toBe(expected);
+			await expect(source).toHaveValue(expected);
+			if (inline) await expect(editor.locator("a")).toHaveAttribute("href", "https://example.com/x");
+			expect(await editor.locator("li input").evaluateAll(boxes => boxes.map(box => (box as HTMLInputElement).checked)))
+				.toEqual(Array.from(expected.matchAll(/\[([ x])\] /g), match => match[1] === "x"));
+		},
+	})),
 	...["whole", "solo", "pair", "parts", "nested", "empty"].map((kind): AreaStep => ({
 		name: "Paste lines " + kind,
 		async run(area) {
@@ -508,9 +567,14 @@ const keepSteps: AreaStep[] = [
 			await press("Control+v");
 			await expect(lines.nth(1)).toHaveText("itemmilk");
 			await expect(editor.locator("ul")).toHaveCount(2);
-			await source.click();
+			await source.click({ position: { x: 8, y: 8 } });
 			await press("Home");
+			await expect.poll(() => source.evaluate(el => {
+				const selection = getSelection();
+				return selection?.anchorNode === el.firstChild && selection.anchorOffset === 0;
+			})).toBe(true);
 			for (let i = 0; i < 2; i++) await press("Shift+ArrowRight");
+			await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("oa");
 			await transfer();
 			for (const [index, offset] of [[1,0],[1,4],[2,4],[3,2],[4,3],[0,1]]) {
 				await lines.nth(index).click();

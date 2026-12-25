@@ -4,6 +4,7 @@ import { commonmark, emphasisStarInputRule, emphasisUnderscoreInputRule, strongI
 import { strikethroughInputRule, gfm, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
 import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { newBlockId } from "../../../lib/editor/markdown-model";
+import { closeHistory } from "@milkdown/kit/prose/history";
 import { history } from "@milkdown/kit/plugin/history";
 import { listener, listenerConfigCtx, listenerCtx } from "@milkdown/kit/plugin/listener";
 import { $node, $remark, replaceAll, getMarkdown } from "@milkdown/kit/utils";
@@ -116,16 +117,32 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
   if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text)) && !item) return null;
   const content = rich?.content ?? parse(text).content;
   const task = hasTask(content);
-  if (item && !task && content.childCount && content.content.every(isList)) {
-    // Replace only an empty leaf. Inserting at the item's boundaries keeps
-    // both its text and any child list intact, even inside a nested list.
-    const empty = item.childCount === 1 && !$from.parent.content.size;
-    const at = $from.parentOffset ? $from.after(-1) : $from.before(-1);
-    const items = Fragment.from(content.content.flatMap(list => list.children));
-    const tr = state.tr.replaceWith(at, empty ? $from.after(-1) : at, items);
+  const lists = item && content.content.some(isList);
+  if (!lists && !task && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
+
+  // Deleting an entire list can also remove its wrapper or move the caret
+  // up to its parent. Replace complete siblings in place in that case.
+  const items = lists && !task && content.childCount === 1 ? content.firstChild!.content : null;
+  if (items && !state.selection.empty) {
+    const { $to } = state.selection;
+    const range = $from.blockRange($to, isList);
+    if (range && $from.pos === range.start + 2 && $to.pos === range.end - 2) {
+      const tr = state.tr.replaceWith(range.start, range.end, items);
+      return tr.setSelection(Selection.near(tr.doc.resolve(range.start + items.size), -1));
+    }
+  }
+
+  // Deleting selected words leaves the caret beside the remaining text.
+  // Whole selected lines leave an empty item, which the paste replaces.
+  const tr = state.tr.deleteSelection();
+  const pos = tr.selection.$from;
+  const inItem = pos.depth > 1 && pos.node(-1).type.name === "list_item";
+  const empty = inItem && pos.node(-1).childCount === 1 && !pos.parent.content.size;
+  if (items && inItem) {
+    const at = pos.parentOffset ? pos.after(-1) : pos.before(-1);
+    tr.replaceWith(at, empty ? pos.after(-1) : at, items);
     return tr.setSelection(Selection.near(tr.doc.resolve(at + items.size), -1));
   }
-  if (!task && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
 
   const taken = new Set<string>();
   state.doc.descendants(node => {
@@ -147,10 +164,23 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
     taken.add(fresh);
     return node.type.create({ payload: JSON.stringify({ ...JSON.parse(payload), id: fresh }) });
   });
-  const tr = state.tr.deleteSelection();
-  const pos = tr.selection.$from;
   const fragment = Fragment.from(blocks);
   if (pos.depth <= 1) return tr.replaceSelection(new Slice(fragment, 0, 0));
+
+  // Mixed blocks need their own space between two lists. Keep children
+  // with their parent and omit the empty item left by a replacement.
+  if (lists && inItem && (!task || pos.depth === 3)) {
+    const list = pos.node(-2);
+    const start = pos.start(-2);
+    const at = (pos.parentOffset ? pos.after(-1) : pos.before(-1)) - start;
+    const end = empty ? pos.after(-1) - start : at;
+    const parts = [...blocks];
+    if (at) parts.unshift(list.cut(0, at));
+    if (end < list.content.size) parts.push(list.cut(end));
+    tr.replaceWith(pos.before(-2), pos.after(-2), parts);
+    const caret = (at ? start + at + 1 : start - 1) + fragment.size;
+    return tr.setSelection(Selection.near(tr.doc.resolve(caret), -1));
+  }
 
   // Leave the enclosing item intact, splitting its list before later items.
   let at = pos.after(1);
@@ -174,9 +204,17 @@ export function hasTask(content: Fragment) {
 // Milkdown reads task state from the list item. Translate native inputs
 // before ProseMirror discards form controls, keeping nested items separate.
 export function checklistHTML(html: string) {
-  if (!/<input\b|aria-checked/i.test(html)) return html;
+  if (!/<input\b|aria-checked|font-family:\s*monospace/i.test(html)) return html;
   const template = document.createElement("template");
   template.innerHTML = html;
+  // Chromium copies a standalone inline <code> as a monospace span.
+  const span = template.content.querySelector("span");
+  if (span?.style.fontFamily === "monospace" && !span.childElementCount &&
+      span.parentNode === template.content && template.content.childElementCount === 1) {
+    const code = document.createElement("code");
+    code.textContent = span.textContent;
+    span.replaceWith(code);
+  }
   const boxes = 'input[type="checkbox"], [role="checkbox"][aria-checked]';
   for (const box of template.content.querySelectorAll<HTMLElement>(boxes)) {
     if (box.closest("[data-tempo]")) continue;
@@ -208,12 +246,16 @@ export function checklistSelection(slice: Slice, { $from, $to }: Selection) {
   // A text selection never owns its containing item, even from Home to End.
   if ($from.sameParent($to) && $from.parent.type.name === "paragraph") {
     const inline = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
-    return new Slice(Fragment.from(inline.content.map(node => node.mark([]))), 0, 0);
+    return new Slice(inline, 0, 0);
   }
   // Start at the shared list so copying nested siblings omits their ancestors.
   const list = $from.node($from.sharedDepth($to.pos));
   if (isList(list)) {
-    const items = $from.doc.slice($from.pos, $to.pos).content;
+    let items = $from.doc.slice($from.pos, $to.pos).content;
+    // An open ancestor containing only a sublist contributes no line of its own.
+    while (items.firstChild?.childCount === 1 && isList(items.firstChild.firstChild!)) {
+      items = items.firstChild.firstChild!.content.append(items.cut(items.firstChild.nodeSize));
+    }
     return new Slice(Fragment.from(list.copy(items)), 0, 0);
   }
   return slice;
@@ -267,6 +309,8 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
           if (id && (transfer === localCut || !claimed?.(id))) cut.add(node.attrs.payload);
         });
       }
+      // Even a rapid cut and paste must undo in two separate steps.
+      view.dispatch(closeHistory(view.state.tr));
       const tr = pagePaste(view.state, text, rich, cut, parse);
       if (tr) {
         view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());

@@ -437,3 +437,74 @@ for (const offset of [0, 4, 8]) {
 		} finally { await editor.destroy(); }
 	});
 }
+
+for (const [name, start, end, expected] of [
+	["itself", 3, 19, "- [x] oat milk\n- [ ] item\n- [ ] last one\n- [ ] solo\n"],
+	["two items", 23, 39, "- [x] oat milk\n- [ ] item\n- [x] oat milk\n- [ ] item\n"],
+	["one item", 23, 31, "- [x] oat milk\n- [ ] item\n- [x] oat milk\n- [ ] item\n- [ ] solo\n"],
+	["one word", 28, 31, "- [x] oat milk\n- [ ] item\n- [ ] last&#x20;\n- [x] oat milk\n- [ ] item\n- [ ] solo\n"],
+] as const) {
+	test("paste two items over " + name, async () => {
+		const editor = await createPageEditor("- [x] oat milk\n- [ ] item\n- [ ] last one\n- [ ] solo\n").enableView(false).create();
+		try {
+			editor.action(ctx => {
+				const state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const text = state.selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+				const selected = state.apply(state.tr.setSelection(text.create(state.doc, start, end)));
+				const tr = pagePaste(selected, "- [x] oat milk\n- [ ] item\n", null, new Set(), parse)!;
+				expect(serialize(tr.doc)).toBe(expected);
+			});
+		} finally { await editor.destroy(); }
+	});
+}
+
+test("copy inside one item keeps the link and all inline marks", async () => {
+	const editor = await createPageEditor("- [x] [shop](https://example.com/x) **bold** *italic* `code`\n").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const { selection, doc } = ctx.get<State>("editorState");
+			const text = selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+			const line = text.create(doc, selection.$from.start(), selection.$from.end());
+			const copied = checklistSelection(line.content(), line);
+			expect(copied.content.eq(line.$from.parent.content)).toBe(true);
+			expect(copied.content.firstChild!.marks[0].attrs.href).toBe("https://example.com/x");
+		});
+	} finally { await editor.destroy(); }
+});
+
+for (const mode of ["copy", "cut"]) {
+	test(mode + " mixed task blocks over selected items", async () => {
+		const editor = await createPageEditor("- [x] oat milk\n- [ ] item\n- [ ] last one\n").enableView(false).create();
+		try {
+			editor.action(ctx => {
+				const state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const text = state.selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+				const selected = state.apply(state.tr.setSelection(text.create(state.doc, 3, 19)));
+				const value = "* [ ] tea\n* [x] jam\n\nBetween\n\n" + task;
+				const payload = parse(task).firstChild!.attrs.payload;
+				const tr = pagePaste(selected, value, parse(value).slice(0), new Set(mode === "cut" ? [payload] : []), parse)!;
+				const pasted = tr.doc.children.find(node => node.type.name === "tempo")!.attrs.payload;
+				expect(pasted === payload).toBe(mode === "cut");
+				expect(serialize(tr.doc)).toBe(value.replace(payload, pasted) + "\n- [ ] last one\n");
+			});
+		} finally { await editor.destroy(); }
+	});
+}
+
+test("selection starting at a child omits the unselected parent tick", async () => {
+	const editor = await createPageEditor("- [x] parent\n  - [ ] kid\n- [ ] item\n").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const { selection, doc } = ctx.get<State>("editorState");
+			const text = selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+			const selected = text.create(doc, 13, doc.content.size - 3);
+			const copied = checklistSelection(selected.content(), selected);
+			expect(copied.content.firstChild!.children.map(item => [item.textContent, item.attrs.checked]))
+				.toEqual([["kid", false], ["item", false]]);
+		});
+	} finally { await editor.destroy(); }
+});
