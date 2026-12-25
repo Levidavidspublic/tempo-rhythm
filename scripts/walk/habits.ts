@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { expect } from "@playwright/test";
+import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
+import type { AreaStep } from "../tempo-walk";
+
+export const steps: AreaStep[] = [{
+  name: "amounts, timer, three views and a smaller day",
+  async run({ user, other, page, width, rows, flow, button, api }) {
+    // These pairs straddle the date line at the same wall time. Pick the pair
+    // at least an hour from midnight. No test-only clock in the server.
+    const now = Date.now();
+    const [zone, tomorrow] = [10,11].includes(new Date(now).getUTCHours())
+      ? ["Etc/GMT+12","Etc/GMT-12"] : ["Pacific/Honolulu","Pacific/Kiritimati"];
+    const date = calendar(zone).date(now);
+    assert.equal(calendar(tomorrow).date(now),shift(date,1));
+    const [pref] = await rows`select time_zone,theme from user_preferences where user_id=${user.id} and deleted_at is null`;
+    if (!pref) await rows`insert into user_preferences(user_id) values(${user.id})`;
+    await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+    const [saved] = await rows`select time_zone from user_preferences where user_id=${user.id}`;
+    assert.equal(saved.time_zone,zone);
+    const list = async () => {
+      const result = await api("habits" as Parameters<typeof api>[0],"list");
+      assert.equal(result.status,200);
+      return result.data;
+    };
+    assert.equal((await list()).day,date);
+    const select = async (name:string, option:string) => {
+      await page.locator(`[data-name="${name}"]`).click();
+      await page.getByRole("option",{name:option,exact:true}).click();
+    };
+    const add = async (name:string, unit:string, amount:number, part:string) => {
+      await page.getByRole("button",{name:/^(New habit|\+ New)$/}).click();
+      const sheet = page.getByRole("dialog");
+      await sheet.locator("input[name=name]").fill(name);
+      await sheet.locator("input[name=amount]").fill(String(amount));
+      await select("unit",unit);
+      await select("part",part);
+      if (name==="Water") await sheet.getByLabel("After",{exact:true}).fill("breakfast");
+      await button("Add habit").click();
+      await sheet.waitFor({state:"hidden"});
+      await page.getByRole("button",{name,exact:true}).first().waitFor();
+      const [habit] = await rows`select * from habits where user_id=${user.id} and name=${name}`;
+      assert.equal(habit.amount,amount);
+      assert.equal(habit.unit,unit.toLowerCase());
+      assert.equal(habit.day_part,part.toLowerCase());
+      return habit.id as string;
+    };
+    const count = async (id:string,n:number) => {
+      const [entry] = await rows`select total,local_date::text as day from habit_entries
+        where user_id=${user.id} and habit_id=${id} and action in ('add','undo') order by sequence_id desc limit 1`;
+      assert.equal(entry.total,n);
+      assert.equal(entry.day,date);
+    };
+    await flow("habits");
+    const water = await add("Water","Glasses",4,"Morning");
+    const [anchor] = await rows`select after_label from habits where id=${water}`;
+    assert.equal(anchor.after_label,"breakfast");
+    await button("Water + 1").dblclick();
+    const two = page.getByText(/2 of 4 glasses/);
+    await two.waitFor();
+    await count(water,2);
+    await page.reload();
+    await two.waitFor();
+    await count(water,2);
+    const walk = await add("Walk","Minutes",10,"Afternoon");
+    await page.clock.install({time:new Date(now)});
+    await page.locator(".habit-row").filter({hasText:"Walk"}).getByText("Start").click();
+    await page.getByRole("timer").waitFor();
+    await page.clock.fastForward(125000);
+    await button("Save minutes").click();
+    await page.getByText(/2 of 10 minutes/).waitFor();
+    await count(walk,2);
+    await page.clock.setSystemTime(new Date());
+    const [legacy] = await rows`insert into habits(user_id,name,cadence,created_at,updated_at)
+      values(${user.id},'Read','daily',1,1) returning id`;
+    const [old] = await rows`select amount,unit,day_part,days_a_week,after_label from habits where id=${legacy.id}`;
+    assert(Object.values(old).every(v=>v===null));
+    await page.reload();
+    await button("Read Did it").click();
+    await button("Read Undo").waitFor();
+    const [check] = await rows`select local_date::text as day from habit_check_ins
+      where habit_id=${legacy.id} and user_id=${user.id} and deleted_at is null`;
+    assert.equal(check.day,date);
+    for (const theme of ["light","dark"]) {
+      await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
+      const [stored] = await rows`select theme from user_preferences where user_id=${user.id}`;
+      assert.equal(stored.theme,theme);
+      await flow("habits");
+      await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme",theme);
+      for (const view of ["Today","Week","Progress"]) {
+        const tab = page.getByRole("tab",{name:view});
+        await tab.focus();
+        await tab.press("Enter");
+        await expect(tab).toHaveAttribute("aria-selected","true");
+        await expect(page.getByRole("tabpanel")).toContainText(
+          view==="Today" ? "2 of 4 glasses" : view==="Week" ? "this week" : "of the last 32 days");
+        assert(await tab.evaluate(el=>getComputedStyle(el).outlineStyle!=="none"));
+        await expect(page.locator('.habits :is(button,input,select):not([aria-hidden=true]):not([data-slot])')).toHaveCount(0);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await page.screenshot({path:`/home/user/w/reports/habits/${view}-${theme}-${width}.png`,fullPage:true});
+      }
+    }
+    await page.getByRole("tab",{name:"Today"}).click();
+    await page.locator(".habit-row").filter({hasText:"Water"}).getByText("Undo").click();
+    await page.getByText(/1 of 4 glasses/).waitFor();
+    await count(water,1);
+    await button("Keep only one").click();
+    await page.getByRole("dialog").getByRole("button",{name:"Water"}).click();
+    await button("Show all").waitFor();
+    const [kept] = await rows`select habit_id from habit_entries where user_id=${user.id} and action='keep'`;
+    assert.equal(kept.habit_id,water);
+    await page.reload();
+    await button("Show all").waitFor();
+    await expect(page.locator(".habit-row")).toHaveCount(1);
+    await rows`update user_preferences set time_zone=${tomorrow} where user_id=${user.id}`;
+    assert.equal((await list()).day,shift(date,1));
+    await page.reload();
+    await expect(page.locator(".habit-row")).toHaveCount(3);
+    const [privateList] = await rows`select flow_habits(${other.id},'list',jsonb_build_object('u',${user.id}::text)) as data`;
+    assert(!privateList.data.items.some((h:{id:string})=>[water,walk,legacy.id].includes(h.id)));
+    const [denied] = await rows`select flow_habits(${other.id},'add',jsonb_build_object('id',${water}::text)) as data`;
+    assert.equal(denied.data.error,"missing");
+    await rows`update user_preferences set time_zone=${pref?.time_zone ?? "UTC"},theme=${pref?.theme ?? "system"} where user_id=${user.id}`;
+  }
+}];
