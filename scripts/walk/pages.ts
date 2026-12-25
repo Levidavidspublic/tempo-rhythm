@@ -613,6 +613,8 @@ const keepSteps: AreaStep[] = [
 				await box.click();
 				await expect.poll(async () => Array.from(await read())).toEqual([{id: first[0].id, status: checked ? "done" : "todo"}]);
 				await page.reload();
+				// The daily list is read separately after the note loads.
+				await box.waitFor({ state: "visible" });
 				await expect(box).toBeChecked({ checked });
 				for (const other of places.filter(p => p !== place)) {
 					await flow(other);
