@@ -91,13 +91,12 @@ export function holdPlaces(
 ) {
   const ids = Object.keys(pins);
   if (!ids.length) return grouped;
-  const byId = new Map(cards.map((p) => [p.id, p]));
-  const held = (place: CardPlace) =>
-    ids.flatMap((id) => (pins[id] === place && byId.get(id) ? [byId.get(id)!] : []));
   const pinned = new Set(ids);
+  const inPlace = (list: Proposal[], place: CardPlace) =>
+    cards.filter((p) => pins[p.id] === place || (!pinned.has(p.id) && list.some((g) => g.id === p.id)));
   return {
-    fresh: [...held("fresh"), ...grouped.fresh.filter((p) => !pinned.has(p.id))],
-    before: [...grouped.before.filter((p) => !pinned.has(p.id)), ...held("before")],
+    fresh: inPlace(grouped.fresh, "fresh"),
+    before: inPlace(grouped.before, "before"),
     decided: grouped.decided.filter((p) => !pinned.has(p.id)),
   };
 }
@@ -454,6 +453,7 @@ export function Capture() {
                 1201 for emotional support.
               </p>
               <p>Your text stays here. It was not sent to the AI.</p>
+              {hold && <output>{holdSort}</output>}
             </div>
           ) : (
             !mock && (

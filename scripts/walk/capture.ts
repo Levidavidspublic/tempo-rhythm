@@ -808,5 +808,27 @@ steps.push(
       await page.unroute("**/api/flow/capture");
       await fits(page);
     },
+  },
+  {
+    name: "a number in another place is the same thought twice",
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      const before = await taskTitles(walk);
+      await walk.flow("brain-dump");
+      await sortLines(walk, "buy 2 lamps", "2 lamps to buy", "the 3 pens", "3 pens");
+      await expect(boxes(page)).toHaveCount(4);
+      await expect(page.getByText("You wrote this twice", { exact: true })).toHaveCount(2);
+      await expect(boxes(page).nth(0)).toBeChecked();
+      await expect(boxes(page).nth(1)).not.toBeChecked();
+      await expect(boxes(page).nth(2)).toBeChecked();
+      await expect(boxes(page).nth(3)).not.toBeChecked();
+      await button("Accept 2").click();
+      await expect(result(page).locator('[data-status="accepted"]')).toHaveCount(2);
+      assert.deepEqual(await taskTitles(walk), [...before, "buy 2 lamps", "the 3 pens"].sort());
+      await fits(page);
+    },
   }
 );

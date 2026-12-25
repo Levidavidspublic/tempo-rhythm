@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/serv
 import {
   addCards,
   groupCards,
+  holdPlaces,
   selectedCards,
   alreadyNote,
   Capture,
@@ -774,6 +775,12 @@ test("a late load only adds old cards to From before and defaults agree with sav
   expect(selectedCards(["new"], {}, {}, [])).toEqual({ ticks: { new: true }, save: ["new"] });
 });
 
+test("an open card in From before keeps its place", () => {
+  const cards = ["soap", "bread", "milk"].map((id) => ({ id, status: "pending" }) as Proposal);
+  const grouped = { fresh: [] as Proposal[], before: cards, decided: [] as Proposal[] };
+  expect(holdPlaces(grouped, cards, { bread: "before" }).before.map((p) => p.id)).toEqual(["soap", "bread", "milk"]);
+});
+
 test("only the second occurrence is flagged, also on retry and reload", async () => {
   for (const second of ["Call bank about card", "call the bank about the card"]) {
     rows = [];
@@ -803,6 +810,25 @@ test("pay Sam 30€ and pay Sam 30$ are not the same thought", () => {
   expect(sameCaptureThing("pay Sam 30€", "pay Sam 30$")).toBe(false);
   expect(sameCaptureThing("pay Sam €30", "pay Sam $30")).toBe(false);
   expect(sameCaptureThing("pay Sam 30 €", "pay Sam 30 $")).toBe(false);
+});
+
+test("the same thought with its number in another place still matches", () => {
+  const same: [string, string][] = [
+    ["buy 2 lamps", "2 lamps to buy"],
+    ["the 2 lamps", "2 lamps"],
+    ["pay $30 to Sam", "pay Sam $30"],
+    ["call Dana at 15:30", "15:30 call Dana"],
+    ["30€", "30 €"],
+    ["pay Sam 30€", "pay Sam 30 €"],
+  ];
+  for (const [a, b] of same) expect(sameCaptureThing(a, b), `${a} ~ ${b}`).toBe(true);
+  expect(sameCaptureThing("pay Sam 30 €", "pay Sam 30 $")).toBe(false);
+  const differ: [string, string][] = [
+    ["buy 2 lamps", "buy 3 lamps"],
+    ["call at 15:30", "call at 16:30"],
+    ["pay Sam 30 €", "pay Sam 40 €"],
+  ];
+  for (const [a, b] of differ) expect(sameCaptureThing(a, b), `${a} !~ ${b}`).toBe(false);
 });
 
 test("after Accept a repeated card no longer starts with You wrote this twice", async () => {
