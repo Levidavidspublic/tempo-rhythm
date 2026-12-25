@@ -33,6 +33,10 @@ const PUBLIC = "93.184.215.14";
 /** A key of the other tester, put straight in the database. */
 const planted = (width: number) => `00000000-0000-4000-9000-${String(width).padStart(12, "0")}`;
 
+/** Takes the other tester's key away again. A second time changes nothing. */
+const cleanPlanted = ({ rows, other, width }: AreaWalk) =>
+	rows`select ai_key(${other.id},'remove',${JSON.stringify({ id: planted(width) })}::text::jsonb)`;
+
 const row = (page: Page, id: string) => page.locator(`.keys-row[data-provider="${id}"]`);
 const opener = (page: Page, id: string) => row(page, id).locator(".keys-open");
 const note = (page: Page, id: string) => row(page, id).locator(".keys-note");
@@ -788,6 +792,172 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "a form that was changed after it was sent stays open",
+		needs: ["a saved key whose list could not be read"],
+		async run(walk) {
+			const { page, flow } = walk;
+			const [key, models] = [row(page, "kimi").getByLabel("Your key"), row(page, "kimi").getByLabel("Models")];
+			const another = row(page, "kimi").getByRole("button", { name: "Add another key" });
+			const unread = "Connected. The list could not be read. Read it again";
+			const newer = "Your key that ends in aa11, for first, is saved, and what you typed after that is not saved yet.";
+			const live = async () => (await kimi(walk)).map((r: object) => ({ ...r }));
+			const fill = async (secret: string, words: string) => {
+				await types(page, key, secret);
+				await types(page, models, words);
+			};
+			/** Every word is still there. The key is compared here and never printed. */
+			const holds = async (secret: string, words: string) => {
+				assert.equal(await models.count(), 1, "the form is gone");
+				assert.equal(await models.inputValue(), words);
+				assert((await key.inputValue()) === secret, "the key that was typed is gone");
+			};
+			/** One row, also after a reload, and the page shows it. */
+			const only = async (words: string, hint: string, version: number) => {
+				const now = await live();
+				assert.equal(now.length, 1);
+				assert.deepEqual([now[0].model_list, now[0].secret_hint, now[0].version, now[0].deleted_at], [[words], hint, version, null]);
+				await reload(page);
+				await opener(page, "kimi").click();
+				await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(1);
+				await expect(row(page, "kimi")).toContainText(`Answers for ${words}`);
+				await expect(row(page, "kimi").getByTestId("aik-hint")).toHaveText(hint);
+				assert.deepEqual(await live(), now);
+			};
+			const start = async () => {
+				await cleanKimi(walk);
+				await flow("settings/ai-keys");
+				await opener(page, "kimi").click();
+			};
+			const variants: Record<string, () => Promise<void>> = {
+				async "changed, then only read again"() {
+					await fill(RIGHT, "first");
+					await holdNextList(page);
+					await models.press("Enter");
+					await listIsHeld(page);
+					await letListGo(page, false);
+					await expect(note(page, "kimi")).toHaveText(unread);
+					await fill(RIGHT2, "second");
+					const before = await live();
+					await press(page, "Read it again");
+					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+					await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(1);
+					await holds(RIGHT2, "second");
+					await expect(row(page, "kimi")).toContainText(newer);
+					assert.deepEqual(await live(), before);
+					assert(before.length === 1 && before[0].version === 1 && before[0].secret_hint === "aa11");
+					await sound(page);
+					// The next save changes that same row.
+					await models.press("Enter");
+					await expect(note(page, "kimi")).toContainText("this took its place");
+					await expect(another).toBeVisible();
+					await expect(row(page, "kimi")).not.toContainText("is not saved yet");
+					assert.equal((await live())[0].id, before[0].id);
+					await only("second", "bb22", 2);
+				},
+				async "changed while the list is still being read"() {
+					await fill(RIGHT, "first");
+					await holdNextList(page);
+					await models.press("Enter");
+					await listIsHeld(page);
+					await fill(RIGHT2, "second");
+					await letListGo(page, true);
+					await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(1);
+					await expect(row(page, "kimi").getByRole("button", { name: "Try it and connect" })).toBeVisible();
+					await holds(RIGHT2, "second");
+					await expect(row(page, "kimi")).toContainText(newer);
+					await focused(models);
+					await sound(page);
+					await models.press("Enter");
+					await expect(note(page, "kimi")).toContainText("this took its place");
+					await expect(another).toBeVisible();
+					await only("second", "bb22", 2);
+				},
+				async "an old list is not a reading"() {
+					await fill(RIGHT, "first");
+					await loseNextSave(page);
+					await models.press("Enter");
+					await expect(note(page, "kimi")).toContainText("Try again in a moment");
+					await types(page, key, WRONG);
+					await key.press("Enter");
+					await expect(note(page, "kimi")).toContainText("What you sent before was saved after all");
+					await fill(RIGHT2, "second");
+					await holdNextList(page);
+					await models.press("Enter");
+					await listIsHeld(page);
+					await letListGo(page, false);
+					await expect(note(page, "kimi")).toHaveText(unread);
+					await holds(RIGHT2, "second");
+					// Nothing was changed since, so a real reading ends the form.
+					await press(page, "Read it again");
+					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+					await expect(another).toBeVisible();
+					await expect(models).toHaveCount(0);
+					await only("second", "bb22", 2);
+				},
+				async "unchanged, sent again"() {
+					await fill(RIGHT, "first");
+					await holdNextList(page);
+					await models.press("Enter");
+					await listIsHeld(page);
+					await letListGo(page, false);
+					await expect(note(page, "kimi")).toHaveText(unread);
+					await holds(RIGHT, "first");
+					await press(page, "Try it and connect");
+					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+					await expect(another).toBeVisible();
+					await expect(models).toHaveCount(0);
+					await only("first", "aa11", 1);
+				},
+			};
+			try {
+				for (const run of Object.values(variants)) {
+					await start();
+					await run();
+				}
+			} finally {
+				await cleanKimi(walk);
+			}
+		},
+	},
+	{
+		name: "a late Replace leaves the Replace form that was opened after it",
+		needs: ["a saved key whose list could not be read"],
+		async run(walk) {
+			const { page, flow } = walk;
+			try {
+				await cleanKimi(walk);
+				await flow("settings/ai-keys");
+				await opener(page, "kimi").click();
+				await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
+				await types(page, row(page, "kimi").getByLabel("Models"), "first");
+				await page.keyboard.press("Enter");
+				await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+				await startReplace(page, RIGHT2);
+				await holdNextList(page);
+				await page.keyboard.press("Enter");
+				await listIsHeld(page);
+				await press(page, "Keep the old key");
+				await startReplace(page, RIGHT);
+				await letListGo(page, true);
+				await expect(note(page, "kimi")).toHaveText("Replaced. The new key works.");
+				await expect(row(page, "kimi").getByTestId("aik-hint")).toHaveText("bb22");
+				const field = row(page, "kimi").getByLabel("New key");
+				assert.equal(await field.count(), 1, "the second form is gone");
+				assert((await field.inputValue()) === RIGHT, "what was typed is gone");
+				// Its own finish closes it.
+				await field.press("Enter");
+				await expect(field).toHaveCount(0);
+				await reload(page);
+				await opener(page, "kimi").click();
+				await expect(row(page, "kimi").getByTestId("aik-hint")).toHaveText("aa11");
+				const [now, ...more] = await kimi(walk);
+				assert(more.length === 0 && now.version === 3 && now.secret_hint === "aa11");
+			} finally {
+				await cleanKimi(walk);
+			}
+		},
+	},
+	{
 		name: "whose key answered",
 		needs: ["test and replace"],
 		async run({ page, rows, user, other }) {
@@ -842,10 +1012,18 @@ export const steps: AreaStep[] = [
 			await reload(page);
 			await page.getByTestId("aik-empty").waitFor();
 			assert.notEqual((await order(page))[0], "xai");
-			// The other tester's key is still there. Then this walk's own row goes, so the next one starts clean.
+			// The other tester's key is still there.
 			const [theirs] = await rows`select deleted_at from ai_keys where id=${planted(width)}`;
 			assert.equal(theirs.deleted_at, null);
-			await rows`select ai_key(${walk.other.id},'remove',${JSON.stringify({ id: planted(width) })}::text::jsonb)`;
+		},
+	},
+	{
+		// No `needs`: it also runs when a step before it failed, so the walk at the other width starts clean.
+		name: "the other tester's key goes again",
+		async run(walk) {
+			await cleanPlanted(walk);
+			const [theirs] = await walk.rows`select deleted_at, secret_ciphertext from ai_keys where id=${planted(walk.width)}`;
+			assert(!theirs || (theirs.deleted_at !== null && theirs.secret_ciphertext === null));
 		},
 	},
 ];
@@ -1068,19 +1246,28 @@ require("node:module").syncBuiltinESMExports();`,
 		const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined });
 		stops.push(() => browser.close());
 
+		/** Chat's Settings: the model's name in the list says whose key it uses. Then the chat is there again. */
+		const pickModel = async (page: Page, model: string) => {
+			const settings = page.locator(".coach-head").getByRole("button", { name: "Settings", exact: true });
+			await settings.click();
+			await page.getByRole("combobox", { name: "Model", exact: true }).click();
+			const option = page.locator(`[role=option][data-value="${model}"]`);
+			await expect(option).toHaveText(/your key/);
+			await option.click();
+			await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveAttribute("data-value", model);
+			await settings.click();
+		};
 		const chat: AreaStep = {
 			name: "an answer in chat used the person's key",
 			async run({ page, rows, user }) {
 				const words = `Hello from ${user.email}`;
 				await page.goto(beta + "/chat");
 				await page.locator("[data-component=Composer] textarea").waitFor();
-				const label = page.locator("[data-component=AnswerLabel]");
-				const model = page.locator("[data-component=ModelPicker] select");
-				await expect(model.locator(`option[value="${MODEL}"]`)).toHaveText(/your key/);
-				await model.selectOption(MODEL);
+				const label = page.locator(".coach-used");
+				await pickModel(page, MODEL);
 				await types(page, page.locator("[data-component=Composer] textarea"), words);
 				await page.getByRole("button", { name: "Send", exact: true }).click();
-				await page.getByText("Hello from the stand-in.").waitFor();
+				await page.locator(".tp-msg__text").filter({ hasText: "Hello from the stand-in." }).waitFor();
 				await expect(label).toContainText("your key");
 				if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow chat");
 				const sent = asked.filter((a) => a.words === words);
@@ -1123,11 +1310,11 @@ require("node:module").syncBuiltinESMExports();`,
 				const words = `Hello elsewhere from ${width}`;
 				await page.goto(beta + "/chat");
 				await page.locator("[data-component=Composer] textarea").waitFor();
-				await page.locator("[data-component=ModelPicker] select").selectOption("steady-model");
+				await pickModel(page, "steady-model");
 				await types(page, page.locator("[data-component=Composer] textarea"), words);
 				await page.getByRole("button", { name: "Send", exact: true }).click();
-				await page.getByText("Hello from elsewhere.").waitFor();
-				await expect(page.locator("[data-component=AnswerLabel]").last()).toContainText("your key");
+				await page.locator(".tp-msg__text").filter({ hasText: "Hello from elsewhere." }).waitFor();
+				await expect(page.locator(".coach-used").last()).toContainText("your key");
 				const sent = asked.filter((a) => a.words === words);
 				assert.equal(sent.length, 1);
 				assert.deepEqual(sent[0], { path: `${steady}/v1/chat/completions`, key: RIGHT2, model: "steady-model", words });
@@ -1196,6 +1383,8 @@ require("node:module").syncBuiltinESMExports();`,
 					.catch(() => (problem ||= "no screenshot"));
 				report(`${width} ${step.name}`, problem);
 			}
+			// The steps after a failed one do not run here, so not the last one either.
+			await cleanPlanted(area);
 			await context.close();
 		};
 		await walk(1280, "a");

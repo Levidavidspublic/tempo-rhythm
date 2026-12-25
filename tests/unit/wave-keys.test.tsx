@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { connect, fieldFor, KeyButtons, type Note, Provider, removed, submission, why } from "../../apps/web/components/flow/AiKeys";
+import { connect, fieldFor, KeyButtons, newer, type Note, Provider, removed, submission, why } from "../../apps/web/components/flow/AiKeys";
 import { errorKey, PROVIDER_IDS } from "../../apps/web/components/settings/AiKeys";
 import { chatWithBudget, type UsageRow } from "../../apps/web/lib/ai/budget";
 import { ByokError, checkAddress, checkBaseUrl, PRESETS, userEndpointResolver } from "../../apps/web/lib/ai/byok";
@@ -870,6 +870,10 @@ describe("the page", () => {
     const html = buttons(true);
     expect(html).toContain("Save it as a new key");
     expect(html.indexOf("Try it and connect")).toBeLessThan(html.indexOf("Save it as a new key"));
+  });
+  test("words typed after a send: one sentence says what is saved, and only when that happened", () => {
+    expect(newer({ hint: "aa11", models: ["m1", "m2"] })).toBe("Your key that ends in aa11, for m1, m2, is saved, and what you typed after that is not saved yet.");
+    expect(draw({})).not.toContain("not saved yet");
   });
   test("the replace form says that only the key changes, and which models stay", () => {
     const page = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/AiKeys.tsx"), "utf8");

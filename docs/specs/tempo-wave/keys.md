@@ -172,6 +172,7 @@ The seven older providers keep their addresses. I did not read their documents a
 ## Later: one form, one number
 
 - An open form holds its own number, how often it was sent and whether it was answered (`KeyForm` in `AiKeys.tsx`). Closing it, opening another provider or a finished save ends that form. A late answer may read the list again, and says nothing in the form that is open then.
+- A form ends by itself only when a list was read after its save and nothing in it was changed since it was sent. If something was changed, it stays with every word, and one sentence says what is saved and what is not yet. The next save changes that same row. The form remembers only that something changed, never what.
 - The number changes when a new form opens, and once when the person leaves a conflict with "Save it as a new key". The same button again after a lost answer keeps that number.
 - `add` never changes a row's provider: a known number with another provider answers `changed`, and nothing is written (`20261225130100_keys-provider.sql`). In the first table above, "a changed form" means a form of the same provider.
 - After the person removes a row whose form is still open, that form says "removed somewhere else" when it is sent, and offers "Save it as a new key". Nothing is written until then.
