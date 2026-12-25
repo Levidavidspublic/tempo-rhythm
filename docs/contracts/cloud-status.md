@@ -3,12 +3,12 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 13:08  STATE building
+UPDATED 2026-12-25 13:09  STATE building
 CREDITS 40712 plan left (1780 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   535a0c7b repaired, with the migration (Opus 5.6), second look by Codex gpt-6.3-astra running in the lead's machine, walk next  try 2 of 3
   cloud/capture-small  d0ef3371 repaired (Codex gpt-6.3-astra), final look by Opus 5.6 and the capture walk running, both in the lead's machine  try 3 of 3
-  cloud/guide          799ce670 repaired, real model format in (Codex gpt-6.3-astra), second look by Opus 5.6 running  try 2 of 3
+  cloud/guide          799ce670 second look FAIL 4 (Opus 5.6), last repair running (Codex gpt-6.3-astra)  try 3 of 3
   cloud/agents-b       294c95d6 repaired (Opus 5.6), second look by Codex gpt-6.3-astra and the walk running in the lead's machine  try 2 of 3
   cloud/rooms-small    being built again, smaller, on 20261227130000_rooms-once.sql (Codex gpt-6.3-astra)  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
@@ -36,6 +36,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:09 guide 799ce670: Opus 5.6 FAIL 4: every JPEG of a real browser is refused, so photos and busy screens do not work; 26 of 40 good answers of a model are refused; typing, scrolling and a next page are not noticed; one picture holds $0.10 of the day's $5. Privacy, one send, the body for DeepInfra and the unchanged calls of all others held. Last repair started
+13:09 DECISION guide: hold 3,000 tokens for a picture (your rule 2) in its own file, budget.ts stays as it is
 13:08 agents-b repaired at 294c95d6: each of the 11 faults has a test that failed at e4b673b9 and passes now, 27 to 45 tests, 311 neighbours pass (the builder's own numbers). Second look started
 13:08 WALK capture at d0ef3371, in the lead's machine: exit 0, 206 s, 68 PASS, 0 FAIL
 13:07 habits-small repaired at 535a0c7b with 20261227120000_habits-keep-tick.sql: two lines of flow_habits differ, rights the same, the undo gives the old function back (the builder's own tests; 88 pass). Second look started
