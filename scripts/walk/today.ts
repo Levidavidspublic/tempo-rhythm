@@ -130,6 +130,7 @@ export const steps: AreaStep[] = [
         await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
           values(${user.id},${title + width},'todo','high',${midnight + (i === 4 ? -3 : 0) * 86400000},${i},${i})`;
       }
+      await rows`update tasks set do_on=${shift(date, -3)} where user_id=${user.id} and title=${"Earlier" + width}`;
       const [hidden] =
         await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
         values(${other.id},${"Private" + width},${date},540,25,${meeting},${meeting + 1500000},'focus','planned','user',1,1) returning id`;
@@ -461,9 +462,10 @@ export const steps: AreaStep[] = [
         )[0].due_at;
       const before = await due();
       const planned = async () => (await rows`select do_on::text as day from tasks where user_id=${user.id} and title=${"Earlier" + width}`)[0].day;
-      await rows`update tasks set do_on='2026-01-01' where user_id=${user.id} and title=${"Earlier" + width}`;
+      const original = await planned();
+      assert(original);
       const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,do_on,created_at,updated_at)
-        values(${user.id},'Changed','todo','high',${before},'2026-01-01',1,1) returning id`;
+        values(${user.id},'Changed','todo','high',${before},${original},1,1) returning id`;
       await button("Start fresh").click();
       await button("Undo start fresh").waitFor();
       assert.equal(await planned(), null);
@@ -479,7 +481,7 @@ export const steps: AreaStep[] = [
         .locator(".day-later")
         .getByText("Earlier" + width, { exact: true })
         .waitFor({ state: "attached" });
-      assert.equal(await planned(), "2026-01-01");
+      assert.equal(await planned(), original);
       assert.equal(await due(), before);
     },
   },
@@ -1320,6 +1322,9 @@ export const steps: AreaStep[] = [
       const [saved] = await rows`select do_on::text as day,due_at from tasks where user_id=${user.id} and id=${accepted.data.savedId}`;
       assert.equal(saved.day, today);
       assert.equal(saved.due_at, null);
+      await flow("plan");
+      await expect(page.locator("#plan-pick-" + accepted.data.savedId)).toHaveCount(1);
+      await expect(page.locator("#plan-pick-" + task.id)).toHaveCount(0);
       await flow("today");
       const line = page.locator('[data-task="' + task.id + '"]');
       await expect(page.locator('[data-task="' + accepted.data.savedId + '"]')).toBeVisible();
@@ -1336,7 +1341,7 @@ export const steps: AreaStep[] = [
       await expect(line).toHaveCount(0);
       assert.equal((await read()).day, tomorrow);
       assert.equal(Number((await read()).due_at), due);
-      await button("Bring to today").click();
+      await page.locator("output").getByRole("button", { name: "Bring to today" }).click();
       await expect(line).toBeVisible();
       assert.equal((await read()).day, today);
       assert.equal(Number((await read()).due_at), due);

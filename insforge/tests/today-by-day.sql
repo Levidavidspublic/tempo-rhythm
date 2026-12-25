@@ -17,6 +17,7 @@ declare
   r record;
   morning text;
 begin
+  insert into auth.users(id,email) values(b,b::text||'@example.invalid');
   foreach z in array array['Asia/Jerusalem','Asia/Kathmandu','America/New_York'] loop
     a := gen_random_uuid();
     insert into auth.users(id,email) values(a,a::text||'@example.invalid');
@@ -30,10 +31,45 @@ begin
     end loop;
     assert result#>>'{tasks,-1,title}'='9/9';
     assert public.flow_today(b,'open_day',jsonb_build_object('date',d,'browserZone',z)) @> '{"tasks":[],"later":[]}';
+    -- A saved block clock must not override the local dates of tasks.
+    insert into public.day_plans(user_id,local_date,timezone,status,mode,mood,top_task_ids,created_at,updated_at)
+      select a,d,'America/Los_Angeles','draft','small',1,array[id],1,1
+        from public.tasks where user_id=a and title='9/9';
+    result := public.flow_today(a,'open_day',jsonb_build_object('date',d,'browserZone',z));
+    assert result#>>'{tasks,0,title}'='9/9' and result#>>'{plan,mode}'='small';
+    assert result->'tasks' @> '[{"title":"1/0"}]' and not result->'tasks' @> '[{"title":"1/9"}]';
     update public.tasks set status='cancelled' where user_id=a and title not in ('0/1','1/9','1/0','9/9');
     morning := public.reach_morning(a,d,z,0);
     assert morning like '%0/1%' and morning like '%1/0%' and morning like '%9/9%' and morning not like '%1/9%', morning;
     assert public.reach_morning(b,d,z,0) not like '%0/1%';
   end loop;
+end $$;
+-- Keep enough daylight for three suggestions regardless of the host clock.
+do $$
+declare
+  z text := case when extract(hour from now() at time zone 'UTC') < 12 then 'Asia/Kathmandu' else 'America/New_York' end;
+  d date := (now() at time zone z)::date;
+  a uuid := gen_random_uuid();
+  args jsonb := jsonb_build_object('date',d,'browserZone',z);
+  ideas jsonb;
+  due bigint := extract(epoch from ((d+3+time '17:45') at time zone z))*1000;
+  undo bigint;
+begin
+  insert into auth.users(id,email) values(a,a::text||'@example.invalid');
+  insert into public.tasks(user_id,title,status,priority,do_on,due_at,created_at,updated_at) values
+    (a,'Later','todo','high',d+1,null,1,1),
+    (a,'First','todo','low',d,due,2,2),
+    (a,'Loose','todo','high',null,null,3,3),
+    (a,'Earlier','todo','high',d-1,due,4,4);
+  ideas := public.flow_today(a,'suggest_day',args)->'proposals';
+  assert ideas#>>'{0,title}'='First' and ideas#>>'{1,title}'='Loose' and not ideas @> '[{"title":"Later"}]';
+  update public.tasks set do_on=d+1 where user_id=a and title='First';
+  ideas := public.flow_today(a,'suggest_day',args)->'proposals';
+  assert not ideas @> '[{"title":"First"}]';
+  assert public.flow_today(a,'start_fresh',args) @> '{"moved":1}';
+  assert (select do_on is null and due_at=due from public.tasks where user_id=a and title='Earlier');
+  select until_ms into undo from public.today_fresh where user_id=a;
+  assert public.flow_today(a,'start_fresh',args||jsonb_build_object('undo',undo)) @> '{"moved":1,"skipped":0}';
+  assert (select do_on=d-1 and due_at=due from public.tasks where user_id=a and title='Earlier');
 end $$;
 rollback;
