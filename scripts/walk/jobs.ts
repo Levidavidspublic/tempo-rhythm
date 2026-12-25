@@ -458,11 +458,12 @@ export const steps: AreaStep[] = [
           expect(answer).toEqual({ error: "missing" });
         }
       const [room] = await rows`select id from rooms where user_id=${user.id} and title=${`Market ${width}`}`;
-      const [{ answer }] = await rows`select flow_jobs(${other.id}, '_team', jsonb_build_object('room',${room.id}::text,'key','x')) as answer`;
+      const key = crypto.randomUUID();
+      const [{ answer }] = await rows`select flow_jobs(${other.id}, '_team', jsonb_build_object('room',${room.id}::text,'key',${key}::text)) as answer`;
       expect(answer).toEqual({ error: "missing" });
       // The private operations are closed to every browser, also to the owner's.
       for (const op of ["_team", "_team_start"])
-        expect((await api("jobs", op, { room: room.id, key: "x" })).data.error).toBe("validation");
+        expect((await api("jobs", op, { room: room.id, key })).data.error).toBe("validation");
       await page.reload();
       await team(walk).waitFor();
     },
