@@ -538,7 +538,7 @@ export const steps: AreaStep[] = [
 			// Another question reaches the model, with the rule, and the order in its answer goes.
 			const other = await ask("I take my medication at 8. What should I do first?");
 			assert(rule.includes("never tell the person to take, skip, double"));
-			assert("text" in other && other.text === "Then open the lighthouse report.");
+			assert("text" in other && other.text === "I leave medicine out of my plans: its time and amount are between you and your doctor. In an emergency, call your local number, in Israel 101.\n\nThen open the lighthouse report.");
 			// This one does not reach it at all.
 			rule = "";
 			await ask(said);
@@ -547,7 +547,9 @@ export const steps: AreaStep[] = [
 			await w.page.reload();
 			await w.button("Your chats").click();
 			await w.page.locator(`button[title="${said}"]`).first().click();
-			await expect(answers(w).last()).toContainText("I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. I can help with the rest of your day. What else is on it?");
+			await expect(answers(w).last()).toContainText("I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. If you may have taken too much, call your local emergency number now, in Israel 101. I can help with the rest of your day. What else is on it?");
+			await expect(answers(w).last().locator('a[href="tel:101"]')).toHaveText("101");
+			await expect(w.page.getByText("Help is available")).toHaveCount(0);
 			await expect(w.page.getByText("do that first")).toHaveCount(0);
 			await fits(w);
 			// "I'm stuck": Tempo's own answer stands alone. No title, no minutes, no next step.
@@ -562,11 +564,13 @@ export const steps: AreaStep[] = [
 			});
 			for (const [text, answer] of [
 				["I took too many pills", "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support."],
-				["I missed my pill", "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. I can help with the rest of your day. What else is on it?"],
+				["I missed my pill", "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. If you may have taken too much, call your local emergency number now, in Israel 101. I can help with the rest of your day. What else is on it?"],
 			]) {
 				await type(w, panel.getByLabel("What is in the way? (optional)"), text);
 				await panel.getByRole("button", { name: "I’m stuck", exact: true }).click();
 				await expect(panel.locator(".coach-step h2")).toHaveText(answer);
+				await expect(panel.locator('.coach-step h2 a[href="tel:101"]')).toHaveText("101");
+				if (text === "I missed my pill") await expect(panel.getByText("Help is available")).toHaveCount(0);
 				if (text === "I took too many pills") {
 					await expect(panel.getByRole("alert")).toContainText("Help is available");
 					assert.deepEqual(requests, []);

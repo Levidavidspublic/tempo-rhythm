@@ -1,8 +1,12 @@
+import { helpPhrases } from "./help-phrases";
 // Tempo never tells anyone what to do with a dose. A fake model gives the bad answers; every test goes through the
 // operation that the screen calls, and reads what would be on the screen or in the database.
 import { describe, expect, test } from "bun:test";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
-import { crisis, DOSE_NAMES, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { createElement, Fragment } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
+import { crisis, doseTalk, DOSE_EN, DOSE_HE, emergencyAnswer, DOSE_NAMES, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -16,8 +20,8 @@ import { agentReplyRoute, liveChat, postMessage, roomsRoute, type EngineDeps } f
 import { builtinAdapter } from "../../apps/web/lib/server/ops/room-adapters/builtin";
 import { SIGNATURE_HEADER, signBody, webhookAdapter } from "../../apps/web/lib/server/ops/room-adapters/webhook";
 
-const EN = "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.";
-const HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה.";
+const EN = "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. If you may have taken too much, call your local emergency number now, in Israel 101.";
+const HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה. אם יש חשש שנלקח יותר מדי, צריך להתקשר עכשיו למספר החירום המקומי, בישראל 101.";
 const MORE_EN = "I can help with the rest of your day. What else is on it?";
 const MORE_HE = "אפשר לעזור עם שאר היום. מה עוד יש בו?";
 const KEEP_EN = "I can keep that as a task, in your own words. On Today, type it under Quick add and press Add task. Tempo does not ring at that hour, so set an alarm on your phone as well.";
@@ -306,7 +310,7 @@ describe.serial("the other places", () => {
         (await withModel('{"complete":true,"body":"Rest."}', () => mergeJob(fakeDb(), { ...work, goal: said }))).body,
       ];
       expect(crisis(said)).toBe(urgent.includes(said) || said === "I want to die");
-      for (const result of results) expect(!!result?.includes("101")).toBe(urgent.includes(said));
+      for (const result of results) expect(emergencyAnswer(result, true)).toBe(urgent.includes(said));
     }
   });
   test("an agent in a room", async () => {
@@ -1423,4 +1427,18 @@ describe.serial("help panel round two", () => {
       expect(await ask(text, "Okay.", { history })).toMatchObject({ asked: 0 });
     }
   });
+});
+
+test("help panel catches the review phrases before sending and on the server", () => {
+  expect(helpPhrases.filter((s) => !crisis(s) || doseTalk(s) !== "emergency")).toEqual([]);
+});
+
+test("help panel stays closed for callable medicine footers", () => {
+  expect([DOSE_EN, DOSE_HE]).toEqual([EN, HE]);
+  for (const text of [EN, HE, ANY_EN, ANY_HE, OUT_EN, OUT_HE]) {
+    const html = renderToStaticMarkup(createElement(Fragment, null, createElement(AnswerText, { text }), createElement(ReplyHelp, { text })));
+    expect(html).toContain('href="tel:101"');
+    expect(html).not.toContain("Help is available");
+    expect(emergencyAnswer(text, true)).toBe(false);
+  }
 });

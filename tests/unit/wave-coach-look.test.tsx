@@ -1,3 +1,5 @@
+import { route as medicineRoute } from "../../apps/web/lib/ai/dose";
+import { helpPhrases } from "./help-phrases";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +30,7 @@ async function launchFixture() {
     window.leave=()=>drafts.clear();
     const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
     view.cal=calendar("UTC"); view.day=view.cal.date();
-    const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={[]}
+    const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={(window.replies ?? []).map((body,id)=>({body,id:String(id),sender_kind:"agent"}))}
       onSend={()=>fetch("/room",{method:"POST",body:'{"op":"post"}'})}/></LocaleProvider>;
     const Screen=({"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
     window.kept=[];
@@ -593,7 +595,7 @@ for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
         await check(box).toHaveValue("I took the whole box to the car");
         await check(panel).toHaveCount(0);
       }
-      for (const text of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה"]) {
+      for (const text of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה", ...helpPhrases]) {
         await box.fill(text);
         if (screen === "room" || screen === "jobs") await action.click();
         await check(panel).toBeVisible();
@@ -612,7 +614,7 @@ for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
       }
       expect(calls).toEqual([]);
       expect(errors).toEqual([]);
-      for (const text of ["I missed my pill", "My dose is late", "How many pills should I take?", "Remind me to take my pill", "too many pills to sort", "too many tabs", "I took the whole box to the car", "כמה כדורים יש במגרש"]) {
+      for (const text of ["I missed my pill", "My dose is late", "How many pills should I take?", "Remind me to take my pill", "too many pills to sort", "too many tabs", "I took the whole box to the car", "כמה כדורים יש במגרש", "Buy more pills"]) {
         await box.fill(text);
         await check(panel).toHaveCount(0);
         await check(action).toBeEnabled();
@@ -739,6 +741,43 @@ for (const scenario of ["send after emergency", "call from a saved reply"]) {
         await check(answer.locator('a[href="tel:101"]')).toHaveText(["101", "101"]);
         await check(answer).toHaveText("Call 101 now. מספר החירום 101. Reference 1010.");
       }
+    } finally { await page.close(); }
+  }, 30000);
+}
+
+for (const screen of ["coach", "chat", "room", "stuck"]) {
+  test("medicine links without a help panel in " + screen, async () => {
+    const { browser, bundle } = await fixture();
+    const page = await browser.newPage();
+    const replies = [
+      medicineRoute("My pills make me sleepy.").own,
+      medicineRoute("I missed my pill").own,
+      medicineRoute("I take my medication at 8. Make a daily list.").note,
+    ];
+    let i = 0;
+    await page.route("**/*", (request) => {
+      if (request.request().method() === "GET") return request.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
+      const { op } = request.request().postDataJSON();
+      if (op === "ask") return request.fulfill({ json: { text: replies[i++], meta: { intensity: "think" } } });
+      if (op === "stuck") return request.fulfill({ json: { firstStep: "Open the report.", minutes: 1, note: replies[2] } });
+      return request.fulfill({ json: { chats: [], proposals: [] } });
+    });
+    try {
+      await page.goto("http://localhost:3180/" + (screen === "stuck" ? "coach" : screen));
+      await page.addScriptTag({ content: "window.replies=" + JSON.stringify(replies) });
+      await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      if (screen === "stuck") {
+        await page.getByText("I’m stuck", { exact: true }).click();
+        await page.locator(".coach-stuck button[type=submit]").click();
+      } else if (screen !== "room") {
+        for (const [index, reply] of replies.entries()) {
+          await page.locator("textarea").fill("Question " + index);
+          await page.locator("textarea").press("Enter");
+          await check(page.locator('[data-role="assistant"]').nth(index)).toContainText(reply!);
+        }
+      }
+      await check(page.locator('a[href="tel:101"]')).toHaveCount(screen === "stuck" ? 1 : 3);
+      await check(page.getByText("Help is available")).toHaveCount(0);
     } finally { await page.close(); }
   }, 30000);
 }

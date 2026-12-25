@@ -1,3 +1,4 @@
+import { helpPhrases } from "./help-phrases";
 // The look of Today: the coach's word, three things, one small step and the wooden rule.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1708,7 +1709,7 @@ describe("Today and the menu are one page", () => {
 
 test("help panel before asking for a step on Today", async () => {
   const failures = [];
-  for (const title of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה"]) {
+  for (const title of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה", ...helpPhrases]) {
     const { page, button, close } = await show({ only: [title] });
     await button("I'm stuck").click();
     const calls = await page.evaluate(() => (window as Win).log.filter((s: string) => s === "coach:stuck"));
