@@ -447,9 +447,8 @@ export const steps: AreaStep[] = [
 			await page.keyboard.type("Water herbs", { delay: 30 });
 			await page.getByRole("checkbox", { name: "Water herbs" }).check();
 			await button("Move block 2").dragTo(button("Move block 1"));
-			await page
-				.getByLabel("Link a page")
-				.selectOption({ label: "Garden " + width });
+			await page.getByLabel("Link a page").click();
+			await page.getByRole("option", { name: "Garden " + width, exact: true }).click();
 			await button("Save page").click();
 			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
 			await page.reload();
@@ -539,7 +538,8 @@ export const steps: AreaStep[] = [
 				if (key === "Enter") await page.keyboard.press(key);
 				else await page.keyboard.type(key, { delay: 30 });
 			}
-			await page.getByLabel("Link a page").selectOption({ label: "Garden " + width });
+			await page.getByLabel("Link a page").click();
+			await page.getByRole("option", { name: "Garden " + width, exact: true }).click();
 			await write(page.getByLabel("Inline task", { exact: true }), "Call");
 			await button("Insert").click();
 			await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();

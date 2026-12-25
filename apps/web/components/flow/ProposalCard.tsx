@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
 import { clock, minutes, shift, type calendar } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -243,15 +245,17 @@ export function ProposalCard({
   const steps = Array.isArray(payload.checklist) ? payload.checklist : [];
   const changed = proposal.kind === "page" && !!payload.noteId;
   return (
-    <section
-      className="proposal-card"
+    <Card
+      asChild
+      className="proposal-card gap-3 px-5"
       aria-label={title}
       data-component="ProposalCard"
       data-kind={proposal.kind}
       data-status={status}
     >
-      <div>
-        <small>{changed ? "Change to a page" : kinds[proposal.kind]}</small>
+      <section>
+      <div className="grid justify-items-start gap-1">
+        <Badge variant="secondary">{changed ? "Change to a page" : kinds[proposal.kind]}</Badge>
         <h3 dir="auto">{title}</h3>
         {line && <p>{line}</p>}
         {proposal.why && (
@@ -316,6 +320,7 @@ export function ProposalCard({
           <Button onClick={() => run(() => decide("undo"))}>Undo</Button>
         </div>
       )}
-    </section>
+      </section>
+    </Card>
   );
 }
