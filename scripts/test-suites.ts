@@ -68,12 +68,12 @@ const browserSuites = [
 ];
 const unitFiles = unitTestFiles.filter((path) => !BROWSER_SUITE.test(path));
 
-const listed = Bun.spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.browser.*"], { cwd: root });
+const listed = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.browser.*"], { cwd: root });
 if (!listed.success) {
   console.error("git cannot name the browser files of this repo");
   process.exit(2);
 }
-const forgotten = [...new Set(listed.stdout.toString().split("\n"))]
+const forgotten = [...new Set(listed.stdout.toString().split("\0"))]
   .filter((path) => /\.browser\.[mc]?[jt]sx?$/.test(path) && existsSync(`${root}/${path}`))
   .filter((path) => !COMPONENT_BROWSER_SUITES.includes(`./${path}`) && !(path in NOT_RUN_BROWSER_FILES));
 if (forgotten.length > 0) {
