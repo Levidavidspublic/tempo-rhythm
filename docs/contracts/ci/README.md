@@ -61,3 +61,28 @@ From 25 December until the plan is bigger. Machine hours on the hosting plan are
 - No environment, no sign-in, no key on it. A private repo works too: the commits come from the build machine, so the checking machine never talks to GitHub.
 - Change the machine's id in `wake.sh`, and in `run.sh` the commands, the ports, the known failures and the names in the last list. Everything else stays.
 - Prove it once: run it on a commit your old checks have already judged, and compare line by line. Then run it on a commit that must fail.
+
+## Faster: parts beside each other (25 December)
+
+Branch `fix/tempo-fast-checks`. Measured on the desktop, same code (`fce7b6e`):
+
+| | Before | After |
+|---|---|---|
+| Whole check | 1,077 s | **289 s** alone, 369 s with another check beside it and one part repeated |
+| Tests | 280 s, one suite after another | 88 s |
+| Walk | 822 s, one step after another | 279 s with its build, ten parts beside each other |
+| Steps | 580 PASS | 580 PASS |
+| Different test names | 6,020 | the same 6,020 |
+
+How it was found: the walk takes a picture after every step, so the times of those files are a ready-made profile. The page editor was 40% of the walk, and the machine used three of its sixteen threads.
+
+What did not work, so that nobody tries it again:
+1. **Each part with its own build:** eleven builds at once, load 58, memory full. Now one build, read only, and a private network for each part, so that all can use the same ports.
+2. **Eleven parts at once:** steps timed out that are fine. Now seven places (`CI_SLOTS`) for all tests and walks together, the longest first, started three seconds apart.
+3. **One part for each screen width:** the privacy steps at 390 look for what the other person saved at 1280. Split by width they have nothing to look for. The step list caught it. Now each part walks both widths.
+
+Rules that keep it honest:
+- `TEMPO_WALK_LIST=1` prints every step of the commit. Each one needs its own PASS at its own width. One missing step is a FAIL.
+- A part that fails runs again, whole and alone. If it fails again, the check fails.
+- After a failed test the whole old test command runs, alone, and decides.
+- What the parts no longer see: an effect of one area on another in the same session. So the old way, one after another, runs once a day on the newest wave commit, with `CI_WHOLE=1`.
