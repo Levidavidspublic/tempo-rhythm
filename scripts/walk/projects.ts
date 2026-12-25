@@ -292,6 +292,7 @@ function quickSteps(project: boolean): AreaStep[] {
         await expect(walk.button("Add task")).toBeDisabled();
         assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
         await page.reload();
+        await f.locked(words);
         await f.uncertain(words);
         assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
         holdLookup = false;
@@ -364,6 +365,7 @@ function quickSteps(project: boolean): AreaStep[] {
         }
         await f.done(words);
         assert.equal(await f.read(words), id);
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 1);
         assert.equal(offeredAdd, false);
         assert.deepEqual(posts, [id, id]);
       } finally { await page.unroute(match, handler); }
