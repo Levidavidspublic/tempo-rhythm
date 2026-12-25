@@ -450,7 +450,7 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
         <p role="alert">The time changed in another tab. Reload to see the new time.</p>
       )}
       {told === "moved" && !failure && <output>Time moved.</output>}
-      {told === "back" && !failure && <output>Not moved. You let go outside the day.</output>}
+      {told === "back" && <output>Not moved. You let go outside the day.</output>}
       {!split && before}
       <div className="rule-parts" ref={places}>
         {parts.map((part) => (

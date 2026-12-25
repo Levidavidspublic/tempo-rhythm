@@ -570,6 +570,11 @@
 .tf[data-tempo-flow] .rule-list .rule-item {
   min-height: 52px;
 }
+/* In a list the handle is only pressed, so a finger on it still scrolls the page. */
+.tf[data-tempo-flow] :is(.rule-list, .rule-earlier) .rule-handle {
+  touch-action: auto;
+  cursor: pointer;
+}
 .tf[data-tempo-flow] .rule-earlier {
   margin-block-start: 6px;
 }
