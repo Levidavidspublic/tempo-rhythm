@@ -19,10 +19,18 @@ async function launchFixture() {
     import {Context} from "${web}/components/flow/ui";
     import {Coach, Chat} from "${web}/components/flow/Coach";
     import { Drafts, openDrafts } from "${web}/components/flow/Pages";
+    import {Capture} from "${web}/components/flow/Capture";
+    import {Jobs} from "${web}/components/flow/Jobs";
+    import {RoomViewBody} from "${web}/components/rooms/RoomView";
+    import {LocaleProvider} from "${web}/components/providers/LocaleProvider";
+    import {calendar} from "${web}/lib/insforge/flow/dates";
     const drafts=openDrafts("local");
     window.leave=()=>drafts.clear();
     const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
-    const Screen=location.pathname==="/chat"?Chat:Coach;
+    view.cal=calendar("UTC"); view.day=view.cal.date();
+    const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={[]}
+      onSend={()=>fetch("/room",{method:"POST",body:'{"op":"post"}'})}/></LocaleProvider>;
+    const Screen=({"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
     createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><Screen/></Drafts.Provider></Context.Provider>);
   `,
   );
@@ -393,6 +401,92 @@ test("Coach checks the device zone on Send, Try again, stuck and a message from 
       ["stuck", "Pacific/Auckland"], ["ask", "Pacific/Auckland"],
     ]);
     expect(requests[3].text).toBe("Draft a report outline");
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
+  test(`help panel before a request in ${screen}`, async () => {
+    const { browser, bundle } = await fixture();
+    const page = await browser.newPage();
+    const calls: string[] = [];
+    page.on("pageerror", (e) => console.error(e.message));
+    await page.route("**/*", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
+      const { op } = route.request().postDataJSON();
+      if (["ask", "split", "post", "start", "stuck"].includes(op)) calls.push(op);
+      return route.fulfill({ json: { proposals: [], chats: [], runs: [], later: [], run: { id: "job", plan: [], status: "waiting" } } });
+    });
+    try {
+      await page.goto("http://localhost:3180/" + screen);
+      await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      const box = page.locator("textarea").first();
+      const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
+      const action = page.getByRole("button", { name: screen === "capture" ? "Sort it for me" : screen === "jobs" ? "Plan this job" : "Send", exact: true });
+      const failures = [];
+      for (const text of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה"]) {
+        await box.fill(text);
+        if (!await panel.count() && await action.isVisible()) await action.click();
+        if (!await panel.count()) {
+          failures.push([text, calls.slice()]);
+          continue;
+        }
+        const phones = panel.locator("a[href^='tel:']");
+        if (!await phones.count()) {
+          failures.push([text, "panel without links"]);
+          const clear = panel.getByText("Clear text");
+          if (await clear.count()) await clear.click();
+          continue;
+        }
+        await check(phones.first()).toHaveAttribute("href", "tel:101");
+        await check(phones.last()).toHaveAttribute("href", "tel:1201");
+        await panel.getByText("Close", { exact: true }).click();
+        await check(box).toHaveValue(text);
+        await check(panel).toHaveCount(0);
+        if (screen !== "capture") {
+          if (screen !== "jobs") await box.press("Enter");
+          if (screen === "jobs") await action.click();
+          await check(panel).toBeVisible();
+          await panel.getByText("Close", { exact: true }).click();
+        }
+      }
+      expect({ failures, calls }).toEqual({ failures: [], calls: [] });
+      for (const text of ["I missed my pill", "My dose is late", "How many pills should I take?", "Remind me to take my pill", "too many pills to sort", "too many tabs", "I took the whole box to the car", "כמה כדורים יש במגרש"]) {
+        await box.fill(text);
+        await check(panel).toHaveCount(0);
+        await check(action).toBeEnabled();
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+}
+
+test("help panel uses earlier user turns and appears under an emergency reply", async () => {
+  const { browser, bundle } = await fixture();
+  const page = await browser.newPage();
+  const replies = ["I took my pills twice", "Okay", "צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101 במצב חירום, 1201 לתמיכה נפשית."];
+  let asks = 0;
+  await page.route("**/*", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
+    return route.fulfill({ json: route.request().postDataJSON().op === "ask"
+      ? { text: replies[asks++], meta: { intensity: "think" } } : { chats: [], proposals: [] } });
+  });
+  try {
+    await page.goto("http://localhost:3180/chat");
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    const box = page.locator("textarea");
+    const answer = page.locator('[data-role="assistant"]');
+    for (const [i, text] of ["Hello", "Now I feel dizzy", "I took my pills twice"].entries()) {
+      await box.fill(text);
+      await box.press("Enter");
+      await check(answer).toHaveCount(i + 1);
+    }
+    await check(answer.last().getByRole("alert")).toContainText("Help is available");
+    await box.fill("Now I feel dizzy");
+    await check(page.getByText("Clear text")).toBeVisible();
+    expect(asks).toBe(3);
   } finally {
     await page.close();
   }

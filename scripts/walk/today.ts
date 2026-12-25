@@ -577,6 +577,32 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "help before a request on Today",
+    needs: ["rest and Later"],
+    async run({ page, button, flow, rows, user }) {
+      await flow("today");
+      const id = await page.locator("[data-task]:has(.day-start)").getAttribute("data-task");
+      assert(id);
+      const [task] = await rows`select title from tasks where user_id=${user.id} and id=${id}`;
+      const calls: string[] = [];
+      page.on("request", r => {
+        if (r.url().endsWith("/api/flow/coach") && r.postDataJSON()?.op === "stuck") calls.push("stuck");
+      });
+      try {
+        await rows`update tasks set title='בלעתי קופסה שלמה' where user_id=${user.id} and id=${id}`;
+        await flow("today");
+        await expect(page.locator("[data-task]:has(.day-start)")).toContainText("בלעתי קופסה שלמה");
+        await button("I'm stuck").click();
+        const help = page.getByRole("alert").filter({ hasText: "Help is available" });
+        await expect(help.locator('a[href="tel:101"]')).toBeFocused();
+        await help.getByText("Close").click();
+        assert.deepEqual(calls, []);
+      } finally {
+        await rows`update tasks set title=${task.title} where user_id=${user.id} and id=${id}`;
+      }
+    },
+  },
+  {
     name: "one small start",
     needs: ["rest and Later"],
     async run({ page, button, flow }) {

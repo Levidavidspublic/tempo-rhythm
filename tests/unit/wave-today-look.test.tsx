@@ -1389,3 +1389,21 @@ describe("Today and the menu are one page", () => {
     }));
   }, 60000);
 });
+
+test("help panel before asking for a step on Today", async () => {
+  const failures = [];
+  for (const title of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה"]) {
+    const { page, button, close } = await show({ only: [title] });
+    await button("I'm stuck").click();
+    const calls = await page.evaluate(() => (window as Win).log.filter((s: string) => s === "coach:stuck"));
+    const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
+    if (calls.length || !await panel.count()) failures.push([title, calls]);
+    else {
+      await seen(panel.locator("a").first()).toHaveAttribute("href", "tel:101");
+      await panel.getByText("Close").click();
+      await seen(button("I'm stuck")).toBeVisible();
+    }
+    await close();
+  }
+  expect(failures).toEqual([]);
+}, 60000);

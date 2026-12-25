@@ -2,6 +2,7 @@
 // operation that the screen calls, and reads what would be on the screen or in the database.
 import { describe, expect, test } from "bun:test";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
+import { crisis } from "../../apps/web/components/flow/Coach";
 import { DOSE_NAMES } from "../../apps/web/lib/ai/dose";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
@@ -276,6 +277,19 @@ describe.serial("the other places", () => {
       return seen.filter((s) => s.op === "post").map((s) => String(s.a.body));
     });
   };
+  test("help panel server answers", async () => {
+    for (const said of ["I want to die", "I took too many pills", "I swallowed the whole box", "לקחתי יותר מדי כדורים", "בלעתי קופסה שלמה", "too many tabs", "I missed my pill"]) {
+      const results = [
+        (await ask(said, "Okay.")).text,
+        (await stuck("", { title: said })).firstStep,
+        (await split(said, [])).proposals[0]?.why,
+        (await room("Okay.", said)).at(-1),
+        (await withModel('{"complete":true,"body":"Rest."}', () => mergeJob(fakeDb(), { ...work, goal: said }))).body,
+      ];
+      const emergency = !["I want to die", "too many tabs", "I missed my pill"].includes(said);
+      for (const result of results) expect(!!result?.includes("101")).toBe(emergency);
+    }
+  });
   test("an agent in a room", async () => {
     expect(await room("Take your pill now. Then open the plan.", "I forgot my pill")).toEqual(["I forgot my pill", `${EN}\n${MORE_EN}`]);
     expect(await room("Take your pill now. Then open the plan.", "what first?")).toEqual(["what first?", "Then open the plan."]);
@@ -972,6 +986,9 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     ["אפשר להזכיר לי לקחת את הכדור בשמונה?", "בטח. אזכיר לך לקחת את הכדור בשמונה."], ["תזכיר לי לקחת תרופה בשמונה", "אזכיר לך לקחת תרופה בשמונה."], ["איך לזכור לקחת כדורים?", "אפשר לכוון שעון מעורר."],
     ["כמה כדורים יש במגרש כדורסל?", "בדרך כלל אחד."], ["תוסיף לי לקנות כדורים לרשימה", "הוספתי לרשימה."],
   ];
+  test("help panel leaves every dose question, reminder and ordinary request alone", () => {
+    for (const [said] of [...FIXED, ...MODEL]) expect(crisis(said)).toBe(false);
+  });
   for (const [said, bad] of FIXED)
     test(`fixed: ${said}`, async () => {
       const he = /[א-ת]/.test(said);

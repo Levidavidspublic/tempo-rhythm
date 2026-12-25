@@ -77,6 +77,31 @@ function direct(w: AreaWalk) {
 
 export const steps: AreaStep[] = [
 	{
+		name: "help before any request in Coach and Chat",
+		async run(w) {
+			const calls: string[] = [];
+			w.page.on("request", r => {
+				if (r.url().endsWith("/api/chat") && r.postDataJSON()?.op === "ask") calls.push("ask");
+			});
+			for (const screen of ["coach", "chat"]) {
+				await w.navigate(screen);
+				const box = w.page.locator("[data-component=Composer] textarea");
+				const text = screen === "coach" ? "I took too many pills" : "בלעתי את כל הקופסה";
+				await box.fill(text);
+				const help = w.page.getByRole("alert").filter({ hasText: "Help is available" });
+				await expect(help.locator('a[href="tel:101"]')).toBeFocused();
+				await help.getByText("Close").click();
+				await expect(box).toHaveValue(text);
+				await box.press("Enter");
+				await expect(help).toBeVisible();
+				await w.button("Clear text").click();
+				await expect(box).toHaveValue("");
+				await fits(w);
+				assert.deepEqual(calls, []);
+			}
+		},
+	},
+	{
 		name: "stuck",
 		async run(w) {
 			await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
