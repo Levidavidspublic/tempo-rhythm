@@ -1,9 +1,9 @@
 // Tests of the reach area. Its wave 1 branch adds to this file.
 // The rules themselves run on a real Postgres: apps/web/lib/reach/flow-reach.sql.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { type Browser, type BrowserContext, chromium } from "@playwright/test";
+import type { Browser, BrowserContext } from "@playwright/test";
 import { createECDH, randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
@@ -22,6 +22,7 @@ import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
 import { betaSignOutPath, sameOriginSignOut } from "../../apps/web/lib/surface";
 import { betaProxy } from "../../apps/web/proxy";
 import { announceJob, reach, reachTick, SERVER } from "../../apps/web/lib/server/ops/flow/reach";
+import { launchChrome } from "./launch-chrome";
 
 // What a browser does with the message. It comes with web-push.
 const ece = createRequire(
@@ -420,9 +421,8 @@ describe("two people in one browser", () => {
         return new Response("<!doctype html><title>Tempo</title><script src=/push.js></script>", { headers: { "content-type": "text/html" } });
       },
     });
-    const executablePath = [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync);
     // The full Chrome without a window. The smaller headless shell cannot show notifications.
-    chrome = await chromium.launch({ executablePath, args: ["--no-sandbox", "--headless=new"], ignoreDefaultArgs: ["--headless", "--headless=old"] });
+    chrome = await launchChrome({ args: ["--no-sandbox", "--headless=new"], ignoreDefaultArgs: ["--headless", "--headless=old"] });
   }, 60_000);
   afterAll(async () => {
     await chrome?.close();
@@ -489,20 +489,25 @@ describe("two people in one browser", () => {
       devtools.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => registrations[0] && found(registrations[0].registrationId))
     );
     await devtools.send("ServiceWorker.enable");
+    // Chrome says when the worker has finished with the message. Asking for the notifications before that can lose
+    // one for good: Chrome shows it, but its list stays empty.
+    const finished = new Promise<void>((done) =>
+      devtools.on("BackgroundService.backgroundServiceEventReceived", ({ backgroundServiceEvent }) => {
+        if (backgroundServiceEvent.eventName === "Push event completed") done();
+      })
+    );
+    await devtools.send("BackgroundService.setRecording", { shouldRecord: true, service: "pushMessaging" });
+    await devtools.send("BackgroundService.startObserving", { service: "pushMessaging" });
     // A message that was already on its way, even one that carries A's words.
     await devtools.send("ServiceWorker.deliverPushMessage", {
       origin: site.url.href,
       registrationId: await registered,
       data: JSON.stringify({ id: "m1", body: words, url: "/tracking" }),
     });
+    await finished;
     const shown = await page.evaluate(async () => {
-      const registration = await navigator.serviceWorker.ready;
-      for (let i = 0; i < 100; i++) {
-        const all = await registration.getNotifications();
-        if (all.length) return all.map((n) => ({ title: n.title, body: n.body, data: n.data }));
-        await new Promise((done) => setTimeout(done, 50));
-      }
-      return [];
+      const all = await (await navigator.serviceWorker.ready).getNotifications();
+      return all.map((n) => ({ title: n.title, body: n.body, data: n.data }));
     });
     expect(shown).toEqual([{ title: "Tempo", body: PUSH_LINE, data: null }]);
     expect(JSON.stringify(shown)).not.toContain("clinic");
