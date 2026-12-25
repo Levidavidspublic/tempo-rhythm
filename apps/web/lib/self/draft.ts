@@ -15,27 +15,11 @@ const STORED = "tempo:flow:tab:v1";
 export const NOTHING: Typed = { memories: "", words: "", skills: "", source: "other" };
 const SOURCES: readonly string[] = ["chatgpt", "claude", "grok", "other"];
 
-/**
- * The version before gave the words no time of their own. They take the time of the drafts they lie with, and it is written
- * beside them at once, so no other screen or reload can find a newer one. The time of the other drafts stays as it is.
- */
-function takeTime(kept: Record<string, string>) {
-  try {
-    const all = JSON.parse(window.sessionStorage.getItem(STORED) ?? "");
-    kept.changedAt = String(all.savedAt);
-    const data = JSON.parse(all.data);
-    for (const [key, page] of data.pages) if (key === KEY) page.fields.changedAt = kept.changedAt;
-    window.sessionStorage.setItem(STORED, JSON.stringify({ ...all, data: JSON.stringify(data) }));
-  } catch {
-    // Nothing stored, or no room for it. Without a time the words are over.
-  }
-}
-
+/** What is kept of the typed words. Over after two hours, and words without a time of their own are over too. */
 export function readTyped(drafts: SessionDrafts | null): Typed {
   const kept = drafts?.pages.get(KEY)?.fields;
   if (!drafts || !kept) return NOTHING;
-  if (kept.changedAt === undefined) takeTime(kept);
-  const age = Date.now() - Number(kept.changedAt || Number.NaN);
+  const age = Date.now() - Number(kept.changedAt ?? Number.NaN);
   if (!(age >= 0 && age < TASK_DRAFT_TTL_MS)) {
     drafts.pages.delete(KEY);
     drafts.flush();

@@ -142,21 +142,21 @@ function boxesOf({ page }: AreaWalk) {
     await page.reload();
     for (const [i, box] of boxes.entries()) await expect(box).toHaveValue(want[i], { timeout: 30000 });
   };
-  /** The kept drafts as if so many minutes went by. `older`: as the version before wrote them, without a time of the words. */
-  const change = (minutes: number, older = false) =>
+  /** The kept drafts as if so many minutes went by. `undated`: the words lose their own time. */
+  const change = (minutes: number, undated = false) =>
     page.evaluate(
-      ([ms, older]) => {
+      ([ms, undated]) => {
         const all = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1") ?? "");
         all.savedAt -= ms;
         const data = JSON.parse(all.data);
         for (const [, one] of data.pages) {
-          if (older && one.fields) delete one.fields.changedAt;
+          if (undated && one.fields) delete one.fields.changedAt;
           if (one.fields?.changedAt) one.fields.changedAt = String(Number(one.fields.changedAt) - ms);
         }
         all.data = JSON.stringify(data);
         sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify(all));
       },
-      [minutes * 60_000, older] as const
+      [minutes * 60_000, undated] as const
     );
   const fill = async () => {
     for (const [i, box] of boxes.entries()) await box.fill(texts[i]);
@@ -1170,19 +1170,6 @@ export const steps: AreaStep[] = [
     },
   },
   {
-    name: "words from the version before stay",
-    async run(w) {
-      const { texts, stand, change, fill } = boxesOf(w);
-      await open(w);
-      await fill();
-      await change(1, true);
-      await stand(texts);
-      await stand(texts);
-      await change(119);
-      await stand(["", "", ""]);
-    },
-  },
-  {
     name: "another source gives the words no more time",
     async run(w) {
       const { page } = w;
@@ -1206,17 +1193,16 @@ export const steps: AreaStep[] = [
     name: "nothing but typing gives the words a newer time",
     async run(w) {
       const { page } = w;
-      const { boxes, texts, stand, change, fill } = boxesOf(w);
+      const { boxes, stand, change, fill } = boxesOf(w);
       // An unsaved quick add makes the page ask before it goes. The person says yes, except where this step says it.
       const yes = (dialog: { accept(): Promise<void> }) => void dialog.accept();
       page.on("dialog", yes);
       try {
-        // From the version before: read on this screen, then a reload on Tasks and a draft there.
+        // Words without a time are over, and a draft on Tasks does not bring them back.
         await open(w);
         await fill();
-        await change(0, true);
-        await stand(texts);
-        await change(110);
+        await change(1, true);
+        await stand(["", "", ""]);
         await w.flow("tasks");
         const quick = page.getByLabel("Quick add");
         await quick.fill("Call the framer");
@@ -1278,12 +1264,17 @@ export const steps: AreaStep[] = [
       assert.equal((await held(w)).memories, 1);
       await expect(undo.nth(1)).toBeDisabled();
       await hook(w, "release");
-      await page.getByText("Saved 1 memory.").waitFor();
+      await expect(undo.first()).toBeEnabled({ timeout: 15000 });
       await page.locator(ready).waitFor();
-      await expect(undo.first()).toBeEnabled();
+      // Blue is left, and there is one receipt for it, which says so.
+      const left = await talon();
+      assert.deepEqual(left, ["Talon blue"]);
+      const receipt = page.locator(".self-done");
+      await expect(receipt).toHaveCount(left.length);
+      await expect(receipt.locator("output")).toHaveText("Saved 1 memory. The coach can use them now.");
       await fits(w);
-      await w.button("Undo this import").click();
-      await page.locator(".self-done").waitFor({ state: "detached" });
+      await receipt.getByRole("button", { name: "Undo this import" }).click();
+      await expect(receipt).toHaveCount(0);
       assert.deepEqual(await talon(), []);
       await page.locator(ready).waitFor();
     },

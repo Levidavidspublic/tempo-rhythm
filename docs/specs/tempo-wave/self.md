@@ -305,7 +305,7 @@ After the review FAIL 4 at 971a24c.
 
 ## fix/tempo-self-last
 
-- Kept words without a time of their own (from the version before) take the time of the drafts they lie with, and it is written beside them at the first read. After that only an edit of the text gives a new time. Choosing another source changes a draft that is still there, and never makes one.
+- Kept words without a time of their own are over: only early commits of this branch wrote them so. Only an edit of the text gives a new time. Choosing another source changes a draft that is still there, and never makes one.
 - The buttons stay off until the count after an Undo is there, so an older count never stands over a newer Undo.
 - Applying 20261225170700 closes every import that is there, also when it runs again after its undo.
 - The undo files are now `self_1-import.sql`, `self_2-chain.sql` and `self_3-check.sql`: the checking machine runs undo files from the last name to the first. Their old names had `self_import.sql` first, and then nothing else could run.

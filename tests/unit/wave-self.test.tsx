@@ -857,8 +857,8 @@ describe("the time of the typed words", () => {
     }
   }
   const pine = { memories: "- Archive pine", words: "pine = shelter", skills: "# Pine\nPick a trail", source: "other" as const };
-  /** What the version before wrote: the words, without a time of their own. */
-  const older = () => {
+  /** Kept words without a time of their own. Only early commits of this branch wrote them so. */
+  const undated = () => {
     const drafts = openDrafts(A);
     drafts.pages.set("tempo:coach:self-import", { title: "", body: "", inline: "", base: { title: "", body: "" }, fields: { ...pine } });
     drafts.flush();
@@ -867,42 +867,20 @@ describe("the time of the typed words", () => {
     drafts.pages.set("tempo:coach:other", { title: "", body, inline: "", base: { title: "", body: "" } });
     drafts.flush();
   };
-  test("words from the version before stay, for two hours from the time they lay there with", () =>
-    inTab((kept, at) => {
-      older();
-      at(1);
-      expect(readTyped(openDrafts(A))).toEqual(pine);
-      // Reading again takes the same time, and an edit of another draft does not move it.
-      at(60);
-      const drafts = openDrafts(A);
-      expect(readTyped(drafts)).toEqual(pine);
-      unrelated(drafts, "Call the framer");
-      at(119);
-      expect(readTyped(openDrafts(A))).toEqual(pine);
-      at(120);
-      const late = openDrafts(A);
-      expect(readTyped(late)).toBe(NOTHING);
-      expect([...kept.values()].join()).not.toContain("pine");
-      expect(late.pages.has("tempo:coach:other")).toBe(true);
-    }));
-  /** The time of the whole collection, which is the time of every other draft in it. */
-  const together = (kept: Map<string, string>) => JSON.parse(kept.get("tempo:flow:tab:v1") ?? "{}").savedAt;
-  test("the time they lay there with is taken once, also when the next reload is on another screen", () => {
+  test("words without a time of their own are over, and nothing on another screen brings them back", () => {
     for (const quickAdd of [false, true])
       inTab((kept, at) => {
-        older();
-        const since = together(kept);
+        undated();
         at(1);
-        expect(readTyped(openDrafts(A))).toEqual(pine);
-        // Reading gives nothing else a newer time.
-        expect(together(kept)).toBe(since);
+        expect(readTyped(openDrafts(A))).toBe(NOTHING);
+        expect([...kept.values()].join()).not.toContain("pine");
         at(110);
         const tasks = openDrafts(A);
         if (quickAdd) unrelated(tasks, "Call the framer");
-        at(119);
-        expect(readTyped(openDrafts(A))).toEqual(pine);
         at(125);
-        expect(readTyped(openDrafts(A)), `quick add ${quickAdd}`).toBe(NOTHING);
+        const late = openDrafts(A);
+        expect(readTyped(late), `quick add ${quickAdd}`).toBe(NOTHING);
+        expect(late.pages.has("tempo:coach:other")).toBe(quickAdd);
       });
   });
   test("another source brings no words back that are over, also when they still stand on the screen", () => {
