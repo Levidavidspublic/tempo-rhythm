@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 16:11  STATE building
+UPDATED 2026-12-25 16:12  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -13,7 +13,7 @@ BRANCHES
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  PARKED at 4a54f2b3aa022d3654b75dd020c7ebfd2fb5e626, last look by Codex gpt-6.3-astra FAIL 2, both rare; try 3 of 3 is used, one question below. It waits for fix/tempo-dose anyway
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
-  cloud/speed          ac5d23e8 built and checked (Codex gpt-6.3-astra), takes b094acf7 in now, then the review by Claude Opus 5.6  try 1 of 3
+  cloud/speed          e57b0f97 with b094acf7 merged in (Codex gpt-6.3-astra), review by Claude Opus 5.6 running  try 1 of 3
   fix/tempo-fast-checks  b094acf7 READY
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
@@ -60,6 +60,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+16:12 speed e57b0f97: b094acf7 merged in, the list of steps is that of the base, 328 at each width; lint, typecheck, walk of rooms, updates, reach 110 PASS 0 FAIL (the builder's own numbers). Review started
 16:11 guide-keep built smaller at 3a51361a, 166 lines in, 416 out: it looks at the start and after a press ("Done, next", "Look again", "Try again"), the fixed line stands under every step and is spoken once; watch.ts lies in _to_delete, the word lists are gone; five tests of the two things that are gone went with them; 55 guide tests, build, walk 26 PASS 0 FAIL (the builder's own numbers). Last look and my walk started
 16:08 agents-b-keep 4a54f2b3 FAIL 2, parked, its three tries are used. No draft is lost any more; both faults are about how our lines read in rare pages. Question above
 16:07 speed ac5d23e8 done: reach "ended start" 20.42 to 0.63 s, the 56 editor cases 207.68 to 169.20 s, the longest of the four slices of pages 69.61 to 55.45 s (middle of three); the list of steps is the same, 311 at each width; drafts, planner-forms and reload .browser.ts run now, phone still fails (css imports); walks of reach, rooms, updates, access, pages exit 0 at both widths, basic has only the four known FAIL of OTP and diagnostics (the builder's own numbers)
