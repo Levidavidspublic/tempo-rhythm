@@ -323,6 +323,9 @@ export const steps: AreaStep[] = [
 			for (let n = 1; n <= 23; n++) {
 				const { id, version } = await job(walk, "start", { goal: name(n), plan: one });
 				await job(walk, "stop", { id, version });
+				// Jobs that stop in the same millisecond have no newest: let the clock move on before the next one.
+				const stopped = Date.now();
+				while (Date.now() <= stopped);
 			}
 			assert.equal((await walk.tick(at(220))).status, 200);
 			await opens(walk);
