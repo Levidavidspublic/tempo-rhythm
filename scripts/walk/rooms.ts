@@ -1,5 +1,292 @@
-// Browser steps of the rooms area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
-// Run only this area: TEMPO_WALK_AREAS=rooms bun scripts/tempo-walk.ts
-import type { AreaStep } from "../tempo-walk";
+import { expect } from "@playwright/test";
+import type { AreaStep, AreaWalk } from "../tempo-walk";
 
-export const steps: AreaStep[] = [];
+const title = (width: number) => `Seed library ${width}`;
+const brief = "Plan a shared garden.";
+const message = "@conductor @coach check the notes and suggest a line.";
+const after = '{"line": "Plant two rows of peas."}';
+const members = [
+  ["conductor", "Editor", "Suggest a line for the plan."],
+  ["coach", "Reader", "Find notes about peas."],
+] as const;
+
+async function fits({ page }: AreaWalk) {
+  expect(
+    await page.evaluate(() => {
+      if (document.documentElement.scrollWidth > innerWidth) return false;
+      return Array.from(
+        document.querySelectorAll(
+          '[data-component="RoomView"] :is(button,input,textarea,dd,li,summary)',
+        ),
+      ).every((el) => {
+        const box = el.getBoundingClientRect();
+        return !box.width || (box.left >= 0 && box.right <= innerWidth + 1);
+      });
+    }),
+  ).toBe(true);
+}
+
+export const steps: AreaStep[] = [
+  {
+    name: "create and write the shared brief",
+    async run(walk) {
+      const { flow, button, page, width, rows, user } = walk;
+      await flow("rooms");
+      await button("New room").click();
+      await page.getByLabel("Room name").fill(title(width));
+      for (const name of ["Coach", "Conductor"])
+        await page.getByRole("checkbox", { name: new RegExp(name) }).check();
+      await button("Create room").click();
+      await button("Edit brief").click();
+      await page.getByLabel("Purpose", { exact: true }).fill(brief);
+      await button("Save brief").click();
+      await button("Edit brief").waitFor();
+      await page.getByText(brief, { exact: true }).waitFor();
+      const rooms =
+        await rows`select r.id,b.purpose from rooms r join room_briefs b on r.id=b.room_id
+        where r.user_id=${user.id} and r.title=${title(width)}`;
+      expect(rooms).toHaveLength(1);
+      expect(rooms[0].purpose).toBe(brief);
+      await expect(page).toHaveURL(new RegExp("/rooms/" + rooms[0].id + "$"));
+      const agents = await rows`select apps from room_agents where room_id=${rooms[0].id}`;
+      expect(agents.map((a) => a.apps)).toEqual([[], []]);
+      await page.locator("summary").filter({ hasText: "Shared brief" }).click();
+      await expect(page.getByText(brief, { exact: true })).toBeHidden();
+      await fits(walk);
+    },
+  },
+  {
+    name: "give each agent a role and separate permissions",
+    needs: ["create and write the shared brief"],
+    async run(walk) {
+      const { button, page, rows, user, api } = walk;
+      const roomId = new URL(page.url()).pathname.split("/").at(-1)!;
+      for (const [handle, role, instructions] of members) {
+        await button("Set up @" + handle).click();
+        const field = page.getByLabel("Role", { exact: true });
+        await field.fill(role);
+        await page.keyboard.press("Tab");
+        const area = page.getByLabel("Instructions", { exact: true });
+        await expect(area).toBeFocused();
+        expect(await area.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe("none");
+        await area.fill(instructions);
+        await expect(page.getByLabel("Write paper append")).toBeDisabled();
+        if (handle === "conductor") {
+          await page.getByLabel("Read paper append").check();
+          await page.getByLabel("Write paper append").check();
+        } else await page.getByLabel("Read paper find").check();
+        await fits(walk);
+        await button("Save agent").click();
+        await page.locator(".room-member").getByText(role, { exact: true }).waitFor();
+        const [agent] =
+          await rows`select role,instructions,apps from room_agents where user_id=${user.id} and room_id=${roomId} and handle=${handle}`;
+        expect(agent).toMatchObject({
+          role,
+          instructions,
+          apps: [{ read: true, write: handle === "conductor" }],
+        });
+        expect((await api("rooms", "agent", { roomId, handle })).data.agent).toMatchObject(agent);
+        expect((await api("rooms", "agent_rooms", { roomId, handle })).data.rooms).toContainEqual({
+          id: roomId,
+          title: title(walk.width),
+        });
+      }
+    },
+  },
+  {
+    name: "two replies and an exact change",
+    needs: ["give each agent a role and separate permissions"],
+    async run(walk) {
+      const { page, button, rows, api, user, beta } = walk;
+      const roomId = new URL(page.url()).pathname.split("/").at(-1)!;
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+      await button("Send").click();
+      await expect(page.locator('[data-sender="agent"]')).toHaveCount(2);
+      const messages =
+        await rows`select sender_kind,sender_handle,body from room_messages where room_id=${roomId} and user_id=${user.id} order by created_at`;
+      expect(messages).toHaveLength(3);
+      expect(messages[0].body).toBe(message);
+      expect(
+        messages
+          .slice(1)
+          .map((m) => m.sender_handle)
+          .sort(),
+      ).toEqual(["coach", "conductor"]);
+      const [card] =
+        await rows`select id,payload from room_approvals where user_id=${user.id} and room_id=${roomId} and status='pending'`;
+      const { id } = card;
+      expect((await api("rooms", "change", { id })).data.change).toEqual(card.payload.change);
+      const preview = page.locator(".room-change");
+      await expect(preview.locator("dd")).toHaveText([
+        "paper",
+        "append",
+        "The current value is unknown.",
+        "line Plant two rows of peas.",
+      ]);
+      await preview.getByText("Show exact input").click();
+      await expect(preview.locator("code")).toHaveText(after);
+      await expect(preview.locator("code")).toBeVisible();
+      expect(await preview.locator("code").textContent()).toBe(after);
+      await expect(page.locator('[data-sender="agent"]').filter({ hasText: "From paper, as it came." })).toHaveCount(1);
+      for (const op of ["decide", "decide_job"]) {
+        const res = await page.request.post(beta + "/api/rooms", {
+          headers: { "x-tempo-session": "1" },
+          data: { op, id, decision: "approved" },
+        });
+        expect((await res.json()).ok).toBe(false);
+      }
+      expect(
+        (await api("rooms", "answer_change", { id, digest: "different", yes: true })).data.error,
+      ).toBe("stale");
+      expect((await api("rooms", "change", { id })).data.change.status).toBe("waiting");
+      await fits(walk);
+      await button("Approve").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "decline then approve from two tabs",
+    needs: ["two replies and an exact change"],
+    async run({ page, button, rows, user }) {
+      const roomId = new URL(page.url()).pathname.split("/").at(-1)!;
+      await button("Decline").click();
+      await page.getByText(/Declined · @conductor/).waitFor();
+      await page
+        .getByRole("textbox", { name: "Message", exact: true })
+        .fill("@conductor propose that line again.");
+      await button("Send").click();
+      await button("Approve").waitFor();
+      const tab = await page.context().newPage();
+      try {
+        await tab.goto(page.url());
+        const second = tab.getByRole("button", { name: "Approve", exact: true });
+        await second.waitFor();
+        await Promise.all([button("Approve").click(), second.click()]);
+        await page.getByText("The app confirmed the change.").waitFor();
+        await tab.getByText("The app confirmed the change.").waitFor();
+      } finally {
+        await tab.close();
+      }
+      const cards =
+        await rows`select status,payload from room_approvals where room_id=${roomId} and user_id=${user.id} order by created_at`;
+      expect(cards.map((c) => c.status)).toEqual(["declined", "approved"]);
+      expect(cards.map((c) => c.payload.change.after)).toEqual([after, after]);
+      expect(cards.map((c) => !!c.payload.receipt)).toEqual([false, true]);
+    },
+  },
+  {
+    name: "reload and check the other account",
+    needs: ["decline then approve from two tabs"],
+    async run(walk) {
+      const { page, rows, other } = walk;
+      await page.reload();
+      await page.getByText(brief, { exact: true }).waitFor();
+      for (const [, role] of members)
+        await expect(page.locator(".room-member").getByText(role, { exact: true })).toBeVisible();
+      await expect(page.locator('[data-sender="agent"]')).toHaveCount(3);
+      await expect(page.locator('[data-sender="system"]')).toHaveCount(3);
+      await expect(page.locator(".room-change")).toHaveCount(0);
+      const rid = new URL(page.url()).pathname.split("/").at(-1)!;
+      const [check] =
+        await rows`select room(${other.id},'get',jsonb_build_object('room',${rid}::text)) as room,
+        flow_rooms(${other.id},'agent',jsonb_build_object('roomId',${rid}::text,'handle','coach')) as agent,
+        flow_rooms(${other.id},'change',jsonb_build_object('id',id)) as card
+        from room_approvals where room_id=${rid} limit 1`;
+      expect(check.room.room).toBeNull();
+      expect(check.agent.error).toBe("missing");
+      expect(check.card.error).toBe("missing");
+      await fits(walk);
+    },
+  },
+  {
+    name: "save a draft after Tempo updates the brief",
+    needs: ["reload and check the other account"],
+    async run(walk) {
+      const { page, button, flow, rows, user, width } = walk;
+      await flow("rooms");
+      await button("New room").click();
+      await page.getByLabel("Room name").fill("Draft " + width);
+      await page.getByRole("checkbox", { name: /Coach/ }).check();
+      await button("Create room").click();
+      await button("Edit brief").click();
+      const purpose = page.getByLabel("Purpose", { exact: true });
+      await purpose.fill(brief);
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      const read = () =>
+        rows`select version,purpose,decisions from room_briefs where user_id=${user.id} and room_id=${id}`;
+      expect((await read())[0].purpose).toBeNull();
+      await page
+        .getByRole("textbox", { name: "Message", exact: true })
+        .fill("@coach what did we decide?");
+      await button("Send").click();
+      await expect(page.locator('[data-sender="agent"]')).toHaveCount(1);
+      const line = { by: "auto", text: "Ship the beta on Friday" };
+      await expect.poll(async () => (await read())[0].decisions).toContainEqual(line);
+      await button("Save brief").click();
+      await page
+        .getByText(
+          "The brief changed while you were typing. Your words are still here. Check them, then save.",
+        )
+        .waitFor();
+      await expect(purpose).toHaveValue(brief);
+      await expect(page.getByLabel("Decisions", { exact: true })).toHaveValue(line.text);
+      await fits(walk);
+      await button("Save brief").click();
+      await button("Edit brief").waitFor();
+      expect((await read())[0]).toMatchObject({ purpose: brief, decisions: [line] });
+    },
+  },
+  {
+    name: "compare both tabs before replacing a purpose",
+    needs: ["save a draft after Tempo updates the brief"],
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      const purpose = page.getByLabel("Purpose", { exact: true });
+      const tab = await page.context().newPage();
+      try {
+        await tab.goto(page.url());
+        await page.getByText(brief, { exact: true }).waitFor();
+        await button("Edit brief").click();
+        await purpose.fill("Keep these words.");
+        for (const saved of ["First revision.", "Second revision."]) {
+          await tab.getByRole("button", { name: "Edit brief" }).click();
+          await tab.getByLabel("Purpose", { exact: true }).fill(saved);
+          await tab.getByRole("button", { name: "Save brief" }).click();
+          await tab.getByRole("button", { name: "Edit brief" }).waitFor();
+          await tab.getByText(saved, { exact: true }).waitFor();
+          await button("Save brief").click();
+          await expect(page.getByText("Saved now", { exact: true })).toBeVisible();
+          await expect(page.getByText(saved, { exact: true })).toBeVisible();
+          await expect(purpose).toHaveValue("Keep these words.");
+          await fits(walk);
+        }
+        await button("Save brief").click();
+        await button("Edit brief").waitFor();
+        const [row] = await rows`select purpose from room_briefs where user_id=${user.id} and room_id=${id}`;
+        expect(row.purpose).toBe("Keep these words.");
+      } finally {
+        await tab.close();
+      }
+    },
+  },
+  {
+    name: "an agent without apps keeps braces in the answer",
+    needs: ["compare both tabs before replacing a purpose"],
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      const answer = "Write: Dear {name}, thank you for coming.";
+      const [coach] =
+        await rows`select apps from room_agents where user_id=${user.id} and room_id=${id} and handle='coach'`;
+      expect(coach.apps).toEqual([]);
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("@coach write a thank-you template.");
+      await button("Send").click();
+      await expect(page.locator('[data-sender="agent"]').getByText(answer, { exact: true })).toBeVisible();
+      const replies =
+        await rows`select sender_kind,sender_handle,body from room_messages
+          where user_id=${user.id} and room_id=${id} order by created_at desc limit 1`;
+      expect(replies[0]).toMatchObject({ sender_kind: "agent", sender_handle: "coach", body: answer });
+      await fits(walk);
+    },
+  },
+];

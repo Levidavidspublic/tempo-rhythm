@@ -94,7 +94,7 @@ export function RoomListView({ rooms, state, onNew, onRetry }: RoomListViewProps
           </p>
         </div>
         <div className="tp-pagehead__actions">
-          <button type="button" className="tp-btn tp-btn--primary" onClick={onNew}>
+          <button type="button" className="tp-btn tp-btn--primary primary" onClick={onNew}>
             {t("rooms.new")}
           </button>
         </div>
@@ -386,7 +386,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         </output>
       ) : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <button type="submit" className="tp-btn tp-btn--primary" disabled={busy}>
+        <button type="submit" className="tp-btn tp-btn--primary primary" disabled={busy}>
           {busy ? t("rooms.form.creating") : t("rooms.form.create")}
         </button>
         <button type="button" className="tp-btn tp-btn--ghost" onClick={props.onCancel} disabled={busy}>

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type State = { run: string; inboxKey: string; byokKey: string; serviceKey: string };
+export type State = { run: string; inboxKey: string; byokKey: string; serviceKey: string; mailboxKey: string };
 
 export function readState(dir: string): State {
 	const path = join(dir, "state.json");
@@ -15,6 +15,8 @@ export function readState(dir: string): State {
 		// The app works out an agent account's InsForge password from this key. With a new key at each start,
 		// no agent account could sign in after a restart.
 		serviceKey: random(32).toString("hex"),
+		// Personal mailbox keys are HMAC-SHA-256 of the address, keyed with this secret. It is not the inbox key.
+		mailboxKey: random(32).toString("hex"),
 		...old,
 	};
 	if (Object.keys(old).length < Object.keys(state).length) {
