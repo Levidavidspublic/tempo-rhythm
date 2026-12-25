@@ -33,27 +33,49 @@ Each test failed on `e4b673b9` and passes now. All are in `tests/unit/wave-jobs-
 |---|---|---|
 | 1 | The undo stops every team that is not over and leaves a guard: the older product can start none of its jobs, by no operation | "the undo leaves no team that the older product can move, in any state, and the migration puts each one back" |
 | 2 | The undo keeps each state in `undone`. The migration puts it back exactly, twice in a row | the same, and "one done and one stopped, then the undo and the migration before the join: the team is joined" |
-| 3 | Roles are compared, and kept, with Unicode white space made one and none at the ends | "roles are compared without the white space that nobody sees" |
+| 3 | Roles are compared with Unicode white space made one and none at the ends (try 3 adds the format characters, and keeps the saved role) | "roles are compared without the white space that nobody sees" |
 | 4 | One start key is planned once. Who comes beside it waits for the same team. A failed planning frees the key, a dead one after 15 minutes | "one start key is planned once, and a failed or dead planning gives the key back" |
 | 5 | The draft names the cause: stopped, had failed and was then stopped, or "did not finish" | "the draft names the real cause when an agent did not finish", "the draft says that an agent had failed before it was stopped" |
-| 6 | Titles like ours leave the draft, in every heading, in bold, in HTML, in Hebrew. A line says that all above it is from Tempo | "only the lists of our own code look like those lists" |
+| 6 | A line says that all above it is from Tempo. Titles like ours were erased; try 3 replaced that | replaced, see 6 and 7 of try 3 |
 | 7 | Every cut is between whole characters. The server makes the short labels, SQL cuts nothing any more | "long names, roles and goals are cut between whole characters, in the draft and in every update" |
 | 8 | A message goes, or closes, when its job goes on, stops or ends. An answer and a tick wait for each other | "a question that has its answer leaves the messages, for that job and step only" |
 | 9 | `Reach.tsx` keeps the target of a job message. Jobs opens the team for its own id and for those of its agents | "a message opens the team it speaks of, under four newer jobs, at 390" and "at 1280" |
 | 10 | After Yes and Stop the focus goes to the next button of that agent, or to the goal. The state line says the change, once | "after Yes and after Stop the focus stays in the team, at 390" and "at 1280" |
 | 11 | The state line says what each agent does | "the heading says the real state, for every combination of the two" |
 
+## Try 3: what the second review found
+
+Each test failed on `294c95d6` and passes now, in the same file. Twelve single faults in scratch copies each made one of them fail, or never end.
+
+| | Rule now | Test |
+|---|---|---|
+| 0 | `jobs_team_plans` holds ids and times only, is closed for everyone but the server, and goes with its person. A start key is a UUID, or the start is refused | "the place of a start is closed, holds no words, and goes with its person and with the undo", "one start key is planned once…", B1 |
+| 1 | The undo and the migration first take every lock, in one order, and then look. The guard refuses a status that works and also a lease | "beside the undo and beside the migration no request puts a team to work", "the undo and the migration never lock each other out with the work of every day" |
+| 2 | The undo leaves finished jobs alone. The migration takes back what the older tick said meanwhile | "after an undo, a tick and the return the page says the real state" |
+| 3 | For the comparison every character of Unicode Cf counts as nothing. The saved role is the person's own | "roles are compared without the white space that nobody sees" |
+| 4 | Only who holds the lease now saves the plan or frees the place. Who comes too late gets the team, or "try again" | "a planner that comes back too late changes nothing" |
+| 5 | 60 seconds by the clock. The pause grows from 250 ms to 2 seconds, so about 30 calls | "who waits for the plan of another start waits a minute at most, with few calls" |
+| 6, 7 | No text of a draft is erased. A line that is one of our titles gets "(the draft’s own words, not checked by Tempo)" behind it | "the draft keeps every word, and a title like ours says whose it is", B6 |
+| 8 | The page of agents uses the same short labels as the saved updates | "long names, roles and goals are cut between whole characters, in the draft and in every update" |
+| 9 | A missing label falls back to the name. An odd row keeps the words of every job and stops nobody else | "a row without labels has its name, and an odd row never stops the updates of the others" |
+| 10 | A team keeps the agents its plan was made with, everywhere. If an agent or the room is gone, the start is a conflict | "a team keeps the agents that its plan was made with, everywhere" |
+
+**The order of the locks:** `update_settings`, `jobs_team_plans`, `harness_runs`, `agent_updates`. The tick of the updates goes from the settings to the jobs, so the settings come first. The place of a start hangs on the row of the settings and not on `auth.users`: dropping a table with a key to `auth.users` locks every account, and that tick already holds one.
+
+Run the undo in one transaction. Its first line refuses anything else.
+
 All words of a model in a team pass one function: `said` in `apps/web/lib/harness/team.ts:28`. A check on the words is one line there.
 
 ## Where it differs from the plan below
 
 - The key is called `team_key`, not `once_key`.
-- The two lists stand above the draft, not under it. So nothing in the model's text can hide them, and its own sections with the same names are taken out.
+- The two lists stand above the draft, not under it. So nothing in the model's text can hide them. Its own sections with the same names stay, and their titles say whose they are.
 
 ## Known limits
 
 - The plan's own first yes does not go to Notifications. The person is looking at it. The page of agents shows it.
-- A question that waited in Notifications at an undo does not come back with the migration. The page of agents shows it.
+- A question that waited in Notifications at an undo is asked again by the first tick after the migration.
+- An account that is deleted in the same moment as the undo can make Postgres stop one of the two. Nothing is half done, so run it again.
 - A message about a job that is gone opens Jobs with the line "This job no longer exists".
 - After a lost answer and a reload, the same goal typed again makes a second team. The page Jobs keeps no drafts, so there is no place for the key.
 - `updates_clip` of the wave still cuts the names of rooms and single jobs by code point. A team does not use it.
