@@ -1,35 +1,56 @@
 -- Undo with insforge/undo/clock_zone.sql.
--- The coach reads this person's saved zone. Inbox start cards learn whether the block still runs.
--- zone_chosen: the person saved a time zone in Settings. seen_time_zone: last real IANA name the browser sent.
+-- The coach reads this person's zone. Inbox start cards learn whether the block still runs.
+-- zone_chosen: the person sent a time zone from Settings. zone_seen: the last IANA name their browser reported.
+-- One order everywhere: the chosen zone, else the seen one, else UTC and "not known".
 
-alter table public.user_preferences
-  add column if not exists zone_chosen boolean not null default false,
-  add column if not exists seen_time_zone text;
+alter table public.user_preferences add column zone_chosen boolean not null default false;
+-- Rows from before this mark: a zone other than UTC was typed or confirmed by someone.
+update public.user_preferences set zone_chosen = true where deleted_at is null and time_zone <> 'UTC';
 
-update public.user_preferences
-  set zone_chosen = (time_zone is distinct from 'UTC')
-  where deleted_at is null;
+-- Not in user_preferences: a new account has no row there, and making one would change its calendar and defaults.
+-- Only flow_reach writes it, for the owner of the request. No event is published for it.
+create table public.zone_seen (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  zone text not null,
+  seen_at bigint not null
+);
+alter table public.zone_seen enable row level security;
+revoke all on public.zone_seen from public, anon, authenticated;
 
+-- Chosen exactly when time_zone is sent. Without a default an insert that leaves it out arrives here as null.
+-- Then the row takes the seen zone, so saving a theme never moves the calendar to UTC.
+-- Definer: the person's own session may not read zone_seen. It reads only the row of the owner being written,
+-- and the insert policy refuses any other owner.
+alter table public.user_preferences alter column time_zone drop default;
 create function public.mark_zone_chosen()
 returns trigger
-language plpgsql
-set search_path = pg_catalog
+language plpgsql security definer
+set search_path = pg_catalog, pg_temp
 as $$
 begin
-  if tg_op = 'INSERT' then
-    new.zone_chosen := (new.time_zone is distinct from 'UTC');
-  else
-    -- Preferences always sends time_zone. An update of that column is a Settings save, including UTC over UTC.
-    new.zone_chosen := true;
+  new.zone_chosen := new.time_zone is not null;
+  if tg_op = 'INSERT' and new.time_zone is null then
+    new.time_zone := coalesce((select s.zone from public.zone_seen s where s.user_id = new.user_id), 'UTC');
   end if;
   return new;
 end;
 $$;
 revoke execute on function public.mark_zone_chosen() from public, anon, authenticated;
 
+-- Runs before user_preferences_reject_unknown_time_zone (by name), which still checks the result.
 create trigger user_preferences_mark_zone_chosen
   before insert or update of time_zone on public.user_preferences
   for each row execute function public.mark_zone_chosen();
+
+create function public.clock_zone(u uuid) returns jsonb
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select jsonb_build_object('saved', p.user_id is not null, 'timeZone', p.time_zone,
+    'chosen', coalesce(p.zone_chosen, false), 'seenTimeZone', s.zone)
+  from (select u as id) me
+  left join public.user_preferences p on p.user_id = me.id and p.deleted_at is null
+  left join public.zone_seen s on s.user_id = me.id
+$$;
+revoke execute on function public.clock_zone(uuid) from public, anon, authenticated;
 
 alter function public.flow_jobs(uuid,text,jsonb) rename to jobs_clock_base;
 create function public.flow_jobs(u uuid, op text, a jsonb) returns jsonb
@@ -41,27 +62,13 @@ begin
   if op = '_claim' then
     select jsonb_build_object('work', coalesce(jsonb_agg(
       item || jsonb_build_object(
-        'timeZone', z.zone,
-        'zoneKnown', z.known
+        'timeZone', coalesce(z.zone, 'UTC'),
+        'zoneKnown', z.zone is not null
       ) order by n), '[]')) into reply
     from jsonb_array_elements(reply->'work') with ordinality as work(item, n)
     cross join lateral (
-      select
-        case
-          when p.zone_chosen and p.time_zone is not null then p.time_zone
-          when p.seen_time_zone is not null then p.seen_time_zone
-          when p.time_zone is not null and p.time_zone is distinct from 'UTC' then p.time_zone
-          else 'UTC'
-        end as zone,
-        case
-          when p.zone_chosen and p.time_zone is not null then true
-          when p.seen_time_zone is not null then true
-          when p.time_zone is not null and p.time_zone is distinct from 'UTC' then true
-          else false
-        end as known
-      from (select 1) as _
-      left join public.user_preferences p
-        on p.user_id = (item->>'owner')::uuid and p.deleted_at is null
+      select case when (c->>'chosen')::boolean then c->>'timeZone' else c->>'seenTimeZone' end as zone
+      from public.clock_zone((item->>'owner')::uuid) c
     ) z;
   end if;
   return reply;
@@ -78,37 +85,22 @@ declare
   extra jsonb;
   bid uuid;
   due bigint;
-  z text;
-  chosen boolean := false;
-  seen text;
-  found boolean := false;
-  incoming text;
+  incoming text := a->>'timeZone';
+  known boolean;
 begin
   if u is null then raise insufficient_privilege; end if;
-  if op = 'seen' then
-    incoming := a->>'timeZone';
-    if incoming is not null
+  -- The zero id is the server itself, not a person: the base function refuses these two for it.
+  if op in ('seen', 'zone') and u <> '00000000-0000-0000-0000-000000000000' then
+    if op = 'zone' then return public.clock_zone(u); end if;
+    known := incoming is not null
       and incoming !~ '^[+-]'
       and incoming !~* '^(UTC|GMT)[+-]'
-      and exists (select from pg_catalog.pg_timezone_names where name = incoming) then
-      update public.user_preferences
-        set seen_time_zone = incoming
-        where user_id = u and deleted_at is null
-          and seen_time_zone is distinct from incoming;
+      and exists (select from pg_catalog.pg_timezone_names where name = incoming);
+    if known then
+      insert into public.zone_seen as s (user_id, zone, seen_at) values (u, incoming, public.reach_ms(clock_timestamp()))
+        on conflict (user_id) do update set zone = excluded.zone, seen_at = excluded.seen_at;
     end if;
-    op := 'zone';
-  end if;
-  if op = 'zone' then
-    select p.time_zone, p.zone_chosen, p.seen_time_zone, true
-      into z, chosen, seen, found
-      from public.user_preferences p
-      where p.user_id = u and p.deleted_at is null;
-    return jsonb_build_object(
-      'saved', found,
-      'timeZone', z,
-      'chosen', coalesce(chosen, false),
-      'seenTimeZone', seen
-    );
+    return public.clock_zone(u) || jsonb_build_object('accepted', known);
   end if;
   reply := public.reach_clock_base(u, op, a);
   if op is distinct from 'inbox' or reply ? 'error' then return reply; end if;

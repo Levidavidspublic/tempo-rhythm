@@ -18,28 +18,134 @@ export type SavedZone = {
   seenTimeZone?: string | null;
 };
 
-export function validZone(zone: unknown): zone is string {
-  if (typeof zone !== "string" || !zone || zone.length > 80) return false;
-  if (/^[+-]/.test(zone) || /^(?:UTC|GMT)[+-]/i.test(zone)) return false;
+// Browsers still report names that the tz database has replaced: Chromium says Asia/Katmandu. Postgres may not know those.
+// Present name: its old names, from the "backward" links. A place that only shares a clock with another keeps its own name.
+const OLD_NAMES: Record<string, string> = {
+  "Africa/Asmara": "Africa/Asmera",
+  "Africa/Bamako": "Africa/Timbuktu",
+  "Africa/Cairo": "Egypt",
+  "Africa/Tripoli": "Libya",
+  "America/Adak": "America/Atka US/Aleutian",
+  "America/Anchorage": "US/Alaska",
+  "America/Argentina/Buenos_Aires": "America/Buenos_Aires",
+  "America/Argentina/Catamarca": "America/Argentina/ComodRivadavia America/Catamarca",
+  "America/Argentina/Cordoba": "America/Cordoba America/Rosario",
+  "America/Argentina/Jujuy": "America/Jujuy",
+  "America/Argentina/Mendoza": "America/Mendoza",
+  "America/Atikokan": "America/Coral_Harbour",
+  "America/Chicago": "US/Central",
+  "America/Denver": "America/Shiprock Navajo US/Mountain",
+  "America/Detroit": "US/Michigan",
+  "America/Edmonton": "America/Yellowknife Canada/Mountain",
+  "America/Halifax": "Canada/Atlantic",
+  "America/Havana": "Cuba",
+  "America/Indiana/Indianapolis": "America/Fort_Wayne America/Indianapolis US/East-Indiana",
+  "America/Indiana/Knox": "America/Knox_IN US/Indiana-Starke",
+  "America/Iqaluit": "America/Pangnirtung",
+  "America/Jamaica": "Jamaica",
+  "America/Kentucky/Louisville": "America/Louisville",
+  "America/Los_Angeles": "US/Pacific",
+  "America/Manaus": "Brazil/West",
+  "America/Mazatlan": "Mexico/BajaSur",
+  "America/Mexico_City": "Mexico/General",
+  "America/New_York": "US/Eastern",
+  "America/Noronha": "Brazil/DeNoronha",
+  "America/Nuuk": "America/Godthab",
+  "America/Phoenix": "US/Arizona",
+  "America/Regina": "Canada/Saskatchewan",
+  "America/Rio_Branco": "America/Porto_Acre Brazil/Acre",
+  "America/Santiago": "Chile/Continental",
+  "America/Sao_Paulo": "Brazil/East",
+  "America/St_Johns": "Canada/Newfoundland",
+  "America/St_Thomas": "America/Virgin",
+  "America/Tijuana": "America/Ensenada America/Santa_Isabel Mexico/BajaNorte",
+  "America/Toronto": "America/Montreal America/Nipigon America/Thunder_Bay Canada/Eastern",
+  "America/Vancouver": "Canada/Pacific",
+  "America/Whitehorse": "Canada/Yukon",
+  "America/Winnipeg": "America/Rainy_River Canada/Central",
+  "Antarctica/McMurdo": "Antarctica/South_Pole",
+  "Asia/Ashgabat": "Asia/Ashkhabad",
+  "Asia/Dhaka": "Asia/Dacca",
+  "Asia/Ho_Chi_Minh": "Asia/Saigon",
+  "Asia/Hong_Kong": "Hongkong",
+  "Asia/Jerusalem": "Asia/Tel_Aviv Israel",
+  "Asia/Kathmandu": "Asia/Katmandu",
+  "Asia/Kolkata": "Asia/Calcutta",
+  "Asia/Macau": "Asia/Macao",
+  "Asia/Makassar": "Asia/Ujung_Pandang",
+  "Asia/Nicosia": "Europe/Nicosia",
+  "Asia/Seoul": "ROK",
+  "Asia/Shanghai": "Asia/Chongqing Asia/Chungking Asia/Harbin PRC",
+  "Asia/Singapore": "Singapore",
+  "Asia/Taipei": "ROC",
+  "Asia/Tehran": "Iran",
+  "Asia/Thimphu": "Asia/Thimbu",
+  "Asia/Tokyo": "Japan",
+  "Asia/Ulaanbaatar": "Asia/Choibalsan Asia/Ulan_Bator",
+  "Asia/Urumqi": "Asia/Kashgar",
+  "Asia/Yangon": "Asia/Rangoon",
+  "Atlantic/Faroe": "Atlantic/Faeroe",
+  "Atlantic/Reykjavik": "Iceland",
+  "Australia/Adelaide": "Australia/South",
+  "Australia/Brisbane": "Australia/Queensland",
+  "Australia/Broken_Hill": "Australia/Yancowinna",
+  "Australia/Darwin": "Australia/North",
+  "Australia/Hobart": "Australia/Currie Australia/Tasmania",
+  "Australia/Lord_Howe": "Australia/LHI",
+  "Australia/Melbourne": "Australia/Victoria",
+  "Australia/Perth": "Australia/West",
+  "Australia/Sydney": "Australia/ACT Australia/Canberra Australia/NSW",
+  "Europe/Chisinau": "Europe/Tiraspol",
+  "Europe/Dublin": "Eire",
+  "Europe/Istanbul": "Asia/Istanbul Turkey",
+  "Europe/Kyiv": "Europe/Kiev Europe/Uzhgorod Europe/Zaporozhye",
+  "Europe/Lisbon": "Portugal",
+  "Europe/London": "Europe/Belfast GB GB-Eire",
+  "Europe/Moscow": "W-SU",
+  "Europe/Oslo": "Atlantic/Jan_Mayen",
+  "Europe/Warsaw": "Poland",
+  "Pacific/Auckland": "NZ",
+  "Pacific/Chatham": "NZ-CHAT",
+  "Pacific/Chuuk": "Pacific/Truk Pacific/Yap",
+  "Pacific/Easter": "Chile/EasterIsland",
+  "Pacific/Honolulu": "Pacific/Johnston US/Hawaii",
+  "Pacific/Kanton": "Pacific/Enderbury",
+  "Pacific/Kwajalein": "Kwajalein",
+  "Pacific/Pago_Pago": "Pacific/Samoa US/Samoa",
+  "Pacific/Pohnpei": "Pacific/Ponape",
+  "UTC": "Etc/UCT Etc/UTC Etc/Universal Etc/Zulu UCT Universal Zulu",
+};
+const present = new Map(
+  Object.entries(OLD_NAMES).flatMap(([now, old]) => old.split(" ").map((name) => [name.toLowerCase(), now] as const)),
+);
+
+/** The present IANA name of a zone, or null when it is none. A fixed offset such as +04:30 is none. */
+export function presentZone(zone: unknown): string | null {
+  const name = typeof zone === "string" ? zone.trim() : "";
+  if (!name || name.length > 80 || /^[+-]/.test(name) || /^(?:UTC|GMT)[+-]/i.test(name)) return null;
   try {
-    new Intl.DateTimeFormat("en-GB", { timeZone: zone }).format(0);
-    return true;
+    const known = new Intl.DateTimeFormat("en-GB", { timeZone: name }).resolvedOptions().timeZone;
+    // Only the capitals may come from the runtime: it can answer with an old name or another place.
+    return present.get(name.toLowerCase()) ?? (known.toLowerCase() === name.toLowerCase() ? known : name);
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** The zone of this browser. */
+export const deviceZone = () => presentZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+export function validZone(zone: unknown): zone is string {
+  return presentZone(zone) !== null;
 }
 
 /** Chosen Settings zone wins, UTC included. Else the last browser zone. Else UTC, not known. */
 export function pickZone(saved: SavedZone, browser: unknown): { zone: string; known: boolean } {
-  const pref = typeof saved.timeZone === "string" ? saved.timeZone : null;
-  const sent = validZone(browser) ? browser : null;
-  const seen = validZone(saved.seenTimeZone) ? saved.seenTimeZone : null;
-  const chosen =
-    saved.chosen === true || (saved.saved === true && !!pref && validZone(pref) && pref !== "UTC");
-  if (chosen && pref && validZone(pref)) return { zone: pref, known: true };
-  if (sent) return { zone: sent, known: true };
-  if (seen) return { zone: seen, known: true };
-  return { zone: "UTC", known: false };
+  const pref = presentZone(saved.timeZone);
+  // The database always says whether the zone was chosen. Without its word only a zone other than UTC counts.
+  const chosen = saved.chosen ?? (saved.saved === true && pref !== "UTC");
+  const zone = (chosen ? pref : null) ?? presentZone(browser) ?? presentZone(saved.seenTimeZone);
+  return zone ? { zone, known: true } : { zone: "UTC", known: false };
 }
 
 function partsOf(ms: number, zone: string) {
@@ -59,12 +165,6 @@ function wall(ms: number, zone: string): string {
   const parts = partsOf(ms, zone);
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
   return `${get("weekday")}, ${get("day")} ${get("month")} ${get("year")}, ${get("hour")}:${get("minute")}`;
-}
-
-function hourMinute(ms: number, zone: string): string {
-  const parts = partsOf(ms, zone);
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${get("hour")}:${get("minute")}`;
 }
 
 function offsetMinutes(ms: number, zone: string): number {
@@ -91,58 +191,53 @@ function offsetLabel(minutes: number): string {
   return m ? `UTC${sign}${h}:${String(m).padStart(2, "0")}` : `UTC${sign}${h}`;
 }
 
-function hourCameTwice(ms: number, zone: string): boolean {
-  const wallNow = hourMinute(ms, zone);
-  const off = offsetMinutes(ms, zone);
-  return [-2, -1, 1, 2].some((h) => {
-    const t = ms + h * 3600_000;
-    return hourMinute(t, zone) === wallNow && offsetMinutes(t, zone) !== off;
-  });
-}
-
+/** The offset is always named: a clock hour, or half of one, can come twice. */
 export function nowLine(ms: number, zone: string, known = true): string {
-  const z = validZone(zone) ? zone : "UTC";
-  const sure = known && validZone(zone);
-  const use = sure ? z : "UTC";
-  const clock = hourCameTwice(ms, use) ? `${wall(ms, use)}, ${offsetLabel(offsetMinutes(ms, use))}` : wall(ms, use);
-  const head = `Now for this person: ${clock} (${use}).`;
-  return sure ? `${head} ${KNOWN}` : `${head} ${UNKNOWN} ${KNOWN}`;
+  const name = known ? presentZone(zone) : null;
+  const use = name ?? "UTC";
+  const head = `${CLOCK_PREFIX} ${wall(ms, use)} (${use}, ${offsetLabel(offsetMinutes(ms, use))}).`;
+  return name ? `${head} ${KNOWN}` : `${head} ${UNKNOWN} ${KNOWN}`;
 }
 
 function rowOf(out: Record<string, unknown>): SavedZone {
   return {
     saved: out.saved === true,
     timeZone: typeof out.timeZone === "string" ? out.timeZone : null,
-    chosen: out.chosen === true,
+    chosen: typeof out.chosen === "boolean" ? out.chosen : undefined,
     seenTimeZone: typeof out.seenTimeZone === "string" ? out.seenTimeZone : null,
   };
 }
 
-export async function readClock(db: ClockDb, u: string, browser: unknown): Promise<string> {
-  if (validZone(browser)) {
+/**
+ * The clock of one thing a person started. The browser's zone is saved once, at the first line, so a late retry
+ * never writes over what another tab said since. The time is read again for every line.
+ */
+export function personClock(db: ClockDb, u: string, browser: unknown): () => Promise<string> {
+  let sent = presentZone(browser);
+  let kept: Promise<unknown> | undefined;
+  const keep = async () => {
+    if (!sent) return;
     try {
-      await db("flow_reach", { u, op: "seen", a: { timeZone: browser } });
+      const out = await db("flow_reach", { u, op: "seen", a: { timeZone: sent } });
+      // The database does not know this name, so later work could not use it. Then this call does not either.
+      if (out.accepted === false) sent = null;
     } catch {
       // The zone row is still read below.
     }
-  }
-  let row: SavedZone = { saved: false, timeZone: null };
-  try {
-    row = rowOf(await db("flow_reach", { u, op: "zone", a: {} }));
-  } catch {
-    row = { saved: false, timeZone: null };
-  }
-  const pick = pickZone(row, browser);
-  return nowLine(Date.now(), pick.zone, pick.known);
+  };
+  return async () => {
+    kept ??= keep();
+    await kept;
+    const row = await db("flow_reach", { u, op: "zone", a: {} }).then(rowOf, () => ({}));
+    const { zone, known } = pickZone(row, sent);
+    return nowLine(Date.now(), zone, known);
+  };
 }
 
-/** Jobs with no browser. Chosen UTC is known; a default UTC with no seen zone is not. */
+/** Jobs with no browser. The claim says which zone, and whether it is known. */
 export function workClock(timeZone: unknown, known?: boolean): string {
-  if (known === true && typeof timeZone === "string" && validZone(timeZone))
-    return nowLine(Date.now(), timeZone, true);
-  if (typeof timeZone === "string" && validZone(timeZone) && timeZone !== "UTC")
-    return nowLine(Date.now(), timeZone, true);
-  return nowLine(Date.now(), "UTC", false);
+  const zone = presentZone(timeZone);
+  return nowLine(Date.now(), zone ?? "UTC", zone !== null && (known ?? zone !== "UTC"));
 }
 
 export function stampClock(messages: ChatMessage[], line: string): ChatMessage[] {

@@ -8,6 +8,15 @@ Every coach call that speaks to the person gets one system line from `apps/web/l
 
 The zone order, for every call: the zone chosen in Settings, UTC included; else the last real IANA name the browser sent; else UTC with the sentence that the zone is not known. Two accounts never share either. `user_preferences.zone_chosen` is set when Settings saves the time zone, also UTC over the default UTC. Preferences always sends `time_zone`, so an update of that column is the Settings save. Reach only writes `in_app_notifications` and does not mark a choice. Old rows: a saved zone other than UTC counts as chosen; UTC does not. The browser sends its zone with a chat message, Coach “I’m stuck”, and Jobs “Plan this job”. The server refuses a fixed offset such as `+04:30` and saves a real IANA name as `seen_time_zone`. Job steps, checks and the tick read the same order from the database. The clock line is made when each attempt is sent. When a clock hour comes twice, the line names which one with the offset from UTC.
 
+## Fix round 2 (attempt 3 of 3)
+
+This replaces what round 1 says about where the zone is kept. The order is the same for a chat, "I'm stuck", a plan, and the steps and check of a job: the chosen zone, else the seen one, else UTC with "not known".
+
+- **Seen.** `zone_seen` (owner, zone, seen_at) holds the last zone the browser reported. Row security is on and the browser has no grants. Only `flow_reach` `seen` writes it, for the owner of the request. It makes no `user_preferences` row and publishes no event. One action saves it once; the time is read again for every attempt.
+- **Chosen.** `user_preferences.zone_chosen` is true exactly when `time_zone` is sent. Settings sends it only when that field was touched, UTC included. A row that is made without it takes the seen zone, so saving a theme does not move the calendar to UTC. While no zone is chosen, a line under the field says which one is used.
+- **Names.** `presentZone` in `now.ts` turns the tz database's old names into the present one before a zone is saved, compared or sent. Its table comes from the "backward" links. Places that only share a clock with another keep their own name. A name that Postgres does not know is refused in words in Settings, and ignored when a browser sent it.
+- **Offset.** The line always names it: `Sunday, 5 April 2026, 01:45 (Australia/Lord_Howe, UTC+10:30)`.
+
 status: done, waiting for review
 branch: wave1/tempo-coach  head: f80e1503ba3cf273228d1efbb501807a9a1b931e (code; the commit that adds this file follows it)
 

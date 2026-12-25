@@ -60,7 +60,7 @@ function direct(w: AreaWalk) {
 		return row.r;
 	};
 	const db = async (name: string, args: Record<string, unknown>) =>
-		["flow_coach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
+		["flow_coach", "flow_reach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
 	const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
 	const provider = {
 		env,
@@ -477,7 +477,10 @@ export const steps: AreaStep[] = [
 			);
 			assert(d.got.sent.includes("Now for this person:"));
 			assert(d.got.sent.includes("You do know the time."));
-			assert(d.got.sent.includes("Asia/Jerusalem"));
+			// The other areas may have left this tester a chosen zone. That one wins; the browser's is kept beside it.
+			const { chosen, timeZone, seenTimeZone } = await d.call("flow_reach", "zone", {});
+			assert.equal(seenTimeZone, "Asia/Jerusalem");
+			assert(d.got.sent.includes(`(${chosen ? timeZone : seenTimeZone}, UTC`));
 		},
 	},
 	{

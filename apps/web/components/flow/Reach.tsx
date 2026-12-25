@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { deviceZone, presentZone } from "@/lib/ai/now";
 import { fail, ulid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -33,7 +34,7 @@ function useReach() {
   /** This browser gets the messages of the signed-in person. */
   const [here, setHere] = useState(false);
   const turn = useRef(0);
-  const zone = cal.timeZone;
+  const zone = presentZone(cal.timeZone) ?? cal.timeZone;
   const load = useCallback(async () => {
     const mine = ++turn.current;
     try {
@@ -414,7 +415,10 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
               maxPerDay: Number(value(d, "maxPerDay")),
             },
           });
-          if (d.has("app") !== wanted) await preferences({ inAppNotifications: d.has("app") });
+          if (d.has("app") === wanted) return;
+          // A first row of preferences takes the zone this browser was seen in, so the screens keep their clock.
+          if (!prefs.timeZone) await callFlow("reach", "seen", { timeZone: deviceZone() });
+          await preferences({ inAppNotifications: d.has("app") });
         }}
       >
         <label>

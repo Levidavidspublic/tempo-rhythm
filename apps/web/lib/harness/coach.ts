@@ -1,6 +1,6 @@
 import { chatWithBudget, rpcLedger } from "../ai/budget";
 import { userEndpointResolver } from "../ai/byok";
-import { readClock, withFreshClock, workClock } from "../ai/now";
+import { personClock, withFreshClock, workClock } from "../ai/now";
 import { fail } from "../insforge/flow/contract";
 import type { Input, Rpc } from "../server/ops/connect";
 
@@ -88,7 +88,7 @@ export async function planJob(db: Rpc, owner: string, input: Input) {
     return fail("validation");
   const request = { goal: goal.trim(), doneWhen: doneWhen?.trim() || undefined };
   const limits = planLimits();
-  const clockNow = () => readClock(db, owner, input.timeZone);
+  const clockNow = personClock(db, owner, input.timeZone);
   const attempt = async (instruction: string) => {
     const { steps, missing } = await ask(db, owner, "plan", instruction, request, clockNow);
     return limits.check(steps, missing);

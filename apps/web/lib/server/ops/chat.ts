@@ -28,7 +28,7 @@ import {
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
-import { readClock, withFreshClock } from "../../ai/now";
+import { personClock, withFreshClock } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -315,7 +315,7 @@ export async function chatOp(
   }
   const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
   history = await cleanHistory(u, history, ids, deps, guard);
-  const clockNow = () => readClock(deps.db, u, a.timeZone);
+  const clockNow = personClock(deps.db, u, a.timeZone);
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
   const call = (input: { messages: ChatMessage[]; json?: boolean }) =>

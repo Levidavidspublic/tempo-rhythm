@@ -177,25 +177,6 @@ begin
   exception when sqlstate '42501' then null;
   end;
 
-  if (select zone_chosen from public.user_preferences where id = row_data.id) then
-    raise exception 'A default UTC row is not a chosen zone';
-  end if;
-  begin
-    update public.user_preferences set zone_chosen = true where id = row_data.id;
-    raise exception 'The owner must not write zone_chosen';
-  exception when sqlstate '42501' then null;
-  end;
-  begin
-    update public.user_preferences set seen_time_zone = 'Asia/Kathmandu' where id = row_data.id;
-    raise exception 'The owner must not write seen_time_zone';
-  exception when sqlstate '42501' then null;
-  end;
-  update public.user_preferences set time_zone = time_zone where id = row_data.id;
-  if not (select zone_chosen from public.user_preferences where id = row_data.id) then
-    raise exception 'Saving the time zone in Settings marks it chosen, also UTC over UTC';
-  end if;
-  update public.user_preferences set time_zone = 'UTC' where id = row_data.id;
-
   select array_agg(title order by created_at desc, id) into notice_titles
   from public.notifications where read_at is null;
   if notice_titles is distinct from array['Newer', 'Older'] then

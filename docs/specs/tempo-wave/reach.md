@@ -8,6 +8,10 @@ Morning and evening texts are fixed SQL sentences. They call no model, so they g
 
 When a start card expires while Notifications stays open, it moves at once from the top to “From the coach” as history, without Start. Both lists come from one calculation with one now. The walk’s ended-card step starts the block in the past and then changes only the end, so the moved check cannot hide the card.
 
+## Fix round 2 (attempt 3 of 3)
+
+`flow_reach` `seen` keeps the browser's zone in `zone_seen`; `zone` reads the chosen zone and the seen one. The screen and the server turn old zone names into present ones, so a browser that says Asia/Katmandu can load the coach's messages. Turning "Let the coach write first" on or off as the very first preference keeps the seen zone. The walk again proves that two ticks send one start, beside the step that changes only the end.
+
 
 status: done. Fix round 1 is below; the sections after it are the first report, corrected where fix round 1 changed them. Waiting for review
 branch: wave1/tempo-reach  head: 82a79ae41d46aa800f04f36400d2499873378d49 (code; the commit that updates this file follows it)
