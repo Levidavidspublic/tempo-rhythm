@@ -52,7 +52,7 @@ async function dropLostReply(page: AreaWalk["page"]) {
       await route.abort("failed");
       return;
     }
-    if (blockGet && req.method() === "GET") {
+    if (blockGet && req.method() === "GET" && new URL(req.url()).searchParams.has("id")) {
       await route.abort("failed");
       return;
     }
@@ -140,6 +140,267 @@ async function showBoth(page: AreaWalk["page"], first: ReturnType<AreaWalk["page
     if (seen(a) && seen(b)) return;
     await first.scrollIntoViewIfNeeded();
   }
+}
+
+function quickSteps(project: boolean): AreaStep[] {
+  const screen = project ? "List" : "Tasks";
+  const match = "**/api/database/records/tasks*";
+  const scenario = (name: string, run: AreaStep["run"]): AreaStep => ({
+    name: screen + " quick add " + name,
+    needs: ["open a project and see the next step"],
+    async run(walk) {
+      try {
+        await run(walk);
+      } catch (error) {
+        // A broken send in one trial must not supply the next trial's ID.
+        await walk.page.evaluate(() => {
+          for (const key of Object.keys(sessionStorage))
+            if (key === "tempo:flow:tab:v1" || key.startsWith("tempo.projects.send.")) sessionStorage.removeItem(key);
+        });
+        throw error;
+      }
+    },
+  });
+  async function form(walk: AreaWalk) {
+    const { page, rows, user, width } = walk;
+    const kitchen = "Kitchen " + width;
+    const open = async () => {
+      if (project) {
+        await openProject(walk, kitchen);
+        await page.getByRole("tab", { name: "List" }).click();
+      } else await walk.flow("tasks");
+    };
+    await open();
+    const [note] = await rows`select id from notes where user_id=${user.id} and title=${kitchen}`;
+    const field = page.locator("input[name=task]");
+    const date = page.locator("input[name=do]");
+    const today = await date.inputValue();
+    const day = shiftDay(today, today.endsWith("-28") ? -1 : 28 - Number(today.slice(-2)));
+    const check = walk.button("Check");
+    const saved = page.getByText("Saved", { exact: true }).first();
+    const title = (kind: string) => [screen, width, kind].join(" ");
+    async function read(words: string, planned = day) {
+      const found = await rows`select id,project_id,do_on::text as day,due_at from tasks
+        where user_id=${user.id} and title=${words} and deleted_at is null`;
+      assert.equal(found.length, 1);
+      assert.equal(found[0].project_id, project ? note.id : null);
+      assert.equal(found[0].day, planned);
+      assert.equal(found[0].due_at, null);
+      return found[0].id;
+    }
+    async function locked(words: string) {
+      await expect(field).toHaveValue(words);
+      await expect(field).toBeDisabled();
+      await expect(date).toHaveValue(day);
+      await expect(project ? page.getByRole("button", { name: /Day to work on it/ }) : date).toBeDisabled();
+      await expect(walk.button("Add as a new task")).toHaveCount(0);
+    }
+    async function uncertain(words: string) {
+      await expect(page.getByText("I can't tell yet if this was saved.", { exact: true })).toBeVisible();
+      await locked(words);
+      await expect(check).toBeEnabled();
+      await expect(walk.button("Add task")).toHaveCount(0);
+      await expect(walk.button("Discard draft")).toHaveCount(0);
+    }
+    async function submit(words: string) {
+      await field.fill(words);
+      await expect(saved).toBeHidden();
+      await pickDay(page, day);
+      await field.press("Enter");
+    }
+    async function done(words: string) {
+      await expect(saved).toBeVisible();
+      await expect(field).toHaveValue("");
+      await expect(field).toBeEnabled();
+      await expect(date).toHaveValue(today);
+      await expect(walk.button(words)).toBeVisible();
+    }
+    return { open, field, date, today, day, check, title, read, locked, uncertain, submit, done };
+  }
+  return [
+    scenario("locks the day and restores the send", async (walk) => {
+      const { page } = walk;
+      const f = await form(walk);
+      for (const kind of ["Lost day", "Lost keep"]) {
+        const words = f.title(kind);
+        const gate = await dropLostReply(page);
+        try {
+          await f.submit(words);
+          await f.uncertain(words);
+          const id = await f.read(words);
+          if (kind === "Lost keep") {
+            if (project) {
+              await page.getByRole("tab", { name: "Board" }).click();
+              await page.getByRole("tab", { name: "List" }).click();
+            } else await f.open();
+            await f.uncertain(words);
+          }
+          gate.restore();
+          if (kind === "Lost day") await f.check.click();
+          else await page.evaluate(() => window.dispatchEvent(new Event("online")));
+          await f.done(words);
+          assert.equal(await f.read(words), id);
+        } finally { await gate.stop(); }
+      }
+    }),
+    scenario("keeps a second tab's rename without offering a copy", async (walk) => {
+      const { page, beta, rows, user } = walk;
+      const f = await form(walk);
+      const words = f.title("Lost"), renamed = f.title("Other");
+      const gate = await dropLostReply(page);
+      const other = await page.context().newPage();
+      try {
+        await f.submit(words);
+        await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${words}`).length).toBe(1);
+        const id = await f.read(words);
+        await other.goto(beta + "/tasks");
+        await expect(other.locator("input[name=task]")).toHaveValue("");
+        await other.getByRole("button", { name: words, exact: true }).click();
+        await other.locator("input[name=title]").fill(renamed);
+        await other.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(other.getByRole("button", { name: renamed, exact: true })).toBeVisible();
+        assert.equal(await f.read(renamed), id);
+        await f.uncertain(words);
+        gate.restore();
+        await f.check.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+        await f.done(renamed);
+        assert.equal(await f.read(renamed), id);
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title in (${words},${f.title("Mine")})`).length, 0);
+      } finally { await gate.stop(); await other.close(); }
+    }),
+    scenario("reloads mid-send and races a late first insert", async (walk) => {
+      const { page, rows, user } = walk;
+      const f = await form(walk);
+      const words = f.title("Late");
+      let first: Route | undefined;
+      let holdLookup = true;
+      const posts: string[] = [];
+      const handler = async (route: Route) => {
+        if (first && holdLookup && new URL(route.request().url()).searchParams.has("id")) return route.abort("failed");
+        if (route.request().method() !== "POST") return route.continue();
+        posts.push(route.request().postDataJSON().id);
+        if (!first) { first = route; return; }
+        // Deliver the original only once the retry's empty lookup has led to another POST.
+        assert.ok((await first.fetch({ ignoreHTTPSErrors: true })).ok());
+        await route.continue();
+      };
+      await page.route(match, handler);
+      try {
+        await f.submit(words);
+        await expect.poll(() => posts.length).toBe(1);
+        await f.locked(words);
+        await expect(walk.button("Add task")).toBeDisabled();
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
+        await page.reload();
+        await f.uncertain(words);
+        assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
+        holdLookup = false;
+        await f.check.click();
+        await f.done(words);
+        const id = await f.read(words);
+        assert.deepEqual(posts, [id, id]);
+      } finally { await page.unroute(match, handler); }
+    }),
+    scenario("keeps the same ID when the original arrives after the retry", async (walk) => {
+      const { page } = walk;
+      const f = await form(walk);
+      const words = f.title("After");
+      let first: Route | undefined;
+      const handler = async (route: Route) => {
+        if (!first && route.request().method() === "POST") { first = route; return; }
+        await route.continue();
+      };
+      await page.route(match, handler);
+      try {
+        await f.submit(words);
+        await expect.poll(() => !!first).toBe(true);
+        await f.locked(words);
+        await page.reload();
+        await f.done(words);
+        const id = await f.read(words);
+        assert.ok(first);
+        assert.equal(first.request().postDataJSON().id, id);
+        const late = await first.fetch({ ignoreHTTPSErrors: true });
+        assert.equal(late.ok(), false);
+        assert.equal(await f.read(words), id);
+      } finally { await page.unroute(match, handler); }
+    }),
+    scenario("reopens the original draft after a refusal", async (walk) => {
+      const { page } = walk;
+      const f = await form(walk);
+      const words = f.title("Refused");
+      const deny = (route: Route) => route.request().method() === "POST"
+        ? route.fulfill({ status: 422, json: { code: "23514", message: "Invalid task" } })
+        : route.continue();
+      await page.route(match, deny);
+      try {
+        await f.submit(words);
+        await expect(page.getByText("Check the task title and day.")).toBeVisible();
+        await expect(f.field).toHaveValue(words);
+        await expect(f.field).toBeEnabled();
+        await expect(f.date).toHaveValue(f.day);
+        await expect(f.check).toHaveCount(0);
+      } finally { await page.unroute(match, deny); }
+      await f.field.press("Enter");
+      await f.done(words);
+      await f.read(words);
+    }),
+    scenario("recognizes a removed row", async (walk) => {
+      const { page, rows, user } = walk;
+      const f = await form(walk);
+      const words = f.title("Removed");
+      const gate = await dropLostReply(page);
+      try {
+        await f.submit(words);
+        await f.uncertain(words);
+        const id = await f.read(words);
+        await rows`update tasks set deleted_at=${Date.now()} where id=${id} and user_id=${user.id}`;
+        gate.restore();
+        await f.check.click();
+        await expect(f.field).toHaveValue("");
+        await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+        const removed = await rows`select id,deleted_at from tasks where user_id=${user.id} and title=${words}`;
+        assert.equal(removed.length, 1);
+        assert.equal(removed[0].id, id);
+        assert.ok(removed[0].deleted_at);
+      } finally { await gate.stop(); }
+    }),
+    scenario("discards at sign-out and starts fresh", async (walk) => {
+      const { page } = walk;
+      const f = await form(walk);
+      const words = f.title("Discard"), next = f.title("Unrelated");
+      const gate = await dropLostReply(page);
+      try {
+        await f.submit(words);
+        await expect.poll(async () => (await walk.rows`select id from tasks where user_id=${walk.user.id} and title=${words}`).length).toBe(1);
+        const id = await f.read(words);
+        await expect(page.getByText(/Please retry|I can.t tell yet if this was saved/).first()).toBeVisible();
+        gate.restore();
+        let prompt = "";
+        page.once("dialog", async (dialog) => { prompt = dialog.message(); await dialog.accept(); });
+        await page.locator("header .exit").click();
+        await page.locator(".tf").waitFor({ state: "hidden" });
+        assert.equal(prompt, "Leave and discard your unsaved changes?");
+        await page.waitForURL(/\/sign-in/);
+        const retained = await page.evaluate(() => Object.keys(sessionStorage).some(k =>
+          k.startsWith("tempo.projects.send.") || k === "tempo:flow:tab:v1"));
+        await walk.signBackIn(true);
+        assert.equal(await page.locator("input").evaluateAll((fields, value) => fields.some(field => field.value === value), words), false);
+        await page.locator("header .exit").click();
+        await page.waitForURL(/\/sign-in/);
+        await walk.signBackIn();
+        assert.equal(retained, false);
+        await f.open();
+        await expect(f.field).toHaveValue("");
+        await expect(f.date).toHaveValue(f.today);
+        await f.field.fill(next);
+        await f.field.press("Enter");
+        await f.done(next);
+        assert.notEqual(await f.read(next, f.today), id);
+        assert.equal(await f.read(words), id);
+      } finally { await gate.stop(); }
+    }),
+  ];
 }
 
 export const steps: AreaStep[] = [
@@ -362,98 +623,8 @@ export const steps: AreaStep[] = [
       assert.equal(saved[0].due_at, null);
     },
   },
-  {
-    name: "quick add keeps one row after a lost reply",
-    needs: ["open a project and see the next step"],
-    async run(walk) {
-      const { page, rows, user, width } = walk;
-      const title = "Lost " + width;
-      await openProject(walk, "Kitchen " + width);
-      await page.getByRole("tab", { name: "List" }).click();
-      const day = (await page.locator("input[name=do]").inputValue()) || "2026-12-25";
-      const later = shiftDay(day, 3);
-      const next = shiftDay(day, 4);
-      const lost = /Please retry|unconfirmed|Couldn['’]t complete/i;
-      const gate = await dropLostReply(page);
-      try {
-        await page.locator("input[name=task]").fill(title);
-        await pickDay(page, later);
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await expect(page.getByText(lost).first()).toBeVisible();
-        const first = await rows`select id, title, do_on::text as do_on from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
-        assert.equal(first.length, 1);
-        gate.restore();
-        await page.locator("input[name=task]").fill(title + " new");
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
-        const afterTitle = await rows`select id, title, do_on::text as do_on from tasks where user_id = ${user.id} and title in (${title}, ${title + " new"}) and deleted_at is null`;
-        assert.equal(afterTitle.length, 1);
-        assert.equal(afterTitle[0].title, title + " new");
-      } finally {
-        await gate.stop();
-      }
-
-      const again = "Lost day " + width;
-      const gateDay = await dropLostReply(page);
-      try {
-        await page.locator("input[name=task]").fill(again);
-        await pickDay(page, later);
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await expect(page.getByText(lost).first()).toBeVisible();
-        gateDay.restore();
-        await pickDay(page, next);
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
-        const saved = await rows`select title, do_on::text as do_on, due_at from tasks where user_id = ${user.id} and title = ${again} and deleted_at is null`;
-        assert.equal(saved.length, 1);
-        assert.equal(saved[0].do_on, next);
-        assert.equal(saved[0].due_at, null);
-      } finally {
-        await gateDay.stop();
-      }
-
-      const kept = "Lost keep " + width;
-      const gateKeep = await dropLostReply(page);
-      try {
-        await page.locator("input[name=task]").fill(kept);
-        await pickDay(page, later);
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await expect(page.getByText(lost).first()).toBeVisible();
-        const one = await rows`select id from tasks where user_id = ${user.id} and title = ${kept} and deleted_at is null`;
-        assert.equal(one.length, 1);
-        gateKeep.restore();
-        await page.getByRole("tab", { name: "Board" }).click();
-        await page.getByRole("tab", { name: "List" }).click();
-        await expect(page.locator("input[name=task]")).toHaveValue(kept);
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
-        const rowsNow = await rows`select id from tasks where user_id = ${user.id} and title = ${kept} and deleted_at is null`;
-        assert.equal(rowsNow.length, 1);
-      } finally {
-        await gateKeep.stop();
-      }
-
-      await walk.flow("tasks");
-      const inbox = "Lost tasks " + width;
-      const gateInbox = await dropLostReply(page);
-      try {
-        await page.locator("input[name=task]").fill(inbox);
-        await page.locator("input[name=do]").fill(later);
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await expect(page.getByText(lost).first()).toBeVisible();
-        gateInbox.restore();
-        await walk.flow("tasks");
-        await expect(page.locator("input[name=task]")).toHaveValue(inbox);
-        await page.getByRole("button", { name: "Add task", exact: true }).click();
-        await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
-        const saved = await rows`select id, do_on::text as do_on from tasks where user_id = ${user.id} and title = ${inbox} and deleted_at is null`;
-        assert.equal(saved.length, 1);
-      } finally {
-        await gateInbox.stop();
-      }
-    },
-  },
+  ...quickSteps(false),
+  ...quickSteps(true),
   {
     name: "a finger can drag a card and a swipe still scrolls",
     needs: ["open a project and see the next step"],
