@@ -14,6 +14,7 @@ export type CaptureDraft = {
   noteId: string;
   saved: boolean;
   planDay: string;
+  edits?: Record<string, Record<string, string>>;
 };
 
 const MAX_TEXT = 20000;
@@ -74,13 +75,6 @@ export function changedCardForm(root: ParentNode = document) {
   );
 }
 
-/** Ids of cards whose edit form is open, changed or not. */
-export function openCardIds(root: ParentNode = document) {
-  return [...root.querySelectorAll(".proposal-card form")]
-    .map((form) => (form.closest("li") as HTMLElement | null)?.dataset.id)
-    .filter((id): id is string => !!id);
-}
-
 type CardPlace = "fresh" | "before";
 
 /** Open cards stay in the list they were in. The others follow the latest sort. */
@@ -92,8 +86,10 @@ export function holdPlaces(
   const ids = Object.keys(pins);
   if (!ids.length) return grouped;
   const pinned = new Set(ids);
-  const inPlace = (list: Proposal[], place: CardPlace) =>
-    cards.filter((p) => pins[p.id] === place || (!pinned.has(p.id) && list.some((g) => g.id === p.id)));
+  const inPlace = (list: Proposal[], place: CardPlace) => {
+    const members = new Set(list.map((p) => p.id));
+    return cards.filter((p) => pins[p.id] === place || (!pinned.has(p.id) && members.has(p.id)));
+  };
   return {
     fresh: inPlace(grouped.fresh, "fresh"),
     before: inPlace(grouped.before, "before"),
@@ -101,12 +97,32 @@ export function holdPlaces(
   };
 }
 
-function placeOf(id: string, grouped: { before: Proposal[] }): CardPlace {
-  return grouped.before.some((p) => p.id === id) ? "before" : "fresh";
+function pinsNow() {
+  const pins: Record<string, CardPlace> = {};
+  for (const form of document.querySelectorAll(".capture-cards form, .capture-from-before form")) {
+    const id = form.closest<HTMLElement>("li[data-id]")?.dataset.id;
+    if (id) pins[id] = form.closest("details") ? "before" : "fresh";
+  }
+  return pins;
 }
 
-function pinsNow(grouped: { before: Proposal[] }) {
-  return Object.fromEntries(openCardIds().map((id) => [id, placeOf(id, grouped)])) as Record<string, CardPlace>;
+// ProposalCard owns its form. Reopen only Edit, never a decision. Its form mounts on the next mutation.
+function restoreEdits(restore: Map<string, Record<string, string>>) {
+  for (const row of document.querySelectorAll<HTMLElement>(".capture-cards li[data-id], .capture-from-before li[data-id]")) {
+    const id = row.dataset.id!;
+    const fields = restore.get(id);
+    if (!fields) continue;
+    const form = row.querySelector("form");
+    if (!form) {
+      [...row.querySelectorAll<HTMLButtonElement>(".proposal-card button")]
+        .find((button) => button.textContent === "Edit")?.click();
+      continue;
+    }
+    for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+      if (typeof fields[field.name] === "string") field.value = fields[field.name];
+    }
+    restore.delete(id);
+  }
 }
 
 function cardMovedOn(was: Proposal, next: Proposal) {
@@ -132,13 +148,16 @@ export function newResultCards(cards: Proposal[], held: string[] | null) {
   return cards.filter((p) => p.status !== "pending" || !held.includes(p.id));
 }
 
-/** null before the first sort, empty during a sort or after a failure. */
-export function groupCards(cards: Proposal[], result: string[] | null) {
-  if (!result) return { fresh: cards, before: [], decided: [] };
-  const byId = new Map(cards.map((p) => [p.id, p]));
-  const outside = cards.filter((p) => !result.includes(p.id));
+/** On entry show today's cards. After a sort, narrow that list to its result, in result order. */
+export function groupCards(cards: Proposal[], result: string[] | null, startOfDay?: number) {
+  const current = startOfDay === undefined ? cards : cards.filter((p) => p.createdAt >= startOfDay);
+  if (!result && current.length === cards.length) return { fresh: cards, before: [], decided: [] };
+  const byId = new Map(current.map((p) => [p.id, p]));
+  const fresh = result ? result.flatMap((id) => byId.get(id) ?? []) : current;
+  const visible = new Set(fresh.map((p) => p.id));
+  const outside = cards.filter((p) => !visible.has(p.id));
   return {
-    fresh: result.flatMap((id) => byId.get(id) ?? []),
+    fresh,
     before: outside.filter((p) => p.status === "pending"),
     decided: outside.filter((p) => p.status !== "pending"),
   };
@@ -208,30 +227,16 @@ export function useCards(off: boolean, id: string | null = null) {
 }
 
 function Cards({
-  cards, change, notes, hasBefore, accept,
+  cards, change, notes, hasBefore, accept, editing,
 }: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes"> & {
   hasBefore: boolean;
+  editing: string[];
   accept: (ids: string[]) => void;
 }) {
   const { day } = useFlow();
   const [choices, choose] = useState<Record<string, boolean>>({});
-  const [editing, setEditing] = useState<string[]>([]);
-  const list = useRef<HTMLUListElement>(null);
   const pending = cards.filter((p) => p.status === "pending").map((p) => p.id);
   const { ticks, save } = selectedCards(pending, notes, choices, editing);
-  // ProposalCard owns the edit state. Observe the actual forms so keyboard and pointer edits agree.
-  useLayoutEffect(() => {
-    const node = list.current;
-    if (!node) return;
-    const sync = () => {
-      const ids = [...node.querySelectorAll("form")].map((form) => form.closest("li")!.dataset.id!);
-      setEditing((was) => was.join() === ids.join() ? was : ids);
-    };
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(node, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, []);
   return (
     <section className="capture-cards" aria-labelledby="capture-cards">
       <h2 id="capture-cards">Your cards</h2>
@@ -241,14 +246,22 @@ function Cards({
           : !hasBefore && "Nothing is waiting. You went through all of them."}
       </output>
       {pending.length > 0 && (
-        <Button className="primary" disabled={!save.length} onClick={() => accept(save)}>
+        <Button
+          className="primary"
+          disabled={!save.length}
+          aria-describedby={hasBefore ? "capture-bulk-scope" : undefined}
+          onClick={() => accept(save)}
+        >
           Accept {save.length}
         </Button>
+      )}
+      {hasBefore && pending.length > 0 && (
+        <p id="capture-bulk-scope" className="quiet">Cards under “From before” stay there.</p>
       )}
       {!!editing.length && (
         <output>{editing.length === 1 ? "One card is still being edited." : `${editing.length} cards are still being edited.`}</output>
       )}
-      <ul ref={list}>
+      <ul>
         {cards.map((p) => (
           <li key={p.id} data-id={p.id}>
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
@@ -308,15 +321,16 @@ export function Capture() {
   const [noteId, setNoteId] = useState(() => initial?.noteId ?? uuid());
   const [planDay] = useState(initial?.planDay ?? day);
   const [saved, setSaved] = useState(initial?.saved ?? false);
+  const [edits, setEdits] = useState(initial?.edits ?? {});
   useLayoutEffect(() => {
     if (!drafts) return;
-    if (text || rows.length) {
-      drafts.capture = { text, rows, keep, noteId, planDay, saved };
+    if (text || rows.length || Object.keys(edits).length) {
+      drafts.capture = { text, rows, keep, noteId, planDay, saved, edits };
     } else {
       drafts.capture = undefined;
     }
     drafts.flush();
-  }, [drafts, text, rows, keep, noteId, planDay, saved]);
+  }, [drafts, text, rows, keep, noteId, planDay, saved, edits]);
   const accepted = rows.filter((r) => r.decision === "keep");
   const { cards, add, change, load, failed, notes } = useCards(mock);
   const [sorting, setSorting] = useState(false);
@@ -327,30 +341,47 @@ export function Capture() {
   const [staleNote, setStaleNote] = useState(false);
   const staleIds = useRef(new Set<string>());
   const cardsRef = useRef(cards);
-  const resultRef = useRef(result);
-  const pinsRef = useRef(pins);
   cardsRef.current = cards;
-  resultRef.current = result;
-  pinsRef.current = pins;
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
-  const { before, fresh, decided } = holdPlaces(groupCards(cards, result), cards, pins);
-  const shownGroups = () =>
-    holdPlaces(groupCards(cardsRef.current, resultRef.current), cardsRef.current, pinsRef.current);
+  const grouped = groupCards(cards, result, cal.startOfDay(day));
+  const { before, fresh, decided } = holdPlaces(grouped, cards, pins);
   useLayoutEffect(() => {
+    const restore = new Map(Object.entries(initial?.edits ?? {}));
+    let previous: Record<string, CardPlace> = {};
     const sync = () => {
-      const open = new Set(openCardIds());
-      setPins((was) => {
+      if (restore.size) restoreEdits(restore);
+      const open = pinsNow();
+      const closed = Object.keys(previous).filter((id) => !open[id]);
+      if (closed.length || Object.keys(open).some((id) => previous[id] !== open[id])) {
+        previous = open;
+        setPins(open);
+      }
+      if (closed.length) setEdits((was) => {
         const next = { ...was };
-        let drop = false;
-        for (const id of Object.keys(next)) if (!open.has(id)) {
-          delete next[id];
-          drop = true;
-        }
-        return drop ? next : was;
+        for (const id of closed) delete next[id];
+        return next;
       });
-      for (const id of [...staleIds.current]) if (!open.has(id)) staleIds.current.delete(id);
+      for (const id of closed) staleIds.current.delete(id);
       if (!staleIds.current.size) setStaleNote(false);
+      if (!changedCardForm()) setHold(false);
+    };
+    const remember = (event: Event) => {
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+      const form = field.form;
+      const id = form?.closest<HTMLElement>("li[data-id]")?.dataset.id;
+      if (!form || !id || !field.closest(".capture-cards, .capture-from-before")) return;
+      const fields: Record<string, string> = {};
+      for (const item of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+        if (item.value !== item.defaultValue) fields[item.name] = item.value;
+      }
+      setEdits((was) => {
+        const next = { ...was };
+        if (Object.keys(fields).length) next[id] = fields;
+        else delete next[id];
+        return next;
+      });
       if (!changedCardForm()) setHold(false);
     };
     const stopSave = (event: Event) => {
@@ -365,14 +396,14 @@ export function Capture() {
     sync();
     const observer = new MutationObserver(sync);
     observer.observe(document.body, { childList: true, subtree: true });
-    document.addEventListener("input", sync);
+    document.addEventListener("input", remember);
     document.addEventListener("submit", stopSave, true);
     return () => {
       observer.disconnect();
-      document.removeEventListener("input", sync);
+      document.removeEventListener("input", remember);
       document.removeEventListener("submit", stopSave, true);
     };
-  }, []);
+  }, [initial]);
   function stopForOpenCard() {
     const form = changedCardForm();
     if (!form) {
@@ -389,7 +420,7 @@ export function Capture() {
     void sort();
   }
   async function sort() {
-    setPins(pinsNow(shownGroups()));
+    setPins(pinsNow());
     setResult([]);
     setSorting(true);
     setSorted(undefined);
@@ -398,7 +429,7 @@ export function Capture() {
         text,
         timeZone: cal.timeZone,
       });
-      const held = pinsNow(shownGroups());
+      const held = pinsNow();
       setPins(held);
       for (const next of out.proposals) {
         const was = cardsRef.current.find((p) => p.id === next.id);
@@ -530,8 +561,18 @@ export function Capture() {
           </p>
         )}
         {!!fresh.length && (
-          <Cards cards={fresh} change={change} notes={notes} hasBefore={!!before.length} accept={acceptAll} />
+          <Cards
+            cards={fresh}
+            change={change}
+            notes={notes}
+            hasBefore={!!before.length}
+            accept={acceptAll}
+            editing={Object.keys(pins).filter((id) => pins[id] === "fresh")}
+          />
         )}
+        <output className="sr-only" aria-live="polite" aria-atomic="true">
+          {before.length > 0 && `Cards in From before: ${before.length}.`}
+        </output>
         <FromBefore cards={before} change={change} notes={notes} />
         {!!decided.length && (
           <section>
