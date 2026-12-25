@@ -2,11 +2,13 @@
 
 ## Brain dump prices and earlier days
 
-Compare prices without changing the box, card, quote or saved title. A sign next to the first number stays with it in `2€ 30`. A separate sign goes with the next number in `2 €30` and `2 € 30`. A trailing sign in `900 €` belongs to 900. This also applies to ₪ in Hebrew.
+Compare prices without changing the box, card, quote or saved title. In `2€ 30` the price is 2€. In `2 €30` it is €30. These two thoughts stay distinct. With spaces on both sides, `2 € 30` matches either reading. Compare each sign independently, including ₪ in Hebrew and prices next to dates and times.
 
-On entry, show cards from today in the person's calendar. Use the creation time, even if a task is planned for another day. Earlier unanswered cards wait in **From before (n)**, closed at first. After sorting, the main list shows today's cards from that result. Other unanswered cards wait in the fold. Earlier decisions keep their Undo when available.
+On entry, show cards from today in the person's calendar. Use the creation time, even if a task is planned for another day. Earlier unanswered cards wait in **From before (n)**, closed at first. After sorting, **Your cards** shows the whole result in sort order, including earlier cards returned by the sort. A reused earlier card has a match note and starts unticked. Other unanswered cards wait in the fold. Earlier decisions keep their Undo when available.
 
-Accept counts only ticked cards in the main list outside open edits. Cards in From before are answered individually, even when expanded. At midnight an open edit stays in place until it closes. The box and changed card fields use the same account's existing two-hour tab draft. A load failure leaves the draft available for retry. Cancel discards that edit.
+Midnight leaves the current list, ticks and focus in place. This includes a sort still running when the day changes. The next sort sets a new order. The next visit groups cards by day again. Editing, saving and cancelling keep the result order. A card being edited while a sort finishes stays in its list until the form closes.
+
+Accept counts only ticked cards in the main list outside open edits. Cards in From before are answered individually, even when expanded. The box and changed card fields use the same account's existing two-hour tab draft. Cancel discards that edit. Only after both waiting and undoable cards load successfully can the app clear drafts for cards that no longer wait. A failed or partial load keeps drafts for retry. If the page is busy saving, edits reopen when controls become available. Typed fields stay in the form alongside any new details from another device until the person saves or cancels.
 
 ## fix/tempo-capture-again (24 December)
 
