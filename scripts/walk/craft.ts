@@ -173,6 +173,9 @@ export const steps: AreaStep[] = [
         await unsent.evaluate(() => window.dispatchEvent(new Event("focus")));
         await expect(unsent.locator(".tf")).toHaveCount(0);
         expect(await unsent.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
+        const mark = "tempo:flow:sign-out:" + user.id;
+        expect(Number(await tab.evaluate((key) => localStorage.getItem(key), mark))).toBeGreaterThan(0);
+        expect(await second.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toContain(words);
         await second.bringToFront();
         await second.evaluate(() => window.dispatchEvent(new Event("focus")));
         // The beta proxy refuses refresh with 403 after logout. Check the
@@ -191,6 +194,8 @@ export const steps: AreaStep[] = [
         }
         expect(await rows`select id from messages where user_id=${other.id} and content=${words}`).toHaveLength(0);
         expect(await rows`select id from tasks where user_id=${other.id} and title=${task}`).toHaveLength(0);
+        await signedInTab(tab);
+        expect(await tab.evaluate((key) => localStorage.getItem(key), mark)).toBeNull();
       } finally {
         ask.release();
         save.release();
