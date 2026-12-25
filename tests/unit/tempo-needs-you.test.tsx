@@ -73,6 +73,11 @@ function world(opts: { handles?: string[]; max_hops?: number; rules?: RoomRule[]
     expect(name).toBe("room");
     expect(args.u).toBe(U);
     const a = args.a as Row;
+    // The room RPC now commits the turn status with the answer or approval.
+    if (a.turn_id && (args.op === "post" || args.op === "approval_add")) {
+      const agent = agents.find((g) => g.handle === a.handle);
+      if (agent) agent.status = (a.status ?? "idle") as RoomAgent["status"];
+    }
     switch (args.op) {
       case "get":
         return { room, agents, rules: opts.rules ?? [], brief: null, messages: [...messages] };
