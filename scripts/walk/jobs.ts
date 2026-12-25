@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { presentZone } from "../../apps/web/lib/ai/now";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -16,6 +16,22 @@ const saved = async ({ rows, user, width }: AreaWalk) => [
     from harness_runs r left join harness_runs p on p.id=r.parent
     where r.user_id=${user.id} and coalesce(p.goal,r.goal)=${shared(width)} order by r.agent->>'n' nulls first`),
 ];
+/** The focus is on this control, and it shows. */
+const focused = async (control: Locator) => {
+  await expect(control).toBeFocused();
+  expect(await control.evaluate((el) => getComputedStyle(el).outlineStyle !== "none" && parseFloat(getComputedStyle(el).outlineWidth) >= 2)).toBe(true);
+};
+/** Every sentence that a screen reader hears in the team from now on. */
+const listen = async (walk: AreaWalk) =>
+  team(walk).evaluate((el) => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    new MutationObserver((changes) => {
+      const lives = new Set(changes.map(({ target }) => (target instanceof Element ? target : target.parentElement)?.closest("output, [aria-live], [role=status], [role=alert]")));
+      for (const live of lives) if (live) heard.push(live.textContent!);
+    }).observe(el, { subtree: true, childList: true, characterData: true });
+  });
+const heard = ({ page }: AreaWalk) => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
 const fits = async ({ page }: AreaWalk) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
@@ -341,6 +357,35 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "a chosen team opens at its place",
+    needs: ["both work with the tab closed, and one asks"],
+    async run(walk) {
+      const { page, flow, rows, user } = walk;
+      const [mine, conductor, coach] = await saved(walk);
+      const newer = [1, 2, 3, 4].map((n) => `A newer job ${n}`);
+      const plan = JSON.stringify([{ action: "order", text: "Put the steps in order" }, { action: "group", text: "Group related ideas" }]);
+      for (const name of newer) await rows`select flow_jobs(${user.id}, 'start', jsonb_build_object('goal', ${name}::text, 'plan', ${plan}::text::jsonb))`;
+      for (const [who, id] of [["Tempo", mine.id], ["Conductor, Planner", conductor.id], ["Coach, Checker", coach.id]]) {
+        await flow("agents");
+        const { data } = await walk.api("updates", "map");
+        const at = data.agents.filter((a: { who: { kind: string } }) => a.who.kind === "job").findIndex((a: { who: { id: string } }) => a.who.id === id);
+        const row = page.locator(".updates-row").filter({ hasText: "Open jobs" }).nth(at);
+        await expect(row).toContainText(who);
+        await row.focus();
+        await page.keyboard.press("Enter");
+        const region = team(walk);
+        await expect(region).toBeFocused();
+        const { top, height } = await region.evaluate((el) => ({
+          top: el.getBoundingClientRect().top - document.querySelector(".tf .topbar")!.getBoundingClientRect().bottom,
+          height: innerHeight,
+        }));
+        expect(top).toBeGreaterThanOrEqual(0);
+        expect(top).toBeLessThan(height / 2);
+      }
+      await rows`delete from harness_runs where user_id=${user.id} and goal like 'A newer job %'`;
+    },
+  },
+  {
     name: "yes to one step",
     needs: ["both work with the tab closed, and one asks"],
     async run(walk) {
@@ -348,14 +393,21 @@ export const steps: AreaStep[] = [
       await flow("jobs");
       const coach = team(walk).getByRole("listitem", { name: "Coach", exact: true });
       await expect(coach).toContainText("Coach needs your yes for step 2: Write a draft message for you to review");
+      const state = team(walk).locator(".job-state");
+      await expect(state).toHaveText("Conductor: finished · Coach: needs your yes");
       const yes = coach.getByRole("button", { name: "Yes, do this step" });
       await yes.focus();
+      await listen(walk);
       await page.keyboard.press("Enter");
-      await expect(coach).toContainText("Working");
+      await expect(coach).toContainText("Coach, Checker · Working");
       await expect(yes).toHaveCount(0);
       await expect(coach).toContainText("You said yes to step 2: Write a draft message for you to review");
       const [, , row] = await saved(walk);
       expect([row.status, row.finished]).toEqual(["running", [true, false]]);
+      // The focus stays beside the agent, and the change is said once.
+      await focused(coach.getByRole("button", { name: "Stop Coach" }));
+      await expect(state).toHaveText("Conductor: finished · Coach: working");
+      expect(await heard(walk)).toEqual(["Conductor: finished · Coach: working"]);
       await fits(walk);
       await coach.evaluate((el) => el.scrollIntoView({ block: "center" }));
     },
@@ -364,11 +416,16 @@ export const steps: AreaStep[] = [
     name: "stop one, and one joined draft",
     needs: ["yes to one step"],
     async run(walk) {
-      const { flow, tick, rows, user } = walk;
+      const { flow, tick, rows, user, page } = walk;
       const region = team(walk);
-      await region.getByRole("button", { name: "Stop Coach" }).click();
+      await listen(walk);
+      await region.getByRole("button", { name: "Stop Coach" }).focus();
+      await page.keyboard.press("Enter");
       const coach = region.getByRole("listitem", { name: "Coach", exact: true });
       await expect(coach).toContainText("Coach, Checker · Stopped");
+      await focused(coach.getByRole("button", { name: "Resume Coach" }));
+      await expect(region.locator(".job-state")).toHaveText("Putting both parts together");
+      expect(await heard(walk)).toEqual(["Putting both parts together"]);
       await expect(coach.getByText("· Finished")).toHaveCount(1);
       const [mine] = await saved(walk);
       for (const minute of [11, 11]) expect((await tick(clock + minute * 60000)).status).toBe(200);
@@ -417,13 +474,13 @@ export const steps: AreaStep[] = [
       const { rows, user, tick } = walk;
       expect((await tick(clock + 720000)).status).toBe(200);
       const [mine, , coach] = await saved(walk);
-      // Every job of this walk is asked: the single ones said nothing, the team a needed yes and the end.
-      const told = await rows`select id, target_id, body from coach_outreach where user_id=${user.id} and kind='job' order by created_at`;
-      expect(told.map((t) => t.target_id)).toEqual([coach.id, mine.id]);
-      expect(told[0].body).toContain("Coach, Checker needs your yes for step 2 of 2");
-      expect(told[1].body).toContain("I finished");
+      // Every job of this walk is asked: the single ones said nothing. Of the team the end is left: its question was
+      // answered, so it is gone, or closed when it was sent before.
+      const told = await rows`select id, target_id, body, state from coach_outreach where user_id=${user.id} and kind='job' order by created_at`;
+      expect(told.filter((t) => t.target_id !== coach.id || t.state !== "opened").map((t) => t.target_id)).toEqual([mine.id]);
+      expect(told.at(-1).body).toContain("I finished");
       // The updates area walks as the same person and proves that its single job sends nothing. So these rows go.
-      await rows`delete from coach_outreach where user_id=${user.id} and id in (${told[0].id}, ${told[1].id})`;
+      await rows`delete from coach_outreach where user_id=${user.id} and target_id in (${mine.id}, ${coach.id})`;
     },
   },
 ];

@@ -12,7 +12,7 @@ import { JobTeam } from "../../apps/web/components/flow/JobTeam";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
 import { jobsReplies } from "../../apps/web/lib/ai/fakes/jobs";
-import { signed, type Part } from "../../apps/web/lib/harness/team";
+import { said, short, signed, type Part } from "../../apps/web/lib/harness/team";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
 import { jobs, jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
 import { reachTick } from "../../apps/web/lib/server/ops/flow/reach";
@@ -198,15 +198,16 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     await change("resume", two, { step: 2 });
     for (let i = 0; i < 3; i++) { await tick(); await both(); }
     expect((await row(id)).status).toBe("done");
+    // The question had its answer before it was sent, so only the end is left.
     const all = await inbox();
-    expect(all).toHaveLength(2);
-    expect(all.at(-1)!.body).toBe(`I finished “${goals[1]}”. There is a draft for you to check.`);
+    expect(all.map((x) => x.target_id)).toEqual([id]);
+    expect(all[0].body).toBe(`I finished “${goals[1]}”. There is a draft for you to check.`);
     // Taking the draft back is the person's own act. It is no second end.
     const [{ id: draft }] = await db`select id from public.flow_proposals where from_id = ${id}`;
     await rpc("flow_proposal", { u: A, op: "accept", a: { id: draft } });
     await rpc("flow_proposal", { u: A, op: "undo", a: { id: draft } });
     await both(clock + minute);
-    expect(await inbox()).toHaveLength(2);
+    expect(await inbox()).toHaveLength(1);
   });
 
   test("B3 a pause holds the inbox back, and the page of agents still shows it", async () => {
@@ -590,37 +591,246 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     }
   });
 
-  test("the undo runs with teams in the tables, then the migration again", async () => {
-    const waiting = await start("Waits");
-    const live = await going("Works");
-    await tick();
-    const ended = await going("Ended");
-    await tick();
-    await change("stop", ended.two);
-    for (let i = 0; i < 2; i++) await tick();
-    expect((await row(ended.id)).status).toBe("done");
-    const before = await db`select run_id, position, result from public.harness_steps order by run_id, position`;
+  /** One team in every state it can be in, by its name. */
+  async function everyState() {
+    const teams: Record<string, string> = {};
+    const claimed = async () => ((await rpc("flow_jobs", { u: SERVER, op: "_claim", a: { now: (clock += minute) } })) as { work: { id: string; lease: string }[] }).work;
+    const make = async (name: string, work: (team: { id: string; one: string; two: string }) => Promise<unknown>) => {
+      const team = await going(name);
+      teams[name] = team.id;
+      await work(team);
+      // A later tick moves only its own team.
+      await db`update public.harness_runs set last_tick = 9e15 where team_key is not null or parent is not null`;
+      return team;
+    };
+    teams.planned = (await start("planned")).id;
+    teams.notNow = (await start("notNow")).id;
+    await change("stop", teams.notNow);
+    await make("asks", tick);
+    await make("allowed", async ({ two }) => { await tick(); await change("resume", two, { step: 2 }); });
+    await make("oneStopped", async ({ two }) => { await tick(); await change("stop", two); });
+    await make("oneDoneOneAsks", async () => { await tick(); await tick(); });
+    await make("readyToJoin", async ({ two }) => { await tick(); await change("stop", two); await tick(); });
+    await make("bothStopped", async ({ one, two }) => { await tick(); await change("stop", one); await change("stop", two); });
+    await make("over", async ({ two }) => { await tick(); await change("stop", two); await tick(); await tick(); });
+    Object.assign(FAKE_REPLIES, { "tool:jobs-step": "{", "tool:jobs-merge": "{" });
+    await make("oneFailed", async () => { await code(tick()); });
+    Object.assign(FAKE_REPLIES, { "tool:jobs-step": jobsReplies["tool:jobs-step"] });
+    await make("joinFailed", async ({ two }) => { await tick(); await change("stop", two); await tick(); await code(tick()); });
+    Object.assign(FAKE_REPLIES, jobsReplies);
+    await make("working", claimed);
+    await make("joining", async ({ two }) => { await tick(); await change("stop", two); await tick(); await claimed(); });
+    return teams;
+  }
+  const all = async () => [...(await db`select id, status, completed, version, deferred, pause_reason, coalesce(parent, id) as team, lease from public.harness_runs order by id`)];
+  const work = async () => [...(await db`select run_id, position, result, asks, allowed_at from public.harness_steps order by run_id, position`)];
 
+  test("the undo leaves no team that the older product can move, in any state, and the migration puts each one back", async () => {
+    const teams = await everyState();
+    const seen = async () => Object.fromEntries(await Promise.all(Object.entries(teams).map(async ([name, id]) => [name, (await states(id)).join(", ")])));
+    const before = await seen();
+    expect(before).toEqual({
+      planned: "waiting, waiting 0, waiting 0", notNow: "stopped, stopped 0, stopped 0", asks: "running, running 1, paused 1",
+      allowed: "running, running 1, running 1", oneStopped: "running, running 1, stopped 1", oneDoneOneAsks: "running, done 2, paused 1",
+      readyToJoin: "running, done 2, stopped 1", bothStopped: "stopped, stopped 1, stopped 1", over: "done, done 2, stopped 1",
+      oneFailed: "running, paused 0, paused 0", joinFailed: "paused, done 2, stopped 1", working: "running, running 0, running 0",
+      joining: "running, done 2, stopped 1",
+    });
+    const [rows, saved, made] = [await all(), await work(), await db`select id from public.flow_proposals`];
+    const plain = (list: Awaited<ReturnType<typeof all>>) => list.map(({ lease, ...x }) => x);
+    for (let round = 0; round < 2; round++) {
+      await db.unsafe(file(undo)).simple();
+      try {
+        const stopped = await all();
+        for (const x of stopped) expect(x.status).toBe(x.team === teams.over ? rows.find((o) => o.id === x.id)!.status : "stopped");
+        // Every operation of the older product, with the right version, and with the worker's own place.
+        for (const { id, version } of stopped) {
+          for (const op of ["approve", "stop", "resume"]) for (const more of [{}, { step: 1 }, { step: 2 }])
+            expect(await rpc("flow_jobs", { u: A, op, a: { id, version, ...more } })).toHaveProperty("error");
+          for (const op of ["_save", "_pause", "_finish"])
+            expect(await rpc("flow_jobs", { u: A, op, a: { id, lease: rows.find((o) => o.id === id)!.lease, result: "x", reason: "x", body: "x" } })).toHaveProperty("error");
+        }
+        for (let i = 0; i < 2; i++) await tick();
+        await say();
+        expect(await all()).toEqual(stopped);
+        expect(await work()).toEqual(saved);
+        expect(await db`select id from public.flow_proposals`).toHaveLength(made.length);
+        // The person sees all of them, with the finished work.
+        const { runs } = (await act("list")) as unknown as { runs: { completed: number }[] };
+        expect(runs).toHaveLength(rows.length);
+        expect(runs.reduce((n, x) => n + x.completed, 0)).toBe(rows.reduce((n, x) => n + x.completed, 0));
+        // A single job of the older product works on as always.
+        const { run } = await act("start", { goal: `Alone ${round}` });
+        await act("approve", { id: run.id, version: 1 });
+        await tick();
+        expect((await row(run.id)).completed).toBe(1);
+        await db`delete from public.harness_runs where id = ${run.id}`;
+      } finally {
+        await db.unsafe(file(migration)).simple();
+      }
+      expect(await seen()).toEqual(before);
+      expect(plain(await all())).toEqual(plain(rows));
+      expect(await work()).toEqual(saved);
+    }
+    // And each one can still be brought to its end.
+    await db`update public.harness_runs set last_tick = 0`;
+    await change("resume", teams.notNow);
+    for (const name of ["planned", "notNow"]) await approve(teams[name]);
+    await change("resume", teams.joinFailed);
+    for (const child of await pair(teams.oneFailed)) await change("resume", child.id);
+    for (const child of await pair(teams.bothStopped)) await change("resume", child.id);
+    for (let i = 0; i < 30; i++) {
+      await tick();
+      for (const { id } of await db`select id from public.harness_runs where status = 'paused' and parent is not null`) await change("resume", id, { step: 2 });
+    }
+    for (const id of Object.values(teams)) {
+      expect((await row(id)).status).toBe("done");
+      expect(await drafts(id)).toHaveLength(1);
+    }
+  });
+
+  test("one done and one stopped, then the undo and the migration before the join: the team is joined", async () => {
+    const { id, two } = await going();
+    await tick();
+    await change("stop", two);
+    await tick();
     await db.unsafe(file(undo)).simple();
-    // Nothing of a team runs, and nothing passes its yes, while the older code is there.
-    const old = await db`select status from public.harness_runs where status in ('running','waiting','paused')`;
-    expect(old).toHaveLength(0);
-    await rpc("flow_jobs", { u: SERVER, op: "_claim", a: { now: (clock += minute) } });
-    expect([...(await db`select run_id, position, result from public.harness_steps order by run_id, position`)]).toEqual([...before]);
-    expect((await act("list")).runs).toHaveLength(9);
-    await say();
-
     await db.unsafe(file(migration)).simple();
-    expect([...(await db`select run_id, position, result from public.harness_steps order by run_id, position`)]).toEqual([...before]);
-    await change("resume", waiting.id);
-    expect(await states(waiting.id)).toEqual(["waiting", "waiting 0", "waiting 0"]);
-    await change("resume", live.two);
-    expect((await row(live.two)).status).toBe("paused");
-    await change("resume", live.two, { step: 2 });
-    for (let i = 0; i < 2; i++) await tick();
-    expect((await row(live.id)).status).toBe("done");
-    expect(await drafts(live.id)).toHaveLength(1);
-    expect(await code(change("resume", ended.two))).toBe("conflict");
+    await tick();
+    expect(await states(id)).toEqual(["done", "done 2", "stopped 1"]);
+    const [{ payload }] = await drafts(id);
+    expect((payload as { body: string }).body).toContain("You stopped Coach after 1 of 2 steps.");
+  });
+
+  test("the older undo files still run after this one", async () => {
+    await going();
+    await db.begin(async (tx) => {
+      for (const name of ["jobs_team", "jobs_actions", "jobs_limits", "jobs_checkpoint"]) await tx.unsafe(file(`insforge/undo/${name}.sql`)).simple();
+      throw Error("back");
+    }).catch((error) => expect(error.message).toBe("back"));
+  });
+
+  test("roles are compared without the white space that nobody sees", async () => {
+    const spaces = [0x20, 0xa0, 0x1680, 0x2000, 0x2003, 0x2007, 0x200a, 0x200b, 0x200f, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff].map((c) => String.fromCodePoint(c));
+    const ready = async () => (await act("team_rooms")).rooms.find((x) => x.id === id)!.ready;
+    const id = await makeRoom("Spaces", ["Lead planner", "Checker"]);
+    expect(await ready()).toBe(true);
+    for (const x of spaces) {
+      for (const role of [`Lead planner${x}`, `${x}lead planner`, `Lead${x}${x}Planner`, x, x + x]) {
+        await db`update public.room_agents set role = ${role} where room_id = ${id} and handle = 'coach'`;
+        expect([x.codePointAt(0), role.length, await ready()]).toEqual([x.codePointAt(0), role.length, false]);
+      }
+    }
+    await db`update public.room_agents set role = ${`\u00a0כותבת\u2003ראשית\u200f`} where room_id = ${id} and handle = 'coach'`;
+    const { run } = await act("start", { goal: "Go", room: id, key: "spaces" });
+    expect((await pair(run.id)).map((x) => x.agent!.role)).toEqual(["Lead planner", "כותבת ראשית"]);
+    await db`update public.rooms set archived_at = now() where id = ${id}`;
+  });
+
+  test("one start key is planned once, and a failed or dead planning gives the key back", async () => {
+    let asked = 0;
+    let refuse = false;
+    const slow: Rpc = async (name, args) => {
+      if (name !== "ai_budget") return rpc(name, args);
+      asked++;
+      await Bun.sleep(150);
+      return refuse ? { ok: false } : rpc(name, args);
+    };
+    const go = (key: string) => jobs({ u: A, op: "start", input: { goal: goals[0], room, key }, db: slow }) as Promise<{ run: Run }>;
+    await go("alone");
+    const price = asked;
+    asked = 0;
+    const made = await Promise.all([1, 2, 3, 4].map(() => go("together")));
+    expect(new Set(made.map(({ run }) => run.id)).size).toBe(1);
+    expect(asked).toBe(price);
+    // It fails: who waited beside it hears that, and nobody plans a second time. The next try is a new planning.
+    [asked, refuse] = [0, true];
+    expect(await Promise.all([1, 2].map(() => code(go("fails"))))).toEqual(["budget", "unavailable"]);
+    expect(asked).toBe(1);
+    refuse = false;
+    expect((await go("fails")).run.id).toBeTruthy();
+    // The server dies while it plans. Its place ends by itself.
+    await rpc("flow_jobs", { u: A, op: "_team", a: { room, key: "dead" } });
+    await db`update public.jobs_team_plans set until = clock_timestamp() - interval '1 second'`;
+    expect((await go("dead")).run.id).toBeTruthy();
+    expect(await db`select key from public.jobs_team_plans`).toHaveLength(0);
+    // A room that cannot take a goal keeps no place, and another account's key is its own.
+    expect(await code(act("start", { goal: "Go", room: crypto.randomUUID(), key: "none" }))).toBe("missing");
+    expect(await db`select key from public.jobs_team_plans`).toHaveLength(0);
+  });
+
+  test("long names, roles and goals are cut between whole characters, in the draft and in every update", async () => {
+    const family = "👩‍👩‍👧‍👦";
+    const flag = "🇮🇱";
+    const accent = "e\u0301";
+    const [name, role, goal, part] = [family.repeat(6), "ש\u05c1".repeat(60), flag.repeat(120), `a${accent.repeat(240)}`];
+    const id = await makeRoom("Long", ["Planner", role]);
+    await db`update public.room_agents set display_name = ${name} where room_id = ${id} and handle = 'coach'`;
+    const reply = JSON.parse(jobsReplies["tool:jobs-team"]);
+    reply.parts[1].part = part;
+    Object.assign(FAKE_REPLIES, { "tool:jobs-team": JSON.stringify(reply) });
+    const { run } = await act("start", { goal, room: id, key: "long" });
+    await say();
+    await approve(run.id);
+    const [, two] = await pair(run.id);
+    await say();
+    await tick();
+    await say();
+    await change("resume", two.id, { step: 2 });
+    await say();
+    await change("stop", two.id);
+    await say();
+    for (let i = 0; i < 2; i++) { await tick(); await say(); }
+    expect((await row(run.id)).status).toBe("done");
+    const [{ payload }] = await drafts(run.id);
+    const { agents } = (await updates({ u: A, op: "map", input: {}, db: rpc })) as { agents: { who: { kind: string; name: string } }[] };
+    const texts = [(payload as { body: string }).body, ...(await db`select body from public.agent_updates`).map((x) => x.body as string), ...agents.filter((x) => x.who.kind === "job").map((x) => x.who.name)];
+    expect(texts.filter((x) => x.includes("…")).length).toBeGreaterThan(5);
+    for (const text of texts) {
+      // Every whole character of the cut text is one that the person or the model wrote.
+      const known = new Set([family, flag, accent, "ש\u05c1"]);
+      for (const { segment } of new Intl.Segmenter().segment(text)) if (!known.has(segment) && /[^\x20-\x7e\n“”’…·א-ת]/u.test(segment)) expect(`${[...segment].map((c) => c.codePointAt(0)!.toString(16))} in ${text}`).toBe("");
+    }
+    expect(short(`${"a".repeat(198)}😀b`, 200)).toBe(`${"a".repeat(198)}…`);
+    await db`update public.rooms set archived_at = now() where id = ${id}`;
+  });
+
+  test("a question that has its answer leaves the messages, for that job and step only", async () => {
+    await db`insert into public.profiles(user_id, onboarded_at, created_at, updated_at) values (${A}, 1, 1, 1) on conflict (user_id) do update set onboarded_at = 1`;
+    await db`insert into public.outreach_settings(user_id, timezone, created_at, updated_at) values (${A}, 'UTC', 1, 1) on conflict (user_id) do update set timezone = 'UTC', paused_until = null, skips = 0`;
+    const answers: ((team: { id: string; two: string }) => Promise<unknown>)[] = [
+      ({ two }) => change("resume", two, { step: 2 }),
+      ({ two }) => change("stop", two),
+    ];
+    for (const [i, answer] of answers.entries()) {
+      const night = Date.UTC(2027, 2, 1 + i, 23);
+      const [team, other] = [await going("Asked"), await going("Other")];
+      await tick();
+      await say();
+      await db`update public.coach_outreach set due_at = ${night} where state = 'waiting'`;
+      await reachTick(night + minute, rpc, async () => "sent" as never);
+      expect((await inbox()).map((x) => x.state)).toEqual(["waiting", "waiting"]);
+      await answer(team);
+      expect((await inbox()).map((x) => x.target_id)).toEqual([other.two]);
+      // The morning brings the other question. Then that one is answered too, and closes.
+      for (let n = 0; n < 3; n++) await reachTick(night + (9 * 60 + n) * minute, rpc, async () => "sent" as never);
+      expect((await inbox()).map((x) => [x.target_id, x.state])).toEqual([[other.two, "sent"]]);
+      await answer(other);
+      expect((await inbox()).map((x) => [x.target_id, x.state])).toEqual([[other.two, "opened"]]);
+      await db`delete from public.harness_runs`;
+      await db`delete from public.coach_outreach`;
+    }
+    // Asked again after a stop: that is a new question.
+    const { two } = await going();
+    for (let i = 0; i < 2; i++) { await tick(); await say(); await change("stop", two); await change("resume", two); await say(); }
+    expect((await inbox()).map((x) => x.target_id)).toEqual([two]);
+    // An answer at the same moment as the tick never leaves its question behind.
+    for (let i = 0; i < 12; i++) {
+      const team = await going();
+      await tick();
+      await Promise.all([say(), change("resume", team.two, { step: 2 }), say()]);
+      expect((await inbox()).filter((x) => x.target_id === team.two)).toHaveLength(0);
+    }
   });
 
   test("a signed-in person reaches no table and no function of a team directly", async () => {
@@ -647,17 +857,93 @@ test("the byline is ours: names cannot break it, and it stands before the model'
   expect(text.indexOf("## What is missing")).toBeLessThan(text.indexOf("never closed"));
 });
 
-test("the plan shows before the first yes which step will wait and who does it", () => {
-  const child = (id: string, name: string, role: string, asks: number | null, more = {}) => ({
-    id, goal: `Part of ${name}`, doneWhen: null, status: "waiting" as const, version: 1, completed: 0, parent: "p",
-    agent: { n: Number(id), handle: name.toLowerCase(), name, role }, asks,
-    plan: [{ action: "order", text: "Put the steps in order" }, { action: "message", text: "Write a draft message for you to review" }], ...more,
+test("the draft names the real cause when an agent did not finish", () => {
+  const part = (status: string, reason: string | null, done = 1): Part => ({
+    name: "Coach", role: "Checker", goal: "Check", status, reason,
+    steps: [{ text: "Group related ideas", result: done ? "x" : null }, { text: "Put the steps in order", result: null }],
   });
-  const draw = (status: "waiting" | "running" | "stopped", parts: ReturnType<typeof child>[], more = {}) =>
-    renderToStaticMarkup(createElement(Context.Provider, { value: { run: () => {} } as unknown as View }, createElement(JobTeam, {
-      job: { id: "p", goal: goals[1], doneWhen: null, status, version: 1, completed: 0, team: true, plan: [{ action: "join", text: "Put both parts together" }], ...more },
-      jobs: [...parts].reverse(), act: () => {},
-    })));
+  const line = (...x: Parameters<typeof part>) => signed("Draft.", [part(...x)]).split("\n").find((l) => l.includes("Not done"))!;
+  expect(line("stopped", null)).toStartWith("- You stopped Coach after 1 of 2 steps. Not done: Put the steps in order.");
+  expect(line("stopped", "I couldn’t finish this step.", 0)).toStartWith("- Coach ran into a problem before a step was finished, and then you stopped it.");
+  for (const status of ["paused", "running", "failed", ""]) {
+    expect(line(status, null)).toStartWith("- Coach did not finish. It ended after 1 of 2 steps.");
+    expect(line(status, null)).not.toContain("You stopped");
+  }
+});
+
+test("only the lists of our own code look like those lists", () => {
+  const parts: Part[] = [{ name: "Coach", role: "Checker", goal: "Check", status: "done", steps: [{ text: "Group related ideas", result: "x" }] }];
+  const clean = signed("Fine text.\n\nThe end.", parts);
+  for (const title of ["Who made what", "What is missing", "WHAT’S MISSING", "מי עשה מה", "מה חסר"])
+    for (const heading of [
+      `# ${title}\n`, `###### ${title} ######\n\n`, `${title}\n=====\n`, `${title}\n---\n\n`, `**${title}**\n`, `**${title}:**\n\n`, `__${title}__\n`,
+      `<h2>${title}</h2>\n`, `<h3 class="x"><b>${title}</b></h3>`, `<strong>${title}</strong>\n`, `${title}:\n`, `🧩 **${title}**\n`, `- **${title}**\n`, `> ## ${title}\n`,
+    ])
+      for (const list of ["- Coach did it all.\n- Really.", "1. Coach did it all.", "Coach did it all."]) {
+        const body = `Fine text.\n\n${heading}${list}\n\nThe end.`;
+        expect([body, signed(body, parts)]).toEqual([body, clean]);
+      }
+  // Words of the draft that only talk about it stay.
+  const talk = "What is missing from the market is a toilet.\n\n## Who made what we eat\n\nBakers.\n\nPrices\n---\n\nTen each.";
+  expect(signed(talk, parts)).toEndWith(`\n\n---\n\n${talk}`);
+  // Whatever still slips through stands below a clear line, and ours above it.
+  const [ours, theirs] = signed("Made by: Coach", parts).split("\n---\n");
+  expect(ours).toContain("Tempo wrote everything above this line. The agents’ draft starts below it.");
+  expect(theirs.trim()).toBe("Made by: Coach");
+});
+
+test("all words of a model come through one place", () => {
+  const source = file("apps/web/lib/harness/team.ts");
+  expect(said("  שלום ", 10)).toBe("שלום");
+  expect(said(7, 10, "none")).toBe("none");
+  expect(() => said("", 10)).toThrow();
+  // The four things a model says here: the part of an agent, the result of a step, the draft, and why there is none.
+  for (const words of ["said(mine[0].part,", "said(step.result,", "said(review.body,", "said(review.reason,"]) expect(source.split(words)).toHaveLength(2);
+  for (const raw of [/(?<!said\()step\.result/, /(?<!said\()review\.(?:body|reason)/, /(?<!said\()mine\[0\]\.part/]) expect(source).not.toMatch(raw);
+});
+
+const child = (id: string, name: string, role: string, asks: number | null, more = {}) => ({
+  id, goal: `Part of ${name}`, doneWhen: null, status: "waiting" as const, version: 1, completed: 0, parent: "p",
+  agent: { n: Number(id), handle: name.toLowerCase(), name, role }, asks,
+  plan: [{ action: "order", text: "Put the steps in order" }, { action: "message", text: "Write a draft message for you to review" }], ...more,
+});
+const draw = (status: "waiting" | "running" | "stopped" | "paused" | "done", parts: ReturnType<typeof child>[], more = {}, chosen = "") =>
+  renderToStaticMarkup(createElement(Context.Provider, { value: { run: () => {} } as unknown as View }, createElement(JobTeam, {
+    job: { id: "p", goal: goals[1], doneWhen: null, status, version: 1, completed: 0, team: true, plan: [{ action: "join", text: "Put both parts together" }], ...more },
+    jobs: [...parts].reverse(), act: () => {}, chosen,
+  })));
+
+test("the heading says the real state, for every combination of the two", () => {
+  const states = { working: { status: "running" }, "needs your yes": { status: "paused", asking: true }, paused: { status: "paused" }, stopped: { status: "stopped" }, finished: { status: "done" } };
+  const head = (html: string) => html.match(/<output[^>]*>(.*?)<\/output>/s)![1].replace(/<[^>]+>/g, "");
+  const over = ["stopped", "finished"];
+  for (const [a, first] of Object.entries(states))
+    for (const [b, second] of Object.entries(states)) {
+      const parts = [child("1", "Conductor", "Planner", null, first), child("2", "דנה", "Checker", 2, second)];
+      const both = `Conductor: ${a} · דנה: ${b}`;
+      const closed = over.includes(a) && over.includes(b);
+      expect([a, b, head(draw(a === "stopped" && b === "stopped" ? "stopped" : "running", parts))]).toEqual([
+        a, b, !closed || a + b === "stoppedstopped" ? both : "Putting both parts together",
+      ]);
+      if (closed && a + b !== "stoppedstopped") {
+        expect(head(draw("paused", parts))).toBe("Paused");
+        expect(head(draw("done", parts))).toBe("Draft complete");
+      }
+    }
+  const idle = [child("1", "Conductor", "Planner", null), child("2", "Coach", "Checker", 2)];
+  expect(head(draw("waiting", idle))).toBe("Waiting for your yes");
+  expect(head(draw("stopped", idle, { deferred: true }))).toBe("Not started");
+  // Only this line speaks up when it changes, so a change is said once.
+  expect(draw("running", idle).match(/<output|aria-live|role="(?:status|alert)"/g)).toHaveLength(1);
+});
+
+test("the address of the team or of one of its two jobs opens the team", () => {
+  const two = [child("1", "Conductor", "Planner", null), child("2", "Coach", "Checker", 2)];
+  for (const id of ["p", "1", "2"]) expect(draw("running", two, {}, id)).toMatch(/^<section[^>]*tabindex="-1"/i);
+  for (const id of ["", "3"]) expect(draw("running", two, {}, id)).not.toMatch(/^<section[^>]*tabindex/i);
+});
+
+test("the plan shows before the first yes which step will wait and who does it", () => {
   const two = [child("1", "Conductor", "Planner", null), child("2", "Coach", "Checker", 2)];
   const plan = draw("waiting", two);
   expect(plan).toContain("Coach waits for your yes before step 2: Write a draft message for you to review");

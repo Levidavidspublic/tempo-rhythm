@@ -1,13 +1,18 @@
 -- Undo with insforge/undo/jobs_team.sql. One goal for two agents (docs/specs/tempo-wave/agents-b.md).
 -- A team is three jobs: a parent for the goal and one child for each agent of a room. They are ordinary rows,
 -- so the scheduler, the leases, the saved steps, the versions, the draft and the updates are the ones of every job.
--- The undo keeps the columns and the teams, so this file can run again over them.
+-- The undo keeps the columns and the teams, and "undone" says where each one was. This file puts them back there.
+drop trigger if exists jobs_team_guard on public.harness_runs;
+drop function if exists public.jobs_team_guard();
 alter table public.harness_runs
   add column if not exists parent uuid,
-  -- The agent as it was at the start: n (1 or 2), handle, name, role, instructions.
+  -- The agent as it was at the start: n (1 or 2), handle, name, role, instructions. "short" has the labels of the
+  -- updates: who, part and team. The server cuts them between whole characters, which SQL cannot see.
   add column if not exists agent jsonb,
   -- Only a parent has it. The browser makes one for each start, so a repeated start finds the same team.
-  add column if not exists team_key text;
+  add column if not exists team_key text,
+  -- Only while this file is undone: where the job was.
+  add column if not exists undone text;
 alter table public.harness_steps
   add column if not exists asks boolean not null default false,
   add column if not exists allowed_at bigint;
@@ -22,6 +27,17 @@ alter table public.harness_runs
       and plan = '[{"action":"join","text":"Put both parts together"}]')));
 create unique index if not exists jobs_team_once on public.harness_runs(user_id,team_key);
 create unique index if not exists jobs_team_agent on public.harness_runs(parent,(agent->>'n')) where parent is not null;
+
+-- Who is planning a start now. One start is planned, and paid for, once. A server that died loses its place in time.
+create table public.jobs_team_plans (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  key text not null,
+  lease uuid not null,
+  until timestamptz not null,
+  primary key (user_id,key)
+);
+alter table public.jobs_team_plans enable row level security;
+revoke all on public.jobs_team_plans from public, anon, authenticated;
 
 -- The one step of a parent is ours and fixed by the check above. Every other plan is checked as before.
 drop trigger jobs_validate_plan on public.harness_runs;
@@ -41,7 +57,7 @@ language sql stable set search_path=pg_catalog,pg_temp as $$
    'status',r.status,'completed',r.completed,'version',r.version,'createdAt',r.created_at,'updatedAt',r.updated_at,
    'pauseReason',r.pause_reason,'deferred',r.deferred,'limitation',r.limitation)
    || case when r.team_key is not null then '{"team":true}' when r.parent is null then '{}'
-     else jsonb_build_object('parent',r.parent,'agent',r.agent-'instructions',
+     else jsonb_build_object('parent',r.parent,'agent',r.agent-'{instructions,short}'::text[],
        'asks',(select position from public.harness_steps where user_id=r.user_id and run_id=r.id and asks),
        'asking',r.status='paused' and public.jobs_team_asks(r) is not null) end
 $$;
@@ -72,10 +88,14 @@ create function public.jobs_team_rooms(u uuid) returns table(id uuid,title text,
 language sql stable set search_path=pg_catalog,pg_temp as $$
   select r.id,r.title,r.updated_at,g.agents,g.n=2 and g.roles=2
   from public.rooms r cross join lateral (
-    select count(*) as n,count(distinct nullif(lower(btrim(x.role)),'')) as roles,
-      jsonb_agg(jsonb_build_object('handle',x.handle,'name',x.display_name,'role',btrim(x.role),'instructions',x.instructions)
+    select count(*) as n,count(distinct nullif(lower(k.role),'')) as roles,
+      jsonb_agg(jsonb_build_object('handle',x.handle,'name',x.display_name,'role',k.role,'instructions',x.instructions)
         order by x.created_at,x.id) as agents
-    from public.room_agents x where x.user_id=u and x.room_id=r.id and x.deleted_at is null
+    from public.room_agents x
+    -- Every white space of Unicode, and the marks that take no place, are one space inside and none at the ends.
+    cross join lateral (select btrim(regexp_replace(x.role,
+      '[\s\u0085\u00a0\u1680\u180e\u2000-\u200b\u200e\u200f\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]+',' ','g')) as role) k
+    where x.user_id=u and x.room_id=r.id and x.deleted_at is null
       and x.kind='builtin' and nullif(x.connection_ref,'') is null) g
   where r.user_id=u and r.archived_at is null
 $$;
@@ -94,6 +114,7 @@ begin
     values(u,btrim(public.flow_proposal_text(a,'goal',500,true)),'[{"action":"join","text":"Put both parts together"}]',
       public.flow_proposal_text(a,'key',100,true),stamp,stamp)
     on conflict (user_id,team_key) do nothing returning * into p;
+  delete from public.jobs_team_plans where user_id=u and key=a->>'key';
   if p.id is null then
     select * into strict p from public.harness_runs where user_id=u and team_key=a->>'key';
     return jsonb_build_object('run',public.jobs_json(p));
@@ -108,7 +129,7 @@ begin
     select x into strict part from jsonb_array_elements(a->'parts') x where x->>'handle'=who->>'handle';
     insert into public.harness_runs(user_id,goal,plan,limitation,parent,agent,created_at,updated_at)
       values(u,btrim(public.flow_proposal_text(part,'goal',500,true)),part->'plan',part->>'limitation',p.id,
-        who||jsonb_build_object('n',i),stamp,stamp) returning * into c;
+        who||jsonb_build_object('n',i,'short',part->'short'),stamp,stamp) returning * into c;
     insert into public.harness_steps(user_id,run_id,position,action_id,instruction)
       select u,c.id,n,step->>'action',step->>'text' from jsonb_array_elements(c.plan) with ordinality s(step,n);
   end loop;
@@ -134,6 +155,8 @@ declare
   step integer;
   next text;
   place record;
+  mine uuid;
+  busy boolean;
 begin
   if u is null then raise insufficient_privilege; end if;
 
@@ -142,23 +165,37 @@ begin
       'agents',(select coalesce(jsonb_agg(x-'instructions'),'[]') from jsonb_array_elements(agents) x)) order by changed desc,id),'[]')
       from public.jobs_team_rooms(u) where agents is not null));
   elsif op='_team' then
-    -- What the planner may know. A start that was already saved is given back, and no model is asked.
-    select * into place from public.jobs_team_rooms(u) where id=(a->>'room')::uuid;
-    if not found then return '{"error":"missing"}'; end if;
+    -- What the planner may know, for the first who asks with this key. Who comes beside it waits, and never plans.
+    if not a ? 'wait' then
+      delete from public.jobs_team_plans where user_id=u and until<clock_timestamp();
+      insert into public.jobs_team_plans values(u,public.flow_proposal_text(a,'key',100,true),gen_random_uuid(),
+        clock_timestamp()+interval '15 minutes') on conflict do nothing returning lease into mine;
+    end if;
+    -- First the plan, then the team: a start that is saved between the two is seen.
+    busy := exists(select from public.jobs_team_plans where user_id=u and key=a->>'key' and until>=clock_timestamp());
     select * into p from public.harness_runs where user_id=u and team_key=a->>'key';
-    if found then return jsonb_build_object('run',public.jobs_json(p)); end if;
-    if not place.ready then return '{"error":"conflict"}'; end if;
-    return jsonb_build_object('agents',place.agents);
+    if found then reply := jsonb_build_object('run',public.jobs_json(p));
+    elsif mine is null then reply := case when busy then '{"busy":true}' else '{"error":"unavailable"}' end;
+    else
+      select * into place from public.jobs_team_rooms(u) where id=(a->>'room')::uuid;
+      if found and place.ready then return jsonb_build_object('agents',place.agents,'lease',mine); end if;
+      reply := case when found then '{"error":"conflict"}' else '{"error":"missing"}' end;
+    end if;
+    delete from public.jobs_team_plans where user_id=u and lease=mine;
+    return reply;
+  elsif op='_team_free' then
+    delete from public.jobs_team_plans where user_id=u and lease=(a->>'lease')::uuid;
+    return '{}';
   elsif op='_team_start' then
     return public.jobs_team_start(u,a);
   elsif op='_claim' then
     reply := public.jobs_team_base(u,op,a);
     if reply ? 'error' then return reply; end if;
     select jsonb_build_object('work',coalesce(jsonb_agg(item || case
-      when x.parent is not null then jsonb_build_object('agent',x.agent,
+      when x.parent is not null then jsonb_build_object('agent',x.agent-'short',
         'teamGoal',(select t.goal from public.harness_runs t where t.user_id=x.user_id and t.id=x.parent))
       when x.team_key is not null then jsonb_build_object('parts',(
-        select jsonb_agg(jsonb_build_object('name',c.agent->>'name','role',c.agent->>'role','goal',c.goal,'status',c.status,
+        select jsonb_agg(jsonb_build_object('name',c.agent->>'name','role',c.agent->>'role','goal',c.goal,'status',c.status,'reason',c.pause_reason,
           'steps',(select jsonb_agg(jsonb_build_object('text',s.instruction,'result',s.result) order by s.position)
             from public.harness_steps s where s.user_id=c.user_id and s.run_id=c.id)) order by c.agent->>'n')
         from public.harness_runs c where c.user_id=x.user_id and c.parent=x.id))
@@ -229,7 +266,9 @@ begin
     -- Going on is not the yes. It asks again.
     elsif op='resume' and r.status='stopped' then next := 'paused';
     else return '{"error":"conflict"}'; end if;
-    update public.harness_runs set status=next,version=version+1,updated_at=stamp,pause_reason=null,lease=null,lease_until=null
+    update public.harness_runs set status=next,version=version+1,updated_at=stamp,lease=null,lease_until=null,
+        -- The draft says that it had failed before the person stopped it.
+        pause_reason=case when next='stopped' then pause_reason end
       where user_id=u and id=r.id returning * into r;
   end if;
   -- A yes is over when its step stops or fails before it is finished.
@@ -242,35 +281,34 @@ exception when data_exception or check_violation or not_null_violation then
   return '{"error":"validation"}';
 end $$;
 
--- "Coach, Checker"
-create function public.jobs_team_name(r public.harness_runs) returns text
-language sql immutable set search_path=pg_catalog,pg_temp as $$
-  select public.updates_clip(r.agent->>'name',40)||', '||public.updates_clip(r.agent->>'role',40)
-$$;
-
 -- The updates are written as for every job. A team only says who it is, and leaves out what is said elsewhere.
 create function public.jobs_team_update() returns trigger
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare
   j public.harness_runs;
   p public.harness_runs;
+  short jsonb;
   goal text;
   asking integer;
 begin
   select * into j from public.harness_runs where user_id=new.user_id and id=new.who_id;
   if j.parent is null and j.team_key is null then return new; end if;
-  goal := '“'||public.updates_clip(j.goal,80)||'”';
+  select c.agent->'short' into strict short from public.harness_runs c
+    where c.user_id=j.user_id and c.parent is not null and j.id in (c.id,c.parent) order by c.agent->>'n' limit 1;
+  goal := short->>case when j.parent is null then 'team' else 'part' end;
+  new.body := replace(new.body,public.updates_clip(j.goal,80),goal);
+  goal := '“'||goal||'”';
   if j.parent is not null then
     select * into p from public.harness_runs where user_id=j.user_id and id=j.parent;
     if p.status='waiting' or p.deferred then return null; end if;
     asking := case when j.status='paused' then public.jobs_team_asks(j) end;
-    new.name := public.jobs_team_name(j);
+    new.name := short->>'who';
     new.handle := j.agent->>'handle';
-    new.body := public.updates_clip(case when asking is null then new.name||': '||new.body
-      else new.name||' needs your yes for step '||asking||' of '||jsonb_array_length(j.plan)||' of '||goal||': '||(j.plan->(asking-1)->>'text')||'.' end,280);
+    new.body := case when asking is null then new.name||': '||new.body
+      else new.name||' needs your yes for step '||asking||' of '||jsonb_array_length(j.plan)||' of '||goal||': '||(j.plan->(asking-1)->>'text')||'.' end;
   elsif new.kind='working' then return null;
   elsif new.kind='start' then
-    new.body := case when j.lease_until='infinity' then (select string_agg(public.updates_clip(c.agent->>'name',40),' and ' order by c.agent->>'n')
+    new.body := case when j.lease_until='infinity' then (select string_agg(c.agent#>>'{short,name}',' and ' order by c.agent->>'n')
         from public.harness_runs c where c.user_id=j.user_id and c.parent=j.id)||' started on '||goal||'.'
       else 'I am putting both parts of '||goal||' together.' end;
   elsif new.kind='needs_yes' and j.status='paused' then
@@ -288,6 +326,9 @@ create trigger jobs_team_update before insert on public.agent_updates
 create function public.jobs_team_tell() returns trigger
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 begin
+  -- Every yes and every stop holds the parent. So a message is never queued beside the answer to it.
+  perform from public.harness_runs p where p.user_id=new.user_id and p.id=(select coalesce(j.parent,j.id)
+    from public.harness_runs j where j.user_id=new.user_id and j.id=new.who_id) for key share;
   if exists(select from public.harness_runs j where j.user_id=new.user_id and j.id=new.who_id
     and ((new.kind='needs_yes' and j.status='paused' and (j.parent is not null or j.team_key is not null))
       or (new.kind='done' and j.team_key is not null and not j.deferred and new.run not like '%-undone'))) then
@@ -299,6 +340,18 @@ end $$;
 create trigger jobs_team_tell after insert on public.agent_updates
   for each row when (new.who_kind='job' and new.kind in ('needs_yes','done')) execute function public.jobs_team_tell();
 
+-- What a message asked or told is over when that job goes on, stops or ends. One that waits goes, one that was sent is closed.
+create function public.jobs_team_over() returns trigger
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+begin
+  delete from public.coach_outreach where user_id=new.user_id and kind='job' and target_id=new.id and state='waiting';
+  update public.coach_outreach set state='opened',updated_at=floor(extract(epoch from clock_timestamp())*1000)
+    where user_id=new.user_id and kind='job' and target_id=new.id and state in ('sent','snoozed');
+  return null;
+end $$;
+create trigger jobs_team_over after update of status on public.harness_runs for each row
+  when (old.status<>new.status and (new.parent is not null or new.team_key is not null)) execute function public.jobs_team_over();
+
 alter function public.flow_updates(uuid,text,jsonb) rename to updates_team_base;
 create function public.flow_updates(u uuid, op text, a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
@@ -306,7 +359,7 @@ declare reply jsonb := public.updates_team_base(u,op,a);
 begin
   if op is distinct from 'map' or reply ? 'error' then return reply; end if;
   return jsonb_build_object('agents',(select coalesce(jsonb_agg(case when j.parent is null then item
-      else jsonb_set(item,'{who}',(item->'who')||jsonb_build_object('name',public.jobs_team_name(j),'handle',j.agent->'handle')) end order by n),'[]')
+      else jsonb_set(item,'{who}',(item->'who')||jsonb_build_object('name',j.agent#>'{short,who}','handle',j.agent->'handle')) end order by n),'[]')
     from jsonb_array_elements(reply->'agents') with ordinality x(item,n)
     left join public.harness_runs j on item#>>'{who,kind}'='job' and j.user_id=u and j.id=(item#>>'{who,id}')::uuid
     left join public.harness_runs p on p.user_id=u and p.id=j.parent
@@ -320,13 +373,12 @@ revoke execute on function
   public.jobs_team_rooms(uuid),
   public.jobs_team_start(uuid,jsonb),
   public.flow_jobs(uuid,text,jsonb),
-  public.jobs_team_name(public.harness_runs),
   public.jobs_team_update(),
   public.jobs_team_tell(),
+  public.jobs_team_over(),
   public.flow_updates(uuid,text,jsonb)
   from public, anon, authenticated;
 
--- After an undo: a team whose agents were both done only needs its draft.
-select public.jobs_team_settle(p.user_id,p.id,floor(extract(epoch from clock_timestamp())*1000)::bigint)
-  from public.harness_runs p where p.team_key is not null and p.status='stopped' and not p.deferred
-    and not exists(select from public.harness_runs c where c.user_id=p.user_id and c.parent=p.id and c.status<>'done');
+-- After an undo every team goes on from where it was. One with nothing left open is joined.
+update public.harness_runs set status=undone,undone=null where undone is not null;
+select public.jobs_team_settle(user_id,id,0) from public.harness_runs where team_key is not null and status='running';

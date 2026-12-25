@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -27,14 +27,16 @@ type Job = TeamJob & {
 };
 type Room = { id: string; title: string; ready: boolean; agents: { name: string; role: string }[] };
 
+/** The state of the team where the two agents do not say it themselves. */
 const teamWords = {
   waiting: "Waiting for your yes",
-  running: "Two agents are working",
-  stopped: "Stopped",
+  running: "Putting both parts together",
+  stopped: "Not started",
   paused: "Paused",
   done: "Draft complete",
 };
 const agentWords = { waiting: "Not started", running: "Working", stopped: "Stopped", paused: "Paused", done: "Finished" };
+const stateOf = (part: Job) => (part.asking ? "Needs your yes" : agentWords[part.status]);
 const words = (step?: PlanStep) => (typeof step === "string" ? step : step?.text);
 
 /** One goal for the two agents of a room. Every goal gets a key, so sending it again never makes a second team. */
@@ -132,12 +134,43 @@ export function JobTeam({
   const parts = jobs
     .filter((part) => part.parent === job.id)
     .sort((a, b) => (a.agent?.n ?? 0) - (b.agent?.n ?? 0));
+  // While an agent has something left, and when both are stopped, the heading says what each of them does.
+  const each =
+    status === "running"
+      ? parts.some((part) => !["done", "stopped"].includes(part.status))
+      : status === "stopped" && !job.deferred;
+  const title = useRef<HTMLHeadingElement>(null);
+  const pressed = useRef<Element>(null);
+  const press = (event: MouseEvent, ...what: Parameters<typeof act>) => {
+    pressed.current = event.currentTarget.closest("li, section");
+    act(...what);
+  };
+  // The pressed button is off while it saves, and then often gone. So the focus goes to the next button beside it,
+  // or else to the goal. Who went somewhere else in the meantime stays there.
+  useEffect(() => {
+    const place = pressed.current;
+    if (!place || place.closest("fieldset:disabled")) return;
+    pressed.current = null;
+    if (document.activeElement === document.body)
+      (place.querySelector<HTMLElement>("button") ?? title.current)?.focus();
+  });
   const here = !!chosen && [job, ...parts].some(({ id }) => id === chosen);
   return (
     <section className="job" aria-label={job.goal} ref={here ? target : undefined} tabIndex={here ? -1 : undefined}>
       <div>
-        <output className="job-state">{teamWords[status]}</output>
-        <h2 dir="auto">{job.goal}</h2>
+        <output className="job-state">
+          {each
+            ? parts.map((part, i) => (
+                <span key={part.id}>
+                  {i > 0 && " · "}
+                  <bdi>{part.agent?.name}</bdi>: {stateOf(part).toLowerCase()}
+                </span>
+              ))
+            : teamWords[status]}
+        </output>
+        <h2 dir="auto" ref={title} tabIndex={-1}>
+          {job.goal}
+        </h2>
         {status === "paused" && (
           <p>
             <bdi>{job.pauseReason || "I couldn’t put both parts together yet."}</bdi>
@@ -162,7 +195,7 @@ export function JobTeam({
                 <strong>
                   <bdi>{name}</bdi>, <bdi>{agent?.role}</bdi>
                 </strong>
-                <span className="quiet"> · {asking ? "Needs your yes" : agentWords[part.status]}</span>
+                <span className="quiet"> · {stateOf(part)}</span>
               </p>
               <p dir="auto">{part.goal}</p>
               {detail && <p className="quiet">{detail}</p>}
@@ -185,15 +218,15 @@ export function JobTeam({
                 </p>
               )}
               {open && asking && (
-                <Button className="primary" onClick={() => act("resume", part, { step: asks })}>
+                <Button className="primary" onClick={(e) => press(e, "resume", part, { step: asks })}>
                   Yes, do this step
                 </Button>
               )}
               {open && !asking && ["stopped", "paused"].includes(part.status) && (
-                <Button onClick={() => act("resume", part)}>{`Resume ${name}`}</Button>
+                <Button onClick={(e) => press(e, "resume", part)}>{`Resume ${name}`}</Button>
               )}
               {open && ["running", "paused"].includes(part.status) && (
-                <Button onClick={() => act("stop", part)}>{`Stop ${name}`}</Button>
+                <Button onClick={(e) => press(e, "stop", part)}>{`Stop ${name}`}</Button>
               )}
             </li>
           );
@@ -201,14 +234,14 @@ export function JobTeam({
       </ul>
       {status === "waiting" && (
         <>
-          <Button className="primary" onClick={() => act("approve", job)}>
+          <Button className="primary" onClick={(e) => press(e, "approve", job)}>
             Approve plan
           </Button>
-          <Button onClick={() => act("stop", job)}>Not now</Button>
+          <Button onClick={(e) => press(e, "stop", job)}>Not now</Button>
         </>
       )}
       {(status === "paused" || (status === "stopped" && job.deferred)) && (
-        <Button onClick={() => act("resume", job)}>{job.deferred ? "Review plan" : "Try again"}</Button>
+        <Button onClick={(e) => press(e, "resume", job)}>{job.deferred ? "Review plan" : "Try again"}</Button>
       )}
       {cards
         .filter((card) => card.from.id === job.id)
