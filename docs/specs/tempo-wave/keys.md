@@ -1,11 +1,72 @@
 # Wave 3 keys: results
 
-status: ready for review (attempt 2 of 3)
-branch: wave3/tempo-keys  base: ebc5e48  code: 818e1f4 (the commit with this file follows it)
+status: ready for review (attempt 3 of 3)
+branch: wave3/tempo-keys  base: ebc5e48  code: 07efde5 (the commit with this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
+## Fix round 2 (attempt 3 of 3)
+
+The wave branch `proto/tempo-wave-20261223` was still at 65e8a62, which round 1 had merged. There was nothing new to merge.
+
+**The fault.** After a lost answer, every `changed` made the page read the list and replace the key with the version it had just read. So an old tab could write over a key that somebody had put there since. That path is gone.
+
+| Case, when a form is sent again | What the database does | What the page says |
+|---|---|---|
+| The very same form, and its row is still there | The key and its version stay as they are | "Connected. The key works." |
+| A changed form, and the row is still what this same form made | The new form takes its place, version + 1 | "Connected. What you sent before was saved too, and this took its place." |
+| Somebody replaced the row since, form changed or not | Nothing | "The key you sent before was changed somewhere else. Nothing was saved now. To use what you typed, press Replace on that key." The row is shown as it is now |
+| Somebody removed it since | Nothing | "... was removed somewhere else ...", and the row is off |
+
+- **Decided in the write.** Each condition stands in the `update` itself: not removed, still marked as this form's own, and a later send than the last one seen. If another tab has the row at that moment, the update waits, and then looks at the row as that tab left it. `replace` and `remove` have their version check in the write in the same way.
+- **A late send.** The page counts the sends of a form (`turn`), and the row keeps the highest one (`form_turn`, new). An older send that arrives last changes nothing. For the same form again, only this count can move.
+- **Pressing again.** "Try it and connect" gives the same answer each time and writes nothing. What was typed stays, also the key, in the field that hides it. To write over the key, the person presses Replace on the row, types the key there, and that sends the version on the screen.
+- **A new button, only in the last two cases:** "Save it as a new key". A removed key has no Replace, so without it the form would lead nowhere. It adds a key and writes over nothing. As with "Add another key", the newest key answers first when two have the same model.
+- **Removing.** The page always sends the version it showed. It now reads the versions before the rows, so it can't send a version newer than what is on the screen. A key without a known version answers `stale`. The older shell's form (`settings/AiKeys.tsx`) removed without a version; it sends one now.
+
+### Tests
+
+One order each: `a save whose answer was lost` in `wave-keys.test.tsx`, a new block in `keys-wave3.sql`, and four new walk steps, each with two tabs of one browser, at 390 and 1280, with the rows read back.
+
+| Order | Walk step |
+|---|---|
+| A loses the answer, B replaces, A again: the same, and changed | `two tabs: replaced elsewhere after a lost answer` |
+| The same, and B removes | `two tabs: removed elsewhere after a lost answer` |
+| Nobody else: the same, and changed | `a lost answer, nobody else, the same form again`; `a lost answer, then another key and model` |
+| Both at once, and an old tab that removes | `two tabs at the same moment, and an old tab that removes` |
+| Both at once, for certain: the second write waits on the first in Postgres, five orders | `two writes at the same moment, in the database` (stand-in walk) |
+
+**Tests that I changed, and why.** None removed, skipped or loosened.
+
+1. `saved, then removed in another tab: a new key…` asked for the old rule: an unchanged retry made a new key. Your decision says that nothing is written. It is now `removed elsewhere: it stays gone, until the person says that it is a new key`, for four forms.
+2. `the answer to the replacement is lost too` lost the answer to `replace`. The page now sends `add` there, so the test loses that one. What it expects is the same.
+
+**The review's "Should fix".** It has none beyond the regression above. From its unknowns I added the octal address (`0177.0.0.1`), which was refused already.
+
+### Checks
+
+Through `heavy`, one at a time, Bun 1.3.9, at 07efde5.
+
+| Command | Exit | Result |
+|---|---:|---|
+| `bun run lint`, `bun run typecheck` | 0 | |
+| the three test files that import the changed files | 0 | 185 pass, 0 fail |
+| all 62 migrations, `keys-wave3.sql`, then undo, migration and fixture twice, port 55580 | 0 | the fixture passed all 3 times. A row from before the undo is still there after it |
+| `TEMPO_WALK_AREAS=keys bun scripts/tempo-walk.ts` | 0 | 42 PASS, 0 FAIL, at 1280 and 390. `playwright-report/tempo-walk-UYObFD/` (not committed) |
+| `TEMPO_WALK_KEEP_BUILD=1 bun scripts/walk/keys.ts`, production build under Node | 0 | 34 PASS, 0 FAIL. `playwright-report/tempo-keys-AEWQ5W/` (not committed) |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0 | 10 pass, 0 fail |
+| `env -u CLAUDECODE bun run test`, the whole command | 0 | browser suites, then 5604 pass, 3 todo, 0 fail in 455 files. The Jobs test "a corrected retry" passes |
+| `scan:forbidden-tech`, `scan:ram-only-audit`, `scan:design-tokens`, `check:notices` | 0 | |
+
+### For the lead
+
+1. In the API, `version` is still optional for `replace` and `remove`, as `wave3.md` has it. Both forms in the app send it. A page that was open since before this version, or a script, can still write without it. To close that too, make it required in `wave3.md`.
+2. `replace` still takes a whole form. No page uses that any more.
+3. The words for the last two cases are on the screen in the middle of a step, so no picture shows them. The walk checks there that nothing is cut off, hidden or sideways.
+
 ## Fix round 1 (attempt 2 of 3)
+
+M2 is as fix round 2 has it, where the two differ.
 
 The wave branch `proto/tempo-wave-20261223` (65e8a62) is merged in, without conflicts.
 
@@ -51,7 +112,7 @@ One at a time or side by side through `heavy`, Bun 1.3.9. `@` is the commit that
 - **Replace** works the same way: the old key stays until the new one has answered and is saved.
 - **`test`** has two new forms, both at `/api/ai-keys` and both without saving: `{ id, key }` and `{ provider, key, models, baseUrl? }`. New reasons: `limit` (402, 429), `address` (the answer is not from an AI provider), `practice`. A 403 now says "model" and not "wrong key".
 - **Practice model.** On a server with `AI_PROVIDER=fake`, Test sends nothing out. A real key gets "the key was not tried", and can be saved.
-- **Versions.** `ai_keys.version` is new. `list` gives it; `replace` and `remove` take it if it is sent, and answer `stale` (409). `add` takes an optional `once` id, so a form sent twice makes one key; with other content it answers `changed` (409).
+- **Versions.** `ai_keys.version` is new. `list` gives it; `replace` and `remove` take it if it is sent, and answer `stale` (409). `add` takes an optional `once` id, so a form sent twice makes one key. With `turn` too, a changed form replaces what that same form made, and answers `replaced`. Anything else answers `changed` (409).
 - **Custom address.** Also refused now: a dot at the end (`openrouter.ai.`, `localhost.`), `.lan`, `.home.arpa`, more than 300 characters. The name is looked up before every test and before every answer, and refused if any of its addresses is not public. The connection then goes to one of those checked addresses, without a second lookup. Redirects are not followed.
 
 ## Providers and their documents
