@@ -78,16 +78,6 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [drafts]);
-  // LiveFlow can remove this workspace after another tab signs out. A regular
-  // document reload keeps sessionStorage and does not unmount the React root.
-  const workspace = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const node = workspace.current;
-    return () => {
-      if (mock || node?.isConnected) return;
-      if (drafts.pages.delete(`tempo:coach:live:${session.account.user.id}`)) drafts.flush();
-    };
-  }, [drafts, mock, session.account.user.id]);
   const [profile, setProfile] = useState(session.account.profile);
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
@@ -453,7 +443,6 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   );
   return (
     <div
-      ref={workspace}
       onClickCapture={(event) => {
         // A second tap can land on Sign out as the phone panel disappears.
         const tap = lastClose.current;
