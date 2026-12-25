@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
 import type { OwnWord } from "./client";
-import { type Candidate, checked, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "./review";
+import { askInParts, type Candidate, checked, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "./review";
 
 /** Pairs that look alike. What the list says about the second one must be what saving it does. */
 export const SQL_PAIRS: [string, string][] = [
@@ -144,7 +144,7 @@ async function person(db: Db) {
     async look({ memories = "", words = "", skills = [] }: { memories?: string; words?: string; skills?: string[] }) {
       const own = ((await call("flow_self", "mine", {})) as unknown as { words: OwnWord[] }).words;
       const all = [...reviewWords(words, "other"), ...reviewSkills(skills.map((text) => ({ name: "", text })), "other"), ...reviewMemories(memories, "other")];
-      const { list, more } = firstLines(await checked(all, (input) => call("flow_self", "check", input) as never));
+      const { list, more } = firstLines(await checked(all, (input) => askInParts(input, (part) => call("flow_self", "check", part) as never)));
       return { list, more, own, size: (now: Candidate[]) => wordsAfter(own, now) };
     },
     /** "Save": the requests the screen makes. */

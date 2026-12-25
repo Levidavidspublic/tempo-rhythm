@@ -66,7 +66,8 @@ export type Answer =
   | { key: string; is: "live" | "gone" | "new" }
   | { key: string; line: string; same: boolean; old: { word: string | null; meaning: string } | null }
   | { key: string; same: boolean; old: string | null };
-type Answers = Partial<Record<Box, Answer[]>>;
+export type Answers = Partial<Record<Box, Answer[]>>;
+type Asked = Partial<Record<Box, unknown>>;
 
 /** Puts the answers beside the lines: what is here, what is out, what is there twice, and what takes the place of what. */
 export function judge(all: readonly Candidate[], answers: ReadonlyMap<string, Answer>): Candidate[] {
@@ -89,22 +90,42 @@ export function judge(all: readonly Candidate[], answers: ReadonlyMap<string, An
   });
 }
 
-/** Asks about every line that can be saved, in requests as big as those of the save, and a few at a time. */
-export async function checked(all: readonly Candidate[], ask: (input: Record<string, unknown>) => Promise<Answers>): Promise<Candidate[]> {
+/** The most lines in one question to the server. A longer text takes a few. */
+export const MOST_ASKED = 5000;
+
+/** Asks the server about every line that can be saved: once, unless the text is very long. */
+export async function checked(all: readonly Candidate[], ask: (input: Asked) => Promise<Answers>): Promise<Candidate[]> {
   const answers = new Map<string, Answer>();
-  const waiting = requests(all.filter((c) => c.fits));
+  const lines = all.filter((c) => c.fits);
+  for (const part of parts(lines, MOST_ASKED)) {
+    const byBox = requests(part, MOST_ASKED);
+    const said = await ask(Object.fromEntries(byBox.map(({ box, items }) => [box, items])));
+    for (const { box, ids } of byBox) {
+      const own = said[box];
+      // An answer that misses a line could call something new that is not.
+      if (own?.length !== ids.length) return fail("unavailable");
+      for (const [i, id] of ids.entries()) answers.set(id, own[i]);
+    }
+  }
+  return judge(all, answers);
+}
+
+/** The server's side of that question: SQL gets as much at once as in one save, a few at a time. */
+export async function askInParts(input: Asked, run: (part: Asked) => Promise<Answers>): Promise<Answers> {
+  const lists = (["words", "memories", "skills"] as const).map((box) => ({ box, items: input[box] ?? [] }));
+  if (lists.some(({ items }) => !Array.isArray(items) || items.length > MOST_ASKED)) return fail("validation");
+  const waiting = lists.flatMap(({ box, items }) => parts(items as unknown[]).map((part, at) => ({ box, part, at })));
+  const said: Record<Box, Answer[][]> = { words: [], memories: [], skills: [] };
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
-        const { box, ids, items } = next;
-        const said = (await ask({ [box]: items }))[box];
-        // An answer that misses a line could call something new that is not.
-        if (said?.length !== ids.length) return fail("unavailable");
-        for (const [i, id] of ids.entries()) answers.set(id, said[i]);
+        const answer = (await run({ [next.box]: next.part }))[next.box];
+        if (answer?.length !== next.part.length) return fail("unavailable");
+        said[next.box][next.at] = answer;
       }
     })
   );
-  return judge(all, answers);
+  return { words: said.words.flat(), memories: said.memories.flat(), skills: said.skills.flat() };
 }
 
 /** A tick, or no tick. Of two with one name only one can be kept, so a tick on the one takes it from the other. */
@@ -168,11 +189,11 @@ export function parts<T>(items: readonly T[], most = MOST, bytes = 300_000): T[]
 
 const factOf = (c: Candidate) => ({ content: c.content, ...(c.day ? { validFrom: Date.parse(`${c.day}T00:00:00Z`) } : {}) });
 /** The lines in parts for the server, the words first, and which line each part holds. */
-function requests(list: readonly Candidate[]): { box: Box; ids: string[]; items: unknown[] }[] {
+function requests(list: readonly Candidate[], most = MOST): { box: Box; ids: string[]; items: unknown[] }[] {
   return (["words", "memories", "skills"] as const).flatMap((box) => {
     const mine = list.filter((c) => c.box === box);
     let at = 0;
-    return parts(mine.map((c) => c.word ?? c.skill ?? factOf(c))).map((items) => {
+    return parts(mine.map((c) => c.word ?? c.skill ?? factOf(c)), most).map((items) => {
       const ids = mine.slice(at, at + items.length).map((c) => c.id);
       at += items.length;
       return { box, ids, items };

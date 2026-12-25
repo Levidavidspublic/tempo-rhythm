@@ -265,22 +265,35 @@ describe("the list before saving", () => {
     // A long list never drops one of them.
     expect(firstLines([...list, ...(await judged(reviewMemories(clay(2001).join("\n"), "other")))]).list.filter((c) => c.skill).length).toBe(3);
   });
-  test("every line is asked about once, in requests as big as those of the save, and a short answer is no answer", async () => {
+  test("the list asks the server once, and the server asks SQL in parts as big as those of a save", async () => {
     const list = [...reviewWords(wordList, "other"), ...reviewMemories(clay(1001).join("\n"), "other"), ...reviewMemories(`- ${"x".repeat(2001)}`, "other")];
-    const asked: Record<string, unknown[]>[] = [];
+    let asked = 0;
     let open = 0;
     let most = 0;
-    const out = await checked(list, async (input) => {
-      asked.push(input as Record<string, unknown[]>);
+    const sizes: number[] = [];
+    const db: Rpc = async (_name, { u, a }) => {
+      expect(u).toBe(A);
       most = Math.max(most, ++open);
-      await Bun.sleep(1);
+      // The later parts answer first, and still every line gets its own answer.
+      await Bun.sleep(10 - sizes.length);
       open--;
-      return Object.fromEntries(Object.entries(input).map(([box, items]) => [box, (items as Word[]).map((_, i) => (box === "words" ? { key: `${asked.length} ${i}`, line: "", same: false, old: null } : { key: JSON.stringify(items) + i, is: "new" }))]));
-    });
+      return Object.fromEntries(
+        Object.entries(a as Record<string, { content?: string; word?: string; meaning?: string }[]>).map(([box, items]) => {
+          sizes.push(items.length);
+          return [box, items.map((one) => (box === "words" ? { key: `${one.word} ${one.meaning}`, line: "", same: false, old: null } : { key: one.content, is: one.content === "Clay note number 700" ? "gone" : "new" }))];
+        })
+      );
+    };
+    const out = await checked(list, (input) => (asked++, self({ u: A, op: "check", input: input as Input, db }) as never));
+    expect(asked).toBe(1);
     expect(out.length).toBe(list.length);
-    expect(asked.flatMap((input) => Object.values(input)).map((items) => items.length).sort((a, b) => a - b)).toEqual([1, 36, 200, 200, 200, 200, 200]);
+    expect(out.filter((c) => c.gone).map((c) => c.content)).toEqual(["Clay note number 700"]);
+    expect(out.every((c) => !c.fits || c.box !== "memories" || c.key === c.content)).toBe(true);
+    expect(sizes.sort((a, b) => a - b)).toEqual([1, 36, 200, 200, 200, 200, 200]);
     expect(most).toBeLessThanOrEqual(4);
     await expect(checked(list, async () => ({ words: [], memories: [] }))).rejects.toMatchObject({ code: "unavailable" });
+    await expect(self({ u: A, op: "check", input: { memories: [{ content: "Tea" }] }, db: async () => ({ memories: [] }) })).rejects.toMatchObject({ code: "unavailable" });
+    for (const memories of ["Tea", Array(5001).fill({ content: "Tea" })]) await expect(self({ u: A, op: "check", input: { memories }, db })).rejects.toMatchObject({ code: "validation" });
   });
   test("the real SQL, on a database that folds only A to Z and on one that folds every letter: the list says what the save does, and what an undo may do", async () => {
     const counts = await Promise.all(LOCALES.map((locale) => onPostgres(locale, (db) => undoCases(db as never))));
@@ -689,7 +702,7 @@ describe("the whole chain of a corrected fact", () => {
     const list = await checked(reviewMemories("- Tea\n-  i AM  tilda", "other"), (input) => self({ u: A, op: "check", input: { ...input, u: B, limit: 9 }, db }) as never);
     expect(list.map((c) => c.selected)).toEqual([true, false]);
     // The owner is the one of the session, and only the three lists go along.
-    expect(w.calls).toEqual([{ name: "flow_self", op: "check", u: A, a: { memories: [{ content: "Tea" }, { content: "i AM tilda" }], words: undefined, skills: undefined } }]);
+    expect(w.calls).toEqual([{ name: "flow_self", op: "check", u: A, a: { memories: [{ content: "Tea" }, { content: "i AM tilda" }] } }]);
   });
   test("the note is in plain words", () => {
     const say = (now: string | null) => renderToStaticMarkup(createElement(HeldBack, { note: { id: uid(1), old: "Pier Nine", now } })).replace(/<[^>]+>/g, "");

@@ -10,6 +10,7 @@ import { type Retired, fold, retiredGuard, tellsRetired, textWithoutRetired, wor
 import { fail, reason, validId } from "../../../insforge/flow/contract";
 import { validDay } from "../../../insforge/flow/dates";
 import { DAY_WORDS, type Day, fitting, fittingSkills, freeTime, makePlan, MAX_MORNING, openTasks, type SkillRow, sortWords, wordsMessage } from "../../../self/plan";
+import { type Answers, askInParts } from "../../../self/review";
 import { liveProvider } from "../chat";
 import type { Input, Rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
@@ -130,7 +131,7 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
     case "check": {
       // Before the list is shown: which lines are here, out or new, as the database compares them when it saves.
       const { memories, words, skills } = input;
-      return run(op, { memories, words, skills });
+      return askInParts({ memories, words, skills }, (part) => run(op, part as Input) as Promise<Answers>);
     }
     case "plan":
       return run(op, { date: input.date });

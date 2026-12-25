@@ -493,7 +493,7 @@ export const steps: AreaStep[] = [
         if (folded) assert.equal((await call(w, "import", { id: crypto.randomUUID(), memories: [{ content: "Review clay number 201" }] })).status, 200);
         await show(["- I print 10² labels each morning", ...clay(known), "- I use blue ink"].join("\n"));
         await expect(page.getByText(`You already have ${known} of these lines.`)).toHaveCount(folded ? 1 : 0);
-        await expect(page.getByLabel("Review clay number 200", { exact: true })).toHaveCount(folded ? 0 : 1);
+        await expect(page.getByLabel("Review clay number 200")).toHaveCount(folded ? 0 : 1);
         await expect(old).toBeVisible();
         await expect(old).not.toBeChecked();
         await expect(page.getByText("you changed or forgot this before")).toHaveCount(1);
