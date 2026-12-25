@@ -221,7 +221,9 @@ export const steps: AreaStep[] = [
 			await tap(walk, "Resume");
 			await card(walk).getByRole("button", { name: "Pause for today", exact: true }).waitFor();
 			// The same moment that the pause kept quiet.
-			assert.equal((await twice(walk, 0, "14:00")).length, 1);
+			// Blocks of other steps may start in the quarter of an hour before it, so look for this one.
+			const sent = await twice(walk, 0, "14:00");
+			assert.equal(sent.filter((r: { kind: string; body: string }) => r.kind === "start" && r.body.includes(`“Paused block ${walk.width}”`)).length, 1);
 		},
 	},
 	{

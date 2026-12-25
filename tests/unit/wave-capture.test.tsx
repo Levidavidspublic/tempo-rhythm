@@ -1,10 +1,25 @@
 // Tests of the capture area: a messy text becomes cards, and nothing is saved before Accept.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { chromium, expect as see, type Browser, type Page } from "@playwright/test";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { addCards, Capture, dayWords, openCards, sortedWords } from "../../apps/web/components/flow/Capture";
+import {
+  addCards,
+  groupCards,
+  holdPlaces,
+  selectedCards,
+  alreadyNote,
+  Capture,
+  dayWords,
+  fromBeforeCards,
+  newResultCards,
+  openCards,
+  sortedWords,
+  startsTicked,
+  tickedToSave,
+} from "../../apps/web/components/flow/Capture";
 import { editedSteps, StepsCard } from "../../apps/web/components/flow/Tasks";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
@@ -19,6 +34,7 @@ import {
   readJson,
   readSplit,
   readSteps,
+  sameCaptureThing,
 } from "../../apps/web/lib/server/ops/flow/capture";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -515,3 +531,627 @@ test("the migration adds only a day, and its undo keeps the data", () => {
   for (const sql of [up, undo]) expect(sql).not.toMatch(/\bdrop (table|column|index)\b|\bdelete from\b|\btruncate\b/i);
   expect(undo).toContain("rename column do_on");
 });
+
+describe("already have this", () => {
+  const matches: [string, string][] = [
+    ["Call bank about card", "call the bank about the card"],
+    ["call the bank about the card", "Call bank about card"],
+    ["Buy milk", "buy milk"],
+    ["BUY MILK!", "buy milk"],
+    ["pay rent", "Pay the rent"],
+    ["email Sam", "Email Sam."],
+    ["call mum about rent", "Call mum about the rent"],
+    ["order seeds", "Order the seeds"],
+    ["write the welcome page", "Write welcome page"],
+    ["measure the wall", "Measure wall"],
+    ["ask Noor for photos", "Ask Noor for the photos"],
+    ["buy masking tape", "Buy the masking tape"],
+    ["  Call   bank  about card  ", "call the bank about the card"],
+  ];
+  const differ: [string, string][] = [
+    ["call the bank", "email the bank"],
+    ["buy milk", "buy oat milk for Dana"],
+    ["pay rent", "pay the rent friday"],
+    ["dentist tuesday 15:30", "dentist tuesday 16:00"],
+    ["dentist 2027-02-01", "dentist 2027-02-08"],
+    ["meet Sam at 10:00", "meet Sam at 11:00"],
+    ["call mum", "call dad"],
+    ["buy tape", "buy tapes"],
+    ["call the bank", "call the bank back"],
+    ["do not call Dana", "call Dana"],
+    ["order seeds", "order soil"],
+    ["write the welcome page", "read the welcome page"],
+    ["ask Noor for photos", "ask Noor for paint"],
+    ["measure the wall", "paint the wall"],
+    ["Call bank about card", "Call bank about loan"],
+  ];
+  test("at least 12 pairs match, and small words, case, punctuation and word order do not matter", () => {
+    expect(matches.length).toBeGreaterThanOrEqual(12);
+    for (const [a, b] of matches) expect(sameCaptureThing(a, b), `${a} ~ ${b}`).toBe(true);
+    expect(sameCaptureThing("card about bank Call", "call the bank about the card")).toBe(true);
+  });
+  test("at least 12 pairs do not match, including different verbs, extra words, times and dates", () => {
+    expect(differ.length).toBeGreaterThanOrEqual(12);
+    for (const [a, b] of differ) expect(sameCaptureThing(a, b), `${a} !~ ${b}`).toBe(false);
+  });
+  test("other scripts match only after case and spaces", () => {
+    expect(sameCaptureThing("שלום עולם", "שלום עולם")).toBe(true);
+    expect(sameCaptureThing("  שלום   עולם ", "שלום עולם")).toBe(true);
+    expect(sameCaptureThing("שלום עולם", "עולם שלום")).toBe(false);
+    expect(sameCaptureThing("שלום", "שלום עולם")).toBe(false);
+  });
+  test("a new card that matches an open task is kept, named, and not merged", async () => {
+    context = {
+      timeZone: zone,
+      projects: [],
+      openTasks: [{ id: TASK, title: "call the bank about the card", status: "todo" }],
+    };
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "Call bank about card", quote: "Call bank about card", confidence: 1 }],
+    });
+    const out = await call("split", { text: "Call bank about card" });
+    expect(out.proposals).toHaveLength(1);
+    expect(out.proposals[0].title).toBe("Call bank about card");
+    expect(out.proposals[0].status).toBe("pending");
+    expect(out.already).toEqual([{ id: out.proposals[0].id, title: "call the bank about the card" }]);
+    expect(rows).toHaveLength(1);
+    expect(calls.some(({ args }) => args.op === "accept")).toBe(false);
+  });
+  test("a new card that matches a waiting card is kept and named, not dropped", async () => {
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "call the bank about the card", quote: "call the bank about the card", confidence: 1 }],
+    });
+    const first = await call("split", { text: "call the bank about the card" });
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "Call bank about card", quote: "Call bank about card", confidence: 1 }],
+    });
+    const second = await call("split", { text: "Call bank about card" });
+    expect(second.proposals).toHaveLength(1);
+    expect(second.proposals[0].id).not.toBe(first.proposals[0].id);
+    expect(second.already).toEqual([{ id: second.proposals[0].id, title: "call the bank about the card" }]);
+    expect(rows.filter((p) => p.status === "pending")).toHaveLength(2);
+  });
+  test("a done task is not a match, and the new card is a normal card", async () => {
+    context = {
+      timeZone: zone,
+      projects: [],
+      openTasks: [{ id: TASK, title: "pay rent", status: "done" }],
+    };
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "pay rent", quote: "pay rent", confidence: 1 }],
+    });
+    const out = await call("split", { text: "pay rent" });
+    expect(out.proposals).toHaveLength(1);
+    expect(out.already ?? []).toEqual([]);
+  });
+  test("the note uses this owner's saved rows only", async () => {
+    context = { timeZone: zone, projects: [], openTasks: [] };
+    replies["tool:capture-split"] = JSON.stringify({
+      items: [{ kind: "task", title: "Call bank about card", quote: "Call bank about card", confidence: 1 }],
+    });
+    const out = await call("split", { text: "Call bank about card" });
+    expect(out.already ?? []).toEqual([]);
+    for (const { name, args } of calls) if (name !== "ai_budget") expect(args.u).toBe("owner");
+  });
+  test("two times that differ are not the same thing, even with one title", () => {
+    expect(
+      sameCaptureThing("Dentist", "Dentist", { startsAtMs: cal.at("2027-02-01", "15:30") }, { startsAtMs: cal.at("2027-02-01", "16:00") })
+    ).toBe(false);
+    expect(
+      sameCaptureThing("Dentist", "Dentist", { startsAtMs: cal.at("2027-02-01", "15:30") }, { startsAtMs: cal.at("2027-02-01", "15:30") })
+    ).toBe(true);
+  });
+});
+
+describe("the second dump on the screen", () => {
+  const p = (id: string, status: Proposal["status"] = "pending") => ({ id, status, title: id }) as Proposal;
+  test("the note is plain and names the one they already have", () => {
+    expect(alreadyNote("call the bank about the card")).toBe("You already have this: call the bank about the card");
+  });
+  test("a matching card starts unticked, and Accept all saves only the ticked ones", () => {
+    expect(startsTicked("new", { new: "Buy masking tape" })).toBe(false);
+    expect(startsTicked("fresh", {})).toBe(true);
+    expect(tickedToSave(["a", "b", "c"], { a: true, b: false, c: true })).toEqual(["a", "c"]);
+  });
+  test("each card row keeps its proposal id after the already-have note hides", () => {
+    const source = readFileSync(join(ROOT, "apps/web/components/flow/Capture.tsx"), "utf8");
+    expect(source).toContain("data-id={p.id}");
+  });
+  test("old unanswered cards leave the new result as soon as a new text is sent", () => {
+    const cards = [p("old"), p("kept", "accepted"), p("new")];
+    expect(fromBeforeCards(cards, ["old", "kept"]).map((c) => c.id)).toEqual(["old"]);
+    expect(newResultCards(cards, ["old", "kept"]).map((c) => c.id)).toEqual(["kept", "new"]);
+    expect(fromBeforeCards(cards, null).map((c) => c.id)).toEqual([]);
+    expect(newResultCards(cards, null).map((c) => c.id)).toEqual(["old", "kept", "new"]);
+  });
+});
+
+test("split reads this owner's open tasks, and its undo is the function from before", () => {
+  const read = (path: string) => readFileSync(join(ROOT, "insforge", path), "utf8");
+  const body = (sql: string) => sql.slice(sql.indexOf("create or replace function public.flow_capture(")).trim();
+  const up = read("migrations/20261224120000_capture-already.sql");
+  expect(up).toContain("openTasks");
+  expect(up).toContain("user_id=u");
+  expect(up).toContain("status in ('todo','in_progress')");
+  expect(up).toContain("language plpgsql stable");
+  expect(up).not.toMatch(/\b(insert|update|delete|drop|truncate|alter)\b(?!_)/i);
+  expect(body(read("undo/capture_already.sql"))).toBe(body(read("migrations/20261223120100_capture-undo.sql")));
+});
+
+describe("capture review pairs", () => {
+  const same = [
+    ["Call bank about card", "call the bank about the card"],
+    ["Reply to Noor", "reply Noor"],
+    ["Book a flight to Rome", "book flight to Rome"],
+    ["water the plants", "Water plants."],
+    ["Renew my passport", "renew passport"],
+    ["Fix the kitchen tap!", "fix kitchen tap"],
+    ["Send Dana the photos", "send photos to Dana"],
+    ["pick up the parcel", "Pick up parcel"],
+    ["Order cat food", "order cat-food"],
+    ["PAY THE GAS BILL", "pay gas bill"],
+    ["Buy 12 eggs", "buy 12 eggs"],
+    ["Email Sam about the lease", "email Sam - lease"],
+    ["Clean out the fridge", "clean out fridge"],
+    ["Dentist 15:30", "dentist at 15:30"],
+    ["return library books", "Return the library books"],
+    ["Café booking", "café booking"],
+    ["Sign the school form", "sign school form"],
+    ["call mum", "Call Mum :)"],
+    ["don't forget the keys", "Don't forget keys"],
+    ["wash the car on friday", "friday wash car"],
+  ];
+  const different = [
+    ["call the bank", "call the bank back"],
+    ["call Dana", "don't call Dana"],
+    ["never email Sam", "email Sam"],
+    ["cancel the gym", "join the gym"],
+    ["call Dan", "call Dana"],
+    ["buy bread", "bake bread"],
+    ["call Noor at 3pm", "call Noor at 5pm"],
+    ["log in to the portal", "log out of the portal"],
+    ["pay rent monday", "pay rent tuesday"],
+    ["buy milk", "buy milk and eggs"],
+    ["turn the heating on", "turn the heating off"],
+    ["book room 101", "book room 102"],
+    ["take 1 pill", "take 2 pills"],
+    ["lunch with Dana 12:00", "lunch with Dana 13:00"],
+    ["buy 2 tickets", "buy 3 tickets"],
+    ["read chapter 3", "read chapter 4"],
+    ["pay invoice 12", "pay invoice 13"],
+    ["dentist 3 January", "dentist 4 January"],
+    ["meet Sam at 3", "meet Sam at 5"],
+    ["pay Sam $20", "pay Sam $30"],
+    ["pay Sam 30€", "pay Sam 30$"],
+    ["pay Sam 30 €", "pay Sam 30 $"],
+    ["dentist 15.30", "dentist 16.30"],
+    ["dentist on 3/1", "dentist on 4/1"],
+    ["get the money from Dana", "get the money to Dana"],
+    ["buy tickets", "buy 2 tickets"],
+    ["dentist on 3/1", "dentist on 1/3"],
+    ["pay $3.15", "pay $15.3"],
+    ["buy 2 pens and 3 books", "buy 3 pens and 2 books"],
+  ];
+  for (const [a, b] of same) test(`${a} matches ${b}`, () => expect(sameCaptureThing(a, b)).toBe(true));
+  for (const [a, b] of different) test(`${a} differs from ${b}`, () => expect(sameCaptureThing(a, b)).toBe(false));
+
+  test("events and tasks compare local days, even across UTC midnight", () => {
+    const local = calendar("Pacific/Kiritimati");
+    const timed = { startsAtMs: local.at("2027-01-05", "10:00") };
+    const sameDay = (other: Input) => sameCaptureThing("Dentist", "Dentist", timed, other, local);
+    expect(sameDay({ startDate: "2027-01-12" })).toBe(false);
+    expect(sameDay({ startDate: "2027-01-04" })).toBe(false);
+    expect(sameDay({ doOn: "2027-01-04" })).toBe(false);
+    expect(sameDay({ startDate: "2027-01-05" })).toBe(true);
+    expect(sameDay({ doOn: "2027-01-05" })).toBe(true);
+  });
+});
+
+test("old and new matches keep the note on reload and retry", async () => {
+  context.openTasks = [{ title: "call the bank", status: "todo" }, { title: "Buy soap", status: "todo" }];
+  const first = await call("split", { text: "Call bank" });
+  const both = await call("split", { text: "Call bank\nBuy soap" });
+  const notes = [{ id: first.proposals[0].id, title: "call the bank" }, { id: both.proposals[1].id, title: "Buy soap" }];
+  expect(both.already).toEqual(notes);
+  expect((await call("waiting", {})).already).toEqual(notes);
+  expect((await call("split", { text: "Call bank\nBuy soap" })).already).toEqual(notes);
+  expect(rows).toHaveLength(2);
+});
+
+test("a bulk save excludes open forms, including after another card is saved", () => {
+  const ids = ["soap", "bread", "milk"];
+  const chosen = selectedCards(ids, { milk: "Milk" }, {}, ["soap"]);
+  expect(chosen.save).toEqual(["bread"]);
+  expect(selectedCards(["soap", "milk"], { milk: "Milk" }, {}, ["soap"]).save).toEqual([]);
+  expect(selectedCards(ids, { milk: "Milk" }, { milk: true, bread: false }, []).save).toEqual(["soap", "milk"]);
+});
+
+test("a late load only adds old cards to From before and defaults agree with saved ids", () => {
+  const cards = ["new", "old"].map((id) => ({ id, status: "pending" }) as Proposal);
+  const decided = { id: "saved", status: "accepted" } as Proposal;
+  expect(groupCards([...cards, decided], ["new"])).toEqual({ fresh: [cards[0]], before: [cards[1]], decided: [decided] });
+  expect(groupCards(cards, []).before).toEqual(cards);
+  expect(groupCards(cards, null).fresh).toEqual(cards);
+  expect(selectedCards(["new"], {}, {}, [])).toEqual({ ticks: { new: true }, save: ["new"] });
+});
+
+test("an open card in From before keeps its place", () => {
+  const cards = ["soap", "bread", "milk"].map((id) => ({ id, status: "pending" }) as Proposal);
+  const grouped = { fresh: [] as Proposal[], before: cards, decided: [] as Proposal[] };
+  expect(holdPlaces(grouped, cards, { bread: "before" }).before.map((p) => p.id)).toEqual(["soap", "bread", "milk"]);
+});
+
+test("only the second occurrence is flagged, also on retry and reload", async () => {
+  for (const second of ["Call bank about card", "call the bank about the card"]) {
+    rows = [];
+    const lines = ["call the bank about the card", second, "buy 2 tickets", "buy 3 tickets"];
+    replies["tool:capture-split"] = JSON.stringify({ items: lines.map((title) => ({ kind: "task", title, quote: title })) });
+    const text = lines.join("\n");
+    const first = await call("split", { text });
+    expect(rows).toHaveLength(4);
+    for (const out of [first, await call("waiting", {}), await call("split", { text })]) {
+      expect(out.proposals.map((p: Proposal) => p.id)).toEqual(rows.map((p) => p.id));
+      expect(out.already).toEqual([{ id: rows[1].id, title: rows[0].title, twice: true }]);
+    }
+    expect(rows).toHaveLength(4);
+  }
+});
+
+test("repetition requires separate thoughts, not a phrase inside a longer line", () => {
+  const read = (text: string, quotes: string[]) => readSplit(JSON.stringify({
+    items: quotes.map((quote) => ({ kind: "task", title: "Buy milk", quote })),
+  }), text, { cal, today: "2027-01-05", projects: [] });
+  expect(read("Buy milk\nBuy milk for Dana", ["Buy milk"]).items).toHaveLength(1);
+  expect(read("buy milk\nbuy milk", ["buy milk"]).items).toHaveLength(2);
+  expect(read("Buy milk\nbuy the milk", ["Buy milk", "buy the milk"]).items).toHaveLength(2);
+});
+
+test("pay Sam 30€ and pay Sam 30$ are not the same thought", () => {
+  expect(sameCaptureThing("pay Sam 30€", "pay Sam 30$")).toBe(false);
+  expect(sameCaptureThing("pay Sam €30", "pay Sam $30")).toBe(false);
+  expect(sameCaptureThing("pay Sam 30 €", "pay Sam 30 $")).toBe(false);
+});
+
+test("the same thought with its number in another place still matches", () => {
+  const same: [string, string][] = [
+    ["buy 2 lamps", "2 lamps to buy"],
+    ["the 2 lamps", "2 lamps"],
+    ["pay $30 to Sam", "pay Sam $30"],
+    ["call Dana at 15:30", "15:30 call Dana"],
+    ["30€", "30 €"],
+    ["pay Sam 30€", "pay Sam 30 €"],
+  ];
+  for (const [a, b] of same) expect(sameCaptureThing(a, b), `${a} ~ ${b}`).toBe(true);
+  expect(sameCaptureThing("pay Sam 30 €", "pay Sam 30 $")).toBe(false);
+  const differ: [string, string][] = [
+    ["buy 2 lamps", "buy 3 lamps"],
+    ["call at 15:30", "call at 16:30"],
+    ["pay Sam 30 €", "pay Sam 40 €"],
+  ];
+  for (const [a, b] of differ) expect(sameCaptureThing(a, b), `${a} !~ ${b}`).toBe(false);
+});
+
+test("after Accept a repeated card no longer starts with You wrote this twice", async () => {
+  const screen = await import("../../apps/web/components/flow/Capture");
+  const shown = (screen as { shownProposal?: (p: Proposal) => Proposal }).shownProposal;
+  expect(typeof shown).toBe("function");
+  const card = {
+    id: "repeat",
+    why: "You wrote this twice. You wrote: “Buy soap”",
+  } as Proposal;
+  expect(shown!(card).why).toBe("You wrote: “Buy soap”");
+  expect(shown!({ ...card, why: "You wrote: “Buy soap”" }).why).toBe("You wrote: “Buy soap”");
+});
+
+const captureOrigin = "http://127.0.0.1";
+let captureBrowser: Browser;
+let captureBundle = "";
+
+beforeAll(async () => {
+  const built = await Bun.build({
+    entrypoints: ["capture-screen-fixture.tsx"],
+    target: "browser",
+    define: { "process.env": '{"NODE_ENV":"production"}' },
+    plugins: [
+      {
+        name: "capture-screen",
+        setup(builder) {
+          builder.onResolve({ filter: /^capture-screen-fixture\.tsx$/ }, () => ({
+            path: "capture-screen-fixture.tsx",
+            namespace: "fixture",
+          }));
+          builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+            loader: "tsx",
+            resolveDir: join(ROOT, "apps/web"),
+            contents: `
+              import { createElement } from ${JSON.stringify(join(ROOT, "apps/web/node_modules/react/index.js"))};
+              import { createRoot } from ${JSON.stringify(join(ROOT, "apps/web/node_modules/react-dom/client.js"))};
+              import { calendar } from ${JSON.stringify(join(ROOT, "apps/web/lib/insforge/flow/dates.ts"))};
+              import { Capture } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/Capture.tsx"))};
+              import { Context } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/ui.tsx"))};
+              const cal = calendar("Asia/Jerusalem");
+              const run = async (write, after) => {
+                try { await write(); after?.(); } catch {}
+              };
+              const view = {
+                cal, day: cal.date(), run, go() {}, screen: "dump", mock: false,
+                create: async () => "", client: {}, uid: "owner",
+              };
+              createRoot(document.querySelector("main")).render(
+                createElement(Context.Provider, { value: view }, createElement(Capture))
+              );
+            `,
+          }));
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs);
+  captureBundle = await built.outputs[0].text();
+  const executablePath = [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync);
+  captureBrowser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });
+}, 60000);
+
+afterAll(async () => {
+  await captureBrowser?.close();
+});
+
+type ScreenCard = {
+  id: string;
+  kind: "task";
+  title: string;
+  payload: { title: string; description?: string };
+  confidence: number;
+  why: string | null;
+  from: { area: "capture"; id: null };
+  status: "pending" | "accepted";
+  createdAt: number;
+  undoUntil: number | null;
+};
+
+async function openCaptureScreen(width: number, splitStatus = 200, changeSplit?: (cards: ScreenCard[]) => void) {
+  const page = await captureBrowser.newPage({ viewport: { width, height: 844 } });
+  page.setDefaultTimeout(8000);
+  const pending: ScreenCard[] = [];
+  let n = 0;
+  const card = (title: string): ScreenCard => ({
+    id: `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`,
+    kind: "task",
+    title,
+    payload: { title },
+    confidence: 1,
+    why: `You wrote: “${title}”`,
+    from: { area: "capture", id: null },
+    status: "pending",
+    createdAt: n,
+    undoUntil: null,
+  });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.url() === `${captureOrigin}/`)
+      return route.fulfill({
+        contentType: "text/html",
+        body: "<!doctype html><body><main class='tf' data-tempo-flow></main></body>",
+      });
+    if (request.url() !== `${captureOrigin}/api/flow/capture` || request.method() !== "POST")
+      return route.abort();
+    const body = request.postDataJSON() as { op: string; text?: string; id?: string; payload?: { title?: string; description?: string } };
+    if (body.op === "waiting") return route.fulfill({ json: { proposals: pending, already: [] } });
+    if (body.op === "undoable") return route.fulfill({ json: { proposals: [] } });
+    if (body.op === "split") {
+      if (splitStatus !== 200) return route.fulfill({ status: splitStatus, json: { error: "unavailable" } });
+      const titles = String(body.text ?? "").split(/\n/).map((line) => line.trim()).filter(Boolean);
+      const made = titles.map((title) => pending.find((p) => p.status === "pending" && p.title === title) ?? card(title));
+      for (const one of made) if (!pending.includes(one)) pending.push(one);
+      const shown = made.map((one) => ({ ...one, payload: { ...one.payload } }));
+      changeSplit?.(shown);
+      return route.fulfill({ json: { proposals: shown, later: [], already: [] } });
+    }
+    if (body.op === "proposals.accept") {
+      const found = pending.find((p) => p.id === body.id);
+      if (found) {
+        if (body.payload?.title) {
+          found.title = body.payload.title;
+          found.payload = { ...found.payload, title: body.payload.title, description: body.payload.description };
+        }
+        found.status = "accepted";
+        found.undoUntil = Date.now() + 300000;
+      }
+      return route.fulfill({ json: { proposal: found } });
+    }
+    return route.fulfill({ json: { proposals: pending } });
+  });
+  await page.goto(`${captureOrigin}/`);
+  await page.addScriptTag({ content: captureBundle });
+  await page.getByLabel("What’s on your mind?").waitFor();
+  return page;
+}
+
+async function typeInto(page: Page, field: ReturnType<Page["locator"]>, text: string) {
+  await field.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type(text);
+  await see(field).toHaveValue(text);
+}
+
+async function sortLinesOn(page: Page, ...lines: string[]) {
+  await typeInto(page, page.getByLabel("What’s on your mind?"), lines.join("\n"));
+  await page.getByRole("button", { name: "Sort it for me" }).click();
+  await page.getByText("Waiting for your yes:").waitFor();
+}
+
+async function typedEditSurvivesSort(page: Page, where: "fresh" | "before", failSort: boolean, next = "Water plants") {
+  const title = "Buy soap for the guest room";
+  const description = "Unscented, please";
+  const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+  if (where === "before") {
+    await page.locator("details.capture-from-before summary").click();
+    await soap.waitFor();
+  }
+  await soap.getByRole("button", { name: "Edit", exact: true }).click();
+  await typeInto(page, soap.getByLabel("Title"), title);
+  await typeInto(page, soap.getByLabel("Description"), description);
+  await typeInto(page, page.getByLabel("What’s on your mind?"), next);
+  if (failSort)
+    await page.route("**/api/flow/capture", (route) => {
+      const body = route.request().postDataJSON() as { op?: string };
+      if (body.op === "split") return route.fulfill({ status: 503, json: { error: "unavailable" } });
+      return route.fallback();
+    });
+  const sort = page.getByRole("button", { name: "Sort it for me" });
+  await see(sort).toBeEnabled();
+  await sort.click();
+  await see(soap.getByLabel("Title")).toHaveValue(title);
+  await see(soap.getByLabel("Description")).toHaveValue(description);
+  await see(page.getByLabel("What’s on your mind?")).toHaveValue(next);
+  await see(page.getByText("First save or cancel the card you are changing.")).toBeVisible();
+  expect(await soap.locator("form").evaluate((form) => form.contains(document.activeElement))).toBe(true);
+}
+
+for (const width of [390, 1280]) {
+  test(`at ${width} a changed open card keeps its words when Sort is pressed`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      await typedEditSurvivesSort(page, "fresh", false);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} a changed open card keeps its words when Sort would fail`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      await typedEditSurvivesSort(page, "fresh", true);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} a changed edit under From before keeps its words when Sort is pressed`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      await sortLinesOn(page, "Water plants");
+      await typedEditSurvivesSort(page, "before", false, "Buy soap");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} typing during a slow sort of the same words keeps the open card`, async () => {
+    const page = await openCaptureScreen(width);
+    const title = "Buy soap for the guest room";
+    const description = "Unscented, please";
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/api/flow/capture", async (route) => {
+        const body = route.request().postDataJSON() as { op?: string };
+        if (body.op === "split") await held;
+        return route.fallback();
+      });
+      await typeInto(page, page.getByLabel("What’s on your mind?"), "Buy soap\nBuy bread");
+      await page.getByRole("button", { name: "Sort it for me" }).click();
+      await page.getByText("Sorting…").waitFor();
+      await page.locator("details.capture-from-before summary").click();
+      const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+      await soap.getByRole("button", { name: "Edit", exact: true }).click();
+      await typeInto(page, soap.getByLabel("Title"), title);
+      await typeInto(page, soap.getByLabel("Description"), description);
+      const field = soap.getByLabel("Description");
+      await field.click();
+      release();
+      await page.getByText("Sorted. Your cards are below.").waitFor();
+      await see(soap.getByLabel("Title")).toHaveValue(title);
+      await see(soap.getByLabel("Description")).toHaveValue(description);
+      expect(await soap.locator("form").evaluate((form) => form.contains(document.activeElement))).toBe(true);
+      await see(page.locator("details.capture-from-before").getByRole("heading", { name: "Buy soap", exact: true })).toBeVisible();
+      await soap.getByRole("button", { name: "Save and accept", exact: true }).click();
+      await see(page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: title, exact: true }) })).toHaveAttribute("data-status", "accepted");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} a sort that changed the open card makes Save stale and keeps the words`, async () => {
+    let change = false;
+    const page = await openCaptureScreen(width, 200, (cards) => {
+      if (!change) return;
+      const soap = cards.find((p) => p.title === "Buy soap");
+      if (!soap) return;
+      soap.title = "Buy soap, changed";
+      soap.payload = { ...soap.payload, title: "Buy soap, changed" };
+    });
+    const title = "Buy soap for the guest room";
+    const description = "Unscented, please";
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      change = true;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/api/flow/capture", async (route) => {
+        const body = route.request().postDataJSON() as { op?: string };
+        if (body.op === "split") await held;
+        return route.fallback();
+      });
+      await typeInto(page, page.getByLabel("What’s on your mind?"), "Buy soap\nBuy bread");
+      await page.getByRole("button", { name: "Sort it for me" }).click();
+      await page.getByText("Sorting…").waitFor();
+      await page.locator("details.capture-from-before summary").click();
+      const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+      await soap.getByRole("button", { name: "Edit", exact: true }).click();
+      await typeInto(page, soap.getByLabel("Title"), title);
+      await typeInto(page, soap.getByLabel("Description"), description);
+      release();
+      await page.getByText("Sorted. Your cards are below.").waitFor();
+      await soap.getByRole("button", { name: "Save and accept", exact: true }).click();
+      await see(page.getByText("This card changed while you were editing. Your words are still here.")).toBeVisible();
+      await see(soap.getByLabel("Title")).toHaveValue(title);
+      await see(soap.getByLabel("Description")).toHaveValue(description);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} Sort opens a closed From before fold, and the hold line leaves after Cancel`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      await sortLinesOn(page, "Water plants");
+      const fold = page.locator("details.capture-from-before");
+      await fold.locator("summary").click();
+      const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+      await soap.getByRole("button", { name: "Edit", exact: true }).click();
+      await typeInto(page, soap.getByLabel("Title"), "Buy soap for the guest room");
+      await fold.locator("summary").click();
+      await see(fold).not.toHaveAttribute("open", "");
+      await typeInto(page, page.getByLabel("What’s on your mind?"), "Buy soap");
+      await page.getByRole("button", { name: "Sort it for me" }).click();
+      await see(fold).toHaveAttribute("open", "");
+      expect(await soap.locator("form").evaluate((form) => form.contains(document.activeElement))).toBe(true);
+      await see(page.getByText("First save or cancel the card you are changing.")).toBeVisible();
+      await soap.getByRole("button", { name: "Cancel", exact: true }).click();
+      await see(page.getByText("First save or cancel the card you are changing.")).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} Review tasks stops for a typed open card`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+      await soap.getByRole("button", { name: "Edit", exact: true }).click();
+      await typeInto(page, soap.getByLabel("Title"), "Buy soap for the guest room");
+      await page.getByRole("button", { name: "Review tasks" }).click();
+      await see(page.getByText("First save or cancel the card you are changing.")).toBeVisible();
+      await see(soap.getByLabel("Title")).toHaveValue("Buy soap for the guest room");
+      await see(page.getByRole("heading", { name: "Review for today" })).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+}

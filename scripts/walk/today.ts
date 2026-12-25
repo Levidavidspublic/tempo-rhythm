@@ -117,6 +117,9 @@ export const steps: AreaStep[] = [
           jsonb_build_object('date',${shift(date, offset)}::text,'browserZone',${zone}::text)) as data`;
         assert.deepEqual(outside.data.proposals, []);
       }
+      // A suggestion ends when its start has come, and the first may start at the next five minute mark. Ask well before one.
+      const left = 300_000 - (Date.now() % 300_000);
+      if (left < 60_000) await page.waitForTimeout(left + 1_000);
       const requested = Date.now();
       await button("Suggest my day").click();
       await page.locator(ready).waitFor();
