@@ -2,9 +2,9 @@
 -- A team is three jobs: a parent for the goal and one child for each agent of a room. They are ordinary rows,
 -- so the scheduler, the leases, the saved steps, the versions, the draft and the updates are the ones of every job.
 -- The undo keeps the columns and the teams, and "undone" says where each one was. This file puts them back there.
--- The order of the locks, here, in the undo and in every function: the settings of the updates, the plans, the jobs,
--- the updates.
-lock table public.update_settings, public.harness_runs, public.agent_updates in access exclusive mode;
+-- The order of the locks, here, in the undo and in every function: the jobs, the settings of the updates, the plans,
+-- the updates. The tick of the updates goes this way.
+lock table public.harness_runs, public.update_settings, public.agent_updates in access exclusive mode;
 drop trigger if exists jobs_team_guard on public.harness_runs;
 drop function if exists public.jobs_team_guard();
 alter table public.harness_runs
@@ -158,6 +158,8 @@ declare
   busy boolean;
 begin
   if u is null then raise insufficient_privilege; end if;
+  -- The jobs before the plans, as in the undo.
+  if op like '\_team%' then lock table public.harness_runs in access share mode; end if;
 
   if op='team_rooms' then
     return jsonb_build_object('rooms',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title,'ready',ready,

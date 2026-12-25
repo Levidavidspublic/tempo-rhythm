@@ -940,7 +940,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       loop(() => updates({ u: A, op: "map", input: {}, db: rpc })), loop(() => act("team_rooms")),
     ];
     try {
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 8; i++) {
         await Bun.sleep(60);
         await db.unsafe(file(undo)).simple();
         await Bun.sleep(60);

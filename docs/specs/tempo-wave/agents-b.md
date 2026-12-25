@@ -60,7 +60,7 @@ Each test failed on `294c95d6` and passes now, in the same file. Twelve single f
 | 9 | A missing label falls back to the name. An odd row keeps the words of every job and stops nobody else | "a row without labels has its name, and an odd row never stops the updates of the others" |
 | 10 | A team keeps the agents its plan was made with, everywhere. If an agent or the room is gone, the start is a conflict | "a team keeps the agents that its plan was made with, everywhere" |
 
-**The order of the locks:** `update_settings`, `jobs_team_plans`, `harness_runs`, `agent_updates`. The tick of the updates goes from the settings to the jobs, so the settings come first. The place of a start hangs on the row of the settings and not on `auth.users`: dropping a table with a key to `auth.users` locks every account, and that tick already holds one.
+**The order of the locks:** `harness_runs`, `update_settings`, `jobs_team_plans`, `agent_updates`. The tick of the updates goes from the jobs to the settings, so a start takes a light lock on the jobs first. The place of a start hangs on the row of the settings and not on `auth.users`: dropping a table with a key to `auth.users` locks every account, and that tick already holds one.
 
 Run the undo in one transaction. Its first line refuses anything else.
 

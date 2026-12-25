@@ -1,7 +1,7 @@
 -- Undo for 20261227110000_jobs-team.sql. The columns and every saved step stay, so the migration can run again.
--- Run it in one transaction: the first line refuses anything else. It locks in the order of every function, the settings
--- of the updates, the plans, the jobs, the updates. So nobody starts, approves or claims from here on, and who waits meets the guard.
-lock table public.update_settings, public.jobs_team_plans, public.harness_runs, public.agent_updates in access exclusive mode;
+-- Run it in one transaction: the first line refuses anything else. It locks in the order of every function, the jobs, the
+-- settings of the updates, the plans, the updates. So nobody starts, approves or claims from here on, and who waits meets the guard.
+lock table public.harness_runs, public.update_settings, public.jobs_team_plans, public.agent_updates in access exclusive mode;
 -- The older code knows no team and no step that waits. So all work of a team stops here, with what it finished,
 -- and "undone" keeps where it was. The messages that wait for an answer go with it.
 update public.harness_runs set undone=status,status='stopped',lease=null,lease_until=null
