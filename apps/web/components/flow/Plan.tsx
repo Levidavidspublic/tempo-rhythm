@@ -11,6 +11,7 @@ import {
   type Row,
   uuid,
 } from "@/lib/insforge/flow/contract";
+import { dateWords, dayLists } from "@/lib/projects/board";
 import { words, zoneLabel } from "@/lib/time/words";
 import { calendar, minutes } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -204,7 +205,8 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
         failed(false);
         setNow(Date.now());
         setList(list.proposals.filter(p => p.status !== "pending" ||
-          (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today)));
+          (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today &&
+            (!p.payload.taskId || day.tasks.some((task) => task.id === p.payload.taskId)))));
       })
       .catch(() => {
         if (active) failed(true);
@@ -413,7 +415,6 @@ export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onSt
 type Block = Row<"time_blocks">;
 export function Plan({ day }: { day: string }) {
   const { rows, cal, create, update } = useFlow();
-  const dates = words(cal.timeZone);
   const plan = rows.day_plans.find((p) => p.localDate === day);
   const intention = usePlannerText("plan:" + day, plan?.intention ?? "", "", {
     energy: plan?.energy ?? "medium",
@@ -421,7 +422,7 @@ export function Plan({ day }: { day: string }) {
   });
   const selected = intention.fields.top.split(",").filter(Boolean);
   if (intention.review) return intention.review;
-  const available = rows.tasks.filter((r) => r.dueAt == null || cal.date(r.dueAt) >= day);
+  const { current: available } = dayLists(rows.tasks, day, cal);
   const ids = selected.filter((id) => available.some((task) => task._id === id));
   return (
     <section>
@@ -452,7 +453,7 @@ export function Plan({ day }: { day: string }) {
               <Checkbox
                 id={`plan-pick-${r._id}`}
                 aria-labelledby={`plan-title-${r._id}`}
-                aria-describedby={r.dueAt != null ? `plan-due-${r._id}` : undefined}
+                aria-describedby={r.doOn || r.dueAt != null ? `plan-due-${r._id}` : undefined}
                 checked={ids.includes(r._id)}
                 disabled={!ids.includes(r._id) && ids.length >= 3}
                 onCheckedChange={(checked) =>
@@ -465,7 +466,7 @@ export function Plan({ day }: { day: string }) {
                 }
               />
               <span id={`plan-title-${r._id}`}>{r.title}</span>
-              {r.dueAt != null && <small id={`plan-due-${r._id}`}> · {dates.due(r.dueAt)}</small>}
+              {(r.doOn || r.dueAt != null) && <small id={`plan-due-${r._id}`}> · {dateWords({ ...r, today: cal.date(), cal, compact: "list" })}</small>}
             </label>
           ))}
         {!rows.tasks.length && <To screen="tasks" />}
@@ -569,7 +570,8 @@ export function BlockEditor({
               ...Object.fromEntries(
                 kind === "habit"
                   ? rows.habits.map((h) => [h._id, h.name])
-                  : rows.tasks.map((r) => [r._id, r.title])
+                  : dayLists(rows.tasks.filter((r) => r.status === "todo" || r.status === "in_progress"), date, cal)
+                      .current.map((r) => [r._id, r.title])
               ),
             }}
           />

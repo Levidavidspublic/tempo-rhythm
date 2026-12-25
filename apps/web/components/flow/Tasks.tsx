@@ -5,6 +5,7 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { DatePicker } from "@/components/ui/date-picker";
 import { settleQuickAdd } from "@/lib/projects/send";
 import { addTask, liveStore, readTask } from "@/lib/projects/store";
+import { dateWords } from "@/lib/projects/board";
 import { matches } from "@/lib/projects/match";
 import { ProjectsArea } from "../projects/Projects";
 import { Capture, useCards } from "./Capture";
@@ -107,7 +108,7 @@ export function TaskRow({
   select?: (id: string) => void;
   bring?: boolean;
 }) {
-  const { run, tick, remove, day, uid, mock } = useFlow();
+  const { run, tick, remove, day, uid, mock, cal, screen } = useFlow();
   return (
     <div className="row" data-task={task._id}>
       <label className="check">
@@ -125,6 +126,9 @@ export function TaskRow({
       >
         {task.title}
       </Button>
+      {screen === "tasks" && (task.doOn || task.dueAt != null) && (
+        <small>{dateWords({ ...task, today: day, cal, open: open(task), compact: "list" })}</small>
+      )}
       {task.flexibility === "fixed" && <small>Fixed</small>}
       {bring && (
         <Button

@@ -1,3 +1,4 @@
+import { words } from "@/lib/time/words";
 import type { Row } from "@/lib/insforge/flow/contract";
 import { shift, week, type calendar } from "@/lib/insforge/flow/dates";
 
@@ -41,6 +42,24 @@ export function planPatch(kind: "do" | "due", day: string) {
   return kind === "do" ? { doOn: day } : { dueAt: day };
 }
 
+type Dates = Pick<Task, "doOn" | "dueAt">;
+
+/** Same precedence as task_day_bucket. A past deadline stays visible after replanning. */
+export function taskDay(task: Dates, today: string, cal: Cal) {
+  const due = task.dueAt == null ? null : cal.date(task.dueAt);
+  const day = task.doOn ?? due;
+  const bucket = (day && day < today) || (due && due < today) ? "left"
+    : day === today || due === today ? "today" : day ? "future" : "loose";
+  return { day, bucket } as const;
+}
+
+/** Keep the caller's order within each group. */
+export function dayLists<T extends Dates>(tasks: T[], day: string, cal: Cal) {
+  const groups = { today: [] as T[], loose: [] as T[], left: [] as T[], future: [] as T[] };
+  for (const task of tasks) groups[taskDay(task, day, cal).bucket].push(task);
+  return { current: [...groups.today, ...groups.loose], earlier: groups.left };
+}
+
 export function leftover(
   task: { status: string; doOn?: string | null; dueAt?: number | null },
   today: string,
@@ -57,13 +76,23 @@ export function dateWords({
   today,
   cal,
   open: unfinished = true,
+  compact,
 }: {
   doOn?: string | null;
   dueAt?: number | null;
   today: string;
   cal: Cal;
   open?: boolean;
+  compact?: "list" | "today";
 }) {
+  if (!doOn && dueAt == null) return "";
+  if (compact) {
+    const dates = words(cal.timeZone, cal.startOfDay(today));
+    const planned = doOn && !(compact === "today" && doOn === today)
+      ? unfinished && doOn < today ? `was planned for ${dates.day(doOn)} · left over` : `for ${dates.day(doOn)}`
+      : "";
+    return [planned, dueAt != null && dates.due(dueAt)].filter(Boolean).join(" · ");
+  }
   const weekday = (date: string) =>
     new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }).format(new Date(date));
   const said: string[] = [];
@@ -90,7 +119,7 @@ export function weekGroups(
   cal?: Cal
 ) {
   const stamp = (row: (typeof rows)[number]) =>
-    row.doOn ?? (row.dueAt != null && cal ? cal.date(row.dueAt) : row.dueAt != null ? new Date(row.dueAt).toISOString().slice(0, 10) : null);
+    cal ? taskDay(row, today, cal).day : row.doOn ?? (row.dueAt == null ? null : new Date(row.dueAt).toISOString().slice(0, 10));
   const dated = rows.filter((row) => stamp(row));
   const weeks = [...new Set(dated.map((row) => week(stamp(row)!, start)))].sort();
   const groups = weeks.map((key) => ({

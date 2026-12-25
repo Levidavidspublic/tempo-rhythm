@@ -339,7 +339,7 @@ function OneProject({
           {tasks.map((task) => (
             <div key={task._id}>
               <TaskRow task={task} removable />
-              <small>{dateWords({ doOn: hold.extras[task._id]?.doOn, dueAt: task.dueAt, today: day, cal, open: open(task) })}</small>
+              <small>{dateWords({ compact: "list", doOn: hold.extras[task._id]?.doOn, dueAt: task.dueAt, today: day, cal, open: open(task) })}</small>
             </div>
           ))}
           <QuickAdd project={project} reload={hold.reload} />
@@ -606,7 +606,7 @@ function Dates({
             return (
               <div key={id} className="projects-dates">
                 <bdi>{row.task.title}</bdi>
-                <small>{dateWords({ doOn: row.doOn, dueAt: row.dueAt, today: day, cal, open: open(row.task) }) || "No day yet"}</small>
+                <small>{dateWords({ compact: "list", doOn: row.doOn, dueAt: row.dueAt, today: day, cal, open: open(row.task) }) || "No day yet"}</small>
                 <Button
                   onClick={() =>
                     run(async () => {

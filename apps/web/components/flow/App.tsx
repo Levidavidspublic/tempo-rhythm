@@ -20,6 +20,7 @@ import {
   type Session,
   type Tables,
 } from "@/lib/insforge/flow/contract";
+import { plannedTasks } from "@/lib/projects/store";
 import { calendar } from "@/lib/insforge/flow/dates";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
@@ -223,7 +224,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       if (check) reads.add(check.resource);
       await Promise.all(
         [...reads, "user_preferences" as const].map(async (key) => {
-          let data = await client.list(uid, key);
+          let data = key === "tasks" && (screen === "today" || screen === "plan" || screen === "tasks")
+            ? await plannedTasks(client, uid, mock)
+            : await client.list(uid, key);
           if (key === "flow_items") {
             const kind =
               screen === "study"
@@ -255,7 +258,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
         report(e);
       }
     }
-  }, [client, uid, screen, path, valid, report]);
+  }, [client, uid, screen, path, valid, report, mock]);
   useEffect(() => {
     setFailure(undefined);
     setSaved(false);
