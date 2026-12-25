@@ -236,7 +236,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
           text.title.onChange(event);
         }} />
       {project || screen === "today" ? (
-        <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay}
+        <DatePicker name={project ? "do" : undefined} label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay}
           compact={screen === "today" && planned === day} />
       ) : (
         <Field name="do" type="date" label="Day to work on it" value={planned} disabled={locked}
