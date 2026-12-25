@@ -7,7 +7,7 @@
 import { randomInt } from "node:crypto";
 import { SQL, serve } from "bun";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync, mkdirSync, existsSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, rmSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
@@ -75,6 +75,7 @@ for (const area of walkAreas) {
 //   TEMPO_WALK_BASIC=1       every step except those of the areas
 //   TEMPO_WALK_SLICE=1/2     with TEMPO_WALK_AREAS: only this part of their steps
 //   TEMPO_WALK_WIDTHS=390    only this width
+//   TEMPO_WALK_REPORT=file   writes the results there too, for a program that decides
 //   TEMPO_WALK_BUILD_ONLY=1  makes the build and stops; TEMPO_WALK_BUILT=1 uses that build, on the same ports
 if (process.env.TEMPO_WALK_BASIC) {
 	if (wanted.length) throw Error("requires TEMPO_WALK_BASIC or TEMPO_WALK_AREAS, not both");
@@ -623,10 +624,16 @@ if (process.env.TEMPO_WALK_LIST) {
 }
 const reports = new Map<string, string>();
 const diagnostics: string[] = [];
+// TEMPO_WALK_REPORT=<file> gets one line for each result, and nothing a step prints itself. Its last line, END and
+// the exit code, is written after everything is closed: a walk without it was killed.
+function note(text: string) {
+	if (process.env.TEMPO_WALK_REPORT) appendFileSync(process.env.TEMPO_WALK_REPORT, text + "\n");
+}
 function report(key: string, status: string) {
 	reports.set(key, status);
 	const [state, reason] = status.split(" | ");
 	console.log(state + " " + key + (reason ? " — " + reason : ""));
+	note(state + " " + key);
 }
 /** Accepted proposal per tester, so the second walk can try the first one's. */
 const proposed = new Map<string, string>();
@@ -1372,4 +1379,5 @@ try {
 	if (existsSync(root + "/data/postmaster.pid"))
 		run(pg("pg_ctl"), "-D", root + "/data", "-m", "fast", "stop");
 	rmSync(root, { recursive: true });
+	note("END " + (process.exitCode ?? 0));
 }

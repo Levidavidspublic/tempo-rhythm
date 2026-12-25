@@ -30,7 +30,7 @@ lane_quick() {
   step lint bun run lint
   step typecheck bun run typecheck
   step scans bash -c 'bun run scan:forbidden-tech && bun run scan:ram-only-audit && bun run scan:design-tokens && bun run check:notices'
-  cnt() { git grep -hcE "$2" "$1" -- '*.test.ts' '*.test.tsx' '*.spec.ts' '*.spec.tsx' 2>/dev/null | awk '{s+=$1} END {print s+0}'; }
+  cnt() { git grep -hcE "$2" "$1" -- '*.test.ts' '*.test.tsx' '*.spec.ts' '*.spec.tsx' '*.browser.ts' '*.test.mjs' 2>/dev/null | awk '{s+=$1} END {print s+0}'; }
   local a b; a=$(cnt "$BASE" '^\s*(test|it)(\.serial)?\('); b=$(cnt "$SHA" '^\s*(test|it)(\.serial)?\(')
   [ "$b" -ge "$a" ] && line "test count not lower" true "$a -> $b" || line "test count not lower" false "$a -> $b"
   a=$(cnt "$BASE" '\.(skip|todo|only)\('); b=$(cnt "$SHA" '\.(skip|todo|only)\(')
@@ -62,20 +62,30 @@ slot() { # one of a fixed number of places for heavy work. More at once is slowe
   local i; while :; do for i in $(seq 1 "${CI_SLOTS:-7}"); do exec 7>"$C/slot.$i"; flock -n 7 && return; done; sleep 0.3; done; }
 pool() { # runs each line of standard input as a command in a slot; its log is $O/<first word>.log, its seconds go to times
   local l; while read -r l; do ( slot; s=$(date +%s); eval "${l#* }" > "$O/${l%% *}.log" 2>&1 < /dev/null 7>&-; echo $? > "$O/${l%% *}.rc"; took "${l%% *}" "$s" ) 8>&- & sleep 0.05; done; wait; }
-suites() { bun -e 'const t = await Bun.file("scripts/test-suites.ts").text(); const re = new RegExp(/BROWSER_SUITE = \/(.+)\/;/.exec(t)[1]); const own = [...(/COMPONENT_BROWSER_SUITES = \[([^\]]*)\]/.exec(t)[1]).matchAll(/"([^"]+)"/g)].map((m) => m[1]); const all = [...new Bun.Glob("tests/unit/**/*").scanSync({ onlyFiles: true })].filter((p) => /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i.test(p)).sort(); console.log([...all.filter((p) => re.test(p)), ...own].map((p) => "B " + p).join("\n") + "\n" + all.filter((p) => !re.test(p)).map((p) => "U " + p).join("\n"))'; }
 ran() { cat "$@" 2>/dev/null | grep -oE '^Ran [0-9]+ tests' | awk '{s+=$2} END {print s+0}'; }
-lane_test() { # the same files as "bun run test", in separate processes beside each other. Every group must have run; the total is written down.
+test_cmds() { # one line for each process: its name, then the command. Every name of a file is quoted: route[id].test.ts is a file, not a pattern.
+  local X i=0 g f d; X() { printf -- '--reporter=junit --reporter-outfile=%q' "$O/$1.xml"; }
+  sed -n 's/^D //p' "$O/test.list" | while read -r d; do i=$((i+1)); printf 't-dir%s bun test %q %s\n' $i "$d" "$(X t-dir$i)"; done
+  for g in 0 1 2; do printf 't-unit%s bun test' $g; sed -n 's/^U //p' "$O/test.list" | awk -v g=$g 'NR%3==g' | while IFS= read -r f; do printf ' %q' "$f"; done; echo " $(X t-unit$g)"; done
+  i=0; sed -n 's/^B //p' "$O/test.list" | awk '{k=($0 ~ /kb-(59|61|64|74)|habit-goal/) ? 0 : 1; print k, $0}' | sort -s -n -k1,1 | cut -d' ' -f2- | while IFS= read -r f; do
+    i=$((i+1)); d=t-b$i-$(basename "$f" | sed 's/\..*//; s/[^A-Za-z0-9_-]/_/g'); printf '%s bun test %q --max-concurrency=1 %s\n' "$d" "$f" "$(X "$d")"; done; }
+untested() { # test files of the list of which no test ran, read from the reports of the processes. A skipped test did not run.
+  bun -e 'const [list, ...xml] = process.argv.slice(1); const ran = new Map(); for (const x of xml) for (const [, tag] of (await Bun.file(x).text()).matchAll(/<testsuite ([^>]*)>/g)) { const at = (n) => new RegExp(`(?:^| )${n}="([^"]*)"`).exec(tag)?.[1] ?? ""; const f = at("file").replaceAll("&amp;", "&").replace(/^\.\//, ""); if (f) ran.set(f, Math.max(ran.get(f) ?? 0, Number(at("tests")) - Number(at("skipped")))); } const want = (await Bun.file(list).text()).split("\n").filter((l) => /^[BFU] /.test(l)).map((l) => l.slice(2).replace(/^\.\//, "")); console.log(want.filter((f) => !(ran.get(f) > 0)).join("\n"))' "$O/test.list" "$O"/t-*.xml; }
+test_run() { # every process of the list, then: did each end with 0, and did each file run at least one test? Answer in test.rc
+  rm -f "$O"/t-*.rc "$O"/t-*.xml "$O"/t-*.log; pool < "$O/test.cmds"
+  cat "$O"/t-*.log > "$O/$1.log"; local n bad u; n=$(wc -l < "$O/test.cmds"); bad=$(grep -Lx 0 "$O"/t-*.rc 2>/dev/null | wc -l)
+  if [ "$bad" != 0 ] || [ "$(ls "$O"/t-*.rc 2>/dev/null | wc -l)" != "$n" ] || [ "$(ls "$O"/t-*.xml 2>/dev/null | wc -l)" != "$n" ]; then echo 1 > "$O/test.rc"; return; fi
+  u=$(untested) || u="the reports are unreadable"; echo "$u" | grep -v '^$' > "$O/test.none"
+  if [ -s "$O/test.none" ]; then echo "(fail) no test ran in $(head -5 "$O/test.none" | tr '\n' ' ')" >> "$O/$1.log"; echo 1 > "$O/test.rc"; else echo 0 > "$O/test.rc"; fi; }
+lane_test() { # the same files as "bun run test", in separate processes beside each other. The list comes from the commit itself.
   tree test || { line "test tree installs" false ""; return; }
-  local s L g; s=$(date +%s); L=$(suites) || L=""
-  if [ -z "$L" ] || ! grep -q '^B ' <<< "$L" || ! grep -q '^U ' <<< "$L"; then bun run test > "$O/test.log" 2>&1; echo $? > "$O/test.rc"; took test "$s"; return; fi
-  { echo "t-convex bun test convex"; echo "t-lib bun test apps/web/lib"; echo "t-components bun test apps/web/components"
-    for g in 0 1 2; do echo "t-unit$g bun test $([ $g = 0 ] && echo packages) $(sed -n 's/^U //p' <<< "$L" | awk -v g=$g 'NR%3==g' | tr '\n' ' ')"; done
-    sed -n 's/^B //p' <<< "$L" | awk '{k=($0 ~ /kb-(59|61|64|74)|habit-goal/) ? 0 : 1; print k, $0}' | sort -s -n -k1,1 | cut -d' ' -f2- | while read -r f; do echo "t-$(basename "$f" | sed 's/\..*//') bun test $f --max-concurrency=1"; done; } | pool
-  cat "$O"/t-*.log > "$O/test.log"; local bad; bad=$(grep -Lx 0 "$O"/t-*.rc | wc -l); [ "$bad" = 0 ] && [ "$(ls "$O"/t-*.rc | wc -l)" = $(( 6 + $(grep -c '^B ' <<< "$L") )) ]; echo $? > "$O/test.rc"
+  local s; s=$(date +%s)
+  if [ -z "${CI_WHOLE:-}" ] && bun scripts/test-suites.ts list > "$O/test.list" 2> "$O/test-list.err" && [ "$(cut -c1-2 "$O/test.list" | sort -u | tr -d ' \n')" = BDFU ]; then test_cmds > "$O/test.cmds"; test_run test
+  else rm -f "$O/test.list"; bun run test > "$O/test.log" 2>&1; echo $? > "$O/test.rc"; fi   # an older commit, or a list that stops: the whole command decides
   took test "$s"
 }
 
-KNOWN='^FAIL (390|1280) (OTP alone|diagnostics)'   # the same two known steps as merge-proof.sh, no more
+KNOWN='(390|1280) (OTP alone|diagnostics)'   # the same two known steps as merge-proof.sh, whole names, no more
 wenv() { echo "TEMPO_WALK_WEB_PORT=$((3300+$1*20)) TEMPO_WALK_PG_PORT=$((55700+$1*20)) TEMPO_WALK_INSFORGE_PORT=$((47400+$1*20)) TEMPO_WALK_CONVEX_PORT=$((47401+$1*20))"; }
 areas() { # the areas the main walk knows, read from the commit itself (run inside a tree)
   bun -e 'const d = process.cwd() + "/apps/web/lib/"; const { flowAreas } = await import(d + "insforge/flow/contract.ts"); const { wave3Areas = [] } = await import(d + "surface.ts"); const own = [...(await Bun.file("scripts/tempo-walk.ts").text()).matchAll(/"([a-z-]+)" as FlowArea/g)].map((m) => m[1]); console.log([...new Set([...flowAreas, ...wave3Areas, ...own])].join("\n"))' ; }
@@ -94,18 +104,32 @@ parts() { # name|environment for each part of the walk. Together they are the wh
   for b in "$@"; do echo "${b//,/_}|TEMPO_WALK_AREAS=$b"; done; }
 bins() { # the other areas in five groups of about the same size
   local a; for a in $(areas | grep -vx pages); do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" || echo "$(stat -c %s "scripts/walk/$a.ts") $a"; done | sort -rn | awk '{m=1; for(i=2;i<=5;i++) if (n[i]+0<n[m]+0) m=i; n[m]+=$1; l[m]=l[m] (l[m]?",":"") $2} END {for(i=1;i<=5;i++) if (l[i]) print l[i]}'; }
-one_walk() ( # one_walk <name> <environment> <log>   one part, on the shared build, with a network and ports of its own; it can only write its pictures
-  slot; T=$C/trees/walk1; s=$(date +%s)
-  bwrap --unshare-net --dev-bind / / --ro-bind "$T" "$T" --bind "$T/playwright-report" "$T/playwright-report" --tmpfs "$T/apps/web/.next/cache" --chdir "$T" \
-    env $(wenv 1) TEMPO_WALK_BUILT=1 $2 bun scripts/tempo-walk.ts > "$O/$3" 2>&1 7>&-; took "walk-$1" "$s" )
+one_walk() ( # one_walk <name> <environment> <walk|again>   one part, on the shared build, with a network and ports of its own; it can only write its pictures and its report
+  slot; T=$C/trees/walk1; s=$(date +%s); R=$O/$3-$1; rm -f "$R.rep" "$R.rc"; : > "$R.rep"
+  if [ "$1" = whole ]; then cd "$T" && env $(wenv 1) TEMPO_WALK_REPORT="$R.rep" bun scripts/tempo-walk.ts > "$R.log" 2>&1 7>&-
+  else bwrap --unshare-net --dev-bind / / --ro-bind "$T" "$T" --bind "$T/playwright-report" "$T/playwright-report" --tmpfs "$T/apps/web/.next/cache" --chdir "$T" \
+    env $(wenv 1) TEMPO_WALK_BUILT=1 TEMPO_WALK_REPORT="$R.rep" $2 bun scripts/tempo-walk.ts > "$R.log" 2>&1 7>&-; fi
+  echo $? > "$R.rc"; took "$3-$1" "$s" )
+names() { env ${1:-CI_NONE=1} TEMPO_WALK_LIST=1 bun scripts/tempo-walk.ts > "$2.raw" 2>&1 && grep -E '^(1280|390) ' "$2.raw" | LC_ALL=C sort > "$2" && [ -s "$2" ]; }   # the steps of the whole walk or of one part; two steps of one name are two lines
+listed() { # the list of the whole walk, one for each part, and what no part has
+  local p e; names "" "$O/walk.list" || { echo "the list of all steps is unreadable"; return; }
+  while IFS='|' read -r p e; do names "$e" "$O/list-$p" || echo "the list of $p is unreadable"; done < "$O/walk.parts"
+  for p in "$O"/list-*; do case $p in *.raw) ;; *) uniq -c "$p";; esac; done | awk 'NR==FNR {n=$1; $1=""; if (n>m[$0]) m[$0]=n; next} {n=$1; $1=""; if (n>m[$0]+0) print "in no part:" $0}' - <(uniq -c "$O/walk.list"); }
+judge() { # judge <name> <walk|again>   what is wrong with this part; empty = nothing. Only the report counts, not what a step prints.
+  local R=$O/$2-$1 rc; rc=$(cat "$R.rc" 2>/dev/null)
+  [ "$(tail -1 "$R.rep" 2>/dev/null)" = "END $rc" ] && [[ "$rc" = [01] ]] || echo "$1 was stopped (exit ${rc:-unknown})"
+  grep -E '^(FAIL|NOT RUN) ' "$R.rep" | grep -vxE "FAIL $KNOWN"
+  [ -s "$O/list-$1" ] || echo "$1 has no list"
+  LC_ALL=C comm -13 <(sed -n 's/^PASS //p' "$R.rep" | LC_ALL=C sort) "$O/list-$1" | grep -vxE "$KNOWN" | sed 's/^/without a PASS: /'; }
 lane_walk() {
   tree walk1 || { line "walk tree installs" false ""; return; }
   local s p e; s=$(date +%s)
-  if [ -n "${CI_WHOLE:-}" ] || ! grep -q TEMPO_WALK_BUILD_ONLY scripts/tempo-walk.ts || ! bwrap --unshare-net --dev-bind / / true; then env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"; return; fi
-  TEMPO_WALK_LIST=1 bun scripts/tempo-walk.ts | grep -E '^(1280|390) ' | sort -u > "$O/walk.list"; parts $(bins) > "$O/walk.parts"
+  if ! grep -q TEMPO_WALK_REPORT scripts/tempo-walk.ts; then env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"; return; fi   # an older commit
+  if [ -n "${CI_WHOLE:-}" ] || ! bwrap --unshare-net --dev-bind / / true; then echo "whole|" > "$O/walk.parts"; listed > "$O/walk.gaps"; one_walk whole "" walk; took walk "$s"; return; fi
+  parts $(bins) > "$O/walk.parts"; listed > "$O/walk.gaps"
   rm -rf apps/web/.next; mkdir -p playwright-report; env $(wenv 1) TEMPO_WALK_BUILD_ONLY=1 bun scripts/tempo-walk.ts > "$O/walk-build.log" 2>&1; took walk-build "$s"; mkdir -p apps/web/.next/cache
-  while IFS='|' read -r p e; do one_walk "$p" "$e" "walk-$p.log" < /dev/null & sleep "${CI_STAGGER:-3}"; done < "$O/walk.parts"; wait   # the pause: not all servers cold at the same second
-  cat "$O"/walk-*.log > "$O/walk.log"; took walk "$s"
+  while IFS='|' read -r p e; do one_walk "$p" "$e" walk < /dev/null & sleep "${CI_STAGGER:-3}"; done < "$O/walk.parts"; wait   # the pause: not all servers cold at the same second
+  took walk "$s"
 }
 
 # Everything starts at once and waits for a slot. What failed runs again afterwards, alone.
@@ -117,37 +141,44 @@ lane_walk 8>&- & lane_own 8>&- & wait
 
 if [ "$(cat "$O/test.rc" 2>/dev/null)" = 0 ]; then line "test exits 0" true "first whole run, $(ran "$O/test.log") tests"
 elif [ -f "$O/test.rc" ]; then
-  cd "$C/trees/test"; s=$(date +%s); bun run test > "$O/test-again.log" 2>&1; rc=$?; took test-again "$s"
-  [ $rc = 0 ] && line "test exits 0" true "second whole run, alone; the first run failed: $(fails "$O/test.log")" || line "test exits 0" false "both whole runs failed. first: $(fails "$O/test.log") second: $(fails "$O/test-again.log")"
+  # Again the whole command and nothing beside it: the same files, one process after another. It must run at least as many tests as the first time.
+  cd "$C/trees/test"; s=$(date +%s); N1=$(ran "$O/test.log")
+  if [ -s "$O/test.cmds" ]; then mkdir -p "$O/test-first"; mv "$O"/t-*.rc "$O"/t-*.xml "$O"/t-*.log "$O/test-first/" 2>/dev/null; CI_SLOTS=1 test_run test-again; rc=$(cat "$O/test.rc"); else bun run test > "$O/test-again.log" 2>&1; rc=$?; fi; took test-again "$s"; N2=$(ran "$O/test-again.log")
+  [ $rc != 0 ] || [ "$N2" -ge "$N1" ] || { rc=1; echo "(fail) $N2 tests ran, $N1 the first time" >> "$O/test-again.log"; }
+  [ $rc = 0 ] && line "test exits 0" true "second whole run, alone, $N2 tests; the first run failed: $(fails "$O/test.log")" || line "test exits 0" false "both whole runs failed. first: $(fails "$O/test.log") second: $(fails "$O/test-again.log")"
 fi
 # The walk: no failure but the known two, not stopped early, and every area of this commit passed something at both widths.
 W="walk passes at 390 and 1280 (known: OTP alone, diagnostics)"
-bad() { # what is wrong with this walk; empty = nothing
-  grep -hE '^FAIL' "$@" | grep -vE "$KNOWN" | cut -c1-140
-  [ "$(grep -hE '^PASS' "$@" | sort -u | wc -l)" -ge 200 ] || echo "stopped early: $(grep -hE '^PASS' "$@" | sort -u | wc -l) PASS"
-  if [ -s "$O/walk.list" ]; then local n; n=$(grep -hE '^PASS (1280|390) ' "$@" | sed 's/^PASS //' | sort -u | comm -13 - "$O/walk.list" | grep -vE "${KNOWN#^FAIL }"); [ -z "$n" ] || echo "$(echo "$n" | wc -l) steps without a PASS: $(echo "$n" | head -5 | tr '\n' ';')"; fi
-  local a w A; cd "$C/trees/quick"; A=$(areas); [ "$(echo "$A" | wc -w)" -ge 10 ] || echo "area list unreadable"
+covered() { # is every area of this commit walked by somebody?
+  local a A; cd "$C/trees/quick" || { echo "no tree to read the areas from"; return; }; A=$(areas); [ "$(echo "$A" | wc -w)" -ge 10 ] || echo "area list unreadable"
   for a in $(ls scripts/walk | grep '\.ts$' | sed 's/\.ts$//'); do echo "$A" | grep -qx "$a" || own | grep -qx "$a" || echo "$a is walked by nobody"; done
   for a in $A; do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" && continue   # an area that has no steps yet
     for w in 390 1280; do grep -qhE "^PASS $w $a: " "$@" || echo "no step of $a at $w"; done; done; }
+enough() { local n; n=$(grep -hE '^PASS' "$@" | sort -u | wc -l); [ "$n" -ge 200 ] || echo "stopped early: $n PASS"; }
+bad() { grep -hE '^FAIL' "$@" | grep -vE "^FAIL $KNOWN( — |$)" | cut -c1-140; enough "$@"; covered "$@"; }   # for an older commit: from its log
 sum() { echo "$(grep -hE '^PASS' "$@" | sort -u | wc -l) PASS, NOT RUN $(grep -hE '^NOT RUN' "$@" | sort -u | wc -l)"; }
-F1=$(bad "$O/walk.log" 2>/dev/null)
-if [ -z "$F1" ]; then line "$W" true "$(sum "$O/walk.log"), first whole run"
-elif [ -s "$O/walk.parts" ]; then # only the parts that were not green run again, each one whole and alone
-  F1=$(echo "$F1" | tr '\n|' ';/' | head -c 500); s=$(date +%s); AG=()
-  while IFS='|' read -r p e; do L=$O/walk-$p.log
-    if [ -n "$(grep -hE '^(FAIL|NOT RUN)' "$L" | grep -vE "$KNOWN")" ] || ! grep -qE '^PASS (1280|390) ' "$L"; then one_walk "$p" "$e" "again-$p.log" < /dev/null; AG+=("$p"); grep -hE '^(PASS|FAIL|NOT RUN)' "$O/again-$p.log"; else grep -hE '^(PASS|FAIL|NOT RUN)' "$L"; fi; done < "$O/walk.parts" > "$O/walk-again.log"
-  took walk-again "$s"; F2=$(bad "$O/walk-again.log")
-  [ -z "$F2" ] && line "$W" true "again, whole and alone: ${AG[*]}. $(sum "$O/walk-again.log"); first: $F1" || line "$W" false "again, whole and alone: ${AG[*]}. $(echo "$F2" | tr '\n|' ';/' | head -c 700)"
-elif cd "$C/trees/walk1"; then
-  s=$(date +%s); env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk-again.log" 2>&1; took walk-again "$s"; F2=$(bad "$O/walk-again.log")
-  F1=$(echo "$F1" | tr '\n|' ';/' | head -c 500)
-  [ -z "$F2" ] && line "$W" true "whole walk again, alone: $(sum "$O/walk-again.log"); first: $F1" || line "$W" false "whole walk again, alone: $(echo "$F2" | tr '\n|' ';/' | head -c 700)"
+flat() { tr '\n|' ';/' | head -c "$1"; }
+if [ -s "$O/walk.parts" ]; then # Each part is measured against its own list. Only a part that is not in order runs again, whole and alone.
+  G=$(cat "$O/walk.gaps" 2>/dev/null || echo "the lists were not compared"); F1=""; F2=""; AG=(); REP=(); s=$(date +%s)
+  while IFS='|' read -r p e; do J=$(judge "$p" walk); K=walk
+    if [ -n "$J" ]; then F1="$F1$J"$'\n'; AG+=("$p"); [ -n "$G" ] || { one_walk "$p" "$e" again < /dev/null; K=again; J=$(judge "$p" again); }; [ -z "$J" ] || F2="$F2$J"$'\n'; fi
+    REP+=("$O/$K-$p.rep"); done < "$O/walk.parts"
+  [ ${#AG[@]} = 0 ] || took walk-again "$s"; E=$(enough "${REP[@]}"; covered "${REP[@]}"); F2=$(printf '%s\n' "$G" "$F2" "$E" | grep -v '^$')
+  if [ -n "$F2" ]; then line "$W" false "again, whole and alone: ${AG[*]:-none}. $(echo "$F2" | flat 700)"
+  elif [ ${#AG[@]} = 0 ]; then line "$W" true "$(sum "${REP[@]}"), first whole run"
+  else line "$W" true "again, whole and alone: ${AG[*]}. $(sum "${REP[@]}"); first: $(echo "$F1" | flat 500)"; fi
+else
+  F1=$(bad "$O/walk.log" 2>/dev/null)
+  if [ -z "$F1" ]; then line "$W" true "$(sum "$O/walk.log"), first whole run"
+  elif cd "$C/trees/walk1"; then
+    s=$(date +%s); env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk-again.log" 2>&1; took walk-again "$s"; F2=$(bad "$O/walk-again.log")
+    [ -z "$F2" ] && line "$W" true "whole walk again, alone: $(sum "$O/walk-again.log"); first: $(echo "$F1" | flat 500)" || line "$W" false "whole walk again, alone: $(echo "$F2" | flat 700)"
+  fi
 fi
 
 cat "$O"/lines.*.part > "$O/lines"
 # Every one of these checks must have written its line. A lane that died silently is a FAIL, not a gap.
-MISSING=""; for n in "install exits" "lint exits" "typecheck exits" "scans exits" "test count" "skips not" "every migration" "its undo" "every SQL fixture" "build exits" "test exits" "walk passes"; do grep -q "^| $n.* | \(true\|false\) |" "$O/lines" || MISSING="$MISSING $n;"; done
+MISSING=""; for n in "install exits" "lint exits" "typecheck exits" "scans exits" "test count" "skips not" "every migration" "its undo" "every SQL fixture" "build exits" "test exits" "walk passes" $(cd "$C/trees/own" 2>/dev/null && own | sed "s/^/own-walk-of-/"); do grep -q "^| ${n//own-walk-of-/own walk of }.* | \(true\|false\) |" "$O/lines" || MISSING="$MISSING $n;"; done
 [ -z "$MISSING" ] || echo "| every check reported | false |$MISSING |" >> "$O/lines"
 echo "total $(( $(date +%s) - T0 ))s" >> "$O/times"
 grep -q '| false |' "$O/lines" && R=FAIL || R=PASS; echo "$R" > "$O/result"
