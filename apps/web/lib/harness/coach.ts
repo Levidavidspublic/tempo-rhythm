@@ -30,7 +30,7 @@ export function parsePlan({ steps }: Input) {
   return steps.map((step) => answer(step, 300));
 }
 
-async function ask(
+export async function ask(
   db: Rpc,
   userId: string,
   stage: string,

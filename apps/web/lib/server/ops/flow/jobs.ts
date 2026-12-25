@@ -1,29 +1,32 @@
 import "../../../ai/fakes/jobs";
-import { mergeJob, planJob, type Work, workStep } from "../../../harness/coach";
+import { mergeJob, planJob, workStep } from "../../../harness/coach";
 import { fail, reason } from "../../../insforge/flow/contract";
+import { joinTeam, startTeam, type TeamWork, teamStep } from "../../../harness/team";
 import { type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
 
 export const jobs: AreaHandler = async ({ u, op, input, db }) => {
   // Underscore operations are private to the authenticated scheduler.
   if (op.startsWith("_")) return fail("validation");
+  if (op === "start" && input.room !== undefined) return startTeam(db, u, input);
   const args = op === "start" ? await planJob(db, u, input) : input;
   return flowSql(db, "flow_jobs", u, op, args);
 };
 
-async function advance(db: Rpc, work: Work) {
+async function advance(db: Rpc, work: TeamWork) {
   const { owner, id, lease } = work;
   const results = [...work.results];
   let message = "I couldn’t finish this step. Resume to try again.";
   try {
     if (results.length < work.plan.length) {
-      const result = await workStep(db, work);
+      const result = await (work.agent || work.parts ? teamStep(db, work) : workStep(db, work));
       await flowSql(db, "flow_jobs", owner, "_save", { id, lease, result });
       results.push(result);
-      if (results.length < work.plan.length) return;
+      // An agent of a team makes no draft of its own. The team's own job joins the parts.
+      if (results.length < work.plan.length || work.agent) return;
     }
     message = "I couldn’t finish checking the draft. Your answers are saved.";
-    const review = await mergeJob(db, { ...work, results });
+    const review = await (work.parts ? joinTeam(db, work) : mergeJob(db, { ...work, results }));
     if (review.reason) {
       message = review.reason;
       return fail("unavailable");
@@ -50,6 +53,6 @@ export async function jobsTick(now: number, db: Rpc = rpc): Promise<void> {
     "_claim",
     { now }
   );
-  const results = await Promise.allSettled((work as Work[]).map((item) => advance(db, item)));
+  const results = await Promise.allSettled((work as TeamWork[]).map((item) => advance(db, item)));
   if (results.some((r) => r.status === "rejected")) fail("unavailable");
 }
