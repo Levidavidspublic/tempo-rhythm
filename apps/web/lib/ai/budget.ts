@@ -101,9 +101,11 @@ export function dailyCapUsd(env: Record<string, string | undefined>): number {
   return Number.isFinite(n) && n >= 0 ? n : DEFAULT_DAILY_BUDGET_USD;
 }
 
+/** What is really sent: every call has the medicine rule (dose.ts), also when only its price is asked. */
+const withRule = (input: ChatInput): ChatInput => ({ ...input, messages: stampDose(input.messages) });
 /** The prompt in tokens, at most: one for each byte of everything that is sent. A token is never less than a byte. */
 const promptTokens = (input: ChatInput, model: string) =>
-  Buffer.byteLength(JSON.stringify(buildChatBody(input, model, true)));
+  Buffer.byteLength(JSON.stringify(buildChatBody(withRule(input), model, true)));
 
 /** The most one call can cost: that prompt in, and all the tokens the answer may use. Rounded up, never down. */
 export function estimateUsd(input: ChatInput, model: string): number {
@@ -176,8 +178,8 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
 }
 
 export async function chatWithBudget(asked: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
-  // Every call to a model goes through here, so the medicine rule is in every body, and in its price.
-  const input = { ...asked, messages: stampDose(asked.messages) };
+  // Every call to a model goes through here, so the rule is in every body.
+  const input = withRule(asked);
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
