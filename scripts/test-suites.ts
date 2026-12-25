@@ -26,15 +26,17 @@ const TEST_LIKE = /(?:\.test|\.spec|_test|_spec)\.[^/.]+$/i;
 const BROWSER_SUITE = /^tests\/unit\/(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx$/;
 
 // Browser suites that live beside their component. Bun does not discover the .browser.ts name, so list them.
-const COMPONENT_BROWSER_SUITES = ["./apps/web/components/flow/ProposalCard.browser.ts"];
+const COMPONENT_BROWSER_SUITES = [
+  "./apps/web/components/flow/ProposalCard.browser.ts",
+  "./apps/web/components/flow/drafts.browser.ts",
+  "./apps/web/components/flow/planner-forms.browser.ts",
+  "./apps/web/components/flow/reload.browser.ts",
+];
 // Browser files that no command runs, each with its reason. A new one that is neither registered above
 // nor named here stops the run, so that it cannot be forgotten.
 const NOT_RUN_BROWSER_FILES: Record<string, string> = {
-  "apps/web/components/flow/drafts.browser.ts": "to be registered",
   "apps/web/components/flow/phone.browser.ts": "to be repaired: cannot load the css imports",
-  "apps/web/components/flow/planner-forms.browser.ts": "to be repaired: times out",
   "apps/web/components/flow/practice.browser.ts": "a script for a running dev server, no test file",
-  "apps/web/components/flow/reload.browser.ts": "to be registered: needs more than its 120 seconds on a slow machine",
   "apps/web/components/flow/review.browser.ts": "run by apps/web/components/flow/Flow.test.tsx",
   "apps/web/english.browser.ts": "a script for a running dev server, no test file",
 };
