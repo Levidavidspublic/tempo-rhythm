@@ -339,10 +339,8 @@ export async function chatOp(
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-  // `asked` is what a model gets: the person's words, without a medicine. `note` is Tempo's own line above the answer.
-  const { own, ask: asked = text, note } = route(text, theirs);
-  const stuck = own === undefined ? stuckTurn(asked, history) : null;
-  let line = note;
+  const { own } = route(text, theirs);
+  const stuck = own === undefined ? stuckTurn(text, history) : null;
   if (own !== undefined) {
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
     out = tempo;
@@ -356,8 +354,7 @@ export async function chatOp(
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const words = stuckRoute(stuck.text, task);
-    line ??= words.note;
-    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, text: words.ask ?? "", task: words.note ? null : task, dial: readDial(given.dial), now: clockNow }, async (messages) => {
+    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task, dial: readDial(given.dial), now: clockNow }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
@@ -372,8 +369,8 @@ export async function chatOp(
       return { ...raw, hits: kept(raw.hits), failed: kept(raw.failed) };
     };
     const [sources, { known: all, dial }] = await Promise.all([
-      searchContext(u, asked, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
-      flowSql(deps.db, "flow_coach", u, "context", { text: asked }).then(
+      searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
+      flowSql(deps.db, "flow_coach", u, "context", { text }).then(
         async (raw) => ({ known: parseCoachContext(contextWithoutRetired(raw, await guard())), dial: readDial(raw.dial) }),
         () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
       ),
@@ -384,7 +381,7 @@ export async function chatOp(
     // A page, a task or a memory about a medicine is left out whole. The wall in budget.ts would only take its lines.
     // A guide of Tempo's own only loses the sentence.
     const other = <T,>(rows: T[]) => rows.filter((row) => !namesMedicine(Object.values(row as object).filter((v) => typeof v === "string").join("\n")));
-    found.items = other(found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: withoutMedicine(item.text) } : item)));
+    found.items = other(found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesOf(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item)));
     const known = { memories: other(all.memories), tasks: other(all.tasks), notes: other(all.notes) };
     const clock = await clockNow();
     const system = [
@@ -401,7 +398,7 @@ export async function chatOp(
         messages: [
           ...system.map((content) => ({ role: "system" as const, content })),
           ...history,
-          { role: "user", content: asked },
+          { role: "user", content: text },
         ],
       });
     } catch (e) {
@@ -412,7 +409,7 @@ export async function chatOp(
     const said = [...theirs, text].join("\n");
     memory = splitMemory(out.text, known.memories, cards ? text : "", said);
     const came = withoutOpenCard(memory.text);
-    memory.text = withoutMedicine(came, { said });
+    memory.text = withoutMedicine(came);
     if (!hasWords(came)) memory = { text: "", items: [], forget: [] };
     else nothing = leaveMedicine(text);
   }
@@ -421,8 +418,7 @@ export async function chatOp(
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found);
-  const plain = answer.text || nothing;
-  const answerText = line && plain !== leaveMedicine(text) ? `${line}\n\n${plain}` : plain;
+  const answerText = answer.text || nothing;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;

@@ -204,7 +204,12 @@ function doseNotes(text: string): DoseNote[] {
 }
 
 /** A sentence as the title of a card. One about a medicine is never shortened below the length of the field. */
-const titleOf = (sentence: string) => (namesMedicine(sentence) ? clean(sentence.slice(0, 500)).trim() : words(sentence, 200));
+const titleOf = (sentence: string) => (namesMedicine(sentence) ? clean(sentence.slice(0, fits(sentence))).trim() : words(sentence, 200));
+/** So many letters of a sentence stand in a title, up to the end of a word. What is behind them is left over. */
+const fits = (sentence: string) => {
+  const space = sentence.lastIndexOf(" ", 499) + 1;
+  return sentence.length <= 500 ? sentence.length : space > 400 ? space : 500;
+};
 
 const HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)";
 const HOUR_HE = "(?:אחת|שתיים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר|שתים)";
@@ -276,6 +281,8 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
   const loose: Span[] = [];
   const named: Span[] = [];
   const saved: Span[] = [];
+  /** What did not fit into the title of a card about a medicine. */
+  const tails: string[] = [];
   const seen = new Map<string, Span[]>();
   let about = Array.isArray(list) && !list.length;
   const sentences = sentencesOf(text);
@@ -317,6 +324,7 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
       items.push(toItem(raw, text.slice(free.place.start, free.place.end), text, ctx, titleOf(free.own[0].text)));
       covered.push(free.place);
       saved.push(free.place);
+      if (raw.kind !== "note") tails.push(free.own[0].text.slice(fits(free.own[0].text)));
       continue;
     }
     // The words of the quote name no medicine here. The same words inside a sentence about one are not this card's.
@@ -362,10 +370,10 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
         const title = titleOf(line.text);
         return { kind: "task", title, payload: { title }, confidence: SURE, why: said(line.text) };
       })),
-      later: lines.slice(room).map((line) => line.text),
+      later: lines.flatMap((line, n) => (n >= room ? [line.text] : namesMedicine(line.text) ? [line.text.slice(fits(line.text))] : [])).filter((rest) => rest.trim()),
     };
   }
-  return { items, later: leftOver(text, covered, loose, named, saved) };
+  return { items, later: leftOver(text, covered, loose, named, saved).concat(tails.filter((rest) => rest.trim())) };
 }
 
 /** The steps in an answer, or null when there are none to show. */
@@ -391,7 +399,7 @@ function safeSteps(found: { steps: BreakStep[]; firstStep: string } | null, said
 }
 
 /** One answer from the AI, inside the daily budget. A person's own key is used when it has the model. */
-async function think(db: Rpc, u: string, system: string, user: string, maxTokens: number) {
+async function think(db: Rpc, u: string, system: string, user: string, maxTokens: number, keepsMedicine?: true) {
   try {
     const { text } = await chatWithBudget(
       {
@@ -406,7 +414,7 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
       },
       {
         ledger: rpcLedger(db),
-        keepsMedicine: true,
+        keepsMedicine,
         deps: {
           env: process.env,
           fetch: (url, init) => fetch(url, init),
@@ -593,7 +601,7 @@ async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
     `Today is ${WEEKDAYS[new Date(`${today}T00:00:00Z`).getUTCDay()]} ${today}, ${cal.time(Date.now())}.`,
     `Projects the person already has, as data: ${JSON.stringify(projects.map((p) => p.title.slice(0, 100)))}`,
   ].join("\n");
-  const { items, later } = readSplit(await think(db, u, system, text, 6000), text, { cal, today, projects });
+  const { items, later } = readSplit(await think(db, u, system, text, 6000, true), text, { cal, today, projects });
   // Consume each waiting id at most once, even for two identical lines.
   const pending = await waiting(db, u, from);
   const unused = [...pending];

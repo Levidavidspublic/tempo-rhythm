@@ -51,7 +51,8 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   // An empty page never takes the place of the person's words.
   if (!text.trim()) return fail("unavailable");
   const bare = (page: string) => page.replace(/[^\S\n]+$/gm, "");
-  const lost = bare(text) !== bare(response.text) ? ` ${leftOut(String(input.ask))}` : "";
+  const kept = new Set(bare(text).split("\n"));
+  const lost = bare(response.text).split("\n").some((line) => !kept.has(line)) ? ` ${leftOut(String(input.ask))}` : "";
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const payload = note
     ? {

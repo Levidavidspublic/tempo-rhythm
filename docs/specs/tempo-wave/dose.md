@@ -4,27 +4,32 @@ Code: `apps/web/lib/ai/dose.ts`. It may be too careful. It may not be clever: a 
 
 **The rule.** A model never sees a medicine, and every answer to a message with one carries the way to help. So a wrong guess is harmless.
 
-**The words.** `namesMedicine` is the one vocabulary, read sentence by sentence. In doubt it is a medicine, except beside a word of the other thing (`OTHERS`): a computer tablet, a ball, syrup on a pancake.
+**The words.** `namesMedicine` is the one vocabulary, read sentence by sentence; a line break inside a sentence is a space. Four words have a second meaning, decided in the same sentence and nothing wider: a tablet is a medicine beside a sign of intake (`INTAKE`, `COUNTED`), syrup when somebody drinks it or beside a cough or a cold (`DRUNK`), the Hebrew word for a pill unless a sport stands beside it, the one for a dose unless it is food.
 
-**A. Who answers.** `route(said, earlier)` reads only what the person wrote. In "I'm stuck" the chosen task and the words are read together (`stuckRoute`). Code answers, in this order:
+**A. Who answers.** `route(said, earlier)` reads only what the person wrote and gives `own` or `ask`, no third thing. A message that names a medicine never goes to a model, not even in part. Code answers, in this order:
 
 1. Help: somebody took a medicine and there is a sign of much. A "not" only counts at the act itself ("I did not take too many").
 2. The fixed sentence: late, missed, moved, another amount, a question about taking. Also a short next message after such a talk. This and help are `doseTalk`.
 3. Keep: only to remind, add, put, note, schedule, buy or fetch.
 4. Remember: how to remember to take it.
-5. Any: everything else.
+5. Plan: a plan, a routine, a list, or what to do first. Tempo asks for the same without the medicine.
+6. Any: everything else. Also a message about taking or about "it" when one of the last two messages named a medicine.
 
-**The one way to a model.** The message asks for a plan, a routine, a list, or what to do first. `cut` takes the medicine out: a sentence that names one goes whole, or one item of a row. The rest is sent only when it still holds the request, nothing in it points back (it, that, another) and no other question stands beside it. Else: any. The answer starts with the `out` line.
+Every text except help ends with the same sentence on too much and 101 (`dose-lines.ts`), so a wrong guess between them does no harm.
 
-**B. The wall.** `chatWithBudget` cuts every prompt with `withoutMedicineIn`: an earlier message with a medicine is left out or cut like a new one; in Tempo's own text, a brief and the last message only the lines go. A line of a day plan keeps its time, as "busy". Chat also leaves out a memory, a task, a page or a source about one as a whole. Three places say `keepsMedicine`, because they sort or write the person's own words: a brain dump, a page and a job. A new place is behind the wall without doing anything.
+In "I'm stuck" the chosen task and the words are read together (`stuckRoute`). A task about a medicine gets no step. An ordinary task with a medicine in its text or checklist stays whole, and the wall takes those lines out.
 
-**C. What a model writes.** Every sentence, heading, step, card entry or title that names a medicine goes, with no exception (`withoutMedicine`, `saysMedicine`). In a talk about one "take it" and "400 mg" go too. An entry of a list or a checklist goes and the rest closes up; a title takes the card along. What leans on something that went goes too. Nothing left: any. `sentences.ts` takes the lines out and knows nothing of medicines.
+**B. The wall.** `chatWithBudget` cuts every prompt with `withoutMedicineIn`: an earlier message with a medicine is left out; in Tempo's own text, a brief and the last message only the lines go. Such a line with a time keeps its list mark and its time, as "busy", and nothing of the name. In JSON only the text that names one goes. Chat also leaves out a memory, a task, a page or a file about one as a whole; a guide of Tempo's own only loses the sentence. Three places say `keepsMedicine`, because they sort or write the person's own words: the split of a brain dump, a page draft and a job. A new place is behind the wall without doing anything.
+
+**C. What a model writes.** It never saw a medicine, so an answer that names one goes whole, card included, and any comes. An answer that names none stays letter by letter (`withoutMedicine`, `saysMedicine`). In a job about one "take it" and "400 mg" count too.
+
+On a page every line of theirs about a medicine stands as it was, apart from list marks and spaces. One that the model lost or changed goes back to its place; when nobody knows its place, there is no draft. A new line about a medicine goes, and the reason of the draft says so.
 
 `DOSE_RULE` still goes into every call through `chatWithBudget`, once, and into its price.
 
 In rooms and for a webhook Tempo's own answer takes the place of the whole reply. An outside agent still gets what the person wrote. A job page starts with the fixed sentence. In a brain dump a line about a dose is always a note, found by code.
 
-The person's own words stay. On a page: every line that the page had before, letter by letter. In a brain dump the place of the quote decides: when it touches a sentence that names a medicine, the card is that whole sentence as typed, and covers only it. A note grows to all whole sentences that its quote touches; its title is the first one that names a medicine. A row for a sentence that is on a card already adds nothing. A kept memory about a medicine is all sentences of the message that name one, in one row. "Remember that ..." gets its card also when code answers. A page draft that lost lines says so in its reason, never on the page.
+The person's own words stay. In a brain dump the place of the quote decides: when it touches a sentence that names a medicine, the card is that whole sentence as typed, and covers only it; what does not fit into a title is left over. A note grows to all whole sentences that its quote touches; its title is the first one that names a medicine. A row for a sentence that is on a card already adds nothing. A kept memory about a medicine is all sentences of the message that name one, in one row. "Remember that ..." gets its card also when code answers.
 
 Every check reads a text through one function, `plain`: one form for each letter, a trademark sign as a space, the escapes of JSON as JSON reads them, and a Markdown mark both as nothing and as a space, each for itself.
 

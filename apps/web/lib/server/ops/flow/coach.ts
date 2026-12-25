@@ -55,18 +55,15 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     task: taskWithoutRetired(task as StuckTask | null, out),
     dial: readDial(dial),
   };
-  const { own, ask, note } = stuckRoute(guarded.text, guarded.task);
+  const { own } = stuckRoute(guarded.text, guarded.task);
   if (own !== undefined) return { firstStep: own, minutes: 1, askNext: ASK_NEXT, alone: true };
-  // With a note the words were cut: a plan without the medicine, and no task about one.
-  if (note) Object.assign(guarded, { text: ask, task: null });
   const clockNow = personClock(db, u, input.timeZone);
   const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
-  const step = await stuckStep({ ...guarded, now: clock }, async (messages) => {
+  return stuckStep({ ...guarded, now: clock }, async (messages) => {
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages },
       { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
   });
-  return note ? { ...step, note } : step;
 };

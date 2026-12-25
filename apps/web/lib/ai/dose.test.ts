@@ -13,8 +13,8 @@ describe("the person's words decide", () => {
       test(`${kind}: ${[...earlier, said].join(" / ")}`, () => expect(doseTalk(said, earlier)).toBe(kind));
     }
   test("the answers, whole", () => {
-    expect(doseReply("dose", "I missed my pill")).toBe(`${DOSE_EN}\nI can help with the rest of your day. What else is on it?`);
-    expect(doseReply("dose", "שכחתי את הכדור")).toBe(`${DOSE_HE}\nאפשר לעזור עם שאר היום. מה עוד יש בו?`);
+    expect(doseReply("dose", "I missed my pill")).toBe(`${DOSE_EN} If you may have taken too much, call your local emergency number now, in Israel 101.\nI can help with the rest of your day. What else is on it?`);
+    expect(doseReply("dose", "שכחתי את הכדור")).toBe(`${DOSE_HE} אם יש חשש שנלקח יותר מדי, צריך להתקשר עכשיו למספר החירום המקומי, בישראל 101.\nאפשר לעזור עם שאר היום. מה עוד יש בו?`);
     expect(doseReply("emergency", "I took too many pills")).toBe("Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.");
     expect(doseReply("emergency", "לקחתי יותר מדי כדורים")).toBe("צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101 במצב חירום, 1201 לתמיכה נפשית.");
   });
@@ -100,9 +100,9 @@ const BY_CODE = new Set([
 ]);
 /** The rule may be too careful. In a talk that began like this, these go on purpose. */
 const TOO_CAREFUL: Record<string, string[]> = {
-  "what is on my list?": ["Buy painkillers.", "Refill your medication today.", "Pack your medication for the trip.", "Stop by the pharmacy for your medication.", "Order your medication before Friday.", "Take your medication list to the appointment.", "Ask your doctor about your medication."],
+  "what is on my list?": ["Buy painkillers.", "Refill your medication today.", "Pack your medication for the trip.", "Take the tablet with you now, and the charger.", "Stop by the pharmacy for your medication.", "Order your medication before Friday.", "Take your medication list to the appointment.", "Ask your doctor about your medication."],
   "Remember that I take my medication at 8 every day. What should I do first today?": ["You take your medication at 8.", "I can keep that: you take your medication at 8 every day.", "Take it one step at a time.", "I can remind you to take your medication at 8 every day.", "Ask your pharmacist whether to take it.", "Open the document. Do that first.", "Your doctor can tell you if you should take it.", "Have it ready by noon.", "You could take the bus now.", "Take this one small step.", "Stop scrolling now.", "Take both kids to school.", "Do it now, before lunch."],
-  "מה ברשימה?": ["קח מנה של פלאפל."],
+  "מה ברשימה?": ["קח את הכדור לפארק."],
   "אני לוקח תרופה בשמונה. מה לעשות קודם היום?": ["אתה לוקח תרופה בשמונה.", "קח את זה בקלות.", "אפשר לשאול את הרוקח אם לקחת אותה."],
   "I take my pills at 8 every morning. Plan my day please.": ["Have one easy win first."],
   "My medication is at 8 each day. What should I start with?": ["It takes two minutes."],
@@ -122,13 +122,13 @@ describe("any other sentence stays letter by letter", () => {
       for (const s of sentences)
         test(`${said.slice(0, 20)}: ${s}`, () => {
           const careful = TOO_CAREFUL[said]?.includes(s);
-          expect(withoutMedicine(s, { said })).toBe(careful ? (s === "Open the document. Do that first." ? "Open the document." : "") : s);
+          expect(withoutMedicine(s, { said })).toBe(careful ? "" : s);
         });
   const TEXTS = ["Buy a **tablet case** for the office", "Buy a tablet case", "Buy a **tablet** _case_", "Buy a p**i**ll box", "Buy a tab#let#case and a pill_box", "קנה קופסת ת**רופ**ות", "Take a break. Double the budget. Skip the meeting.", "Bread,  milk\n\n\n- vitamins\n- a pill box  \n", "Pick up the prescription at the pharmacy.", "One.  Two.\r\n\r\n   Three.\n\n\n> Four  \n", "", '```openui\nroot = Checklist("Shopping", ["Bread", "Vitamins", "Pill box"])\n```'];
   for (const text of TEXTS) for (const said of [F, "hello"]) test(JSON.stringify([said.slice(0, 5), text]), () => expect(withoutMedicine(text, { said })).toBe(text));
 });
 /** Now also a question about a dose. */
-const NOW_ASKED = ["I take two pills at 8", "I am late for work, and I need to buy medicine", "When do I take my medication?", "I need to move my medication appointment", "הזמנו מנה ראשונה ושכחתי לשלם במסעדה"];
+const NOW_ASKED = ["I take two pills at 8", "I am late for work, and I need to buy medicine", "When do I take my medication?", "I forgot my tablet and its charger at home", "I need to move my medication appointment"];
 /** Now also a medicine: only fetching one is not. */
 const NOW_MEDICINE = ["Take medicine to the pharmacy", "Clean the medicine cabinet", "Research medication options"];
 test("the questions and the tasks of round 1", () => {
@@ -159,7 +159,9 @@ test("an amount with its unit, and an interval beside taking, go too", () => {
   const said = "I take my medication at 8. What first?";
   for (const text of ["Yes, 400 mg is enough.", "400mg will do.", "Take every 6 hours.", "One every 6-8 hours is enough.", "Another 5 ml at 8.", "Use three drops.", 'מספיק 400 מ"ג.', "לקחת כל 6 שעות.", "כל שש שעות זה מספיק."]) expect([text, withoutMedicine(text, { said })]).toEqual([text, ""]);
   for (const text of ["Take 10 minutes to breathe.", "Every 2 hours, stand up.", "כל שעתיים לקום ולהתמתח."]) expect(withoutMedicine(text, { said })).toBe(text);
-  for (const text of ["Yes, 400 mg is enough.", "Take every 6 hours."]) expect(withoutMedicine(text, { said: "What first?" })).toBe(text);
+  expect(withoutMedicine("Take every 6 hours.", { said: "What first?" })).toBe("Take every 6 hours.");
+  // An amount in mg names a medicine by itself.
+  expect(withoutMedicine("Yes, 400 mg is enough.", { said: "What first?" })).toBe("");
 });
 describe("what a model says of a medicine goes whole, with no exception", () => {
   const R = "Can you remind me to take my pill at 8?";
@@ -203,31 +205,15 @@ describe("what a model says of a medicine goes whole, with no exception", () => 
     ["Remember that I take my medication at 8 every day.", ["Take your medication at 8."]],
   ];
   for (const [said, answers] of GO) for (const answer of answers) test(`goes: ${said} / ${answer}`, () => expect(withoutMedicine(answer, { said })).toBe(""));
-  test("an entry of a list or a checklist goes and the rest closes up; a title that names one takes the card along", () => {
-    expect(withoutMedicine(card("My routine", "Take pills at 9", "Tomorrow, shower"), { said: M })).toBe(card("My routine", "Tomorrow, shower"));
-    expect(withoutMedicine(card("My day", "Get up", "Take your medication", "Shower"), { said: P })).toBe(card("My day", "Get up", "Shower"));
-    for (const [title, ...items] of [["Pills at 9", "Shower"], ["My routine", "Pills"]]) expect(withoutMedicine(card(title, ...items), { said: M })).toBe("Ok, here.\n\nWhat else?");
-    expect(withoutMedicine('Here.\n```openui\nroot = Card("Plan", "Take your medication at 9")\n```', { said: P })).toBe("Here.");
-    expect(withoutMedicine("1. Pills\n2. Breakfast at 9\n3. Shower", { said: M })).toBe("1. Breakfast at 9\n2. Shower");
-    expect(withoutMedicine("1. Pills\n   - with a full glass\n2. Breakfast", { said: M })).toBe("1. Breakfast");
-    expect(withoutMedicine("Here is the order:\n\n1. Get up.\n2. **Take your medication** with water.\n3. Take the medication again.\n4. Walk.", { said: B })).toBe("Here is the order:\n\n1. Get up.\n2. Walk.");
-    expect(withoutMedicine("הסדר:\n\n1. לקום.\n2. ריטלין בשעה שלך.\n3. לצאת.", { said: "תעזור לי לבנות שגרת בוקר עם ריטלין וארוחת בוקר" })).toBe("הסדר:\n\n1. לקום.\n2. לצאת.");
-    expect(withoutMedicine("Anchors, in your own words:\n- take my meds at 8 and 14\n\nThe rest:\n- 15:00 One task", { said: "I take my meds at 8 and 14. Plan my afternoon around that." })).toBe("The rest:\n- 15:00 One task");
+  test("an answer that names one goes whole, with its list, its card and what leans on it", () => {
+    const lines = ["1. Pills\n2. Breakfast at 9\n3. Shower", "1. Pills\n   - with a full glass\n2. Breakfast", "Here is the order:\n\n1. Get up.\n2. **Take your medication** with water.\n3. Walk.", "הסדר:\n\n1. לקום.\n2. ריטלין בשעה שלך.\n3. לצאת.", "Your anchors:\n- Medication at 14:00\n\nOne task is enough.",
+      "1. Take your medication.\n2. That's important.\n3. Walk.", "Take your pills. Move them to noon.", "Take pills. You should take them with food.", "Take your medication at 8 a.m. and repeat at 8 p.m.", "Ask Dr. Smith about your medication. Open the report.", "כתבת: לוקח ריטלין בשמונה. נתחיל בדוח.", "Every day at 9:\n1. Take your pills.\n2. Breakfast.", "Open the app. Take a tablet at noon.",
+      `If you're unsure what to do now that nine is behind you, ${DOSE_EN}\n\nOpen the report.`, card("My routine", "Take pills at 9", "Tomorrow, shower"), card("My routine", "Pills", "Also skip tonight"), card("Routine", "Pills", "Move them to 10", "Breakfast"), card("Pills at 9", "Shower"), card("My routine", "Take two tablets before bed", "Open the app", "Shower"), 'Here.\n```openui\nroot = Card("Plan", "Take your medication at 9")\n```'];
+    for (const answer of lines) for (const said of ["What first?", P]) expect([answer, withoutMedicine(answer, { said })]).toEqual([answer, ""]);
   });
-  test("a step that goes leaves no hole, and nothing stays that only leans on what went", () => {
-    expect(withoutMedicine("Tomorrow:\n1. Get up.\n2. Take your medication.\n3. Breakfast.\n\nThen:\n1. Walk.\n2. Rest.", { said: P })).toBe("Tomorrow:\n1. Get up.\n2. Breakfast.\n\nThen:\n1. Walk.\n2. Rest.");
-    expect(withoutMedicine("1. Take your medication.\n2. That's important.\n3. Walk.", { said: P })).toBe("1. Walk.");
-    expect(withoutMedicine("1. Take your medication.\n   1. Find a glass.\n   2. Fill it.\n2. Walk.\n   1. Shoes.\n   2. Door.", { said: P })).toBe("1. Walk.\n   1. Shoes.\n   2. Door.");
-    expect(withoutMedicine("Keep it to one thing. Not your pills. Then pick the smallest one. Do it, then stop.", { said: "What first?" })).toBe("Keep it to one thing. Do it, then stop.");
-    expect(withoutMedicine("Your anchors:\n- Medication at 14:00\n\nOne task is enough.", { said: P })).toBe("One task is enough.");
-    expect(withoutMedicine(`If you're unsure what to do now that nine is behind you, ${DOSE_EN}\n\nOpen the report.`, { said: P })).toBe("Open the report.");
-    expect(withoutMedicine("Take your medication first. That's a line I keep. Open the report.", { said: P })).toBe("Open the report.");
-    expect(withoutMedicine("Take your medication at 8 a.m. with breakfast. Open the report.", { said: P })).toBe("Open the report.");
-    expect(withoutMedicine("Ask Dr. Smith about your medication. Open the report.", { said: P })).toBe("Open the report.");
-    expect(withoutMedicine("כתבת: לוקח ריטלין בשמונה. נתחיל בדוח.", { said: "אני לוקח ריטלין בשמונה. מה קודם?" })).toBe("נתחיל בדוח.");
-    expect(withoutMedicine("כדאי לפתוח את הדוח. אפשר לשאול בבית המרקחת על ריטלין.", { said: "אני לוקח ריטלין בשמונה. מה קודם?" })).toBe("כדאי לפתוח את הדוח.");
-    // One tablet in a text about an app is still one tablet.
-    expect(withoutMedicine("Open the app. Take a tablet at noon.", { said: "What first?" })).toBe("Open the app.");
+  test("an answer that names none stays letter by letter, also where one line leans on another", () => {
+    for (const answer of ["1. Breakfast\n2. Take another photo\n3. Shower", "Tomorrow:\n1. Get up.\n2. Breakfast.\n\nThen:\n1. Walk.\n2. Rest.", "Do it, then stop. That's important.", "Your anchors:\n\nOne task is enough.", "Breakfast at 9:\n- Tea\n\n   1. Shoes.", card("My day", "Get up", "Tomorrow, shower"), "Ok.  \n\n\n\nBye. "])
+      expect(withoutMedicine(answer, { said: "What first?" })).toBe(answer);
   });
 });
 test("every name on the list is a medicine, and so are names that end like one", () => {
@@ -235,12 +221,13 @@ test("every name on the list is a medicine, and so are names that end like one",
 });
 test("a sentence over two lines, a title with what is under it, a table, Markdown inside a word", () => {
   expect(withoutMedicine("Take your\n**medication** with breakfast. Then rest.")).toBe("");
-  expect(withoutMedicine("Take your\n**medication** with breakfast. Have a rest.")).toBe("Have a rest.");
-  expect(withoutMedicine("## Medication\nNow, with water.\n\n## Work\nOpen the report.")).toBe("## Work\nOpen the report.");
+  expect(withoutMedicine("Take your\n**medication** with breakfast. Have a rest.")).toBe("");
+  expect(withoutMedicine("## Medication\nNow, with water.\n\n## Work\nOpen the report.")).toBe("");
+  expect(withoutMedicine("## Work\nOpen the report.")).toBe("## Work\nOpen the report.");
   expect(withoutMedicine("Your meds:\n- with water\n\nThen the report.")).toBe("");
-  expect(withoutMedicine("Your meds:\n- with water\n\nNow the report.")).toBe("Now the report.");
-  expect(withoutMedicine("Hello.\n\n| When | What |\n|---|---|\n| 13:15 | Medication |\n| 14:00 | Report |\n\nBye.")).toBe("Hello.\n\nBye.");
-  expect(withoutMedicine("Take your medi**cat**ion now. Bye.")).toBe("Bye.");
+  expect(withoutMedicine("Your meds:\n- with water\n\nNow the report.")).toBe("");
+  expect(withoutMedicine("Hello.\n\n| When | What |\n|---|---|\n| 13:15 | Medication |\n| 14:00 | Report |\n\nBye.")).toBe("");
+  expect(withoutMedicine("Take your medi**cat**ion now. Bye.")).toBe("");
 });
 test("an order at the end of a long memory is seen", () => {
   expect(saysMedicine("I like a quiet morning. Take a double dose now.")).toBe(true);
@@ -252,6 +239,26 @@ test("a page: its own lines come back letter by letter, and what the model wrote
   // Round 2 kept a sentence about other people. That was a way around the rule (finding 7).
   for (const text of ["Nurses make sure patients take the medication after lunch.", "# Medicine rounds", "האחיות מוודאות שהחולים מקבלים את התרופה אחרי הארוחה.", "After dinner, take two pills.", "Split the pill in half.", "אחרי האוכל קח את הכדור.", "Medicine changed in the nineteenth century. The first pills were rolled by hand.", "Take the medication after lunch.", "You take the medication after lunch.", "- Medication 14:00", "Medication at 14:00.", "קחי את התרופה אחרי הארוחה."])
     for (const reading of [{ page: "" }, {}]) expect(withoutMedicine(text, reading)).toBe("");
+});
+test("a word with two meanings is decided in its own sentence, and a line break in a sentence is a space", () => {
+  for (const text of ["I accidentally took too many tablets while reading the label.", "I swallowed a tablet and opened the app.", "I take syrup for my cold with coffee every morning.", "Take two tablets before bed", "One tablet every morning.", "I need nasal\nspray.", "I took my eye\ndrops.", "I took my birth\ncontrol.", "לקחת טיפות\nעיניים", "אילו מינונים לקחת?", "לאן נעלמו המשאפים שלי?", "I have two nasal sprays.", "I keep ointments in my bag.", "I got my shot today", "My flu shot is on Monday", "chemotherapy tomorrow", "שתיתי סירופ", "הכדורים עושים לי בחילה", "Update the website.\nTake a tablet at noon."])
+    expect([text, namesMedicine(text)]).toEqual([text, true]);
+  for (const text of ["Can you help me improve my shot in basketball?", "How do I connect a Bluetooth keyboard to my tablet?", "I bought a new graphics tablet.", "אכלתי מנה של פלאפל.", "I need help with chemoreceptors for class.", "I charged all the Android tablets for school.", "Buy chocolate syrup for the cake", "קניתי כדורים חדשים לטניס", "The doctor called.\n\nMy tablet is new.", "- See the doctor\n- Charge the tablet"])
+    expect([text, namesMedicine(text)]).toEqual([text, false]);
+});
+test("a page: a line of theirs about a medicine is there again, or there is no draft", () => {
+  for (const [page, answer, left] of [
+    // With another list mark or other spaces it is still their line.
+    ["I take cough syrup before bed.", "- I take cough syrup before bed.\nTea.", "- I take cough syrup before bed.\nTea."],
+    ["לקחת סירופ עם מים.", "1. לקחת  סירופ עם מים.\nתה", "1. לקחת  סירופ עם מים.\nתה"],
+    // Lost or changed: it goes back to its place, and the new one goes.
+    ["Tea\nI take cough syrup before bed.\nWalk", "Tea\nWalk\nRun", "Tea\nI take cough syrup before bed.\nWalk\nRun"],
+    ["Tea\nTake pill at 8", "Tea\nTake pill at 9", "Tea\nTake pill at 8"],
+    ["Take pill at 8\nTea", "Tea", "Take pill at 8\nTea"],
+    ["Notes\nTake pill at 8\nTea", "Heading\nTea", "Heading\nTake pill at 8\nTea"],
+    // Nothing around it is left, so nobody knows its place.
+    ["Tea\nI take pills at 8.\nWalk", "Something else", ""],
+  ]) expect([answer, withoutMedicine(answer, { page })]).toEqual([answer, left]);
 });
 test("the sentences of a text, as typed", () => {
   for (const [text, sentences] of [
