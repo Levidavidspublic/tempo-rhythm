@@ -123,6 +123,12 @@ async function planned(goal: string, replies: unknown[] = []) {
       u: "owner", op: "start", input: { goal },
       db: async (name, args) => {
         if (name === "ai_budget") {
+          // Fake mode records usage before the provider reads this attempt's reply.
+          if (args.op === "record") {
+            setReply();
+            calls++;
+            return { ok: true };
+          }
           calls++;
           setReply();
         }

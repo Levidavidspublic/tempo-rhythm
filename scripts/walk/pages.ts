@@ -1,5 +1,628 @@
-// Browser steps of the pages area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
-// Run only this area: TEMPO_WALK_AREAS=pages bun scripts/tempo-walk.ts
-import type { AreaStep } from "../tempo-walk";
+import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
+import { expect } from "@playwright/test";
+import type { AreaStep, AreaWalk } from "../tempo-walk";
 
-export const steps: AreaStep[] = [];
+// Also run against a fresh, rolled-back and reapplied schema.
+export async function checkPages(rows: AreaWalk["rows"], a: string, b: string) {
+	const daily = async () =>
+		(
+			await rows`select public.flow_pages(${a},'open_daily','{"date":"2032-02-29"}') as r`
+		)[0].r;
+	const first = await daily();
+	expect(first.created).toBe(true);
+	const again = await daily();
+	expect(again.created).toBe(false);
+	expect(again.note.id).toBe(first.note.id);
+	const id = first.note.id;
+	const [target] =
+		await rows`insert into notes(user_id,title,body,created_at,updated_at)
+    values(${a},'Orchard','Trees',1,1) returning id`;
+	await rows`update notes set body=${"[Orchard](/notes/" + target.id + ")"} where id=${id}`;
+	const links = async (owner: string) =>
+		(
+			await rows`select public.flow_pages(${owner},'links',jsonb_build_object('noteId',${target.id}::text)) as r`
+		)[0].r;
+	expect((await links(a)).back[0].id).toBe(id);
+	expect((await links(b)).error).toBe("missing");
+	await rows`update notes set deleted_at=10 where id=${target.id}`;
+	await rows`update notes set body=body || ' edited' where id=${id}`;
+	expect((await links(a)).error).toBe("missing");
+	await rows`update notes set deleted_at=null where id=${target.id}`;
+	expect((await links(a)).back[0].id).toBe(id);
+	const visible =
+		await rows`select * from notes where user_id=${a} and id=${id}`;
+	expect(visible).toHaveLength(1);
+	const foreign =
+		await rows`select * from jsonb_array_elements(public.flow_pages(${b},'find','{"text":"Orchard"}')->'notes')`;
+	expect(foreign).toHaveLength(0);
+	console.log(
+		"Daily readback",
+		visible.length,
+		"Other account results",
+		foreign.length,
+	);
+	await rows`update notes set body='Trees' where id=${id}`;
+	expect((await links(a)).back).toEqual([]);
+}
+
+const fence = "```";
+const code = [fence, "js", "Enter", "code", "Enter", fence];
+const pasted = ["## Head", "- [ ] tea", "- [x] milk", fence + "js", "a", "", "b", fence, "Tail"].join("\n");
+const call = newTaskBlock("Call");
+const original = "Hello\n\n- [x] tea\n\n" + tempoFence(call) + "\nTail\n";
+const fragment = "Hello\n\n" + tempoFence(call) + "\nTail\n";
+const intoItem = ["seed", "select tail", "Control+x", "item"];
+const copyEnd = ["seed", "Control+a", "Control+c", "ArrowRight", "Enter"];
+const dragSource = "- [ ] item\n\n" + fragment;
+const pasteCases = [
+	{ name: "drag", source: dragSource, keys: ["seed", "select tail", "drag"] },
+	{ name: "drag copy", source: dragSource, keys: ["seed", "select tail", "drag copy"] },
+	{ name: "double", source: original, keys: ["seed", "double source"] },
+	{ name: "cut", source: "- [ ] item\n\n" + fragment, keys: [...intoItem, "Control+v"] },
+	{ name: "empty cut", source: "- [ ] item\n\n" + fragment, keys: [...intoItem, "Enter", "Control+v"] },
+	{ name: "copy", source: fragment + "\n- [ ] item\n", keys: ["seed", "Control+a", "Control+c", "item", "Control+v"] },
+	{ name: "nested", source: fragment + "\n- outer\n  - item\n", keys: ["seed", "Control+a", "Control+c", "item", "Control+v"] },
+	{ name: "plain", source: original, keys: [...copyEnd, "Control+Shift+v"] },
+	{ name: "source", source: original, keys: ["seed", "copy source", "Control+End", "Enter", "Control+v"] },
+	{ name: "twice", source: original, keys: [...copyEnd, "Control+v", "Control+End", "Enter", "Control+v"] },
+	{ name: "undo cut", source: original, keys: ["seed", "Control+a", "Control+x", "Control+z", "Control+End", "Enter", "Control+v"] },
+];
+const indented = [
+	{ text: "  - [x] tea\n  - [ ] milk", selector: "ul li p", words: ["tea", "milk"], boxes: [true, false] },
+	{ text: "  - [x] tea", selector: "ul li p", words: ["tea"], boxes: [true] },
+	{ text: "  ## Head", selector: "h2", words: ["Head"], boxes: [] },
+	{ text: "  - a", selector: "ul li p", words: ["a"], boxes: [] },
+	{ text: " 1. one", selector: "ol li p", words: ["one"], boxes: [] },
+];
+const cases = [
+	...indented.flatMap(({text, words, boxes}) => [true, false].map(empty => ({
+		name: "Indent " + words.join(" ") + (empty ? " page" : " line"),
+		keys: [...(empty ? [] : ["Before", "Enter"]), "clip:" + text],
+		lines: empty ? words : ["Before", ...words], boxes,
+	}))),
+	{ name: "Space HTML", keys: ["tea", "html"], lines: ["teaand milk"] },
+	{ name: "Space HTML item", keys: ["- [ ] tea", "html"], lines: ["teaand milk"], boxes: [false] },
+	{ name: "Drag words", keys: ["Text", "Enter", "Hello", "drag words"], lines: ["TextHello"] },
+	...pasteCases.map(({name, keys}) => ({ name: "Task " + name, keys, lines: [] as string[] })),
+	{ name: "S1 check identifier", keys: ["- [ ] __init__"], lines: ["__init__"], boxes: [false] },
+	{ name: "S1 check arithmetic", keys: ["- [ ] 5 * 3 * 2 = 30"], lines: ["5 * 3 * 2 = 30"], boxes: [false] },
+	{ name: "Space between", keys: ["Hello", "clip: big world ", "Z"], lines: ["Hello big world Z"] },
+	{ name: "Space checklist", keys: ["- [ ] tea", "clip: and milk"], lines: ["tea and milk"], boxes: [false] },
+	{ name: "Space only", keys: ["clip:    "], lines: ["    "] },
+	{ name: "Space marked", keys: ["clip: **bold** "], lines: ["bold"] },
+	{ name: "Space multiline", keys: ["clip: first\n\nlast "], lines: ["first", "last"] },
+	{ name: "Heading in checklist", keys: ["- [ ] tea", "paste"], lines: ["tea", "tea", "milk", "a\n\nb", "Tail"], boxes: [false, false, true] },
+	{ name: "M1 Markdown", keys: ["paste"], lines: ["tea", "milk", "a\n\nb", "Tail"], boxes: [false, true] },
+	{ name: "M1 in code", keys: [fence, "Enter", "paste"], lines: [pasted] },
+	{ name: "M2 cut", keys: ["seed", "Control+a", "Control+x", "Control+v"], lines: ["Hello", "tea", "Tail"], boxes: [true] },
+	{ name: "M2 copy", keys: ["seed", "Control+a", "Control+c", "ArrowRight", "Enter", "Control+v"], lines: ["Hello", "tea", "Tail", "Hello", "tea", "Tail"], boxes: [true, true] },
+	{ name: "S1 arithmetic", keys: ["5 * 3 * 2 = 30"], lines: ["5 * 3 * 2 = 30"] },
+	{ name: "S1 identifier", keys: ["__init__"], lines: ["__init__"] },
+	{ name: "S2 tilde", keys: ["~~~", "js", "Enter", "code", "Enter", "~~~"], lines: ["code"] },
+	{ name: "S3 list fence", keys: ["- [ ] tea", "Enter", ...code], lines: ["tea", "code"], boxes: [false] },
+	{ name: "K1 checklist", keys: ["- [ ] tea", "Enter", "milk", "tick"], lines: ["tea", "milk"], boxes: [true, false] },
+	{ name: "K2 fence", keys: ["Hello", "Enter", ...code], lines: ["Hello", "code"] },
+	{ name: "K3 fence above checklist", keys: ["Intro", "Enter", "Middle", "Enter", "- [ ] keep me", "Enter", "Enter", "Tail", "middle", "Enter", ...code], lines: ["Intro", "Middle", "code", "keep me", "Tail"], boxes: [false] },
+	{ name: "K4 plain", keys: [fence, "Backspace", "Backspace", "Backspace", "plain"], lines: ["plain"] },
+	{ name: "K4 corrected", keys: [fence, "Backspace", "`", ...code.slice(1)], lines: ["code"] },
+	{ name: "K5 soft text", keys: ["Buy", "Shift+Enter", "milk"], lines: ["Buy\nmilk"] },
+	{ name: "K5 soft checklist", keys: ["Buy", "Shift+Enter", "- [ ] milk and eggs"], lines: ["Buy", "milk and eggs", "Tail"], boxes: [false] },
+	{ name: "K5 soft fence", keys: ["See", "Shift+Enter", fence, "Enter", "code"], lines: ["See", "code", "Tail"] },
+	{ name: "K5 soft above", keys: ["Intro", "Shift+Enter", "more"], lines: ["Intro\nmore", "Tail"] },
+	{ name: "K6 trailing", keys: ["Hello", "Shift+Enter", "reload", "Enter", ...code], lines: ["Hello", "code"] },
+	{ name: "K7 click", keys: ["Hello", "task", "more words"], lines: ["Hellomore words"] },
+	{ name: "K7 end", keys: ["Hello", "task", "Control+End", "more words"], lines: ["Hellomore words"] },
+	{ name: "K7 fence", keys: ["Hello", "task", "Enter", ...code], lines: ["Hello", "code"] },
+	{ name: "K7 empty", keys: ["- [ ] tea", "Enter", "Backspace", "task", "Control+End", "more words"], lines: ["tea", "more words"], boxes: [false] },
+	...["-", "*"].map((bullet) => ({
+		name: "final " + (bullet === "-" ? "dash" : "star"),
+		keys: ["tea", "Shift+Enter", "Control+Home", bullet + " [ ] "],
+		lines: ["tea"], boxes: [false],
+	})),
+];
+
+async function write(field: ReturnType<AreaWalk["page"]["locator"]>, text: string) {
+	await field.click();
+	await field.page().keyboard.type(text, { delay: 30 });
+}
+
+async function save({ page, button }: AreaWalk) {
+	await button("Save page").click();
+	await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+	await expect(button("Save page")).toBeEnabled();
+}
+
+const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) => ({
+	name,
+	async run(area) {
+		const { flow, page, button, width, rows, user } = area;
+		await flow("notes/new");
+		const title = name + " " + width;
+		await write(page.locator("input[name=title]"), title);
+		await button("Start blank").click();
+		const editor = page.locator(".milkdown .ProseMirror");
+		const type = (value: string) => page.keyboard.type(value, { delay: 30 });
+		const press = (key: string) => page.keyboard.press(key);
+		const read = async () => {
+			const saved = await rows`select body from notes where user_id=${user.id} and title=${title}`;
+			expect(saved).toHaveLength(1);
+			return String(saved[0].body);
+		};
+		await editor.click();
+		if (name.startsWith("K5") && lines.includes("Tail")) {
+			await press("Enter");
+			await type("Tail");
+			await press("Control+Home");
+		}
+		const taskCase = pasteCases.find(c => name === "Task " + c.name);
+		const source = taskCase?.source ?? original;
+		const indent = indented.find(entry => keys.includes("clip:" + entry.text));
+		const refused = name.startsWith("Task drag");
+		const count = refused ? 1 : name === "Task twice" ? 3 : name.startsWith("Task ") && name.endsWith("cut") && !name.includes("undo") ? 1 : 2;
+		if (indent || taskCase || name.startsWith("Space") || keys.includes("paste") || name.startsWith("M")) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+		for (const key of keys) {
+			if (key === "html") {
+				await page.evaluate(async () => {
+					await navigator.clipboard.write([new ClipboardItem({
+						"text/plain": new Blob([" and milk"], { type: "text/plain" }),
+						"text/html": new Blob(["<span> and milk</span>"], { type: "text/html" }),
+					})]);
+				});
+				expect(await page.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain("text/html");
+				await press("Control+v");
+				continue;
+			}
+			if (key === "double source") {
+				await page.getByLabel("Edit the whole page").click();
+				await press("Control+a");
+				await press("Control+c");
+				await press("Control+End");
+				await press("Enter");
+				await press("Control+v");
+				continue;
+			}
+			if (key.startsWith("drag")) {
+				if (!refused) await press("Shift+Home");
+				const start = editor.getByText("Hello", {exact: true});
+				const target = editor.getByText(refused ? "item" : "Text", {exact: true});
+				await editor.scrollIntoViewIfNeeded();
+				if (key === "drag copy") await page.keyboard.down("Control");
+				try {
+					const from = await start.boundingBox();
+					const to = await target.boundingBox();
+					if (!from || !to) throw Error("Drag endpoints missing");
+					await page.mouse.move(from.x + 10, from.y + 18);
+					await page.mouse.down();
+					await page.mouse.move(from.x + 22, from.y + 18, {steps: 5});
+					await page.mouse.move(to.x + 55, to.y + 18, {steps: 15});
+					await page.mouse.up();
+				} finally {
+					if (key === "drag copy") await page.keyboard.up("Control");
+				}
+				const notice = page.getByText("Use cut and paste to move a task.", { exact: true });
+				if (refused) {
+					await expect(notice).toBeVisible();
+					await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+				} else await expect(notice).toHaveCount(0);
+				continue;
+			}
+			if (key.startsWith("clip:")) {
+				await page.evaluate(value => navigator.clipboard.writeText(value), key.slice(5));
+				await press("Control+v");
+				continue;
+			}
+			if (key === "copy source") {
+				await page.getByLabel("Edit the whole page").click();
+				await press("Control+a");
+				await press("Control+c");
+				await editor.locator("p").first().click();
+				continue;
+			}
+			if (key === "select tail") {
+				await editor.getByText("Hello", {exact: true}).click();
+				await press("Home");
+				await press("Control+Shift+End");
+				continue;
+			}
+			if (key === "item") {
+				await editor.getByText("item", {exact: true}).first().click();
+				await press("End");
+				continue;
+			}
+			if (key === "paste") {
+				await page.evaluate(value => navigator.clipboard.writeText(value), pasted);
+				await press("Control+v");
+				continue;
+			}
+			if (key === "seed") {
+				await page.getByText("Markdown source", { exact: true }).click();
+				await page.getByLabel("Edit the whole page").click();
+				await page.keyboard.insertText(source);
+				await expect(editor.locator(".page-tempo")).toHaveText("Call");
+				await save(area);
+				expect(await read()).toBe(source);
+				await editor.locator("p").first().click();
+				continue;
+			}
+			if (key.startsWith("Control+") || key === "ArrowRight") {
+				await press(key);
+				continue;
+			}
+			if (["Enter", "Shift+Enter", "Control+Home", "Control+End", "Backspace"].includes(key)) await press(key);
+			else if (key === "middle") {
+				await editor.getByText("Middle", { exact: true }).click();
+				await press("End");
+			} else if (key === "tick") await editor.getByRole("checkbox", { name: "tea" }).check();
+			else if (key === "task") {
+				await write(page.getByLabel("Inline task", { exact: true }), "Call");
+				await button("Insert").click();
+				await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
+				const line = editor.locator("p").last();
+				const right = await line.evaluate(node => node.clientWidth - 5);
+				await line.click({ position: { x: right, y: 30 } });
+			} else if (key === "reload") {
+				await save(area);
+				expect(await read()).toBe("Hello\n");
+				await page.reload();
+				await editor.locator("p").first().click();
+				await press("End");
+			} else {
+				await type(key);
+				if (name.startsWith("K3") && key === fence && !(await editor.locator("pre").count())) {
+					expect(await page.evaluate(() => window.getSelection()?.anchorNode?.textContent)).toBe(fence);
+					expect(await page.evaluate(() => window.getSelection()?.anchorOffset)).toBe(3);
+				}
+			}
+		}
+		async function check() {
+			await expect(editor).toHaveCount(1, { timeout: 40000 });
+			if (indent) {
+				await expect(editor.locator(indent.selector)).toHaveText(indent.words);
+				await expect(editor.locator("p, h2")).toHaveText(lines);
+				expect(await editor.locator("li input").evaluateAll(nodes =>
+					nodes.map(node => (node as HTMLInputElement).checked))).toEqual(boxes);
+				return;
+			}
+			if (name === "Drag words") {
+				await expect(editor.locator("p").first()).toHaveText(lines[0]);
+				expect(await editor.textContent()).toBe(lines[0]);
+				return;
+			}
+			if (taskCase) {
+				if (refused) await expect(editor.locator("li input")).not.toBeChecked();
+				await expect(editor.locator(":scope > .page-tempo")).toHaveText(Array(count).fill("Call"));
+				await expect(editor.locator("pre, li .page-tempo")).toHaveCount(0);
+				for (const text of ["Hello", "Tail"]) await expect(editor.getByText(text, {exact: true})).toHaveCount(count);
+				if (keys.includes("item")) await expect(editor.locator("li p").filter({hasText: "item"})).toHaveCount(count);
+				if (name === "Task nested") await expect(editor.locator("li li p")).toHaveCount(2);
+				return;
+			}
+			if (name.startsWith("Space")) {
+				expect(await editor.locator("p").allTextContents()).toEqual(lines);
+				if (boxes.length) await expect(editor.locator("li input")).not.toBeChecked();
+				if (name === "Space marked") await expect(editor.locator("strong")).toHaveText("bold");
+				return;
+			}
+			if (name === "M1 Markdown" || name === "Heading in checklist") await expect(editor.locator(":scope > h2")).toHaveText("Head");
+			if (name.startsWith("M2")) {
+				await expect(editor.locator(".page-tempo")).toHaveText(name === "M2 cut" ? ["Call"] : ["Call", "Call"]);
+				await expect(editor).not.toContainText("Tempo block");
+			}
+			const actual = await editor.locator("p, pre").evaluateAll(nodes =>
+				nodes.filter(node => node.tagName !== "P" || node.textContent || !node.previousElementSibling?.matches("pre")).map(node => (node as HTMLElement).innerText.trimEnd()));
+			expect(actual).toEqual(lines);
+			expect(await editor.locator("li input").evaluateAll(nodes =>
+				nodes.map(node => (node as HTMLInputElement).checked))).toEqual(boxes);
+			await expect(editor.locator("pre")).toHaveCount(lines.includes("code") || keys.includes("paste") ? 1 : 0);
+			if (keys.includes("task")) await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
+		}
+		await check();
+		await save(area);
+		const saved = await read();
+		if (refused) expect(saved).toBe(dragSource);
+		if (name === "M1 Markdown") {
+			expect(saved).toContain(fence + "js\na\n\nb\n" + fence);
+			expect(saved).not.toMatch(/\\|&#x20;/);
+		}
+		if (name === "M2 cut") expect(saved).toBe(original);
+		if (name === "M2 copy") {
+			const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), match => match[1]);
+			expect(ids).toHaveLength(2);
+			expect(ids[0]).toBe(call.id);
+			expect(ids[1]).not.toBe(call.id);
+			expect(saved.replace(ids[1], call.id)).toBe(original + "\n" + original);
+		}
+		if (taskCase) {
+			const ids = Array.from(saved.matchAll(/"id":"(blk_\w+)"/g), match => match[1]);
+			expect(ids).toHaveLength(count);
+			expect(new Set(ids).size).toBe(count);
+			if (name === "Task double") expect(saved.replace(ids[1], call.id)).toBe(original + "\n" + original);
+			expect(ids[0]).toBe(call.id);
+		}
+		if (lines.includes("code")) expect(saved).toContain(fence + (keys.includes("js") ? "js" : "") + "\ncode\n" + fence);
+		if (name.startsWith("K1")) expect(saved).toMatch(/- \[x\] tea\s+- \[ \] milk/);
+		if (name.startsWith("final")) expect(saved).toBe(keys.at(-1) + "tea\n");
+		if (name === "K4 plain") expect(saved).toBe("plain\n");
+		await page.reload();
+		await check();
+		await save(area);
+		expect(await read()).toBe(saved);
+		if (name.startsWith("S1")) {
+			await button("Preview").click();
+			await expect(page.locator(".prose")).toContainText(lines[0]);
+		}
+		if (taskCase && count > 1) {
+			const tasks = editor.locator(".page-tempo input");
+			await tasks.last().click();
+			await expect(tasks.last()).toBeChecked();
+			await expect(tasks.first()).not.toBeChecked();
+			await page.reload();
+			await expect(tasks.last()).toBeChecked();
+			await expect(tasks.first()).not.toBeChecked();
+		}
+	},
+}));
+
+export const steps: AreaStep[] = [
+	...typingSteps,
+	{
+		name: "daily",
+		async run({ flow, page, rows, user, api, button }) {
+			await flow("daily-note");
+			await expect(
+				page.getByRole("button", { name: "Save page" }),
+			).toBeEnabled();
+			const date = await page.locator(".period-nav bdi").innerText();
+			expect((await api("pages", "open_daily", { date })).data.created).toBe(
+				false,
+			);
+			expect(
+				await rows`select id from notes where user_id=${user.id} and date=${date} and page_type='daily' and deleted_at is null`,
+			).toHaveLength(1);
+			const count = async () =>
+				(await rows`select id from notes where user_id=${user.id} and page_type='daily'`).length;
+			const before = await count();
+			await button("Previous").click();
+			await button("Open daily page").waitFor();
+			await button("Next").click();
+			await button("Next").click();
+			await button("Open daily page").waitFor();
+			expect(await count()).toBe(before);
+			await button("Open daily page").click();
+			await button("Save page").waitFor();
+			expect(await count()).toBe(before + 1);
+		},
+	},
+	{
+		name: "typing",
+		async run({ flow, page, button, width }) {
+			await flow("notes/new");
+			await write(page.locator("input[name=title]"), "Typing " + width);
+			await button("Start blank").click();
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.click();
+			for (const key of ["Hello there", "Enter", "Second line", "Enter", "- [ ] milk and eggs",
+				"Enter", "bread", "Enter", "Backspace", fence, "Enter", "ab", "Enter", fence,
+				"ArrowUp", "Home", "ArrowRight", "Enter", "c"]) {
+				if (["Enter", "Backspace", "ArrowUp", "Home", "ArrowRight"].includes(key))
+					await page.keyboard.press(key);
+				else await page.keyboard.type(key, { delay: 30 });
+			}
+			await expect(editor.locator("pre code")).toHaveText("a\ncb");
+			await page.keyboard.press("Control+End");
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("* [ ] tea", { delay: 30 });
+			await expect(editor.locator("p")).toHaveText(["Hello there", "Second line", "milk and eggs", "bread", "", "tea"]);
+			await expect(page.locator(".page-grip")).toHaveCount(7);
+			await expect(editor.getByRole("checkbox")).toHaveCount(3);
+			await button("Save page").click();
+			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+		},
+	},
+	{
+		name: "tempo block",
+		needs: ["typing"],
+		async run({ page, button }) {
+			await write(page.getByLabel("Inline task", { exact: true }), "Call");
+			await button("Insert").click();
+			await expect(page.getByRole("checkbox", { name: "tea" })).toBeVisible();
+			await button("Save page").click();
+			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await page.reload();
+			await expect(page.getByRole("checkbox", { name: "tea" })).toBeVisible();
+			await expect(page.getByText(/Coach drafts are unavailable/)).toBeVisible();
+		},
+	},
+	{
+		name: "blocks",
+		async run({ flow, page, button, width, user, rows }) {
+			for (const title of ["Garden", "Planting"]) {
+				await flow("notes/new");
+				await write(page.locator("input[name=title]"), title + " " + width);
+				await button("Start blank").click();
+				await button("Save page").waitFor();
+			}
+			await write(page.locator(".milkdown .ProseMirror"), "Pick seeds");
+			await button("Checklist").click();
+			await page.keyboard.type("Water herbs", { delay: 30 });
+			await page.getByRole("checkbox", { name: "Water herbs" }).check();
+			await button("Move block 2").dragTo(button("Move block 1"));
+			await page
+				.getByLabel("Link a page")
+				.selectOption({ label: "Garden " + width });
+			await button("Save page").click();
+			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await page.reload();
+			await expect(
+				page.getByRole("checkbox", { name: "Water herbs" }),
+			).toBeChecked();
+			await expect(
+				page.locator(".ProseMirror > :first-child li p"),
+			).toHaveText("Water herbs");
+			const [saved] =
+				await rows`select body from notes where user_id=${user.id} and title=${"Planting " + width}`;
+			expect(saved.body).toMatch(
+				/- \[x\] Water herbs\s+Pick seeds\s+\[Garden \d+\]\(\/notes\//,
+			);
+		},
+	},
+	{
+		name: "backlinks",
+		needs: ["blocks"],
+		async run({ flow, page, button, width, api }) {
+			await button("Preview").click();
+			const preview = page.locator(".prose");
+			await expect(preview).not.toContainText("/notes/");
+			await preview.getByRole("button", { name: "Garden " + width }).click();
+			await page.getByText("Backlinks", { exact: true }).waitFor();
+			await button("Planting " + width).waitFor();
+			const noteId = new URL(page.url()).pathname.split("/").at(-1);
+			const result = await api("pages", "links", { noteId });
+			expect(result.data.back).toEqual([
+				expect.objectContaining({ title: "Planting " + width }),
+			]);
+			await button("Remove").click();
+			await button("Undo").click();
+			await expect.poll(async () => (await api("pages", "links", { noteId })).data?.back).toEqual(result.data.back);
+			await flow("notes/" + noteId);
+			await button("Planting " + width).waitFor();
+		},
+	},
+	{
+		name: "proposal",
+		needs: ["backlinks"],
+		async run({ page, button, width, rows, user }) {
+			await button("Planting " + width).click();
+			await write(page.getByLabel("Ask the coach"), "Replace the page with a garden heading and one step to label the pots");
+			await button("Draft change").click();
+			await page.getByText("Before", { exact: true }).waitFor();
+			await page.getByText("After", { exact: true }).waitFor();
+			await page.reload();
+			await page.getByText("Before", { exact: true }).waitFor();
+			await page.getByText("After", { exact: true }).waitFor();
+			await page.locator(".proposal-card").scrollIntoViewIfNeeded();
+			await expect(page.locator(".proposal-card")).toHaveAttribute(
+				"data-kind",
+				"page",
+			);
+			const [p] =
+				await rows`select payload,body from flow_proposals p join notes n on n.id=(p.payload->>'noteId')::uuid
+      where p.user_id=${user.id} and p.kind='page' and p.status='pending' and n.title=${"Planting " + width}`;
+			expect(p.payload.before).toBe(p.body);
+			expect(p.payload.after).toBe("## Garden\n\n- [ ] Label the pots\n");
+		},
+	},
+	{
+		name: "accept",
+		needs: ["proposal"],
+		async run({ page, button, rows, user, width }) {
+			await button("Accept").click();
+			await button("Undo").waitFor();
+			const [n] =
+				await rows`select body from notes where user_id=${user.id} and title=${"Planting " + width}`;
+			expect(n.body).toBe("## Garden\n\n- [ ] Label the pots\n");
+			await page.reload();
+			await expect(page.getByRole("checkbox", { name: "Label the pots" })).toBeVisible();
+		},
+	},
+	{
+		name: "mixed Markdown",
+		async run(area) {
+			const { flow, page, button, width, rows, user } = area;
+			await flow("notes/new");
+			const title = "Mixed " + width;
+			await write(page.locator("input[name=title]"), title);
+			await button("Start blank").click();
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.click();
+			for (const key of ["## Day", "Enter", "- seeds", "Enter", "Enter", "* [ ] tea", "Enter", "Enter", ...code]) {
+				if (key === "Enter") await page.keyboard.press(key);
+				else await page.keyboard.type(key, { delay: 30 });
+			}
+			await page.getByLabel("Link a page").selectOption({ label: "Garden " + width });
+			await write(page.getByLabel("Inline task", { exact: true }), "Call");
+			await button("Insert").click();
+			await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
+			const read = async () => {
+				const [note] = await rows`select body from notes where user_id=${user.id} and title=${title}`;
+				return note.body;
+			};
+			await save(area);
+			const original = await read();
+			expect(original).toMatch(/## Day\s+[-*] seeds\s+[-*] \[ \] tea\s+```js\ncode\n```\s+\[Garden \d+\]\(\/notes\/[^)]+\)\s+```json tempo/);
+			await page.reload();
+			await expect(editor.locator("h2")).toHaveText("Day");
+			await expect(editor.locator("li")).toHaveCount(2);
+			await expect(editor.locator("pre")).toHaveText("code");
+			await expect(editor.locator("a")).toHaveText("Garden " + width);
+			await expect(editor.getByRole("checkbox")).toHaveCount(2);
+			await save(area);
+			expect(await read()).toBe(original);
+
+		},
+	},
+	{
+		name: "legacy Markdown",
+		needs: ["mixed Markdown"],
+		async run(area) {
+			const { flow, page, button, width, rows, user } = area;
+			const [mixed] = await rows`select body from notes where user_id=${user.id} and title=${"Mixed " + width}`;
+			const original = String(mixed.body);
+			const title = "Legacy " + width;
+			await flow("notes/new");
+			await write(page.locator("input[name=title]"), title);
+			await button("Start blank").click();
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.waitFor();
+			const read = async () => {
+				const [note] = await rows`select body from notes where user_id=${user.id} and title=${title}`;
+				return note.body;
+			};
+			// A wave 1 document has single line separators around the task.
+			const legacy = "Hello\n\n* [ ] tea\n" + original.slice(original.indexOf("```json tempo")).trimEnd() + "\n\n";
+			await rows`update notes set body=${legacy} where user_id=${user.id} and title=${title}`;
+			await page.reload();
+			await expect(editor.getByRole("checkbox", { name: "tea" })).toBeVisible();
+			await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
+			await save(area);
+			expect(await read()).toBe(legacy);
+			await editor.locator("li p").click();
+			await page.keyboard.press("End");
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("milk", { delay: 30 });
+			await save(area);
+			await page.reload();
+			for (const name of ["tea", "milk", "Call"]) {
+				await expect(editor.getByRole("checkbox", { name })).toBeVisible();
+			}
+			const call = editor.getByRole("checkbox", { name: "Call" });
+			await call.click();
+			await expect(call).toBeChecked();
+			await page.reload();
+			await expect(call).toBeChecked();
+		},
+	},
+	{
+		name: "privacy",
+		async run({ page, flow, api, rows, other, width }) {
+			const title = "Planting " + (width === 390 ? 1280 : 390);
+			const [n] =
+				await rows`select id from notes where user_id=${other.id} and title=${title}`;
+			if (width === 390) expect(n).toBeDefined();
+			await flow("notes");
+			await write(page.getByLabel("Search pages"), title);
+			await expect(page.locator(".note-row")).toHaveCount(0);
+			expect((await api("pages", "find", { text: title })).data.notes).toEqual(
+				[],
+			);
+			if (n) {
+				for (const op of ["links", "draft"])
+					expect(
+						(await api("pages", op, { noteId: n.id, ask: "Change" })).status,
+					).toBe(404);
+				await flow("notes/" + n.id);
+				await page.getByText("This item is unavailable.").waitFor();
+			}
+		},
+	},
+];

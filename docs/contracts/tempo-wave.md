@@ -314,7 +314,7 @@ The rules above win over any reference: calm ink and paper, nothing that repeats
 - **Corners:** small on rows, medium on cards, large on sheets. Not one size for all.
 - **Dark:** the same four layers. Higher means lighter, not only a shadow.
 
-**The drawing (AMIT, 24 December, 16:24: "do what I did in OmniAgent for the polishing").** [look/tempo.html](look/tempo.html), opened with `?s=today`, `page`, `phone-today` or `phone-coach`, and `&t=dark`. Computer screens at 1366 by 768, phone at 390 by 844. It shows step 1 and step 2 together. It is a drawing, not code to paste: build it with the app's own parts and tokens. State: **APPROVED by Amit, 24 December, 16:31.** `wave4/tempo-craft-base` starts when `wave3/tempo-base` is merged.
+**The drawing (AMIT, 24 December, 16:24: "do what I did in OmniAgent for the polishing").** [look/tempo.html](look/tempo.html), opened with `?s=today`, `page`, `phone-today`, `phone-coach`, `calendar`, `month`, `habits` or `project`, and `&t=dark`. Computer screens at 1366 by 768, phone at 390 by 844. It shows step 1 and step 2 together. It is a drawing, not code to paste: build it with the app's own parts and tokens. State: **APPROVED by Amit, 24 December, 16:31.** `wave4/tempo-craft-base` starts when `wave3/tempo-base` is merged.
 
 What the drawing decides:
 
@@ -337,6 +337,34 @@ What the drawing decides:
 - Today loads no slower: at most 40 KB more in total. No texture on a layer that scrolls repaints it.
 - Every earlier walk step still passes. No feature is lost, renamed or hidden.
 - Before and after pictures of those five screens, both widths, light and dark, are in the report. **The other model reviews them, then the supervising chat looks, then Amit decides.**
+
+## 8b. One set of parts, and three screens that need more (AMIT, 24 December, 18:22)
+
+His words: "The screens are still blocking and HTML ... they look like they were coded in HTML. The chat function isn't there. There needs to be multiple variants of the calendar. Project habits. Again, look at habitify and other things for that ... So that they look clean, incorporate this repo for all of the components and the blocks. https://ui.shadcn.com/"
+
+**What is wrong (read in the code):** docs/UI-BRIEF.md locks shadcn on Tailwind v4, but `components/ui` holds five parts and `components/flow` uses its own buttons, fields and boxes with 1,570 lines of `flow.css`. That is why it looks like plain HTML.
+
+**Rule from now on: every control on every Workspace screen is a shadcn part, in our look.**
+
+1. `wave4/tempo-craft-base` comes first and starts with this. Add the parts with the official command (`shadcn add`, look first with `--dry-run`), into `apps/web/components/ui`. MIT: name it in THIRD-PARTY-NOTICES. One primitive base for the whole app: Radix, which is already there. Check that the command writes Radix versions before the first one is added.
+2. Parts: button, button-group, input, input-group, textarea, field, label, select, combobox, checkbox, switch, slider, toggle-group, tabs, dialog, alert-dialog, sheet, drawer, popover, dropdown-menu, context-menu, command, tooltip, card, item, badge, separator, progress, chart, calendar, date-picker, table, scroll-area, resizable, sidebar, skeleton, empty, toast, avatar, kbd, message, message-scroller, bubble, attachment, questionnaire. Only what a screen uses is shipped.
+3. Blocks: the sidebar blocks for the menu, the sign-in blocks for sign-in and the waiting screen, the dashboard block's arrangement for Progress.
+4. The look stays ours: the parts read our tokens (paper, ink, layers, serif headings). A part that still looks like the shadcn default is not finished.
+5. `components/flow/ui.tsx` keeps its names and draws the new parts inside, so all screens change at once. Native `<select>`, bare `<input>`, "Nothing here yet." and headings in the code font go. An empty screen says one useful sentence and offers one button.
+6. The walk checks: no native select, no control without a shadcn part, contrast, focus, 390 without sideways scrolling. Every old step still passes.
+
+| Branch | Goal | Builder | Reviewer | May touch | Migrations |
+|---|---|---|---|---|---|
+| `wave4/tempo-calendar` | 17 | Astra | Opus | `components/flow/Calendar.tsx`, `components/calendar/**`, `lib/calendar/**` | none |
+| `wave4/tempo-habits` | 18 | Opus | Astra | `components/flow/Life.tsx` (habits only), `components/habits/**`, `lib/habits/**` | `20261226100000` to `100900` |
+| `wave4/tempo-projects` | 19 | Cursor | Opus | the project screens in `components/flow/Tasks.tsx`, moved out in a first commit to `components/projects/**` | `20261226110000` to `110900` |
+
+They start on `wave4/tempo-craft-base` once it has passed review.
+
+- **17 Calendar.** Views: Day, 3 days, Week, Month, List. The phone starts on Day and has 3 days, Month and List. The last view is remembered. FullCalendar's standard plugins, as docs/TRD.md already chose: version 7 installs as shadcn parts (`@fullcalendar/monarch-event-calendar` or another flavour, https://fullcalendar.io/docs/shadcn), MIT. Never its premium plugins. Drag to move, pull to make longer, click an empty place to add. "Not planned yet" beside it: drag a task onto a day, or "Find a place for one". Free time is drawn. The day view keeps our wooden rule. DONE: in each view a block is moved, the page reloaded, and it is still there; two tabs give the clear message; the same block shows in all five.
+- **18 Habits.** Learned from Habitify ([today](https://mobbin.com/screens/fc8ed47d-b30e-41fc-9e97-1653d9722015)): groups by time of day, an amount to reach (times, minutes, glasses), and one button that fits the habit: plus one, start, did it. Views: Today, Week, Progress. Ours: no streak that breaks and no red. "23 of the last 32 days" and "nothing starts again from zero". "Keep only one" on a hard day, and the small day shows at most one habit. A habit can be put after something in the day. New columns only: amount, unit, part of the day, days a week. DONE: 2 of 4 glasses, reload, still 2; a second person reads nothing; old habits still work.
+- **19 Projects.** Learned from Asana ([list and task](https://mobbin.com/screens/4cd7914d-de14-4bd5-8f49-7867c19d2c2a)) and Thymer. A list of projects, and "Resting" for the ones on hold. Views of one project: Next step, List, Board, Dates. The next small step is always at the top, with Start and "I'm stuck". Four columns: To do, Doing now, Waiting for, Done. Progress on the wooden bar. DONE: a card dragged to Doing now shows the same on Today and in Tasks after a reload.
+- **Chat** is built and on the test link. It is in the menu under Coach. The craft pass joins Coach and Chat into one place called Coach, with the shadcn message parts and OpenUI for what the coach makes.
 
 ## 9. Test accounts
 

@@ -4,6 +4,7 @@
 // User edits win (see lib/rooms/brief.ts). Writes use the brief's version, so two writers never
 // overwrite each other: on a clash we read the newest brief and apply again.
 // The owner id `u` only ever comes from the server session.
+import { isFakeMode } from "../../ai/provider";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../ai/provider";
 import {
   applyAutoPatch,
@@ -49,19 +50,32 @@ async function writeWith(
   return null;
 }
 
-/** The person's edit. It always wins, so a clash with an auto patch is retried on the newest brief. */
+/** A versioned edit must still be looking at the same brief. */
 export async function saveUserBrief(
   u: string,
   room: string,
   edit: BriefEdit,
-  db: Rpc
+  db: Rpc,
+  version?: number
 ): Promise<{ ok: true; brief: Brief } | { ok: false; error: string }> {
+  if (version !== undefined) {
+    const current = await getBrief(u, room, db);
+    if (!current || current.version !== version) return { ok: false, error: "stale" };
+    const saved = await putBrief(u, room, version, briefFields(applyUserEdit(current, edit)), db);
+    const brief = normalizeBrief(saved.brief);
+    return saved.ok && brief ? { ok: true, brief } : { ok: false, error: "stale" };
+  }
+  // Existing clients without a version retain the original retry behavior.
   const brief = await writeWith(u, room, db, (b) => applyUserEdit(b, edit));
   return brief ? { ok: true, brief } : { ok: false, error: "not_saved" };
 }
 
 /** The model messages for one patch. The fake provider answers the `[[tool:room-brief]]` tag. */
-export function briefPrompt(brief: Brief, messages: readonly RoundMessage[]): ChatMessage[] {
+export function briefPrompt(
+  brief: Brief,
+  messages: readonly RoundMessage[],
+  fake = isFakeMode(process.env)
+): ChatMessage[] {
   const shown = {
     purpose: brief.purpose,
     roles: Object.fromEntries(brief.roles.map((r) => [r.handle, r.duty])),
@@ -76,7 +90,8 @@ export function briefPrompt(brief: Brief, messages: readonly RoundMessage[]): Ch
     {
       role: "system",
       content:
-        "[[tool:room-brief]] You keep the brief of a Tempo room up to date. " +
+        (fake ? "[[tool:room-brief]] " : "") +
+        "You keep the brief of a Tempo room up to date. " +
         "Read the brief and the new messages. Return one JSON object and nothing else, with only these keys: " +
         '{"purpose"?: string, "roles"?: {"handle": "duty"}, "decisions_add"?: string[], ' +
         '"questions_add"?: string[], "questions_done"?: string[]}. ' +
