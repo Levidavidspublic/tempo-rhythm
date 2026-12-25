@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
+
+const pictures = "playwright-report/habits";
+mkdirSync(pictures,{recursive:true});
 
 export const steps: AreaStep[] = [{
   name: "amounts, timer, three views and a smaller day",
@@ -41,7 +45,7 @@ export const steps: AreaStep[] = [{
       assert(boxes.length>=6);
       console.log(label, width, boxes);
       assert(boxes.every(([x,w])=>Math.abs(x-boxes[0][0])<1 && Math.abs(w-boxes[0][1])<1));
-      await page.screenshot({path:`/home/user/w/reports/habits/fix2-${label}-${width}.png`,fullPage:true});
+      await page.screenshot({path:`${pictures}/fix2-${label}-${width}.png`,fullPage:true});
     };
     const select = async (name:string, option:string) => {
       await page.locator(`[data-name="${name}"]`).click();
@@ -207,7 +211,7 @@ export const steps: AreaStep[] = [{
         });
         console.log(width,theme,view,"minimum text contrast",minimum.toFixed(2));
         assert(minimum>=4.5);
-        await page.screenshot({path:`/home/user/w/reports/habits/fix2-${view}-${theme}-${width}.png`,fullPage:true});
+        await page.screenshot({path:`${pictures}/fix2-${view}-${theme}-${width}.png`,fullPage:true});
       }
     }
     await page.getByRole("tab",{name:"Today"}).click();
