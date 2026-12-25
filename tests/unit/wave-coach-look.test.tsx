@@ -369,9 +369,13 @@ for (const scenario of cases) {
           await check(split).toBeChecked();
           await accept(["First", "Second", "Third"]);
         } else if (scenario === "review list") {
-          await box.fill("milk\n  bread\n\neggs");
           await button("Plan tasks").click();
           await split.check();
+          await button("Back to messages").click();
+          await button("Keep as a task").click();
+          await box.fill("milk\n  bread\n\neggs");
+          await button("Plan tasks").click();
+          await check(split).toBeChecked();
           await button("Cancel").click();
           await check(page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
           await button("Back to messages").click();

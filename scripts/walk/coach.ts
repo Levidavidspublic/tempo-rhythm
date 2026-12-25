@@ -531,6 +531,17 @@ export const steps: AreaStep[] = [
 				const keep = w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" });
 				await expect(keep).toBeVisible();
 				await fits(w);
+				if (w.width === 390 && text.includes("\n")) {
+					const viewport = w.page.viewportSize()!;
+					const box = w.page.locator("[data-component=Composer] textarea");
+					await w.page.setViewportSize({ width: 390, height: 400 });
+					await box.fill("Unsent draft");
+					await keep.click();
+					await expect(w.page.getByText("Finish your current draft first.")).toBeInViewport({ ratio: 1 });
+					await expect(box).toHaveValue("Unsent draft");
+					await box.fill("");
+					await w.page.setViewportSize(viewport);
+				}
 				await keep.click();
 				await expect(w.page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
 				await expect(w.page.locator("[data-component=Composer] textarea")).toHaveValue(text);

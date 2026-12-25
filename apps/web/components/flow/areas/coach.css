@@ -273,3 +273,21 @@
   box-shadow: var(--tp-shadow-lift);
   pointer-events: none;
 }
+
+.tf[data-tempo-flow] .coach-task-review {
+  list-style: decimal;
+  padding-inline-start: 1.75em;
+}
+.tf[data-tempo-flow] .coach-task-review li {
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 600px) {
+  .tf[data-tempo-flow] .coach-draft-warning {
+    position: fixed;
+    top: 12px;
+    inset-inline: 12px;
+    margin-inline: auto;
+    max-width: 32rem;
+  }
+}

@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
@@ -244,18 +244,33 @@ function Conversation({ storageKey }: { storageKey: string }) {
   }, [client, uid, panel, rows.coach_settings, loadedId]);
   const [ids, renew] = useState<string[]>([]);
   const [storageError, warn] = useState(false);
-  // Keep the source with the tab draft, including edits made during review.
-  const oneTask = useRef(drafts?.pages.get(storageKey)?.fields?.source === "message");
-  function write(value: string, fromMessage = panel === "draft" && oneTask.current) {
-    oneTask.current = !!value && fromMessage;
+  const draftHeading = useRef<HTMLHeadingElement>(null);
+  const focusDraft = useCallback((node: HTMLHeadingElement | null) => {
+    draftHeading.current = node;
+    node?.focus();
+  }, []);
+  const group = useId();
+  type TaskMode = "one" | "lines" | undefined;
+  const [taskMode, setTaskMode] = useState<TaskMode>(() => {
+    const fields = drafts?.pages.get(storageKey)?.fields;
+    if (fields?.taskMode === "one" || fields?.taskMode === "lines") return fields.taskMode;
+    return fields?.source === "message" ? "one" : undefined;
+  });
+  function write(value: string, fromMessage?: boolean) {
     savedAction(false);
     draft(value);
     review("");
+    // Ordinary edits keep the choice. A skill supplies a new list.
+    const mode = taskMode ?? (fromMessage ? "one" : undefined);
+    remember(value, !value || fromMessage === false ? undefined : mode);
+  }
+  function remember(value: string, mode: TaskMode) {
+    setTaskMode(mode);
     if (!drafts) return;
     if (value) {
       drafts.pages.set(storageKey, {
         title: "", body: value, inline: "", base: { title: "", body: "" },
-        fields: fromMessage ? { source: "message" } : undefined,
+        fields: mode ? { taskMode: mode } : undefined,
       });
     } else drafts.pages.delete(storageKey);
     drafts.flush();
@@ -267,6 +282,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
       }
     }
   }
+  const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
+  const oneTask = taskMode === "one";
+  const titles = oneTask ? [text] : lines;
+  const tooLong = proposal === "tasks" && titles.some(title => title.length > 500);
   const help = crisis(text) ? <Help clear={() => write("")} /> : null;
   const starters = (waiting: boolean) => (
     <div className="coach-start">
@@ -304,9 +323,9 @@ function Conversation({ storageKey }: { storageKey: string }) {
       )}
       {panel === "draft" && (
         <>
-          <h2 tabIndex={-1} ref={focusHeading}>Draft an action</h2>
+          <h2 tabIndex={-1} ref={focusDraft}>Draft an action</h2>
           <p>Send is off while you draft an action. Write below, then choose what to save.</p>
-          {!mock && !proposal && <SkillCoach text={text} apply={write} />}
+          {!mock && !proposal && <SkillCoach text={text} apply={steps => write(steps, false)} />}
           {!proposal ? (
             <div className="line">
               {Object.entries({
@@ -333,22 +352,45 @@ function Conversation({ storageKey }: { storageKey: string }) {
                 Review ·{" "}
                 {proposal === "tasks" ? "Tasks" : proposal === "notes" ? "Note" : "Template"}
               </h2>
-              <p dir="auto" className="coach-review-text">{text}</p>
+              {proposal === "tasks" ? (
+                <>
+                  {text.includes("\n") && (
+                    <fieldset className="line">
+                      <legend>Save as</legend>
+                      <label>
+                        <input type="radio" name={group} checked={oneTask} onChange={() => remember(text, "one")} />
+                        One task
+                      </label>
+                      <label>
+                        <input type="radio" name={group} checked={!oneTask} onChange={() => remember(text, "lines")} />
+                        One task per line ({lines.length})
+                      </label>
+                    </fieldset>
+                  )}
+                  <ol className="coach-task-review">
+                    {titles.map((title, i) => (
+                      <li key={ids[i]}>
+                        <p dir="auto" className="coach-review-text">{title}</p>
+                        {title.length > 500 && (
+                          <small>This is too long for one task ({title.length} of 500 characters).</small>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              ) : <p dir="auto" className="coach-review-text">{text}</p>}
               <Button
                 className="primary"
+                disabled={tooLong}
+                disabledReason="Shorten the long task before saving."
                 onClick={() =>
                   run(
                     async () => {
                       if (crisis(text)) return fail("validation");
-                      const lines = proposal === "tasks" && oneTask.current ? [text] : text
-                        .trim()
-                        .split("\n")
-                        .map((s) => s.trim())
-                        .filter(Boolean);
                       if (proposal === "tasks")
                         return client.addPlan(
                           uid,
-                          lines.map((title, i) => ({ id: ids[i], title, dueAt: cal.at(day) }))
+                          titles.map((title, i) => ({ id: ids[i], title, dueAt: cal.at(day) }))
                         );
                       if (proposal === "notes")
                         return create(
@@ -372,7 +414,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
               >
                 Accept and save
               </Button>
-              <Button onClick={() => review("")}>Cancel</Button>
+              <Button onClick={() => {
+                review("");
+                draftHeading.current?.focus();
+              }}>Cancel</Button>
             </section>
           )}
         </>
