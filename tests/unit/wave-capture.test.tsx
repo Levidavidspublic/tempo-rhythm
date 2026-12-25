@@ -918,6 +918,7 @@ beforeAll(async () => {
                   createElement(Drafts.Provider, { value: drafts }, createElement(Capture)))
               );
               window.addEventListener("clock-tick", render);
+              window.hasCaptureDraft = () => !!drafts.capture;
               render();
             `,
           }));
@@ -1231,7 +1232,7 @@ test("local midnight separates waiting cards and bulk Accept leaves From before 
   }
 }, 20000);
 
-test("a day change folds waiting cards without unmounting the focused edit", async () => {
+test("review 2: entry cards keep their places and focused edit until the next visit", async () => {
   const page = await openCaptureScreen(1280, 200, undefined, {
     now: boundary - 1000, cards: [["First", boundary - 3000], ["Second", boundary - 2000]],
   });
@@ -1241,11 +1242,14 @@ test("a day change folds waiting cards without unmounting the focused edit", asy
     await title.fill("שלום first");
     await page.clock.setFixedTime(boundary);
     await page.evaluate(() => window.dispatchEvent(new Event("clock-tick")));
-    await see(page.locator("summary")).toHaveText("From before (1)");
+    await see(page.locator(".capture-cards h3")).toHaveText(["First", "Second"]);
     await see(title).toBeFocused();
     await see(title).toHaveValue("שלום first");
-    await see(page.getByRole("button", { name: "Accept 0" })).toBeDisabled();
+    await see(page.getByRole("button", { name: "Accept 1" })).toBeEnabled();
     await page.getByRole("button", { name: "Cancel" }).click();
+    await see(page.getByRole("button", { name: "Accept 2" })).toBeEnabled();
+    await see(page.locator("summary")).toHaveCount(0);
+    await revisit(page);
     await see(page.locator("summary")).toHaveText("From before (2)");
     await see(page.locator("details [data-status=pending]")).toHaveCount(2);
   } finally {
@@ -1288,3 +1292,225 @@ test("a folded edit and the box survive reload, failed load, retry and an answer
     await page.close();
   }
 }, 30000);
+
+async function revisit(page: Page, busy = false) {
+  await page.reload();
+  if (busy) await page.evaluate(() => {
+    const fieldset = document.createElement("fieldset");
+    fieldset.disabled = true;
+    document.body.append(fieldset);
+    fieldset.append(document.querySelector("main")!);
+  });
+  await page.addScriptTag({ content: captureBundle });
+  await page.getByLabel("What’s on your mind?").waitFor();
+}
+
+const draftKept = (page: Page) =>
+  page.evaluate(() => (window as Window & { hasCaptureDraft?: () => boolean }).hasCaptureDraft?.());
+
+test("review 1: a reused earlier card returns with its note under Your cards", async () => {
+  const page = await openCaptureScreen(390, 200, undefined, daySeed);
+  try {
+    await see(page.locator("summary")).toHaveText("From before (2)");
+    const id = await page.locator("details li").filter({ hasText: "Old one" }).getAttribute("data-id");
+    await sortLinesOnResult(page, "Old one");
+    const result = page.locator(".capture-cards li");
+    await see(result).toHaveAttribute("data-id", id!);
+    await see(result.getByText("You already have this: Old one")).toBeVisible();
+    await see(result.getByRole("checkbox")).not.toBeChecked();
+    await see(page.locator("li[data-id]")).toHaveCount(3);
+  } finally {
+    await page.close();
+  }
+}, 15000);
+
+async function sortLinesOnResult(page: Page, lines: string) {
+  await page.getByLabel("What’s on your mind?").fill(lines);
+  await page.getByRole("button", { name: "Sort it for me" }).click();
+  await page.getByText("Sorted. Your cards are below.").waitFor();
+}
+
+for (const slow of [false, true]) {
+  test(`review 2: midnight keeps the ${slow ? "in-flight" : "visible"} result, ticks and focus`, async () => {
+    const page = await openCaptureScreen(390, 200, undefined, { now: boundary - 60000, cards: [] });
+    const tick = async () => {
+      await page.clock.setFixedTime(boundary);
+      await page.evaluate(() => window.dispatchEvent(new Event("clock-tick")));
+    };
+    try {
+      if (slow) await page.route("**/api/flow/capture", async (route) => {
+        if (route.request().postDataJSON().op === "split") await tick();
+        await route.fallback();
+      });
+      await sortLinesOnResult(page, "Pay rent\nCall Dana");
+      const boxes = page.locator(".capture-cards").getByRole("checkbox");
+      await see(boxes).toHaveCount(2);
+      await boxes.first().uncheck();
+      await boxes.first().focus();
+      if (!slow) await tick();
+      await see(page.getByRole("button", { name: "Accept 1" })).toBeEnabled();
+      await see(boxes.first()).toBeFocused();
+      await see(boxes.first()).not.toBeChecked();
+      await see(boxes.last()).toBeChecked();
+      await see(page.locator("summary")).toHaveCount(0);
+      await revisit(page);
+      await see(page.locator("summary")).toHaveText("From before (2)");
+    } finally {
+      await page.close();
+    }
+  }, 15000);
+}
+
+for (const width of [390, 1280]) {
+  test(`review 3: edit keeps sort order and position at ${width}`, async () => {
+    const page = await openCaptureScreen(width, 200, undefined, {
+      now: boundary + 60000, cards: [["Buy soap", boundary]],
+    });
+    try {
+      const titles = ["Call Dana", "Pay rent", "Buy soap"];
+      const headings = page.locator(".capture-cards h3");
+      await see(headings).toHaveText(["Buy soap"]);
+      await sortLinesOnResult(page, titles.join("\n"));
+      await see(headings).toHaveText(titles);
+      const positions = () => headings.evaluateAll((nodes) =>
+        nodes.map((node) => [node.textContent, node.getBoundingClientRect().top + scrollY]));
+      const original = await positions();
+      const first = page.getByRole("region", { name: "Call Dana" });
+      const edit = first.getByRole("button", { name: "Edit" });
+      await edit.click();
+      expect((await positions())[0]).toEqual(original[0]);
+      await see(headings).toHaveText(titles);
+      await first.getByLabel("Title").fill("Call Dana tomorrow");
+      expect((await positions())[0]).toEqual(original[0]);
+      await first.getByRole("button", { name: "Cancel" }).click();
+      expect(await positions()).toEqual(original);
+      await edit.click();
+      await first.getByLabel("Title").fill("Call Dana tomorrow");
+      await first.getByRole("button", { name: "Save and accept" }).click();
+      await see(headings).toHaveText(["Call Dana tomorrow", "Pay rent", "Buy soap"]);
+    } finally {
+      await page.close();
+    }
+  }, 15000);
+}
+
+test("review 5: either reading of a spaced sign works without merging attached prices", () => {
+  for (const [left, spaced, right] of [
+    ["buy 900€ 2 tickets", "buy 900 € 2 tickets", "buy 900 €2 tickets"],
+    ["pay 30€ 1 March", "pay 30 € 1 March", "pay 30 €1 March"],
+    ["900₪ 1 March", "900 ₪ 1 March", "900 ₪1 March"],
+    ["לשלם 30₪ 12:45", "לשלם 30 ₪ 12:45", "לשלם 30 ₪12:45"],
+    ["pay 30$ 2027-01-06", "pay 30 $ 2027-01-06", "pay 30 $2027-01-06"],
+    ["2€ 30", "2 € 30", "2 €30"],
+  ]) {
+    for (const fixed of [left, right]) {
+      expect(sameCaptureThing(fixed, spaced), fixed).toBe(true);
+      expect(sameCaptureThing(spaced, fixed), spaced).toBe(true);
+    }
+    expect(sameCaptureThing(left, right)).toBe(false);
+  }
+  expect(sameCaptureThing("2 € 30 and 4$ 5", "2€ 30 and 4 $ 5")).toBe(true);
+  expect(sameCaptureThing("2 € 30 and 4$ 5", "2€ 30 and 4 $5")).toBe(false);
+  expect(sameCaptureThing("2 € 30", "2 € 31")).toBe(false);
+  expect(sameCaptureThing("2 € 30", "2 ₪ 30")).toBe(false);
+  const long = "2 € 30 and 4 $ 5 ".repeat(1000).padEnd(20000);
+  expect(sameCaptureThing(long, "2€ 30 and 4 $5 ".repeat(1000))).toBe(true);
+}, 2000);
+
+async function editForReload() {
+  const page = await openCaptureScreen(390, 200, undefined, {
+    now: boundary + 60000, cards: [["Pay rent", boundary]],
+  });
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("שכר דירה €900");
+  expect(await draftKept(page)).toBe(true);
+  return page;
+}
+
+test("review 4: a remote answer clears the last draft only after both reads succeed", async () => {
+  const page = await editForReload();
+  try {
+    let fail = true;
+    await page.route("**/api/flow/capture", async (route) => {
+      if (route.request().postDataJSON().op === "undoable" && fail)
+        return route.fulfill({ status: 503, json: { error: "unavailable" } });
+      await route.fulfill({ json: { proposals: [] } });
+    });
+    await revisit(page);
+    const retry = page.getByRole("button", { name: "Try again" });
+    await retry.waitFor();
+    expect(await draftKept(page)).toBe(true);
+    fail = false;
+    await retry.click();
+    await see(retry).toHaveCount(0);
+    expect(await draftKept(page)).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 15000);
+
+test("review 4: leaving before the Save reply clears the edit on confirmed acceptance", async () => {
+  const page = await editForReload();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    let accepted: ScreenCard | undefined;
+    await page.route("**/api/flow/capture", async (route) => {
+      const body = route.request().postDataJSON();
+      if (body.op === "proposals.accept") {
+        accepted = {
+          id: body.id, kind: "task", title: body.payload.title, payload: body.payload,
+          confidence: 1, why: null, from: { area: "capture", id: null },
+          status: "accepted", createdAt: boundary, undoUntil: boundary + 300000,
+        };
+        await held;
+        return route.abort();
+      }
+      return route.fulfill({ json: { proposals: body.op === "undoable" ? [accepted] : [] } });
+    });
+    await Promise.all([
+      page.waitForRequest((req) => req.method() === "POST" && req.postDataJSON().op === "proposals.accept"),
+      page.getByRole("button", { name: "Save and accept" }).click(),
+    ]);
+    await revisit(page);
+    release();
+    await page.getByRole("button", { name: "Undo" }).waitFor();
+    await see(page.locator("h3")).toHaveText("שכר דירה €900");
+    expect(await draftKept(page)).toBe(false);
+  } finally {
+    release();
+    await page.close();
+  }
+}, 15000);
+
+test("review 4: a busy page restores typed words over a changed waiting card without saving", async () => {
+  const page = await editForReload();
+  try {
+    const writes: string[] = [];
+    await page.route("**/api/flow/capture", async (route) => {
+      const op = route.request().postDataJSON().op;
+      if (op === "undoable") return route.fallback();
+      if (op !== "waiting") {
+        writes.push(op);
+        return route.abort();
+      }
+      const title = "Changed elsewhere";
+      const changed: ScreenCard = {
+        id: "00000000-0000-4000-8000-000000000001", kind: "task", title,
+        payload: { title, description: "New details" }, confidence: 1, why: null,
+        from: { area: "capture", id: null }, status: "pending", createdAt: boundary, undoUntil: null,
+      };
+      return route.fulfill({ json: { proposals: [changed] } });
+    });
+    await revisit(page, true);
+    await page.getByRole("heading", { name: "Changed elsewhere" }).waitFor();
+    await page.locator("fieldset").evaluate((node) => { (node as HTMLFieldSetElement).disabled = false; });
+    await see(page.getByLabel("Title")).toHaveValue("שכר דירה €900");
+    await see(page.getByLabel("Description")).toHaveValue("New details");
+    await see(page.getByRole("button", { name: "Accept 0" })).toBeDisabled();
+    expect(await draftKept(page)).toBe(true);
+    expect(writes).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 15000);
