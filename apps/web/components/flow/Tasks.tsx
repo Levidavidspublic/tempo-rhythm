@@ -1,10 +1,14 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
-import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { DatePicker } from "@/components/ui/date-picker";
+import { settleQuickAdd } from "@/lib/projects/send";
+import { addTask, liveStore, readTask } from "@/lib/projects/store";
+import { matches } from "@/lib/projects/match";
+import { ProjectsArea } from "../projects/Projects";
 import { Capture, useCards } from "./Capture";
-import { MarkdownEditor, usePlannerText } from "./Pages";
+import { usePlannerText } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { Today } from "./Today";
 import {
@@ -15,12 +19,10 @@ import {
   Form,
   Links,
   levels,
-  Missing,
   Remove,
   Select,
   Sheet,
   statuses,
-  To,
   useFlow,
   value,
 } from "./ui";
@@ -37,12 +39,6 @@ export function ordered(a: Task, b: Task) {
   );
 }
 export const open = (task: Task) => task.status === "todo" || task.status === "in_progress";
-const titleOf = (n: Note) => n.title.trim().toLowerCase();
-function matches(task: Task, project: Note) {
-  return task.projectId
-    ? task.projectId === project._id || task.projectId === titleOf(project).replace(/\s+/g, "-")
-    : task.projectName?.trim().toLowerCase() === titleOf(project);
-}
 export function Tasks() {
   const { screen, rows, id } = useFlow();
   const [selected, setSelected] = useState(screen === "tasks" ? id : "");
@@ -51,49 +47,7 @@ export function Tasks() {
   const tasks = rows.tasks.slice().sort(ordered);
   const active = tasks.filter(open);
   if (screen === "projects" || screen === "project" || screen === "board") {
-    const projects = rows.notes.filter((n) => n.pageType === "project");
-    if (screen === "projects")
-      return (
-        <>
-          <NewProject />
-          {!projects.length && <Empty />}
-          <div className="collection">
-            {projects.map((p) => {
-              const linked = tasks.filter((r) => matches(r, p));
-              const count = linked.filter(open).length;
-              const done = linked.filter((r) => r.status === "done").length;
-              return (
-                <To className="tile" screen="project" id={p._id} key={p._id}>
-                  <bdi className="tile-title">{p.title}</bdi>
-                  <small>
-                    {count} open · {done} done
-                  </small>
-                  <progress
-                    className="progress"
-                    aria-label={p.title}
-                    value={done}
-                    max={linked.length || 1}
-                  />
-                </To>
-              );
-            })}
-          </div>
-        </>
-      );
-    const project = projects.find((p) => p._id === id);
-    if (!project) return <Missing back="projects" />;
-    const linked = tasks.filter((task) => matches(task, project));
-    if (screen === "board") return <Board tasks={linked} project={project} />;
-    return (
-      <>
-        <To screen="board" id={id} />
-        <MarkdownEditor note={project} />
-        <QuickAdd project={project} />
-        {linked.map((task) => (
-          <TaskRow key={task._id} task={task} removable />
-        ))}
-      </>
-    );
+    return <ProjectsArea tasks={tasks} />;
   }
   const task = tasks.find((task) => task._id === selected);
   return (
@@ -153,7 +107,7 @@ export function TaskRow({
   select?: (id: string) => void;
   bring?: boolean;
 }) {
-  const { run, tick, remove, update, cal, day } = useFlow();
+  const { run, tick, remove, day, uid, mock } = useFlow();
   return (
     <div className="row" data-task={task._id}>
       <label className="check">
@@ -173,7 +127,17 @@ export function TaskRow({
       </Button>
       {task.flexibility === "fixed" && <small>Fixed</small>}
       {bring && (
-        <Button onClick={() => run(() => update("tasks", task._id, { dueAt: cal.at(day) }))}>
+        <Button
+          onClick={() =>
+            run(async () => {
+              const { liveStore, saveTask } = await import("@/lib/projects/store");
+              const { memoryStore } = await import("@/lib/projects/store");
+              if (mock) memoryStore.task(task._id, { userId: uid, updatedAt: task.updatedAt, status: task.status });
+              const live = liveStore(uid, mock);
+              await saveTask(live, task._id, task.updatedAt, { doOn: day });
+            })
+          }
+        >
           Bring to today
         </Button>
       )}
@@ -181,36 +145,103 @@ export function TaskRow({
     </div>
   );
 }
-export function QuickAdd({ project, primary = !project }: { project?: Note; primary?: boolean }) {
-  const { create, day, cal } = useFlow();
-  const text = usePlannerText("add:" + (project?._id ?? "inbox"));
-  return (
-    <Form
-      after={text.clear}
-      clear
-      primary={primary}
-      className="line"
-      label="Add task"
-      submit={(data) =>
-        create("tasks", {
-          title: value(data, "task"),
-          status: "todo",
-          priority: "medium",
-          dueAt: cal.at(day),
-          ...(project && { projectId: project._id, projectName: project.title }),
-        })
+export function QuickAdd({ project, primary = !project, reload }: {
+  project?: Note;
+  primary?: boolean;
+  reload?: () => Promise<void>;
+}) {
+  const { create, day, uid, mock, run } = useFlow();
+  const projectId = project?._id ?? null;
+  // The planner owns the entire send, including its tab lifetime and discard guard.
+  const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: "", projectName: "" });
+  const { id, doOn, projectName } = text.fields;
+  const planned = doOn || day;
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const active = useRef(false);
+  const pending = useRef(false);
+  const locked = busy || !!id;
+
+  async function submit() {
+    if (pending.current) return;
+    const title = text.title.value.trim();
+    if (!title) return setMessage("Enter a task title.");
+    pending.current = true;
+    setBusy(true);
+    setMessage("");
+    const send = {
+      id: id || uuid(), title, doOn: planned, projectId,
+      projectName: id ? projectName : project?.title ?? "",
+    };
+    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName });
+    try {
+      const result = await settleQuickAdd({
+        send,
+        check: !!id,
+        look: (key) => readTask(liveStore(uid, mock), key),
+        create: (input) => addTask({ ...input, projectName: input.projectName || null, mock, uid, create }),
+      });
+      if (!active.current || result.kind === "unknown") return;
+      if (result.kind === "refused") {
+        text.change({ id: "", projectName: "", doOn: planned });
+        setMessage(result.message);
+        return;
       }
-    >
-      <Field
-        label="Quick add"
-        required
-        maxLength={500}
-        name="task"
-        {...text.title}
-        placeholder="A small thing to do"
-      />
-      {text.notice}
-    </Form>
+      text.clear();
+      run(async () => { await reload?.(); });
+    } catch (error) {
+      if (active.current) run(async () => { throw error; });
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  const check = useEffectEvent(() => {
+    if (id && !document.hidden) void submit();
+  });
+  useEffect(() => {
+    active.current = true;
+    const resume = () => check();
+    resume();
+    window.addEventListener("online", resume);
+    window.addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      active.current = false;
+      window.removeEventListener("online", resume);
+      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, []);
+
+  const changeDay = (next: string) => {
+    setMessage("");
+    text.change({ doOn: next });
+  };
+  return (
+    <form className="line quick-add" onSubmit={(event) => {
+      event.preventDefault();
+      void submit();
+    }}>
+      <Field label="Quick add" required maxLength={500} name="task" placeholder="A small thing to do"
+        disabled={locked} {...text.title} onChange={(event) => {
+          setMessage("");
+          text.title.onChange(event);
+        }} />
+      {project ? (
+        <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay} />
+      ) : (
+        <Field name="do" type="date" label="Day to work on it" value={planned} disabled={locked}
+          onChange={(event) => changeDay(event.target.value)} />
+      )}
+      {!locked && text.notice}
+      {message && <output>{message}</output>}
+      {id && !busy && <output>I can't tell yet if this was saved.</output>}
+      <Button className={primary ? "primary" : undefined} type="submit" disabled={busy}>
+        {id && !busy ? "Check" : "Add task"}
+      </Button>
+    </form>
   );
 }
 function TaskSheet({ task, close }: { task: Task; close: () => void }) {
@@ -290,7 +321,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           <Field
             name="due"
             type="date"
-            label="Due day"
+            label="Must be done by"
             {...text.field("due")}
           />
           <Field
@@ -547,80 +578,5 @@ function Steps({ task, primary }: { task: Task; primary: boolean }) {
         {draft.notice}
       </Form>
     </section>
-  );
-}
-function Board({ tasks, project }: { tasks: Task[]; project: Note }) {
-  const { run, update } = useFlow();
-  const move = (id: string, status: Task["status"]) => {
-    if (tasks.some((task) => task._id === id))
-      run(() =>
-        update("tasks", id, { status, completedAt: status === "done" ? Date.now() : null })
-      );
-  };
-  return (
-    <>
-      <To screen="project" id={project._id}>
-        {project.title}
-      </To>
-      <div className="tiles board">
-        {(Object.keys(statuses) as Task["status"][]).map((status) => (
-          <fieldset
-            aria-label={statuses[status]}
-            key={status}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              move(e.dataTransfer.getData("application/tempo-task"), status);
-            }}
-          >
-            <h2>{statuses[status]}</h2>
-            {tasks
-              .filter((r) => r.status === status)
-              .map((task) => (
-                <div key={task._id}>
-                  <Button
-                    onClick={() => move(task._id, status === "done" ? "todo" : "done")}
-                    draggable
-                    onDragStart={(e) => e.dataTransfer.setData("application/tempo-task", task._id)}
-                  >
-                    <bdi>{task.title}</bdi>
-                  </Button>
-                  <Select
-                    label="Move to"
-                    items={statuses}
-                    value={status}
-                    onChange={(e) => move(task._id, e.target.value as Task["status"])}
-                  />
-                </div>
-              ))}
-          </fieldset>
-        ))}
-      </div>
-    </>
-  );
-}
-function NewProject() {
-  const { go, create } = useFlow();
-  const draft = usePlannerText("new-project");
-  return (
-    <Form
-      after={draft.clear}
-      className="line"
-      clear
-      label="Create project"
-      submit={async (data) =>
-        go(
-          "project",
-          await create("notes", {
-            title: value(data, "title"),
-            body: emptyPage("project"),
-            pageType: "project",
-          })
-        )
-      }
-    >
-      <Field name="title" label="Project name" required {...draft.title} />
-      {draft.notice}
-    </Form>
   );
 }

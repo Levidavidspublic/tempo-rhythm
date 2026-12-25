@@ -16,7 +16,7 @@ import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../a
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "habits" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "habits" as FlowArea, "projects" as FlowArea])];
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -32,6 +32,7 @@ export type AreaWalk = {
 	/** The signed-in tester, and an approved tester who must never see their data. */
 	user: { id: string; email: string };
 	other: { id: string; email: string };
+	signBackIn: (otherAccount?: boolean) => Promise<void>;
 	/** Opens a path and waits until the screen is ready. */
 	flow: (path: string) => Promise<void>;
 	/** Opens a screen from the menu, as a person would. */
@@ -726,6 +727,11 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		beta,
 		user,
 		other,
+		async signBackIn(otherAccount = false) {
+			const tester = otherAccount ? (name === "a" ? "b" : "a") : name;
+			await submit(page, await request(page, tester));
+			await ready();
+		},
 		flow,
 		navigate,
 		button: (label) => button(label),
