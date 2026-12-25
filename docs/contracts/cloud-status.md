@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 16:07  STATE building
+UPDATED 2026-12-25 16:08  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -11,7 +11,7 @@ BRANCHES
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
   cloud/guide-keep     30b058b4, last try with the smaller guide running (Codex gpt-6.3-astra)  try 3, allowed at 18:00 of cloudroom.md
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
-  cloud/agents-b-keep  4a54f2b3 repaired (Claude Opus 5.6), last look by Codex gpt-6.3-astra and my walk running; the check of dose.ts comes after its merge  try 3, allowed at 18:00 of cloudroom.md
+  cloud/agents-b-keep  PARKED at 4a54f2b3aa022d3654b75dd020c7ebfd2fb5e626, last look by Codex gpt-6.3-astra FAIL 2, both rare; try 3 of 3 is used, one question below. It waits for fix/tempo-dose anyway
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
   cloud/speed          ac5d23e8 built and checked (Codex gpt-6.3-astra), takes b094acf7 in now, then the review by Claude Opus 5.6  try 1 of 3
   fix/tempo-fast-checks  b094acf7 READY
@@ -20,7 +20,7 @@ READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Co
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
 READY fix/tempo-fast-checks b094acf78e031d3b61031192c888e23eec031d3a reviewed by Codex gpt-6.3-astra at a3c6dd12, the difference compared by the cloud lead (Claude Opus 5.6) at 16:02
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT none, thank you for the three answers of 18:00
+NEEDS THE SUPERVISING CHAT  cloud/agents-b-keep 4a54f2b3: when fix/tempo-dose is in the wave, this branch must be opened once more for its check in said(). May the two faults below be repaired in that same step? Yes or no. Both need about five lines in team.ts and no database, and code goes away: (1) our own line above the draft says it once for the whole draft, "Tempo wrote everything above this line. The draft below, with its headings, is the agents' own words, not checked by Tempo."; no draft can hide that line, so the special words of the tenth note go; (2) when names are cut, the two agents get a 1 and a 2 in front. With a no it stays parked
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said()
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
@@ -30,7 +30,11 @@ PARKED cloud/guide-keep 30b058b4, FAIL 3
    3  guideWords(): no warning for "Retype it in the second box.", "Key it in.", "ענו על שאלת האבטחה", nor for "Input the number", "הקישו", "הכניסו", "רשמו" without a known noun
    What held: a next page with a spinner in it, one look after about 5.3 s; typing, scroll, dialog, one look each; all 25 requests for a secret, 14 good steps; pictures of an iPhone's form, of a Mac and of Photoshop go through and no byte of their metadata reaches the provider; processor as before; 56 guide tests, 184 provider and budget, lint, typecheck, budget.ts unchanged, my walk 26 PASS 0 FAIL
    UNKNOWN  a real iPhone and a real model, both need the link
-PARKED cloud/agents-b-keep d468b780, FAIL 1
+PARKED cloud/agents-b-keep 4a54f2b3, FAIL 2. The fault of d468b780 below is gone, the report of 120 rooms is saved
+   1  new, only when the page would pass 12,000 characters: two agents whose names have the same first 60 characters look the same in our lists, also which of them was stopped
+   2  new, only with ten or more lines that look like our titles: when the tenth is an HTML heading or a Markdown reference definition, its note does not show, and a later "Who made what" of the draft has no note
+   What held: 12,000 characters are saved, 12,001 are shortened to 10,476, PostgreSQL counts no more than JavaScript does, no broken sign, 58 tests (two of a migration beside running requests left out), lint, typecheck, my walk of jobs 56 PASS 0 FAIL
+WAS cloud/agents-b-keep d468b780, FAIL 1
    1  new since 0a953404, team.ts:148-149: every short line that begins like one of our titles gets the note, without a limit. A report about 120 rooms with "What is missing: ..." in each grew from 7,199 to 13,115 characters; the database takes 12,000 (20261223160100_jobs-checkpoint.sql:47). Both agents had finished, the team paused and there was no draft. The same report was saved at 0a953404
    older  a notification that asks to check a draft can come after the person saved it
    What held: longest wait 56.89 s, broken drafts of 20,000 characters stay fast, all 16 pairs of states, saved updates, undo and migration with the app stopped, 171 tests, five SQL checks, lint, typecheck, my walk 96 PASS 0 FAIL. Two tests of a migration beside running requests were left out, because the app is stopped for it
@@ -56,6 +60,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+16:08 agents-b-keep 4a54f2b3 FAIL 2, parked, its three tries are used. No draft is lost any more; both faults are about how our lines read in rare pages. Question above
 16:07 speed ac5d23e8 done: reach "ended start" 20.42 to 0.63 s, the 56 editor cases 207.68 to 169.20 s, the longest of the four slices of pages 69.61 to 55.45 s (middle of three); the list of steps is the same, 311 at each width; drafts, planner-forms and reload .browser.ts run now, phone still fails (css imports); walks of reach, rooms, updates, access, pages exit 0 at both widths, basic has only the four known FAIL of OTP and diagnostics (the builder's own numbers)
 16:07 WALK agents-b-keep at 4a54f2b3: jobs exit 0, 83 s, 56 PASS 0 FAIL, with requests without compression in my scratch copy only
 16:05 agents-b-keep repaired at 4a54f2b3: at most ten notes, the tenth speaks for the rest; when the page would still pass 12,000, our own names, roles and parts are cut at 60 characters, never the draft; longest page measured 11,851; 17 lines of code, no database; 60 team tests, walk of jobs 56 PASS 0 FAIL (the builder's own numbers). Last look and my walk started
