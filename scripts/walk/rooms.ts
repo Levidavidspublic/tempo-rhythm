@@ -342,4 +342,52 @@ export const steps: AreaStep[] = [
       expect((await read()).slice(before).map((m) => m.sender_kind)).toEqual(["human", "agent", "human", "agent"]);
     },
   },
+  {
+    name: "retry the draft once after a lost receipt, then type the same message",
+    needs: ["concurrent post, lost response and a deliberate repeat"],
+    async run(walk) {
+      const { page, button, rows, user, width, beta } = walk;
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${"Draft " + width}`;
+      await page.goto(beta + "/rooms/" + id);
+      const body = "@coach More seeds שלום";
+      const field = page.getByRole("textbox", { name: "Message", exact: true });
+      const sent: string[] = [];
+      const url = beta + "/api/rooms";
+      await page.route(url, async (route) => {
+        const data = route.request().postDataJSON();
+        if (data.op !== "post") return route.continue();
+        sent.push(data.requestId);
+        if (sent.length > 1) return route.continue();
+        // Commit on the real server, but replace the response before the screen sees it.
+        const response = await route.fetch();
+        expect((await response.json()).ok).toBe(true);
+        await route.fulfill({ json: { ok: false } });
+      });
+      try {
+        const answers = page.locator('[data-sender="agent"]');
+        await field.fill(body);
+        const before = await answers.count();
+        await button("Send").click();
+        await page.locator('[data-component="RoomComposer"] [role="alert"]').waitFor();
+        await expect(field).toHaveValue(body);
+        await button("Send").click();
+        await expect(field).toHaveValue("");
+        await expect(answers).toHaveCount(before + 1);
+        expect(sent[0]).toMatch(/^[0-9a-f-]{36}$/);
+        expect(sent[1]).toBe(sent[0]);
+        await field.fill(body);
+        await button("Send").click();
+        await expect(field).toHaveValue("");
+        await expect(answers).toHaveCount(before + 2);
+        expect(sent).toHaveLength(3);
+        expect(sent[2]).not.toBe(sent[0]);
+        const saved = await rows`select body from room_messages where user_id=${user.id}
+          and room_id=${id} and sender_kind='human' and body=${body}`;
+        expect(saved).toHaveLength(2);
+        await fits(walk);
+      } finally {
+        await page.unroute(url);
+      }
+    },
+  },
 ];
