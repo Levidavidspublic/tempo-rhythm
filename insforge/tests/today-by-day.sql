@@ -2,9 +2,9 @@
 begin;
 create temp table cases (planned integer, deadline integer, bucket text);
 insert into cases values
-(-1,-1,'left'),(-1,0,'left'),(-1,1,'left'),(-1,9,'left'),
-(0,-1,'left'),(0,0,'today'),(0,1,'today'),(0,9,'today'),
-(1,-1,'left'),(1,0,'today'),(1,1,'future'),(1,9,'future'),
+(-1,-1,'left'),(-1,0,'today'),(-1,1,'left'),(-1,9,'left'),
+(0,-1,'today'),(0,0,'today'),(0,1,'today'),(0,9,'today'),
+(1,-1,'future'),(1,0,'today'),(1,1,'future'),(1,9,'future'),
 (9,-1,'left'),(9,0,'today'),(9,1,'future'),(9,9,'loose');
 
 do $$
@@ -53,6 +53,9 @@ begin
         where user_id=a and title='0/-1';
     morning := public.reach_morning(a,d,z,0);
     assert morning like '%9/-1%With block%10:00%', morning;
+    update public.tasks set do_on=d+1 where user_id=a and title in ('9/-1','0/-1');
+    morning := public.reach_morning(a,d,z,0);
+    assert morning like '%9/-1%With block%10:00%', morning;
     assert public.reach_morning(b,d,z,0) not like '%With block%';
   end loop;
 end $$;
@@ -78,10 +81,19 @@ begin
   update public.tasks set do_on=d+1 where user_id=a and title='First';
   ideas := public.flow_today(a,'suggest_day',args)->'proposals';
   assert not ideas @> '[{"title":"First"}]';
-  assert public.flow_today(a,'start_fresh',args) @> '{"moved":1}';
+  insert into public.tasks(user_id,title,status,priority,do_on,due_at,created_at,updated_at)
+    select a,'Plan '||n,'todo','medium',d+n,
+      extract(epoch from ((d+case when n=-1 then 0 else -2 end+time '11:00') at time zone z))*1000,1,1
+    from generate_series(-1,1) n;
+  assert public.flow_today(a,'start_fresh',args) @> '{"moved":2}';
   assert (select do_on is null and due_at=due from public.tasks where user_id=a and title='Earlier');
+  assert (select do_on is null from public.tasks where user_id=a and title='Plan -1');
+  assert (select do_on=d from public.tasks where user_id=a and title='Plan 0');
+  assert (select do_on=d+1 from public.tasks where user_id=a and title='Plan 1');
   select until_ms into undo from public.today_fresh where user_id=a;
-  assert public.flow_today(a,'start_fresh',args||jsonb_build_object('undo',undo)) @> '{"moved":1,"skipped":0}';
+  assert public.flow_today(a,'start_fresh',args||jsonb_build_object('undo',undo)) @> '{"moved":2,"skipped":0}';
+  assert (select do_on=d-1 and (to_timestamp(due_at/1000.0) at time zone z)::date=d
+    from public.tasks where user_id=a and title='Plan -1');
   assert (select do_on=d-1 and due_at=due from public.tasks where user_id=a and title='Earlier');
 end $$;
 rollback;

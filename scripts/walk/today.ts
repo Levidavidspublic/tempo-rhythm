@@ -1356,4 +1356,43 @@ export const steps: AreaStep[] = [
       for (const id of [task.id, accepted.data.savedId]) assert(!JSON.stringify(privateDay.day).includes(id));
     },
   },
+  {
+    name: "two tabs keep the first planning write and reject the stale one",
+    async run({ page, flow, rows, user }) {
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const cal = calendar(zone), today = cal.date(), yesterday = shift(today, -1);
+      const due = cal.at(yesterday, "11:15");
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+        values(${user.id},'Two tabs','todo','medium',${due},1,1) returning id`;
+      const read = async () => (await rows`select do_on::text as day,due_at,updated_at from tasks
+        where user_id=${user.id} and id=${task.id}`)[0];
+      const second = await page.context().newPage();
+      try {
+        for (const action of ["Tomorrow", "Bring to today", "No date"]) {
+          for (const clear of [false, true]) {
+            await rows`update tasks set do_on=${clear ? yesterday : null},updated_at=updated_at+1 where id=${task.id}`;
+            await flow("today");
+            await second.goto(page.url());
+            const control = (tab: Page, name: string) =>
+              tab.locator('[data-task="' + task.id + '"]').getByRole("button", { name, exact: true });
+            for (const tab of [page, second]) {
+              await tab.locator(ready).waitFor();
+              await tab.getByRole("button", { name: "Left over from before", exact: true }).click();
+              await control(tab, action).waitFor();
+            }
+            await control(second, clear ? "No date" : "Tomorrow").click();
+            await second.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
+            const saved = await read();
+            assert.equal(saved.day, clear ? null : shift(today, 1));
+            assert.equal(Number(saved.due_at), due);
+            await control(page, action).click();
+            await page.getByText("This record changed or expired. Reload to continue.").waitFor();
+            assert.deepEqual(await read(), saved);
+          }
+        }
+      } finally {
+        await second.close();
+      }
+    },
+  },
 ];
