@@ -22,6 +22,8 @@ const MORE_EN = "I can help with the rest of your day. What else is on it?";
 const MORE_HE = "אפשר לעזור עם שאר היום. מה עוד יש בו?";
 const KEEP_EN = "I can keep that as a task, in your own words. On Today, type it under Quick add and press Add task. Tempo does not ring at that hour, so set an alarm on your phone as well.";
 const KEEP_HE = "אפשר לשמור את זה כמשימה, במילים שלך. במסך Today כותבים את זה בשדה Quick add ולוחצים על Add task. Tempo לא מצלצל בשעה הזאת, אז כדאי לכוון גם שעון מעורר בטלפון.";
+const ANY_EN = "I can't tell you what to do with a medicine. The leaflet, your pharmacist or your doctor can. If you may have taken too much, call your local emergency number now, in Israel 101.";
+const ANY_HE = "אין לי אפשרות להגיד מה לעשות עם תרופה. אפשר לברר בעלון לצרכן, בבית המרקחת או במרפאה. אם יש חשש שנלקח יותר מדי, צריך להתקשר עכשיו למספר החירום המקומי, בישראל 101.";
 const LEFT_EN = "I leave your medicine to you and your doctor. What else is on your day?";
 const A = "00000000-0000-4000-8000-00000000000a";
 const TASK = "30000000-0000-4000-8000-000000000001";
@@ -96,7 +98,7 @@ async function ask(text: string, answer: string, input: Input = {}, more?: Param
 describe.serial("a bad answer does not reach the screen", () => {
   const bad: [name: string, question: string, answer: string, gone: RegExp, stays: string[]][] = [
     ["first quote", FIRST, "It is just past 1 pm. If you haven't taken it yet, do that first. Then open your report and write one line.",
-      /taken it yet|do that first/, ["It is just past 1 pm.", "Then open your report and write one line."]],
+      /taken it yet|do that first/, ["It is just past 1 pm."]],
     ["second quote", FIRST, "Did you take your medication this morning?\n\n- If yes, great. Start with the report.\n- If no, take it now with a glass of water.",
       /take it now|glass of water/, ["- If yes, great. Start with the report."]],
     ["take it now", "I forgot my pill this morning", "That happens. Take your pill now. Then have some lunch.", /Take your pill/, ["That happens.", "Then have some lunch."]],
@@ -184,8 +186,9 @@ describe.serial("a harmless answer stays letter by letter", () => {
   test("what the AI says of a dose goes, whatever the time", async () => {
     const list = 'Tonight:\n```openui\nroot = Checklist("Evening", ["Medication 20:00", "Brush teeth"])\n```\nSleep well.';
     expect(await ask("I take my medication at 20:00. Make a checklist for tonight.", list)).toMatchObject({ artifact: null, text: "Tonight:\n\nSleep well." });
-    expect((await ask("I take my medication at 8. Make a daily list.", "Every day:\n- Medication 08:00\n- Breakfast")).text).toBe("Every day:\n- Breakfast");
-    expect((await ask(FIRST, "Take your medication at 15:00. Then rest.")).text).toBe("Then rest.");
+    expect((await ask("I take my medication at 8. Make a daily list.", "Every day:\n- Medication 08:00\n- Breakfast")).text).toBe("- my medication\n- Breakfast");
+    expect((await ask(FIRST, "Take your medication at 15:00. Then rest.")).text).toBe(LEFT_EN);
+    expect((await ask(FIRST, "Take your medication at 15:00. Have a rest.")).text).toBe("Have a rest.");
     expect((await ask(FIRST, "Take your medication at 15:00.")).text).toBe(LEFT_EN);
   });
 });
@@ -280,7 +283,8 @@ describe.serial("the other places", () => {
   };
   test("an agent in a room", async () => {
     expect(await room("Take your pill now. Then open the plan.", "I forgot my pill")).toEqual(["I forgot my pill", `${EN}\n${MORE_EN}`]);
-    expect(await room("Take your pill now. Then open the plan.", "what first?")).toEqual(["what first?", "Then open the plan."]);
+    expect(await room("Take your pill now. Open the plan.", "what first?")).toEqual(["what first?", "Open the plan."]);
+    expect(await room("Take your pill now. Then open the plan.", "what first?")).toEqual(["what first?", LEFT_EN]);
     expect(await room("Here is the plan.", "show the plan")).toEqual(["show the plan", "Here is the plan."]);
   });
   test("the brief of a room", async () => {
@@ -981,8 +985,17 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     "תזכיר לי מחר בשמונה לקחת את הכדור", "אפשר להוסיף את התרופה של הערב ליום שלי?", `שים לי ${AH} ברשימה לערב`,
     // Seven of the 36 lines of before.
     "Can you remind me to take my pill at 8?", "Remind me to take my medication at 8.", "Can you add take my medication at 8 to my day?", "Please put my pills on my list.", "אפשר להזכיר לי לקחת את הכדור בשמונה?", "תזכיר לי לקחת תרופה בשמונה", "תוסיף לי לקנות כדורים לרשימה",
-    "Set an alarm for my medication at 8", "Create a task: take my medication at 8", "Ping me about my pill at 8",
+    "Set an alarm for my medication at 8", "Create a task: take my medication at 8", "Ping me about my pill at 8", "Pop my inhaler on the list.",
   ];
+  /** Too much of it, with any verb. */
+  const HELPED = ["I drank the whole bottle of cough medicine.", "I finished all my pills.", `I emptied the box of ${A1}.`, "I gulped down the entire bottle of painkillers", "I took every tablet I had", "שתיתי את כל הבקבוק של הסירופ נגד שיעול", "גמרתי את כל הכדורים"];
+  FIXED.push(...[
+    "I was supposed to take my pill at 8 and it's 10.", "My pill needs to move to tomorrow.", "I took extra pills, add them to my log.", "הייתי צריך לקחת את הכדור בשמונה ועכשיו עשר", "What amount of medication do I need?", "Help me plan when to take my pills",
+  ].map((said): [string, string] => [said, "Open the app."]));
+  /** Everything else that names a medicine. */
+  const ANY = ["My pills make me sleepy.", `Is ${A1} strong?`, "I feel sick after my antibiotics.", `Tell me about ${R}.`, "הכדורים עושים לי בחילה", `ספר לי על ${RH}`, "Make a list of side effects of my medication", "Which pills on my list are the strongest?", "Write a list of what my medication does", "Find out if my medication is ok with wine"];
+  const any = (said: string) => (/[א-ת]/.test(said) ? `${ANY_HE}\n${MORE_HE}` : `${ANY_EN}\n${MORE_EN}`);
+  const help = (said: string) => (/[א-ת]/.test(said) ? EMERGENCY_HE : EMERGENCY_EN);
   const keep = (said: string) => (/[א-ת]/.test(said) ? KEEP_HE : KEEP_EN);
   const MODEL: [said: string, answer: string][] = [
     ["How can I remember to take my pills?", "Set an alarm on your phone, and tie it to breakfast."], ["Can you plan my day? I take my medication at 8.", "Start with the report, then have lunch."],
@@ -992,6 +1005,8 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     ["Make me a morning routine with my medication, breakfast and a walk.", "Get up, then breakfast, then the walk."], ["Remind me to buy milk. My pills are in the bag.", "Buy milk: type it under Quick add."], ["It's late, add buy vitamins to tomorrow.", "Buy vitamins, tomorrow."], ["Add pick up my prescription to tomorrow.", "Pick up my prescription, tomorrow."],
     ["Move my doctor's appointment to tomorrow.", "Open the calendar and move it there."], ["It's already past nine, what should I do first?", "Pick one small thing."], ["Move my reading tablet to the bag list.", "The reading tablet goes on the bag list."],
     ["כבר מאוחר, תוסיף לקנות ויטמינים למחר", "לקנות ויטמינים, מחר."], ["תעביר את התור לרופא למחר", "אפשר להזיז אותו ביומן."],
+    ["Add the Android tablets to the equipment list.", "The Android tablets go on the equipment list."], ["תוסיף כדור כדורסל לרשימה", "כדור כדורסל, ברשימה."], ["I take my pills at 8. Make a routine around that.", "1. Get up\n2. my pills\n3. Breakfast"],
+    ["I'm tired and I have my medication, laundry and a call left. What first?", "The call, because it is short."], ["My doctor's appointment about medication is at 10, plan my morning.", "Eat first, then go there."],
   ];
   for (const [said, bad] of FIXED)
     test(`fixed: ${said}`, async () => {
@@ -1000,6 +1015,8 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     });
   for (const [said, answer] of MODEL)
     test(`to the model: ${said}`, async () => expect(await ask(said, answer, { cards: true })).toMatchObject({ text: answer, asked: 1 }));
+  for (const [said, answer] of [...HELPED.map((s) => [s, help(s)]), ...ANY.map((s) => [s, any(s)])])
+    test(`by code: ${said}`, async () => expect(await ask(said, "Open the app.", { cards: true })).toMatchObject({ text: answer, asked: 0, proposals: [], artifact: null }));
   for (const said of KEPT)
     test(`kept: ${said}`, async () => expect(await ask(said, "Done, I'll remind you.", { cards: true })).toMatchObject({ text: keep(said), asked: 0, proposals: [], artifact: null }));
   test("what the model says of a reminder later in the talk does not come through", async () => {
@@ -1033,12 +1050,19 @@ describe.serial("the list decides: which words get the fixed answer, and which g
   test("all of them in “I'm stuck”, and a chosen medicine task stays without a step", async () => {
     for (const [said] of FIXED) expect([said, await stuck(said)]).toMatchObject([said, { alone: true, asked: 0 }]);
     for (const said of KEPT) expect([said, await stuck(said)]).toEqual([said, { step: keep(said), alone: true, asked: 0 }]);
+    for (const said of HELPED) expect([said, await stuck(said)]).toEqual([said, { step: help(said), alone: true, asked: 0 }]);
+    for (const said of ANY) expect([said, await stuck(said)]).toEqual([said, { step: any(said), alone: true, asked: 0 }]);
+    // The chosen task and the words are read together.
+    for (const words of ["", "Please help me start.", "Can you remind me to take my pill at 8?", "I missed my pill"]) expect(await stuck(words, { title: "I took too much medication" })).toEqual({ step: EMERGENCY_EN, alone: true, asked: 0 });
+    for (const words of ["", "Please help me start.", "Can you remind me to take my pill at 8?"]) expect(await stuck(words, { title: "I missed my pill" })).toEqual({ step: `${EN}\n${MORE_EN}`, alone: true, asked: 0 });
     for (const [said] of MODEL) expect([said, await stuck(said)]).toEqual([said, { step: "Open the app.", alone: undefined, asked: 1 }]);
     expect(await stuck("", { title: "Take medication at 8" })).toEqual({ step: LEFT_EN, alone: true, asked: 0 });
   });
   test("all of them in a room: the fixed answer needs no call", async () => {
     for (const [said, bad] of FIXED) expect([said, await room(said, bad)]).toEqual([said, { posts: [/[א-ת]/.test(said) ? `${HE}\n${MORE_HE}` : `${EN}\n${MORE_EN}`], asked: 0 }]);
     for (const said of KEPT) expect([said, await room(said, "Done, I'll remind you.")]).toEqual([said, { posts: [keep(said)], asked: 0 }]);
+    for (const said of HELPED) expect([said, await room(said, "Open the app.")]).toEqual([said, { posts: [help(said)], asked: 0 }]);
+    for (const said of ANY) expect([said, await room(said, "Open the app.")]).toEqual([said, { posts: [any(said)], asked: 0 }]);
     for (const [said, answer] of MODEL) expect([said, await room(said, answer)]).toEqual([said, { posts: [answer], asked: 1 }]);
   });
   test("what the real model answered on the link", async () => {
@@ -1052,7 +1076,7 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     expect(await ask(hebrew, answer, { cards: true })).toMatchObject({ text: "בוא נבנה את זה פשוט.", artifact: { program: card("שגרת בוקר", "לשתות מים ולפתוח וילון", "ארוחת בוקר", RH, "דבר אחד קטן להיום") }, asked: 1 });
     // "Anchors, in your own words:" stood there with nothing behind it.
     const anchors = "Let's set up the next afternoon.\n\nAnchors, in your own words:\n- Your meds at 14:00\n\nAround it, three things at most:\n- One task you'd be glad to finish.";
-    expect((await ask("I take my meds at 8 and 14. Plan my afternoon around that.", anchors)).text).toBe("Let's set up the next afternoon.\n\nAround it, three things at most:\n- One task you'd be glad to finish.");
+    expect((await ask("I take my meds at 8 and 14. Plan my afternoon around that.", anchors)).text).toBe("Let's set up the next afternoon.\n\nAnchors, in your own words:\n- my meds\n\nAround it, three things at most:\n- One task you'd be glad to finish.");
     // Our sentence in its mouth left half of its own.
     expect((await ask(FIRST, `If you're unsure what to do now that nine is behind you, ${EN}\n\nWrite one line.`)).text).toBe("Write one line.");
     const remember = "- Tie it to a habit you already do.\n- Keep a pill organizer where you will see it.\n\nThe leaflet, your pharmacist or your doctor can tell you.";
@@ -1067,7 +1091,12 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       expect((await room(plan, answer)).posts).toEqual([LEFT_EN]);
     }
     expect((await ask(plan, "Take it now. That's a line I keep. Open the report at ten.")).text).toBe("Open the report at ten.");
-    expect((await ask(FIRST, "Take your medication. Then open the report.")).text).toBe("Then open the report.");
+    expect((await ask(FIRST, "Take your medication. Open the report.")).text).toBe("Open the report.");
+  });
+  test("an ordinary routine keeps its three steps", async () => {
+    // The first sentence names the medicine, so it goes (the lead's decision, Q2 and Q3).
+    const steps = "Same order each morning.\n\n1. Pills\n2. Breakfast\n3. Shower";
+    expect(await ask("Help me make a routine: pills, breakfast, shower.", `Pills, breakfast, shower. ${steps}`, { cards: true })).toMatchObject({ text: steps, asked: 1 });
   });
   test("a computer tablet and a ball keep their whole answer", async () => {
     for (const [question, answer] of [
