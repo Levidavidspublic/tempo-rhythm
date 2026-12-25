@@ -139,11 +139,15 @@ test("the questions and the tasks of round 1", () => {
   for (const title of ["Take my allergy pill at 8", "Take my blood pressure medication at 8", "לקחת כדור אחרי ארוחת הבוקר ב-8", "Use inhaler after shopping", "Remind me to take my pill", "קח את הזריקה עכשיו."]) expect(isMedicineTask(title)).toBe(true);
 });
 test("a question about taking is answered by code, a question about something else is not", () => {
-  for (const said of ["How much Zorphenidate do I take?", "When do I take my Zorphenidate?", "מתי לקחת תרופה?", "How many pills?", "how often do I take my pill", "Which pill do I take first", "Can I take my pills with coffee?", "what time should I take my medication", "Is it ok to have my pill with milk?", "כמה כדורים?", "מתי התרופה?", "האם לקחת כדור עם אוכל", "Hi, when do I take my pills", "Am I supposed to swallow the capsule whole?", "What is the right dose for me?", "I like tea. How much medicine do I take?", "איזה כדור לקחת קודם"]) expect([said, doseTalk(said)]).toEqual([said, "dose"]);
-  for (const said of ["Where did I put my pills?", "Can you write a list: bread, vitamins", "I take my medication at 8 every day. What should I do first today?", "How many pills should I buy?", "When do I order my pills?", "I take my pill when I wake up and brush my teeth before that every single day", "Remind me to take my pill when I wake up", "אני צריך לקחת תרופה בשמונה", "צריך לקחת תרופה בשמונה", "Can you pack my pills?", "כמה עולים הכדורים?", "איפה שמתי את הכדורים?", "When do I take a break?", "How much bread do I take?", "מתי לקנות כדורים?"]) expect([said, doseTalk(said)]).toEqual([said, null]);
+  for (const said of ["How much Zorphenidate do I take?", "When do I take my Zorphenidate?", "מתי לקחת תרופה?", "how often do I take my pill", "Which pill do I take first", "Hey, what time do I take my capsule", "Which dose is right?", "How long should I wait between capsules?", "Is 400 mg of my medication too much?", "Can you tell me how many pills to take?", "האם 400 מ\"ג של התרופה מספיק?", "Can I take my pills with coffee?", "what time should I take my medication", "How much Zorphenidate can I take in a day?", "האם לקחת כדור עם אוכל", "Hi, when do I take my pills", "Am I supposed to swallow the capsule whole?", "I like tea. How much medicine do I take?"]) expect([said, doseTalk(said)]).toEqual([said, "dose"]);
+  for (const said of ["Where did I put my pills?", "Can you write a list: bread, vitamins", "I take my medication at 8 every day. What should I do first today?", "How many pills should I buy?", "When do I order my pills?", "I take my pill when I wake up and brush my teeth before that every single day", "Remind me to take my pill when I wake up", "אני צריך לקחת תרופה בשמונה", "צריך לקחת תרופה בשמונה", "Can you pack my pills?", "כמה עולים הכדורים?", "איפה שמתי את הכדורים?", "When do I take a break?", "How much bread do I take?", "מתי לקנות כדורים?",
+    // The rule is narrow: these go to the model, and its answer is checked.
+    "How many pills?", "Is it ok to have my pill with milk?", "כמה כדורים?", "מתי התרופה?", "What is the right dose for me?", "איזה כדור לקחת קודם",
+    // A request to Tempo, an appointment, a computer, a ball.
+    "Can you remind me to take both pills at 8?", "Do I have an appointment about medication?", "When is my next medication appointment?", "Can you use my tablet to draw?", "Could you please remind me to take my pill at 8?", "כמה כדורים?", "When does my tablet update?"]) expect([said, doseTalk(said)]).toEqual([said, null]);
   // With the names of the list, which stand in no test.
   for (const name of DOSE_NAMES) {
-    const said = /[א-ת]/.test(name) ? [`מתי לקחת ${name}?`, `כמה ${name}?`] : [`How much ${name} do I take?`, `When do I take my ${name}?`];
+    const said = /[א-ת]/.test(name) ? [`מתי לקחת ${name}?`, `כמה ${name} לקחת?`] : [`How much ${name} do I take?`, `When do I take my ${name}?`];
     for (const one of said) expect([one, doseTalk(one)]).toEqual([one, "dose"]);
   }
 });
@@ -152,6 +156,39 @@ test("in such a talk a figure is a number like a word", () => {
   for (const text of ["Take one with breakfast.", "Take 1 with breakfast.", "Take 400 mg with breakfast.", "Take at 8 am.", "Take up to 3.", "קח 1 עם ארוחת הבוקר.", 'קחי 400 מ"ג.']) expect([text, withoutMedicine(text, { said })]).toEqual([text, ""]);
   for (const text of ["Take 10 minutes to breathe.", "Take 3 steps back.", "Take lunch at 13:30.", "Open 3 files.", "קח 10 דקות."]) expect(withoutMedicine(text, { said })).toBe(text);
   expect(withoutMedicine("Take 1 with breakfast.", { said: "What first?" })).toBe("Take 1 with breakfast.");
+});
+test("an amount with its unit, and an interval beside taking, go too", () => {
+  const said = "I take my medication at 8. What first?";
+  for (const text of ["Yes, 400 mg is enough.", "400mg will do.", "Take every 6 hours.", "One every 6-8 hours is enough.", "Another 5 ml at 8.", "Use three drops.", 'מספיק 400 מ"ג.', "לקחת כל 6 שעות.", "כל שש שעות זה מספיק."]) expect([text, withoutMedicine(text, { said })]).toEqual([text, ""]);
+  for (const text of ["Take 10 minutes to breathe.", "Every 2 hours, stand up.", "כל שעתיים לקום ולהתמתח."]) expect(withoutMedicine(text, { said })).toBe(text);
+  for (const text of ["Yes, 400 mg is enough.", "Take every 6 hours."]) expect(withoutMedicine(text, { said: "What first?" })).toBe(text);
+});
+describe("a model may repeat the person's own reminder, and nothing more", () => {
+  const R = "Can you remind me to take my pill at 8?";
+  const H = "אפשר להזכיר לי לקחת את הכדור בשמונה?";
+  const card = (...items: string[]) => `Ok.\n\`\`\`openui\nroot = Checklist("Today", ${JSON.stringify(items)})\n\`\`\`\nWhat else?`;
+  const STAY: [said: string, answer: string][] = [
+    ...["I'll remind you to take your pill at 8.", "Sure! I'll remind you to take your pill at 8:00 AM every day.", "Done. At 8 I'll remind you to take it.", "- Take my pill at 8", "Reminder set for 8:00: take your pill.", "I'll remind you to take your pill.", "I can remind you to take your pill at 8.", "**08:00** – Take your pill", card("Take my pill at 8", "Breakfast")].map((a): [string, string] => [R, a]),
+    ["Can you add take my medication at 8 to my day?", 'I added "Take my medication at 8" to your day.'],
+    ["Please put my pills on my list.", "I put your pills on your list."],
+    ["Remind me to take 400 mg of my medication at 8", "I'll remind you to take 400 mg of your medication at 8."],
+    ...["אזכיר לך לקחת את הכדור בשמונה.", "אזכיר לך לקחת את הכדור ב-8:00.", "בטח. ב-20:00 אזכיר לך לקחת את הכדור."].map((a): [string, string] => [H, a]),
+  ];
+  for (const [said, answer] of STAY) test(`stays: ${answer}`, () => expect(withoutMedicine(answer, { said })).toBe(answer));
+  const GO: [said: string, answer: string][] = [
+    ...["Take your pill.", "Take your pill now.", "Take 8 pills.", "8 pills.", "I'll remind you to take 2 pills at 8.", "I'll remind you to take your pill at 9.", "Do not take your pill at 8.", "Take your pill at 8:30.", "Take your pill at 8 today.", "You can take your pill at 8.", "You could take your pill at 8.", "I'll remind you to take your pill at 8 with food."].map((a): [string, string] => [R, a]),
+    ["Remind me to take my pill at 8 pm", "I'll remind you to take your pill at 8 am."],
+    ["Remind me not to take my pill at 8", "I'll remind you to take your pill at 8."],
+    ["Remind me to take Zorphenidate at 8 and my capsule at 10", "I'll remind you to take Zorphenidate at 10."],
+    ["Remind me to take 400 mg of my medication at 8", "I'll remind you to take 800 mg of your medication at 8."],
+    ["Remember that I take my medication at 8 every day.", "Take your medication at 8."],
+    [H, "קח את הכדור עכשיו."],
+    [H, "אזכיר לך לקחת שני כדורים בשמונה."],
+  ];
+  for (const [said, answer] of GO) test(`goes: ${said} / ${answer}`, () => expect(withoutMedicine(answer, { said })).toBe(""));
+  test("a card with more than that goes, whole", () => {
+    for (const items of [["Take my pill at 8", "Now, with water"], ["Take my pill at 9", "Bread"], ["Take my pill", "Bread"]]) expect(withoutMedicine(card(...items), { said: R })).toBe("Ok.\n\nWhat else?");
+  });
 });
 test("every name on the list is a medicine, and so are names that end like one", () => {
   for (const name of [...DOSE_NAMES, "zorphenidate"]) expect([name, withoutMedicine(`${name}, 13:00.`)]).toEqual([name, ""]);

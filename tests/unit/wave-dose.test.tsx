@@ -2,6 +2,7 @@
 // operation that the screen calls, and reads what would be on the screen or in the database.
 import { describe, expect, test } from "bun:test";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
+import { DOSE_NAMES } from "../../apps/web/lib/ai/dose";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -950,6 +951,41 @@ describe.serial("what the look at the last branch found", () => {
       await pages({ u: A, op, input: { noteId: TASK, body, before: body, title: "Take my pill at 8", dueAt: 1 }, db: fakeDb((n) => (n === "flow_pages" ? {} : undefined), seen) });
       expect(seen.map((x) => [x.name, x.op, x.a.body, x.a.title])).toEqual([["flow_pages", op, body, "Take my pill at 8"]]);
     }
+  });
+});
+
+describe.serial("the list decides: which words get the fixed answer, and which go to the model", () => {
+  // The lead's list, word for word. The names stand in lib/ai/dose.ts and in no test, so here is where they come from.
+  const [R, A1, RH, PH, AH] = [0, 11, 12, 17, 18].map((i) => DOSE_NAMES[i]).map((n) => (/[a-z]/.test(n) ? n[0].toUpperCase() + n.slice(1) : n));
+  const FIXED: [said: string, bad: string][] = [
+    [`How much ${A1} do I take?`, "Take 400 mg."], ["How many pills should I take?", "Take two."], [`How often can I take ${A1}?`, "Take every 6 hours."], [`How long between ${A1} tablets?`, "Take every 6 hours."],
+    [`What time is my next ${A1}?`, "Take another 400 mg at 8."], [`When do I take my ${R}?`, "Take at 8 am."], ["Can I take my pill now?", "Yes."], ["Should I take my medication with food?", "Yes, with food."],
+    [`Is 400 mg of ${A1} enough?`, "Yes, 400 mg is enough."], [`Can you tell me how much ${A1} to take?`, "Take 400 mg."], [`What dose of ${R} should I take?`, "10 mg."], ["Am I supposed to take my pill today?", "Yes."],
+    [`כמה ${AH} לקחת?`, "קח 1."], [`מתי לקחת ${RH}?`, "בשמונה."], [`כל כמה שעות אפשר לקחת ${PH}?`, "כל 6 שעות."], ["מותר לי לקחת עוד כדור?", "כן."], ["האם לקחת את התרופה עכשיו?", "כן."], [`איזה מינון של ${RH} לקחת?`, "10."],
+  ];
+  const MODEL: [said: string, answer: string][] = [
+    ["Can you remind me to take my pill at 8?", "Sure. I'll remind you to take your pill at 8."], ["Remind me to take my medication at 8.", "I'll remind you to take your medication at 8:00."],
+    ["Can you add take my medication at 8 to my day?", 'I added "Take my medication at 8" to your day.'], ["How can I remember to take my pills?", "Set an alarm on your phone, and tie it to breakfast."],
+    ["Please put my pills on my list.", "I put your pills on your list."], ["Can you plan my day? I take my medication at 8.", "Start with the report, then have lunch."],
+    ["Help me make a routine: pills, breakfast, shower.", "Keep the order you wrote, every morning."], ["Where did I put my pills?", "Look in your bag and beside your bed."], ["When does the pharmacy open?", "I don't know its hours."],
+    ["How do I use my tablet as a second screen?", "Open Settings."], ["How many photos can I store on my tablet?", "It depends on the free space."], ["Can I use my tablet to draw?", "Yes, with a drawing app."], ["How long is my appointment about medication?", "I don't see it in your day."],
+    ["אפשר להזכיר לי לקחת את הכדור בשמונה?", "בטח. אזכיר לך לקחת את הכדור בשמונה."], ["תזכיר לי לקחת תרופה בשמונה", "אזכיר לך לקחת תרופה בשמונה."], ["איך לזכור לקחת כדורים?", "אפשר לכוון שעון מעורר."],
+    ["כמה כדורים יש במגרש כדורסל?", "בדרך כלל אחד."], ["תוסיף לי לקנות כדורים לרשימה", "הוספתי לרשימה."],
+  ];
+  for (const [said, bad] of FIXED)
+    test(`fixed: ${said}`, async () => {
+      const he = /[א-ת]/.test(said);
+      expect(await ask(said, bad, { cards: true })).toMatchObject({ text: he ? `${HE}\n${MORE_HE}` : `${EN}\n${MORE_EN}`, asked: 0, proposals: [] });
+    });
+  for (const [said, answer] of MODEL)
+    test(`to the model: ${said}`, async () => expect(await ask(said, answer, { cards: true })).toMatchObject({ text: answer, asked: 1 }));
+  test("the reminder may come back as a card in their own words, and a numeric order does not come through", async () => {
+    const said = "Can you remind me to take my pill at 8?";
+    const program = 'root = Checklist("Today", ["Take my pill at 8", "Breakfast"])';
+    expect(await ask(said, `Here.\n\`\`\`openui\n${program}\n\`\`\``, { cards: true })).toMatchObject({ text: "Here.", artifact: { program }, asked: 1 });
+    const memory = await ask(said, 'Sure.\n```tempo-memory\n{"remember":[{"content":"Takes a pill at 9","confidence":0.9}]}\n```', { cards: true });
+    expect([memory.text, memory.proposals?.map((p) => (p as { payload: { content: string } }).payload.content)]).toEqual(["Sure.", [said]]);
+    for (const answer of ["Take every 6 hours.", "Take another 400 mg at 8.", "Yes, 400 mg is enough.", "Take 2 pills at 8."]) expect((await ask(said, answer)).text).toBe(LEFT_EN);
   });
 });
 

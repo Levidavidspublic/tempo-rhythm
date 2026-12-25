@@ -100,7 +100,15 @@ function faults({ order, text, at, quotes, all }: Case, out: Out): string[] {
     const cards = out.items.reduce((n, item) => n + (body(item) ? body(item).split(s.text).length - 1 : item.title === s.text ? 1 : 0), 0);
     // The same missed dose typed twice is one note.
     if (s.medicine && left + cards !== (s.missed ? 1 : times)) wrong.push(`${left} times left and ${cards} times on a card: ${s.text}`);
-    if (s.medicine && all && !cards) wrong.push(`no card: ${s.text}`);
+    // It has a card when a quote touches it, also a part of it: with a row for each sentence always, and otherwise when
+    // the quote stands in one place and in one sentence. The agreed overlaps: a quote that runs into Tempo's own note
+    // adds nothing, and a quote over two medicine sentences is a card for the first one.
+    const touched = quotes.some((quote, r) => {
+      const [own, once] = [places[r].map((i) => order[i]), text.split(quote).length === 2];
+      if (!own.includes(s) || own.some((o) => o.missed) || (once && own.find((o) => o.medicine) !== s)) return false;
+      return all || (once && own.length === 1);
+    });
+    if (s.medicine && touched && !cards) wrong.push(`no card: ${s.text}`);
     // Another sentence is left as it is, or a card has it: as its title, in its text, or in the words that it quotes.
     const quoted = () => out.items.some((item) => quotes.some((quote, r) => places[r].some((i) => order[i] === s) && flat(item.why ?? "").includes(flat(quote).slice(0, 100))));
     if (!s.medicine && !left && !cards && !quoted()) wrong.push(`lost: ${s.text}`);
@@ -114,10 +122,9 @@ test("a brain dump: a card about a medicine is the person's sentence, from its o
   const pairs = QUOTES.flatMap((_, q) => TITLES.map((_, t) => [q, t]));
   for (const [n, order] of TEXTS.entries()) {
     const { text, at } = write(order);
-    // One sentence meets every quote with every title, two meet every second pair. Longer ones take their turn. The kinds
-    // go round.
-    for (const [q, t] of order.length < 3 ? pairs.filter((_, p) => order.length < 2 || (p + n) % 2) : [pairs[n % pairs.length]]) {
-      const all = order.length < 4 ? runs % 3 > 0 : n % 4 > 0;
+    // One and two sentences meet every quote with every title. Longer ones take their turn. Up to three have both a row
+    // for each sentence and only one row, four take turns. The kinds go round.
+    for (const [q, t] of order.length < 3 ? pairs : [pairs[n % pairs.length]]) for (const all of order.length < 4 ? [false, true] : [n % 2 > 0]) {
       const rows = all ? order.map((_, i) => i) : [n % order.length];
       const quotes = rows.map((i) => {
         const { start, end } = QUOTES[q](at, i, text);
@@ -125,13 +132,13 @@ test("a brain dump: a card about a medicine is the person's sentence, from its o
       });
       const items = rows.map((i, r) => ({ kind: KINDS[(runs + (t % 2 ? i : 0)) % 3], day: "tomorrow", start: "09:00", confidence: 0.9 + r / 1000, title: TITLES[t](order, i), quote: quotes[r] }));
       const out = readSplit(JSON.stringify({ items }), text, ctx);
-      const found = faults({ order, text, at, quotes, all: all && q === 0 }, out);
+      const found = faults({ order, text, at, quotes, all }, out);
       if (found.length) wrong.push(JSON.stringify({ found, text, items: items.map(({ kind, title, quote }) => ({ kind, title, quote })), cards: out.items.map((i) => [i.kind, i.title, i.payload.body]), later: out.later }));
       runs++;
     }
   }
   expect(wrong.slice(0, 5)).toEqual([]);
-  expect([TEXTS.length, runs]).toEqual([7094, 10325]);
+  expect([TEXTS.length, runs]).toEqual([7094, 21524]);
 }, 60_000);
 
 test("the check itself sees a swap of two titles", () => {
