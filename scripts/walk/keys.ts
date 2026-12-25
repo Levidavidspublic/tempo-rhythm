@@ -799,7 +799,7 @@ export const steps: AreaStep[] = [
 			const [key, models] = [row(page, "kimi").getByLabel("Your key"), row(page, "kimi").getByLabel("Models")];
 			const another = row(page, "kimi").getByRole("button", { name: "Add another key" });
 			const unread = "Connected. The list could not be read. Read it again";
-			const newer = "Your key that ends in aa11, for first, is saved, and what you typed after that is not saved yet.";
+			const newer = "Your key that ends in aa11, for first, is saved. You changed the form after that and did not send it again.";
 			const live = async () => (await kimi(walk)).map((r: object) => ({ ...r }));
 			const fill = async (secret: string, words: string) => {
 				await types(page, key, secret);
@@ -850,9 +850,34 @@ export const steps: AreaStep[] = [
 					await models.press("Enter");
 					await expect(note(page, "kimi")).toContainText("this took its place");
 					await expect(another).toBeVisible();
-					await expect(row(page, "kimi")).not.toContainText("is not saved yet");
+					await expect(row(page, "kimi")).not.toContainText("did not send it again");
 					assert.equal((await live())[0].id, before[0].id);
 					await only("second", "bb22", 2);
+				},
+				async "changed, and typed back to the same"() {
+					await fill(RIGHT, "first");
+					await holdNextList(page);
+					await models.press("Enter");
+					await listIsHeld(page);
+					await letListGo(page, false);
+					await expect(note(page, "kimi")).toHaveText(unread);
+					await fill(RIGHT2, "second");
+					await fill(RIGHT, "first");
+					const before = await live();
+					await press(page, "Read it again");
+					await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(1);
+					await holds(RIGHT, "first");
+					// True for these words too: it says what is saved and what was not sent, not that they differ.
+					await expect(row(page, "kimi")).toContainText(newer);
+					await expect(row(page, "kimi")).not.toContainText("not saved");
+					await sound(page);
+					// The same again writes nothing, and the page does not say that something took a place.
+					await models.press("Enter");
+					await expect(another).toBeVisible();
+					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+					await expect(models).toHaveCount(0);
+					assert.deepEqual(await live(), before);
+					await only("first", "aa11", 1);
 				},
 				async "changed while the list is still being read"() {
 					await fill(RIGHT, "first");

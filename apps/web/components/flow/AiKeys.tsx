@@ -88,9 +88,9 @@ const onlyKey = (row: Saved) =>
 const GONE =
   "The key you sent before was removed somewhere else. Nothing was saved now. To connect it again, press “Save it as a new key”.";
 const UNREAD = "Connected. The list could not be read. Read it again";
-/** The form was changed after it was sent. `row` is what is saved. */
+/** The form was changed after it was sent. `row` is what is saved. The form may hold the same again, so no word about that. */
 export const newer = (row: Pick<Saved, "hint" | "models">) =>
-  `Your key that ends in ${row.hint}, for ${row.models.join(", ")}, is saved, and what you typed after that is not saved yet.`;
+  `Your key that ends in ${row.hint}, for ${row.models.join(", ")}, is saved. You changed the form after that and did not send it again.`;
 const PRACTICE = "This copy of Tempo answers with a practice model, so the key was not tried.";
 
 type Call = (op: string, input?: Record<string, unknown>) => Promise<Answer>;
