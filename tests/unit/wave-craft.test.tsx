@@ -282,7 +282,7 @@ scenario("a double tap on Close coach cannot reach Sign out", 390, async (page) 
   expect(await page.locator("body").getAttribute("data-hit-behind")).toBeNull();
 });
 
-test("Coach never carries a draft across accounts or sign-out", async () => {
+for (const width of [390, 1280]) test("Coach never carries a draft across accounts or sign-out " + width, async () => {
   const entry = join(mkdtempSync(join(tmpdir(), "tempo-coach-owner-")), "owners.tsx");
   writeFileSync(entry, `
     /** @jsxRuntime classic */
@@ -312,7 +312,7 @@ test("Coach never carries a draft across accounts or sign-out", async () => {
   const built = Bun.spawnSync([process.execPath, "build", entry, "--target", "browser",
     "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
   if (!built.success) throw Error(built.stderr.toString());
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ viewport: { width, height: 844 } });
   try {
     await page.route("**/*", (route) => route.request().isNavigationRequest()
       ? route.fulfill({ contentType: "text/html", body: "<body></body>" })
@@ -327,8 +327,10 @@ test("Coach never carries a draft across accounts or sign-out", async () => {
       await page.waitForFunction((node) => !node.isConnected, old, { timeout: 5000 });
       expect(await text.inputValue()).toBe("");
     };
-    const more = page.getByRole("button", { name: "More", exact: true });
-    await more.locator(".waiting-dot").waitFor();
+    const more = width === 390 ? page.getByRole("button", { name: "More", exact: true })
+      : page.locator(".topbar button").filter({ hasText: "More" });
+    if (width === 390) await more.locator(".waiting-dot").waitFor();
+    else await more.locator(".waiting-dot").waitFor({ state: "attached" });
     expect(await more.getAttribute("aria-description")).toContain("waiting");
     await text.fill("Account A only");
     await page.getByRole("button", { name: "Draft an action" }).click();
@@ -388,4 +390,36 @@ scenario("Back dismisses a desktop panel after narrowing", 1280, async (page) =>
   await page.goBack();
   expect(new URL(page.url()).pathname).toBe("/tasks");
   await page.getByLabel("Quick add").waitFor();
+});
+
+scenario("two simultaneous Close presses traverse only one entry", 390, async (page) => {
+  await page.getByRole("button", { name: "Coach panel" }).click();
+  const calls = await page.locator("#coach-close").evaluate((el) => {
+    let count = 0;
+    const back = history.back.bind(history);
+    history.back = () => { count++; back(); };
+    (el as HTMLElement).click();
+    (el as HTMLElement).click();
+    return count;
+  });
+  expect(calls).toBe(1);
+  await page.getByLabel("Quick add").waitFor();
+  expect(new URL(page.url()).pathname).toBe("/tasks");
+});
+
+scenario("a queued tap keeps its original time after Close", 390, async (page) => {
+  await page.getByRole("button", { name: "Coach panel" }).click();
+  await page.locator("#coach-close").evaluate((el) => {
+    const { x, y } = el.getBoundingClientRect();
+    const tap = () => new MouseEvent("click", { bubbles: true, detail: 1, clientX: x + 5, clientY: y + 5 });
+    el.dispatchEvent(tap());
+    const queued = tap();
+    document.querySelector(".topbar")?.addEventListener("click", () => { document.title = "hit"; });
+    setTimeout(() => {
+      document.querySelector(".topbar")?.dispatchEvent(queued);
+      if (document.title !== "hit") document.title = "guarded";
+    }, 500);
+  });
+  await page.waitForFunction(() => ["hit", "guarded"].includes(document.title));
+  expect(await page.title()).toBe("guarded");
 });

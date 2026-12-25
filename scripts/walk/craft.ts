@@ -36,6 +36,65 @@ async function holdReply(tab: Page, saving: boolean) {
 }
 
 export const steps: AreaStep[] = [
+  ...["offline", "503"].map((fault): AreaStep => ({
+    name: "Coach draft survives an access check while " + fault,
+    async run({ page, width, beta, user }) {
+      const tab = await page.context().newPage();
+      const refresh = "**/api/auth/insforge/refresh";
+      const words = "Keep this thought " + fault + width;
+      const text = tab.getByRole("textbox", { name: "Message", exact: true });
+      try {
+        await tab.goto(beta + "/coach");
+        await text.fill(words);
+        if (fault === "offline") await tab.context().setOffline(true);
+        else await tab.route(refresh, (route) => route.fulfill({ status: 503 }));
+        await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(tab.getByRole("alert")).toHaveText("We couldn’t verify access.");
+        await expect(tab.locator(".tf")).toHaveCount(0);
+        const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
+        await tab.context().setOffline(false);
+        await tab.unroute(refresh);
+        await tab.getByRole("button", { name: "Retry" }).click();
+        await expect(text).toHaveValue(words);
+        expect(JSON.parse(stored ?? "null")?.owner).toBe(user.id);
+        expect(stored).toContain(words);
+      } finally {
+        await tab.context().setOffline(false);
+        await tab.close();
+      }
+    },
+  })),
+  {
+    name: "failure while closed marks Coach until reopened",
+    async run({ page, beta }) {
+      const tab = await page.context().newPage();
+      const button = (name: string) => tab.getByRole("button", { name, exact: true });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      try {
+        await tab.goto(beta + "/tasks");
+        await button("Coach panel").click();
+        await tab.route("**/api/chat", async (route) => {
+          if (route.request().postDataJSON().op !== "ask") return route.fallback();
+          await held;
+          await route.fulfill({ status: 503, json: { error: "Unavailable" } });
+        });
+        await tab.getByRole("textbox", { name: "Message", exact: true }).fill("Check this");
+        await button("Send").click();
+        await button("Close coach").click();
+        await expect(tab.locator(".side-coach")).toBeHidden();
+        release();
+        await expect(button("Coach panel")).toHaveAttribute("aria-description", "Coach could not answer");
+        await expect(button("Coach panel").locator(".waiting-dot")).toBeVisible();
+        await button("Coach panel").click();
+        await expect(tab.getByText("Answer failed.", { exact: true })).toBeVisible();
+        await expect(button("Coach panel").locator(".waiting-dot")).toHaveCount(0);
+      } finally {
+        release();
+        await tab.close();
+      }
+    },
+  },
   {
     name: "sign-out during an answer and a save clears both tabs",
     async run({ signedInTab, user, other, rows, width, beta }) {
