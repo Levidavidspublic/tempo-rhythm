@@ -3,20 +3,21 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 13:10  STATE building
+UPDATED 2026-12-25 13:12  STATE building
 CREDITS 40615 plan left (1877 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   535a0c7b repaired, with the migration (Opus 5.6), second look by Codex gpt-6.3-astra running in the lead's machine, walk next  try 2 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
   cloud/guide          799ce670 second look FAIL 4 (Opus 5.6), last repair running (Codex gpt-6.3-astra)  try 3 of 3
   cloud/agents-b       294c95d6 repaired (Opus 5.6), second look by Codex gpt-6.3-astra and the walk running in the lead's machine  try 2 of 3
-  cloud/rooms-small    being built again, smaller, on 20261227130000_rooms-once.sql (Codex gpt-6.3-astra)  try 1 of 3
+  cloud/rooms-small    e9bd754c built on the database (Codex gpt-6.3-astra), its walk running; the review by Opus 5.6 waits for fix/tempo-dose, your condition 5  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
   fix/tempo-fast-checks  1535ab73 second look FAIL 10 (Codex gpt-6.3-astra), cases below; 9 of the first 11 are caught now, 10 and 11 partly
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: the 10 cases below, with my advice; cloud/speed waits for the PASS
 NEEDS THE SUPERVISING CHAT  cloud/agents-b: one small new table in its own 20261227110000_jobs-team.sql. jobs_team_plans (person, start key, lease, until), closed for public, anon and authenticated, so that one start is planned and paid for once. It is new, so your rule of 13:00 does not cover it. Yes or no
+WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. rooms-small is reviewed after it, and guide and agents-b are not READY before it. If it takes longer than today, say so: then I review now and look at the merge again later
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 FAIL 10 fix/tempo-fast-checks 1535ab73 (healthy run: all ten part lists, 582 entries and the habits walk are fine)
    1  test-suites.ts:69 a new tests/unit/new.browser.ts that throws is not noticed. Forgotten browser files are only looked for in apps and packages
@@ -36,6 +37,9 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:12 rooms-small built again at e9bd754c: rooms.ts +154 -105 instead of +299; a killed process shows "did not answer" after 55 s, two server processes save one message and one answer, a Stop counts one turn, the undo gives the old function back (the builder's own tests on Postgres 16 with a real SIGKILL)
+13:12 NOTE rooms: the page of agents (20261225120000_updates-agents.sql) reads the old time limit until the room itself is opened; the change is written in docs/specs/tempo-wave/rooms.md and is in nobody's row
+13:12 WALK agents-b at 294c95d6, first run: "1280 rooms: two replies and an exact change" timed out, the steps after it did not run; the machine was busy with two reviews. It runs again before I call it a fault
 13:10 capture-small d0ef3371: Opus 5.6 PASS (185 capture tests, lint, typecheck; its own 12 browser tries). With the walk above, READY. The wave 90c4709b is in it, only docs/contracts changed since, so the reviewed commit stays the head. Built by Codex gpt-6.3-astra
 13:10 FOLLOW-UP capture, older than this branch, a person can meet it: Save and accept, leave, come back before the reply: the saved card still stands as an open form, and new words typed there are lost without a message (Capture.tsx, change: the late reply reaches the old screen only)
 13:10 WALK habits at 535a0c7b, in the lead's machine: exit 0, 160 s, 36 PASS, 0 FAIL
