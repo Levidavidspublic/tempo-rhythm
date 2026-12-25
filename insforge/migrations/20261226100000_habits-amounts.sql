@@ -13,9 +13,11 @@ create table public.habit_entries (
   request_id uuid not null,
   habit_id uuid not null,
   local_date date not null,
-  action text not null check (action in ('add','undo','keep','show','history')),
+  action text not null check (action in ('add','undo','keep','show','history','noop')),
   total integer not null check (total >= 0),
   prior integer not null,
+  -- On a write this links to the preceding live write. On Undo it is the new stack top.
+  previous_write uuid,
   sequence_id bigint generated always as identity,
   primary key(user_id,request_id),
   foreign key(user_id,habit_id) references public.habits(user_id,id) on delete cascade
@@ -32,6 +34,7 @@ declare
   d date;
   h public.habits%rowtype;
   prev public.habit_entries%rowtype;
+  top_write uuid;
   choice public.habit_entries%rowtype;
   tick public.habit_check_ins%rowtype;
   rid uuid;
@@ -58,7 +61,7 @@ begin
     with latest as (
       select distinct on (habit_id,local_date) habit_id,local_date,total,request_id
       from public.habit_entries where user_id=u and local_date between d-41 and d
-        and action not in ('keep','show') order by habit_id,local_date,sequence_id desc
+        and action not in ('keep','show','noop') order by habit_id,local_date,sequence_id desc
     ), checks as (
       select habit_id,local_date,id from public.habit_check_ins where user_id=u
         and local_date between d-41 and d and deleted_at is null
@@ -73,7 +76,11 @@ begin
       'history',coalesce(days.history,'{}')) order by x.created_at,x.id),'[]')
       into result from public.habits x left join days on x.id=days.habit_id
       where x.user_id=u and x.deleted_at is null;
-    return jsonb_build_object('items',result,'day',d,'seen',choice.request_id,
+    return jsonb_build_object('items',result,'removed',(
+      select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'version',updated_at,
+        'remaining',deleted_at+300000-stamp) order by deleted_at desc),'[]')
+      from public.habits where user_id=u and deleted_at between stamp-300000 and stamp
+    ),'day',d,'seen',choice.request_id,
       'keep',case when choice.action='keep' then choice.habit_id end);
   end if;
 
@@ -111,10 +118,12 @@ begin
   if exists(select from public.habit_entries where user_id=u and request_id=rid) then
     return jsonb_build_object('replayed',true);
   end if;
-  if op='history' then
+  if op='history' or (op='undo' and a->'past'='true'::jsonb) then
     if public.flow_proposal_day(a,'date') not between d-41 and d-1 then raise invalid_parameter_value; end if;
     d := public.flow_proposal_day(a,'date');
-  elsif d is distinct from public.flow_proposal_day(a,'date') then return '{"error":"stale"}';
+  elsif d is distinct from public.flow_proposal_day(a,'date') then
+    if op='add' and a->'today'='true'::jsonb then return jsonb_build_object('newDay',d); end if;
+    return '{"error":"stale"}';
   end if;
   if op in ('keep','show') then
     if choice.request_id is distinct from (a->>'seen')::uuid then return '{"error":"stale"}'; end if;
@@ -124,25 +133,45 @@ begin
   end if;
 
   select * into prev from public.habit_entries where user_id=u and habit_id=key_id and local_date=d
-    and action not in ('keep','show') order by sequence_id desc limit 1;
+    and action not in ('keep','show','noop') order by sequence_id desc limit 1;
   select * into tick from public.habit_check_ins where user_id=u and habit_id=key_id
     and local_date=d and deleted_at is null for update;
   target := coalesce(h.amount,1);
   before_count := coalesce(prev.total,case when tick.id is null then 0 else target end);
+  top_write := case when prev.action='undo' then prev.previous_write else prev.request_id end;
   if op='add' then
     n := case when h.unit='minutes' then (a->>'minutes')::integer else 1 end;
     if n is null or n not between 1 and 480 then raise invalid_parameter_value; end if;
     n := before_count+n;
+    if target=1 and coalesce(h.unit,'times')='times' and (tick.id is not null or before_count>=1) then
+      n := before_count;
+    end if;
   else
     if coalesce(prev.request_id,tick.id) is distinct from (a->>'seen')::uuid then return '{"error":"stale"}'; end if;
-    if op='history' then n := case when tick.id is null then target else 0 end;
-    elsif before_count=0 then return '{"error":"stale"}';
-    elsif prev.action='add' then n := prev.prior;
-    else n := before_count-1;
+    if op='history' then
+      if a ? 'count' then
+        n := (a->>'count')::integer;
+        if n is null or n not between 0 and 9999 then raise invalid_parameter_value; end if;
+      elsif before_count>0 and tick.id is null then
+        raise invalid_parameter_value;
+      else
+        n := case when tick.id is null then target else 0 end;
+      end if;
+    elsif top_write is not null then
+      select prior,previous_write into strict n,top_write from public.habit_entries
+        where user_id=u and request_id=top_write and habit_id=key_id and local_date=d;
+    else
+      n := 0;
     end if;
   end if;
-  insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior)
-    values(u,rid,key_id,d,op,n,before_count);
+  -- Remember even an inert gesture so a late retry cannot resurrect an undone tick.
+  if n=before_count then
+    insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior)
+      values(u,rid,key_id,d,'noop',n,before_count);
+    return jsonb_build_object('count',n,'seen',coalesce(prev.request_id,tick.id));
+  end if;
+  insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior,previous_write)
+    values(u,rid,key_id,d,op,n,before_count,top_write);
   if n>=target and tick.id is null then
     insert into public.habit_check_ins(user_id,habit_id,local_date,source,checked_at,created_at,updated_at)
       values(u,key_id,d,'habits',stamp,stamp,stamp);

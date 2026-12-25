@@ -1,5 +1,5 @@
 import { shift, week } from "@/lib/insforge/flow/dates";
-import { goal, type Habit } from "@/lib/habits/model";
+import { goal, unitLabel, type Habit } from "@/lib/habits/model";
 
 const short = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
@@ -7,7 +7,7 @@ type Props = { habit: Habit; day: string };
 
 function Day({ habit, day, label }: Props & { label?: boolean }) {
   const entry = habit.history[day];
-  const state = entry?.done ? "Done" : entry?.count ? `${entry.count} ${habit.unit || "times"}` : "Open";
+  const state = entry?.done ? "Done" : entry?.count ? `${entry.count} ${unitLabel(habit.unit,entry.count)}` : "Open";
   const date = new Date(day);
   return (
     <span className="habit-day" title={short.format(date) + " · " + state}>

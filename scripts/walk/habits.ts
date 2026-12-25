@@ -130,6 +130,16 @@ export const steps: AreaStep[] = [{
       }
       await expect(button("Walk Start")).toBeFocused();
     });
+    await verify("Long timer",async()=>{
+      await button("Walk Start").click();
+      await page.getByRole("timer").waitFor();
+      await page.clock.fastForward(9*60*60*1000);
+      await page.getByLabel(/Over eight hours/).fill("2");
+      await button("Save minutes").click();
+      await expect(timerRow).toContainText("2 of 10 minutes");
+      await count(walk,2);
+      await page.clock.setSystemTime(new Date());
+    });
     await button("Water").click();
     await button("Edit habit").click();
     await button("Remove").waitFor();
@@ -204,6 +214,23 @@ export const steps: AreaStep[] = [{
     await page.locator(".habit-row").filter({hasText:"Water"}).getByText("Undo").click();
     await page.getByText(/1 of 4 glasses/).waitFor();
     await count(water,1);
+    // Hold the add response until Undo has been pressed on the existing partial row.
+    const addResponse = page.waitForResponse(r=>r.url().endsWith("/api/flow/habits") && r.request().postDataJSON().op==="add");
+    let release!: () => void;
+    const held = new Promise<void>(resolve=>{release=resolve;});
+    await page.route("**/api/flow/habits",async route=>{
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({response});
+    },{times:1});
+    await button("Water + 1").click();
+    const undone = page.waitForResponse(r=>r.url().endsWith("/api/flow/habits") && r.request().postDataJSON().op==="undo");
+    await button("Water Undo").click();
+    release();
+    assert.equal((await addResponse).status(),200);
+    assert.equal((await undone).status(),200);
+    await count(water,1);
+    await expect(page.getByText(/changed in another tab/)).toHaveCount(0);
     await button("Keep only one").click();
     await page.getByRole("dialog").getByRole("button",{name:"Water"}).click();
     await button("Show all").waitFor();
@@ -214,8 +241,34 @@ export const steps: AreaStep[] = [{
     await expect(page.locator(".habit-row")).toHaveCount(1);
     await rows`update user_preferences set time_zone=${tomorrow} where user_id=${user.id}`;
     assert.equal((await list()).day,shift(date,1));
+    await button("Water + 1").click();
+    await expect(page.locator(".habit-row")).toHaveCount(3);
+    await expect.poll(async()=>{
+      const [row] = await rows`select total from habit_entries where habit_id=${water}
+        and local_date=${shift(date,1)} order by sequence_id desc limit 1`;
+      return row?.total;
+    }).toBe(1);
     await page.reload();
     await expect(page.locator(".habit-row")).toHaveCount(3);
+    await button("Water").click();
+    await button("Edit habit").click();
+    await button("Water "+date).click();
+    const past = page.getByRole("dialog").getByLabel("Amount in glasses");
+    await expect(past).toHaveValue("1");
+    const pastTotal = async () => {
+      const [row] = await rows`select total from habit_entries where habit_id=${water}
+        and local_date=${date} order by sequence_id desc limit 1`;
+      return row.total;
+    };
+    assert.equal(await pastTotal(),1);
+    await past.fill("3");
+    await button("Save amount").click();
+    await past.waitFor({state:"hidden"});
+    assert.equal(await pastTotal(),3);
+    await button("Water "+date).click();
+    await button("Water Undo "+date).click();
+    await past.waitFor({state:"hidden"});
+    assert.equal(await pastTotal(),1);
     const [privateList] = await rows`select flow_habits(${other.id},'list',jsonb_build_object('u',${user.id}::text)) as data`;
     assert(!privateList.data.items.some((h:{id:string})=>[water,walk,legacy.id].includes(h.id)));
     const [denied] = await rows`select flow_habits(${other.id},'add',jsonb_build_object('id',${water}::text)) as data`;

@@ -15,6 +15,7 @@ export type Block = { id: string; title: string };
 export type Journal = {
   day: string;
   items: Habit[];
+  removed: {id:string; name:string; version:number; remaining:number}[];
   keep: string | null;
   seen: string | null;
   mood: number | null;
@@ -35,8 +36,16 @@ export function action(h: Habit) {
 export function goal(h: Habit) {
   return h.days ?? (h.cadence === "weekly" ? 1 : 7);
 }
+export function unitLabel(unit: string | null, n: number) {
+  if (n === 1) {
+    if (unit === "glasses") return "glass";
+    if (unit === "minutes") return "minute";
+    if (!unit || unit === "times") return "time";
+  }
+  return unit || "times";
+}
 export function countLabel(h: Habit, day: string) {
   const entry = h.history[day];
-  if (action(h) === "Did it") return entry?.done ? "Done" : goal(h) === 7 ? "Daily" : `${goal(h)} days a week`;
-  return `${entry?.count ?? 0} of ${h.amount ?? 1} ${h.unit || "times"}${entry?.done ? " · Done" : ""}`;
+  if (action(h) === "Did it") return entry?.done ? "Done" : goal(h) === 7 ? "Daily" : `${goal(h)} ${goal(h) === 1 ? "day" : "days"} a week`;
+  return `${entry?.count ?? 0} of ${h.amount ?? 1} ${unitLabel(h.unit,h.amount ?? 1)}${entry?.done ? " · Done" : ""}`;
 }

@@ -25,17 +25,21 @@
   align-items: start;
   min-width: 0;
 }
-.tf .habit-form {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  align-items: end;
+.tf form.habit-form {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
 }
-.tf .habit-form > :first-child,
-.tf .habit-form > .line,
-.tf .habit-form > button {
-  grid-column: 1 / -1;
+.tf .habit-form :is([data-slot="field-label"], input, [data-slot="select-trigger"]) {
+  width: 100%;
+  min-width: 0;
 }
-.tf .habit-form > button {
+.tf form.habit-form > button {
+  align-self: start;
   justify-self: start;
+}
+.tf :is(.habit-row, .habits) small {
+  font-family: var(--tp-font-sans);
+  font-size: 0.9375rem;
 }
 .tf .habit-facts {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { action, type Habit } from "@/lib/habits/model";
 import { uuid } from "@/lib/insforge/flow/contract";
 import { elapsed, type Timer } from "../flow/Life";
-import { Button, To, useFlow } from "../flow/ui";
+import { Button, Field, To, useFlow } from "../flow/ui";
 
 export type RecordAction = (op: string, habit: Habit, args?: Record<string, unknown>, after?: () => void) => void;
 
@@ -12,6 +12,7 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
   const { focus, setFocus } = useFlow();
   const timer: HabitTimer | undefined = focus;
   const [now, setNow] = useState(Date.now);
+  const [typed, type] = useState("");
   const mine = timer?.habitId === habit.id;
   useEffect(() => {
     if (!mine || timer?.pausedAt != null) return;
@@ -19,7 +20,8 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
     return () => clearInterval(interval);
   }, [mine, timer?.pausedAt]);
   if (!timer) return (
-    <Button onClick={() => {
+    <Button aria-label={habit.name + " Start"} onClick={() => {
+      type("");
       const next: HabitTimer = { startedAt: Date.now(), pausedAt: null, pausedMs: 0,
         taskId: null, label: habit.name, habitId: habit.id, receipt: uuid() };
       setFocus(next);
@@ -28,16 +30,21 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
   if (!mine) return <To screen="tracking">Open timer</To>;
   const seconds = Math.floor(elapsed(timer, now) / 1000);
   const minutes = Math.floor(seconds / 60);
+  const amount = minutes > 480 ? Number(typed) : minutes;
   return (
     <div className="line">
+      <small>To count this time, stop the timer here with Save minutes.</small>
       <span role="timer">{minutes}:{String(seconds % 60).padStart(2, "0")}</span>
       {!timer.stopped && <Button onClick={() => setFocus(timer.pausedAt == null
         ? { ...timer, pausedAt: Date.now() }
         : { ...timer, pausedAt: null, pausedMs: timer.pausedMs + Date.now() - timer.pausedAt })}>
         {timer.pausedAt == null ? "Pause" : "Resume"}
       </Button>}
-      <Button disabled={minutes < 1 || minutes > 480}
-        onClick={() => record("add", habit, { minutes, request: timer.receipt }, () => setFocus(undefined))}>
+      {minutes > 480 && <Field type="number" label="Over eight hours. Enter 1 to 480 minutes."
+        min={1} max={480} value={typed} onChange={e => type(e.target.value)} />}
+      {minutes < 1 && <small>You can save after one minute.</small>}
+      <Button disabled={!Number.isInteger(amount) || amount < 1 || amount > 480}
+        onClick={() => record("add", habit, { minutes: amount, request: timer.receipt }, () => setFocus(undefined))}>
         Save minutes
       </Button>
       <Button className="text" onClick={() => setFocus(undefined)}>Cancel</Button>
@@ -47,13 +54,19 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
 
 export function HabitAction({ habit, day, record }: { habit: Habit; day: string; record: RecordAction }) {
   const entry = habit.history[day];
-  const undo = () => record("undo",habit);
+  const undo = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const row = event.currentTarget.closest(".habit-row");
+    const next = event.currentTarget.nextElementSibling;
+    if (next instanceof HTMLButtonElement) next.focus();
+    else row?.querySelector<HTMLButtonElement>(".habit-name button")?.focus();
+    record("undo",habit);
+  };
   const label = action(habit);
   const { focus } = useFlow();
   const timing = (focus as HabitTimer | undefined)?.habitId === habit.id;
   return (
     <div className="habit-actions">
-      {!!entry?.count && !entry.done && <Button className="text" onClick={undo}>Undo</Button>}
+      {!!entry?.count && !entry.done && <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>}
       {label === "Start" && (!entry?.done || timing) ? <Minutes habit={habit} record={record} /> :
         <Button aria-label={habit.name + " " + (entry?.done ? "Undo" : label)}
           aria-pressed={!!entry?.done} onClick={entry?.done ? undo : () => record("add",habit)}>

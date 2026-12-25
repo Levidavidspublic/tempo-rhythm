@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { request } from "@/lib/habits/client";
-import { countLabel, goal, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
+import { action, countLabel, goal, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
-import { Button, Empty, Missing, Sheet, To, useFlow } from "../flow/ui";
+import { Button, Empty, Field, Missing, Sheet, To, useFlow } from "../flow/ui";
 import { HabitAction, type RecordAction } from "./HabitAction";
 import { HabitForm } from "./HabitForm";
 import { Progress, Week } from "./History";
@@ -34,18 +34,31 @@ function HabitRow({ habit, day, record, select, selected }: {
   );
 }
 
+function Removed({ item, detail }: {item: Journal["removed"][number]; detail?: boolean}) {
+  const { go, run } = useFlow();
+  const [expired, expire] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => expire(true), item.remaining);
+    return () => clearTimeout(timer);
+  }, [item]);
+  if (expired) return detail ? <Missing back="habits" /> : null;
+  return (
+    <div className="line">
+      <p role="status"><bdi>{item.name}</bdi> removed.</p>
+      <Button aria-label={"Undo removing " + item.name}
+        onClick={() => run(() => request("restore", {id:item.id,version:item.version}),
+          () => { if (detail) go("habits"); })}>Undo</Button>
+      {detail && <To screen="habits">Back to habits</To>}
+    </div>
+  );
+}
+
 function Detail({ habit, data, record, simple }: {
   habit: Habit; data: Journal; record: RecordAction; simple: boolean;
 }) {
   const { go, run, remove } = useFlow();
-  const [removed, setRemoved] = useState<{id: string; version: number}>();
-  if (removed) return (
-    <div className="line">
-      <p>Habit removed.</p>
-      <Button onClick={() => run(() => request("restore", removed), () => go("habits"))}>Undo</Button>
-      <To screen="habits" />
-    </div>
-  );
+  const [edit, setEdit] = useState<{date:string; amount:string; seen?:string}>();
+  const close = () => setEdit(undefined);
   return (
     <>
       <HabitForm habit={habit} blocks={data.blocks} simple={simple} close={() => go("habits")} />
@@ -55,14 +68,29 @@ function Detail({ habit, data, record, simple }: {
           const entry = habit.history[date];
           const op = date !== data.day ? "history" : entry?.count ? "undo" : "add";
           return <Button key={date} aria-label={habit.name + " " + date} title={date}
-            aria-pressed={!!entry?.done} onClick={() => record(op, habit, {date, minutes: 1})}>
+            aria-pressed={!!entry?.done} onClick={() => {
+              if (op === "history" && !simple && action(habit) !== "Did it") {
+                setEdit({date, amount:String(entry?.count ?? 0), seen:entry?.seen});
+              } else record(op, habit, {date, minutes: 1});
+            }}>
             {entry?.done && "✓ "}{date.slice(8)}
           </Button>;
         })}
       </div>
+      {edit && <Sheet label={habit.name + " · " + edit.date} close={close}>
+        <Field type="number" label={"Amount in " + habit.unit} min={0} max={9999}
+          value={edit.amount} onChange={e => setEdit({...edit, amount:e.target.value})} />
+        <Button className="primary" disabled={!edit.amount || !Number.isInteger(Number(edit.amount)) ||
+          Number(edit.amount)<0 || Number(edit.amount)>9999}
+          onClick={() => record("history",habit,{date:edit.date, seen:edit.seen, count:Number(edit.amount)},close)}>
+          Save amount
+        </Button>
+        {edit.seen && <Button aria-label={habit.name + " Undo " + edit.date}
+          onClick={() => record("undo",habit,{date:edit.date, seen:edit.seen, past:true},close)}>Undo</Button>}
+      </Sheet>}
       <Button className="remove" onClick={() => simple
         ? run(() => remove("habits",habit.id), () => go("habits"))
-        : run(async () => setRemoved(await request("remove", {id:habit.id,version:habit.version})))}>
+        : run(() => request("remove", {id:habit.id,version:habit.version}))}>
         Remove
       </Button>
     </>
@@ -80,6 +108,8 @@ function Overview({ data, record, simple }: { data: Journal; record: RecordActio
   const habit = items.find(h => h.id === id);
   const strip = screen === "today";
   const small = mood === 1 || mood === 2;
+  const removed = data.removed.find(item => item.id === id);
+  if (id && !strip && removed) return <Removed item={removed} detail />;
   if (id && !strip) return habit ? <Detail habit={habit} data={data} record={record} simple={simple} /> : <Missing back="habits" />;
   if (strip) return current ? <>{list.map(h =>
     <HabitRow key={h.id} habit={h} day={day} record={record} />)}</> : <p>Add a habit to see it here.</p>;
@@ -87,6 +117,7 @@ function Overview({ data, record, simple }: { data: Journal; record: RecordActio
   if (!current && simple) return form;
   return (
     <div className="habits">
+      {data.removed.map(item => <Removed key={item.id} item={item} />)}
       {!current ? <Empty action={{label:"New habit",onClick:()=>add(true)}}>Choose one small thing to do today.</Empty> : (
         <Tabs defaultValue="Today">
           <div className="habit-bar">
@@ -158,7 +189,7 @@ function Practice() {
       localDate,habitId:h.id,source:"habits",checkedAt:Date.now(),
     }));
   };
-  return <Overview simple data={{day,items,mood:null,keep:null,seen:null,blocks:[]}} record={record} />;
+  return <Overview simple data={{day,items,removed:[],mood:null,keep:null,seen:null,blocks:[]}} record={record} />;
 }
 
 function JournalScreen() {
@@ -188,19 +219,35 @@ function JournalScreen() {
   // The workspace save lock drops a second gesture while busy. Give every tap
   // its own receipt and serialize this screen's writes without disabling Add.
   const queue = useRef(Promise.resolve());
+  const pending = useRef(new Map<string, {seen?:string}>());
   const record: RecordAction = (op,h,args,after) => {
     if (!data) return;
     const date = String(args?.date ?? data.day);
     const payload = {id:h.id,version:h.version,request:uuid(),date,seen:h.history[date]?.seen,...args};
+    const key = h.id + ":" + date;
+    const previous = pending.current.get(key);
+    const receipt: {seen?:string} = {};
+    if (op === "add" || op === "undo") pending.current.set(key,receipt);
     queue.current = queue.current.then(async () => {
       try {
-        await request(op,payload);
+        // Follow our own queued write only. A different tab's receipt still conflicts.
+        if (op === "undo" && previous?.seen) payload.seen = previous.seen;
+        type Reply = {seen?:string; newDay?:string};
+        let result = await request<Reply>(op,{...payload, today:date===data.day});
+        if (result.newDay) {
+          await refresh();
+          result = await request<Reply>(op,{...payload,date:result.newDay});
+        }
+        receipt.seen = result.seen;
+        report("");
+        await refresh();
         after?.();
       } catch (e) {
         report(reason(e)==="stale" ? "This changed in another tab. Check the latest entry and try again." :
           "Could not confirm the change. Check the latest entry.");
+        await refresh();
       }
-      await refresh();
+      if (pending.current.get(key) === receipt) pending.current.delete(key);
     });
   };
   if (screen === "today" && !rows.habits.length) return <p>Add a habit to see it here.</p>;
