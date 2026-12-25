@@ -177,6 +177,7 @@ export const steps: AreaStep[] = [
       // A suggestion ends when its start has come, and the first may start at the next five minute mark. Ask well before one.
       const left = 300_000 - (Date.now() % 300_000);
       if (left < 60_000) await page.waitForTimeout(left + 1_000);
+      await button("Suggest my day").evaluate((el) => el.scrollIntoView({ block: "center" }));
       const requested = Date.now();
       await button("Suggest my day").click();
       await page.locator(ready).waitFor();
@@ -583,22 +584,26 @@ export const steps: AreaStep[] = [
       await flow("today");
       const id = await page.locator("[data-task]:has(.day-start)").getAttribute("data-task");
       assert(id);
-      const [task] = await rows`select title from tasks where user_id=${user.id} and id=${id}`;
+      const title = "בלעתי קופסה שלמה";
+      const [task] = await rows`select title,updated_at from tasks where user_id=${user.id} and id=${id}`;
+      assert(task);
       const calls: string[] = [];
       page.on("request", r => {
         if (r.url().endsWith("/api/flow/coach") && r.postDataJSON()?.op === "stuck") calls.push("stuck");
       });
       try {
-        await rows`update tasks set title='בלעתי קופסה שלמה' where user_id=${user.id} and id=${id}`;
+        const [changed] = await rows`update tasks set title=${title},updated_at=updated_at+1
+          where user_id=${user.id} and id=${id} returning title`;
+        assert.equal(changed.title, title);
         await flow("today");
-        await expect(page.locator("[data-task]:has(.day-start)")).toContainText("בלעתי קופסה שלמה");
+        await expect(page.locator("[data-task]:has(.day-start)")).toContainText(title);
         await button("I'm stuck").click();
         const help = page.getByRole("alert").filter({ hasText: "Help is available" });
         await expect(help.locator('a[href="tel:101"]')).toBeFocused();
         await help.getByText("Close").click();
         assert.deepEqual(calls, []);
       } finally {
-        await rows`update tasks set title=${task.title} where user_id=${user.id} and id=${id}`;
+        await rows`update tasks set title=${task.title},updated_at=${task.updated_at} where user_id=${user.id} and id=${id}`;
       }
     },
   },

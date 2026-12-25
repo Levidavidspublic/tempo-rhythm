@@ -552,8 +552,14 @@ export const steps: AreaStep[] = [
 			await fits(w);
 			// "I'm stuck": Tempo's own answer stands alone. No title, no minutes, no next step.
 			await w.navigate("coach");
+			// Coach and Chat share the opened thread. Starters appear in a new chat.
+			await w.button("New chat").click();
 			await w.button("I’m stuck").click();
 			const panel = w.page.locator(".coach-stuck");
+			const requests: string[] = [];
+			w.page.on("request", r => {
+				if (r.url().endsWith("/api/flow/coach") && r.postDataJSON()?.op === "stuck") requests.push("stuck");
+			});
 			for (const [text, answer] of [
 				["I took too many pills", "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support."],
 				["I missed my pill", "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. I can help with the rest of your day. What else is on it?"],
@@ -561,6 +567,10 @@ export const steps: AreaStep[] = [
 				await type(w, panel.getByLabel("What is in the way? (optional)"), text);
 				await panel.getByRole("button", { name: "I’m stuck", exact: true }).click();
 				await expect(panel.locator(".coach-step h2")).toHaveText(answer);
+				if (text === "I took too many pills") {
+					await expect(panel.getByRole("alert")).toContainText("Help is available");
+					assert.deepEqual(requests, []);
+				}
 				await expect(panel.getByText(/First step|About \d|Only this|Done so far/)).toHaveCount(0);
 				await expect(panel.getByRole("button")).toHaveText(["Close"]);
 				await fits(w);
