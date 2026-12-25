@@ -885,6 +885,13 @@ describe("Today on the screen", () => {
       await page.mouse.move(4, first.y + 20, { steps: 3 });
       await page.mouse.up();
       await seen(page.getByText(/^Not moved/)).toBeVisible();
+      // It lies on nothing of the rule, also when it needs two lines.
+      const said = (await page.locator(".rule-told").boundingBox())!;
+      for (const b of await page.locator(".rule-item, .rule-free, .rule-wood, .rule-part h3").evaluateAll((all) => all.filter((el) => el.checkVisibility()).map((el) => {
+        const words = document.createRange(); words.selectNodeContents(el);
+        return (el.tagName === "H3" ? words : el).getBoundingClientRect().toJSON();
+      })))
+        expect(said.x + said.width <= b.left || b.right <= said.x || said.y + said.height <= b.top || b.bottom <= said.y).toBe(true);
       // The sentence takes no room, so nothing jumps when it comes either.
       expect((await page.locator(".rule-parts").boundingBox())!.y - (await page.locator(".today-day").boundingBox())!.y).toBeCloseTo(start, 1);
       const top = async () => (await page.locator(".rule-parts").boundingBox())!.y;
