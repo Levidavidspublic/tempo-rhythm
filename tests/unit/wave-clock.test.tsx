@@ -57,6 +57,7 @@ function checkSaveRule(messages: ChatMessage[], label = "") {
   expect(rules).toHaveLength(1);
   expect(rules[0].role).toBe("system");
   const rule = rules[0].content;
+  expect(rule).toBe(SAVE_RULE.replace("{way}", label ? `“${label}” under your message` : "Coach → Add → Draft an action"));
   expect(rule.split("\n").length).toBeLessThanOrEqual(6);
   expect(rule).toContain(label || "Coach → Add → Draft an action");
   for (const name of ["Keep as a task", "לשמור כמשימה"])
