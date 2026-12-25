@@ -760,6 +760,10 @@ describe("Today on the screen", () => {
         // The wood still says fifteen minutes.
         const wood = await cards.first().evaluate((el) => { const r = el.closest<HTMLElement>("[data-rule]")!; return [...r.querySelectorAll(".rule-inlay")].map((i) => i.getBoundingClientRect().height / ((r.offsetHeight / Number(r.dataset.long)) * Number(r.dataset.hour))); });
         expect(wood.filter((w) => Math.abs(w - 0.25) < 0.02).length).toBe(more.length);
+        // Nothing on the rule lies on something else, "+1 more" too.
+        const boxes = await page.locator(".rule :is(.rule-item, .rule-more, .rule-free)").evaluateAll((all) => all.map((el) => ({ what: el.textContent, ...el.getBoundingClientRect().toJSON() })));
+        for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1))
+          expect([a.what, b.what, a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1]).toEqual([a.what, b.what, true]);
         const shown = found.map((f) => f.name);
         const hidden = more.filter((n) => !shown.includes(n));
         if (!hidden.length) {

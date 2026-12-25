@@ -558,7 +558,8 @@
   justify-content: flex-start;
   min-height: 0;
   padding: 0 12px;
-  font: 600 0.94em / 1.25 var(--tp-font-sans);
+  /* The rule's own size: its place on the rule is counted in it. */
+  font: 600 1em / 1.25 var(--tp-font-sans);
   color: var(--tp-accent);
 }
 .tf[data-tempo-flow] .rule-list {
