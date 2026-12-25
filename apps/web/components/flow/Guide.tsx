@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Character } from "../guide/Character";
 import { Input } from "../ui/input";
-import { picture } from "../../lib/guide/picture";
+import { picture, prefix } from "../../lib/guide/picture";
 import { useVoice } from "../../lib/guide/voice";
 import { Button, Field, useFlow } from "./ui";
 
-type Answer = { screen: string; step: string };
+type Answer = { sees: string; step: string | null; finished: boolean };
 type Session = {
   controller: AbortController;
+  checking?: boolean;
+  last?: string;
   stream?: MediaStream;
   video?: HTMLVideoElement;
 };
@@ -44,7 +46,9 @@ function SessionGuide() {
   const session = useRef<Session | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
+  const done = useRef<string[]>([]);
   const changeGoal = (text: string) => {
+    done.current = [];
     setGoal(text);
     setAnswer(undefined);
     setMessage("");
@@ -55,6 +59,7 @@ function SessionGuide() {
   const stop = useCallback(() => {
     const active = session.current;
     session.current = null;
+    if (active) done.current = [];
     active?.controller.abort();
     for (const track of active?.stream?.getTracks() ?? []) track.stop();
     if (active?.video) active.video.srcObject = null;
@@ -73,7 +78,7 @@ function SessionGuide() {
         !matchMedia("(max-width: 640px)").matches &&
         !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
     );
-    request({ op: "status" }, signal).then(
+    request({ op: "settings" }, signal).then(
       (result) => {
         if (!signal.aborted) setAvailable(result.available === true);
       },
@@ -81,10 +86,15 @@ function SessionGuide() {
         if (!signal.aborted) setAvailable(false);
       }
     );
-    window.addEventListener("pagehide", stop);
+    const leave = () => {
+      stop();
+      setGoal("");
+      done.current = [];
+    };
+    window.addEventListener("pagehide", leave);
     return () => {
       controller.abort();
-      window.removeEventListener("pagehide", stop);
+      window.removeEventListener("pagehide", leave);
       stop();
     };
   }, [stop]);
@@ -114,10 +124,17 @@ function SessionGuide() {
     setBusy(true);
     try {
       const reply: Answer = await request(
-        { op: "look", goal, picture: data },
+        {
+          op: "step",
+          ask: goal,
+          done: done.current,
+          picture: { type: "image/png", data: data.slice(prefix.length) },
+        },
         active.controller.signal
       );
       if (active !== session.current) return;
+      if (reply.step && done.current.at(-1) !== reply.step)
+        done.current = [...done.current, reply.step].slice(-20);
       setAnswer(reply);
       setBusy(false);
       if (!active.stream) session.current = null;
@@ -127,30 +144,27 @@ function SessionGuide() {
   }
 
   // Keep only a digest between looks. No picture in React state, the DOM, a URL or browser storage.
-  const last = useRef<string>("");
-  const checking = useRef(false);
   async function frame(active: Session, force: boolean) {
-    if (active !== session.current || !active.video || checking.current) return;
-    checking.current = true;
+    if (active !== session.current || !active.video || active.checking) return;
+    active.checking = true;
     try {
       const data = picture(active.video);
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
       if (active !== session.current) return;
       const key = new Uint8Array(digest).join("-");
-      if (force || key !== last.current) {
-        last.current = key;
+      if (force || key !== active.last) {
+        active.last = key;
         await look(active, data);
       }
     } catch (error) {
       refuse(active, error);
     } finally {
-      if (active === session.current) checking.current = false;
+      if (active === session.current) active.checking = false;
     }
   }
 
   async function share() {
     const active = start();
-    checking.current = false;
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
       if (active !== session.current) {
@@ -204,7 +218,7 @@ function SessionGuide() {
 
   const say = voice.say;
   useEffect(() => {
-    if (answer) say(`${answer.screen}. ${answer.step}`);
+    if (answer) say(answer.step ? `${answer.sees}. ${answer.step}` : answer.sees);
   }, [answer, say]);
   const locked = sharing || busy;
   const disabled = !goal.trim() || voice.listening || locked;
@@ -216,8 +230,7 @@ function SessionGuide() {
         ? "Speaking"
         : "Resting";
   return (
-    <section className="guide">
-      <h2>Your guide</h2>
+    <div className="guide">
       {available === false && (
         <>
           <strong>Not on yet</strong>
@@ -238,11 +251,11 @@ function SessionGuide() {
             <div>
               {answer ? (
                 <>
-                  <p dir="auto">{answer.screen}</p>
-                  <h3 dir="auto">{answer.step}</h3>
+                  <p dir="auto">{answer.sees}</p>
+                  {answer.step && <h2 dir="auto">{answer.step}</h2>}
                 </>
               ) : (
-                <h3>{busy ? "Looking now…" : "What can I help with?"}</h3>
+                <h2>{busy ? "Looking now…" : "One step at a time"}</h2>
               )}
               {message && <p>{message}</p>}
             </div>
@@ -250,7 +263,7 @@ function SessionGuide() {
           <Field
             label="What do you want to do?"
             value={goal}
-            maxLength={500}
+            maxLength={2000}
             autoComplete="off"
             disabled={locked || voice.listening}
             onChange={(event) => {
@@ -274,7 +287,7 @@ function SessionGuide() {
           </div>
           <p>
             {desktop
-              ? "Choose a window or send a picture. I look when sharing starts, when the picture changes and when you press Done, next."
+              ? "I look when you share a window, when it changes and when you press Done, next."
               : "Window sharing isn’t available here. Send a picture from your camera or files."}
           </p>
           <p>I look once per picture you send. I can’t control your device or save pictures.</p>
@@ -303,7 +316,7 @@ function SessionGuide() {
                   disabled={disabled}
                   onClick={() => file.current?.click()}
                 >
-                  {answer ? "Done, next" : "Send a picture"}
+                  {answer?.step ? "Done, next" : "Send a picture"}
                 </Button>
                 {!desktop && (
                   <Button disabled={disabled} onClick={() => camera.current?.click()}>
@@ -332,6 +345,6 @@ function SessionGuide() {
           <small>Test guide · I can only read the sample registration form.</small>
         </>
       )}
-    </section>
+    </div>
   );
 }

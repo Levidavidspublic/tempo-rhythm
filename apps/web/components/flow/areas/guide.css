@@ -11,7 +11,7 @@
 .tf[data-tempo-flow] .guide :is(h2, h3, p, figure) {
   margin: 0;
 }
-.tf[data-tempo-flow] .guide h3 {
+.tf[data-tempo-flow] .guide h2 {
   font: 500 clamp(1.35rem, 3vw, 1.8rem) / 1.2 var(--tp-font-serif);
 }
 .tf[data-tempo-flow] .guide-scene {
@@ -30,7 +30,7 @@
 }
 .tf[data-tempo-flow] .guide :is(figcaption, small) {
   color: var(--tp-ink-muted);
-  font-size: 0.9375rem;
+  font: 400 0.9375rem / 1.4 var(--tp-font-sans);
 }
 .tf[data-tempo-flow] :is(.guide-row, .guide-share) {
   display: flex;
