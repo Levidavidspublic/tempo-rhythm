@@ -140,3 +140,95 @@ Full `git diff --stat 3cc6662..HEAD` including the evidence document
 The identifier below names the tested code before the evidence-only commit. Review is pending.
 
 DONE wave4/tempo-calendar 97a36d39de2786e0449b7001e8d66fa48a660ced
+
+## Fix round 1
+
+WALK · Attempt 2 of 3. Started from 7223055, merged c223d81 without conflicts as 2730caf. Calendar edits changed no schema or shared component. No remote or deployment. The lead and independent reviewer own the verdict.
+
+| Review | What changed and how the walk checks it |
+| --- | --- |
+| M1, B3/B7 | Both editor entrances use the displayed range and its version. Event updates match the session user, live row ID and updated_at in one database update. A title edit preserves the original instant, including a repeated clock minute. The walk moves Dentist, renames it and tries another edit after a competing update. |
+| M2, B4/B6 | The task and New forms check the clock of the date SQL will actually receive. If no matching date exists the form explains the plan zone and stays open. Move checks the source and destination plans. A different returned instant is reported. The walk checks a New York afternoon against a Tokyo plan and reads the saved morning time. |
+| M3, B3/B6 | The drag measures dates from the pressed column. Both halves of Night train move 15 minutes each. The preview includes the day. |
+| M4, B3 | Touch scroll on a title cannot start a move. Handles support deliberate drags. Month and List have no vertical time scale. Undo uses the acknowledged version for eight seconds. Chromium touch input checks each available view. A separate step holds the first write through a second drag and verifies both moves and Undo with SQL. |
+| M5, B3 | A failed range read has its own retry state. The walk opens New after the failure and checks that the text survives a successful retry. |
+| M6, B3 | An open form keeps its ID. A lost acknowledgement triggers another read and a message that the save is unconfirmed. The walk checks the database before and after the second Save. |
+| B1/B2/B5 | The heading opens the shared calendar in a popover. The existing five views and mobile set remain. Free labels are confined to Day gaps of at least an hour. Two lanes and a count link lead to List. The walk checks ten overlaps, equal Month cells and a single empty List prompt. No new dependency or hour formatter. |
+
+The initial walk at f193dd7 ran the unmodified calendar. Both widths passed the original view scenario and failed all six new cases. The failures were the edited event at line 232, the task at 258, overnight block at 276, thumb scroll at 298, missing retry at 316 after checking the saved row, and duplicate creation at 340. The later walk simulates unusable responses with a null body so intentional transport failures do not pollute the whole walk's diagnostics. The real write goes through before the reply is lost.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Local throwaway Postgres 16. The checks ran serially through the shared heavy queue. The original failing walk is recorded above. The next run exited 1 with 35 successful checks. Opening the desktop editor before the move reply arrived correctly refused a stale save but still showed the old time. Opening either editor now waits for the move queue and uses its acknowledged version. The first pictures also showed that the phone toolbar could overflow inside its container. The final walk checks its height and each button's bounds. The first lint run exited 1 on the two refresh dependencies. The loaded snapshot now records both and exposes refresh progress through aria-busy independently of controls.
+
+| Command | Exit | Evidence |
+| --- | --- | --- |
+| `bun install --frozen-lockfile` | 0 | 1,330 installs, no changes |
+| `bun run lint` | 0 | 5 tasks |
+| `bun run typecheck` | 0 | 5 tasks, web uncached |
+| `env -u CLAUDECODE bun test tests/unit/wave-calendar.test.tsx tests/unit/wave-today.test.tsx ./apps/web/components/flow/Flow.test.tsx` | 0 | 44 passed, 0 failed |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0 | 10 scenarios, 0 failed |
+| `bun run scan:forbidden-tech` | 0 | No forbidden dependencies or imports |
+| `bun run scan:ram-only-audit` | 0 | 6 against baseline 10 |
+| `bun run scan:design-tokens` | 0 | 2/18 arbitrary and 2/2 raw |
+| `bun run check:notices` | 0 | 84 entries |
+| `TEMPO_WALK_AREAS=calendar bun scripts/tempo-walk.ts` | 0 | Build, database, servers, browser and both widths. 36 checks, zero failures on 79e9901. An earlier process stopped with signal 15 during its build. |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/reload.browser.ts` | 1 | Additional check. Timed out at 120 seconds twice, including the isolated retry. UNKNOWN whether the full scenario completes. |
+
+whole test and walk: checking machine, asked
+
+### Notes for the lead
+
+The calendar walk used ports 3113, 55513, 47213 and 47214, with PG_BIN set to the PostgreSQL 16 binaries. TEMPO_CALENDAR_PICTURES selects the output folder. The 18 fix1- pictures cover five desktop and four phone views in both themes. Week stays desktop-only. Pictures wait for the real app fonts. There are two rows of phone controls, with column labels on 3 days. The shared calendar opens from the heading. The native date jump is retained for direct keyboard entry on focus. The written Add event link is gone. An icon beside New retains event creation and its accessible name. These choices keep the existing browser selectors functional without editing out-of-scope tests.
+
+The isolated app tests and scans preceded the last change that exposes refresh progress to assistive technology. Lint, typecheck and the final calendar walk include that change. No existing test was removed, skipped or relaxed. The calendar commits touch only the allowlist. The shared merge accounts for the other paths since 7223055.
+
+UNKNOWN · Completion of the separate draft-recovery browser test, physical phone, screen reader, concurrent new task placement between preflight and SQL, and the checking machine results. Touch input used Chromium. No hosted services or real accounts.
+
+The separate draft-recovery browser test printed the following on its first run and its isolated retry. Neither run printed a failed assertion.
+
+```text
+bun test v1.3.9 (cf6cdbbb)
+
+apps/web/components/flow/reload.browser.ts:
+killed 1 dangling process
+(fail) Flow only restores unsaved work in the same account and tab [120005.77ms]
+  ^ this test timed out after 120000ms.
+
+ 0 pass
+ 1 fail
+ 178 expect() calls
+Ran 1 test across 1 file. [120.68s]
+bun test v1.3.9 (cf6cdbbb)
+
+apps/web/components/flow/reload.browser.ts:
+killed 1 dangling process
+(fail) Flow only restores unsaved work in the same account and tab [120918.81ms]
+  ^ this test timed out after 120000ms.
+
+ 0 pass
+ 1 fail
+ 148 expect() calls
+Ran 1 test across 1 file. [121.82s]
+```
+
+Calendar changes since the shared merge, before the evidence-only commit, from `git diff --stat 2730caf..79e9901`
+
+```text
+ apps/web/components/calendar/Planner.tsx    | 324 ++++++++++++++++++++-------
+ apps/web/components/calendar/Timeline.tsx   |  80 ++++---
+ apps/web/components/calendar/useDrag.ts     |  42 ++--
+ apps/web/components/calendar/useSchedule.ts | 102 +++++----
+ apps/web/components/flow/Calendar.tsx       |  63 +++---
+ apps/web/components/flow/areas/calendar.css | 133 ++++++++---
+ apps/web/lib/calendar/editEvent.ts          |  38 ++++
+ apps/web/lib/calendar/schedule.ts           |  21 +-
+ scripts/walk/calendar.ts                    | 332 +++++++++++++++++++++++++++-
+ tests/unit/wave-calendar.test.tsx           |  13 ++
+ 10 files changed, 927 insertions(+), 221 deletions(-)
+
+```
+
+Tested implementation before the evidence commit. Independent review is pending.
+
+DONE wave4/tempo-calendar 79e9901e04dc9941e49e4e7dbf620d7b064eac71
