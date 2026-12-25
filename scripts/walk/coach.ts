@@ -60,7 +60,7 @@ function direct(w: AreaWalk) {
 		return row.r;
 	};
 	const db = async (name: string, args: Record<string, unknown>) =>
-		["flow_coach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
+		["flow_coach", "flow_reach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
 	const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
 	const provider = {
 		env,
@@ -82,7 +82,9 @@ export const steps: AreaStep[] = [
 			await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
 				values(${w.user.id},${title(w)},'todo','medium',1,1)`;
 			await w.navigate("coach");
-			await w.page.getByLabel("Which task?").selectOption({ label: title(w) });
+			await w.page.getByLabel("Which task?").click();
+			await w.page.getByRole("option", { name: title(w), exact: true }).click();
+			await expect(w.page.getByLabel("Which task?")).toHaveText(title(w));
 			await w.button("I’m stuck").click();
 			assert(await step(w));
 			await fits(w);
@@ -464,6 +466,23 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(await contents(w), ["my plant gets water on Monday"]);
 			await fits(w);
 			await w.rows`update memories set deleted_at = 1 where user_id = ${w.user.id} and deleted_at is null`;
+		},
+	},
+	{
+		name: "clock line",
+		async run(w) {
+			const d = direct(w);
+			await chatOp(
+				w.user.id,
+				{ op: "ask", text: "what time is it now for me", timeZone: "Asia/Jerusalem" },
+				{ db: d.db, env: d.env, provider: d.provider, ledger: d.ledger },
+			);
+			assert(d.got.sent.includes("Now for this person:"));
+			assert(d.got.sent.includes("You do know the time."));
+			// The other areas may have left this tester a chosen zone. That one wins; the browser's is kept beside it.
+			const { chosen, timeZone, seenTimeZone } = await d.call("flow_reach", "zone", {});
+			assert.equal(seenTimeZone, "Asia/Jerusalem");
+			assert(d.got.sent.includes(`(${chosen ? timeZone : seenTimeZone}, UTC`));
 		},
 	},
 	{

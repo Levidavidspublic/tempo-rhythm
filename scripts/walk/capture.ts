@@ -189,7 +189,8 @@ export const steps: AreaStep[] = [
       };
       await walk.flow("tasks");
       await button("Measure the long wall").click();
-      await page.getByLabel("Size of the steps").selectOption("5");
+      await page.getByLabel("Size of the steps").click();
+      await page.getByRole("option", { name: "Tiny steps", exact: true }).click();
       await button("Show me steps").click();
       await page.getByText("Start here:").waitFor();
       assert.deepEqual(await checklist(), []);
@@ -234,7 +235,7 @@ export const steps: AreaStep[] = [
       assert.deepEqual(await saved(), mine);
       // Close the panel and open it again.
       await button("Close").click();
-      await expect(page.locator("dialog")).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       await button(title).click();
       await undo.waitFor();
       // A finished task keeps its Undo too.

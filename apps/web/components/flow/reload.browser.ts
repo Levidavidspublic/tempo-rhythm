@@ -1,8 +1,17 @@
 import { build } from "bun";
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { chromium, type Locator } from "@playwright/test";
 import { practice } from "../../lib/insforge/flow/practice";
+
+/** Choose in a list as a person does: press it, then press the choice. */
+const pick = async (list: Locator, value: string) => {
+  await list.click();
+  await list.page().locator(`[role=option][data-value="${value}"]`).click();
+};
+/** What the form around a list would send for it. */
+const sent = (list: Locator) =>
+  list.evaluate((el: HTMLButtonElement) => new FormData(el.form!).getAll(el.dataset.name!));
 
 test("Flow only restores unsaved work in the same account and tab", async () => {
   const built = await build({
@@ -95,9 +104,9 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       };
       const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
       const quick = page.locator("input[name=task]");
-      const field = page.locator("dialog input[name=title]");
-      const description = page.locator("dialog textarea[name=description]");
-      const submit = page.locator("dialog button[type=submit]");
+      const field = page.locator("[role=dialog] input[name=title]");
+      const description = page.locator("[role=dialog] textarea[name=description]");
+      const submit = page.locator("[role=dialog] button[type=submit]");
       await open("/tasks");
       await quick.fill("Buy camera bag");
       await open();
@@ -106,13 +115,13 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       await button("Buy camera bag").click();
       await field.fill("Buy lens case");
       await description.fill("Check the dimensions");
-      const due = page.locator("dialog input[name=due]");
-      const duration = page.locator("dialog input[name=duration]");
+      const due = page.locator("[role=dialog] input[name=due]");
+      const duration = page.locator("[role=dialog] input[name=duration]");
       await due.fill("2027-01-21");
       await duration.fill("35");
       const choices = { priority: "high", energy: "low", flex: "fixed", status: "in_progress" };
-      const option = (name: string) => page.locator(`dialog select[name=${name}]`);
-      for (const [name, value] of Object.entries(choices)) await option(name).selectOption(value);
+      const option = (name: string) => page.locator(`[role=dialog] [data-slot=select-trigger][data-name=${name}]`);
+      for (const [name, value] of Object.entries(choices)) await pick(option(name), value);
       await open();
       expect(await quick.inputValue()).toBe("");
       await button("Buy camera bag").click();
@@ -120,7 +129,8 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       expect(await description.inputValue()).toBe("Check the dimensions");
       expect(await due.inputValue()).toBe("2027-01-21");
       expect(await duration.inputValue()).toBe("35");
-      for (const [name, value] of Object.entries(choices)) expect(await option(name).inputValue()).toBe(value);
+      for (const [name, value] of Object.entries(choices)) expect(await option(name).getAttribute("data-value")).toBe(value);
+      for (const [name, value] of Object.entries(choices)) expect(await sent(option(name))).toEqual([value]);
       await button("Close").click();
       await button("Buy camera bag").click();
       expect(await field.inputValue()).toBe("Buy lens case");
@@ -128,7 +138,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       await button("Buy lens case").waitFor();
       await open();
       await button("Buy lens case").click();
-      expect(await page.locator("dialog").getByText("Discard draft").count()).toBe(0);
+      expect(await page.locator("[role=dialog]").getByText("Discard draft").count()).toBe(0);
       await field.fill("Lens size");
       const [task] = await first.client.list(first.uid, "tasks");
       await first.client.update(first.uid, "tasks", task._id, { title: "Newer saved task" });
@@ -149,38 +159,39 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       expect(await quick.inputValue()).toBe("");
       await open("/plan");
       const intention = page.locator("input[name=aim]");
-      const energy = page.locator("select[name=energy]");
+      const energy = page.locator("[data-slot=select-trigger][data-name=energy]");
       const firstTask = page.getByRole("checkbox", { name: "Newer saved task" });
-      await energy.selectOption("high");
+      await pick(energy, "high");
       await firstTask.check();
       await intention.fill("Print the first proof");
       await button("Next").click();
       expect(await intention.inputValue()).toBe("");
       await button("Previous").click();
       expect(await intention.inputValue()).toBe("Print the first proof");
-      expect(await energy.inputValue()).toBe("high");
+      expect(await energy.getAttribute("data-value")).toBe("high");
       expect(await firstTask.isChecked()).toBe(true);
       await open();
       expect(await intention.inputValue()).toBe("Print the first proof");
-      expect(await energy.inputValue()).toBe("high");
+      expect(await energy.getAttribute("data-value")).toBe("high");
+      expect(await sent(energy)).toEqual(["high"]);
       expect(await firstTask.isChecked()).toBe(true);
       await button("Discard draft").click();
       expect(await intention.inputValue()).toBe("");
       expect(await firstTask.isChecked()).toBe(false);
-      expect(await energy.inputValue()).toBe("medium");
+      expect(await energy.getAttribute("data-value")).toBe("medium");
       for (const [path, action] of [["/calendar", "Add event"], ["/plan", "Schedule block"]]) {
         await open(path);
         await button(action).click();
         await field.fill("Collect prints");
-        const start = page.locator("dialog input[type=time]").first();
+        const start = page.locator("[role=dialog] input[type=time]").first();
         const extra = page.locator(path === "/calendar" ? "input[name=endTime]" : "input[name=minutes]");
         const end = path === "/calendar" ? "13:45" : "45";
         await start.fill("13:00");
         await extra.fill(end);
-        const kind = page.locator("dialog select").first();
+        const kind = page.locator("[role=dialog] [data-slot=select-trigger]").first();
         if (path === "/plan") {
-          await kind.selectOption("task");
-          await option("link").selectOption(task._id);
+          await pick(kind, "task");
+          await pick(option("link"), task._id);
         }
         if (path === "/calendar") {
           await page.locator("input[name=start]").fill("2027-01-21");
@@ -191,8 +202,8 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         await button(action).click();
         expect(await field.inputValue()).toBe("Collect prints");
         if (path === "/plan") {
-          expect(await kind.inputValue()).toBe("task");
-          expect(await option("link").inputValue()).toBe(task._id);
+          expect(await kind.getAttribute("data-value")).toBe("task");
+          expect(await option("link").getAttribute("data-value")).toBe(task._id);
         }
         if (path === "/calendar") {
           expect(await page.getByLabel("All day").isChecked()).toBe(true);
@@ -204,12 +215,12 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         expect(await start.inputValue()).toBe("13:00");
         expect(await extra.inputValue()).toBe(end);
         await submit.click();
-        await page.locator("dialog").waitFor({ state: "hidden" });
+        await page.locator("[role=dialog]").waitFor({ state: "hidden" });
         await open();
         await button(action).click();
         expect(await field.inputValue()).toBe("");
         expect(await start.inputValue()).toBe("09:00");
-        if (path === "/plan") expect(await kind.inputValue()).toBe("focus");
+        if (path === "/plan") expect(await kind.getAttribute("data-value")).toBe("focus");
         await start.fill("17:30");
         await field.fill("Discard this");
         await button("Close").click();
@@ -217,7 +228,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         await button("Discard draft").click();
         expect(await field.inputValue()).toBe("");
         expect(await start.inputValue()).toBe("09:00");
-        if (path === "/plan") expect(await kind.inputValue()).toBe("focus");
+        if (path === "/plan") expect(await kind.getAttribute("data-value")).toBe("focus");
       }
       const text = page.locator("textarea").first();
       await open("/brain-dump");
@@ -257,21 +268,21 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       const link = page.getByRole("combobox", { name: "Link task", exact: true });
       const minutes = page.getByLabel("Minutes", { exact: true });
       await focus.fill("Select the cover");
-      await link.selectOption(task._id);
+      await pick(link, task._id);
       await minutes.fill("18");
       await open("/today");
       await open("/tracking");
       expect(await focus.inputValue()).toBe("Select the cover");
-      expect(await link.inputValue()).toBe(task._id);
+      expect(await link.getAttribute("data-value")).toBe(task._id);
       expect(await minutes.inputValue()).toBe("18");
       await button("Log minutes").click();
       await page.getByText("18 minutes total").waitFor();
       await open();
       expect(await focus.inputValue()).toBe("");
-      expect(await link.inputValue()).toBe("");
+      expect(await link.getAttribute("data-value")).toBe("");
       expect(await minutes.inputValue()).toBe("");
       await focus.fill("Review the cover");
-      await link.selectOption(task._id);
+      await pick(link, task._id);
       await button("Start focus").click();
       await button("Pause").waitFor();
       await open();

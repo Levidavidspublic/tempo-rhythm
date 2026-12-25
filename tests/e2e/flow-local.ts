@@ -68,7 +68,7 @@ async function login(name: string, lang = "en") {
 		return;
 	}
 	await page.locator(".tf input[name=name]").fill("Owner " + name);
-	await expect(page.locator(".tf select[name=locale]")).toHaveCount(0);
+	await expect(page.locator(".tf :is([name=locale], [data-name=locale])")).toHaveCount(0);
 	await page.locator(".tf button[type=submit]").click();
 	await page.locator("[data-screen=today] fieldset").waitFor();
 }
