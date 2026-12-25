@@ -1,8 +1,15 @@
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
-import { confirmDraft, verifyDraft, invalidTime, removedDraft } from "../calendar/useSchedule";
-import { Planner, DraftComparison, type EventProps } from "../calendar/Planner";
+import {
+  confirmDraft,
+  verifyDraft,
+  invalidTime,
+  removedDraft,
+  ScheduleNotice,
+  skippedTime,
+} from "../calendar/useSchedule";
+import { Planner, DraftComparison, SeparateSave, type EventProps } from "../calendar/Planner";
 import "./areas/calendar.css";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { words, zoneLabel } from "@/lib/time/words";
@@ -253,6 +260,7 @@ function EventEditor({
   const [removed, setRemoved] = useState(() => !e && !!entry?.base.title);
   const [id, setId] = useState(() => (removed ? uuid() : e?._id || entry?.inline || uuid()));
   const version = useRef(e?.updatedAt);
+  const [canSeparate, offerSeparate] = useState(false);
   const [conflict, compare] = useState<EventRow>();
   function defaults(row?: EventProps["event"]) {
     const start = row?.startDate ?? (row?.startsAtMs != null ? cal.date(row.startsAtMs) : day);
@@ -275,9 +283,14 @@ function EventEditor({
   }, [drafts, key, id, entry]);
   // Preserve the exact instant when a title-only edit falls in a repeated hour.
   function instant(day: string, time: string, original?: number | null) {
-    return original != null && day === cal.date(original) && time === cal.time(original)
-      ? original
-      : cal.at(day, time);
+    if (original != null && day === cal.date(original) && time === cal.time(original))
+      return original;
+    if (!validDay(day) || !time) return fail("validation");
+    try {
+      return cal.at(day, time);
+    } catch {
+      throw new ScheduleNotice(skippedTime);
+    }
   }
   const all = text.fields.mode === "All day";
   const finish = () => {
@@ -315,9 +328,6 @@ function EventEditor({
         onSubmit={(ev) => {
           ev.preventDefault();
           if (conflict) return;
-          const separate =
-            (ev.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "separate";
-          const writeId = separate ? uuid() : id;
           const element = ev.currentTarget;
           const d = new FormData(element);
           save(async () => {
@@ -342,32 +352,32 @@ function EventEditor({
                   : fields.endsAtMs <= fields.startsAtMs!)
             )
               return fail("validation");
-            if (separate) {
-              version.current = undefined;
-              setId(writeId);
-            }
             const creating = version.current === undefined;
             const current = await verifyDraft(
               () =>
                 version.current === undefined
-                  ? create("calendar_events", fields, writeId)
+                  ? create("calendar_events", fields, id)
                   : mock
-                    ? update("calendar_events", writeId, fields)
-                    : editEvent(uid, writeId, version.current, fields),
-              async () =>
-                (await client.list(uid, "calendar_events")).find((row) => row._id === writeId),
+                    ? update("calendar_events", id, fields)
+                    : editEvent(uid, id, version.current, fields),
+              async () => (await client.list(uid, "calendar_events")).find((row) => row._id === id),
               fields,
               version.current,
+              uid,
+              id,
               () => {
                 version.current = undefined;
+                offerSeparate(false);
                 setRemoved(true);
                 setId(uuid());
               },
               (row) => {
                 if (!creating) {
+                  offerSeparate(false);
                   compare(row);
                   return "This changed in another tab";
                 }
+                offerSeparate(true);
                 version.current = row.updatedAt;
                 return (
                   "Already saved as “" +
@@ -378,14 +388,15 @@ function EventEditor({
                 );
               }
             );
+            offerSeparate(false);
             // A length editor can reopen before the range refresh completes.
             if (!creating) acknowledge({ ...current, id: current._id, version: current.updatedAt });
-            await confirmDraft(drafts, key, writeId, element, d, async () => {
+            await confirmDraft(drafts, key, id, element, d, async () => {
               version.current = current.updatedAt;
               // Keep the live editor's defaults stable. A reopened draft compares
               // against the version we just wrote, including after a reload.
               const newer = drafts?.pages.get(key);
-              if (drafts && newer?.inline === writeId) {
+              if (drafts && newer?.inline === id) {
                 drafts.pages.set(key, {
                   ...newer,
                   base: {
@@ -431,7 +442,19 @@ function EventEditor({
               All day
             </FieldLabel>
             <div className="tiles cal-event-times" key={String(all)}>
-              <Field name="start" type="date" required label="Starts" {...text.field("start")} />
+              <Field
+                name="start"
+                type="date"
+                required
+                label="Starts"
+                value={text.fields.start}
+                onChange={(ev) => {
+                  const start = ev.target.value;
+                  text.change(
+                    !e && !all && !text.fields.endTime ? { start, end: start } : { start }
+                  );
+                }}
+              />
               {!all && (
                 <Field
                   name="startTime"
@@ -472,10 +495,16 @@ function EventEditor({
         <Button type="submit" className="primary" disabled={busy || !!conflict}>
           Save
         </Button>
-        {message.startsWith("Already saved as") && (
-          <Button type="submit" name="separate" disabled={busy}>
-            Save as a new one
-          </Button>
+        {canSeparate && (
+          <SeparateSave
+            busy={busy}
+            choose={() => {
+              version.current = undefined;
+              setId(uuid());
+              offerSeparate(false);
+              tell("");
+            }}
+          />
         )}
       </form>
       {e && !removed && !conflict && (

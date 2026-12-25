@@ -167,9 +167,30 @@ export function useSchedule(from: string, to: string) {
 
 export class ScheduleNotice extends Error {}
 
+export const skippedTime = "That time does not exist on this day. Choose another time.";
 export const invalidTime = "Check the time and length.";
 export const removedDraft = "This was removed in the meantime. Save again to add it as a new one.";
 export const checkFailed = "Couldn’t check the saved row. Your draft is still here. Try again.";
+
+// A copied tab shares the create ID but not subsequent session draft changes.
+// Keep only recent IDs, never the form contents. A definite first refusal
+// leaves no receipt, so another refusal cannot imply deletion.
+const recent = new Set<string>();
+function sentBefore(uid: string, id: string, remember = false) {
+  const key = "tempo-calendar-sent:" + uid;
+  const token = key + ":" + id;
+  if (remember) {
+    recent.add(token);
+    if (recent.size > 128) recent.delete(recent.values().next().value!);
+  }
+  try {
+    const ids = (localStorage.getItem(key) ?? "").split(",");
+    if (remember) localStorage.setItem(key, [...ids.slice(-127), id].join(","));
+    return ids.includes(id) || recent.has(token);
+  } catch {
+    return recent.has(token);
+  }
+}
 
 // A refusal can be a retry of an earlier successful write. Only a complete
 // match in this account confirms it. Transport failure proves no deletion.
@@ -178,14 +199,21 @@ export async function verifyDraft<T extends { updatedAt: number }>(
   read: () => Promise<T | undefined>,
   expected: Partial<T>,
   version: number | undefined,
+  uid: string,
+  id: string,
   removed: () => void,
   conflict: (row: T) => string
 ) {
   let refusal: unknown;
   try {
     await write();
+    if (version === undefined) sentBefore(uid, id, true);
   } catch (error) {
-    if (!["stale", "missing", "conflict", "validation"].includes(reason(error))) throw error;
+    if (!["stale", "missing", "conflict", "validation"].includes(reason(error))) {
+      if (version === undefined && ["unconfirmed", "unavailable"].includes(reason(error)))
+        sentBefore(uid, id, true);
+      throw error;
+    }
     refusal = error;
   }
   const row = await read().catch(() => {
@@ -193,6 +221,8 @@ export async function verifyDraft<T extends { updatedAt: number }>(
   });
   if (!row) {
     if (!refusal) throw new ScheduleNotice(checkFailed);
+    if (version === undefined && !sentBefore(uid, id))
+      throw new ScheduleNotice("Couldn’t save this. Check it and try again.");
     removed();
     throw new ScheduleNotice(removedDraft);
   }

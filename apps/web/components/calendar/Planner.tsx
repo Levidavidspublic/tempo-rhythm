@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type ComponentType,
 } from "react";
+import { flushSync } from "react-dom";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -37,6 +38,7 @@ import { useDrag } from "./useDrag";
 import {
   verifyDraft,
   invalidTime,
+  skippedTime,
   removedDraft,
   checkFailed,
   changedDuringSave,
@@ -105,7 +107,26 @@ export function DraftComparison({
   );
 }
 
+// Commit the choice before requestSubmit runs native constraint validation.
+// Even an invalid form must never target the original row again.
+export function SeparateSave({ choose, busy }: { choose: () => void; busy: boolean }) {
+  return (
+    <Button
+      type="button"
+      disabled={busy}
+      onClick={(event) => {
+        const form = event.currentTarget.form;
+        flushSync(choose);
+        form?.requestSubmit();
+      }}
+    >
+      Save as a new one
+    </Button>
+  );
+}
+
 type Draft = {
+  copy?: "offer" | "separate";
   existing?: Block;
   compare?: boolean;
   id: string;
@@ -319,7 +340,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     if (!draft) return;
     changeEditor();
     const keep =
-      draft.compare &&
+      (draft.compare || (draft.copy === "separate" && drafts?.pages.has(draft.key))) &&
       !window.confirm(
         "Discard your changes? Cancel keeps a draft for the next time you open this block."
       );
@@ -446,8 +467,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     offer(undefined);
     begin({ id: uuid(), at, length: 30 });
   }
-  function submit(element: HTMLFormElement, draft: Draft & { key: string }, separate: boolean) {
-    let d = draft;
+  function submit(element: HTMLFormElement, d: Draft) {
     const form = new FormData(element);
     const date = value(form, "date"),
       time = value(form, "time"),
@@ -465,7 +485,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     try {
       if (cal.date(at) !== date || cal.time(at) !== time) at = cal.at(date, time);
     } catch {
-      tell(invalidTime);
+      tell(skippedTime);
       return;
     }
     function checkTime(item: Item) {
@@ -476,17 +496,6 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     if (d.item) {
       move(d.item, at, length, false, false, checkTime);
       return;
-    }
-    if (separate) {
-      const next = { ...d, existing: undefined, id: uuid() };
-      const saved = drafts?.pages.get(d.key);
-      if (saved && drafts) {
-        saved.inline = next.id;
-        saved.base = blockBase();
-        drafts.flush();
-      }
-      edit(next);
-      d = next;
     }
     save(
       async () => {
@@ -542,7 +551,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         const read = async () =>
           (await client.list(uid, "time_blocks")).find((row) => row._id === d.id);
         const key = "calendar:" + cal.date(d.at);
-        function adopt(existing?: Block, id = d.id, compare = false) {
+        function adopt(existing?: Block, id = d.id, compare = false, copy?: Draft["copy"]) {
           const saved = drafts?.pages.get(key);
           if (!compare && saved?.inline === d.id) {
             saved.inline = id;
@@ -550,7 +559,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             drafts?.flush();
           }
           const restored = Object.fromEntries(new FormData(element)) as Record<string, string>;
-          edit((live) => (live === d ? { ...live, existing, id, compare, restored } : live));
+          edit((live) => (live === d ? { ...live, existing, id, compare, restored, copy } : live));
         }
         const row = await verifyDraft(
           async () => {
@@ -582,9 +591,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           read,
           { ...details, localDate: local.date },
           d.existing?.updatedAt,
+          uid,
+          d.id,
           () => adopt(undefined, uuid()),
           (current) => {
-            adopt(current, d.id, !!d.existing);
+            adopt(current, d.id, !!d.existing, d.existing ? undefined : "offer");
             return d.existing
               ? "This changed in another tab"
               : "The block was already saved as “" +
@@ -937,11 +948,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               }}
               onSubmit={(e) => {
                 e.preventDefault();
-                submit(
-                  e.currentTarget,
-                  draft,
-                  (e.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "separate"
-                );
+                submit(e.currentTarget, draft);
               }}
             >
               {draft.restored && !draft.existing && !message && (
@@ -982,10 +989,21 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               <Button disabled={busy} type="submit" className="primary">
                 {draft.task ? "Yes, schedule it" : "Save"}
               </Button>
-              {message.startsWith("The block was already saved") && (
-                <Button type="submit" name="separate" disabled={busy}>
-                  Save as a new one
-                </Button>
+              {draft.copy === "offer" && (
+                <SeparateSave
+                  busy={busy}
+                  choose={() => {
+                    const id = uuid();
+                    const saved = drafts?.pages.get(draft.key);
+                    if (saved && drafts) {
+                      saved.inline = id;
+                      saved.base = blockBase();
+                      drafts.flush();
+                    }
+                    edit({ ...draft, existing: undefined, id, copy: "separate" });
+                    tell("");
+                  }}
+                />
               )}
               {draft.item?.localDate && (
                 <Button onClick={() => go("plan", draft.item?.localDate)}>Open in Plan</Button>
