@@ -182,7 +182,12 @@ function OneProject({
         await saveTask(hold.live, task._id, versionOf(task._id, task.updatedAt), patch);
         await hold.reload();
       } catch (error) {
-        setNote("Could not save. The card is back where it was.");
+        const stale = error && typeof error === "object" && "code" in error && error.code === "stale";
+        setNote(
+          stale
+            ? "Another tab changed this. The card is back where it was."
+            : "Could not save. The card is back where it was."
+        );
         await hold.reload();
         throw error;
       }
