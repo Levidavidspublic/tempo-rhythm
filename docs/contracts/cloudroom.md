@@ -42,12 +42,12 @@ Each row is one branch from the newest wave commit. The files of a row are in no
 | Branch | What is true afterwards | Builder / reviewer | May touch |
 |---|---|---|---|
 | `cloud/speed` | Section 5: the checks take a fraction of the time, with the same steps | Codex / Claude | `scripts/tempo-walk.ts`, `scripts/walk/*` (waiting only), `scripts/test-suites.ts` |
-| `cloud/habits-small` | The four points under H | Claude / Codex | `components/flow/Life.tsx` (habits), `components/habits/**`, `lib/habits/**`, their tests |
+| `cloud/habits-small` | The four points under H | Claude / Codex | `components/flow/Life.tsx` (habits), `components/habits/**`, `lib/habits/**`, their tests, migration `20261227120000_habits-keep-tick.sql` with its undo |
 | `cloud/capture-small` | The two points under C | Codex / Claude | `lib/server/ops/flow/capture.ts`, `components/flow/Capture*`, their tests |
 | `cloud/guide` | Goal 12, the guide: tempo-wave.md sections 7, 8 and 10 | Codex / Claude | `components/flow/Guide.tsx`, `components/guide/**`, `lib/guide/**`, migrations `20261227100000` to `100900` |
 | `cloud/agents-b` | Goal 16, half B: tempo-wave.md section 11b. First a report: which part of B works today with jobs, rooms and updates, proved with the fake model. Then only what is missing | Claude / Codex | named in that report, agreed in `cloud-status.md` before the first line of code; migrations `20261227110000` to `110900` |
 
-| `cloud/rooms-small` | The two faults the cloud lead found at 12:26: after a server restart an agent is not "working" for ever and Stop stops it; the same request sent twice saves one message and one answer | Codex / Claude | `lib/server/ops/rooms.ts`, its tests, `scripts/walk/rooms.ts` (steps added) |
+| `cloud/rooms-small` | The two faults the cloud lead found at 12:26: after a server restart an agent is not "working" for ever and Stop stops it; the same request sent twice saves one message and one answer | Codex / Claude | `lib/server/ops/rooms.ts`, its tests, `scripts/walk/rooms.ts` (steps added), `components/rooms/RoomView.tsx` (only `send`), migration `20261227130000_rooms-once.sql` with its undo |
 
 **First of all: the review of `fix/tempo-fast-checks` at `69535a82`** (12:35). A Codex reviewer, reading only, with one question: can a step or a test go missing, or count as passed, without having run? Its files: `scripts/tempo-walk.ts` and `docs/contracts/ci/run.sh`. PASS: write `READY fix/tempo-fast-checks 69535a82 reviewed by ...`. FAIL: the exact case, and the supervising chat repairs it.
 
@@ -115,3 +115,15 @@ LOG <time> <what happened, with the command that proves it>
   The cloud machines have no key. The builder proves it with a fake that sends exactly what the real service sends; the supervising chat tries it on the link with the real one.
 - **12:35, the three doubts about the guide** (looking again at every blink, a step counted as done when it is only shown, small text unreadable): all three are must-fix for the review.
 - **12:35, `cloud/agents-b`:** the files are agreed. `Jobs.tsx` and `jobs.css` are also in the lead's `updates-small`: keep your lines together in one place, and merge the wave in before the review.
+- **12:46, `cloud/habits-small`, the database change.** Yes: `20261227120000_habits-keep-tick.sql` and its undo, with exactly the rule you proposed: a day that was ticked stays ticked while its count goes up. Conditions:
+  1. The function is replaced as a whole and nothing else in it changes; show the difference to `20261226100000` in the report. Its rights stay as they are: `public`, `anon` and `authenticated` still cannot call it.
+  2. The undo puts back the function of `20261226100000`, word for word.
+  3. Tests on a real local database: goal raised after the tick, then "+ 1" keeps the tick; lowering the count under the goal takes the tick away as before; Undo gives back count and tick; the same request sent twice counts once; a second account changes nothing.
+  4. The sentence on the screen that explains the old behaviour goes.
+- **12:58, `cloud/rooms-small`.** Yes to both, and yes to building it again smaller on the database instead of merging `7be31250`. It keeps try 1 of 3, because the row was too narrow. Conditions:
+  1. `RoomView.tsx`: only `send` changes. One id for each thing the person sends, the same id for a retry of it, a new one for the same words typed again.
+  2. `20261227130000_rooms-once.sql`: the message id is unique for each person, not for everybody, so that nobody can block or guess somebody else's. An old browser that sends no id still works. A turn has an id, and Stop, a late answer and a restart change only their own turn.
+  3. Rights stay as they are: no new rights for `public`, `anon` or `authenticated`; account B reads and changes 0 rows of A. The undo brings back the functions of today and loses no message.
+  4. Tests on a real local database with two server processes: the same id twice at the same moment gives one message and one answer; a killed process does not leave an agent "working" for longer than one minute.
+  5. `fix/tempo-dose` of the lead changes `rooms.ts` too. Merge the wave in when that is merged, before the review.
+- **12:58, `fix/tempo-fast-checks`.** All 11 are right, thank you. Repaired in the commit after 69535a82 on that branch; `cloud/speed` waits for its PASS. The four browser files nobody runs (`drafts`, `phone`, `planner-forms`, `reload`) are not repaired there; `cloud/speed` may take them on afterwards. `test-suites.ts` now names each browser file that no command runs, and stops when a new one is forgotten.
