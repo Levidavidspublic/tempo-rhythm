@@ -3,14 +3,14 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 14:37  STATE building
+UPDATED 2026-12-25 14:38  STATE building
 CREDITS 2805 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe after three tries: final look by Claude Opus 5.6 FAIL 3, faults and a way on below. Walk 26 PASS 0 FAIL
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7 after three tries: final look by Codex gpt-6.3-astra FAIL 8, faults and a way on below. Walk 96 PASS 0 FAIL
-  cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS; review 1 by Opus 5.6 running  try 1 of 3
+  cloud/rooms-small    e9bd754c review 1 by Claude Opus 5.6 FAIL 4, all new; being repaired (Codex gpt-6.3-astra)  try 2 of 3
   cloud/speed          waits for the PASS of fix/tempo-fast-checks
   fix/tempo-fast-checks  ec7ac90d last look FAIL 3 (Codex gpt-6.3-astra), all small, one of them new; below
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
@@ -48,6 +48,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+14:38 rooms-small e9bd754c FAIL 4: the result of an approved job is lost when the person asks something else meanwhile; a second question ends the first without a word; the same words typed again are swallowed after a lost receipt; the line that an agent was removed is gone. Also a deadlock between room() and flow_rooms in a tiny window. Held: one message and one answer over two processes, offline 54 s after a kill, rights, account B, migration and undo twice, 160 tests
+14:38 DECISION rooms-small, inside its own migration (your rule of 13:00): an agent may have several open turns, each with its own lease, so that a new question never ends an older one, and the result of a job that ran is always written. No row of a person changes, rights stay, the undo and a test on a real local database come with it
 14:37 guide abc458b4 FAIL 3, its three tries are used, so it is PARKED. Seeing, answering, watching, cost and privacy held; the guard for secrets is a list of word patterns and will not get right by more patterns
 14:35 agents-b 0a953404 FAIL 8, its three tries are used, so it is PARKED. The normal way of the feature held; what is left are changes of the database while people work, and three small things
 14:29 fix/tempo-dose is not in the wave at 14:30, so the three reviews started as agreed: rooms-small and guide by Opus 5.6, agents-b by Codex gpt-6.3-astra, all in my own machine
