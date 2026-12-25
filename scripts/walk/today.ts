@@ -1170,12 +1170,19 @@ export const steps: AreaStep[] = [
       const { date } = suggestionClocks.get(page)!;
       await rows`update day_plans set mood=4,mode='normal' where user_id=${user.id} and local_date=${date}`;
       const [habit] = await rows`insert into habits(user_id,name,cadence,created_at,updated_at) values(${user.id},${"Stretch" + width},'daily',1,1) returning id`;
+      // Earlier fixtures were due at midnight in a different zone. They may all be left over here.
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,do_on,created_at,updated_at)
+        values(${user.id},${"Read a page " + width},'todo','high',${date},1,1) returning id`;
       await page.route("**/api/flow/habits", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
-      await flow("today").catch(() => {});
-      await expect(page.locator(".today-rest").getByRole("alert")).toContainText("Could not load habits.");
-      await expect(page.locator(".today-three li").first()).toBeVisible();
-      await expect(page.locator(".today-day")).toBeVisible();
-      await page.unroute("**/api/flow/habits");
+      try {
+        await flow("today").catch(() => {});
+        await expect(page.locator(".today-rest").getByRole("alert")).toContainText("Could not load habits.");
+        await expect(page.locator(".today-three li").first()).toBeVisible();
+        await expect(page.locator(`[data-task="${task.id}"]`)).toHaveCount(1);
+        await expect(page.locator(".today-day")).toBeVisible();
+      } finally {
+        await page.unroute("**/api/flow/habits");
+      }
       await page.locator(".today-rest").getByRole("button", { name: "Reload", exact: true }).click();
       await expect(page.locator(".today-rest").getByText("Stretch" + width, { exact: true })).toBeVisible();
       await expect(page.locator(".today-rest").getByRole("alert")).toHaveCount(0);

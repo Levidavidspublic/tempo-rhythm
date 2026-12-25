@@ -497,13 +497,10 @@ export const steps: AreaStep[] = [
       const { page, width } = walk;
       await page.reload();
       await walk.flow("today");
-      await expect(
-        page
-          .getByRole("button", { name: "Buy tape " + width, exact: true })
-          .or(page.getByRole("button", { name: "Cover the floor " + width, exact: true }))
-          .or(page.getByRole("button", { name: "Measure the wall " + width, exact: true }))
-          .first()
-      ).toBeVisible();
+      // Today's task control is a named checkbox. All three new rows must be reachable.
+      for (const title of ["Buy tape ", "Cover the floor ", "Measure the wall "]) {
+        await expect(page.getByRole("checkbox", { name: title + width, exact: true })).toBeVisible();
+      }
       const { rows, user } = walk;
       const [tape] = await rows`select status from tasks where user_id = ${user.id} and title = ${"Buy tape " + width}`;
       const [floor] = await rows`select status from tasks where user_id = ${user.id} and title = ${"Cover the floor " + width}`;
