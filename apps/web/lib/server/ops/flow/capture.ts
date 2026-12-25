@@ -5,7 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { asksAboutDose, doseSentence, guardDoseLine, isDoseTask, timesIn } from "../../../ai/dose";
+import { doseSentence, doseTalk, isMedicineTask, isQuote, saysMedicine } from "../../../ai/dose";
 import { ProviderError } from "../../../ai/provider";
 import {
   fail,
@@ -197,30 +197,36 @@ const compact = (fields: Record<string, unknown>) =>
 
 const sureness = (raw: Record<string, unknown>) => (typeof raw.confidence === "number" ? raw.confidence : 0.7);
 
-/** Words about a late or changed dose are kept as a note, never as something to do. */
-function doseNote(quote: string): ProposalItem {
+/** Words about a dose that is not as planned are kept as a note, never as something to do. */
+function doseNote(quote: string): ProposalItem | null {
+  const kind = doseTalk(quote);
+  if (!kind) return null;
   const title = words(quote, 200);
   return {
     kind: "page", title, payload: { title, body: quote, pageType: "plain" }, confidence: 0.7,
-    why: `${said(quote)} ${doseSentence(quote)}`,
+    why: `${said(quote)} ${doseSentence(kind, quote)}`,
   };
 }
+/** Does the person name a time in numbers that is still to come today? */
+const stillToCome = (quote: string, now: string) =>
+  [...quote.matchAll(/(?<!\d)(\d{1,2})(?::(\d\d))? ?(pm)?(?!\d)/gi)].some(([, h, m = "00", pm]) =>
+    `${String(Number(h) + (pm && Number(h) < 12 ? 12 : 0)).padStart(2, "0")}:${m}` > now);
 
 /** One checked item. An event without a day it can happen on becomes a task, so it is never dropped. */
 function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext): ProposalItem {
   const { cal, today, projects } = ctx;
-  if (asksAboutDose(quote)) return doseNote(quote);
+  const note = doseNote(quote);
+  if (note) return note;
   const given = words(raw.title, 200) || words(quote, 200);
-  const title = guardDoseLine(given, { said: quote }) === given ? given : words(quote, 200);
-  // A dose stands at the time that the person wrote, and not on today when that time has passed.
-  const dose = isDoseTask(quote) || isDoseTask(title);
-  const times = timesIn(quote);
-  const [hours, mins] = cal.time(Date.now()).split(":").map(Number);
-  const start = !dose || times.some((t) => timesIn(`at ${String(raw.start)}`).includes(t)) ? raw.start : null;
+  // The person's own words stay. The AI's words about a medicine do not, and neither does a time that they did not write.
+  const title = saysMedicine(given, quote) && !isQuote(given, quote) ? words(quote, 200) : given;
+  const medicine = isMedicineTask(quote);
+  const toCome = stillToCome(quote, cal.time(Date.now()));
+  const start = medicine && !(toCome && quote.includes(String(raw.start))) ? null : raw.start;
   const confidence = Math.min(1, sureness(raw));
   const base = { title, confidence, why: said(quote) };
   const asked = readDay(raw.day, today);
-  const day = dose && asked === today && times.some((t) => t <= hours * 60 + mins) ? null : asked;
+  const day = medicine && asked === today && !toCome ? null : asked;
   if (raw.kind === "note")
     // The page holds the person's own words, not the AI's version of them.
     return { ...base, kind: "page", payload: { title, body: quote, pageType: "plain" } };
@@ -282,7 +288,7 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     const spans = raw ? locate(text, raw.quote) : [];
     if (!raw || !spans.length) continue;
     about = true;
-    if (sureness(raw) < SURE) {
+    if (sureness(raw) < SURE && !doseTalk(text.slice(spans[0].start, spans[0].end))) {
       loose.push(...spans);
       continue;
     }
@@ -322,8 +328,7 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     return {
       items: lines.slice(0, MAX_CARDS).map((line): ProposalItem => {
         const title = words(line.text, 200);
-        if (asksAboutDose(line.text)) return doseNote(line.text);
-        return { kind: "task", title, payload: { title }, confidence: SURE, why: said(line.text) };
+        return doseNote(line.text) ?? { kind: "task", title, payload: { title }, confidence: SURE, why: said(line.text) };
       }),
       later: lines.slice(MAX_CARDS).map((line) => line.text),
     };
@@ -346,21 +351,11 @@ export function readSteps(answer: string): { steps: BreakStep[]; firstStep: stri
   return steps.length ? { steps, firstStep: words(data?.first_tiny_step, 300) || steps[0].text } : null;
 }
 
-/** The steps without one that says to take a dose. The task's own words are the person's, and stay. */
-function safeSteps(found: { steps: BreakStep[]; firstStep: string }, title: string, own: string[]) {
-  const talk = { said: title, own };
-  const fixed = doseSentence(title);
-  const safe = (text: string) => guardDoseLine(text, talk);
-  const steps: BreakStep[] = [];
-  for (const step of found.steps) {
-    const text = safe(step.text);
-    if (text !== fixed || !steps.some((s) => s.text === fixed)) steps.push({ ...step, text });
-  }
-  if (asksAboutDose(own.join("\n")) && !steps.some((s) => s.text.includes(fixed))) {
-    if (steps.length === MAX_CARDS) steps.pop();
-    steps.push({ text: fixed, minutesLow: 1, minutesHigh: 2 });
-  }
-  return { steps, firstStep: safe(found.firstStep) };
+/** The steps that do not speak of a medicine. Null when none is left. */
+function safeSteps(found: { steps: BreakStep[]; firstStep: string } | null, said: string) {
+  const steps = found?.steps.filter((step) => !saysMedicine(step.text, said)) ?? [];
+  if (!found || !steps.length) return null;
+  return { steps, firstStep: saysMedicine(found.firstStep, said) ? steps[0].text : found.firstStep };
 }
 
 /** One answer from the AI, inside the daily budget. A person's own key is used when it has the model. */
@@ -531,8 +526,6 @@ async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
   ].join("\n");
   const { items, later } = readSplit(await think(db, u, system, text, 6000), text, { cal, today, projects });
   // Consume each waiting id at most once, even for two identical lines.
-  // Words about a late dose that got no card still get the sentence.
-  if (asksAboutDose(text) && !items.some((item) => item.why?.includes(doseSentence(text)))) later.push(doseSentence(text));
   const pending = await waiting(db, u, from);
   const unused = [...pending];
   const fresh: ProposalItem[] = [];
@@ -564,8 +557,7 @@ async function breakDown(db: Rpc, u: string, input: Input) {
     JSON.stringify({ title, description: words(task.description, 4000), steps: has }),
     3000
   );
-  const own = [title, String(task.description ?? ""), ...has];
-  const out = safeSteps(readSteps(answer) ?? fail("unavailable"), title, own);
+  const out = safeSteps(readSteps(answer), [title, task.description ?? ""].join("\n")) ?? fail("unavailable");
   // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };
   for (const { id } of await waiting(db, u, from)) await flowSql(db, "flow_proposal", u, "reject", { id });

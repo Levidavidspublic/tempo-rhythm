@@ -509,17 +509,24 @@ export const steps: AreaStep[] = [
 					return Response.json({ choices: [{ message: { content: answer } }], usage: {} });
 				},
 			};
-			await chatOp(w.user.id, { op: "ask", text: said }, { db: d.db, env: d.env, provider, ledger: d.ledger });
+			const ask = (text: string) => chatOp(w.user.id, { op: "ask", text }, { db: d.db, env: d.env, provider, ledger: d.ledger });
+			// Another question reaches the model, with the rule, and the order in its answer goes.
+			const other = await ask("I take my medication at 8. What should I do first?");
 			assert(rule.includes("never tell the person to take, skip, double"));
+			assert("text" in other && other.text === "Then open the lighthouse report.");
+			// This one does not reach it at all.
+			rule = "";
+			await ask(said);
+			assert.equal(rule, "");
 			await newChat(w);
 			await w.page.reload();
 			await w.button("Your chats").click();
 			await w.page.locator(`button[title="${said}"]`).first().click();
-			await expect(answers(w).last()).toContainText("I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. Then open the lighthouse report.");
+			await expect(answers(w).last()).toContainText("I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. I can help with the rest of your day. What else is on it?");
 			await expect(w.page.getByText("do that first")).toHaveCount(0);
 			await fits(w);
 			const step = await w.api("coach", "stuck", { text: "I missed my pill" });
-			assert.equal(step.data.firstStep, "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.");
+			assert.equal(step.data.firstStep, "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.\nI can help with the rest of your day. What else is on it?");
 		},
 	},
 	{

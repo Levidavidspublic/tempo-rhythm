@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import "../../../ai/fakes/today";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { guardDoseLine, isDoseTask, isDoseTime } from "../../../ai/dose";
+import { isMedicineTask, saysMedicine } from "../../../ai/dose";
 import { isFakeMode } from "../../../ai/provider";
 import { calendar } from "../../../insforge/flow/dates";
 import { type Input, type Rpc, rpc } from "../connect";
@@ -28,7 +28,7 @@ export function choices(text: string, ids: string[]): Picked[] {
   }
 }
 
-/** The tasks of the day that a suggestion may name. A dose is never one: it has its own time, or none. */
+/** The tasks of the day that a suggestion may name. A medicine is never one. */
 async function openTasks(db: Rpc, u: string, args: Input) {
   const day = await flowSql(db, "flow_today", u, "open_day", args) as {
     tasks: { id: string; title: string; dueAt: number | null; timeEstimate: number | null }[];
@@ -37,8 +37,10 @@ async function openTasks(db: Rpc, u: string, args: Input) {
   };
   if (calendar(day.plan.timezone).date() !== args.date || day.plan.mode === "small") return [];
   const taken = new Set(day.blocks.filter(b => b.status !== "skipped").map(b => b.taskId));
-  return day.tasks.filter(t => !taken.has(t.id) && !isDoseTask(t.title)).slice(0, 40);
+  return day.tasks.filter(t => !taken.has(t.id) && !isMedicineTask(t.title)).slice(0, 40);
 }
+
+const ROOM = "There is room here, with a little time to pause.";
 
 async function pickTasks(db: Rpc, u: string, args: Input) {
   const tasks = await openTasks(db, u, args);
@@ -61,21 +63,20 @@ No dates, clock times, blame or pressure.` },
       resolveUserEndpoint: userEndpointResolver(db, process.env),
     },
   });
-  return choices(text, tasks.map(t => t.id)).map(pick => ({ ...pick, why: guardDoseLine(pick.why) }));
+  return choices(text, tasks.map(t => t.id)).map(pick => (saysMedicine(pick.why) ? { ...pick, why: ROOM } : pick));
 }
 
-type Card = { id: string; title: string; payload?: { startMinute?: unknown } };
-const isWrongDose = ({ title, payload }: Card) => isDoseTask(title) && !isDoseTime(title, payload?.startMinute);
+type Card = { id: string; title: string };
 
 /**
- * SQL fills free time with any open task, so it can put "medication at 8" in the afternoon. Such a card is taken back
- * before anyone sees it, and the free place goes to another task once.
+ * SQL fills free time with any open task, also "medication at 8". Such a card is taken back before
+ * anyone sees it. When that fails, withoutMedicineCards in proposals.ts leaves it out of the list.
  */
 async function withoutDoses(db: Rpc, u: string, args: Input) {
   const suggest = async (a: Input) => {
     const out = await flowSql(db, "flow_today", u, "suggest_day", a);
     const cards = Array.isArray(out.proposals) ? (out.proposals as Card[]) : [];
-    const wrong = cards.filter(isWrongDose);
+    const wrong = cards.filter(card => isMedicineTask(card.title));
     for (const { id } of wrong) await flowSql(db, "flow_proposal", u, "reject", { id }).catch(() => {});
     return { out: { ...out, proposals: cards.filter(card => !wrong.includes(card)) }, wrong };
   };
@@ -85,7 +86,7 @@ async function withoutDoses(db: Rpc, u: string, args: Input) {
   const others = await openTasks(db, u, rest).catch(() => []);
   if (!others.length) return first.out;
   const picks = others.slice(0, 3).map(({ id, timeEstimate }) => ({
-    id, minutes: Math.min(60, Math.max(5, timeEstimate ?? 25)), why: "There is room here, with a little time to pause.",
+    id, minutes: Math.min(60, Math.max(5, timeEstimate ?? 25)), why: ROOM,
   }));
   return (await suggest({ ...rest, picks })).out;
 }

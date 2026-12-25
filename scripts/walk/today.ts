@@ -889,7 +889,7 @@ export const steps: AreaStep[] = [
       const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
       const cal = calendar(zone);
       const date = cal.date();
-      const title = "Take medication at 8 " + width;
+      const title = "Take my allergy pill at 8 " + width;
       const from = "today:" + date;
       for (const { id } of await rows`select id from flow_proposals
         where user_id=${user.id} and from_id=${from} and status='pending'`)

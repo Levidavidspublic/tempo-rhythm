@@ -4,7 +4,7 @@
 // User edits win (see lib/rooms/brief.ts). Writes use the brief's version, so two writers never
 // overwrite each other: on a clash we read the newest brief and apply again.
 // The owner id `u` only ever comes from the server session.
-import { guardDoseLine } from "../../ai/dose";
+import { saysMedicine } from "../../ai/dose";
 import { isFakeMode } from "../../ai/provider";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../ai/provider";
 import {
@@ -107,16 +107,17 @@ export function briefPrompt(
   ];
 }
 
-/** No line that the model adds to a brief says what to do with a dose. What people wrote themselves stays. */
-function withoutDose(patch: BriefPatch | null, said: string[]): BriefPatch | null {
+/** No line that the model adds to a brief speaks of a medicine (lib/ai/dose.ts). */
+function withoutDose(patch: BriefPatch | null, said: string): BriefPatch | null {
   if (!patch) return null;
-  const safe = (text: string) => guardDoseLine(text, { said: said.at(-1), own: said });
+  const { purpose, roles, decisions_add, questions_add, ...rest } = patch;
+  const may = (text: string) => !saysMedicine(text, said);
   return {
-    ...patch,
-    ...(patch.purpose && { purpose: safe(patch.purpose) }),
-    ...(patch.roles && { roles: Object.fromEntries(Object.entries(patch.roles).map(([who, duty]) => [who, safe(duty)])) }),
-    ...(patch.decisions_add && { decisions_add: patch.decisions_add.map(safe) }),
-    ...(patch.questions_add && { questions_add: patch.questions_add.map(safe) }),
+    ...rest,
+    ...(purpose && may(purpose) && { purpose }),
+    ...(roles && { roles: Object.fromEntries(Object.entries(roles).filter(([, duty]) => may(duty))) }),
+    ...(decisions_add && { decisions_add: decisions_add.filter(may) }),
+    ...(questions_add && { questions_add: questions_add.filter(may) }),
   };
 }
 
@@ -138,7 +139,7 @@ export async function autoPatchBrief(
       maxTokens: 400,
       messages: briefPrompt(before, messages),
     });
-    const said = messages.filter((m) => m.from === "human").map((m) => m.text);
+    const said = messages.filter((m) => m.from === "human").map((m) => m.text).join("\n");
     const patch = withoutDose(parseBriefPatch(out.text), said);
     if (!patch) return { changed: false, brief: before };
     if (!applyAutoPatch(before, patch).changed) return { changed: false, brief: before };

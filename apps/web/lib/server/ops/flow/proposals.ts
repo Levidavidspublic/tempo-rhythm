@@ -11,6 +11,7 @@ import {
   type ProposalSource,
   reason,
 } from "../../../insforge/flow/contract";
+import { isMedicineTask } from "../../../ai/dose";
 import { readBodyLimited } from "../../read-body";
 import { type Input, owner, type Rpc, reply, rpc } from "../connect";
 
@@ -40,6 +41,21 @@ export async function propose(
     from: input.from,
   });
   return out as { proposals: Proposal[] };
+}
+
+/** A suggested time for a medicine, that SQL made and that could not be taken back. Plan and Today never see it. */
+const isMedicineCard = ({ kind, status, title, from }: Proposal) =>
+  kind === "block" && status === "pending" && from?.area === "coach" && !!from.id?.startsWith("today:") && isMedicineTask(title);
+
+/** The decisions of a person. Such a card is left out of the list, and accepting it is refused. */
+async function decide(db: Rpc, u: string, decision: string, input: Input, day: boolean) {
+  if (decision === "accept" && day) {
+    const { proposals } = await flowSql(db, "flow_proposal", u, "list", { status: "pending" });
+    if (Array.isArray(proposals) && proposals.some((p: Proposal) => p.id === input.id && isMedicineCard(p))) return fail("stale");
+  }
+  const out = await flowSql(db, "flow_proposal", u, decision, input);
+  if (decision !== "list" || !Array.isArray(out.proposals)) return out;
+  return { ...out, proposals: out.proposals.filter((p: Proposal) => !isMedicineCard(p)) };
 }
 
 const DECISIONS = new Set(["list", "accept", "reject", "undo"]);
@@ -90,7 +106,7 @@ export async function flowRoute(
     if (op.startsWith("proposals.")) {
       const decision = op.slice("proposals.".length);
       if (!DECISIONS.has(decision)) return refuse("validation");
-      return reply(await flowSql(db, "flow_proposal", u, decision, input));
+      return reply(await decide(db, u, decision, input, new URL(request.url).pathname.endsWith("/today")));
     }
     return reply(await area({ u, op, input, db }));
   } catch (error) {

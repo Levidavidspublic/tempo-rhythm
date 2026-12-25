@@ -1,7 +1,8 @@
 import { chatWithBudget, rpcLedger } from "../ai/budget";
 import { userEndpointResolver } from "../ai/byok";
-import { type DoseTalk, guardDose, guardDoseLine } from "../ai/dose";
-import { minuteOf, personClock, withFreshClock, workClock } from "../ai/now";
+import { wholeSentences } from "../ai/cut";
+import { doseSentence, doseTalk, leaveMedicine, saysMedicine, withoutMedicine } from "../ai/dose";
+import { personClock, withFreshClock, workClock } from "../ai/now";
 import { fail } from "../insforge/flow/contract";
 import type { Input, Rpc } from "../server/ops/connect";
 
@@ -26,20 +27,10 @@ function answer(value: unknown, limit: number) {
   return value.trim();
 }
 
-/** What a job is about, for the check on doses. */
-const talkOf = ({ goal, doneWhen, results, timeZone, zoneKnown }: Work): DoseTalk => ({
-  said: [goal, doneWhen].filter(Boolean).join("\n"),
-  earlier: results,
-  now: minuteOf(workClock(timeZone, zoneKnown)),
-});
-/** The checked text, inside the length that the database takes. The fixed sentence is never what is cut. */
-function checked(text: string, work: Work, limit: number) {
-  const talk = talkOf(work);
-  const out = guardDose(text, talk);
-  if (out.length <= limit) return out;
-  // Only what the check added can be too much. Leave out as many of the last words, and add it again.
-  return guardDose(text.slice(0, limit - 2 * (out.length - text.length)).trimEnd(), talk).slice(0, limit);
-}
+const saidOf = ({ goal, doneWhen }: Work) => [goal, doneWhen].filter(Boolean).join("\n");
+/** A result or a page without what speaks of a medicine (lib/ai/dose.ts). It is never empty. */
+const checked = (text: string, work: Work) =>
+  withoutMedicine(text, { said: saidOf(work), page: "" }) || leaveMedicine(saidOf(work));
 
 export function parsePlan({ steps }: Input) {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 5) return fail("unavailable");
@@ -130,7 +121,7 @@ export async function workStep(db: Rpc, work: Work) {
     { goal, doneWhen, limitation: work.limitation, plan, results, current: plan[results.length], sources: context.hits },
     () => workClock(work.timeZone, work.zoneKnown)
   );
-  return checked(answer(step.result, 6000), work, 6000);
+  return checked(answer(step.result, 6000), work);
 }
 
 export async function mergeJob(db: Rpc, work: Work) {
@@ -145,8 +136,15 @@ export async function mergeJob(db: Rpc, work: Work) {
   );
   if (review.complete === false) {
     const reason = typeof review.reason === "string" ? review.reason.trim() : "";
-    return { reason: reason && reason.length <= 300 ? guardDoseLine(reason, talkOf(work)) : "The draft doesn’t meet the goal yet." };
+    return { reason: reason && reason.length <= 300 && !saysMedicine(reason, saidOf(work)) ? reason : "The draft doesn’t meet the goal yet." };
   }
   if (review.complete !== true) return fail("unavailable");
-  return { body: checked(answer(review.body, 12000), work, 12000) };
+  const page = checked(answer(review.body, 12000), work);
+  const dose = doseTalk(saidOf(work));
+  if (!dose) return { body: page };
+  // The page begins with Tempo's own sentence. For an emergency there is nothing else on it.
+  const fixed = doseSentence(dose, saidOf(work));
+  if (dose === "emergency" || page === leaveMedicine(saidOf(work))) return { body: fixed };
+  const rest = `${fixed}\n\n${page}`;
+  return { body: rest.length > 12000 ? wholeSentences(rest.slice(0, 12000)) : rest };
 }

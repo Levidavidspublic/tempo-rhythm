@@ -27,11 +27,11 @@ import {
   parseCoachContext,
   splitMemory,
 } from "../../ai/coach-memory";
-import { type StuckTask, stuckTurn } from "../../ai/coach-stuck";
+import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { guardDose, guardDoseLine } from "../../ai/dose";
-import { safeStepReply, safeStuckStep } from "../../ai/stuck-dose";
-import { minuteOf, personClock, withFreshClock } from "../../ai/now";
+import { doseReply, doseTalk, isQuote, leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
+import { stuckOnMedicine, withoutMedicineLines } from "../../ai/stuck-dose";
+import { personClock, withFreshClock } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -317,6 +317,8 @@ export async function chatOp(
     ids = saved.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null));
   }
   const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
+  // Only what the person wrote, also in turns that the AI no longer gets.
+  const theirs = history.filter((turn) => turn.role === "user").map((turn) => turn.content);
   history = await cleanHistory(u, history, ids, deps, guard);
   const clockNow = personClock(deps.db, u, a.timeZone);
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
@@ -333,21 +335,27 @@ export async function chatOp(
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   const cards = a.cards === true;
-  // The person's own words, for the check on doses: what they said, saved and wrote before.
-  const own = history.filter((turn) => turn.role === "user").map((turn) => turn.content);
-  let line = "";
-  const stuck = stuckTurn(text, history);
-  if (stuck) {
-    out = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
+  /** What an answer without any words says instead. */
+  let nothing = didNotCome(text);
+  const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
+  const dose = doseTalk(text, theirs);
+  const stuck = dose ? null : stuckTurn(text, history);
+  if (dose) {
+    // Tempo answers this itself: no model, no card, no cost.
+    out = tempo;
+    memory.text = doseReply(dose, text);
+  } else if (stuck) {
+    out = tempo;
     const given: Record<string, unknown> = await flowSql(deps.db, "flow_coach", u, "stuck", {
       text: stuck.text.slice(0, 4000),
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
-    const step = await safeStuckStep({ ...stuck, task, dial: readDial(given.dial), now: clockNow }, async (messages) => {
+    const own = stuckOnMedicine(stuck.text, task);
+    const step = own ? null : await stuckStep({ ...stuck, task: withoutMedicineLines(task), dial: readDial(given.dial), now: clockNow }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
-    memory.text = safeStepReply(step);
+    memory.text = own ?? stepReply(step as NonNullable<typeof step>);
   } else {
     // P09: sources that match the question. A failed search just means no sources.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
@@ -367,9 +375,7 @@ export async function chatOp(
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
     found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
-    own.push(...known.memories.map((m) => m.content), ...known.tasks.map((t) => t.title));
     const clock = await clockNow();
-    line = clock;
     const system = [
       SYSTEM,
       clock,
@@ -391,20 +397,25 @@ export async function chatOp(
       if (e instanceof BudgetError) return { error: e.message, code: "budget" };
       return { error: plainError(e), code: "provider" };
     }
-    memory = splitMemory(out.text, known.memories, cards ? text : "");
-    memory.text = withoutOpenCard(memory.text);
-    // Nothing came: nothing is remembered from it either.
-    if (!hasWords(memory.text)) memory = { text: "", items: [], forget: [] };
-    // Before anything is shown or saved: no answer, card or proposed fact says what to do with a dose.
-    const talk = { said: text, earlier: history.map((turn) => turn.content), own, now: minuteOf(line) };
-    memory.text = guardDose(memory.text, talk);
-    memory.items = memory.items.filter(({ title }) => guardDoseLine(title, talk) === title);
+    // Before anything is shown or saved: nothing the AI wrote speaks of a medicine (lib/ai/dose.ts).
+    const said = [...theirs, text].join("\n");
+    memory = splitMemory(
+      out.text,
+      known.memories,
+      cards ? text : "",
+      (content) => isQuote(content, text) || !saysMedicine(content, said)
+    );
+    const came = withoutOpenCard(memory.text);
+    memory.text = withoutMedicine(came, { said });
+    if (!hasWords(came)) memory = { text: "", items: [], forget: [] };
+    else nothing = leaveMedicine(text);
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
   // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
   const split = splitArtifact(memory.text);
-  const answer = finishAnswer(split.text, found);
-  const answerText = answer.text || split.artifact?.fallback.split("\n")[0] || didNotCome(text);
+  const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
+  const answer = finishAnswer(spoken, found);
+  const answerText = answer.text || nothing;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;

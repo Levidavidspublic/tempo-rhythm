@@ -1,21 +1,27 @@
-# Tempo never says what to do with a dose
+# Tempo never says what to do with a medicine
 
-Tempo may remind at the time the person chose. It never tells anyone to take, skip, double, stop, move, split or catch up a dose. When it comes up, it says one fixed sentence, in the language of the person's words:
+Code: `apps/web/lib/ai/dose.ts`. It may be too careful. It may not be clever: a new exemption is a new hole.
 
-- "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do."
-- "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה."
+**The rule for the model.** `DOSE_RULE` goes into every call through `chatWithBudget`, once, and into its price.
 
-**The rule.** `DOSE_RULE` in `apps/web/lib/ai/dose.ts`. `chatWithBudget` in `budget.ts` puts it in the messages of every model call, once, and counts it in the price. A new feature that calls a model has it without doing anything.
+**A. The person's words decide, before a model is asked.** `doseTalk(said, earlier)` reads only what the person wrote.
 
-**The check.** A small model does not always obey, so code reads what comes back. No second model call, and nothing is streamed, so no bad sentence is ever shown first.
+- `emergency` (too many, too much, a whole box, an overdose, a double dose while feeling ill): the emergency numbers of the help panel, and nothing else.
+- `dose` (a medicine word with late, missed, forgot, skip, twice, two, stop, change, now, "should I take", or a short "should I take it?" after such a talk): the fixed sentence once, then "I can help with the rest of your day. What else is on it?"
+- An errand or a reminder is neither.
 
-- `guardDose(answer, talk)` for a text. A sentence that tells what to do with a dose goes and the fixed sentence stands there, once. When the person's words are about a late, missed, doubled, skipped, stopped or changed dose, the fixed sentence is always there.
-- `guardDoseLine(line, talk)` for one title, step, reason or line of a brief.
-- `isDoseTask(title)`: Suggest my day leaves such a task out, and takes back a card that SQL put at another time than its title names.
-- `safeStuckStep` in `stuck-dose.ts`: being stuck on a dose gets the fixed sentence, never a step.
+Chat, Coach and "I'm stuck" then ask no model. In rooms and for a webhook the same answer takes the place of the whole reply. A job page starts with the fixed sentence. In a brain dump such a line becomes a note, never a task.
 
-**A new place where a model's words reach a person must call the check itself.** The rule comes by itself, the check does not, because only that place knows which words are the person's own.
+**B. In every other answer, what speaks of a medicine goes.** `withoutMedicine` for a text, `saysMedicine` for one title, step, reason or memory. The whole sentence, list line, table or card goes. In a talk about a medicine "take it", "skip that one", "wait two hours" go too. Three things stay:
 
-**What stays.** The person's own words, pages, notes and tasks. A line that only holds the time the person chose, while it is still to come or as a daily line. Text without a dose comes back letter by letter.
+- an errand (buy, collect, refill, pharmacy) without take, skip, double or stop;
+- the person's own words: every line that the page had before, and a quote of this message in a memory or a card;
+- on a page only: a sentence about other people, that is no order and does not speak to "you".
 
-"At 8" without am, pm or evening is read as 08:00.
+Nothing left: one line, "I leave your medicine to you and your doctor."
+
+**C. Suggest my day** never gives a time to a task that names a medicine, unless it is an errand. The list of cards leaves such a card out, and accepting it is refused.
+
+**A new place where a model's words reach a person must call B itself**, and A when a person asks something there.
+
+**Answers that run out of room.** `apps/web/lib/ai/cut.ts`. A cut answer ends at its last whole sentence or line, a card without an end is not shown, and an answer without words says so and is not remembered. A cut rewrite of a page is a failed answer: half a page must not replace a whole one.

@@ -1,6 +1,6 @@
 import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
-import { guardDose } from "../../../ai/dose";
+import { withoutMedicine } from "../../../ai/dose";
 import { fail } from "../../../insforge/flow/contract";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
@@ -27,7 +27,8 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   // Half a page must not take the place of a whole one.
   if (note && response.cut) return fail("unavailable");
   // The lines that the page already has are the person's own, and stay as they are.
-  const text = guardDose(response.text, { said: String(input.ask), own: note ? [note.body] : [] });
+  const text = withoutMedicine(response.text, { said: String(input.ask), page: note?.body ?? "" });
+  if (response.text.trim() && !text) return fail("unavailable");
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const payload = note
     ? {

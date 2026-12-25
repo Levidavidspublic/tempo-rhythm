@@ -5,7 +5,7 @@
 // The owner id `u` only ever comes from the server session.
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
-import { guardDose, guardDoseLine } from "../../ai/dose";
+import { doseReply, doseTalk, leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
 import { userEndpointResolver } from "../../ai/byok";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
@@ -326,20 +326,25 @@ function roomTools(ctx: RunCtx) {
 /** What a person already said yes to: skip that gate when the card's call runs (P15). */
 export type Skip = { rules?: boolean; hops?: boolean };
 
-/** What an agent says or asks for, without a word on what to do with a dose. What a person wrote stays theirs. */
-function safeReply(reply: Reply, env: Envelope): Reply {
-  const theirs = [...env.history.filter((h) => h.from === HUMAN).map((h) => h.text)];
-  const said = env.from.kind === "human" ? env.text : theirs.at(-1);
-  const talk = { said, own: theirs, earlier: env.history.map((h) => h.text) };
+/**
+ * What an agent says or asks for, as a person may read it (lib/ai/dose.ts). `said` is what people wrote in the room,
+ * the newest last. About a dose, Tempo's own answer takes the place of all of it. What an app gives back is the
+ * person's own data and does not come through here.
+ */
+function safeReply(reply: Reply, said: string[]): Reply {
+  const [last, all] = [said.at(-1) ?? "", said.join("\n")];
+  const kind = doseTalk(last, said.slice(0, -1));
+  if (kind && reply.kind !== "progress") return { kind: "final", text: doseReply(kind, last) };
   const { call, approval } = reply;
-  const wrongCall = call && call.value !== env.text && guardDoseLine(call.value, talk) !== call.value;
+  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { said: all }) || leaveMedicine(last) : text);
   return {
     ...reply,
-    text: reply.kind === "error" ? reply.text : guardDose(wrongCall ? `${reply.text}\n${call.value}` : reply.text, talk),
-    ...(call && { call: wrongCall ? undefined : call }),
-    ...(approval && { approval: { ...approval, message: guardDose(approval.message, talk) } }),
+    text: safe(reply.text),
+    ...(call && { call: call.value === last || !saysMedicine(call.value, all) ? call : undefined }),
+    ...(approval && { approval: { ...approval, message: safe(approval.message) } }),
   };
 }
+const peopleIn = (history: Envelope["history"]) => history.filter((h) => h.from === HUMAN).map((h) => h.text);
 
 /** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
 async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise<TargetOutcome> {
@@ -414,7 +419,7 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
   try {
     const reply = safeReply(
       await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]),
-      env
+      sender.kind === "human" ? [...peopleIn(env.history).filter((h) => h !== env.text), env.text] : peopleIn(env.history)
     );
     clearTimeout(timer);
     // 7. Save the reply.
@@ -1060,9 +1065,11 @@ export async function agentReplyRoute(
     if (!found) return json({}, 404);
     if (!(await verifySignature(found.secret, raw, request.headers.get(SIGNATURE_HEADER))))
       return json({ error: "bad_signature" }, 401);
-    const reply = parseReply(raw);
-    if (!reply) return json({}, 400);
-    if (reply.kind === "progress") return json({ ok: true });
+    const answer = parseReply(raw);
+    if (!answer) return json({}, 400);
+    if (answer.kind === "progress") return json({ ok: true });
+    const said = await snapshot(found.u, room, db).catch(() => null);
+    const reply = safeReply(answer, peopleIn(historyOf(said?.messages ?? [])));
     await roomCall(
       found.u,
       "post",
@@ -1078,7 +1085,7 @@ export async function agentReplyRoute(
             sender_kind: "agent",
             sender_handle: from,
             verb: "report",
-            body: guardDose(reply.text) || "(empty reply)",
+            body: reply.text || "(empty reply)",
           },
       db
     );
