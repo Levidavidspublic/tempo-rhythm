@@ -68,6 +68,20 @@ async function showMore(page: Page) {
 
 export const steps: AreaStep[] = [
   {
+    // First: a later step puts its own clock in the page, and that hides what was loaded.
+    name: "how much Today loads",
+    async run({ page, flow, width }) {
+      await flow("today");
+      const size = await page.evaluate(() => {
+        const files = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+        const sum = (kind: RegExp) => Math.round(files.filter((f) => kind.test(new URL(f.name).pathname)).reduce((n, f) => n + f.encodedBodySize, 0) / 102.4) / 10;
+        return { js: sum(/\.js$/), css: sum(/\.css$/), all: sum(/./) };
+      });
+      assert(size.js > 0 && size.css > 0);
+      console.log(width, "Today loads, KB as sent:", JSON.stringify(size));
+    },
+  },
+  {
     name: "three times",
     async run({ rows, user, other, width, page, flow, button, api, propose }) {
       // Keep at least a few hours of daylight, in a browser zone different from UTC.
@@ -957,18 +971,6 @@ export const steps: AreaStep[] = [
       await rows`update day_plans set top_task_ids=null where user_id=${user.id} and local_date=${date}`;
       await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
       await rows`update tasks set deleted_at=1 where user_id=${user.id} and id in (${task.id},${accepted.data.savedId})`;
-    },
-  },
-  {
-    name: "how much Today loads",
-    async run({ page, flow, width }) {
-      await flow("today");
-      const size = await page.evaluate(() => {
-        const files = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
-        const sum = (kind: RegExp) => Math.round(files.filter((f) => kind.test(new URL(f.name).pathname)).reduce((n, f) => n + f.encodedBodySize, 0) / 102.4) / 10;
-        return { js: sum(/\.js$/), css: sum(/\.css$/), all: sum(/./) };
-      });
-      console.log(width, "Today loads, KB as sent:", JSON.stringify(size));
     },
   },
   {
