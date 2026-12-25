@@ -1,0 +1,98 @@
+-- Deleting an account. Undo: insforge/undo/access_delete.sql. Additive only.
+-- The row in auth.users goes the InsForge way (apps/web/lib/access/delete.ts), and 20261227130000 takes the rest along.
+-- Here is only who may be deleted, whether someone is still here, and what running work does when they are not.
+
+-- True when nobody else could approve people any more.
+create function public.access_last_admin(u uuid) returns boolean
+language sql volatile set search_path = pg_catalog, pg_temp as $$
+  select exists(select from public.account_gate where user_id=u and role='admin')
+    and not exists(select from public.account_gate where user_id<>u and role='admin' and approval_status='approved'
+      and coalesce(is_active,true) and deleted_at is null)
+$$;
+
+-- The question before is not enough: two admins can go at one moment. This one is asked inside the delete itself, one
+-- admin at a time, and a no puts everything back.
+create function public.access_keep_admin() returns trigger
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('tempo.last_admin',0));
+  if public.access_last_admin(old.user_id) then
+    raise insufficient_privilege using message = 'The last admin cannot be deleted';
+  end if;
+  return old;
+end $$;
+create trigger access_keep_admin before delete on public.account_gate
+  for each row when (old.role = 'admin') execute function public.access_keep_admin();
+
+-- The practice people of scripts/demo-people.ts. Several testers use each of them.
+create function public.access_is_shared(u uuid) returns boolean
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select exists(select from auth.users where id=u and lower(email) in
+    ('demo-new@example.invalid','demo-busy@example.invalid','demo-admin@example.invalid'))
+$$;
+
+-- Everything the function answered before, and three more questions. None of them deletes anything.
+-- person_here:   the server's own. a = {id}. Is this account still in auth.users?
+-- delete_me:     may u delete their own account? forbidden for a shared one and the agent account, conflict for the last admin.
+-- delete_person: may this admin delete a = {id}? The same id again, after it is gone, is a yes with gone=true.
+alter function public.flow_access(uuid,text,jsonb) rename to access_delete_base;
+create function public.flow_access(u uuid, op text, a jsonb) returns jsonb
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+declare
+  me jsonb;
+  target uuid := u;
+begin
+  if op = 'person_here' and u = '00000000-0000-0000-0000-000000000000' then
+    if a->>'id' is null then raise invalid_parameter_value; end if;
+    return jsonb_build_object('here',exists(select from auth.users where id=(a->>'id')::uuid));
+  end if;
+  if op is null or op not in ('delete_me','delete_person') or u = '00000000-0000-0000-0000-000000000000' then
+    return public.access_delete_base(u,op,a);
+  end if;
+  me := public.access_delete_base(u,'me','{}');
+  if me ? 'error' then return me; end if;
+  if me->>'state' is distinct from 'in' then return jsonb_build_object('error','approval'); end if;
+  if op = 'delete_me' then
+    if public.access_is_agent(u) or public.access_is_shared(u) then return jsonb_build_object('error','forbidden'); end if;
+  else
+    if (me->>'admin')::boolean is not true then return jsonb_build_object('error','forbidden'); end if;
+    begin
+      target := (a->>'id')::uuid;
+    exception when invalid_text_representation then target := null; end;
+    if target is null then return jsonb_build_object('error','validation'); end if;
+    if target = u or (public.access_is_shared(u) and public.access_is_shared(target)) then
+      return jsonb_build_object('error','forbidden'); end if;
+    if not exists(select from auth.users where id=target) then return jsonb_build_object('id',target,'gone',true); end if;
+  end if;
+  if public.access_last_admin(target) then return jsonb_build_object('error','conflict'); end if;
+  return jsonb_build_object('id',target,'gone',false);
+end $$;
+
+-- The ticks read their list of people first. Someone who goes before their turn is not a fault, so the tick stays well.
+alter function public.reach_person(uuid,bigint) rename to reach_person_base;
+create function public.reach_person(u uuid, now_ms bigint) returns jsonb
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+begin
+  return public.reach_person_base(u,now_ms);
+exception when others then
+  if exists(select from auth.users where id=u) then raise; end if;
+  return '[]';
+end $$;
+alter function public.updates_person(uuid,bigint) rename to updates_person_base;
+create function public.updates_person(u uuid, now_ms bigint) returns integer
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+begin
+  return public.updates_person_base(u,now_ms);
+exception when others then
+  if exists(select from auth.users where id=u) then raise; end if;
+  return 0;
+end $$;
+
+revoke execute on function
+  public.access_last_admin(uuid),
+  public.access_keep_admin(),
+  public.access_is_shared(uuid),
+  public.flow_access(uuid,text,jsonb),
+  public.reach_person(uuid,bigint),
+  public.updates_person(uuid,bigint)
+  from public, anon, authenticated;
