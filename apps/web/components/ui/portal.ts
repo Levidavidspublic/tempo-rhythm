@@ -1,0 +1,14 @@
+/**
+ * Where a part that floats is put. Tempo's tokens, theme and text size live on the Workspace
+ * element, not on the page, so a menu or dialog put on `body` would lose them. Inside the
+ * screen's own fieldset it is also switched off while a save is running.
+ * Outside the Workspace this is undefined, and Radix uses `body` as before.
+ */
+export function portalHome(): HTMLElement | undefined {
+  if (typeof document === "undefined") return undefined;
+  return (
+    document.querySelector<HTMLElement>(".tf .content > fieldset") ??
+    document.querySelector<HTMLElement>(".tf") ??
+    undefined
+  );
+}
