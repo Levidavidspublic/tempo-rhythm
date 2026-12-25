@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:31  STATE building
+UPDATED 2026-12-25 15:30  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -45,8 +45,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
-15:31 guide-keep repaired at 30b058b4, the wave of 15:10 merged in: a next page with a spinner or a countdown in it gets its one look, the 12 names of secrets and every step of typing or telling get the warning, of a picture only the needed parts are kept; 56 guide tests, 25 provider and budget, walk 26 PASS 0 FAIL (the builder's own numbers). Final look and my walk started
-15:30 WALK agents-b-keep at d468b780: jobs, rooms, updates exit 0, 148 s, 96 PASS 0 FAIL, with requests without compression in my scratch copy only
+15:29 guide-keep repaired at 30b058b4, the wave of 15:10 merged in: a next page with a spinner or a countdown in it gets its one look, the 12 names of secrets and every step of typing or telling get the warning, of a picture only the needed parts are kept; 56 guide tests, 25 provider and budget, walk 26 PASS 0 FAIL (the builder's own numbers). Final look and my walk started
+15:28 WALK agents-b-keep at d468b780: jobs, rooms, updates exit 0, 148 s, 96 PASS 0 FAIL, with requests without compression in my scratch copy only
 15:26 agents-b-keep repaired at d468b780, the wave of 15:10 merged in: no call after 48 s, 20,000 broken characters read in 0.3 ms, saved lines of a team name no agent; 58 team tests, SQL 104, walk 96 PASS 0 FAIL (the builder's own numbers). Final look started. My walk of it runs with the repair of cloud/speed for the fault of Bun, in a scratch copy
 15:20 speed 9d4e0f8c: the reach step "ended start" takes 0.63 s instead of 20.42 s (middle of three), and it still fails when the end is saved a minute late; requests of Playwright without compression, 0 hangs in 43,854 instead of 2 in 30,968; the list of steps is the same, 311 at each width. fsync tried and dropped, 0.6 s (the builder's own numbers)
 15:19 agents-b-keep 0ec4d994 FAIL 4: a waiting start took 60.65 s; a broken draft of 9,000 characters stops the server for 1.28 s; two honest headings get a note; the Agents page and a saved update can say different things about one agent. Held: all 16 pairs of states, deleting a person, undo and migration with the app stopped, 170 tests, SQL
