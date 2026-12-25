@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 16:08  STATE building
+UPDATED 2026-12-25 16:11  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     30b058b4, last try with the smaller guide running (Codex gpt-6.3-astra)  try 3, allowed at 18:00 of cloudroom.md
+  cloud/guide-keep     3a51361a the smaller guide (Codex gpt-6.3-astra), last look by Claude Opus 5.6 and my walk running; the check of dose.ts comes after its merge  try 3, allowed at 18:00 of cloudroom.md
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  PARKED at 4a54f2b3aa022d3654b75dd020c7ebfd2fb5e626, last look by Codex gpt-6.3-astra FAIL 2, both rare; try 3 of 3 is used, one question below. It waits for fix/tempo-dose anyway
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
@@ -60,6 +60,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+16:11 guide-keep built smaller at 3a51361a, 166 lines in, 416 out: it looks at the start and after a press ("Done, next", "Look again", "Try again"), the fixed line stands under every step and is spoken once; watch.ts lies in _to_delete, the word lists are gone; five tests of the two things that are gone went with them; 55 guide tests, build, walk 26 PASS 0 FAIL (the builder's own numbers). Last look and my walk started
 16:08 agents-b-keep 4a54f2b3 FAIL 2, parked, its three tries are used. No draft is lost any more; both faults are about how our lines read in rare pages. Question above
 16:07 speed ac5d23e8 done: reach "ended start" 20.42 to 0.63 s, the 56 editor cases 207.68 to 169.20 s, the longest of the four slices of pages 69.61 to 55.45 s (middle of three); the list of steps is the same, 311 at each width; drafts, planner-forms and reload .browser.ts run now, phone still fails (css imports); walks of reach, rooms, updates, access, pages exit 0 at both widths, basic has only the four known FAIL of OTP and diagnostics (the builder's own numbers)
 16:07 WALK agents-b-keep at 4a54f2b3: jobs exit 0, 83 s, 56 PASS 0 FAIL, with requests without compression in my scratch copy only
