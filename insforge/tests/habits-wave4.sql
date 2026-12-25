@@ -14,6 +14,9 @@ declare
   plain uuid := gen_random_uuid();
   walk uuid := gen_random_uuid();
   tab jsonb;
+  key_id uuid;
+  mark uuid;
+  op text;
 begin
   insert into auth.users(id,email,email_verified) values(u,u||'@example.invalid',true),(b,b||'@example.invalid',true);
   insert into public.user_preferences(user_id,time_zone) values(u,'Pacific/Kiritimati');
@@ -110,5 +113,51 @@ begin
   r := public.flow_habits(u,'undo',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'));
   assert r->>'count'='8';
   assert public.flow_habits(u,'undo',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'))->>'count'='0';
+  -- Lowering a goal never completes a day. The next tap can change only its tick.
+  for goal in 1..2 loop
+    for legacy in 0..1 loop
+      key_id := gen_random_uuid();
+      a := jsonb_build_object('id',key_id,'name','Stretch','cadence','daily','unit',
+        case when goal=1 then 'times' else 'glasses' end,'amount',goal+2);
+      if legacy=1 then
+        insert into public.habits(id,user_id,name,cadence,created_at,updated_at)
+          values(key_id,u,'Stretch','daily',1,1);
+        assert public.flow_habits(u,'edit',a||'{"version":1}')->>'id'=key_id::text;
+      else
+        assert public.flow_habits(u,'create',a)->>'id'=key_id::text;
+      end if;
+      select updated_at into strict ver from public.habits where id=key_id;
+      a := a||jsonb_build_object('version',ver);
+      for i in 1..goal loop
+        r := public.flow_habits(u,'add',a||jsonb_build_object('date',d,'request',gen_random_uuid()));
+        assert r->>'count'=i::text;
+      end loop;
+      r := public.flow_habits(u,'history',a||jsonb_build_object('date',d-1,'request',gen_random_uuid(),'count',goal));
+      assert r->>'count'=goal::text;
+      assert public.flow_habits(u,'edit',a||jsonb_build_object('amount',goal))->>'id'=key_id::text;
+      assert not exists(select from public.habit_check_ins where habit_id=key_id);
+      select updated_at into strict ver from public.habits where id=key_id;
+      for back in 0..1 loop
+        select request_id into strict mark from public.habit_entries where habit_id=key_id and local_date=d-back
+          order by sequence_id desc limit 1;
+        tab := jsonb_build_object('id',key_id,'version',ver,'date',d-back,'past',back=1,
+          'request',gen_random_uuid(),'seen',mark);
+        op := case when back=0 then 'add' else 'history' end;
+        if back=1 and goal=2 then tab := tab||jsonb_build_object('count',goal); end if;
+        r := public.flow_habits(u,op,tab);
+        assert r->>'count'=goal::text;
+        assert (select count(*)=1 from public.habit_check_ins where habit_id=key_id and local_date=d-back
+          and deleted_at is null),'tap must tick the existing total';
+        assert public.flow_habits(u,op,tab)->>'replayed'='true';
+        if back=0 and goal=1 then
+          assert public.flow_habits(u,op,tab||jsonb_build_object('request',gen_random_uuid()))->'seen'=r->'seen';
+        end if;
+        r := public.flow_habits(u,'undo',tab||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'));
+        assert r->>'count'=goal::text;
+        assert public.flow_habits(u,op,tab)->>'replayed'='true';
+        assert not exists(select from public.habit_check_ins where habit_id=key_id and deleted_at is null);
+      end loop;
+    end loop;
+  end loop;
 end $$;
 rollback;

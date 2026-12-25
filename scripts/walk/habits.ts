@@ -265,6 +265,61 @@ export const steps: AreaStep[] = [{
     await button("Water Undo "+date).click();
     await past.waitFor({state:"hidden"});
     assert.equal(await pastTotal(),1);
+    await flow("habits");
+    const stretch = await add("Stretch","Times",3,"Morning");
+    const today = shift(date,1);
+    const savedStretch = async (day:string, ticks:number) => {
+      const [row] = await rows`select total, (select count(*)::int from habit_check_ins
+        where habit_id=${stretch} and local_date=${day} and deleted_at is null) as ticks
+        from habit_entries where habit_id=${stretch} and local_date=${day}
+        order by sequence_id desc limit 1`;
+      assert.equal(row.total,1);
+      assert.equal(row.ticks,ticks);
+    };
+    const stretchRow = page.locator(".habit-row").filter({hasText:"Stretch"});
+    await button("Stretch + 1").click();
+    await expect(stretchRow).toContainText("1 of 3 times");
+    await savedStretch(today,0);
+    await button("Stretch").click();
+    await button("Edit habit").click();
+    const yesterday = button("Stretch "+date);
+    await yesterday.click();
+    await page.getByRole("dialog").getByLabel("Amount in times").fill("1");
+    await button("Save amount").click();
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    await savedStretch(date,0);
+    await page.locator(".habit-form input[name=amount]").fill("1");
+    await button("Save").click();
+    await button("Stretch Did it").waitFor();
+    await savedStretch(today,0);
+    await savedStretch(date,0);
+    await verify("Lowered goal today",async()=>{
+      await button("Stretch Did it").dblclick();
+      await expect(stretchRow.locator("small")).toContainText("Done");
+      await savedStretch(today,1);
+      for (const view of ["Week","Progress"]) {
+        await page.getByRole("tab",{name:view}).click();
+        await expect(page.locator(".habit-facts > div").filter({hasText:"Stretch"}))
+          .toContainText(view==="Week" ? "1 of 7 days this week" : "1 of the last 28 days");
+      }
+      await page.getByRole("tab",{name:"Today"}).click();
+      await button("Stretch Undo").click();
+      await button("Stretch Did it").waitFor();
+      await savedStretch(today,0);
+    });
+    await page.getByRole("tab",{name:"Today"}).click();
+    await button("Stretch").click();
+    await button("Edit habit").click();
+    await verify("Lowered goal yesterday",async()=>{
+      await yesterday.click();
+      await expect(yesterday).toHaveAttribute("aria-pressed","true");
+      await savedStretch(date,1);
+      await yesterday.click();
+      await expect(yesterday).toHaveAttribute("aria-pressed","false");
+      await savedStretch(date,0);
+      await expect(page.getByText(/Could not confirm/)).toHaveCount(0);
+    });
+    assert.deepEqual(failures,[]);
     const [privateList] = await rows`select flow_habits(${other.id},'list',jsonb_build_object('u',${user.id}::text)) as data`;
     assert(!privateList.data.items.some((h:{id:string})=>[water,walk,legacy.id].includes(h.id)));
     const [denied] = await rows`select flow_habits(${other.id},'add',jsonb_build_object('id',${water}::text)) as data`;
