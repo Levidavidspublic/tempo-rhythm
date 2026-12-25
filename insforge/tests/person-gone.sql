@@ -1,0 +1,218 @@
+-- Run after all migrations using scripts/insforge-local/run.sh. The signup
+-- trigger fills account_gate and profiles. Everything rolls back together.
+begin;
+
+create temporary table person_links as
+select c.conrelid::regclass as relation, a.attname as col, c.confdeltype as action,
+       cardinality(c.conkey) as width, null::jsonb as expected
+from pg_constraint c
+join pg_attribute a on a.attrelid=c.conrelid and a.attnum=c.conkey[1]
+where c.contype='f' and c.confrelid='auth.users'::regclass;
+
+-- Public ownership must also work through indirect cascades. Include tables
+-- even when no FK declares how their user_id is meant to be cleaned up.
+insert into person_links(relation,col,action,width)
+select c.oid::regclass,a.attname,'c',1
+from pg_class c join pg_attribute a on a.attrelid=c.oid
+where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')
+  and a.attname='user_id' and not a.attisdropped
+  and not exists (select from person_links l where l.relation=c.oid and l.col=a.attname);
+
+-- These server-only revokes must survive even a successful cascade.
+create function pg_temp.check_direct_deletes(person uuid) returns void language plpgsql as $$
+declare
+  child text;
+begin
+  set local role project_admin;
+  foreach child in array array[
+    'voice_leases','mcp_tokens','connections','connection_secrets','connection_limits',
+    'oauth_pending','connection_calls','day_plans','time_blocks','chat_requests',
+    'coach_proposals','page_proposals','nags','coach_settings','coach_web_searches'
+  ] loop
+    begin
+      execute format('delete from public.%I where user_id=$1',child) using person;
+      raise exception 'Direct project_admin delete allowed on %',child;
+    exception when insufficient_privilege then null;
+    end;
+  end loop;
+  reset role;
+end $$;
+
+do $$
+declare
+  gone uuid := gen_random_uuid();
+  kept uuid := gen_random_uuid();
+  u uuid;
+  client uuid;
+  conn uuid;
+  note uuid;
+  receipt uuid;
+  habit uuid;
+  chat uuid;
+  upload uuid;
+  space_id uuid;
+  msg uuid;
+  task uuid;
+  job uuid;
+  link record;
+  actual jsonb;
+  n_gone int;
+  n_kept int;
+begin
+  insert into public.oauth_clients(issuer,redirect_uri,client_id,key_version,token_endpoint_auth_method,
+    authorization_endpoint,token_endpoint,code_challenge_s256,created_at,updated_at)
+    values ('https://app.invalid','https://app.invalid/callback','fixture',1,'none',
+      'https://app.invalid/auth','https://app.invalid/token',true,1,1) returning id into client;
+
+  foreach u in array array[gone,kept] loop
+    insert into auth.users(id,email) values(u,u||'@example.invalid');
+    insert into public.subscription_states(user_id,plan,billing_cycle,status,trial_used,created_at,updated_at)
+      values(u,'none','none','inactive',false,1,1);
+    insert into public.task_repeat_cfgs(user_id,repeat_cycle,repeat_every,weekdays,skip_overdue,
+      wait_for_completion,repeat_from_completion_date,is_paused,created_at,updated_at)
+      values(u,'DAILY',1,'{}',false,false,false,false,1,1);
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+      values(u,'Task','todo','low',1,1) returning id into task;
+    insert into public.notes(user_id,title,body,created_at,updated_at)
+      values(u,'Note','x',1,1) returning id into note;
+    insert into public.note_blocks(user_id,note_id,type,position,block_id,v,data,created_at,updated_at)
+      values(u,note,'task',0,'block',1,'{}',1,1);
+    insert into public.page_operations(user_id,note_id,request_id,request_digest,kind,source,result,
+      affects_body,base_revision,result_revision,base_body_digest,result_body_digest,delta,
+      applied_at_ms,undo_until_ms,metadata_expires_at_ms,created_at,updated_at)
+      values(u,note,'req_01JQ8Z3K4M5N6P7Q8R9S0T1V2W',repeat('a',64),'save','ui','applied',true,
+        0,1,repeat('b',64),repeat('c',64),'[{"startUtf16":0,"removedLengthUtf16":0,"insertedLengthUtf16":1}]',
+        1000,301000,172801000,1000,1000) returning id into receipt;
+    insert into public.page_operation_payloads(user_id,note_id,operation_id,undo_until_ms,cleanup_due_at_ms,
+      payload,created_at,updated_at) values(u,note,receipt,301000,601000,
+      '{"state":"available","splices":[{"startUtf16":0,"removedText":"","insertedText":"x"}]}',1000,1000);
+    insert into public.templates(user_id,name,period_type,body,created_at,updated_at) values(u,'T','daily','x',1,1);
+    insert into public.habits(user_id,name,cadence,created_at,updated_at)
+      values(u,'Habit','daily',1,1) returning id into habit;
+    insert into public.habit_check_ins(user_id,habit_id,local_date,checked_at,source,created_at,updated_at)
+      values(u,habit,current_date,1,'today',1,1);
+    insert into public.goals(user_id,title,created_at,updated_at) values(u,'Goal',1,1);
+    insert into public.calendar_events(user_id,title,starts_at_ms,created_at,updated_at) values(u,'Event',1,1,1);
+    insert into public.focus_blocks(user_id,started_at_ms,duration_ms,created_at,updated_at) values(u,1,1000,1,1);
+    insert into public.conversations(user_id,created_at,updated_at) values(u,1,1) returning id into chat;
+    insert into public.sources(user_id,conversation_id,name,kind,size_bytes,status,chunk_count,created_at)
+      values(u,chat,'fixture.txt','text',1,'ready',1,1) returning id into upload;
+    insert into public.source_chunks(user_id,source_id,ord,content) values(u,upload,0,'x');
+    insert into public.source_links(user_id,conversation_id,source_id,url,status,created_at)
+      values(u,chat,upload,'https://example.invalid/fixture','ready',1);
+    -- Unattached uploads and failed links cannot rely on a chat cascade.
+    insert into public.sources(user_id,name,kind,size_bytes,status,created_at)
+      values(u,'other.txt','text',1,'not_read',1);
+    insert into public.source_links(user_id,url,status,error_code,created_at)
+      values(u,'https://example.invalid/other','failed','fixture',1);
+    insert into public.rooms(user_id,title) values(u,'Room') returning id into space_id;
+    insert into public.room_agents(user_id,room_id,handle,display_name,kind)
+      values(u,space_id,'scribe','Scribe','builtin');
+    insert into public.room_messages(user_id,room_id,sender_kind,body)
+      values(u,space_id,'human','Hello') returning id into msg;
+    insert into public.room_rules(user_id,room_id,from_handle,to_handle,verbs)
+      values(u,space_id,'*','scribe','{chat}');
+    insert into public.room_briefs(user_id,room_id,purpose) values(u,space_id,'Plan');
+    insert into public.room_approvals(user_id,room_id,message_id,reason) values(u,space_id,msg,'send');
+    insert into public.messages(user_id,conversation_id,role,created_at,updated_at) values(u,chat,'user',1,1);
+    insert into public.memories(user_id,content,sector,salience,decay_rate,last_accessed,access_count,created_at,updated_at)
+      values(u,'Memory','general',1,0,1,1,1,1);
+    insert into public.voice_leases(user_id,conversation_id,client_key,language,started_at,last_renewal_at,
+      date_key,utc_date_key,created_at,updated_at) values(u,chat,'fixture1','en',1,1,current_date,current_date,1,1);
+    insert into public.user_preferences(user_id,time_zone) values(u,'UTC');
+    insert into public.notifications(user_id,title,body,kind,created_at,updated_at) values(u,'Title','x','system',1,1);
+    insert into public.mcp_tokens(user_id,name,token_hash,prefix,created_at,updated_at)
+      values(u,'Fixture',repeat(md5(u::text),2),'tmcp_abc',1,1);
+    insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
+      values(u,'executor','connected','https://app.invalid/mcp','https://app.invalid',client,1,1,1) returning id into conn;
+    insert into public.connection_secrets(user_id,connection_id,key_version,created_at,updated_at) values(u,conn,1,1,1);
+    insert into public.connection_limits(user_id,created_at,updated_at) values(u,1,1);
+    insert into public.connection_calls(user_id,connection_id,kind,outcome,created_at,updated_at)
+      values(u,conn,'tool_call','ok',1,1);
+    insert into public.oauth_pending(user_id,provider,state_hash,code_verifier_cipher,key_version,issuer,
+      resource,redirect_uri,client_row_id,return_to,expires_at,created_at,updated_at)
+      values(u,'executor',repeat(md5(u::text),2),'fixture',1,'https://app.invalid',
+        'https://app.invalid/mcp','https://app.invalid/callback',client,'settings',10,1,1);
+    insert into public.day_plans(user_id,local_date,status,created_at,updated_at) values(u,current_date,'draft',1,1);
+    insert into public.time_blocks(user_id,local_date,title,start_minute,duration_minutes,starts_at_ms,ends_at_ms,
+      kind,status,source,created_at,updated_at) values(u,current_date,'Block',0,5,0,300000,'focus','planned','user',1,1);
+    insert into public.chat_requests(user_id,conversation_id,request_key,payload_digest,sequence,status,
+      agent_prompt_message_id,generation_epoch,created_at,updated_at) values(u,chat,'req',repeat('a',64),0,'queued','p',0,1,1);
+    insert into public.coach_proposals(user_id,task_ids,ten_second_action,realism,created_at,updated_at)
+      values(u,array[task],'Start','{"ok":true,"totalMinutes":1,"availableMinutes":5,"note":""}',1,1);
+    insert into public.page_proposals(user_id,kind,schema_version,note_id,local_date,conversation_id,
+      source_request_key,proposal_revision,expected_page_revision,block_id,status,proposal_expires_at_ms,
+      cleanup_due_at_ms,metadata_expires_at_ms,payload,created_at,updated_at)
+      values(u,'add_task_to_today',1,note,current_date,chat,'req',0,0,'blk_01JQ8Z3K4M5N6P7Q8R9S0T1V2W',
+        'pending',86400001,86400002,172800001,'{"state":"available","task":{"title":"Task","durationMin":15}}',1,1);
+    insert into public.nags(user_id,label,created_at,updated_at) values(u,'Reminder',1,1);
+    insert into public.coach_settings(user_id,created_at,updated_at) values(u,1,1);
+    insert into public.coach_web_searches(user_id,utc_date_key,created_at,updated_at) values(u,current_date,1,1);
+    insert into public.flow_items(id,user_id,kind,title,body,enabled,created_at,updated_at)
+      values(gen_random_uuid(),u,'card','Title','x',true,1,1);
+    insert into public.connect_skills(user_id,name,description,body) values(u,'Skill','Description','x');
+    insert into public.ai_usage(user_id,provider,model) values(u,'fixture','fixture');
+    insert into public.ai_keys(id,user_id,provider,label,base_url,model_list,secret_hint)
+      values(gen_random_uuid(),u,'fixture','Label','https://app.invalid','["fixture"]','test');
+    insert into public.flow_proposals(user_id,kind,title,payload,confidence,from_area,created_at,updated_at)
+      values(u,'task','Task','{}',1,'coach',1,1);
+    insert into public.today_fresh(user_id,local_date,until_ms,previous) values(u,current_date,2,'{}');
+    insert into public.outreach_settings(user_id,created_at,updated_at) values(u,1,1);
+    insert into public.coach_outreach(user_id,kind,due_at,body,once_key,created_at,updated_at)
+      values(u,'morning',1,'Hi','once',1,1);
+    insert into public.push_subscriptions(user_id,endpoint,keys,created_at) values(u,'https://app.invalid/'||u,'{}',1);
+    insert into public.harness_runs(user_id,goal,plan,created_at,updated_at)
+      values(u,'Goal','[{"action":"order","text":"Put the steps in order"}]',1,1) returning id into job;
+    insert into public.access_emails(email,state,decided_by,created_at,updated_at)
+      values(u||'@decision.invalid','approved',u,1,1);
+    -- Agent restrictions on adding connections and keys apply after this insert.
+    insert into public.agent_accounts(user_id,password_hash,created_at,updated_at)
+      values(u,'scrypt$1$1$1$fixture$fixture',1,1);
+    insert into public.ai_holds(user_id,app,day,usd,created_at) values(u,'tempo',current_date,0,1);
+    insert into public.update_settings(user_id,created_at,updated_at) values(u,1,1);
+    insert into public.agent_updates(user_id,who_kind,who_id,who_key,name,kind,run,body,at,once_key,created_at,updated_at)
+      values(u,'job',job,'job','Job','start','run','Hi',1,'once',1,1);
+    insert into public.connect_jobs(user_id,task_id,connection_id,path,input,state)
+      values(u,task,conn,'fixture','{}','waiting');
+    insert into public.harness_steps(user_id,run_id,position,action_id,instruction)
+      values(u,job,1,'order','Put the steps in order');
+    insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior)
+      values(u,gen_random_uuid(),habit,current_date,'add',1,0);
+    insert into public.agent_visits(user_id,kind,session_hash,device,started_at,seen_at)
+      values(u,'sign-in',repeat('a',64),'fixture',1,1);
+    insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
+      values(u,repeat('a',64),'fixture1',2);
+    insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
+  end loop;
+
+  -- Derive coverage from the catalog, including non-user_id columns. Compare
+  -- multisets of complete rows, changing only the declared SET NULL links.
+  if not exists (select from person_links) then raise exception 'Missing auth foreign keys'; end if;
+  for link in select * from person_links loop
+    if link.width <> 1 or link.action not in ('c','n') then
+      raise exception 'Unsupported auth link %.%', link.relation, link.col;
+    end if;
+    execute format('select count(*) filter(where %1$I=$1), count(*) filter(where %1$I=$2),
+      jsonb_agg(r order by r) filter(where %1$I is distinct from $1 or $3)
+      from (select %1$I, case when %1$I=$1 and $3 then to_jsonb(t)||jsonb_build_object(%2$L,null)
+        else to_jsonb(t) end as r from %3$s t) snapshot',link.col,link.col,link.relation)
+      into n_gone,n_kept,actual using gone,kept,link.action='n';
+    if n_gone=0 or n_kept=0 then raise exception 'Missing fixture for %.%',link.relation,link.col; end if;
+    update person_links set expected=actual where relation=link.relation and col=link.col;
+  end loop;
+  raise notice 'Seeded both people across % account links', (select count(*) from person_links);
+
+  perform pg_temp.check_direct_deletes(kept);
+  delete from auth.users where id=gone;
+  perform pg_temp.check_direct_deletes(kept);
+  if exists(select from auth.users where id=gone) or not exists(select from auth.users where id=kept) then
+    raise exception 'Wrong auth users after delete';
+  end if;
+  for link in select * from person_links loop
+    execute format('select jsonb_agg(to_jsonb(t) order by to_jsonb(t)) from %s t',link.relation) into actual;
+    if actual is distinct from link.expected then
+      raise exception 'Unexpected rows after delete in %.%',link.relation,link.col;
+    end if;
+  end loop;
+end $$;
+rollback;
