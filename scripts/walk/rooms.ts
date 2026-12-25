@@ -352,12 +352,19 @@ export const steps: AreaStep[] = [
       const body = "@coach More seeds שלום";
       const field = page.getByRole("textbox", { name: "Message", exact: true });
       const sent: string[] = [];
+      const release = Promise.withResolvers<void>();
+      const retry = Promise.withResolvers<void>();
       const url = beta + "/api/rooms";
       await page.route(url, async (route) => {
         const data = route.request().postDataJSON();
+        // Keep the receipt unseen until the plain retry. Polling can otherwise
+        // acknowledge the send first and make the next click a new message.
+        if (data.op === "get" && sent.length === 1) await retry.promise;
         if (data.op !== "post") return route.continue();
         sent.push(data.requestId);
-        if (sent.length > 1) return route.continue();
+        if (sent.length === 2) retry.resolve();
+        if (sent.length === 5) await release.promise;
+        if (sent.length !== 1 && sent.length !== 4) return route.continue();
         // Commit on the real server, but replace the response before the screen sees it.
         const response = await route.fetch();
         expect((await response.json()).ok).toBe(true);
@@ -384,8 +391,22 @@ export const steps: AreaStep[] = [
         const saved = await rows`select body from room_messages where user_id=${user.id}
           and room_id=${id} and sender_kind='human' and body=${body}`;
         expect(saved).toHaveLength(2);
+        await field.fill(body);
+        await button("Send").click();
+        await page.locator('[data-component="RoomComposer"] [role="alert"]').waitFor();
+        await expect(answers).toHaveCount(before + 3);
+        await field.fill("");
+        await field.fill(body);
+        await button("Send").click();
+        await field.fill("Next question שלום");
+        release.resolve();
+        await expect(answers).toHaveCount(before + 4);
+        expect(sent[4]).not.toBe(sent[3]);
+        await expect(field).toHaveValue("Next question שלום");
         await fits(walk);
       } finally {
+        retry.resolve();
+        release.resolve();
         await page.unroute(url);
       }
     },

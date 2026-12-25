@@ -592,7 +592,7 @@ test("identical unkeyed sends stay distinct and malformed request IDs save nothi
   expect(w.messages.map((m) => m.sender_kind).sort()).toEqual(["agent", "agent", "human", "human"]);
 });
 
-test("concurrent unkeyed questions both save, only the current turn may answer", async () => {
+test("concurrent unkeyed questions both save and both get an answer", async () => {
   const w = world();
   const fake = fakeAdapter({ delayMs: 10 });
   const deps = { db: w.db, adapters: { builtin: fake } };
@@ -600,7 +600,7 @@ test("concurrent unkeyed questions both save, only the current turn may answer",
   const [first, second] = await Promise.all([roomsOp(U, input, deps), roomsOp(U, input, deps)]);
   expect(first.message).not.toEqual(second.message);
   expect(fake.calls).toHaveLength(2);
-  expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "human", "agent"]);
-  expect(first.results).toMatchObject([{ outcome: "stopped" }]);
+  expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "human", "agent", "agent"]);
+  expect(first.results).toMatchObject([{ outcome: "reply" }]);
   expect(second.results).toMatchObject([{ outcome: "reply" }]);
 });

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
 import type { Rpc } from "../apps/web/lib/server/ops/connect";
-import { roomsRoute } from "../apps/web/lib/server/ops/rooms";
+import { decideApproval, roomsRoute } from "../apps/web/lib/server/ops/rooms";
 
 const [, , socket, owner] = Bun.argv;
 const connect = (path: string) => new SQL({ adapter: "postgres", path, username: "postgres", database: "postgres", max: 1 });
@@ -101,6 +101,100 @@ if (socket) {
     const room = (await left.room({ op: "create", title: "Two servers", answer_rule: "all" })).room.id;
     const add = (handle: string) => left.room({ op: "add_agent", room, handle, display_name: handle, kind: "builtin" });
     await add("coach");
+    // A reload sends the second question from a different worker.
+    const review = (await left.room({ op: "create", title: "Overlap", answer_rule: "all" })).room.id;
+    const coach = { room: review, handle: "coach" };
+    const agent = (await left.room({ op: "add_agent", ...coach, display_name: "Coach", kind: "builtin" })).agent;
+    const ask = (body: string) => ({ op: "post", room: review, requestId: crypto.randomUUID(), body });
+    const read = () => right.room({ op: "get", room: review });
+    const check = async (body: string) => (await read()).messages.filter((m: any) => m.body === body).length;
+    const failures: string[] = [];
+    const verify = (ok: boolean, label: string) => {
+      console.log(ok ? "OK" : "FAIL", label);
+      if (!ok) failures.push(label);
+    };
+    const earlier = left.room(ask("hold first"));
+    await until(async () => (await left.call("/")).calls === 1);
+    await read();
+    await right.room(ask("second"));
+    verify((await read()).agents[0].status === "working", "still working on first");
+    await left.call("/answer");
+    await earlier;
+    verify(await check("Reply hold first") === 1 && await check("Reply second") === 1, "both questions answered");
+
+    // Real approval and decision, fake external action. Stop cannot unsend mail.
+    const rpc: Rpc = async (_, { op, a }) =>
+      (await db`select room(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result;
+    for (const stop of [false, true]) {
+      const job = { id: crypto.randomUUID(), task: "Mail", path: "tools.mail.send", result: null, version: 1, task_title: "Send mail" };
+      const [{ id }] = await db`insert into room_approvals(user_id,room_id,reason,payload,connect_job_id)
+        values (${u},${review},'send','{"from":"coach"}',${job.id}) returning id`;
+      const result = stop ? "Mail sent to Dana" : "Mail sent to Lee";
+      await right.call("/hold");
+      let question: Promise<unknown> | undefined;
+      const approve = () => decideApproval(u, { id, decision: "approved" }, {
+        db: rpc, adapters: {}, jobs: {
+          needsYou: async () => [job], decline: async () => false,
+          async run() {
+            if (stop) assert.equal((await left.room({ op: "stop", ...coach })).stopped, 1);
+            question = right.room(ask("hold another"));
+            await until(async () => (await right.call("/")).calls === 1);
+            return { state: "done", result };
+          },
+        },
+      });
+      assert.equal((await approve()).ok, true);
+      assert.equal((await approve()).ok, false);
+      verify(await check(result) === 1 && (await read()).agents[0].status === "working", result + " once, other turn working");
+      await right.call("/answer");
+      await question;
+    }
+    await left.call("/hold");
+    const removed = left.room(ask("hold removal"));
+    await until(async () => (await left.call("/")).calls === 1);
+    await right.room({ op: "remove_agent", ...coach });
+    await left.call("/answer");
+    await removed;
+    verify(await check("@coach was removed before it answered.") === 1 && !await check("Reply hold removal"), "removal notice");
+
+    // Exercise the agent lock and room FK in flow_rooms against concurrent room writes.
+    const peer = connect(path);
+    try {
+      await peer`set deadlock_timeout='30ms'`;
+      await peer`set role project_admin`;
+      const g = (await left.room({ op: "add_agent", ...coach, display_name: "Coach", kind: "builtin" })).agent;
+      await db`update room_agents set apps='[{"path":"tools.paper.append","read":true,"write":true}]' where id=${g.id}`;
+      const deadline = Date.now() + 10000;
+      let deadlocks = 0, changes = 0;
+      const hammer = async (action: () => Promise<unknown>) => {
+        do {
+          try { await action(); }
+          catch (error) {
+            if ((error as { errno?: string }).errno !== "40P01") throw error;
+            deadlocks++;
+          }
+        } while (Date.now() < deadline);
+      };
+      await Promise.all([
+        hammer(async () => {
+          const [{ id }] = await peer`insert into room_messages(user_id,room_id,sender_kind,body)
+            values (${u},${review},'human','Seeds') returning id`;
+          const [{ change }] = await peer`select flow_rooms(${u},'_request',jsonb_build_object(
+            'roomId',${review}::text,'handle','coach','version',${g.version}::bigint,'messageId',${id}::text,
+            'reviewed','[{"path":"tools.paper.append","read":false,"field":"line"}]'::jsonb,
+            'path','tools.paper.append','value','Seeds'))->'change' as change`;
+          assert(change);
+          changes++;
+        }),
+        hammer(() => db`select room(${u},'set_status',jsonb_build_object('room',${review}::text,
+          'handle','coach','status','working','turn_id',${agent.id}::text))`),
+      ]);
+      verify(changes > 0 && !deadlocks, `${changes} app changes, ${deadlocks} deadlocks in 10s`);
+    } finally {
+      await peer.close();
+    }
+    assert.deepEqual(failures, []);
+    await Promise.all([left.call("/hold"), right.call("/hold")]);
     const post = { op: "post", room, body: "race שלום", requestId: crypto.randomUUID() };
     const a = left.room(post), b = right.room(post);
     await until(async () => (await left.call("/")).waiting && (await right.call("/")).waiting);
