@@ -1,6 +1,7 @@
 import { chatWithBudget, rpcLedger } from "../ai/budget";
 import { userEndpointResolver } from "../ai/byok";
-import { personClock, withFreshClock, workClock } from "../ai/now";
+import { type DoseTalk, guardDose, guardDoseLine } from "../ai/dose";
+import { minuteOf, personClock, withFreshClock, workClock } from "../ai/now";
 import { fail } from "../insforge/flow/contract";
 import type { Input, Rpc } from "../server/ops/connect";
 
@@ -23,6 +24,21 @@ function answer(value: unknown, limit: number) {
   if (typeof value !== "string" || !value.trim() || value.length > limit)
     return fail("unavailable");
   return value.trim();
+}
+
+/** What a job is about, for the check on doses. */
+const talkOf = ({ goal, doneWhen, results, timeZone, zoneKnown }: Work): DoseTalk => ({
+  said: [goal, doneWhen].filter(Boolean).join("\n"),
+  earlier: results,
+  now: minuteOf(workClock(timeZone, zoneKnown)),
+});
+/** The checked text, inside the length that the database takes. The fixed sentence is never what is cut. */
+function checked(text: string, work: Work, limit: number) {
+  const talk = talkOf(work);
+  const out = guardDose(text, talk);
+  if (out.length <= limit) return out;
+  // Only what the check added can be too much. Leave out as many of the last words, and add it again.
+  return guardDose(text.slice(0, limit - 2 * (out.length - text.length)).trimEnd(), talk).slice(0, limit);
 }
 
 export function parsePlan({ steps }: Input) {
@@ -114,7 +130,7 @@ export async function workStep(db: Rpc, work: Work) {
     { goal, doneWhen, limitation: work.limitation, plan, results, current: plan[results.length], sources: context.hits },
     () => workClock(work.timeZone, work.zoneKnown)
   );
-  return answer(step.result, 6000);
+  return checked(answer(step.result, 6000), work, 6000);
 }
 
 export async function mergeJob(db: Rpc, work: Work) {
@@ -129,8 +145,8 @@ export async function mergeJob(db: Rpc, work: Work) {
   );
   if (review.complete === false) {
     const reason = typeof review.reason === "string" ? review.reason.trim() : "";
-    return { reason: reason && reason.length <= 300 ? reason : "The draft doesn’t meet the goal yet." };
+    return { reason: reason && reason.length <= 300 ? guardDoseLine(reason, talkOf(work)) : "The draft doesn’t meet the goal yet." };
   }
   if (review.complete !== true) return fail("unavailable");
-  return { body: answer(review.body, 12000) };
+  return { body: checked(answer(review.body, 12000), work, 12000) };
 }

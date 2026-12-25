@@ -20,7 +20,7 @@ export const isDone = (text: string) =>
     text
   );
 /** The words that say what it is about. "I'm still stuck on this" has none. */
-const subject = (text: string) =>
+export const subject = (text: string) =>
   text
     .replace(
       /\b(?:i['’]?m|i am|i|feel|feeling|got|get|so|really|very|still|just|totally|completely|stuck|on|with|at|in|it|this|that|again|and|don['’]?t know|help|me|please|now|today|here)\b/gi,

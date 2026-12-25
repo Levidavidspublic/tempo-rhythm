@@ -27,8 +27,10 @@ import {
   parseCoachContext,
   splitMemory,
 } from "../../ai/coach-memory";
-import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
-import { personClock, withFreshClock } from "../../ai/now";
+import { type StuckTask, stuckTurn } from "../../ai/coach-stuck";
+import { guardDose, guardDoseLine } from "../../ai/dose";
+import { safeStepReply, safeStuckStep } from "../../ai/stuck-dose";
+import { minuteOf, personClock, withFreshClock } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -330,6 +332,9 @@ export async function chatOp(
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   const cards = a.cards === true;
+  // The person's own words, for the check on doses: what they said, saved and wrote before.
+  const own = history.filter((turn) => turn.role === "user").map((turn) => turn.content);
+  let line = "";
   const stuck = stuckTurn(text, history);
   if (stuck) {
     out = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
@@ -337,11 +342,11 @@ export async function chatOp(
       text: stuck.text.slice(0, 4000),
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
-    const step = await stuckStep({ ...stuck, task, dial: readDial(given.dial), now: clockNow }, async (messages) => {
+    const step = await safeStuckStep({ ...stuck, task, dial: readDial(given.dial), now: clockNow }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
-    memory.text = stepReply(step);
+    memory.text = safeStepReply(step);
   } else {
     // P09: sources that match the question. A failed search just means no sources.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
@@ -361,7 +366,9 @@ export async function chatOp(
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
     found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    own.push(...known.memories.map((m) => m.content), ...known.tasks.map((t) => t.title));
     const clock = await clockNow();
+    line = clock;
     const system = [
       SYSTEM,
       clock,
@@ -384,6 +391,10 @@ export async function chatOp(
       return { error: plainError(e), code: "provider" };
     }
     memory = splitMemory(out.text, known.memories, cards ? text : "");
+    // Before anything is shown or saved: no answer, card or proposed fact says what to do with a dose.
+    const talk = { said: text, earlier: history.map((turn) => turn.content), own, now: minuteOf(line) };
+    memory.text = guardDose(memory.text, talk);
+    memory.items = memory.items.filter(({ title }) => guardDoseLine(title, talk) === title);
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
   // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.

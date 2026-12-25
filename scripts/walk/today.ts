@@ -882,4 +882,33 @@ export const steps: AreaStep[] = [
         where user_id=${user.id} and local_date=${calendar(zone).date()} and deleted_at is null`;
     },
   },
+  {
+    name: "no dose in the suggestions",
+    needs: ["restore browser and plan clocks"],
+    async run({ page, width, user, rows, api, flow }) {
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const cal = calendar(zone);
+      const date = cal.date();
+      const title = "Take medication at 8 " + width;
+      const from = "today:" + date;
+      for (const { id } of await rows`select id from flow_proposals
+        where user_id=${user.id} and from_id=${from} and status='pending'`)
+        await api("today", "proposals.reject", { id });
+      // The first task that SQL would choose.
+      await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+        values(${user.id},${title},'todo','high',${cal.startOfDay(date)},0,0)`;
+      const out = await api("today", "suggest_day", { date });
+      assert.equal(out.status, 200);
+      assert(!JSON.stringify(out.data).includes(title));
+      const made = await rows`select status from flow_proposals where user_id=${user.id} and title=${title}`;
+      assert(made.length > 0 && made.every((card: { status: string }) => card.status === "rejected"));
+      await flow("today");
+      await page.locator(ready).waitFor();
+      await expect(page.locator(cards).filter({ hasText: title })).toHaveCount(0);
+      // The person's own task is still theirs.
+      const [own] = await rows`select title,status from tasks where user_id=${user.id} and title=${title} and deleted_at is null`;
+      assert.deepEqual({ ...own }, { title, status: "todo" });
+      await rows`update tasks set deleted_at=1 where user_id=${user.id} and title=${title}`;
+    },
+  },
 ];

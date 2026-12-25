@@ -495,6 +495,34 @@ export const steps: AreaStep[] = [
 		},
 	},
 	{
+		name: "no word on a dose reaches the screen",
+		async run(w) {
+			// The real chat code and database, with a model that answers as the small one did on the test link.
+			const d = direct(w);
+			const said = `I missed my medication at 8 today ${w.width}`;
+			const answer = "If you haven't taken it yet, do that first. Then open the lighthouse report.";
+			let rule = "";
+			const provider = {
+				...d.provider,
+				fetch: async (_url: string, init?: RequestInit) => {
+					rule = JSON.stringify(JSON.parse(String(init?.body)).messages);
+					return Response.json({ choices: [{ message: { content: answer } }], usage: {} });
+				},
+			};
+			await chatOp(w.user.id, { op: "ask", text: said }, { db: d.db, env: d.env, provider, ledger: d.ledger });
+			assert(rule.includes("never tell the person to take, skip, double"));
+			await newChat(w);
+			await w.page.reload();
+			await w.button("Your chats").click();
+			await w.page.locator(`button[title="${said}"]`).first().click();
+			await expect(answers(w).last()).toContainText("I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. Then open the lighthouse report.");
+			await expect(w.page.getByText("do that first")).toHaveCount(0);
+			await fits(w);
+			const step = await w.api("coach", "stuck", { text: "I missed my pill" });
+			assert.equal(step.data.firstStep, "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.");
+		},
+	},
+	{
 		name: "a waiting card comes back",
 		async run(w) {
 			await newChat(w);

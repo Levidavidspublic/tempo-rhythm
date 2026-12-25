@@ -4,6 +4,7 @@
 // User edits win (see lib/rooms/brief.ts). Writes use the brief's version, so two writers never
 // overwrite each other: on a clash we read the newest brief and apply again.
 // The owner id `u` only ever comes from the server session.
+import { guardDoseLine } from "../../ai/dose";
 import { isFakeMode } from "../../ai/provider";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../ai/provider";
 import {
@@ -11,6 +12,7 @@ import {
   applyUserEdit,
   type Brief,
   type BriefEdit,
+  type BriefPatch,
   briefFields,
   normalizeBrief,
   parseBriefPatch,
@@ -105,6 +107,19 @@ export function briefPrompt(
   ];
 }
 
+/** No line that the model adds to a brief says what to do with a dose. What people wrote themselves stays. */
+function withoutDose(patch: BriefPatch | null, said: string[]): BriefPatch | null {
+  if (!patch) return null;
+  const safe = (text: string) => guardDoseLine(text, { said: said.at(-1), own: said });
+  return {
+    ...patch,
+    ...(patch.purpose && { purpose: safe(patch.purpose) }),
+    ...(patch.roles && { roles: Object.fromEntries(Object.entries(patch.roles).map(([who, duty]) => [who, safe(duty)])) }),
+    ...(patch.decisions_add && { decisions_add: patch.decisions_add.map(safe) }),
+    ...(patch.questions_add && { questions_add: patch.questions_add.map(safe) }),
+  };
+}
+
 /** After a round: ask the model for a patch and apply it. Never throws; on any problem the brief stays. */
 export async function autoPatchBrief(
   u: string,
@@ -123,7 +138,8 @@ export async function autoPatchBrief(
       maxTokens: 400,
       messages: briefPrompt(before, messages),
     });
-    const patch = parseBriefPatch(out.text);
+    const said = messages.filter((m) => m.from === "human").map((m) => m.text);
+    const patch = withoutDose(parseBriefPatch(out.text), said);
     if (!patch) return { changed: false, brief: before };
     if (!applyAutoPatch(before, patch).changed) return { changed: false, brief: before };
     const saved = await writeWith(u, room, deps.db, (b) => {

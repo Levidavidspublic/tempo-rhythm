@@ -5,6 +5,7 @@
 // The owner id `u` only ever comes from the server session.
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
+import { guardDose, guardDoseLine } from "../../ai/dose";
 import { userEndpointResolver } from "../../ai/byok";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
@@ -325,6 +326,21 @@ function roomTools(ctx: RunCtx) {
 /** What a person already said yes to: skip that gate when the card's call runs (P15). */
 export type Skip = { rules?: boolean; hops?: boolean };
 
+/** What an agent says or asks for, without a word on what to do with a dose. What a person wrote stays theirs. */
+function safeReply(reply: Reply, env: Envelope): Reply {
+  const theirs = [...env.history.filter((h) => h.from === HUMAN).map((h) => h.text)];
+  const said = env.from.kind === "human" ? env.text : theirs.at(-1);
+  const talk = { said, own: theirs, earlier: env.history.map((h) => h.text) };
+  const { call, approval } = reply;
+  const wrongCall = call && call.value !== env.text && guardDoseLine(call.value, talk) !== call.value;
+  return {
+    ...reply,
+    text: reply.kind === "error" ? reply.text : guardDose(wrongCall ? `${reply.text}\n${call.value}` : reply.text, talk),
+    ...(call && { call: wrongCall ? undefined : call }),
+    ...(approval && { approval: { ...approval, message: guardDose(approval.message, talk) } }),
+  };
+}
+
 /** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
 async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise<TargetOutcome> {
   const { u, snap, message, sender, hop, deps } = ctx;
@@ -396,10 +412,10 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
     taskId: message.task_id,
   };
   try {
-    const reply = await Promise.race([
-      adapter.send(env, { signal: control.signal, agent }),
-      aborted,
-    ]);
+    const reply = safeReply(
+      await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]),
+      env
+    );
     clearTimeout(timer);
     // 7. Save the reply.
     if (reply.kind === "needs_you") {
@@ -1062,7 +1078,7 @@ export async function agentReplyRoute(
             sender_kind: "agent",
             sender_handle: from,
             verb: "report",
-            body: reply.text || "(empty reply)",
+            body: guardDose(reply.text) || "(empty reply)",
           },
       db
     );

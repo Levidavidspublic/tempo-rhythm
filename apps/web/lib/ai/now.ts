@@ -199,6 +199,12 @@ export function nowLine(ms: number, zone: string, known = true): string {
   return name ? `${head} ${KNOWN}` : `${head} ${UNKNOWN} ${KNOWN}`;
 }
 
+/** The minute of the day in a clock line. Null when the person's zone is not known. */
+export function minuteOf(line: string): number | null {
+  const time = line.includes(UNKNOWN) ? null : /, (\d\d):(\d\d) \(/.exec(line);
+  return time ? Number(time[1]) * 60 + Number(time[2]) : null;
+}
+
 function rowOf(out: Record<string, unknown>): SavedZone {
   return {
     saved: out.saved === true,

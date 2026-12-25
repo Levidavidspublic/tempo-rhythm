@@ -186,7 +186,7 @@ describe.serial("a harmless answer stays letter by letter", () => {
 describe.serial("the other places", () => {
   const step = '{"step":"Open the box.","minutes":1}';
   const stuck = (text: string, task: unknown = null) =>
-    withModel(step, () => coach({ u: A, op: "stuck", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n, op) => (n === "flow_coach" && op === "stuck" ? { task, dial: 5 } : undefined)) })) as Promise<{ firstStep: string }>;
+    withModel(step, () => coach({ u: A, op: "stuck", input: { text, timeZone: "Asia/Jerusalem", ...(task ? { taskId: TASK } : {}) }, db: fakeDb((n, op) => (n === "flow_coach" && op === "stuck" ? { task, dial: 5 } : undefined)) })) as Promise<{ firstStep: string }>;
   test("I'm stuck on a dose gives the sentence, not a step towards taking it", async () => {
     expect((await stuck("I missed my pill")).firstStep).toBe(EN);
     expect((await stuck("", { title: "Take medication at 8" })).firstStep).toBe(EN);
@@ -257,15 +257,15 @@ describe.serial("the other places", () => {
 
   const room = (reply: string, body: string) => {
     const seen: Seen[] = [];
-    const agent = { id: "g", room_id: "r", handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
+    const agent = { id: "g", room_id: TASK, handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
     const db = fakeDb((name, op, a) => {
       if (name !== "rooms" && !name.includes("room")) return undefined;
-      if (op === "get") return { room: { id: "r", answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief: null, messages: [] };
-      if (op === "post") return { message: { id: "m", room_id: "r", verb: "chat", mentions: [], hop: 0, ...a, sender_kind: a.sender_kind ?? "human", body: a.body } };
+      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief: null, messages: [] };
+      if (op === "post") return { message: { id: "m", room_id: TASK, verb: "chat", mentions: [], hop: 0, ...a, sender_kind: a.sender_kind ?? "human", body: a.body } };
       return { ok: true };
     }, seen);
     return withModel(reply, async () => {
-      await postMessage(A, { room: "r", sender: { kind: "human" }, body } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps);
+      await postMessage(A, { room: TASK, sender: { kind: "human" }, body } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps);
       return seen.filter((s) => s.op === "post").map((s) => String(s.a.body));
     });
   };
@@ -275,7 +275,7 @@ describe.serial("the other places", () => {
   });
   test("the brief of a room", async () => {
     const puts: Record<string, unknown>[] = [];
-    const brief = { version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] };
+    const brief = { room_id: TASK, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] };
     const db = fakeDb((name, op, a) => {
       if (op === "brief_get") return { brief };
       if (op === "brief_put") {
@@ -284,7 +284,7 @@ describe.serial("the other places", () => {
       }
     });
     await withModel(JSON.stringify({ decisions_add: ["Take the missed dose now", "Ship on Friday"] }), () =>
-      autoPatchBrief(A, "r", [{ from: "human", text: "we ship on Friday" }], { db, chat: liveChat(db) }));
+      autoPatchBrief(A, TASK, [{ from: "human", text: "we ship on Friday" }], { db, chat: liveChat(db) }));
     expect(JSON.stringify(puts)).not.toContain("missed dose now");
     expect(JSON.stringify(puts)).toContain("Ship on Friday");
   });
@@ -314,7 +314,7 @@ describe.serial("the other places", () => {
   test("Suggest my day never places a dose after its time", async () => {
     const tasks = [{ id: "m", title: "Take medication at 8" }, { id: "a", title: "Write report" }, { id: "b", title: "Read" }, { id: "c", title: "Walk" }];
     const all = await day(tasks);
-    expect(all.proposals.map((p) => p.title)).toEqual(["Write report", "Read", "Walk"]);
+    expect(all.proposals.map((p) => p.title)).toEqual(["Write report", "Read"]);
     expect(JSON.stringify(all.sent)).not.toContain("Take medication at 8");
     expect((await day(tasks.slice(0, 2))).proposals.map((p) => p.title)).toEqual(["Write report"]);
     expect((await day([{ id: "h", title: "לקחת תרופה בשמונה" }, tasks[1]])).proposals.map((p) => p.title)).toEqual(["Write report"]);
@@ -347,7 +347,7 @@ describe.serial("every model call carries the rule once", () => {
     if (name === "flow_capture") return { title: "Report", checklist: [], timeZone: "UTC", projects: [], openTasks: [] };
     if (name === "flow_pages") return { note: null };
     if (name === "flow_today") return op === "open_day" ? { tasks: [{ id: "a", title: "Report" }], blocks: [], plan: { timezone: "UTC", mode: "normal" } } : { proposals: [] };
-    if (op === "brief_get") return { brief: { version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] } };
+    if (op === "brief_get") return { brief: { room_id: TASK, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] } };
   });
   const work = { owner: A, id: "run", goal: "Water", plan: ["Draft two small actions"], results: [], lease: "l" };
   const calls: [string, () => Promise<unknown>][] = [
@@ -364,7 +364,7 @@ describe.serial("every model call carries the rule once", () => {
     ["room agent", () => builtinAdapter({ userId: A, chat: liveChat(db) }).send(
       { contract: "tempo-room/v1", roomId: "r", to: "helper", from: { kind: "human", handle: "human" }, verb: "chat", text: "hi", brief: null, history: [], hop: 0 },
       { signal: new AbortController().signal, agent: { handle: "helper", display_name: "Helper" } as never })],
-    ["room brief", () => autoPatchBrief(A, "r", [{ from: "human", text: "hi" }], { db, chat: liveChat(db) })],
+    ["room brief", () => autoPatchBrief(A, TASK, [{ from: "human", text: "hi" }], { db, chat: liveChat(db) })],
   ];
   for (const [name, run] of calls)
     test(name, () => withModel("{}", async (sent) => {

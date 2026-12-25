@@ -1,5 +1,6 @@
 import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
+import { guardDose } from "../../../ai/dose";
 import { fail } from "../../../insforge/flow/contract";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
@@ -23,14 +24,16 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
     },
     { ledger: rpcLedger(db) }
   );
+  // The lines that the page already has are the person's own, and stay as they are.
+  const text = guardDose(response.text, { said: String(input.ask), own: note ? [note.body] : [] });
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const payload = note
     ? {
         noteId: note.id,
         before: note.body,
-        after: response.text,
+        after: text,
       }
-    : { title, body: response.text, pageType: "plain" };
+    : { title, body: text, pageType: "plain" };
   const { proposals } = await propose(db, u, {
     from: { area: "coach", id: note?.id ?? null },
     items: [{ kind: "page", title, payload, confidence: 0.7, why: "You asked for a draft." }],

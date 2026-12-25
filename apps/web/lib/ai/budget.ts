@@ -3,6 +3,7 @@
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
 import { agentSession } from "../access/visit";
+import { stampDose } from "./dose";
 import { priceFor } from "./prices";
 import {
   buildChatBody,
@@ -174,7 +175,9 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
   return { state, send };
 }
 
-export async function chatWithBudget(input: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+export async function chatWithBudget(asked: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+  // Every call to a model goes through here, so the medicine rule is in every body, and in its price.
+  const input = { ...asked, messages: stampDose(asked.messages) };
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
