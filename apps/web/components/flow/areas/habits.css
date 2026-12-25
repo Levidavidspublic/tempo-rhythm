@@ -59,7 +59,7 @@
 }
 .tf .habit-row[data-selected="true"] {
   border-radius: 8px;
-  background: var(--tp-raised, var(--tp-sunken));
+  background: var(--tp-input);
   box-shadow: var(--tp-shadow-card);
 }
 .tf .habit-name .text,
@@ -145,7 +145,7 @@
     gap: var(--tp-space-2);
   }
   .tf .habit-actions {
-    flex-direction: column;
+    flex-direction: column-reverse;
     gap: 0;
   }
   .tf .habit-bar [data-slot="tabs-trigger"],

@@ -53,12 +53,12 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
   const timing = (focus as HabitTimer | undefined)?.habitId === habit.id;
   return (
     <div className="habit-actions">
+      {!!entry?.count && !entry.done && <Button className="text" onClick={undo}>Undo</Button>}
       {label === "Start" && (!entry?.done || timing) ? <Minutes habit={habit} record={record} /> :
         <Button aria-label={habit.name + " " + (entry?.done ? "Undo" : label)}
           aria-pressed={!!entry?.done} onClick={entry?.done ? undo : () => record("add",habit)}>
           {entry?.done ? "Undo" : label}
         </Button>}
-      {!!entry?.count && !entry.done && <Button className="text" onClick={undo}>Undo</Button>}
     </div>
   );
 }

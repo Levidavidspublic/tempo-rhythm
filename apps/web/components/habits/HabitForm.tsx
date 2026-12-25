@@ -25,7 +25,7 @@ export function HabitForm({ habit, blocks, close, simple }: {
     days: String(habit?.days ?? ""),
     part: habit?.part ?? "any",
     after: habit?.after ?? "",
-    block: "",
+    block: "words",
   });
   const f = draft.fields;
   if (draft.review) return draft.review;
@@ -38,12 +38,13 @@ export function HabitForm({ habit, blocks, close, simple }: {
       const cadence = f.cadence === "weekly" ? "weekly" : "daily";
       if (!name) fail("validation");
       if (simple) return habit ? update("habits", id, { name, cadence }) : create("habits", { name, cadence }, id);
-      const after = anchor(f.block, f.after, blocks);
-      if (f.block && !after) fail("stale");
+      const blockId = f.block === "words" ? "" : f.block;
+      const after = anchor(blockId, f.after, blocks);
+      if (blockId && !after) fail("stale");
       return request(habit ? "edit" : "create", {
         id, version: habit?.version, name, cadence,
         amount: Number(f.amount), unit: f.unit === "custom" ? f.custom.trim() : f.unit,
-        days: f.days ? Number(f.days) : null, part: f.part, after, blockId: f.block || null,
+        days: f.days ? Number(f.days) : null, part: f.part, after, blockId: blockId || null,
       });
     }}>
       {draft.notice}
@@ -58,12 +59,12 @@ export function HabitForm({ habit, blocks, close, simple }: {
           {f.unit === "custom" && <Field label="My word" required maxLength={32} {...draft.field("custom")} />}
           <Field label="Days a week" name="days" type="number" min={1} max={7}
             placeholder={f.cadence === "weekly" ? "1" : "7"} {...draft.field("days")} />
-          {(blocks.length > 0 || f.block) && (
+          {(blocks.length > 0 || f.block !== "words") && (
             <Select name="block" label="After a block" items={{
-              "": "Use my words", ...Object.fromEntries(blocks.map(b => [b.id, b.title])),
+              words: "Use my words", ...Object.fromEntries(blocks.map(b => [b.id, b.title])),
             }} {...draft.field("block")} />
           )}
-          {!f.block && <Field label="After" placeholder="Breakfast" maxLength={240} {...draft.field("after")} />}
+          {f.block === "words" && <Field label="After" placeholder="Breakfast" maxLength={240} {...draft.field("after")} />}
         </>
       )}
     </Form>

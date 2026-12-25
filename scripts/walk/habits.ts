@@ -9,7 +9,7 @@ export const steps: AreaStep[] = [{
     // These pairs straddle the date line at the same wall time. Pick the pair
     // at least an hour from midnight. No test-only clock in the server.
     const now = Date.now();
-    const [zone, tomorrow] = [10,11].includes(new Date(now).getUTCHours())
+    const [zone, tomorrow] = [9,10].includes(new Date(now).getUTCHours())
       ? ["Etc/GMT+12","Etc/GMT-12"] : ["Pacific/Honolulu","Pacific/Kiritimati"];
     const date = calendar(zone).date(now);
     assert.equal(calendar(tomorrow).date(now),shift(date,1));

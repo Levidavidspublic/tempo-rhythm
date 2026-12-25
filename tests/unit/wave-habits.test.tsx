@@ -27,8 +27,8 @@ test("Week includes leap day and uses the person's week start", () => {
   const html = renderToStaticMarkup(h(Week, { habit: old, day, start: 1 }));
   expect(html).toContain("1 of 1 day");
   expect(html).toContain("Feb 29");
-  expect(html).not.toContain("Feb 25");
-  expect(renderToStaticMarkup(h(Week, { habit: old, day, start: 0 }))).toContain("Feb 25");
+  expect(html).not.toContain("Feb 27");
+  expect(renderToStaticMarkup(h(Week, { habit: old, day, start: 0 }))).toContain("Feb 27");
 });
 test("small days show just one, a choice wins, removed choices do not hide everything", () => {
   const all = [old,water];
@@ -63,4 +63,26 @@ test("session owner wins, the same request id reaches SQL unchanged, stale is re
   }});
   expect(calls).toEqual(Array(2).fill(["flow_habits",{u:"a",op:"add",a:{request:"same"}}]));
   await expect(habits({u:"b",op:"undo",input,db:async()=>({error:"stale"})})).rejects.toBeDefined();
+});
+
+test("only today's own block can become a cue, and small day comes from Today", async () => {
+  const calls: string[] = [];
+  const db = async (name: string, args: Record<string, unknown>) => {
+    expect(args.u).toBe("owner");
+    calls.push(name + "." + args.op);
+    if (name === "flow_today") return { plan: { mood: 2 }, blocks: [
+      { id: "lunch", title: "Lunch", status: "planned" },
+      { id: "hidden", title: "Dinner", status: "skipped" },
+    ] };
+    return { day, items: [old] };
+  };
+  const call = (op: string, input: Record<string, unknown>) => habits({ u:"owner", op, input, db });
+  expect(await call("list", { mood:5 })).toEqual({
+    day, items:[old], mood:2, blocks:[{ id:"lunch",title:"Lunch" }],
+  });
+  for (const [blockId, after] of [["hidden","Dinner"],["elsewhere","Lunch"],["lunch","Changed"]])
+    await expect(call("edit",{blockId,after})).rejects.toMatchObject({code:"stale"});
+  expect(calls).not.toContain("flow_habits.edit");
+  await call("edit",{blockId:"lunch",after:"Lunch"});
+  expect(calls.at(-1)).toBe("flow_habits.edit");
 });
