@@ -1,4 +1,4 @@
--- Bring yourself in (docs/contracts/tempo-wave.md section 11b). Additive only. Undo: insforge/undo/self_import.sql
+-- Bring yourself in (docs/contracts/tempo-wave.md section 11b). Additive only. Undo: insforge/undo/self_1-import.sql
 -- One import is one press, and one press takes it back. Memories and skills stay in the tables they have, saved
 -- through the operations of those areas (flow_coach, connect_library). New here: the person's own words and rules, what
 -- each import made, and what each day plan used. Nothing is ever hard-deleted.

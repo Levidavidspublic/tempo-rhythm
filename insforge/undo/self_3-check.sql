@@ -1,5 +1,6 @@
--- Undo for 20261225170700_self-check.sql. Run it before self_chain.sql. Puts the save of 20261225170500_self-import.sql back in its place.
--- No data changes, only the time of a question (self_imports.settled_at) goes.
+-- Undo for 20261225170700_self-check.sql. Run it before self_2-chain.sql. Puts the save of 20261225170500_self-import.sql back in its place.
+-- No data changes, only the times at which imports were closed (self_imports.settled_at) go. Applied again, the migration
+-- closes every import that is there.
 do $do$
 declare
   body text;

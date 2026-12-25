@@ -83,7 +83,7 @@ export async function onPostgres<T>(locale: (typeof LOCALES)[number], use: (db: 
       }
       // The undo of the newest one puts every function back as it was, and it can run again.
       const after = await functions();
-      await db.unsafe(sqlFile("insforge/undo/self_check.sql")).simple();
+      await db.unsafe(sqlFile("insforge/undo/self_3-check.sql")).simple();
       assert.equal(await functions(), before);
       await db.unsafe(sqlFile(`insforge/migrations/${check}`)).simple();
       assert.equal(await functions(), after);
@@ -781,6 +781,35 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
   },
 };
 type Said = { memories: { is: string }[]; words: { old: object | null }[]; skills: { old: string | null }[] };
+
+/** Undoing the newest migration and applying it again shuts every import that is there. An old request can't come in again. */
+export async function shutByReapply(db: SQL) {
+  const me = await person(db as unknown as Db);
+  const id = crypto.randomUUID();
+  const { list } = await me.look({ words: "leaf = green\npine = wood" });
+  // Another press saved pine first, so this one saves leaf only.
+  await me.bring({ words: [["pine", "wood"]] });
+  const [last] = importCalls(id, list);
+  assert.equal((await me.call("flow_self", "import", last)).changed, 1);
+  const { words } = (await me.call("flow_self", "mine", {})) as unknown as { words: OwnWord[] };
+  await me.call("flow_self", "remove_word", { id: words.find((w) => w.word === "pine")?.id });
+  // And one whose press had not ended.
+  const open = importCalls(crypto.randomUUID(), (await me.look({ memories: bullets(Array.from({ length: 201 }, (_, i) => `Slate ${i + 1}`)) })).list);
+  await me.call("flow_self", "import", open[0]);
+  assert.deepEqual(await me.call("flow_self", "import", last), { error: "stale" });
+  const before = [await me.words(), (await me.facts()).length, await me.standing()];
+  await db`set role project_admin`;
+  await db.unsafe(sqlFile("insforge/undo/self_3-check.sql")).simple();
+  await db.unsafe(sqlFile("insforge/migrations/20261225170700_self-check.sql")).simple();
+  await db`reset role`;
+  for (const one of [last, ...open]) assert.deepEqual(await me.call("flow_self", "import", one), { error: "stale" });
+  assert.deepEqual([await me.words(), (await me.facts()).length, await me.standing()], before);
+  assert.deepEqual(before, [["leaf = green"], 200, 3]);
+  // A new press works, and Undo of an old one too.
+  await me.bring({ words: [["pine", "wood"]] });
+  await me.undo({ id });
+  assert.deepEqual(await me.words(), ["pine = wood"]);
+}
 
 /** `dbs`: one case at a time on each of these connections. */
 export async function undoCases(dbs: Db | Db[], log: (name: string) => void = () => {}) {

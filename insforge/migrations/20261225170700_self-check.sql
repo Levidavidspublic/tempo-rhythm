@@ -1,4 +1,4 @@
--- The list says what saving will do (goal 16, fix round 2 of fix/tempo-self-live). Undo: insforge/undo/self_check.sql
+-- The list says what saving will do (goal 16, fix round 2 of fix/tempo-self-live). Undo: insforge/undo/self_3-check.sql
 -- Which two texts are "the same" depends on the locale of the database, so no browser can know it. The three functions below
 -- are the only place that says it. The save uses them (coach_ops 'remember', flow_self 'import'), and so does the new
 -- operation 'check', which the list asks before the person sees it.
@@ -36,6 +36,8 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
 $$;
 -- When an import was closed: with its last call, or because the page asked what arrived ('settle'). A later call saves nothing.
 alter table public.self_imports add column settled_at bigint;
+-- The ones that are there already are closed: also when this migration runs again after its undo, which forgets the times.
+update public.self_imports set settled_at=floor(extract(epoch from clock_timestamp())*1000);
 
 -- flow_self 'check': {ids, memories, words, skills}, the same lists and the same limits as one call of 'import'. It only reads.
 -- For each one, in the same order:

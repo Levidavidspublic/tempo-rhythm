@@ -1,4 +1,4 @@
--- The whole chain of a corrected fact (goal 16, S6). Undo: insforge/undo/self_chain.sql
+-- The whole chain of a corrected fact (goal 16, S6). Undo: insforge/undo/self_2-chain.sql
 -- Two functions of 20261223140000_coach-memory.sql, with the same inputs and outputs. Two things are new:
 -- 1. by, in coach_gone, is the live fact at the end of the chain of corrections: A to B to C gives C for both A and B. So
 --    the guard (apps/web/lib/ai/retired-guard.ts) excuses C from the wording of A and of B, and from no other one.

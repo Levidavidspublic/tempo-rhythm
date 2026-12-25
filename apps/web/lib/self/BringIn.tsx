@@ -216,7 +216,7 @@ export function BringIn() {
   };
   async function look() {
     // Also for a second press before the screen has drawn the first one.
-    if (asking.current || reading) return;
+    if (asking.current || saving || reading) return;
     const ask = new AbortController();
     asking.current = ask;
     warn("");
@@ -437,9 +437,8 @@ export function BringIn() {
       return;
     }
     if (!shown.current) return;
-    setSaving(false);
     warn(over ? tooMany(over) : "");
-    if (left.length === ids.length) return;
+    if (left.length === ids.length) return setSaving(false);
     const rest = told.filter((id) => !ids.includes(id) || left.includes(id));
     if (!rest.length) {
       finish(undefined);
@@ -456,6 +455,9 @@ export function BringIn() {
         }
       );
     }
+    // Only now: a press before the count is there would leave an old number standing over what it did.
+    if (!shown.current) return;
+    setSaving(false);
     run(async () => {});
   }
 
@@ -542,7 +544,7 @@ export function BringIn() {
             items={{ other: "Other", chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" }}
           />
           <div className="line">
-            <Button ref={submit} className="primary" type="submit" disabled={busy || reading > 0}>
+            <Button ref={submit} className="primary" type="submit" disabled={busy || saving || reading > 0}>
               {busy ? "Making the list…" : reading ? "Reading your files…" : "Show me the list"}
             </Button>
             {busy && <Button onClick={cancel}>Cancel</Button>}

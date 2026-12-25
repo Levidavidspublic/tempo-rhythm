@@ -1,4 +1,5 @@
--- Undo for 20261225170500_self-import.sql. Run it after self_chain.sql.
+-- Undo for 20261225170500_self-import.sql. The numbers in the names of the three undo files are the order of the
+-- migrations. Undo runs from the last to the first: self_3-check.sql, self_2-chain.sql, then this one.
 -- Keeps the data: the tables are renamed, never dropped. Memories and skills that were imported stay as they are.
 drop function public.flow_self(uuid,text,jsonb);
 drop function public.flow_coach(uuid,text,jsonb);

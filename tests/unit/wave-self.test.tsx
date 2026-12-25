@@ -1,7 +1,7 @@
 // Tests of the self area (goal 16, half A): bring yourself in, my words, and "Plan my day with me".
 // The SQL runs for real in scripts/walk/self.ts, on a throwaway Postgres. The person here is invented.
 import { describe, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
@@ -37,7 +37,7 @@ import type { Mine } from "../../apps/web/lib/self/client";
 import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
 import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
 import { type Candidate, checked, checkedAgain, firstLines, importCalls, MOST_PRESSES, pressed, reviewMemories, reviewSkills, reviewWords, tick, tickAll, wordsAfter } from "../../apps/web/lib/self/review";
-import { LOCALES, onPostgres, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
+import { LOCALES, onPostgres, shutByReapply, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
 import { readSkill, type Skill, splitFacts, splitWords, type Word } from "../../apps/web/lib/self/split";
 import { FileError, readFile, unzip } from "../../apps/web/lib/self/zip";
 import { chatOp, chatRoute } from "../../apps/web/lib/server/ops/chat";
@@ -344,7 +344,10 @@ describe("the list before saving", () => {
     for (const memories of ["Tea", Array(5001).fill({ content: "Tea" })]) await expect(self({ u: A, op: "check", input: { memories }, db })).rejects.toMatchObject({ code: "validation" });
   });
   test("the real SQL, on a database that folds only A to Z and on one that folds every letter: the list says what the save does, and what an undo may do", async () => {
-    const counts = await Promise.all(LOCALES.map((locale) => onPostgres(locale, (one, two) => undoCases([one, two] as never))));
+    const counts = await Promise.all(LOCALES.map((locale) => onPostgres(locale, async (one, two) => {
+      await shutByReapply(one);
+      return undoCases([one, two] as never);
+    })));
     expect(counts.every((n) => n >= 39)).toBe(true);
   }, { timeout: 240_000 });
   test("lines between two rules are not taken for the top part of a file", () => {
@@ -828,6 +831,81 @@ describe("typed words", () => {
   });
 });
 
+describe("the time of the typed words", () => {
+  /** This tab's storage, and a clock that stands at so many minutes from now. */
+  function inTab(run: (kept: Map<string, string>, at: (minutes: number) => void) => void) {
+    const kept = new Map<string, string>();
+    const storage = {
+      get length() { return kept.size; },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    };
+    const real = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { sessionStorage: storage } });
+    const start = Date.now();
+    const clock = spyOn(Date, "now");
+    const at = (minutes: number) => void clock.mockReturnValue(start + minutes * 60_000);
+    at(0);
+    try {
+      run(kept, at);
+    } finally {
+      clock.mockRestore();
+      if (real) Object.defineProperty(globalThis, "window", real);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  }
+  const pine = { memories: "- Archive pine", words: "pine = shelter", skills: "# Pine\nPick a trail", source: "other" as const };
+  /** What the version before wrote: the words, without a time of their own. */
+  const older = () => {
+    const drafts = openDrafts(A);
+    drafts.pages.set("tempo:coach:self-import", { title: "", body: "", inline: "", base: { title: "", body: "" }, fields: { ...pine } });
+    drafts.flush();
+  };
+  const unrelated = (drafts: ReturnType<typeof openDrafts>, body: string) => {
+    drafts.pages.set("tempo:coach:other", { title: "", body, inline: "", base: { title: "", body: "" } });
+    drafts.flush();
+  };
+  test("words from the version before stay, for two hours from the time they lay there with", () =>
+    inTab((kept, at) => {
+      older();
+      at(1);
+      expect(readTyped(openDrafts(A))).toEqual(pine);
+      // Reading again takes the same time, and an edit of another draft does not move it.
+      at(60);
+      const drafts = openDrafts(A);
+      expect(readTyped(drafts)).toEqual(pine);
+      unrelated(drafts, "Call the framer");
+      at(119);
+      expect(readTyped(openDrafts(A))).toEqual(pine);
+      at(120);
+      const late = openDrafts(A);
+      expect(readTyped(late)).toBe(NOTHING);
+      expect([...kept.values()].join()).not.toContain("pine");
+      expect(late.pages.has("tempo:coach:other")).toBe(true);
+    }));
+  test("another source is kept, and gives the words no more time", () =>
+    inTab((_kept, at) => {
+      const drafts = openDrafts(A);
+      keepTyped(drafts, pine);
+      at(110);
+      keepTyped(drafts, { ...pine, source: "chatgpt" });
+      at(119);
+      expect(readTyped(openDrafts(A))).toEqual({ ...pine, source: "chatgpt" });
+      at(120);
+      expect(readTyped(openDrafts(A))).toBe(NOTHING);
+      // Another word does.
+      at(121);
+      const next = openDrafts(A);
+      keepTyped(next, pine);
+      at(200);
+      keepTyped(next, { ...pine, words: "pine = shade" });
+      at(300);
+      expect(readTyped(openDrafts(A)).words).toBe("pine = shade");
+    }));
+});
+
 describe("many presses and many imports", () => {
   test("the press after the hundredth begins a new list, and says so", () => {
     let list = { ids: [] as string[], anew: false };
@@ -890,6 +968,19 @@ describe("the address and the screen", () => {
   });
 });
 
+test("the undo files, from the last name to the first, take the migrations back from the last to the first", () => {
+  const names = (folder: string, own: RegExp) => readdirSync(join(import.meta.dir, "../../insforge", folder)).filter((name) => own.test(name)).sort();
+  const read = (path: string) => readFileSync(join(import.meta.dir, "../../insforge", path), "utf8");
+  const migrations = names("migrations", /_self-.*\.sql$/);
+  // The checking machine runs them in this order (docs/contracts/ci/run.sh, lane_sql).
+  const undo = names("undo", /^self_.*\.sql$/).reverse();
+  expect(undo.length).toBe(migrations.length);
+  for (const [i, name] of [...migrations].reverse().entries()) {
+    expect(read(`undo/${undo[i]}`).split("\n")[0]).toContain(name);
+    expect(read(`migrations/${name}`)).toContain(`insforge/undo/${undo[i]}`);
+  }
+});
+
 test("every new table has row security and no grants, and the undo puts the coach's functions back", () => {
   const read = (path: string) => readFileSync(join(import.meta.dir, "../../insforge", path), "utf8");
   const sql = read("migrations/20261225170500_self-import.sql");
@@ -898,11 +989,11 @@ test("every new table has row security and no grants, and the undo puts the coac
   for (const name of tables) {
     expect(sql).toContain(`alter table public.${name} enable row level security;`);
     expect(/revoke all on ([^;]+) from public, anon, authenticated;/.exec(sql)?.[1]).toContain(`public.${name}`);
-    expect(read("undo/self_import.sql")).toContain(`'${name}'`);
+    expect(read("undo/self_1-import.sql")).toContain(`'${name}'`);
   }
   const body = (text: string, name: string) => new RegExp(`function public\\.${name}\\(.*?\\n\\$\\$;`, "s").exec(text)?.[0];
   for (const name of ["coach_retired", "coach_gone"]) {
-    expect(body(read("undo/self_chain.sql"), name)).toBeTruthy();
-    expect(body(read("undo/self_chain.sql"), name)).toBe(body(read("migrations/20261223140000_coach-memory.sql"), name));
+    expect(body(read("undo/self_2-chain.sql"), name)).toBeTruthy();
+    expect(body(read("undo/self_2-chain.sql"), name)).toBe(body(read("migrations/20261223140000_coach-memory.sql"), name));
   }
 });

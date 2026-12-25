@@ -1133,6 +1133,95 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "words from the version before, and another source",
+    async run(w) {
+      const { page } = w;
+      const boxes = [page.getByLabel("Paste your memories"), page.getByLabel("Paste your words and rules"), page.getByLabel("Paste one skill")];
+      const texts = ["- Archive pine", "pine = shelter", "# Pine\nPick a trail"];
+      const stand = async (want: string[]) => {
+        await page.reload();
+        for (const [i, box] of boxes.entries()) await expect(box).toHaveValue(want[i], { timeout: 30000 });
+      };
+      /** The kept drafts as if so many minutes went by. `older`: as the version before wrote them, without a time of the words. */
+      const change = (minutes: number, older = false) =>
+        page.evaluate(
+          ([ms, older]) => {
+            const all = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1") ?? "");
+            all.savedAt -= ms;
+            const data = JSON.parse(all.data);
+            for (const [, one] of data.pages) {
+              if (older && one.fields) delete one.fields.changedAt;
+              if (one.fields?.changedAt) one.fields.changedAt = String(Number(one.fields.changedAt) - ms);
+            }
+            all.data = JSON.stringify(data);
+            sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify(all));
+          },
+          [minutes * 60_000, older] as const
+        );
+      await open(w);
+      for (const [i, box] of boxes.entries()) await box.fill(texts[i]);
+      await change(1, true);
+      await stand(texts);
+      await stand(texts);
+      // 110 minutes later only the source changes. A quarter of an hour after that the two hours are over.
+      await boxes[1].fill("pine = shelter!");
+      await boxes[1].fill("pine = shelter");
+      await change(110);
+      await stand(texts);
+      await page.getByLabel("Where are the memories from?").click();
+      await page.getByRole("option", { name: "ChatGPT" }).click();
+      await expect(page.getByLabel("Where are the memories from?")).toContainText("ChatGPT");
+      await fits(w);
+      await change(5);
+      await stand(texts);
+      await change(10);
+      await stand(["", "", ""]);
+    },
+  },
+  {
+    name: "a late count never stands over a newer undo",
+    async run(w) {
+      const { page, user } = w;
+      const talon = async () => (await w.rows`select content from memories where user_id = ${user.id} and deleted_at is null and content like 'Talon %' order by content`).map((r: { content: string }) => r.content);
+      await open(w);
+      await page.getByLabel("Paste your memories").fill("- Talon blue\n- Talon white");
+      await w.button("Show me the list").click();
+      await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
+      await page.getByLabel("Talon white").uncheck();
+      await hook(w, "import", "lose");
+      await w.button("Save 1").click();
+      await page.getByText("1 line is saved.", { exact: false }).first().waitFor();
+      await page.locator(ready).waitFor();
+      await page.getByLabel("Talon white").check();
+      await w.button("Save 1").click();
+      await page.getByText("Saved 2 memories.").waitFor();
+      await page.locator(ready).waitFor();
+      await summary(w, "Earlier imports").click();
+      // The newest is white. Its undo is done, and the count after it is held back.
+      const undo = page.locator(".self-imports li button");
+      await hook(w, "live", "hold");
+      await undo.nth(0).click();
+      await expect.poll(talon).toEqual(["Talon blue"]);
+      // The person presses the other one too, when the page lets them.
+      const second = await undo.nth(1).click({ timeout: 2500 }).then(() => true, () => false);
+      if (second) await expect.poll(talon).toEqual([]);
+      await hook(w, "release");
+      await page.waitForTimeout(500);
+      await page.locator(ready).waitFor();
+      // The sentence says what is there.
+      const left = await talon();
+      await expect(page.locator(".self-done")).toHaveCount(left.length);
+      if (left.length) {
+        await page.getByText("Saved 1 memory.").waitFor();
+        await fits(w);
+        await w.button("Undo this import").click();
+        await page.locator(".self-done").waitFor({ state: "detached" });
+      }
+      assert.deepEqual(await talon(), []);
+      await page.locator(ready).waitFor();
+    },
+  },
+  {
     name: "a meaning in other letters is another meaning",
     async run(w) {
       const { page, user } = w;

@@ -128,8 +128,8 @@ Not run: the full unit suite, the build on its own and the full walk. The lead's
  apps/web/lib/server/ops/flow/self.ts               | 137 ++++++
  insforge/migrations/20261225170500_self-import.sql | 336 +++++++++++++
  insforge/migrations/20261225170600_self-chain.sql  |  43 ++
- insforge/undo/self_chain.sql                       |  27 ++
- insforge/undo/self_import.sql                      |  19 +
+ insforge/undo/self_2-chain.sql                       |  27 ++
+ insforge/undo/self_1-import.sql                      |  19 +
  scripts/tempo-walk.ts                              |   2 +-
  scripts/walk/self.ts                               | 333 +++++++++++++
  tests/unit/wave-self.test.tsx                      | 530 +++++++++++++++++++++
@@ -302,3 +302,11 @@ After the review FAIL 4 at 971a24c.
 - **When "Undo all" stops half way** the old number goes away, and the page asks `live` what is there. When it can't ask, it says so and offers "Check again". A retry takes back only what is left.
 - **The kept words carry the time of their own last change** (`changedAt`), so an edit of another draft does not make them last longer.
 - Earlier imports of the same minute show their seconds. The press after the hundredth begins a new list and says so.
+
+## fix/tempo-self-last
+
+- Kept words without a time of their own (from the version before) take the time of the drafts they lie with, once. Choosing another source leaves the time of the words alone.
+- The buttons stay off until the count after an Undo is there, so an older count never stands over a newer Undo.
+- Applying 20261225170700 closes every import that is there, also when it runs again after its undo.
+- The undo files are now `self_1-import.sql`, `self_2-chain.sql` and `self_3-check.sql`: the checking machine runs undo files from the last name to the first. Their old names had `self_import.sql` first, and then nothing else could run.
+- `insforge/tests/person-gone.sql` has rows for the four self tables, and for the ones that `self_1-import.sql` sets aside.

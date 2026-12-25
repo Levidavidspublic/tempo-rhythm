@@ -15,10 +15,21 @@ const STORED = "tempo:flow:tab:v1";
 export const NOTHING: Typed = { memories: "", words: "", skills: "", source: "other" };
 const SOURCES: readonly string[] = ["chatgpt", "claude", "grok", "other"];
 
+/** When the kept drafts of this tab were last written, all together. */
+function keptAt(): string {
+  try {
+    return String(JSON.parse(window.sessionStorage.getItem(STORED) ?? "").savedAt);
+  } catch {
+    return "";
+  }
+}
+
 export function readTyped(drafts: SessionDrafts | null): Typed {
   const kept = drafts?.pages.get(KEY)?.fields;
   if (!drafts || !kept) return NOTHING;
-  const age = Date.now() - Number(kept.changedAt ?? Number.NaN);
+  // The version before gave the words no time of their own. They take the one they lie there with, and keep it from now on.
+  kept.changedAt ??= keptAt();
+  const age = Date.now() - Number(kept.changedAt || Number.NaN);
   if (!(age >= 0 && age < TASK_DRAFT_TTL_MS)) {
     drafts.pages.delete(KEY);
     drafts.flush();
@@ -30,7 +41,11 @@ export function readTyped(drafts: SessionDrafts | null): Typed {
 
 export function keepTyped(drafts: SessionDrafts | null, typed: Typed) {
   if (!drafts) return;
-  if (typed.memories || typed.words || typed.skills) drafts.pages.set(KEY, { title: "", body: "", inline: "", base: { title: "", body: "" }, fields: { ...typed, changedAt: String(Date.now()) } });
+  // Another source alone gives the words no more time.
+  const before = drafts.pages.get(KEY)?.fields;
+  const sameWords = before && (["memories", "words", "skills"] as const).every((box) => before[box] === typed[box]);
+  const changedAt = (sameWords && before.changedAt) || String(Date.now());
+  if (typed.memories || typed.words || typed.skills) drafts.pages.set(KEY, { title: "", body: "", inline: "", base: { title: "", body: "" }, fields: { ...typed, changedAt } });
   else drafts.pages.delete(KEY);
   drafts.flush();
 }
