@@ -29,7 +29,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { doseReply, doseTalk, leaveMedicine, safeAnswer } from "../../ai/dose";
+import { leaveMedicine, ownAnswer, withoutMedicine } from "../../ai/dose";
 import { stuckOnMedicine, withoutMedicineLines } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
 import {
@@ -338,12 +338,12 @@ export async function chatOp(
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-  const dose = doseTalk(text, theirs);
+  const dose = ownAnswer(text, theirs);
   const stuck = dose ? null : stuckTurn(text, history);
   if (dose) {
     // Tempo answers this itself: no model, no card, no cost.
     out = tempo;
-    memory.text = doseReply(dose, text);
+    memory.text = dose;
   } else if (stuck) {
     out = tempo;
     const given: Record<string, unknown> = await flowSql(deps.db, "flow_coach", u, "stuck", {
@@ -401,7 +401,7 @@ export async function chatOp(
     const said = [...theirs, text].join("\n");
     memory = splitMemory(out.text, known.memories, cards ? text : "", said);
     const came = withoutOpenCard(memory.text);
-    memory.text = safeAnswer(came, [...theirs, text]);
+    memory.text = withoutMedicine(came, { said });
     if (!hasWords(came)) memory = { text: "", items: [], forget: [] };
     else nothing = leaveMedicine(text);
   }
