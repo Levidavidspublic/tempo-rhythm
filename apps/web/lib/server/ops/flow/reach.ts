@@ -1,15 +1,24 @@
 // Operations of the reach area (docs/contracts/tempo-wave.md section 6): how the coach speaks first.
 // The rules live in SQL: insforge/migrations/20261223150100_reach-functions.sql.
 import "../../../ai/fakes/reach";
+import { presentZone } from "../../../ai/now";
 import { fail } from "../../../insforge/flow/contract";
 import { pushService, pushTo, vapid } from "../../../reach/push";
 import type { PushTarget, ReachItem } from "../../../reach/types";
-import { type Rpc, rpc } from "../connect";
+import { type Input, type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
+
+/** A browser may still report an old name of its zone. What is no zone stays as it is, and SQL decides. */
+function presentNames(op: string, input: Input): Input {
+  if (op === "seen") return { ...input, timeZone: presentZone(input.timeZone) ?? input.timeZone };
+  const change = input.change as Input | null | undefined;
+  if (op !== "settings" || !change || typeof change !== "object" || !("timezone" in change)) return input;
+  return { ...input, change: { ...change, timezone: presentZone(change.timezone) ?? change.timezone } };
+}
 
 export const reach: AreaHandler = async ({ u, op, input, db }) => {
   if (op === "subscribe" && !pushService(input.endpoint)) fail("validation");
-  const out = await flowSql(db, "flow_reach", u, op, input);
+  const out = await flowSql(db, "flow_reach", u, op, presentNames(op, input));
   if (op !== "settings") return out;
   return { ...out, settings: { ...(out.settings as object), pushKey: vapid()?.publicKey ?? null } };
 };
