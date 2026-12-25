@@ -94,12 +94,22 @@ const plain = (text: string, mark = " ") =>
     .replace(/[\s\u05be]+/g, " ")
     .trim()
     .toLowerCase();
-/** A mark can part two words or stand inside one, each for itself: also every run of two to six parts of one word. */
+/**
+ * A mark can part two words or stand inside one, each for itself: also every run of two to six parts of one word. A run
+ * keeps the word beside it when that one makes it a box or a case.
+ */
 function readings(text: string): string[] {
   if (!/[*_~#`]/.test(text)) return [plain(text)];
-  const inside = text.split(/\s+/).map((word) => word.split(MARKS).filter(Boolean)).filter((parts) => parts.length > 1);
-  const runs = inside.flatMap((parts) => parts.flatMap((_part, i) => [2, 3, 4, 5, 6].filter((n) => i + n <= parts.length).map((n) => parts.slice(i, i + n).join(""))));
-  return [plain(text), plain(text, ""), plain(runs.join(" "))];
+  const parts = text.split(/\s+/).map((word) => word.split(MARKS).filter(Boolean));
+  const beside = (word = "") => (/^(?:box|organi[sz]er|case|ה?קופס)/i.test(word) ? word : "");
+  const runs = parts.flatMap((word, w) =>
+    word.flatMap((_part, i) =>
+      [2, 3, 4, 5, 6].filter((n) => i + n <= word.length).map((n) =>
+        [beside(word[i - 1] ?? parts[w - 1]?.at(-1)), word.slice(i, i + n).join(""), beside(word[i + n] ?? parts[w + 1]?.[0])].join(" ")
+      )
+    )
+  );
+  return [plain(text), plain(text, ""), plain(runs.join(" . "))];
 }
 const named = (t: string) =>
   MEDICINE.test(t.replace(BOX, "box")) || (DISH.test(t) && (VERB.test(t) || TAKEN.test(t) || NOT_AS_PLANNED.test(t)));
@@ -191,20 +201,20 @@ const goes = (piece: string, about: boolean) => readings(piece).some((t) => name
 /** One title, step, reason or memory. */
 export const saysMedicine = (text: string, said = "") => goes(text, namesMedicine(said));
 /**
- * The person's own sentences about a medicine, and where they stand. Code puts them where a model would say it in other
- * words. "8 a.m. and 8 p.m." and "Dr. Levi" do not end a sentence.
+ * The person's sentences about a medicine, and where they stand. A sentence ends at . ! ? before a space, and at the end
+ * of a line, but not after a.m., p.m., Dr. and the like.
  */
 export const ownSentences = (text: string) =>
-  [...text.matchAll(/\S(?:[^.!?\n]|(?<=\b(?:[DM]rs?|Ms|St))\.|(?<=\b[ap]\.?m)\.(?!\s+[A-Z\u0590-\u05ff])|[.!?](?!\s|$))*[.!?]*/g)]
+  [...text.matchAll(/\S(?:[^.!?\n]|(?<=\b(?:[DM]rs?|Ms|St)|(?<!\p{L})[ap]\.?m)\.|[.!?](?!\s|$))*[.!?]*/gu)]
     .map((hit) => ({ text: hit[0].trim(), start: hit.index, end: hit.index + hit[0].trimEnd().length }))
     .filter((s) => namesMedicine(s.text));
-/** The one of them that a model's fact comes from: it ends with the same words, or holds them. Else the first. */
-export function ownSentence(text: string, fact: string): string | undefined {
-  const [all, words] = [ownSentences(text), plain(fact).replace(/[.!?]+$/, "")];
-  const own = all.find((s) => plain(s.text).replace(/[.!?]+$/, "").endsWith(words)) ?? all.find((s) => plain(s.text).includes(words)) ?? all[0];
-  return own?.text;
+/** Do these words stand in the text as they are, up to the end of a sentence? Then they are the person's, with nothing lost. */
+export function areOwn(words: string, text: string): boolean {
+  const parts = words.trim().replace(/[.!?]+$/, "").split(/\s+/).map((word) => word.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
+  if (!parts[0]) return false;
+  const ends = new Set(ownSentences(text).map((s) => s.end));
+  return [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${parts.join("\\s+")}[.!?]*`, "giu"))].some((hit) => ends.has(hit.index + hit[0].length));
 }
-
 /** A card is read as one text: "Medication" and "Now, with water" are one order. */
 const CARD = /```openui[ \t]*\r?\n[\s\S]*?(?:```|$)/gi;
 const MARK = /^\s*(?:>|[-*+•]\s|\d{1,3}[.)]\s|\|)/;

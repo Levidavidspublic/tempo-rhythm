@@ -445,7 +445,7 @@ function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?
   const person = { kind: "human", handle: HUMAN } as const;
   const toThis = messages.filter(
     (m) =>
-      m.mentions?.includes(handle) ||
+      (m.mentions?.includes(handle) && m.sender_handle !== handle) ||
       (m.sender_kind === "human" &&
         !m.mentions?.length &&
         (agents.length < 2 || pickTargets(snap, [], person).some((a) => a.handle === handle)))

@@ -5,7 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { doseSentence, doseTalk, isMedicineTask, namesMedicine, ownSentences, saysMedicine } from "../../../ai/dose";
+import { areOwn, doseSentence, doseTalk, isMedicineTask, namesMedicine, ownSentences, saysMedicine } from "../../../ai/dose";
 import { ProviderError } from "../../../ai/provider";
 import {
   fail,
@@ -225,15 +225,16 @@ const CLOCK = new RegExp(
 );
 
 /** One checked item. An event without a day it can happen on becomes a task, so it is never dropped. */
-function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext): ProposalItem {
+function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext, own?: string, around?: string): ProposalItem {
   const { cal, today, projects } = ctx;
-  // About a medicine the person's own sentence is the title, whatever the AI made of it.
-  const title = raw.kind !== "note" && namesMedicine(quote) ? words(quote, 500) : words(saysMedicine(String(raw.title)) ? quote : raw.title, 200) || words(quote, 200);
+  // `own`: the person's whole sentence, for a title about a medicine that is not in their words.
+  const title = words(own, 500) || words(raw.title, 200) || words(quote, 200);
   const confidence = Math.min(1, sureness(raw));
   const base = { title, confidence, why: said(quote) };
   const day = readDay(raw.day, today);
   // A time for a medicine only when the person wrote one. They see the card before anything is saved.
-  const timed = !isMedicineTask(quote) || CLOCK.test(quote);
+  const sentence = around ?? quote;
+  const timed = !isMedicineTask(sentence) || CLOCK.test(sentence);
   if (raw.kind === "note")
     // The page holds the person's own words, not the AI's version of them.
     return { ...base, kind: "page", payload: { title, body: quote, pageType: "plain" } };
@@ -305,20 +306,20 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     if (!raw || !spans.length) continue;
     about = true;
     // The note has these words. Something else in the same line can still be a task.
-    let quote = text.slice(spans[0].start, spans[0].end);
+    const quote = text.slice(spans[0].start, spans[0].end);
     if (noted(spans[0]) && (namesMedicine(quote) || doseTalk(quote))) continue;
     if (sureness(raw) < SURE) {
       loose.push(...spans);
       continue;
     }
-    // The AI may have quoted a part of the sentence, or more. The card has the whole one, and only that. A note keeps its quote.
-    const own = raw.kind !== "note" && sentences.find((o) => o.start < spans[0].end && o.end > spans[0].start);
-    if (own && namesMedicine(quote)) {
-      const bullet = BULLET.exec(own.text)?.[0].length ?? 0;
-      quote = own.text.slice(bullet);
-      spans.splice(0, 1, { start: own.start + bullet, end: own.end });
-    }
-    const item = toItem(raw, quote, text, ctx);
+    // A title about a medicine that is not in the person's words becomes the sentence where the quote stands, and the
+    // card then covers that place. A note keeps its quote. What the person typed as it is stays as it is.
+    const at = sentences.find((o) => o.start < spans[0].end && o.end > spans[0].start);
+    const around = at?.text.replace(BULLET, "");
+    const strange = saysMedicine(String(raw.title), quote) && !areOwn(String(raw.title), text);
+    const own = strange ? ((raw.kind !== "note" && around) || quote) : undefined;
+    if (at && own && own === around) spans.splice(0, 1, { start: at.end - own.length, end: at.end });
+    const item = toItem(raw, quote, text, ctx, own, around);
     const key = saves(item);
     const twin = seen.get(key);
     // Two quotes of the same words at one location are one suggestion. Two whole

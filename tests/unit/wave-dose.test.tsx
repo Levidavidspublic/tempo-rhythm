@@ -235,7 +235,7 @@ describe.serial("the other places", () => {
     expect(out.proposals[0].title).toBe(quote);
     expect(JSON.stringify(out.proposals[0].payload)).not.toContain("startsAtMs");
     const own = await split("take medication at 20:00", [{ kind: "task", title: "Take medication at 20:00", quote: "take medication at 20:00", day: "today", confidence: 0.9 }]);
-    expect(own.proposals[0]).toMatchObject({ kind: "task", title: "take medication at 20:00", payload: { doOn: "2026-12-24" } });
+    expect(own.proposals[0]).toMatchObject({ kind: "task", title: "Take medication at 20:00", payload: { doOn: "2026-12-24" } });
   });
   test("a page draft keeps the person's own lines and drops the new order", async () => {
     const body = "# Morning\n- Take medication now\n- Shower";
@@ -831,7 +831,7 @@ describe.serial("what the look at the small branch found", () => {
     const one = await split(text, [{ kind: "event", title: quote, quote, day: "tomorrow", start: "01:00" }]);
     expect(one).toMatchObject({ proposals: [{ payload: { title: quote, startsAtMs: 1798153200000 } }], later: ["Take medication at 10."] });
     const two = await split(text, ["Take medication at 10", quote].map((q) => ({ kind: "task", title: q, quote: q })));
-    expect([two.proposals.map((p) => p.payload.title), two.later]).toEqual([["Take medication at 10.", quote], []]);
+    expect([two.proposals.map((p) => p.payload.title), two.later]).toEqual([["Take medication at 10", quote], []]);
   });
   test("4: a note keeps all of its quote", async () => {
     const text = "- Take medication at 8.\n- Call home.";

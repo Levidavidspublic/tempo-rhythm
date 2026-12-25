@@ -15,7 +15,7 @@ Chat, Coach and "I'm stuck" then ask no model. In "I'm stuck" the answer has `al
 
 **B. What a model wrote and names a medicine goes.** `withoutMedicine` for a text, `saysMedicine` for one title, step, reason or memory. The whole sentence, list line, table or card goes. In a talk about a medicine "take it", "skip that one", "wait two hours" go too. There is no exemption for errands or for other people.
 
-Only the person's own words stay. On a page: every line that the page had before, letter by letter, set aside before anything is read. In a brain dump and a kept memory code puts the person's whole sentence about the medicine (`ownSentences`) where the model wrote its own words, found by its place in the text. A note keeps all of its quote. A page draft that lost lines says so in its reason, never on the page.
+Only the person's own words stay. On a page: every line that the page had before, letter by letter, set aside before anything is read. In a brain dump and a kept memory, words of the model that stand in the person's text as they are, up to the end of a sentence, are the person's and stay (`areOwn`). Only another title of a task or event, or another content of a memory, that names a medicine is replaced by the person's whole sentence (`ownSentences`): in a brain dump the one where the quote stands, for a memory the one that shares the most words, each once while one is free. A note is never changed. A page draft that lost lines says so in its reason, never on the page.
 
 Every check reads a text through one function, `plain`: one form for each letter, a trademark sign as a space, the escapes of JSON as JSON reads them, and a Markdown mark both as nothing and as a space, each for itself.
 

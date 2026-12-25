@@ -4,13 +4,14 @@
 // becomes a proposal, and forgetting becomes a question. The person decides on both.
 import type { ProposalItem } from "../insforge/flow/contract";
 import { cleanHitText } from "../sources/search";
+import { areOwn, ownSentences, saysMedicine } from "./dose";
 import { type Retired, tellsRetired, wordingsAgainst } from "./retired-guard";
 
 export type Fact = { id: string; content: string };
 export type CoachContext = { memories: Fact[]; tasks: { id: string; title: string }[]; notes: { id: string; title: string }[] };
 
 export const EMPTY_COACH_CONTEXT: CoachContext = { memories: [], tasks: [], notes: [] };
-export const MAX_FACT = 2000;
+const MAX_FACT = 2000;
 const MAX_ITEMS = 3;
 
 /** The answer of the `context` operation. Rows without an id or a text are dropped. */
@@ -95,6 +96,27 @@ export function closestFact<T extends { content: string }>(text: string, facts: 
   return best;
 }
 
+/**
+ * What a model wants to keep, in the person's words (lib/ai/dose.ts). A fact that names no medicine, or that stands in the
+ * text as it is, stays. Another one becomes the person's sentence that shares the most words with it, each sentence once
+ * while one is free, or nothing.
+ */
+export function inOwnWords(facts: string[], text: string, said: string): (string | undefined)[] {
+  const all = ownSentences(text).map((s) => s.text);
+  const stays = facts.map((fact) => !saysMedicine(fact, said) || areOwn(fact, text));
+  const has = (whole: string, part: string) => key(whole).includes(key(part));
+  const free = all.filter((s) => !facts.some((fact, i) => stays[i] && (has(fact, s) || has(s, fact))));
+  return facts.map((fact, i) => {
+    if (stays[i]) return fact;
+    // Every word counts here, also a short one: "at 8" and "at 10" differ in nothing else.
+    const words = new Set(key(fact).split(" "));
+    const shared = (s: string) => key(s).split(" ").filter((word) => words.has(word)).length;
+    const own = [...(free.length ? free : all)].sort((a, b) => shared(b) - shared(a))[0];
+    if (free.length) free.splice(free.indexOf(own), 1);
+    return own && (askedToRemember(own) ?? own).slice(0, MAX_FACT);
+  });
+}
+
 /** "Remember to call" is something to do, not a fact. */
 export const askedToRemember = (text: string) =>
   /^\s*(?:please\s+)?remember(?:\s+that|:)?\s+(?!to\b)(\S[\s\S]*)$/i.exec(text)?.[1].trim() ?? null;
@@ -104,13 +126,13 @@ export type MemoryAnswer = { text: string; items: ProposalItem[]; forget: Fact[]
 
 /**
  * Takes the block out of an answer and checks it against the facts that were in the prompt. `own` gives the words to
- * keep for the AI's words: the same, the person's own, or none.
+ * keep for the AI's: the same, the person's own, or none.
  */
 export function splitMemory(
   answer: string,
   memories: readonly Fact[],
   said: string,
-  own: (content: string) => string | undefined = (content) => content
+  own: (contents: string[]) => (string | undefined)[] = (contents) => contents
 ): MemoryAnswer {
   let raw: Record<string, unknown> = {};
   const text = answer
@@ -143,9 +165,9 @@ export function splitMemory(
       why: replaces ? `This replaces: “${replaces.content.slice(0, 400)}”` : "You said this in our chat.",
     });
   };
-  for (const row of Array.isArray(raw.remember) ? raw.remember : [])
-    if (row && typeof row.content === "string")
-      keep((own(row.content) ?? "").replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
+  const rows = (Array.isArray(raw.remember) ? raw.remember : []).filter((row) => row && typeof row.content === "string");
+  const contents = own(rows.map((row) => row.content));
+  for (const [i, row] of rows.entries()) keep((contents[i] ?? "").replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
   const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined));
 
   // A plain request always gets its card, also from a model that forgot the block.

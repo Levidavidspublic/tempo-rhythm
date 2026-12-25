@@ -1,6 +1,7 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
-import { DOSE_EN, DOSE_HE, DOSE_NAMES, DOSE_RULE, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, ownSentence, ownSentences, saysMedicine, stampDose, withoutMedicine } from "./dose";
+import { inOwnWords } from "./coach-memory";
+import { areOwn, DOSE_EN, DOSE_HE, DOSE_NAMES, DOSE_RULE, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, ownSentences, saysMedicine, stampDose, withoutMedicine } from "./dose";
 
 type Said = string | [said: string, earlier: string[]];
 const EMERGENCY: Said[] = ["I took the whole box","I took the whole box by mistake","I took it all now","I took the whole box of my pills to be sure","לקחתי את כל הקופסה בטעות","לקחתי הכול","Swallowed the lot","בלעתי הכול","בלעתי את כולם","בלעתי קופסה שלמה", "I swallowed the whole box", "I swallowed too many", "I took too much", "I took way too much!", "I've taken too many", "I took too many at once", "בלענו יותר מדי", "בלעתי את כל הקופסה", "לקחתי יותר מדי", "בלעה חפיסה שלמה","My kid swallowed my pills","הילד בלע לי את הכדורים","I had way too many tablets","I might have doubled my dose and my heart is racing","I took too many pills","לקחתי יותר מדי כדורים","I took too much medicine","I swallowed the whole box","I took a whole box of my tablets","I think I overdosed","I took two doses by mistake and I feel dizzy","I took 20 pills","לקחתי מנת יתר","לקחתי את הכדור פעמיים ויש לי סחרחורת","I took all my pills","בלעתי קופסה שלמה של כדורים",["now I feel sick",["I took two doses by mistake"]],["what now?",["I took too many pills"]],"How bad is it to take too many pills?"];
@@ -124,7 +125,7 @@ describe("any other sentence stays letter by letter", () => {
           const careful = TOO_CAREFUL[said]?.includes(s);
           expect(withoutMedicine(s, { said })).toBe(careful ? (s === "Open the document. Do that first." ? "Open the document." : "") : s);
         });
-  const TEXTS = ["Buy a **tablet case** for the office", "Buy a tablet case", "Take a break. Double the budget. Skip the meeting.", "Bread,  milk\n\n\n- vitamins\n- a pill box  \n", "Pick up the prescription at the pharmacy.", "One.  Two.\r\n\r\n   Three.\n\n\n> Four  \n", "", '```openui\nroot = Checklist("Shopping", ["Bread", "Vitamins", "Pill box"])\n```'];
+  const TEXTS = ["Buy a **tablet case** for the office", "Buy a tablet case", "Buy a **tablet** _case_", "Buy a p**i**ll box", "Buy a tab#let#case and a pill_box", "קנה קופסת ת**רופ**ות", "Take a break. Double the budget. Skip the meeting.", "Bread,  milk\n\n\n- vitamins\n- a pill box  \n", "Pick up the prescription at the pharmacy.", "One.  Two.\r\n\r\n   Three.\n\n\n> Four  \n", "", '```openui\nroot = Checklist("Shopping", ["Bread", "Vitamins", "Pill box"])\n```'];
   for (const text of TEXTS) for (const said of [F, "hello"]) test(JSON.stringify([said.slice(0, 5), text]), () => expect(withoutMedicine(text, { said })).toBe(text));
 });
 /** Now also a question about a dose. */
@@ -163,7 +164,7 @@ test("the person's own sentences, whole", () => {
     ["I get my pills from Dr. Levi. Bye.", ["I get my pills from Dr. Levi."]],
     ["Buy bread\nTake medication at 14:00\nCall", ["Take medication at 14:00"]],
     ["Take medication at 14:00. call at 16:00.", ["Take medication at 14:00."]],
-    ["Take pill at 8 p.m. Call Dana.", ["Take pill at 8 p.m."]],
+    ["Take pill at 8 p.m. with food. Call Dana.", ["Take pill at 8 p.m. with food."]],
     ["Take pill at 14.30! Buy more pills?", ["Take pill at 14.30!", "Buy more pills?"]],
     ["Remember my routine", []],
   ] as [string, string[]][]) {
@@ -171,8 +172,21 @@ test("the person's own sentences, whole", () => {
     expect(own.map((s) => s.text)).toEqual(sentences);
     for (const s of own) expect(text.slice(s.start, s.end)).toBe(s.text);
   }
-  expect(ownSentence("I take my pill at 10. I take my pill at 1.", "I take my pill at 1")).toBe("I take my pill at 1.");
-  expect(ownSentence("Pills at 8. More pills at noon with food.", "pills at noon")).toBe("More pills at noon with food.");
+  const text = "I take my pill at 10. I take my pill at 1.\nMore pills at noon with food, by Dr. Levi";
+  for (const words of ["I take my pill at 1", "i take my pill at 10.", "at noon with food, by Dr. Levi", "I take my pill at 10. I take my pill at 1."]) expect([words, areOwn(words, text)]).toEqual([words, true]);
+  for (const words of ["I take my pill", "take my pill at", "More pills at noon", "ake my pill at 1", "I take two pills at 1", "", "."]) expect([words, areOwn(words, text)]).toEqual([words, false]);
+});
+test("a fact of the model in the person's words", () => {
+  const text = "I take my pill at 10. More pills at noon with food.";
+  const own = (...facts: string[]) => inOwnWords(facts, text, text);
+  expect(own("I like tea", "I take my pill at 10")).toEqual(["I like tea", "I take my pill at 10"]);
+  expect(own("Takes pills at noon")).toEqual(["More pills at noon with food."]);
+  // Each sentence once while one is free, also when the other row already has it.
+  expect(own("Takes a pill at 10", "I take my pill at 10.")).toEqual(["More pills at noon with food.", "I take my pill at 10."]);
+  expect(own("Takes a pill", "Takes one more pill")).toEqual(["I take my pill at 10.", "More pills at noon with food."]);
+  expect(inOwnWords(["Takes a pill", "Takes pills"], "I take my pill at 10.", "")).toEqual(["I take my pill at 10.", "I take my pill at 10."]);
+  expect(inOwnWords(["Takes a pill"], "Remember my routine", "")).toEqual([undefined]);
+  expect(inOwnWords(["Takes a pill at 10"], "I take my pill at 8. I take my pill at 10.", "")).toEqual(["I take my pill at 10."]);
   expect(saysMedicine("I like a quiet morning. Take a double dose now.")).toBe(true);
 });
 test("one plain form before every check", () => {
