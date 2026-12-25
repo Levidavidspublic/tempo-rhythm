@@ -42,7 +42,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
   const timestamp = () => new Date(++last).toISOString();
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const room = { id: ROOM, title: "Test", answer_rule: opts.answer_rule ?? "conductor", max_hops: opts.max_hops ?? 6, archived_at: null };
-  const agents: (RoomAgent & {turn_id?: string; turn_until?: number})[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
+  const agents: (RoomAgent & {turns?: Set<string>; deadline?: number})[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
     id: id(),
     room_id: ROOM,
     handle: h,
@@ -62,24 +62,33 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     expect(args.u).toBe(U);
     const a = args.a as Row;
     const current = agents.find((g) => g.handle === a.handle);
-    if (args.op === "heartbeat") return { ok: current?.turn_id === a.turn_id && current?.status === "working" };
+    const tid = a.turn_id as string;
+    const open = current?.turns?.has(tid);
+    if (args.op === "heartbeat") return { ok: open && current?.status === "working" };
     if (args.op === "stop") {
       const stopped = agents.filter((g) => g.status === "working" && (!a.handle || g.handle === a.handle));
-      for (const g of stopped) g.status = "idle";
+      const turns = stopped.flatMap((g) => [...(g.turns ?? [g.id])]);
+      for (const g of stopped) {
+        g.status = "idle";
+        g.turns = new Set();
+      }
       if (stopped.length) messages.push({ sender_kind: "system", body: a.handle ? `Stopped @${a.handle}.` : "Stopped." });
-      return { turns: stopped.map((g) => g.turn_id) };
+      return { turns };
     }
     if (args.op === "post" || args.op === "approval_add") {
-      if (a.turn_id && (!current || current.turn_id !== a.turn_id || current.status !== "working"))
-        return { error: "stopped" };
-      if (a.phase === "callback" && current?.turn_id !== a.turn_id) return { error: "stopped" };
-      if (a.turn_id && current) current.status = (a.status ?? "idle") as RoomAgent["status"];
+      if (tid && !open) return { error: current ? "stopped" : "unknown_sender" };
+      if (a.phase === "callback" && !tid && current?.turns) return { error: "stopped" };
+      if (tid && current) {
+        current.turns?.delete(tid);
+        current.status = current.turns?.size ? "working" : (a.status ?? "idle") as RoomAgent["status"];
+      }
     }
     switch (args.op) {
       case "get":
         for (const g of agents) {
-          if (g.status === "working" && g.turn_until && g.turn_until <= Date.now()) {
+          if (g.status === "working" && g.deadline && g.deadline <= Date.now()) {
             g.status = "offline";
+            g.turns?.clear();
             messages.push({ sender_kind: "system", body: `@${g.handle} did not answer. You can ask again.` });
           }
         }
@@ -90,7 +99,10 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
           if (prior) return prior.body === a.body ? { message: prior, replayed: true } : { error: "request_conflict" };
           for (const g of agents) {
             const turn = (a.turns as Row)[g.id];
-            if (turn) Object.assign(g, { turn_id: turn, status: "working" });
+            if (turn) {
+              (g.turns ??= new Set()).add(turn as string);
+              g.status = "working";
+            }
           }
         }
         if (a.sender_kind === "agent" && !agents.some((g) => g.handle === a.sender_handle))
@@ -102,7 +114,10 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
       case "set_status": {
         statuses.push({ handle: a.handle as string, status: a.status as string });
         const g = agents.find((x) => x.handle === a.handle);
-        if (g) Object.assign(g, { status: a.status, updated_at: timestamp(), turn_id: a.turn_id ?? id(), turn_until: Date.now() + 55000 });
+        if (g) {
+          (g.turns ??= new Set()).add(tid ?? id());
+          Object.assign(g, { status: a.status, updated_at: timestamp(), deadline: Date.now() + 55000 });
+        }
         return { ok: !!g, agent: g ?? null };
       }
       case "approval_add": {
@@ -438,8 +453,8 @@ describe("room recovery", () => {
     const w = world();
     const old = new Date(Date.now() - 600_000).toISOString();
     for (const a of w.agents) Object.assign(a, { status: "working", updated_at: old });
-    w.agents[0].turn_until = Date.now() - 1;
-    w.agents[1].turn_until = Date.now() + 55000;
+    w.agents[0].deadline = Date.now() - 1;
+    w.agents[1].deadline = Date.now() + 55000;
     w.agents[1].timeout_s = 900;
     w.agents[2].kind = "webhook";
     const read = () => roomsOp(U, { op: "get", room: ROOM }, { db: w.db, adapters: {} });
@@ -472,7 +487,7 @@ describe("room recovery", () => {
       kind: "builtin",
       async send() {
         stopped = (await remote.stopRoom(U, ROOM, { db: w.db, adapters: {} }, "coach")).stopped;
-        Object.assign(w.agents[0], { status: "working", turn_id: crypto.randomUUID() });
+        Object.assign(w.agents[0], { status: "working", turns: new Set([crypto.randomUUID()]) });
         return { kind: "final", text: "too late" };
       },
     };

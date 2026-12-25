@@ -16,10 +16,13 @@ if (socket) {
   const gate = Promise.withResolvers<void>();
   let answer = Promise.withResolvers<void>();
   let waiting = false;
-  let calls = 0;
+  let calls = 0, renewals = 0;
   const rpc: Rpc = async (name, { u, op, a }) => {
     assert.equal(name, "room");
     const input = a as Record<string, unknown>;
+    // The live writer loses two renewals after its initial reservation check.
+    if (op === "heartbeat" && input.handle === "writer" && [2, 3].includes(++renewals))
+      throw new Error("Missed renewal");
     // Both workers must finish reading before either tries to insert.
     if (op === "post" && input.sender_kind === "human" && input.body === "race שלום") {
       waiting = true;
@@ -48,7 +51,7 @@ if (socket) {
         answer = Promise.withResolvers<void>();
         calls = 0;
       }
-      return Response.json({ waiting, calls });
+      return Response.json({ waiting, calls, renewals });
     },
   });
   console.log(server.port);
@@ -104,7 +107,7 @@ if (socket) {
     // A reload sends the second question from a different worker.
     const review = (await left.room({ op: "create", title: "Overlap", answer_rule: "all" })).room.id;
     const coach = { room: review, handle: "coach" };
-    const agent = (await left.room({ op: "add_agent", ...coach, display_name: "Coach", kind: "builtin" })).agent;
+    await left.room({ op: "add_agent", ...coach, display_name: "Coach", kind: "builtin" });
     const ask = (body: string) => ({ op: "post", room: review, requestId: crypto.randomUUID(), body });
     const read = () => right.room({ op: "get", room: review });
     const check = async (body: string) => (await read()).messages.filter((m: any) => m.body === body).length;
@@ -153,47 +156,11 @@ if (socket) {
     const removed = left.room(ask("hold removal"));
     await until(async () => (await left.call("/")).calls === 1);
     await right.room({ op: "remove_agent", ...coach });
+    verify(await check("@coach was removed before it answered.") === 1, "notice before a heartbeat can abort the reply");
     await left.call("/answer");
     await removed;
     verify(await check("@coach was removed before it answered.") === 1 && !await check("Reply hold removal"), "removal notice");
 
-    // Exercise the agent lock and room FK in flow_rooms against concurrent room writes.
-    const peer = connect(path);
-    try {
-      await peer`set deadlock_timeout='30ms'`;
-      await peer`set role project_admin`;
-      const g = (await left.room({ op: "add_agent", ...coach, display_name: "Coach", kind: "builtin" })).agent;
-      await db`update room_agents set apps='[{"path":"tools.paper.append","read":true,"write":true}]' where id=${g.id}`;
-      const deadline = Date.now() + 10000;
-      let deadlocks = 0, changes = 0;
-      const hammer = async (action: () => Promise<unknown>) => {
-        do {
-          try { await action(); }
-          catch (error) {
-            if ((error as { errno?: string }).errno !== "40P01") throw error;
-            deadlocks++;
-          }
-        } while (Date.now() < deadline);
-      };
-      await Promise.all([
-        hammer(async () => {
-          const [{ id }] = await peer`insert into room_messages(user_id,room_id,sender_kind,body)
-            values (${u},${review},'human','Seeds') returning id`;
-          const [{ change }] = await peer`select flow_rooms(${u},'_request',jsonb_build_object(
-            'roomId',${review}::text,'handle','coach','version',${g.version}::bigint,'messageId',${id}::text,
-            'reviewed','[{"path":"tools.paper.append","read":false,"field":"line"}]'::jsonb,
-            'path','tools.paper.append','value','Seeds'))->'change' as change`;
-          assert(change);
-          changes++;
-        }),
-        hammer(() => db`select room(${u},'set_status',jsonb_build_object('room',${review}::text,
-          'handle','coach','status','working','turn_id',${agent.id}::text))`),
-      ]);
-      verify(changes > 0 && !deadlocks, `${changes} app changes, ${deadlocks} deadlocks in 10s`);
-    } finally {
-      await peer.close();
-    }
-    assert.deepEqual(failures, []);
     await Promise.all([left.call("/hold"), right.call("/hold")]);
     const post = { op: "post", room, body: "race שלום", requestId: crypto.randomUUID() };
     const a = left.room(post), b = right.room(post);
@@ -231,6 +198,7 @@ if (socket) {
     }, 60000);
     const elapsed = Date.now() - killed;
     assert(elapsed <= 60000);
+    assert((await living.call("/")).renewals >= 4);
     assert.equal((await view()).messages.filter((m: any) => m.body === "@coach did not answer. You can ask again.").length, 1);
     await living.call("/answer");
     await slow;
@@ -270,6 +238,45 @@ if (socket) {
     assert.deepEqual(await messages(), before);
     await sql("insforge/tests/rooms-once.sql");
     console.log("SQL, Updates, migration / undo / migration and existing messages verified");
+
+    // Exercise the agent lock and room FK in flow_rooms against concurrent room writes.
+    const peer = connect(path);
+    try {
+      await peer`set deadlock_timeout='30ms'`;
+      await peer`set role project_admin`;
+      const g = (await living.room({ op: "add_agent", ...coach, display_name: "Coach", kind: "builtin" })).agent;
+      await db`update room_agents set apps='[{"path":"tools.paper.append","read":true,"write":true}]' where id=${g.id}`;
+      const turn = crypto.randomUUID();
+      const deadline = Date.now() + 10000;
+      let deadlocks = 0, changes = 0;
+      const hammer = async (action: () => Promise<unknown>) => {
+        do {
+          try { await action(); }
+          catch (error) {
+            if ((error as { errno?: string }).errno !== "40P01") throw error;
+            deadlocks++;
+          }
+        } while (Date.now() < deadline);
+      };
+      await Promise.all([
+        hammer(async () => {
+          const [{ id }] = await peer`insert into room_messages(user_id,room_id,sender_kind,body)
+            values (${u},${review},'human','Seeds') returning id`;
+          const [{ change }] = await peer`select flow_rooms(${u},'_request',jsonb_build_object(
+            'roomId',${review}::text,'handle','coach','version',${g.version}::bigint,'messageId',${id}::text,
+            'reviewed','[{"path":"tools.paper.append","read":false,"field":"line"}]'::jsonb,
+            'path','tools.paper.append','value','Seeds'))->'change' as change`;
+          assert(change);
+          changes++;
+        }),
+        hammer(() => db`select room(${u},'set_status',jsonb_build_object('room',${review}::text,
+          'handle','coach','status','working','turn_id',${turn}::text))`),
+      ]);
+      verify(changes > 0 && !deadlocks, `${changes} app changes, ${deadlocks} deadlocks in 10s`);
+    } finally {
+      await peer.close();
+    }
+    assert.deepEqual(failures, []);
   } finally {
     for (const proc of workers) {
       if (proc.exitCode === null && !proc.signalCode) proc.kill();

@@ -729,40 +729,37 @@ export async function decideApproval(
       .run(u, job)
       .catch(() => null)
       .finally(() => active?.close());
-    const who = agent?.handle ?? null;
-    if (after?.state === "done") {
-      if (who)
-        await roomCall(
-          u,
-          "post",
-          {
-            room: ap.room_id,
-            sender_kind: "agent",
-            sender_handle: who,
-            ...active?.turn,
-            verb: "report",
-            body: (after.result ?? "Done.").slice(0, 20000),
-            hop: Math.min(message.hop + 1, 100),
-          },
-          deps.db
-        );
-      else await system((after.result ?? "Done.").slice(0, 2000));
-    } else if (after?.state === "needs you") {
+    // The decision was claimed once. Stop can end its turn, but cannot undo
+    // an external action. Save the receipt even when no agent can claim it.
+    const turn = active && { ...active.turn, phase: "job" };
+    if (after?.state === "needs you") {
       await roomTools(ctx).approval(
         "send",
         {
-          from: who ?? job.path,
+          from: agent?.handle ?? job.path,
           message: (after.result ?? "Executor needs a yes.").slice(0, 2000),
         },
         job.id,
-        active?.turn
+        turn ?? undefined
       );
     } else {
-      const text = (
-        after?.result ?? "No confirmed result. Check Executor before trying again."
-      ).slice(0, 2000);
-      if (active) await active.report("failed", text);
-      else await system(text);
+      const succeeded = after?.state === "done";
+      const fallback = succeeded ? "Done." : "No confirmed result. Check Executor before trying again.";
+      await roomCall(
+        u,
+        "post",
+        {
+          room: ap.room_id,
+          ...turn,
+          status: succeeded ? "idle" : "failed",
+          sender_kind: succeeded && agent ? "agent" : "system",
+          sender_handle: succeeded && agent ? agent.handle : null,
+          verb: "report",
+          body: (after?.result || fallback).slice(0, 20000),
+          hop: Math.min(message.hop + 1, 100),
+        },
+        deps.db
+      );
     }
     return { ok: true, decision: "approved", results: [], followUps: [], job: after };
   }

@@ -38,6 +38,8 @@ begin
   input := input||jsonb_build_object('agent_id',aid,'turn_id',first_id,'status','working');
   perform public.room(person,'set_status',input);
   perform public.room(person,'set_status',input||jsonb_build_object('turn_id',next_id));
+  assert public.room(person,'heartbeat',input)->>'ok'='true';
+  assert public.room(person,'stop',input)->'turns'=jsonb_build_array(first_id);
   select updated_at into started from public.room_agents where id=aid;
   msg := input||'{"sender_kind":"agent","sender_handle":"coach","body":"late","status":"idle"}';
   foreach attempt in array array[msg,msg||'{"sender_kind":"system","sender_handle":null,"status":"failed"}',
@@ -54,9 +56,9 @@ begin
   assert public.room(other,'set_status',input)->>'ok'='false';
   assert public.room(person,'heartbeat',input)->>'ok'='true';
   assert public.room(person,'set_status',(input-'turn_id')||'{"from_status":"waiting","status":"idle"}')->>'ok'='false';
-  assert (select updated_at=started and turn_id=next_id from public.room_agents where id=aid);
+  assert (select updated_at=started and turns ? next_id::text and turns-next_id::text='{}' from public.room_agents where id=aid);
   assert (select busy from public.updates_agents(person) where agent=aid);
-  update public.room_agents set turn_until=clock_timestamp()-interval '1 second' where id=aid;
+  update public.room_agents set turns=jsonb_build_object(next_id::text,clock_timestamp()-interval '1 second') where id=aid;
   assert public.room(person,'heartbeat',input)->>'ok'='false';
   assert public.room(person,'post',msg||jsonb_build_object('turn_id',next_id))->>'error'='stopped';
   perform public.room(person,'get',input);
@@ -65,6 +67,24 @@ begin
   assert (select count(*)=1 from public.room_messages where room_id=rid and sender_kind='system'
     and body='@coach did not answer. You can ask again.');
   assert not exists(select from public.room_messages where room_id=rid and body='late');
+  -- Stop all open turns. A stale completion never changes the next one.
+  perform public.room(person,'set_status',input);
+  perform public.room(person,'set_status',input||jsonb_build_object('turn_id',first_id));
+  attempt := public.room(person,'stop',input-'turn_id')->'turns';
+  assert jsonb_array_length(attempt)=2 and attempt @> jsonb_build_array(first_id,next_id);
+  assert public.room(person,'stop',input-'turn_id')->'turns'='[]';
+  assert public.room(person,'post',msg)->>'error'='stopped';
+  assert (select status='idle' and turns='{}' from public.room_agents where id=aid);
+  -- Expiry is local to one question. The last failure decides the final status.
+  perform public.room(person,'set_status',input);
+  update public.room_agents set turns=turns||jsonb_build_object(first_id::text,clock_timestamp()-interval '1 second')
+    where id=aid;
+  assert public.room(person,'heartbeat',input)->>'ok'='true';
+  assert (select busy from public.updates_agents(person) where agent=aid);
+  assert public.room(person,'post',msg)->>'error'='stopped';
+  assert public.room(person,'post',input||'{"sender_kind":"system","status":"failed","body":"Try again."}')
+    #>>'{message,body}'='Try again.';
+  assert (select status='failed' and turns='{}' from public.room_agents where id=aid);
   -- A signed webhook that accepted the call may reply after the worker is gone.
   perform public.room(person,'add_agent',jsonb_build_object('room',rid,'handle','hook','kind','webhook','display_name','Hook'));
   input := jsonb_build_object('room',rid,'handle','hook','status','working','turn_id',gen_random_uuid());
