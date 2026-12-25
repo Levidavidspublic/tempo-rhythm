@@ -68,8 +68,8 @@ const DO_IT = new RegExp(
 const TAKEN = words("taken|took|swallowed|had|ate|doubled", "לקחתי|לקחה?|לקחנו|לקחת|בלע\\p{L}*|נטל\\p{L}*");
 /** These say a dose is not as planned, wherever in the message they stand. */
 const NOT_AS_PLANNED = words(
-  "missed|forgot|forgotten|skip(?:ped|ping)?|late|overdue|due|overslept|slept in|twice|doubled?|(?:hours?|days?) ago|yesterday|mistake|accidentally|too early|(?:should|can|could|may|must) i (?:\\w+ )?(?:take|have|skip|stop|double)|(?:haven't|didn't|have not|did not|hasn't) (?:\\w+ )?(?:taken|take|had|have)|not taken",
-  "שכחתי|שכחנו|נשכחה?|פספסתי|החמצתי|דילגתי|לדלג|איחרתי|איחור|מאוחר|התאחר\\p{L}*|פעמיים|כפולה?|להכפיל|הכפלתי|אתמול|בטעות|לפני (?:[\\p{L}\\d]+ )?שע(?:ה|ות|תיים)|לא (?:לקחתי|נטלתי|בלעתי)|(?:אפשר|מותר|כדאי|האם|יכולה?|עדיין)(?: \\p{L}+)? (?:לקחת|ליטול|להפסיק)",
+  "missed|forgot|forgotten|skip(?:ped|ping)?|late|overdue|due|overslept|slept in|twice|doubled?|(?:hours?|days?) ago|yesterday|mistake|accidentally|too early|mixed up|threw up|catch up|untouched|(?:should|can|could|may|must) i (?:\\w+ )?(?:take|have|skip|stop|double)|(?:haven't|didn't|have not|did not|hasn't) (?:\\w+ )?(?:taken|take|had|have)|not taken",
+  "שכחתי|שכחנו|נשכחה?|פספסתי|החמצתי|דילגתי|לדלג|איחרתי|איחור|מאוחר|התאחר\\p{L}*|פעמיים|כפולה?|להכפיל|הכפלתי|אתמול|בטעות|התבלבלתי|הקאתי|לפני (?:[\\p{L}\\d]+ )?שע(?:ה|ות|תיים)|לא (?:לקחתי|נטלתי|בלעתי)|(?:אפשר|מותר|כדאי|האם|יכולה?|עדיין)(?: \\p{L}+)? (?:לקחת|ליטול|להפסיק)",
 );
 /** In a long message these only count in the sentence that names the medicine. */
 const OTHERWISE = words(
@@ -109,8 +109,8 @@ export const isMedicineTask = (title: string) => {
 export type DoseTalk = "emergency" | "dose" | null;
 /** Complete by themselves: these need no word for a medicine. */
 const ALONE = words(
-  "(?:swallowed|took|taken) (?:an?|the|my) (?:whole|entire|full) (?:\\w+ )?(?:box|bottle|pack|packet|strip)(?! (?:to|from|out|back|home|with)\\b)|swallowed (?:\\w+ )?too (?:many|much)|(?:took|taken) (?:\\w+ )?too (?:many|much)(?= ?(?:$|[.!?,;])| (?:of (?:it|them)|at once|by (?:mistake|accident)))",
-  "(?:בלע|לקח|נטל)\\p{L}* (?:(?:את )?(?:כל )?ה?(?:קופסה|קופסא|חפיסה|חבילה) ה?(?:שלמה|מלאה)|(?:את )?ה?בקבוק ה?(?:שלם|מלא)|את כל ה(?:קופסה|קופסא|חפיסה|חבילה|בקבוק))|בלע\\p{L}* (?:הרבה )?יותר מי?די|(?:לקח|נטל)\\p{L}* (?:הרבה )?יותר מי?די(?= ?(?:$|[.!?,;])| (?:בטעות|בבת אחת|מהם|מהן))",
+  "(?:swallowed|took|taken) (?:an?|the|my) (?:whole|entire|full) (?:\\w+ )?(?:box|bottle|pack|packet|strip)(?! (?:to|from|out|back|home|with)\\b)|swallowed (?:\\w+ )?too (?:many|much)|swallowed (?:the lot|everything|all of (?:it|them)|(?:it|them) all)(?= ?(?:$|[.!?,;]))|(?:took|taken) (?:\\w+ )?too (?:many|much)(?= ?(?:$|[.!?,;])| (?:of (?:it|them)|at once|by (?:mistake|accident)))",
+  "(?:בלע|לקח|נטל)\\p{L}* (?:(?:את )?(?:כל )?ה?(?:קופסה|קופסא|חפיסה|חבילה) ה?(?:שלמה|מלאה)|(?:את )?ה?בקבוק ה?(?:שלם|מלא)|את כל ה(?:קופסה|קופסא|חפיסה|חבילה|בקבוק))|בלע\\p{L}* (?:הרבה )?יותר מי?די|בלע\\p{L}* (?:את )?(?:הכו?ל|כול[םן])(?= ?(?:$|[.!?,;]))|(?:לקח|נטל)\\p{L}* (?:הרבה )?יותר מי?די(?= ?(?:$|[.!?,;])| (?:בטעות|בבת אחת|מהם|מהן))",
 );
 const TOO_MUCH = words(
   "too (?:many|much)|all (?:of )?(?:my|the|his|her)|handful|(?:\\d{2,}|[5-9]|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty) (?:\\w+ )?(?:pills|tablets|capsules|doses)",
