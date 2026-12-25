@@ -121,9 +121,9 @@ const cases = [
 	})),
 ];
 
-async function write(field: ReturnType<AreaWalk["page"]["locator"]>, text: string) {
+async function write(field: ReturnType<AreaWalk["page"]["locator"]>, text: string, delay = 0) {
 	await field.click();
-	await field.page().keyboard.type(text, { delay: 30 });
+	await field.page().keyboard.type(text, { delay });
 }
 
 async function save({ page, button }: AreaWalk) {
@@ -141,7 +141,7 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 		await write(page.locator("input[name=title]"), title);
 		await button("Start blank").click();
 		const editor = page.locator(".milkdown .ProseMirror");
-		const type = (value: string) => page.keyboard.type(value, { delay: 30 });
+		const type = (value: string) => page.keyboard.type(value);
 		const press = (key: string) => page.keyboard.press(key);
 		const read = async () => {
 			const saved = await rows`select body from notes where user_id=${user.id} and title=${title}`;
@@ -406,12 +406,12 @@ export const steps: AreaStep[] = [
 				"ArrowUp", "Home", "ArrowRight", "Enter", "c"]) {
 				if (["Enter", "Backspace", "ArrowUp", "Home", "ArrowRight"].includes(key))
 					await page.keyboard.press(key);
-				else await page.keyboard.type(key, { delay: 30 });
+				else await page.keyboard.type(key);
 			}
 			await expect(editor.locator("pre code")).toHaveText("a\ncb");
 			await page.keyboard.press("Control+End");
 			await page.keyboard.press("Enter");
-			await page.keyboard.type("* [ ] tea", { delay: 30 });
+			await page.keyboard.type("* [ ] tea");
 			await expect(editor.locator("p")).toHaveText(["Hello there", "Second line", "milk and eggs", "bread", "", "tea"]);
 			await expect(page.locator(".page-grip")).toHaveCount(7);
 			await expect(editor.getByRole("checkbox")).toHaveCount(3);
@@ -423,7 +423,7 @@ export const steps: AreaStep[] = [
 		name: "tempo block",
 		needs: ["typing"],
 		async run({ page, button }) {
-			await write(page.getByLabel("Inline task", { exact: true }), "Call");
+			await write(page.getByLabel("Inline task", { exact: true }), "Call", 30);
 			await button("Insert").click();
 			await expect(page.getByRole("checkbox", { name: "tea" })).toBeVisible();
 			await button("Save page").click();
@@ -444,7 +444,7 @@ export const steps: AreaStep[] = [
 			}
 			await write(page.locator(".milkdown .ProseMirror"), "Pick seeds");
 			await button("Checklist").click();
-			await page.keyboard.type("Water herbs", { delay: 30 });
+			await page.keyboard.type("Water herbs");
 			await page.getByRole("checkbox", { name: "Water herbs" }).check();
 			await button("Move block 2").dragTo(button("Move block 1"));
 			await page.getByLabel("Link a page").click();
@@ -536,7 +536,7 @@ export const steps: AreaStep[] = [
 			await editor.click();
 			for (const key of ["## Day", "Enter", "- seeds", "Enter", "Enter", "* [ ] tea", "Enter", "Enter", ...code]) {
 				if (key === "Enter") await page.keyboard.press(key);
-				else await page.keyboard.type(key, { delay: 30 });
+				else await page.keyboard.type(key);
 			}
 			await page.getByLabel("Link a page").click();
 			await page.getByRole("option", { name: "Garden " + width, exact: true }).click();
@@ -570,7 +570,7 @@ export const steps: AreaStep[] = [
 			const original = String(mixed.body);
 			const title = "Legacy " + width;
 			await flow("notes/new");
-			await write(page.locator("input[name=title]"), title);
+			await write(page.locator("input[name=title]"), title, 30);
 			await button("Start blank").click();
 			const editor = page.locator(".milkdown .ProseMirror");
 			await editor.waitFor();
@@ -610,7 +610,7 @@ export const steps: AreaStep[] = [
 				await rows`select id from notes where user_id=${other.id} and title=${title}`;
 			if (width === 390) expect(n).toBeDefined();
 			await flow("notes");
-			await write(page.getByLabel("Search pages"), title);
+			await write(page.getByLabel("Search pages"), title, 30);
 			await expect(page.locator(".note-row")).toHaveCount(0);
 			expect((await api("pages", "find", { text: title })).data.notes).toEqual(
 				[],
