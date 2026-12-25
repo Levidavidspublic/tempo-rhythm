@@ -871,9 +871,9 @@ describe("the page", () => {
     expect(html).toContain("Save it as a new key");
     expect(html.indexOf("Try it and connect")).toBeLessThan(html.indexOf("Save it as a new key"));
   });
-  test("a form changed after a send: the words say what is saved and that it was not sent again, and only when that happened", () => {
-    expect(newer({ hint: "aa11", models: ["m1", "m2"] })).toBe("Your key that ends in aa11, for m1, m2, is saved. You changed the form after that and did not send it again.");
-    expect(draw({})).not.toContain("did not send it again");
+  test("a form changed after a send: the words say what is saved and that the form was edited after it was sent, and only when that happened", () => {
+    expect(newer({ hint: "aa11", models: ["m1", "m2"] })).toBe("Your key that ends in aa11, for m1, m2, is saved. This form was edited after you last sent it.");
+    expect(draw({})).not.toContain("edited after you last sent it");
   });
   test("the replace form says that only the key changes, and which models stay", () => {
     const page = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/AiKeys.tsx"), "utf8");

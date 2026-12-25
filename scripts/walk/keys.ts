@@ -799,7 +799,7 @@ export const steps: AreaStep[] = [
 			const [key, models] = [row(page, "kimi").getByLabel("Your key"), row(page, "kimi").getByLabel("Models")];
 			const another = row(page, "kimi").getByRole("button", { name: "Add another key" });
 			const unread = "Connected. The list could not be read. Read it again";
-			const newer = "Your key that ends in aa11, for first, is saved. You changed the form after that and did not send it again.";
+			const newer = "Your key that ends in aa11, for first, is saved. This form was edited after you last sent it.";
 			const live = async () => (await kimi(walk)).map((r: object) => ({ ...r }));
 			const fill = async (secret: string, words: string) => {
 				await types(page, key, secret);
@@ -850,7 +850,7 @@ export const steps: AreaStep[] = [
 					await models.press("Enter");
 					await expect(note(page, "kimi")).toContainText("this took its place");
 					await expect(another).toBeVisible();
-					await expect(row(page, "kimi")).not.toContainText("did not send it again");
+					await expect(row(page, "kimi")).not.toContainText("edited after you last sent it");
 					assert.equal((await live())[0].id, before[0].id);
 					await only("second", "bb22", 2);
 				},

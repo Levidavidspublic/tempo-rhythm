@@ -90,7 +90,7 @@ const GONE =
 const UNREAD = "Connected. The list could not be read. Read it again";
 /** The form was changed after it was sent. `row` is what is saved. The form may hold the same again, so no word about that. */
 export const newer = (row: Pick<Saved, "hint" | "models">) =>
-  `Your key that ends in ${row.hint}, for ${row.models.join(", ")}, is saved. You changed the form after that and did not send it again.`;
+  `Your key that ends in ${row.hint}, for ${row.models.join(", ")}, is saved. This form was edited after you last sent it.`;
 const PRACTICE = "This copy of Tempo answers with a practice model, so the key was not tried.";
 
 type Call = (op: string, input?: Record<string, unknown>) => Promise<Answer>;
