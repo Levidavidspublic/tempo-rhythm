@@ -36,7 +36,7 @@ begin
   if tg_relid <> 'auth.users'::regclass or tg_op <> 'DELETE' then raise insufficient_privilege; end if;
   -- The import's own lock, so nothing is claimed or finished in the meantime.
   perform pg_advisory_xact_lock(2026112701);
-  for s in select load_id,email_lower from tempo_import.staged_users 
+  for s in select load_id,email_lower from tempo_import.staged_users
       where claimed_user_id=old.id or (claimed_user_id is null and email_lower=mine) loop
     delete from tempo_import.staged_rows where load_id=s.load_id and owner_email_lower=s.email_lower;
     delete from tempo_import.claim_conflicts where load_id=s.load_id and email_lower=s.email_lower;
