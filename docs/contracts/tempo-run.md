@@ -76,6 +76,10 @@ How it works and why: [ci/README.md](ci/README.md).
 - The final checks run on GitHub. This repo is public and uses only standard runners, which GitHub does not charge for. So GitHub costs nothing here, and moving the final checks to boat would save nothing.
 - **CodeRabbit:** one review for each merged wave, on that wave's changes, not on each branch. If a wave is too large, split it into about five parts. Free for public repos, with limits. Its findings are fixed before the next link. It does not replace the review by another model.
 
+### Cloudroom Cloud (AMIT, 25 December, 13:38)
+
+A second lead works in Cloudroom's cloud, with builders there: [cloudroom.md](cloudroom.md). Its rows are its own: `cloud/speed`, `cloud/habits-small`, `cloud/capture-small`, `cloud/guide`, `cloud/agents-b`. The lead on the server does not start those. It fetches every branch that `cloud-status.md` on branch `cloud/status` calls READY, runs the merge proof on it like on any other, and writes the result in `tempo-status.md`. When two of them are merged, new work starts only in Cloudroom.
+
 ## 3. Order
 
 1. **Wave 0**, one builder: section 3 of `tempo-wave.md`. Check, review by the other model, merge into `proto/tempo-wave-20261223`.
