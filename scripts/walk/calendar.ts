@@ -2055,3 +2055,190 @@ steps.push({
 		});
 	},
 });
+
+for (const order of ["end first", "correct start", "all day", "reload"]) {
+	steps.push({
+		name: "L1 keep end day " + order,
+		async run(w) {
+			const { rows, user } = w;
+			await withDraft(w, 50, async (page, day, cal) => {
+				const title = "End day " + order;
+				await startDraft(page, false);
+				await input(page, "title").fill(title);
+				const start = shift(day, 1),
+					end = shift(day, 2);
+				if (order === "correct start")
+					await input(page, "start").fill(shift(day, -1));
+				const toggle = editor(page).getByRole("checkbox");
+				if (order === "all day") await toggle.click();
+				await input(page, "end").fill(
+					order === "all day" ? shift(end, 1) : end,
+				);
+				if (order === "all day") await toggle.click();
+				if (order === "reload") {
+					await page.reload();
+					await pickDay(page, day);
+					await startDraft(page, false);
+				}
+				await seen(input(page, "end")).toHaveValue(end);
+				await input(page, "start").fill(start);
+				const shown = await input(page, "end").inputValue();
+				await input(page, "endTime").fill("18:00");
+				await button(page, "Save").click();
+				await editor(page).waitFor({ state: "hidden" });
+				const saved =
+					await rows`select starts_at_ms,ends_at_ms from calendar_events where user_id=${user.id} and title=${title}`;
+				assert.equal(saved.length, 1);
+				assert.equal(Number(saved[0].starts_at_ms), cal.at(start, "09:00"));
+				assert.equal(Number(saved[0].ends_at_ms), cal.at(end, "18:00"));
+				assert.equal(shown, end);
+			});
+		},
+	});
+}
+
+for (const block of [false, true]) {
+	for (const mode of [
+		"reload offer",
+		"close offer",
+		"storage full",
+		"evicted",
+		"reload sending",
+	]) {
+		const offer = mode.endsWith("offer");
+		const name = (offer ? "L2 " : "L3 ") + (block ? "block " : "event ") + mode;
+		steps.push({
+			name,
+			async run(w) {
+				const { rows, user } = w;
+				await withDraft(w, 53, async (first, day) => {
+					const original = name + " Dentist",
+						copy = name + " Groceries";
+					const read = async () =>
+						block
+							? rows`select * from time_blocks where user_id=${user.id} and title in (${original},${copy}) order by title`
+							: rows`select * from calendar_events where user_id=${user.id} and title in (${original},${copy}) order by title`;
+					await startDraft(first, block);
+					await input(first, "title").fill(original);
+					let page = first;
+					try {
+						if (mode === "reload sending") {
+							const path = block
+								? "**/rpc/flow_write_time_block*"
+								: "**/calendar_events*";
+							const pending = first.waitForRequest(
+								(r) =>
+									r.method() === "POST" &&
+									r
+										.url()
+										.includes(
+											block ? "flow_write_time_block" : "calendar_events",
+										),
+							);
+							let committed = false;
+							await first.route(path, async (route) => {
+								if (route.request().method() !== "POST")
+									return route.fallback();
+								const response = await fetchPlain(route);
+								assert(response.ok());
+								committed = true;
+								// The reload cancels the pending response.
+							});
+							await button(first, "Save").click();
+							await pending;
+							await seen.poll(() => committed).toBe(true);
+							await input(first, "title").fill(copy);
+							await first.reload();
+							await first.unroute(path);
+						} else {
+							const popup = first.waitForEvent("popup");
+							await first.evaluate(() => {
+								window.open(location.href, "_blank");
+							});
+							page = await popup;
+							await pickDay(page, day);
+							await startDraft(page, block);
+							await seen(input(page, "title")).toHaveValue(original);
+							await input(page, "title").fill(copy);
+							if (mode === "storage full")
+								await first.evaluate(() => {
+									const set = Storage.prototype.setItem;
+									Storage.prototype.setItem = function (key, value) {
+										if (this === localStorage)
+											throw new DOMException("Full", "QuotaExceededError");
+										set.call(this, key, value);
+									};
+								});
+							await button(first, "Save").click();
+							await editor(first).waitFor({ state: "hidden" });
+						}
+						const before = await read();
+						assert.equal(before.length, 1);
+						assert.equal(before[0].title, original);
+						if (offer) {
+							await button(page, "Save").click();
+							await button(page, "Save as a new one").waitFor();
+							if (mode === "close offer") {
+								await input(page, "title").fill(copy + "!");
+								page.once("dialog", (dialog) => dialog.dismiss());
+								await button(page, "Close").click();
+								await editor(page).waitFor({ state: "hidden" });
+							} else {
+								await page.reload();
+								await pickDay(page, day);
+							}
+							await startDraft(page, block);
+							await compareDraft(
+								page,
+								original,
+								mode === "close offer" ? copy + "!" : copy,
+							);
+							assert.deepEqual(await read(), before);
+							await button(page, "Use saved text").click();
+							assert.deepEqual(await read(), before);
+							return;
+						}
+						if (mode === "evicted")
+							await page.evaluate(() => {
+								const get = Storage.prototype.getItem;
+								Storage.prototype.getItem = function (key) {
+									if (key.startsWith("tempo-calendar-sent:"))
+										return Array.from({ length: 128 }, () =>
+											crypto.randomUUID(),
+										).join(",");
+									return get.call(this, key);
+								};
+							});
+						const id = before[0].id;
+						if (block)
+							await rows`update time_blocks set deleted_at=updated_at+1 where id=${id}`;
+						else
+							await rows`update calendar_events set deleted_at=updated_at+1 where id=${id}`;
+						if (mode === "reload sending") {
+							await pickDay(page, day);
+							await startDraft(page, block);
+						}
+						await seen(input(page, "title")).toHaveValue(copy);
+						await button(page, "Save").click();
+						await seen(editor(page)).toContainText(
+							"Couldn’t save this. Check it and try again.",
+						);
+						await seen(input(page, "title")).toHaveValue(copy);
+						await button(page, "Save").click();
+						await seen.poll(async () => (await read()).length).toBe(2);
+						await editor(page).waitFor({ state: "hidden" });
+						const [old, added] = await read();
+						assert.equal(old.id, id);
+						assert(old.deleted_at);
+						assert.notEqual(added.id, id);
+						assert.equal(added.title, copy);
+						assert.equal(added.deleted_at, null);
+						assert.deepEqual(await pageDrafts(page), []);
+					} finally {
+						if (page !== first) await closeTab(page);
+					}
+				});
+			},
+		});
+	}
+}
