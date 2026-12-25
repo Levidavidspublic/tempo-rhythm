@@ -9,7 +9,7 @@ import { spawnSync } from "bun";
 import { coachWord, type WordInput } from "../../apps/web/components/today/coach-word";
 import { ruleDay, type RuleItem } from "../../apps/web/components/today/rule";
 import { threeThings } from "../../apps/web/components/today/three";
-import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { launchChrome } from "./launch-chrome";
 
 const HOUR = 3600000;
@@ -288,12 +288,12 @@ const fixture = `
   import { LocaleProvider } from "${web}/components/providers/LocaleProvider";
   import { ThemeProvider } from "${web}/components/providers/ThemeProvider";
   import { uuid } from "${web}/lib/insforge/flow/contract";
-  import { calendar } from "${web}/lib/insforge/flow/dates";
+  import { calendar, shift } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits }) => {
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, matrix, zone = "Asia/Jerusalem" }) => {
     const { client: c, account, signOut } = practice();
-    const uid = account.user.id, zone = "Asia/Jerusalem", cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
+    const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
     await c.create(uid, "user_preferences", { timeZone: zone, theme });
     const list = c.list; const fresh = new Set();
@@ -303,6 +303,8 @@ const fixture = `
     window.release = () => { window.state.hold = false; waiting.splice(0).forEach((go) => go()); };
     const task = async (title, more = {}) => { const id = uuid(); await c.create(uid, "tasks", { id, title, status: "todo", priority: "medium", dueAt: at("00:00"), ...more }); ids.push(id); return id; };
     window.addFresh = async (title) => { fresh.add(title); await task(title); };
+    window.taskRows = () => c.list(uid, "tasks");
+    for (const row of matrix ?? []) await task(row.title, row);
     if (!empty) {
       for (const t of only ?? ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20, ...(about && { energy: "low", projectName: "Studio" }) } : {});
       await task("Bank", { dueAt: cal.at("2026-12-24") }); ids.pop();
@@ -1041,10 +1043,39 @@ describe("Today on the screen", () => {
     await button("Left over from before").click();
     await seen(page.locator("[data-task]").getByText("Bank", { exact: true })).toBeVisible();
     await button("Tomorrow").click();
-    await seen(page.getByText("Bank", { exact: true })).toHaveCount(0);
+    const bank = () => page.evaluate(async () => (await (window as Win).taskRows()).find((t: { title: string }) => t.title === "Bank"));
+    await seen.poll(bank).toMatchObject({ doOn: "2026-12-28", dueAt: cal.at("2026-12-24") });
+    await seen(page.locator(".day-later").getByText("Bank", { exact: true })).toBeVisible();
+    await button("No date").click();
+    await seen.poll(bank).toMatchObject({ doOn: null, dueAt: cal.at("2026-12-24") });
+    await seen(page.getByText("Still due 24 December", { exact: true })).toBeVisible();
     await close();
   }, 60000);
 });
+
+test("SQL day cases on the open page through midnight", async () => {
+  const cases = [...read(join(web, "../../insforge/tests/today-by-day.sql")).matchAll(/\((-?\d),(-?\d),'(\w+)'\)/g)];
+  expect(cases).toHaveLength(16);
+  for (const zone of ["Asia/Jerusalem", "Asia/Kathmandu", "America/New_York"]) {
+    const local = calendar(zone);
+    const matrix = cases.map(([, p, d]) => ({
+      title: p + "/" + d,
+      doOn: p === "9" ? null : shift(day, Number(p)),
+      dueAt: d === "9" ? null : local.at(shift(day, Number(d)), "00:15"),
+    }));
+    const { page, close } = await show({ empty: true, mock: true, matrix, zone });
+    await page.locator(".today-three").waitFor();
+    for (const [, p, d, bucket] of cases) {
+      const label = page.getByText(p + "/" + d, { exact: true });
+      expect(await label.count()).toBe(bucket === "future" ? 0 : 1);
+      expect(await page.locator(".day-later").getByText(p + "/" + d, { exact: true }).count()).toBe(bucket === "left" ? 1 : 0);
+    }
+    await page.clock.fastForward(local.at(shift(day, 1), "00:01") - await page.evaluate(() => Date.now()));
+    await seen(page.getByText("1/9", { exact: true })).toHaveCount(1);
+    await seen(page.locator(".day-later").getByText("0/9", { exact: true })).toHaveCount(1);
+    await close();
+  }
+}, 60000);
 
 describe("Today and the menu are one page", () => {
   for (const theme of ["light", "dark"])

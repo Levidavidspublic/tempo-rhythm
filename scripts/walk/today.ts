@@ -460,21 +460,26 @@ export const steps: AreaStep[] = [
           await rows`select due_at from tasks where user_id=${user.id} and title=${"Earlier" + width}`
         )[0].due_at;
       const before = await due();
-      const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
-        values(${user.id},'Changed','todo','high',${before},1,1) returning id`;
+      const planned = async () => (await rows`select do_on::text as day from tasks where user_id=${user.id} and title=${"Earlier" + width}`)[0].day;
+      await rows`update tasks set do_on='2026-01-01' where user_id=${user.id} and title=${"Earlier" + width}`;
+      const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,do_on,created_at,updated_at)
+        values(${user.id},'Changed','todo','high',${before},'2026-01-01',1,1) returning id`;
       await button("Start fresh").click();
       await button("Undo start fresh").waitFor();
-      assert.equal(await due(), null);
+      assert.equal(await planned(), null);
+      assert.equal(await due(), before);
       await rows`update tasks set title='Edited',updated_at=updated_at+1 where id=${changed.id}`;
       await button("Undo start fresh").click();
       await expect(page.getByText("Couldn’t restore 1 task because it changed.")).toBeVisible();
-      const [edited] = await rows`select title,due_at from tasks where id=${changed.id}`;
+      const [edited] = await rows`select title,due_at,do_on from tasks where id=${changed.id}`;
       assert.equal(edited.title, "Edited");
-      assert.equal(edited.due_at, null);
+      assert.equal(edited.do_on, null);
+      assert.equal(edited.due_at, before);
       await page
         .locator(".day-later")
         .getByText("Earlier" + width, { exact: true })
         .waitFor({ state: "attached" });
+      assert.equal(await planned(), "2026-01-01");
       assert.equal(await due(), before);
     },
   },
@@ -1288,6 +1293,55 @@ export const steps: AreaStep[] = [
       await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
       await rows`update day_plans set timezone=${zone}
         where user_id=${user.id} and local_date=${calendar(zone).date()} and deleted_at is null`;
+    },
+  },
+  {
+    name: "Quick add tomorrow, a brain dump today and a deadline that stays",
+    async run({ page, flow, rows, user, other, width, button, propose, api }) {
+      await flow("tasks");
+      const title = "Plant beans " + width;
+      const date = page.locator(".quick-add input[name=do]");
+      const today = await date.inputValue();
+      const tomorrow = shift(today, 1);
+      await page.getByLabel("Quick add", { exact: true }).fill(title);
+      await date.fill(tomorrow);
+      await button("Add task").click();
+      await page.locator("[data-task]").getByText(title, { exact: true }).waitFor();
+      const read = async () => (await rows`select id,do_on::text as day,due_at from tasks
+        where user_id=${user.id} and title=${title} and deleted_at is null`)[0];
+      const task = await read();
+      assert.equal(task.day, tomorrow);
+      assert.equal(task.due_at, null);
+      const dump = "Find a pot " + width;
+      const [card] = await propose([{ kind: "task", title: dump, payload: { title: dump, doOn: today },
+        confidence: 1, why: null }], { area: "capture", id: "today-plan" });
+      const accepted = await api("capture", "proposals.accept", { id: card.id });
+      assert.equal(accepted.status, 200);
+      const [saved] = await rows`select do_on::text as day,due_at from tasks where user_id=${user.id} and id=${accepted.data.savedId}`;
+      assert.equal(saved.day, today);
+      assert.equal(saved.due_at, null);
+      await flow("today");
+      const line = page.locator('[data-task="' + task.id + '"]');
+      await expect(page.locator('[data-task="' + accepted.data.savedId + '"]')).toBeVisible();
+      await expect(line).toHaveCount(0);
+      await rows`update tasks set do_on=${today} where id=${task.id}`;
+      assert.equal((await read()).day, today);
+      await flow("today");
+      await expect(line).toBeVisible();
+      const due = calendar("UTC").at(shift(today, 3), "15:45");
+      await rows`update tasks set do_on=${shift(today, -1)},due_at=${due} where id=${task.id}`;
+      await flow("today");
+      await button("Left over from before").click();
+      await line.getByRole("button", { name: "Tomorrow", exact: true }).click();
+      await expect(line).toHaveCount(0);
+      assert.equal((await read()).day, tomorrow);
+      assert.equal(Number((await read()).due_at), due);
+      await button("Bring to today").click();
+      await expect(line).toBeVisible();
+      assert.equal((await read()).day, today);
+      assert.equal(Number((await read()).due_at), due);
+      const [privateDay] = await rows`select flow_today(${other.id},'open_day',jsonb_build_object('date',${today}::text)) as day`;
+      for (const id of [task.id, accepted.data.savedId]) assert(!JSON.stringify(privateDay.day).includes(id));
     },
   },
 ];
