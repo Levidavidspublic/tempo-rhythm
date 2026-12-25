@@ -401,6 +401,8 @@ async function show(options: Record<string, unknown> = {}, width = 1366, reduced
   await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body style='margin:0'></body></html>" }));
   await page.goto("http://127.0.0.1/");
   await page.addStyleTag({ content: css });
+  // Any letters: a phone shows others until the app's own are there. Without this the machine decides.
+  if (options.letters) await page.addStyleTag({ content: `.tf { --tp-font-serif: ${options.letters} !important; --tp-font-sans: ${options.letters} !important; }` });
   await page.addScriptTag({ content: js, type: "module" });
   await page.waitForFunction(() => (window as Win).start);
   await page.evaluate((o) => (window as Win).start(o), options);
@@ -1048,6 +1050,8 @@ describe("Today on the screen", () => {
   }, 60000);
 });
 
+const families = [undefined, "sans-serif", "serif", "monospace"];
+
 describe("the rule at its edges", () => {
   const block = (page: Page, title: string) => page.locator(".rule .rule-item").filter({ has: page.getByText(title, { exact: true }) });
   /** Drags the top of a card to a place of a ruler, and says where the preview lay and what it is worth. */
@@ -1108,6 +1112,17 @@ describe("the rule at its edges", () => {
     await close();
   }, 60000);
 
+  test("a card that stands lower than its time stays under the hand", async () => {
+    for (const how of ["mouse", "finger"] as const) {
+      const { page, close } = await show({ more: [["Tea", "11:15", 15], ["Task", "11:30", 15]] }, 390);
+      await block(page, "Task").waitFor();
+      const got = await dragTo(page, "Task", "Afternoon", "13:00", how);
+      expect(got.saved).toBe("13:00-13:15");
+      expect(got.off).toBeLessThan(3);
+      await close();
+    }
+  }, 60000);
+
   for (const [name, now, moved, typed, other] of [
     // First 01:45 is 05:45 UTC. Half an hour later is the second 01:15.
     ["goes back", "2026-11-01T00:45:00-04:00", "2026-11-01T06:15:00Z", "01:30", "2026-11-01T06:30:00Z"],
@@ -1147,11 +1162,11 @@ describe("the rule at its edges", () => {
       }));
     }, 60000);
 
-  for (const twice of [false, true])
-    test(`what is said about a drag lies on nothing at ${twice ? 200 : 100} percent text`, async () => {
+  for (const twice of [false, true]) for (const letters of families)
+    test(`what is said about a drag lies on nothing at ${twice ? 200 : 100} percent text in ${letters ?? "the page's letters"}`, async () => {
       await Promise.all([320, 390, 1280].map(async (width) => {
         // Now is past eleven, so the morning is empty and says until when it is free.
-        const { page, button, close } = await show({ twice, now: "2026-12-27T11:10:00+02:00" }, width);
+        const { page, button, close } = await show({ twice, letters, now: "2026-12-27T11:10:00+02:00" }, width);
         const handle = button("Move Lunch");
         await handle.waitFor();
         await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -1216,10 +1231,10 @@ describe("the rule at its edges", () => {
 });
 
 describe("Today and the menu are one page", () => {
-  for (const theme of ["light", "dark"])
-    test(`the date and the feeling never touch, in ${theme}`, async () => {
+  for (const [theme, letters] of [["light"], ["dark"], ...families.slice(1).map((family) => ["light", family])])
+    test(`the date and the feeling never touch, in ${theme}${letters ? " in " + letters : ""}`, async () => {
       await Promise.all([320, 360, 390, 430, 768, 1280].map(async (width) => {
-        const { page, feel, close } = await show({ theme }, width);
+        const { page, feel, close } = await show({ theme, letters }, width);
         await page.locator(".today-three li").first().waitFor();
         for (const [date, feeling] of [["Wednesday 30 September", null], ["יום רביעי, 30 בספטמבר", null], ["Wednesday 30 September", "Very good"], ["Friday 1 May", "Low"]] as const) {
           if (feeling === "Low") await feel("Good");
@@ -1296,8 +1311,17 @@ describe("Today and the menu are one page", () => {
     await close();
   }, 60000);
 
+  test("a broken answer later leaves the Habits screen as it was", async () => {
+    const { page, close } = await show({ path: "/habits" }, 390);
+    await seen(page.locator(".habit-row").first()).toBeVisible();
+    await page.evaluate(() => { const ask = window.fetch; window.fetch = (async (u: string, i: RequestInit) => String(u).endsWith("/habits") ? Response.json({ day: "2026-12-27", items: [], removed: [null], blocks: [] }) : ask(u, i)) as typeof fetch; window.dispatchEvent(new Event("focus")); });
+    await seen(page.getByRole("alert")).toContainText("Could not load habits.");
+    await seen(page.locator(".habit-row").first()).toBeVisible();
+    await close();
+  }, 60000);
+
   test("a broken answer about habits or messages takes nothing else away", async () => {
-    await Promise.all([{ habits: {} }, { habits: { items: [{ id: "h", name: "Walk" }], removed: [], day: "x" } }, { habits: [] }, { reach: [null] }].map(async (broken) => {
+    await Promise.all([{ habits: {} }, { habits: { items: [{ id: "h", name: "Walk" }], removed: [], day: "x" } }, { habits: [] }, { habits: { items: [], removed: [null], blocks: [], day: "2026-12-27" } }, { reach: [null] }].map(async (broken) => {
       const { page, close } = await show(broken, 390);
       await seen(page.locator(".today-three > .today-list > li")).toHaveCount(3);
       await seen(page.locator(".today-day")).toBeVisible();

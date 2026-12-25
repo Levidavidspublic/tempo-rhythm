@@ -240,6 +240,12 @@ describe("drawing", () => {
   });
 });
 
+/** The chat once its card is there: the drawing part comes a moment after the words. */
+async function drawn(turns: Parameters<typeof viewWith>[0]) {
+  for (let i = 0; i < 200 && viewWith(turns).includes('data-renderer="text"'); i++) await Bun.sleep(20);
+  return viewWith(turns);
+}
+
 describe("saved with the chat", () => {
   test("asking for a checklist answers with an artifact and saves it on that answer", async () => {
     const m = memoryDb();
@@ -263,7 +269,7 @@ describe("saved with the chat", () => {
     const turns = toTurns(JSON.parse(JSON.stringify(opened.chat.turns)));
     expect(turns.map((t) => t.role)).toEqual(["user", "assistant"]);
     expect(turns[1]?.artifact?.program).toContain("Checklist(");
-    const page = viewWith(turns);
+    const page = await drawn(turns);
     expect(page).toContain('data-component="ChatArtifact"');
     expect(page).toContain('data-renderer="openui"');
     expect(page).toContain("Set a 10-minute timer");
@@ -277,7 +283,7 @@ describe("saved with the chat", () => {
     last.artifact = { kind: "openui", program: BROKEN, fallback: "Morning start\nDrink water" };
     const opened = await chatOp(U, { op: "open", id: CHAT }, deps(m.db));
     if (!("chat" in opened) || !opened.chat) throw new Error("not opened");
-    const page = viewWith(toTurns(opened.chat.turns));
+    const page = await drawn(toTurns(opened.chat.turns));
     expect(page).toContain('data-renderer="fallback"');
     expect(page).toContain("Drink water");
   });

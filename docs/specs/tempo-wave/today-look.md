@@ -43,6 +43,7 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 
 - **One paper.** From 940 pixels of page (not of window) Today has two sheets, as in the drawing. The left one is the menu's own paper, made less wide; it lies still and the page scrolls on it. The day is the other. Below that, with the coach open for example, and on a small day, Today lies on the menu's paper like every screen. `useOneColumn` counts the same 940.
 - **The feeling** goes into the place that the page's head keeps for it (`day-slot` in `Zen.tsx`). It stands beside the date, or under it when both do not fit. It can never lie on it.
+- **Any font.** The date, the headings of the day and the sentence about a drag are as high as their letters, so a fallback font does not stick out of its line. The tests run in four font families.
 - **What is said about a drag** stands in the room of the hint: above the rule, and on a phone under its first part.
 - **One list that fails** says so in its own place (`Safe.tsx` round messages and habits, and a check of the answer in `Habits.tsx`). The rest of Today stays.
 

@@ -147,7 +147,7 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
 }) {
   const { run } = useFlow();
   const handle = useRef<HTMLButtonElement>(null);
-  /** The pointer that drags, where it took hold, and how far that is under the place of the card's time. */
+  /** The pointer that drags, where it took hold, and how far that is under the top of the card. */
   const drag = useRef<{ id: number; from: number; grip: number; stop: () => void } | null>(null);
   useEffect(() => () => drag.current?.stop(), []);
   const [editing, edit] = useState(false);
@@ -232,10 +232,9 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
     window.addEventListener("pointerdown", (e) => e.pointerId !== id && cancel(), options);
     window.addEventListener("blur", (e) => e.target === window && cancel(), options);
     document.addEventListener("visibilitychange", cancel, options);
-    const home = own();
-    // A card that had to move down for its words is held at the place of its time.
-    const place = home ? home.top + (Math.max(0, item.start - home.start) / HOUR) * home.hour : y;
-    drag.current = { id, from: y, grip: y - place, stop: () => listen.abort() };
+    // The card as it is drawn, also when it had to move down for the words above it. So it stays under the finger.
+    const top = handle.current?.closest(".rule-item")?.getBoundingClientRect().top ?? y;
+    drag.current = { id, from: y, grip: y - top, stop: () => listen.abort() };
   }
   return (
     <Popover open={editing} onOpenChange={edit}>

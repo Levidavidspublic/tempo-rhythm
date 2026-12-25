@@ -150,8 +150,18 @@
   flex: none;
 }
 .tf[data-tempo-flow][data-screen="today"] .page-head .display {
+  min-width: 0;
   margin-inline-end: auto;
   font-size: 2.24em;
+}
+/* What stands above or under something else is as high as its letters really are, in any font.
+   With a fixed line height the letters of a fallback font stick out of their line. */
+.tf[data-tempo-flow][data-screen="today"] :is(.page-head .display, .today-day h2, .rule-part h3, .rule-say > *) {
+  line-height: normal;
+}
+/* In our own Newsreader this is the height of 1.15 that a heading has everywhere else. */
+.tf[data-tempo-flow][data-screen="today"] :is(.page-head .display, .today-day h2, .rule-part h3) {
+  padding-block: 0.075em;
 }
 .tf[data-tempo-flow][data-screen="today"] .day-slot:empty {
   display: none;
@@ -492,6 +502,7 @@
 /* What happened to a drag stands where the hint was. */
 .tf[data-tempo-flow] .rule-say {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .tf[data-tempo-flow] .rule-say > * {
   grid-area: 1 / 1;
@@ -501,7 +512,6 @@
 }
 .tf[data-tempo-flow] .rule-told {
   font-size: 0.9em;
-  line-height: 1.2;
 }
 .tf[data-tempo-flow] .rule-parts {
   display: grid;

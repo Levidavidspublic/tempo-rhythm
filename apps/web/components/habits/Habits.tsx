@@ -217,7 +217,8 @@ function Practice() {
 /** A broken answer counts as no answer: the screen says so and offers to load again. */
 function whole(next: Journal) {
   const sound = Array.isArray(next?.items) && Array.isArray(next.removed) && Array.isArray(next.blocks) &&
-    next.items.every((h) => h?.id && typeof h.name === "string" && h.history && typeof h.history === "object");
+    next.items.every((h) => h?.id && typeof h.name === "string" && h.history && typeof h.history === "object") &&
+    next.removed.every((h) => h?.id && typeof h.name === "string") && next.blocks.every((b) => b?.id);
   if (!sound) throw new Error("Broken answer");
   return next;
 }
