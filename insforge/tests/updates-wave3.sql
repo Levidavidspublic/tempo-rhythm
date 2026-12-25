@@ -125,6 +125,19 @@ do $$
 declare job uuid; r jsonb; n int;
 begin
   perform pg_temp.ok(pg_temp.p('a', 'map') = '{"agents":[]}' and pg_temp.p('a', 'list') = '{"updates":[]}', 'nothing yet');
+  -- rooms-once.ts also runs this fixture after another account's agents have answered.
+  -- The tick is global. Check their first reports before testing the empty accounts.
+  select count(distinct g.id) into n from public.room_agents g
+    join public.room_messages m on m.user_id=g.user_id and m.room_id=g.room_id
+      and m.sender_kind='agent' and m.sender_handle=g.handle and m.created_at >= g.created_at
+      and (g.deleted_at is null or m.created_at <= g.deleted_at)
+    where g.user_id not in (pg_temp.id('a'), pg_temp.id('b'));
+  if n > 0 then
+    perform pg_temp.ok(pg_temp.tick(-11) = n, 'one first report per answering agent');
+    perform pg_temp.ok((select count(distinct who_key) from public.agent_updates
+      where at=pg_temp.at(-11) and kind='done' and who_kind='room'
+        and user_id not in (pg_temp.id('a'), pg_temp.id('b'))) = n, 'reports belong to the other account');
+  end if;
   perform pg_temp.ok(pg_temp.tick(-10) = 0, 'nothing to say without a job');
   job := pg_temp.job('a', 'Garden  checklist', array['options','order','actions']);
   perform set_config('test.job', job::text, true);
