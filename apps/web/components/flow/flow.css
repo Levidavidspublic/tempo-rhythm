@@ -1613,16 +1613,21 @@
   }
   .tf:not(.auth) .side-coach { height: calc(100% - 4px); }
   .tf[data-panel="open"] [data-slot="resizable-handle"] { display: none !important; }
-  /* The page hosts the shared Radix portals, including coach menus. */
+  /* The covered page keeps its drafts. Coach menus mount inside the visible pane. */
   .tf[data-panel="open"] #workspace-page {
     visibility: hidden;
     position: absolute;
     inset: 0;
     z-index: 8;
   }
+  /* A popup already mounted during a resize keeps its original portal. */
   .tf[data-panel="open"] #workspace-page :is(
     [data-radix-popper-content-wrapper], [data-slot="dialog-overlay"], [role="dialog"]
   ) { visibility: visible; }
+  .tf [data-slot="dialog-content"]:has(.palette-list) {
+    max-height: calc(100dvh - 112px);
+    top: calc(50% - 32px);
+  }
   .tf[data-panel="open"] #workspace-coach { flex: 1 1 100% !important; }
   .tf .dock { grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--tp-paper); }
   .tf .dock button:nth-child(3) {

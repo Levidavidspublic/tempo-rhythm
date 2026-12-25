@@ -107,6 +107,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   // A single React tree owns the draft in both locations. Activity pauses the
   // hidden coach's effects so opening it reads the current task list again.
   const [host, setHost] = useState<HTMLDivElement>();
+  const [focusDraft, requestFocus] = useState(false);
   const pageSlot = useRef<HTMLDivElement>(null);
   const sideSlot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -116,10 +117,10 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     if (slot && host.parentNode !== slot) slot.appendChild(host);
   });
   const coach = () => {
-    if (full)
-      return (
-        host?.querySelector<HTMLElement>(".composer textarea") ?? host?.querySelector("textarea")
-      )?.focus();
+    if (full || location.pathname === routes.coach.path) {
+      requestFocus(true);
+      return;
+    }
     if (visible) return close();
     open();
   };
@@ -234,7 +235,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const inMore = dialog === "more";
   const [counts, count] = useState<{ notifications?: number; needsYou?: number }>({});
   useEffect(() => {
-    if (mock || !data || needsIntro) return;
+    if (mock || !data || needsIntro || (narrow && !inMore)) return;
     let live = true;
     const notifications = data.rows.notifications ?? client.list(uid, "notifications");
     void Promise.allSettled([notifications, roomsApi({ op: "needs_you" })]).then(
@@ -253,7 +254,26 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     return () => {
       live = false;
     };
-  }, [client, uid, data, mock, needsIntro, inMore]);
+  }, [client, uid, data, mock, needsIntro, inMore, narrow]);
+  // The URL may already say /coach while its page fieldset is still loading.
+  // Wait for the live slot, including the first settings read, before focusing.
+  useEffect(() => {
+    const slot = pageSlot.current;
+    if (!focusDraft || !full || !data || !slot || busy) return;
+    const focus = () => {
+      const field =
+        slot.querySelector<HTMLTextAreaElement>(".composer textarea") ??
+        slot.querySelector("textarea");
+      if (!field) return false;
+      field.focus();
+      requestFocus(false);
+      return true;
+    };
+    if (focus()) return;
+    const observer = new MutationObserver(focus);
+    observer.observe(slot, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [focusDraft, full, data, busy]);
   const pref = data?.rows.user_preferences[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const theme = useZenTheme(pref?.theme);
@@ -347,8 +367,8 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   ) : (
     <>
       {last && (
-        <div className="undo" role="status">
-          <span>Change saved</span>
+        <div className="undo">
+          <output>Change saved</output>
           <Button
             disabled={busy}
             disabledReason="Saving changes…"
@@ -374,6 +394,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       data-tempo-flow=""
       data-screen={screen}
       data-panel={panel}
+      data-covered={covered}
       data-zen-theme={theme}
       className={`tf${needsIntro ? " auth" : ""}`}
       lang="en"

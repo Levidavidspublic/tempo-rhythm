@@ -77,7 +77,12 @@ export default function Find({
         aria-describedby={undefined}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (back instanceof HTMLElement && back.isConnected) back.focus();
+          if (
+            back instanceof HTMLElement &&
+            back.isConnected &&
+            document.activeElement === document.body
+          )
+            back.focus();
         }}
       >
         <DialogTitle>{mailbox ? "Private mailbox" : more ? "More" : "Find"}</DialogTitle>
