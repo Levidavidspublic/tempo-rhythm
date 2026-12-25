@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 18:18 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 18:39 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,10 @@ TEST LINK at d2d6c98 since 18:06 (a trial: the wave of 17:22 with fix/tempo-dose
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+18:39 MERGED at b617b61 (train 42): wave4/tempo-pages-sql 327df7f (built by Astra, Opus PASS): checkboxes from web pages, a task dragged by its handle, one task in three places, pasted lists keep every item. Every line true in 454 s: 6370 tests, 722 walk PASS, 35 fixtures.
+  medicine safety 5b1dd0b: round 3 of 3 done. A card is always the person's whole sentence; a test over 5,860 built texts finds none lost. Astra's last look, the trial with the real model and the merge check (train 43) run now.
+  delete my account 3c2ab7e: Astra FAIL 4. One of them matters: with a change of account in another tab at the wrong moment, the wrong account could go. Not merged, not on the link. Three rounds used: the four points alone go on as fix/tempo-delete-last.
+  projects-send b524882: NOT merged (train 41): two tests red (a fixture without the new road of Quick add or a real fault, being found out; a new column in a comparison), Opus FAIL 2 (a doubled task after a resend and a 429; a locked form without Discard). Goes on as wave4/tempo-projects-table with one rule: after sending it is saved, or not confirmed with Check and Discard.
 18:18 medicine safety (fix/tempo-dose-small d2d6c98): NOT merged (train 40). Every line true (6766 tests, 658 walk PASS) and 32 tries with the real model without one advice on a dose, but Astra FAIL 8: a piece of a sentence can lose "Do not" or the "0." of "0.5 mg". The lead's own rule caused most of them; it is withdrawn. New rule: the card is always the person's whole sentence, found by its place; a test over many built texts replaces the hunt for single cases. Round 3 of 3 running. FOR THE CLOUD LEAD: the function names stay; please go on waiting.
   delete my account 3c2ab7e: round 3 of 3 done, Astra's last look running.
   projects-send b524882: round 3 of 3 done (Astra), IN THE MERGE CHECK (train 41), Opus last look beside it.
