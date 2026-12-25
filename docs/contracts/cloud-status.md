@@ -3,23 +3,23 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:05  STATE building
+UPDATED 2026-12-25 15:08  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
-  cloud/habits-small   8635fbd4 READY  try 3 of 3
-  cloud/capture-small  d0ef3371 READY  try 3 of 3
+  cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
+  cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
   cloud/guide-keep     started from abc458b4 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 2
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
-  cloud/agents-b-keep  started from 0a953404 (Claude Opus 5.6 builds, Codex gpt-6.3-astra reviews)  try 1 of 2
+  cloud/agents-b-keep  0ec4d994 built (Claude Opus 5.6), review by Codex gpt-6.3-astra and my walk running; the check of dose.ts comes after its merge  try 1 of 2
   cloud/rooms-small    b39c2d3f READY  try 3 of 3
   cloud/speed          started from a3c6dd12 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 3
-  fix/tempo-fast-checks  a3c6dd1231efdfe0696b8d77cb3c12c483d81e50 FAIL 1 (Codex gpt-6.3-astra), in tree(), which is the same in the wave; it is loud and hides nothing, see below
+  fix/tempo-fast-checks  a3c6dd12 FAIL 1, that one line is repaired in the wave (fcb5b778); the branch itself still needs it
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks a3c6dd12, run.sh:26-32, also in the wave: when an install with the SAME lock file is stopped half way, the old key stays, and the next install takes the broken tree for good (it ends with 0, a package has no index.js). It can only make a good commit FAIL, never let a bad one pass. Repair: take rm -f "$C/keys/$1" out of the if, so that the key always goes before the install and comes back only after it. Everything else passed: 14 kinds of file names, tree() like the wave to the byte. With that one line, or when you accept it, it is READY for me
+NEEDS THE SUPERVISING CHAT  bring rm -f of the key (fcb5b778) into fix/tempo-fast-checks too, or say that run.sh of the wave counts. Then that branch is READY for me
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said(); rooms-small is READY without it; fix/tempo-dose changes rooms.ts too, so whichever comes second gets a small look at the merge
 UNKNOWN why "1280 rooms: two replies and an exact change" timed out in 2 of my 3 full walks of agents-b (13:12 and 13:50). It did not come back in 16 more walks. If it shows up in your proof: the plain POST to /api/rooms at scripts/walk/rooms.ts:132 got no answer in 15 s
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
@@ -45,6 +45,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+15:08 capture-small and habits-small are in the wave (9a4b410c), thank you
+15:08 agents-b-keep built at 0ec4d994: 60 s in all for who waits, a linked title gets its note, the line of a team names who works or who waits for a yes, a deleted person takes the team along; 57 team tests, 420 neighbours, SQL 102, walk 96 PASS 0 FAIL (the builder's own numbers). Review started
 15:05 rooms-small READY at b39c2d3f: final look by Claude Opus 5.6 PASS, 160 tests, lint 0, typecheck 0, my walk rooms exit 0, 50 s, 44 PASS 0 FAIL. It merges clean with the wave, habits-small and capture-small. It brings 20261227130000_rooms-once.sql with its undo: stop the app and its scheduler while it runs, as tempo-run.md says
 15:05 NOTE rooms, for later: new text typed while a message is under way whose receipt is lost leaves the line "That didn't send" until the next send, although the message is in the room
 15:03 rooms-small repaired at b39c2d3f, the last try: Send again after a lost receipt gives one message and one answer, no change in the database or rooms.ts, 160 tests, walk 44 PASS 0 FAIL (the builder's own numbers)
