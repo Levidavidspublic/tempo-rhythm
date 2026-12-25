@@ -416,13 +416,17 @@ describe("P13 adapters", () => {
     expect(w.messages).toHaveLength(0);
     const noAgent = await agentReplyRoute(req("sha256=00") as never, w.db, async () => null);
     expect(noAgent.status).toBe(404);
+    // Nobody has asked this agent anything yet, so nobody can say what this answers: nothing is posted, and it can try again.
+    expect((await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup)).status).toBe(503);
+    expect(w.messages).toHaveLength(0);
+    await w.db("room", { u: U, op: "post", a: { room: ROOM, sender_kind: "human", body: "@hook hi", mentions: ["hook"] } });
     const goodRes = await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
     expect(goodRes.status).toBe(200);
     expect(w.messages.at(-1)).toMatchObject({ sender_kind: "agent", sender_handle: "hook", body: "late answer" });
     await w.db("room", { u: U, op: "set_status", a: { handle: "hook", status: "working" } });
     expect(await stopRoom(U, ROOM, { db: w.db, adapters: {} }, "hook")).toEqual({ stopped: 1 });
     await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
-    expect(w.messages.map((m) => m.sender_kind)).toEqual(["agent", "system"]);
+    expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "agent", "system"]);
   });
 
   test("/api/rooms: needs the session header and a signed-in person; post runs the engine", async () => {

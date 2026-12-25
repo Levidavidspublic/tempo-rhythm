@@ -395,15 +395,14 @@ export type Skip = { rules?: boolean; hops?: boolean };
  * of it. What an app gives back is the person's own data and does not come through here.
  */
 function safeReply(reply: Reply, talks: string[][]): Reply {
-  if (reply.kind === "progress") return reply;
   const kinds = talks.map((talk) => doseTalk(talk.at(-1) ?? "", talk.slice(0, -1)));
   const at = kinds.includes("emergency") ? kinds.indexOf("emergency") : kinds.indexOf("dose");
   const kind = kinds[at];
-  if (kind) return { kind: "final", text: doseReply(kind, talks[at]?.at(-1) ?? "") };
+  if (kind) return { kind: reply.kind === "progress" ? "progress" : "final", text: doseReply(kind, talks[at]?.at(-1) ?? "") };
   const talk = talks.at(-1) ?? [];
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
-  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { said: all }) || leaveMedicine(last) : text);
+  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { said: all }) || leaveMedicine(last) : "");
   return {
     ...reply,
     text: safe(reply.text) || (reply.kind === "final" ? didNotCome(last) : ""),
@@ -431,26 +430,29 @@ function newTurn(key: string): string {
 }
 
 /**
- * The talks that a late answer may belong to: the one of the turn it names, else of the message it names. A turn from
- * before this rule, or no name at all: every message since the agent's last answer, so no question about a dose is
- * overlooked. Null when the message it names is not there: then nobody can say what was asked.
+ * The talks that a late answer may belong to: the one of the turn it names, else of the message it names, else every
+ * question that people put to this agent since its last answer. Null when there is none: nobody can say what was asked.
  */
-function talksOf(
-  messages: readonly RoomMessage[],
-  handle: string,
-  turnId?: string,
-  messageId?: string
-): string[][] | null {
+function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?: string): string[][] | null {
+  const { messages, agents } = snap;
   const turn = turnId?.toLowerCase();
   const asked =
     messages.find((m) => turn?.slice(24) === turnMark(turn?.slice(0, 24) ?? "", m.request_id ?? m.id)) ??
     messages.find((m) => m.id === messageId);
   if (asked) return [talkUpTo(messages, asked)];
   if (messageId !== undefined) return null;
-  const people = messages.filter((m) => m.sender_kind === "human");
+  const person = { kind: "human", handle: HUMAN } as const;
+  const toThis = messages.filter(
+    (m) =>
+      m.sender_kind === "human" &&
+      (m.mentions?.length
+        ? m.mentions.includes(handle)
+        : agents.length < 2 || pickTargets(snap, [], person).some((a) => a.handle === handle))
+  );
+  if (!toThis.length) return null;
   const answered = messages.reduce((at, m, i) => (m.sender_handle === handle ? i : at), -1);
-  const open = people.filter((m) => messages.indexOf(m) > answered);
-  return (open.length ? open : people).map((m) => talkUpTo(messages, m));
+  const open = toThis.filter((m) => messages.indexOf(m) > answered);
+  return (open.length ? open : toThis).map((m) => talkUpTo(messages, m));
 }
 
 /** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
@@ -1180,7 +1182,7 @@ export async function agentReplyRoute(
     if (head.turnId !== undefined && !isUuid(head.turnId)) return json({}, 400);
     // Without the talk nobody knows what this answers. Nothing is posted, and the agent can send it again.
     const snap = await snapshot(found.u, room, db);
-    const talks = snap && talksOf(snap.messages, from, head.turnId, answer.messageId);
+    const talks = snap && talksOf(snap, from, head.turnId, answer.messageId);
     if (!talks) return json({ error: "try_again" }, 503);
     const reply = safeReply(answer, talks);
     const error = reply.kind === "error";

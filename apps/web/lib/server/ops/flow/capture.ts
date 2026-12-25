@@ -5,7 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { doseSentence, doseTalk, isMedicineTask, isQuote, namesMedicine, saysMedicine } from "../../../ai/dose";
+import { doseSentence, doseTalk, isMedicineTask, namesMedicine, ownSentence, saysMedicine } from "../../../ai/dose";
 import { ProviderError } from "../../../ai/provider";
 import {
   fail,
@@ -18,7 +18,6 @@ import {
 import { calendar, shift, validDay } from "../../../insforge/flow/dates";
 import type { Input, Rpc } from "../connect";
 import { type AreaHandler, flowSql, propose } from "./proposals";
-import { wroteAnyTime, wroteTime } from "./times";
 
 export const MAX_TEXT = 20000;
 const MAX_CARDS = 20;
@@ -130,11 +129,12 @@ function locate(text: string, quote: unknown): Span[] {
   return [whole(text, same), whole(text, any), same].find((spans) => spans.length) ?? any;
 }
 
+const BULLET = /^\s*(?:(?:[-*•]|\d{1,3}[.)]|\[[ xX]?\])\s+)*/;
 /** The text in lines and sentences, without bullets. Each keeps its place in the text. */
 function pieces(text: string): (Span & { text: string })[] {
   const out: (Span & { text: string })[] = [];
   for (const hit of text.matchAll(/[^\r\n]+?(?:[.!?](?=\s)|(?=[\r\n])|$)/g)) {
-    const bullet = /^\s*(?:(?:[-*•]|\d{1,3}[.)]|\[[ xX]?\])\s+)*/.exec(hit[0])?.[0].length ?? 0;
+    const bullet = BULLET.exec(hit[0])?.[0].length ?? 0;
     const piece = hit[0].slice(bullet).trim();
     if (/[\p{L}\p{N}]/u.test(piece))
       out.push({ text: piece, start: hit.index + bullet, end: hit.index + hit[0].length });
@@ -216,19 +216,24 @@ function doseNotes(text: string): DoseNote[] {
   });
 }
 
+const HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)";
+const HOUR_HE = "(?:אחת|שתיים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר|שתים)";
+/** A clock time or a word for one: any digit, noon, midnight, or an hour beside "at", "half" or "quarter". */
+const CLOCK = new RegExp(
+  `\\p{N}|\\b(?:noon|midnight|at ${HOUR}|(?:half|quarter)(?: past| to)? ${HOUR}|${HOUR} o'clock)\\b|(?<!\\p{L})[בל]?(?:ה?צהריים|ה?צהרים|חצות)(?!\\p{L})|(?<!\\p{L})(?:[בל]|(?:ב?שעה|רבע ל?|חצי) ?)${HOUR_HE}(?!\\p{L})|(?<!\\p{L})${HOUR_HE} ו(?:חצי|רבע)(?!\\p{L})`,
+  "iu",
+);
+
 /** One checked item. An event without a day it can happen on becomes a task, so it is never dropped. */
 function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext): ProposalItem {
   const { cal, today, projects } = ctx;
-  const given = words(raw.title, 200) || words(quote, 200);
-  // The person's own words stay. The AI's words about a medicine do not, and neither does a time that they did not write.
-  const medicine = isMedicineTask(quote);
-  const title = saysMedicine(given, quote) && !isQuote(given, quote) ? words(quote, 200) : given;
-  const theirs = (time: unknown) => (!medicine || wroteTime(quote, time) ? time : null);
-  const start = theirs(raw.start);
+  // About a medicine the person's own sentence is the title, whatever the AI made of it.
+  const title = namesMedicine(quote) ? words(quote, 500) : words(saysMedicine(String(raw.title)) ? quote : raw.title, 200) || words(quote, 200);
   const confidence = Math.min(1, sureness(raw));
   const base = { title, confidence, why: said(quote) };
-  // A wrong time beside the one they wrote: then the day is a guess too.
-  const day = raw.start && !start && wroteAnyTime(quote) ? null : readDay(raw.day, today);
+  const day = readDay(raw.day, today);
+  // A time for a medicine only when the person wrote one. They see the card before anything is saved.
+  const timed = !isMedicineTask(quote) || CLOCK.test(quote);
   if (raw.kind === "note")
     // The page holds the person's own words, not the AI's version of them.
     return { ...base, kind: "page", payload: { title, body: quote, pageType: "plain" } };
@@ -240,10 +245,10 @@ function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: 
         return null; // not a clock time, or one that the clock change skips
       }
     };
-    const startsAtMs = at(start);
+    const startsAtMs = timed ? at(raw.start) : null;
     if (startsAtMs === null)
       return { ...base, kind: "event", payload: { title, startDate: day, endDate: shift(day, 1) } };
-    const ends = at(theirs(raw.end));
+    const ends = at(raw.end);
     const endsAtMs = ends !== null && ends > startsAtMs ? ends : null;
     return { ...base, kind: "event", payload: compact({ title, startsAtMs, endsAtMs }) };
   }
@@ -299,11 +304,19 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     if (!raw || !spans.length) continue;
     about = true;
     // The note has these words. Something else in the same line can still be a task.
-    const quote = text.slice(spans[0].start, spans[0].end);
+    let quote = text.slice(spans[0].start, spans[0].end);
     if (noted(spans[0]) && (namesMedicine(quote) || doseTalk(quote))) continue;
     if (sureness(raw) < SURE) {
       loose.push(...spans);
       continue;
+    }
+    if (namesMedicine(quote)) {
+      // The AI may have quoted a part of it, or more. The card has the whole sentence, and only that.
+      const from = Math.max(text.lastIndexOf("\n", spans[0].start) + 1, 0);
+      const till = text.indexOf("\n", spans[0].end);
+      quote = ownSentence(text.slice(from, till < 0 ? undefined : till), quote)?.replace(BULLET, "") ?? quote;
+      const start = text.indexOf(quote, from);
+      spans.splice(0, 1, { start, end: start + quote.length });
     }
     const item = toItem(raw, quote, text, ctx);
     const key = saves(item);

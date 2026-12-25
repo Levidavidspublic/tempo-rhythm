@@ -25,11 +25,12 @@ import {
   type MemoryAnswer,
   memoryMessage,
   parseCoachContext,
+  askedToRemember,
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { doseReply, doseTalk, isQuote, leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
+import { doseReply, doseTalk, leaveMedicine, ownSentence, saysMedicine, withoutMedicine } from "../../ai/dose";
 import { stuckOnMedicine, withoutMedicineLines } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
 import {
@@ -403,7 +404,12 @@ export async function chatOp(
       out.text,
       known.memories,
       cards ? text : "",
-      (content) => isQuote(content, text) || !saysMedicine(content, said)
+      // A fact about a medicine is kept in the person's own sentence, or not at all.
+      (content) => {
+        if (!saysMedicine(content, said)) return content;
+        const sentence = ownSentence(text);
+        return sentence && (askedToRemember(sentence) ?? sentence);
+      }
     );
     const came = withoutOpenCard(memory.text);
     memory.text = withoutMedicine(came, { said });

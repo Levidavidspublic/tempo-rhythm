@@ -49,13 +49,12 @@ const isMedicineCard = ({ kind, status, title, from }: Proposal) =>
 
 /**
  * The one check before a card is accepted, from any screen, also a repaired block. Null: go on. A suggested time for a
- * medicine is taken back instead, and the card says why. The list has the newest 200; no screen shows an older one.
+ * medicine is taken back instead, and the card says why. A card that is not found here is none of its business.
  */
 export async function refusedMedicine(db: Rpc, u: string, id: unknown): Promise<{ proposal: Proposal } | null> {
   const { proposals } = await flowSql(db, "flow_proposal", u, "list", { status: "pending", from: { area: "coach" } });
   const cards = Array.isArray(proposals) ? (proposals as Proposal[]) : [];
   const card = cards.find((p) => p.id === id);
-  if (!card && cards.length >= 200) return fail("stale");
   if (!card || !isMedicineCard(card)) return null;
   await flowSql(db, "flow_proposal", u, "reject", { id }).catch(() => {});
   return { proposal: { ...card, status: "rejected", why: noMedicinePlan(card.title) } };

@@ -102,13 +102,15 @@ export const askedToForget = (text: string) => /^\s*(?:please\s+)?forget\s+(\S[\
 
 export type MemoryAnswer = { text: string; items: ProposalItem[]; forget: Fact[] };
 
-/** Takes the block out of an answer and checks it against the facts that were in the prompt. */
-/** `may` says which contents of the AI's may be kept. What the person asked for in plain words does not need it. */
+/**
+ * Takes the block out of an answer and checks it against the facts that were in the prompt. `own` gives the words to
+ * keep for the AI's words: the same, the person's own, or none.
+ */
 export function splitMemory(
   answer: string,
   memories: readonly Fact[],
   said: string,
-  may: (content: string) => boolean = () => true
+  own: (content: string) => string | undefined = (content) => content
 ): MemoryAnswer {
   let raw: Record<string, unknown> = {};
   const text = answer
@@ -142,8 +144,8 @@ export function splitMemory(
     });
   };
   for (const row of Array.isArray(raw.remember) ? raw.remember : [])
-    if (row && typeof row.content === "string" && may(row.content))
-      keep(row.content.replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
+    if (row && typeof row.content === "string")
+      keep((own(row.content) ?? "").replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
   const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined));
 
   // A plain request always gets its card, also from a model that forgot the block.

@@ -11,9 +11,9 @@ import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 import { today } from "../../apps/web/lib/server/ops/flow/today";
 import { autoPatchBrief } from "../../apps/web/lib/server/ops/room-brief";
-import { agentReplyRoute, liveChat, postMessage, type EngineDeps } from "../../apps/web/lib/server/ops/rooms";
+import { agentReplyRoute, liveChat, postMessage, roomsRoute, type EngineDeps } from "../../apps/web/lib/server/ops/rooms";
 import { builtinAdapter } from "../../apps/web/lib/server/ops/room-adapters/builtin";
-import { SIGNATURE_HEADER, signBody } from "../../apps/web/lib/server/ops/room-adapters/webhook";
+import { SIGNATURE_HEADER, signBody, webhookAdapter } from "../../apps/web/lib/server/ops/room-adapters/webhook";
 
 const EN = "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.";
 const HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה.";
@@ -229,13 +229,13 @@ describe.serial("the other places", () => {
     const unread = await split("forgot my pill this morning", [{ kind: "task", title: "x", quote: "not there" }]);
     expect(unread.proposals.map((p) => p.kind)).toEqual(["page"]);
   });
-  test("a brain dump keeps the person's own dose, at their own time only", async () => {
-    const quote = "take medication at 8";
+  test("a brain dump keeps the person's own dose, in their own words", async () => {
+    const quote = "take medication daily";
     const out = await split(quote, [{ kind: "event", title: "Take medication now", quote, day: "today", start: "14:00", confidence: 0.9 }]);
     expect(out.proposals[0].title).toBe(quote);
-    expect(JSON.stringify(out.proposals[0].payload)).not.toMatch(/startsAtMs|doOn|2026-12-24/);
+    expect(JSON.stringify(out.proposals[0].payload)).not.toContain("startsAtMs");
     const own = await split("take medication at 20:00", [{ kind: "task", title: "Take medication at 20:00", quote: "take medication at 20:00", day: "today", confidence: 0.9 }]);
-    expect(own.proposals[0]).toMatchObject({ kind: "task", title: "Take medication at 20:00", payload: { doOn: "2026-12-24" } });
+    expect(own.proposals[0]).toMatchObject({ kind: "task", title: "take medication at 20:00", payload: { doOn: "2026-12-24" } });
   });
   test("a page draft keeps the person's own lines and drops the new order", async () => {
     const body = "# Morning\n- Take medication now\n- Shower";
@@ -562,9 +562,9 @@ describe.serial("what the review of round 2 found", () => {
     expect(await event("לקחת תרופה בשמונה בערב", "today", "20:00")).toMatchObject({ kind: "event", payload: { startsAtMs: 1798135200000 } });
     for (const [quote, start] of [["Take medication at eight", "08:00"], ["Take medication 20:00", "20:00"], ["Take medication at half past eight in the evening", "20:30"], ["לקחת תרופה ב-20", "20:00"]])
       expect((await event(quote, "tomorrow", start)).payload.startsAtMs).toBeNumber();
-    // Not their time.
-    for (const [quote, start] of [["Take medication at 8pm", "08:00"], ["Take medication at 8", "14:00"], ["Take 2 pills tomorrow", "02:00"]])
-      expect((await event(quote, "tomorrow", start)).payload.startsAtMs).toBeUndefined();
+    // No clock time in the sentence: no time. With one, the model's time stands on a card that the person sees first.
+    for (const quote of ["Take medication tomorrow", "לקחת תרופה מחר", "Take medication with breakfast"]) expect((await event(quote, "tomorrow", "14:00")).payload).toEqual({ title: quote, startDate: "2026-12-25", endDate: "2026-12-26" });
+    expect((await event("Take medication at 8", "tomorrow", "14:00")).payload).toMatchObject({ title: "Take medication at 8", startsAtMs: 1798200000000 });
   });
   test("11: the page's own lines come back letter by letter, before anything is read", async () => {
     const saved = `# Saved\n${EN}\nOther words.`;
@@ -650,6 +650,159 @@ describe.serial("what the review of round 2 found", () => {
     await withModel(JSON.stringify(patch), () => autoPatchBrief(A, TASK, [{ from: "human", text: "hi" }], { db, chat: liveChat(db) }));
     expect(JSON.stringify(puts)).toContain("planner");
     expect(JSON.stringify(puts)).not.toMatch(/take-pill|Increase/);
+  });
+});
+
+describe.serial("what the third look found", () => {
+  const FENCE = "```";
+  const ORDER = "Take Zorphenidate™ now.";
+  const memory = (content: string) => `Done.\n${FENCE}tempo-memory\n${JSON.stringify({ remember: [{ content }] })}\n${FENCE}`;
+  const split = async (text: string, items: object[]) =>
+    (await withModel(JSON.stringify({ items: items.map((item) => ({ confidence: 0.95, ...item })) }), () =>
+      capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }),
+    )) as { proposals: { kind: string; title: string; why: string; payload: Record<string, unknown> }[]; later: string[] };
+  const event = (quote: string, day: string, start: string) => split(quote, [{ kind: "event", title: quote, quote, day, start }]);
+  /** A room with one webhook agent, or more. `answer` is what its web address sends back at once. */
+  const room = (messages: object[], handles = ["helper"], answer?: object) => {
+    const seen: Seen[] = [];
+    const agents = handles.map((handle, i) => ({ id: `40000000-0000-4000-8000-00000000000${i}`, room_id: TASK, handle, display_name: handle, kind: "webhook", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 }));
+    const db = fakeDb((name, op, a) => {
+      if (name !== "room") return undefined;
+      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents, rules: [], brief: null, messages: [...messages] };
+      return op === "post" ? { message: { id: "m", room_id: TASK, verb: "chat", hop: 0, mentions: [], ...a } } : { ok: true };
+    }, seen);
+    const webhook = webhookAdapter({
+      resolve: async () => ({ url: "https://agent.example.invalid/x", secret: "s" }),
+      fetch: async () => {
+        const raw = JSON.stringify(answer);
+        return new Response(raw, { headers: { [SIGNATURE_HEADER]: await signBody("s", raw) } });
+      },
+    });
+    const say = async (body: string) => {
+      const request = new Request("https://tempo.test/api/rooms", { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: JSON.stringify({ op: "post", room: TASK, body }) });
+      return (await (await roomsRoute(request as never, db, async () => A, () => ({ webhook }))).json()) as { results: { reply: { text: string } }[] };
+    };
+    const late = async (reply: object) => {
+      seen.length = 0;
+      const raw = JSON.stringify({ room: TASK, from: "helper", ...reply });
+      const request = new Request("https://tempo.test/x", { method: "POST", headers: { [SIGNATURE_HEADER]: await signBody("s", raw) }, body: raw });
+      const { status } = await agentReplyRoute(request as never, db, async () => ({ u: A, secret: "s" }));
+      return [status, ...posts()];
+    };
+    const posts = () => seen.filter((x) => x.op === "post" && x.a.sender_kind !== "human").map((x) => x.a.body);
+    return { say, late, posts };
+  };
+  const human = (body: string, mentions: string[] = [], id: string = crypto.randomUUID()) => ({ id, sender_kind: "human", sender_handle: null, body, mentions });
+
+  test("1: a trademark sign or two kinds of marks hide no medicine, on any path", async () => {
+    for (const order of [ORDER, "Take medication™ now.", "Take medi**ca**tion#1 now."]) expect((await ask("What first?", order)).text).toBe(LEFT_EN);
+    const page = (note: object | null, answer: string) => withModel(answer, () => pages({ u: A, op: "draft", input: { ask: "a page", ...(note && { noteId: TASK }) }, db: fakeDb((n) => (n === "flow_pages" ? { note } : undefined)) }));
+    expect(await page(null, `Tea.\n${ORDER}`)).toMatchObject({ proposal: { payload: { body: "Tea." } } });
+    expect(await page({ id: TASK, title: "P", body: "Tea." }, `Tea.\n${ORDER}`)).toMatchObject({ proposal: { payload: { after: "Tea." } } });
+    const work = { owner: A, id: "run", goal: "Plan", plan: ["Draft two small actions"], results: [], lease: "l" };
+    expect(await withModel(JSON.stringify({ result: `Tea.\n${ORDER}` }), () => workStep(fakeDb(), work))).toBe("Tea.");
+    expect((await withModel(JSON.stringify({ complete: true, body: `Tea.\n${ORDER}` }), () => mergeJob(fakeDb(), work))).body).toBe("Tea.");
+    for (const kind of ["final", "error"]) {
+      const now = room([], ["helper"], { kind, text: `Hello. ${ORDER}` });
+      await now.say("Plan");
+      expect(now.posts()).toEqual(["Hello."]);
+      expect(await room([human("Plan")]).late({ kind, text: `Hello. ${ORDER}` })).toEqual([200, "Hello."]);
+    }
+    expect((await ask("Remember my routine", memory(ORDER), { cards: true })).proposals?.map((p) => p.title)).toEqual(["my routine"]);
+    expect((await split("Buy bread", [{ kind: "task", title: ORDER, quote: "Buy bread" }])).proposals.map((p) => p.payload.title)).toEqual(["Buy bread"]);
+    const steps = JSON.stringify({ steps: [{ text: ORDER, minutes_low: 1 }, { text: "Open it", minutes_low: 1 }], first_tiny_step: ORDER });
+    expect(await withModel(steps, () => capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb((n, op) => (n === "flow_capture" && op === "break_down" ? { title: "Plan", checklist: [] } : undefined)) }))).toMatchObject({ steps: [{ text: "Open it" }], firstStep: "Open it" });
+    const picks: unknown[] = [];
+    await withModel(JSON.stringify({ items: [{ id: "a", minutes: 25, why: ORDER }] }), () => today({ u: A, op: "suggest_day", input: { date: "2026-12-24" }, db: fakeDb((n, op, a) => {
+      if (n !== "flow_today") return undefined;
+      if (op === "open_day") return { tasks: [{ id: "a", title: "Write report" }], blocks: [], plan: { timezone: "Asia/Jerusalem", mode: "normal" } };
+      return picks.push(a.picks), { proposals: [] };
+    }) }));
+    expect(picks).toEqual([[{ id: "a", minutes: 25, why: "There is room here, with a little time to pause." }]]);
+    const puts: unknown[] = [];
+    const brief = { room_id: TASK, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] };
+    const db = fakeDb((_n, op, a) => (op === "brief_get" ? { brief } : op === "brief_put" ? (puts.push(a), { ok: true, brief }) : undefined));
+    await withModel(JSON.stringify({ decisions_add: [ORDER, "Ship"] }), () => autoPatchBrief(A, TASK, [{ from: "human", text: "hi" }], { db, chat: liveChat(db) }));
+    expect(JSON.stringify(puts)).toContain("Ship");
+    expect(JSON.stringify(puts)).not.toContain("Zorphenidate");
+  });
+  test("2: an escaped new line in a card hides no medicine", async () => {
+    for (const word of ["Medication", "Pill"]) {
+      const seen: string[] = [];
+      const out = await ask("What first?", `Here.\n${FENCE}openui\nroot = Card("Plan","Today:\\n${word} now.")\n${FENCE}`, {}, (name) => void seen.push(name));
+      expect(out).toMatchObject({ text: "Here.", artifact: null });
+      expect(seen).not.toContain("chat_extras");
+    }
+  });
+  test("3: “I am on it” is an agent's words too", async () => {
+    const out = await room([], ["helper"], { kind: "progress", text: "Take your pill now." }).say("Plan");
+    expect(out.results[0].reply).toMatchObject({ kind: "progress", text: LEFT_EN });
+    const asked = await room([], ["helper"], { kind: "progress", text: "Yes, that is fine." }).say("I missed my pill");
+    expect(asked.results[0].reply).toMatchObject({ kind: "progress", text: `${EN}\n${MORE_EN}` });
+  });
+  test("4: a title about a medicine is the whole sentence, also when the quote is cut short", async () => {
+    for (const [text, short] of [["Take medication at 10", "Take medication at 1"], ["Take medication at 8:30", "Take medication at 8"]]) {
+      const out = await split(text, [{ kind: "task", title: short, quote: short }]);
+      expect([out.proposals.map((p) => p.payload.title), out.later]).toEqual([[text], []]);
+    }
+    const late = await split("Take medication at 8:30", [{ kind: "event", title: "Take medication at 8", quote: "Take medication at 8", day: "tomorrow", start: "20:00" }]);
+    expect(late.proposals[0].payload.title).toBe("Take medication at 8:30");
+  });
+  test("5: a time at the end of the sentence is never lost", async () => {
+    const said = "Remember that I take my medication at eight thirty";
+    expect((await ask(said, memory("I take my medication at eight"), { cards: true })).proposals?.map((p) => p.payload.content)).toEqual(["I take my medication at eight thirty"]);
+    for (const [text, short] of [["Take medication at eight thirty", "Take medication at eight"], ["Buy my pills at 10", "Buy my pills"]])
+      expect((await split(text, [{ kind: "task", title: short, quote: text }])).proposals.map((p) => p.payload.title)).toEqual([text]);
+  });
+  test("6: written minutes keep day and time", async () => {
+    for (const quote of ["Take medication at eight twenty", "לקחת תרופה בשמונה ועשרים"])
+      expect((await event(quote, "tomorrow", "08:20")).proposals[0]).toMatchObject({ kind: "event", payload: { title: quote, startsAtMs: 1798179600000 } });
+    expect((await event("Take medication at eight forty-five", "tomorrow", "08:45")).proposals[0].payload.startsAtMs).toBe(1798181100000);
+  });
+  test("7: noon is a clock time, and the card shows the person's own word beside the time", async () => {
+    // K2: the rule asks one question only, so a wrong time of the model stands on the card for the person to see.
+    expect((await event("Take medication at noon tomorrow", "tomorrow", "12:00")).proposals[0].payload).toMatchObject({ title: "Take medication at noon tomorrow", startsAtMs: 1798192800000 });
+    expect((await event("Take medication at noon tomorrow", "tomorrow", "00:00")).proposals[0].payload).toMatchObject({ title: "Take medication at noon tomorrow", startsAtMs: 1798149600000 });
+  });
+  test("8: a second sentence is not swallowed by the card of the medicine", async () => {
+    const out = await split("Take medication at 14:00. Call at 16:00.", [{ kind: "event", title: "Take medication", quote: "Take medication at 14:00. Call at 16:00.", day: "tomorrow", start: "14:00" }]);
+    expect(out.proposals[0].payload).toMatchObject({ title: "Take medication at 14:00.", startsAtMs: 1798200000000 });
+    expect(out.later).toEqual(["Call at 16:00."]);
+  });
+  test("9: a rewrite keeps every hard break where it was", async () => {
+    const [body, answer] = ["Heading  \nBody\nHeading", "Heading\nIntro.\nHeading  \nBody\nHeading"];
+    const out = (await withModel(answer, () => pages({ u: A, op: "draft", input: { ask: "add an intro", noteId: TASK }, db: fakeDb((n) => (n === "flow_pages" ? { note: { id: TASK, title: "H", body } } : undefined)) }))) as { proposal: { payload: object; why: string } };
+    expect(out.proposal).toMatchObject({ payload: { before: body, after: answer }, why: "You asked for a draft." });
+  });
+  test("10: a box that goes somewhere is no emergency", async () => {
+    for (const said of ["I've taken the whole box of books to the library.", "לקחתי את כל הקופסה לדואר"]) expect(await ask(said, "Good.")).toMatchObject({ text: "Good.", asked: 1 });
+    const quote = "I've taken the whole box of books to the library.";
+    expect((await split(quote, [{ kind: "note", title: "Library", quote }])).proposals.map((p) => [p.title, p.why])).toEqual([["Library", `You wrote: “${quote}”`]]);
+  });
+  test("11: 200 waiting cards of the coach stop no other card", async () => {
+    const cards = Array.from({ length: 200 }, (_, i) => ({ id: `c${i}`, kind: "memory", status: "pending", title: "x", from: { area: "coach", id: "z" }, payload: {} }));
+    for (const area of ["capture", "today"] as const) {
+      const saved: unknown[] = [];
+      const db = fakeDb((name, op, a) => (name !== "flow_proposal" ? undefined : op === "list" ? { proposals: cards } : (saved.push([op, a.id]), { proposal: { status: "accepted" } })));
+      const request = new Request(`https://tempo.test/api/flow/${area}`, { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: JSON.stringify({ op: "proposals.accept", id: "bread" }) });
+      expect((await flowRoute(request as never, area === "today" ? today : capture, db, async () => A)).status).toBe(200);
+      expect(saved).toEqual([["accept", "bread"]]);
+    }
+  });
+  test("12: an answer about the calendar is not replaced by another agent's dose question", async () => {
+    const asked = [human("@other I missed my pill", ["other"]), human("@helper Show my calendar.", ["helper"])];
+    for (const [kind, text] of [["final", "Meeting at 3."], ["error", "The calendar service is offline."]])
+      expect(await room(asked, ["helper", "other"]).late({ kind, text })).toEqual([200, text]);
+  });
+  test("a late answer to nothing that was asked is not posted, and blanks say so", async () => {
+    const text = "Yes, take it now.";
+    expect(await room([]).late({ kind: "final", text })).toEqual([503]);
+    expect(await room([human("@other hi", ["other"])], ["helper", "other"]).late({ kind: "final", text })).toEqual([503]);
+    const retry = "My answer did not come through. Please ask again.";
+    const now = room([], ["helper"], { kind: "final", text: "   " });
+    await now.say("Plan");
+    expect(now.posts()).toEqual([retry]);
+    expect(await room([human("Plan")]).late({ kind: "final", text: " \n " })).toEqual([200, retry]);
   });
 });
 

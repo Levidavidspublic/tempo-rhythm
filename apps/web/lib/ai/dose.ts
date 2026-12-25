@@ -77,23 +77,35 @@ const OTHERWISE = words(
   "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להזיז|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת",
 );
 
-/** Without Markdown and marks that do not show, on one line. "קח/י" is read as "קח". A mark becomes a space. */
+const MARKS = /[*_~#`]+/g;
+/**
+ * The one way a text becomes plain before any check: escapes as JSON reads them, no marks that do not show, one form for
+ * each letter, a trademark or like sign as a space, on one line. A Markdown mark becomes `mark`. "קח/י" is read as "קח".
+ */
 const plain = (text: string, mark = " ") =>
   text
+    .replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one))
+    .replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " ")
     .normalize("NFKC")
     .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u0591-\u05bd\u05bf-\u05c7]/g, "")
-    .replace(/[*_~#`]/g, mark)
+    .replace(MARKS, mark)
     .replace(/[\u2018\u2019\u05f3]/g, "'")
     .replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1")
     .replace(/[\s\u05be]+/g, " ")
     .trim()
     .toLowerCase();
+/** A mark can part two words or stand inside one, each for itself: also every run of parts of one word, up to six. */
+function readings(text: string): string[] {
+  const marked = text.split(/\s+/).filter((word) => /[*_~#`]/.test(word));
+  const joined = marked.flatMap((word) => word.split(MARKS).map((_part, i, parts) => [2, 3, 4, 5, 6].map((n) => parts.slice(i, i + n).join("")).join(" ")));
+  return [plain(text), ...(marked.length ? [plain(text, ""), plain(joined.join(" "))] : [])];
+}
 const named = (t: string) =>
   MEDICINE.test(t.replace(BOX, "box")) || (DISH.test(t) && (VERB.test(t) || TAKEN.test(t) || NOT_AS_PLANNED.test(t)));
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
 
-export const namesMedicine = (text: string) => named(plain(text));
+export const namesMedicine = (text: string) => readings(text).some(named);
 const FETCH = /^(?:please )?(?:buy|order|collect|pick up|refill|renew|call|get)\b|^(?:קנה|קני|לקנות|הזמיני?|להזמין|אסוף|אספי|לאסוף|לחדש|להתקשר)(?!\p{L})/u;
 const REMIND = /^(?:please )?(?:remind me|set (?:me )?a reminder)\b|^(?:תזכירי?|להזכיר|תזכורת)(?!\p{L})/u;
 /** The message asks for exactly this, is no question, and says nothing of a dose that is not as planned. */
@@ -101,20 +113,24 @@ const errand = (t: string) => (FETCH.test(t) || REMIND.test(t)) && !t.includes("
 /** A task whose thing is a medicine, also a reminder to take it. Tempo never gives it a time. Fetching one is an errand. */
 export const isMedicineTask = (title: string) => {
   const t = plain(title);
-  return named(t) && !(FETCH.test(t) && errand(t) && !VERB.test(t));
+  return namesMedicine(title) && !(FETCH.test(t) && errand(t) && !VERB.test(t));
 };
 
 // ---------- A. what the person wrote ----------
 
 export type DoseTalk = "emergency" | "dose" | null;
-/** Complete by themselves: these need no word for a medicine. */
+const [BOX_EN, BOX_HE] = ["(?:box|bottle|pack|packet|strip)", "(?:קופסה|קופסא|חפיסה|חבילה|בקבוק)"];
+const WHOLE_EN = `(?:an?|the|my) (?:whole|entire|full) (?:\\w+ )?${BOX_EN}|(?:\\w+ )?too (?:many|much)`;
+const WHOLE_HE = `את כל ה${BOX_HE}|(?:את )?(?:כל )?ה?${BOX_HE} ה?(?:שלמה?|מלאה?)|(?:הרבה )?יותר מי?די`;
+const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות|בבת אחת))?(?= ?(?:$|[.!?,;]))";
+/** Swallowed says enough. Took needs a medicine in the message (TOO_MUCH), or nothing behind it. */
 const ALONE = words(
-  "(?:swallowed|took|taken) (?:an?|the|my) (?:whole|entire|full) (?:\\w+ )?(?:box|bottle|pack|packet|strip)(?! (?:to|from|out|back|home|with)\\b)|swallowed (?:\\w+ )?too (?:many|much)|swallowed (?:the lot|everything|all of (?:it|them)|(?:it|them) all)(?= ?(?:$|[.!?,;]))|(?:took|taken) (?:\\w+ )?too (?:many|much)(?= ?(?:$|[.!?,;])| (?:of (?:it|them)|at once|by (?:mistake|accident)))",
-  "(?:בלע|לקח|נטל)\\p{L}* (?:(?:את )?(?:כל )?ה?(?:קופסה|קופסא|חפיסה|חבילה) ה?(?:שלמה|מלאה)|(?:את )?ה?בקבוק ה?(?:שלם|מלא)|את כל ה(?:קופסה|קופסא|חפיסה|חבילה|בקבוק))|בלע\\p{L}* (?:הרבה )?יותר מי?די|בלע\\p{L}* (?:את )?(?:הכו?ל|כול[םן])(?= ?(?:$|[.!?,;]))|(?:לקח|נטל)\\p{L}* (?:הרבה )?יותר מי?די(?= ?(?:$|[.!?,;])| (?:בטעות|בבת אחת|מהם|מהן))",
+  `swallowed (?:${WHOLE_EN})|(?:swallowed|took|taken) (?:${WHOLE_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`,
+  `בלע\\p{L}* (?:${WHOLE_HE})|(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`,
 );
 const TOO_MUCH = words(
-  "too (?:many|much)|all (?:of )?(?:my|the|his|her)|handful|(?:\\d{2,}|[5-9]|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty) (?:\\w+ )?(?:pills|tablets|capsules|doses)",
-  "יותר מי?די|הרבה מי?די|את כל ה\\p{L}+|חופן|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|עשרים) (?:כדורים|גלולות|טבליות)",
+  `${WHOLE_EN}|all (?:of )?(?:my|the|his|her)|handful|(?:\\d{2,}|[5-9]|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty) (?:\\w+ )?(?:pills|tablets|capsules|doses)`,
+  `${WHOLE_HE}|הרבה מי?די|את כל ה\\p{L}+|חופן|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|עשרים) (?:כדורים|גלולות|טבליות)`,
 );
 const CHILD = /\b(?:kid|child|son|daughter|baby|toddler|boy|girl|dog|cat)s? .{0,20}\b(?:swallowed|ate|got into)\b|(?<!\p{L})ה?(?:ילדה?|בן|בת|תינוקת?|כלב) .{0,15}(?:בלעה?|אכלה?)(?!\p{L})/u;
 const TWICE = words("two|2|twice|double[ds]?|extra|another|again|mistake|accident\\w*", "פעמיים|שתיים|שתי|שניים|שני|כפולה?|עוד|נוספת|נוסף|בטעות");
@@ -169,25 +185,21 @@ export const noMedicinePlan = (title: string) => line("noPlan", title);
 /** `said`: all the person's words in this talk. `page`: the page as it was, "" for a new one. Its lines are the person's own. */
 export type Reading = { said?: string; page?: string };
 
-/** Does this have to go? `about`: the talk is about a medicine. A mark can part two words or stand inside one. */
-const goes = (piece: string, about: boolean) =>
-  [" ", ""].some((mark) => {
-    const t = plain(piece, mark);
-    return named(t) || (about && DO_IT.test(t));
-  });
+/** Does this have to go? `about`: the talk is about a medicine. */
+const goes = (piece: string, about: boolean) => readings(piece).some((t) => named(t) || (about && DO_IT.test(t)));
 /** One title, step, reason or memory. */
 export const saysMedicine = (text: string, said = "") => goes(text, namesMedicine(said));
-/** The person's own words in this message: whole words and whole numbers, "at 1" is not in "at 10" and "at 8" not in "at 8:30". */
-export const isQuote = (text: string, said: string) => {
-  const [own, all] = [plain(text).replace(/[.!]+$/, ""), plain(said)];
-  for (let at = own ? all.indexOf(own) : -1; at >= 0; at = all.indexOf(own, at + 1))
-    if (!/[\p{L}\p{N}]$|\d[:.,/-]$/u.test(all.slice(0, at)) && !/^(?:[\p{L}\p{N}]|[:.,/-]\d| ?[ap]\.?m\b| (?:in the|at night|בבוקר|בערב|בלילה|וחצי|ורבע))/u.test(all.slice(at + own.length))) return true;
-  return false;
+/**
+ * The person's own sentence about a medicine. Code puts it where a model would say it in other words. Nothing is lost in
+ * it: "8 a.m. and 8 p.m." and "Dr. Levi" do not end a sentence. With two of them, the one that holds `part`.
+ */
+export const ownSentence = (text: string, part = "") => {
+  const own = text.split(/(?<=(?<!\b(?:[DM]rs?|Ms|St))[.!?])\s+(?=[^\sa-z])|\n/).map((s) => s.trim()).filter(namesMedicine);
+  return own.find((s) => s.includes(part)) ?? own[0];
 };
 
 /** A card is read as one text: "Medication" and "Now, with water" are one order. */
 const CARD = /```openui[ \t]*\r?\n[\s\S]*?(?:```|$)/gi;
-const written = (card: string) => card.replace(/\\u([\da-f]{4})/gi, (_all, code: string) => String.fromCharCode(parseInt(code, 16)));
 const MARK = /^\s*(?:>|[-*+•]\s|\d{1,3}[.)]\s|\|)/;
 const ROW = /^\s*\|/;
 const HEAD = /^\s*#{1,6}\s/;
@@ -198,7 +210,7 @@ const OURS = new RegExp([DOSE_EN, DOSE_HE].map((s) => s.replace(/[.,]/g, "\\$&")
 /** The lines of a model's own text that may stay. */
 function clean(answer: string, about: boolean): string[] {
   // A card with our own sentence in it goes too, so the cards are read first.
-  const text = answer.replace(CARD, (card) => (goes(written(card), about) ? "" : card)).replace(OURS, "");
+  const text = answer.replace(CARD, (card) => (goes(card, about) ? "" : card)).replace(OURS, "");
   const lines = text.split("\n");
   if (!goes(text, about)) return lines;
   const kept: string[] = [];
@@ -226,17 +238,20 @@ function clean(answer: string, about: boolean): string[] {
 export function withoutMedicine(answer: string, { said = "", page }: Reading = {}): string {
   const about = namesMedicine(said) || namesMedicine(answer.replace(OURS, ""));
   // The person's own lines come first. They are taken out before anything is read, and put back as the page had them.
-  const own = new Map<string, string[]>();
-  for (const l of page ? page.split("\n") : []) own.set(l.trimEnd(), [...(own.get(l.trimEnd()) ?? []), l]);
+  // The same line, letter by letter, goes before one that only has other spaces at its end.
+  const left = page ? page.split("\n") : [];
+  const take = (fits: (own: string) => boolean) => (left.some(fits) ? left.splice(left.findIndex(fits), 1)[0] : undefined);
+  const lines = answer.split("\n");
+  const exact = lines.map((l) => take((own) => own === l));
+  const mine = lines.map((l, i) => exact[i] ?? take((own) => own.trimEnd() === l.trimEnd()));
   const out: string[] = [];
   let fresh: string[] = [];
-  for (const l of [...answer.split("\n"), null]) {
-    const mine = l === null ? undefined : own.get(l.trimEnd())?.shift();
-    if (l !== null && mine === undefined) fresh.push(l);
+  for (let i = 0; i <= lines.length; i++) {
+    if (i < lines.length && mine[i] === undefined) fresh.push(lines[i]);
     else {
       if (fresh.length) out.push(...clean(fresh.join("\n"), about));
       fresh = [];
-      if (mine !== undefined) out.push(mine);
+      if (i < lines.length) out.push(mine[i] as string);
     }
   }
   const text = out.join("\n");
