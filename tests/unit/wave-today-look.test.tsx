@@ -858,7 +858,7 @@ describe("Today on the screen", () => {
         await touch("touchEnd");
       }
       const said = (breaks as readonly string[]).includes(how) ? "Not moved." : "Not moved. You let go outside the day.";
-      await seen(page.locator(".rule-day output")).toHaveText(said);
+      await seen(page.locator(".rule-told")).toHaveText(said);
       await ready();
       expect([how, await page.evaluate(() => (window as Win).moves)]).toEqual([how, undefined]);
       expect(await honest(page, "Lunch", "12:30-13:30")).toBeCloseTo(before, 0);
@@ -881,9 +881,12 @@ describe("Today on the screen", () => {
       const { page, ready, close } = await show({}, width);
       await card(page, "Lunch").waitFor();
       const first = await hold(page, "Lunch");
+      const start = (await page.locator(".rule-parts").boundingBox())!.y - (await page.locator(".today-day").boundingBox())!.y;
       await page.mouse.move(4, first.y + 20, { steps: 3 });
       await page.mouse.up();
       await seen(page.getByText(/^Not moved/)).toBeVisible();
+      // The sentence takes no room, so nothing jumps when it comes either.
+      expect((await page.locator(".rule-parts").boundingBox())!.y - (await page.locator(".today-day").boundingBox())!.y).toBeCloseTo(start, 1);
       const top = async () => (await page.locator(".rule-parts").boundingBox())!.y;
       const { x, y, hour } = await hold(page, "Lunch");
       const before = await top();

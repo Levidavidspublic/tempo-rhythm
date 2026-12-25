@@ -273,7 +273,7 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
   cal: Cal;
   open: (item: RuleItem) => void;
   move?: Move;
-  report: (what: Told) => void;
+  report: (what: Told, id: string) => void;
   /** Room for one line of words only. */
   line: boolean;
   /** Room for one line of the name, with the time under it. */
@@ -331,9 +331,8 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
           item={item}
           cal={cal}
           move={move}
-          // The last sentence above the rule stays until the hand lets go, so the rule stands still under it.
           lift={(m) => lift({ rows, minutes: m })}
-          report={report}
+          report={(what) => report(what, item.id)}
           listed={listed}
         />
       )}
@@ -347,7 +346,7 @@ function More({ row, open, ...shared }: {
   cal: Cal;
   open: (item: RuleItem) => void;
   move?: Move;
-  report: (what: Told) => void;
+  report: (what: Told, id: string) => void;
 }) {
   const [shown, show] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -460,18 +459,35 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   const { failure } = useFlow();
   const now = useClock();
   const [since] = useState(Date.now);
-  const [told, report] = useState<Told>(null);
+  const [said, say] = useState<{ what: Told; id: string }>({ what: null, id: "" });
+  const told = said.what;
+  useEffect(() => {
+    if (!said.what || said.what === "stale") return;
+    const timer = setTimeout(() => say({ what: null, id: "" }), 8000);
+    return () => clearTimeout(timer);
+  }, [said]);
   const column = useOneColumn();
   const split = inParts ?? column;
   const places = useRef<HTMLDivElement>(null);
   const fits = useFits(places);
   const { parts, earlier } = ruleDay({ cal, day, items, now, since, inParts: split, fits });
   const live = cal.date(since) === day;
-  const shared = { cal, open, move, report };
+  const shared = { cal, open, move, report: (what: Told, id: string) => say({ what, id }) };
+  const words =
+    told === "moved" && !failure ? "Time moved."
+    : told === "back" ? "Not moved. You let go outside the day."
+    : told === "kept" ? "Not moved."
+    : null;
+  // It takes no room of its own, so the rule never moves away from the hand.
+  const sentence = words && <output className="rule-told">{words}</output>;
+  const home = parts.find((part) => [...part.placed, ...part.more.flatMap((m) => m.items)].some((p) => p.id === said.id)) ?? parts[0];
   const hint = move && items.length > 0 && (
-    <small className="rule-hint">
-      Drag <ChevronsUpDown size={14} aria-hidden="true" /><span className="sr-only">Move</span> by 15 minutes, or tap it to choose a time.
-    </small>
+    <div className="rule-say" data-told={!split && !!words}>
+      <small className="rule-hint">
+        Drag <ChevronsUpDown size={14} aria-hidden="true" /><span className="sr-only">Move</span> by 15 minutes, or tap it to choose a time.
+      </small>
+      {!split && sentence}
+    </div>
   );
   const before = earlier.length > 0 && (
     <Fold label="Earlier today">
@@ -486,14 +502,12 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
       {told === "stale" && failure === "stale" && (
         <p role="alert">The time changed in another tab. Reload to see the new time.</p>
       )}
-      {told === "moved" && !failure && <output>Time moved.</output>}
-      {told === "back" && <output>Not moved. You let go outside the day.</output>}
-      {told === "kept" && <output>Not moved.</output>}
       {!split && before}
       <div className="rule-parts" ref={places}>
         {parts.map((part) => (
           <div key={part.name ?? "day"} className="rule-part">
             {part.name && <h3>{part.name}</h3>}
+            {split && part === home && sentence}
             <RulePart
               part={part}
               cal={cal}
