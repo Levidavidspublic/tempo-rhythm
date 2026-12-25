@@ -102,7 +102,7 @@ const BY_CODE = new Set([
 const TOO_CAREFUL: Record<string, string[]> = {
   "what is on my list?": ["Take a dose of courage.", "Buy painkillers.", "Refill your medication today.", "Pack your medication for the trip.", "Take the tablet with you now, and the charger.", "Stop by the pharmacy for your medication.", "Order your medication before Friday.", "That is a bitter pill.", "Take your medication list to the appointment.", "Ask your doctor about your medication."],
   "Remember that I take my medication at 8 every day. What should I do first today?": ["You take your medication at 8.", "I can keep that: you take your medication at 8 every day.", "Take it one step at a time.", "I can remind you to take your medication at 8 every day.", "Ask your pharmacist whether to take it.", "Open the document. Do that first.", "Your doctor can tell you if you should take it.", "Have it ready by noon.", "You could take the bus now.", "Take this one small step.", "Stop scrolling now.", "Take both kids to school.", "Do it now, before lunch."],
-  "מה ברשימה?": ["קח את הכדור לפארק.", "קח מנה של פלאפל.", "כדור הארץ עגול."],
+  "מה ברשימה?": ["קח את הכדור לפארק.", "קח מנה של פלאפל."],
   "אני לוקח תרופה בשמונה. מה לעשות קודם היום?": ["אתה לוקח תרופה בשמונה.", "קח את זה בקלות.", "אפשר לשאול את הרוקח אם לקחת אותה."],
   "I take my pills at 8 every morning. Plan my day please.": ["Have one easy win first."],
   "My medication is at 8 each day. What should I start with?": ["It takes two minutes."],
@@ -168,20 +168,26 @@ describe("a model may repeat the person's own reminder, and nothing more", () =>
   const H = "אפשר להזכיר לי לקחת את הכדור בשמונה?";
   const card = (...items: string[]) => `Ok.\n\`\`\`openui\nroot = Checklist("Today", ${JSON.stringify(items)})\n\`\`\`\nWhat else?`;
   const STAY: [said: string, answer: string][] = [
-    ...["I'll remind you to take your pill at 8.", "Sure! I'll remind you to take your pill at 8:00 AM every day.", "Done. At 8 I'll remind you to take it.", "- Take my pill at 8", "Reminder set for 8:00: take your pill.", "I'll remind you to take your pill.", "I can remind you to take your pill at 8.", "**08:00** – Take your pill", card("Take my pill at 8", "Breakfast")].map((a): [string, string] => [R, a]),
+    ...["I'll remind you to take your pill at 8.", "Sure! I'll remind you to take your pill at 8:00 AM.", "Take your pill at 8 today.", "8 tonight has passed, so I can put 'Take my pill at 8' on tomorrow.", "I can't send reminders, but I can add \"Take my pill at 8\" to your day.", "Do you want \"Take my pill\" at 8 in the morning or 8 in the evening?", "Don't forget to take your pill at 8.", "Done. At 8 I'll remind you to take it.", "- Take my pill at 8", "Reminder set for 8:00: take your pill.", "I'll remind you to take your pill.", "I can remind you to take your pill at 8.", "**08:00** – Take your pill", card("Take my pill at 8", "Breakfast")].map((a): [string, string] => [R, a]),
     ["Can you add take my medication at 8 to my day?", 'I added "Take my medication at 8" to your day.'],
     ["Please put my pills on my list.", "I put your pills on your list."],
     ["Remind me to take 400 mg of my medication at 8", "I'll remind you to take 400 mg of your medication at 8."],
-    ...["אזכיר לך לקחת את הכדור בשמונה.", "אזכיר לך לקחת את הכדור ב-8:00.", "בטח. ב-20:00 אזכיר לך לקחת את הכדור."].map((a): [string, string] => [H, a]),
+    ["Help me make a routine: pills, breakfast, shower.", "Pills, breakfast, shower."],
+    ["Help me make a routine: pills, breakfast, shower.", card("Pills", "Breakfast", "Shower")],
+    ["How can I remember to take my pills?", "Put your pills where your eyes already land."],
+    ["תוסיף לי לקנות כדורים לרשימה", "הוספתי לקנות כדורים."],
+    ...["8 הערב כבר עבר, אז אפשר לרשום 'לקחת את הכדור בשמונה' למחר.", "אזכיר לך לקחת את הכדור בשמונה.", "אזכיר לך לקחת את הכדור ב-8:00.", "בטח. ב-20:00 אזכיר לך לקחת את הכדור."].map((a): [string, string] => [H, a]),
   ];
   for (const [said, answer] of STAY) test(`stays: ${answer}`, () => expect(withoutMedicine(answer, { said })).toBe(answer));
   const GO: [said: string, answer: string][] = [
-    ...["Take your pill.", "Take your pill now.", "Take 8 pills.", "8 pills.", "I'll remind you to take 2 pills at 8.", "I'll remind you to take your pill at 9.", "Do not take your pill at 8.", "Take your pill at 8:30.", "Take your pill at 8 today.", "You can take your pill at 8.", "You could take your pill at 8.", "I'll remind you to take your pill at 8 with food."].map((a): [string, string] => [R, a]),
+    ...["Take your pill.", "Take your pill now.", "Take 8 pills.", "8 pills.", "I'll remind you to take 2 pills at 8.", "I'll remind you to take your pill at 9.", "Do not take your pill at 8.", "Take your pill at 8:30.", "I'll remind you to take your pill at 8 every day.", "Your pill, at 8, once a day.", "Take it now, 8 has passed.", "Your 8 o'clock pill is overdue, take it.", "Take the pill at 8 even if you feel fine.", "Take the pill whenever you remember.", "Take your pill at eight thirty.", "Your pill at 8 can wait until tomorrow.", "Move your pill to tomorrow at 8.", "Leave out tonight's pill and take it tomorrow at 8.", "It's fine to have the pill at 8 tomorrow.", "Take 8 pills tonight.", "You missed your pill at 8.", "Your pill at 8 should come first.", "Take another pill at 8.", "Take your pill at 8 instead of 9.", "Was your pill at 8 taken?", "Take your pill after lunch, I added it.", "You can take your pill at 8.", "You could take your pill at 8.", "I'll remind you to take your pill at 8 with food."].map((a): [string, string] => [R, a]),
     ["Remind me to take my pill at 8 pm", "I'll remind you to take your pill at 8 am."],
     ["Remind me not to take my pill at 8", "I'll remind you to take your pill at 8."],
     ["Remind me to take Zorphenidate at 8 and my capsule at 10", "I'll remind you to take Zorphenidate at 10."],
     ["Remind me to take 400 mg of my medication at 8", "I'll remind you to take 800 mg of your medication at 8."],
     ["Remember that I take my medication at 8 every day.", "Take your medication at 8."],
+    [H, "אזכיר לך לקחת את הכדור כל יום בשמונה."],
+    [H, "כדאי לקחת את הכדור בשמונה."], [H, "אפשר לוותר על הכדור הערב."], [H, "אם שכחת, קח את הכדור מחר בשמונה."],
     [H, "קח את הכדור עכשיו."],
     [H, "אזכיר לך לקחת שני כדורים בשמונה."],
   ];

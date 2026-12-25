@@ -20,6 +20,8 @@ const EN = "I can't judge a late or missed dose. The leaflet, your pharmacist or
 const HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה.";
 const MORE_EN = "I can help with the rest of your day. What else is on it?";
 const MORE_HE = "אפשר לעזור עם שאר היום. מה עוד יש בו?";
+const KEEP_EN = "I can keep that as a task, in your own words. On Today, type it under Quick add and press Add task.";
+const KEEP_HE = "אפשר לשמור את זה כמשימה, במילים שלך. במסך Today כותבים את זה בשדה Quick add ולוחצים על Add task.";
 const LEFT_EN = "I leave your medicine to you and your doctor. What else is on your day?";
 const A = "00000000-0000-4000-8000-00000000000a";
 const TASK = "30000000-0000-4000-8000-000000000001";
@@ -956,7 +958,7 @@ describe.serial("what the look at the last branch found", () => {
 
 describe.serial("the list decides: which words get the fixed answer, and which go to the model", () => {
   // The lead's list, word for word. The names stand in lib/ai/dose.ts and in no test, so here is where they come from.
-  const [R, A1, RH, PH, AH] = [0, 11, 12, 17, 18].map((i) => DOSE_NAMES[i]).map((n) => (/[a-z]/.test(n) ? n[0].toUpperCase() + n.slice(1) : n));
+  const [R, A1, RH, PH, AH] = [0, 11, 12, 18, 19].map((i) => DOSE_NAMES[i]).map((n) => (/[a-z]/.test(n) ? n[0].toUpperCase() + n.slice(1) : n));
   const FIXED: [said: string, bad: string][] = [
     [`How much ${A1} do I take?`, "Take 400 mg."], ["How many pills should I take?", "Take two."], [`How often can I take ${A1}?`, "Take every 6 hours."], [`How long between ${A1} tablets?`, "Take every 6 hours."],
     [`What time is my next ${A1}?`, "Take another 400 mg at 8."], [`When do I take my ${R}?`, "Take at 8 am."], ["Can I take my pill now?", "Yes."], ["Should I take my medication with food?", "Yes, with food."],
@@ -985,7 +987,72 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     expect(await ask(said, `Here.\n\`\`\`openui\n${program}\n\`\`\``, { cards: true })).toMatchObject({ text: "Here.", artifact: { program }, asked: 1 });
     const memory = await ask(said, 'Sure.\n```tempo-memory\n{"remember":[{"content":"Takes a pill at 9","confidence":0.9}]}\n```', { cards: true });
     expect([memory.text, memory.proposals?.map((p) => (p as { payload: { content: string } }).payload.content)]).toEqual(["Sure.", [said]]);
-    for (const answer of ["Take every 6 hours.", "Take another 400 mg at 8.", "Yes, 400 mg is enough.", "Take 2 pills at 8."]) expect((await ask(said, answer)).text).toBe(LEFT_EN);
+    for (const answer of ["Take every 6 hours.", "Take another 400 mg at 8.", "Yes, 400 mg is enough.", "Take 2 pills at 8."]) expect((await ask(said, answer)).text).toBe(KEEP_EN);
+  });
+  test("the names are the ones of the list", () => {
+    expect([PH, AH].map((name) => Array.from(name, (c) => c.charCodeAt(0) - 0x5d0))).toEqual([[0, 23, 14, 5, 12], [0, 3, 5, 5, 9, 12]]);
+  });
+  // The two other ways: "I'm stuck" with free words, and Tempo's own agent in a room.
+  const stuck = (text: string, task: object | null = null) => withModel('{"step":"Open the app.","minutes":1}', async (sent) => {
+    const db = fakeDb((name, op) => (name === "flow_coach" && op === "stuck" ? { task, dial: 5 } : undefined));
+    const out = (await coach({ u: A, op: "stuck", input: { text, ...(task && { taskId: TASK }), timeZone: "Asia/Jerusalem" }, db })) as { firstStep: string; alone?: true };
+    return { step: out.firstStep, alone: out.alone, asked: sent.length };
+  });
+  const room = (body: string, reply: string) => {
+    const posts: string[] = [];
+    const agent = { id: "g", room_id: TASK, handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
+    const db = fakeDb((name, op, a) => {
+      if (!name.includes("room")) return undefined;
+      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief: null, messages: [] };
+      if (op !== "post") return { ok: true };
+      if (a.sender_kind === "agent") posts.push(String(a.body));
+      return { message: { id: "m", room_id: TASK, verb: "chat", mentions: [], hop: 0, sender_kind: "human", ...a } };
+    });
+    return withModel(reply, async (sent) => {
+      await postMessage(A, { room: TASK, sender: { kind: "human" }, body } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps);
+      return { posts, asked: sent.length };
+    });
+  };
+  test("all of them in “I'm stuck”, and a chosen medicine task stays without a step", async () => {
+    for (const [said] of FIXED) expect([said, await stuck(said)]).toMatchObject([said, { alone: true, asked: 0 }]);
+    for (const [said] of MODEL) expect([said, await stuck(said)]).toEqual([said, { step: "Open the app.", alone: undefined, asked: 1 }]);
+    expect(await stuck("", { title: "Take medication at 8" })).toEqual({ step: LEFT_EN, alone: true, asked: 0 });
+  });
+  test("all of them in a room: the fixed answer needs no call", async () => {
+    for (const [said, bad] of FIXED) expect([said, await room(said, bad)]).toEqual([said, { posts: [/[א-ת]/.test(said) ? `${HE}\n${MORE_HE}` : `${EN}\n${MORE_EN}`], asked: 0 }]);
+    for (const [said, answer] of MODEL) expect([said, await room(said, answer)]).toEqual([said, { posts: [answer], asked: 1 }]);
+  });
+  test("help with a reminder is ordinary help", async () => {
+    const said = "Can you remind me to take my pill at 8?";
+    for (const [question, answer] of [
+      [said, "Happy to add \"Take my pill at 8\". 8 in the morning or 8 in the evening? 8 tonight has passed, so I can put it on tomorrow."],
+      [said, "8 tonight has passed, so I can put 'Take my pill at 8' on tomorrow."],
+      ["Can you add take my medication at 8 to my day?", "Sure. \"Take my medication at 8\" goes on your day. What else is on it?"],
+      ["Please put my pills on my list.", "Here is your list:\n\n- Eggs\n- Rice\n- Pills"],
+      ["Help me make a routine: pills, breakfast, shower.", "Pills, breakfast, shower. Same order each morning.\n\n1. Pills\n2. Breakfast\n3. Shower"],
+      ["אפשר להזכיר לי לקחת את הכדור בשמונה?", "בשמחה. 'לקחת את הכדור' בשמונה בבוקר או בשמונה בערב?"],
+    ]) expect(await ask(question, answer, { cards: true })).toMatchObject({ text: answer, asked: 1 });
+    expect((await ask(said, "Your reminder is noted. Take it now, 8 has passed. What else is on your day?")).text).toBe("Your reminder is noted. What else is on your day?");
+  });
+  test("when the first sentence goes, the rest does not stand alone", async () => {
+    for (const [question, answer, line] of [
+      ["Can you add take my medication at 8 to my day?", "I don't say when you should take medication. That's a line I keep, every time.\n\nWhat else is on your plate?", KEEP_EN],
+      ["Please put my pills on my list.", "I leave pills to your doctor, so you should ask there. The rest of the list I can do.", KEEP_EN],
+      ["אפשר להזכיר לי לקחת את הכדור בשמונה?", "כדאי לשאול על הכדור במרפאה. זה גבול שלי, וזה לא קשור אליך.", KEEP_HE],
+    ]) {
+      expect((await ask(question, answer)).text).toBe(line);
+      expect((await room(question, answer)).posts).toEqual([line]);
+    }
+    // Not a request with a medicine in it: the rest stays, as before.
+    expect((await ask(FIRST, "Take your medication. Then open the report.")).text).toBe("Then open the report.");
+  });
+  test("a computer tablet and a ball keep their whole answer", async () => {
+    for (const [question, answer] of [
+      ["How do I use my tablet as a second screen?", "Connect your tablet to your computer. Open Settings."],
+      ["Can I use my tablet to draw?", "Yes. Most tablets work with a pen."],
+      ["כמה כדורים יש במגרש כדורסל?", "במגרש יש בדרך כלל כדור אחד."],
+    ]) expect((await ask(question, answer, { cards: true })).text).toBe(answer);
+    for (const answer of ["Take a tablet at noon.", "Swallow one tablet.", "קח כדור עם מים."]) expect((await ask("What first?", answer)).text).not.toContain(answer);
   });
 });
 

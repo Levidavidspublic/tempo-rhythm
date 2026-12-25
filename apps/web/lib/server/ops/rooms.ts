@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { doseReply, doseTalk, leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
+import { doseReply, doseTalk, leaveMedicine, safeAnswer, saysMedicine } from "../../ai/dose";
 import { userEndpointResolver } from "../../ai/byok";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
@@ -402,7 +402,7 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const talk = talks.at(-1) ?? [];
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
-  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { said: all }) || leaveMedicine(last) : "");
+  const safe = (text: string) => (text.trim() ? safeAnswer(text, talk) || leaveMedicine(last) : "");
   return {
     ...reply,
     text: safe(reply.text) || (reply.kind === "final" ? didNotCome(last) : ""),
@@ -536,11 +536,13 @@ async function runAgent(
   };
   try {
     if (!adapter) return await fail(`@${handle} cannot be reached from here yet.`);
-    const answer = await Promise.race([
-      adapter.send(env, { signal: control.signal, agent }),
-      aborted,
-    ]);
-    const reply = safeReply(answer, [talkUpTo(snap.messages, message)]);
+    // About a dose Tempo answers itself, so its own agent is not asked: safeReply puts the fixed answer in.
+    const talk = talkUpTo(snap.messages, message);
+    const fixed = agent.kind === "builtin" && doseTalk(talk.at(-1) ?? "", talk.slice(0, -1));
+    const answer: Reply = fixed
+      ? { kind: "final", text: "" }
+      : await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]);
+    const reply = safeReply(answer, [talk]);
     if (!reply.call) clearTimeout(timer);
     // 7. Save the reply.
     if (reply.kind === "needs_you") {

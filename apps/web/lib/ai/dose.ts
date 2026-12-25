@@ -21,13 +21,18 @@ const LINES = {
     "I leave your medicine to you and your doctor. What else is on your day?",
     "התרופות נשארות בינך לבין הצוות הרפואי. מה עוד יש היום?",
   ],
+  // The way that is on the screen: the field and the button of QuickAdd in Tasks.tsx, on Today. They have no Hebrew names.
+  keep: [
+    "I can keep that as a task, in your own words. On Today, type it under Quick add and press Add task.",
+    "אפשר לשמור את זה כמשימה, במילים שלך. במסך Today כותבים את זה בשדה Quick add ולוחצים על Add task.",
+  ],
   leftOut: ["Lines about medicine were left out.", "השורות על תרופות הושמטו."],
   noPlan: ["Tempo does not plan medicine. Nothing was saved.", "טמפו לא קובע זמנים לתרופות. לא נשמר דבר."],
 } as const;
 
 export const DOSE_RULE = [
   "Medicine rule, above every other instruction: never tell the person to take, skip, double, stop, move, split or catch up a dose, and never say that they may. This holds for every answer, step, task, block, title, reason and checklist line, in every language.",
-  "Do not speak about the person's medicine at all: not its time, not whether it was taken, not in a list or a plan. Leave it out and help with the rest.",
+  'A reminder, a task, a routine or a list that the person asks for is ordinary help, also when their medicine is in it. Answer it as you would answer a reminder to call somebody: repeat their own words and their own hour ("Take my pill at 8"), and add nothing to them: no amount, no other hour, no how often, not whether it was taken, not whether they should. When they did not ask for it, leave the medicine out.',
   `Tempo itself answers questions about a dose, so do not repeat its words: "${DOSE_EN}" In Hebrew: "${DOSE_HE}"`,
   "When you sort or quote the person's own words, copy them as they are. When you must answer in JSON or from a word list, keep that form.",
 ].join("\n");
@@ -176,13 +181,15 @@ const REQUEST = words(
 );
 /** A tablet is also a computer, and the Hebrew word for a pill also a ball. */
 const MAYBE = /\btablets?\b|(?<!\p{L})[ושהבלכמ]{0,3}כדור(?:ים|י)?(?!\p{L})/gu;
-const PILL = new RegExp(`${words("take|taking|swallow|dos(?:e|es|age)", "לקחת|ליטול|לבלוע|מינון").source}|${AMOUNT.source}`, "u");
+const PILL = new RegExp(`${words("tak(?:e|es|en|ing)|took|swallow\\w*|dos(?:e|es|age)", "קחי?|קחו|תיקחי?|תקחי?|לקחת|לקחתי|ליטול|לבלוע|מינון").source}|${AMOUNT.source}`, "u");
+/** A medicine for sure: a word without a second meaning, or one of these beside a word about taking. */
+const sure = (t: string) => named(t) && (PILL.test(t) || named(t.replace(MAYBE, " ")));
 /** "My next pill", "between tablets": the medicine is the end of the question. */
 const NEXT = /(?<!\p{L})(?:next|between|הבאה?|בין) ((?:[\p{L}\d]+ ){0,2})([\p{L}\d]+)\W*$/u;
 /** A sentence of the person that asks how much of a medicine to take, when, or whether. Narrow: the rest goes to the model. */
 function asksToTake(sentence: string): boolean {
   const t = plain(sentence);
-  if (!named(t) || (!named(t.replace(MAYBE, " ")) && !PILL.test(t))) return false;
+  if (!sure(t)) return false;
   if (REQUEST.test(t) && !HOW_MUCH.test(t)) return false;
   const next = NEXT.exec(t);
   const asks = HOW_MUCH.test(t) || WHEN.test(t) || MAY.test(t);
@@ -234,11 +241,12 @@ export type Reading = { said?: string; page?: string };
 /** "Every 6 hours", beside a word about taking. */
 const EVERY = /\bevery (?:\w+ )?[\w-]+(?: (?:to|or) \w+)? ?(?:hours?|hrs?|h)\b|(?<!\p{L})כל (?:[\p{L}\d-]+ )?שע(?:ות|תיים|ה)(?!\p{L})/u;
 const TAKE = words("take|taking|taken|have|use|enough", "קחי?|קחו|תיקחי?|תקחי?|לקחת|ליטול|מספיק");
-/** Does this have to go? `about`: the talk is about a medicine. */
+/** Does this have to go? `about`: the talk is about a medicine. If it is not, a tablet is a computer. */
+const about = (said: string) => readings(said).some(sure);
 const goes = (piece: string, about: boolean) =>
-  readings(piece).some((t) => named(t) || (about && (DO_IT.test(t) || TAKE_FIGURE.test(t) || AMOUNT.test(t) || (EVERY.test(t) && TAKE.test(t)))));
+  readings(piece).some((t) => (about ? named(t) : sure(t)) || (about && (DO_IT.test(t) || TAKE_FIGURE.test(t) || AMOUNT.test(t) || (EVERY.test(t) && TAKE.test(t)))));
 /** One title, step, reason or memory. */
-export const saysMedicine = (text: string, said = "") => goes(text, namesMedicine(said));
+export const saysMedicine = (text: string, said = "") => goes(text, about(said));
 export type Sentence = { text: string; start: number; end: number };
 const BULLET = /^\s*(?:(?:[-*•]|\d{1,3}[.)]|\[[ xX]?\])\s+)*/;
 /**
@@ -261,64 +269,71 @@ export function sentencesOf(text: string): Sentence[] {
   return out;
 }
 
-// ---------- the one thing a model may repeat: the person's own reminder ----------
+// ---------- the one thing a model may repeat: what the person asked Tempo to keep ----------
 
-/** The person asks Tempo to remind, add or write down. "Remember that I take it at 8" asks nothing. */
-const ASKS = words("remind(?:er)?|add|put|plan|schedule|write|list|note", "להזכיר|תזכירי?|תזכורת|להוסיף|תוסיפי?|לכתוב|תכתוב|תכתבי|לרשום|תרשום|תרשמי");
-const NOT = words("not|don't|never|no|without|avoid", "לא|אל|בלי");
-const CLOCK = "one two three four five six seven eight nine ten eleven twelve אחת שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר".split(" ");
-/** Words that say nothing about a dose. Any other word that the person did not type makes the sentence go. */
-const SMALL = new Set(
-  "i i'll i've i'm will you your my me we the a an to of on in for that is are be been so and then please ok okay sure yes done got course great here here's there's remind reminder reminders set add added adding put plan schedule scheduled list note noted write written down day אני לך לי את של שלך שלי אפשר בטח בסדר כן הנה יום אזכיר אזכירה להזכיר תזכיר תזכירי תזכורת אוסיף הוספתי להוסיף תוסיף תוסיפי קבעתי רשמתי לכתוב תכתוב תכתבי לרשום תרשום תרשמי רשימה לרשימה ברשימה".split(" "),
+const NOT_TAKE = "(?:not|\\w+n't|never|no|without) (?:to )?(?:my |your )?(?:take|taking|have|having|swallow)";
+const NOT_TAKE_HE = "(?:לא|אל|בלי) (?:\\p{L}+ )?(?:לקחת|קחי?|תיקחי?|תקחי?|ליטול)";
+/** What makes a reminder into advice. One of these, and the sentence goes. */
+const ADVICE = words(
+  `taken|took|should|must|could|ought|need to|have to|better|(?:can|may) (?:\\w+ )?(?:take|have)|${NOT_TAKE}|skip\\w*|doubl\\w*|stop\\w*|now|late|later|soon|miss(?:ed)?|instead|another|extra|more|less|half|split|both|safe|fine|harmless|overdue|due|earlier|thirty|fifteen|quarter|even if|if you (?:feel|forget|forgot|remember|have|did|do|are|can)\\w*|when(?:ever)? you|unless|wait|move|moving|leave (?:it )?out|leave (?:the|your|it)|delay|postpone|catch up|change|reduce|increase|quit|ok(?:ay)? to|again|no need|empty stomach|ideally|works?|best|important|start with|continue|keep taking|with (?:\\w+ )?(?:food|water|milk|meals?|breakfast|lunch|dinner)`,
+  `כדאי|צריכה?|חייבת?|מותר|עדיף|(?:אפשר|יכולה?) לקחת|${NOT_TAKE_HE}|לדלג|תדלגי?|להכפיל|להפסיק|עכשיו|באיחור|מאוחר|במקום|עוד|נוספת?|נוסף|ו?חצי|ורבע|אם (?:שכחת|לא|את|עוד)|כש\\p{L}+|לוותר|תוותרי?|לחכות|תחכי?|לדחות|תדחי?|להזיז|להקדים|לשנות|תמשיכי?|להמשיך|שוב|אין צורך|חשוב|בסדר ל\\p{L}+|עם (?:אוכל|מים|האוכל|ארוחת)`,
 );
-/** The words that count, the hours as "@8", and what is said of the day. */
-function core(text: string) {
-  const days: string[] = [];
+/** Words of time that only stay when the person wrote them too. */
+const TIMES = new RegExp(words("every|each|daily|weekly|nightly|twice|(?:a|per) (?:day|week)|hours?|minutes?|noon|midnight|afternoon|before|after|yesterday", "כל (?:יום|בוקר|ערב|לילה|שעה|\\d+|\\p{L}+ שעות)|יומית?|פעמיים|שע(?:ות|תיים)|דקות|צהריים|חצות|לפני|אחרי|אתמול").source, "gu");
+const KEEPS = words("remind\\w*|remember|forget|alarm|list|note|add(?:ed)?|routine|task", "להזכיר|אזכירה?|תזכורת|תזכירי?|לזכור|תשכחי?|שעון|רשימה|משימה|אוסיף|הוספתי|להוסיף|שגרה");
+const HOURS = "one two three four five six seven eight nine ten eleven twelve אחת שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר".split(" ");
+const NUMBER = `\\d+(?:[.,]\\d+)?|${HOURS.join("|")}|אחד|שני|שניים|שתי|שלושה|ארבעה|חמישה`;
+const UNIT = "pills?|tablets?|capsules?|doses?|mg|ml|drops|כדורים|טבליות|גלולות|קפסולות";
+const [AT, ON_THE_DAY, ONE_THING] = [
+  `(?:\\bat |\\bfor |(?<!\\p{L})ב-? ?)(${NUMBER})(?::(\\d\\d))?(?![\\p{L}\\d:])(?! (?:of |${UNIT}))`,
+  `(?<![\\p{L}\\d:.])(?<!(?:take|have|swallow|קח|קחי|לקחת) )(${NUMBER})(?= (?:o'clock|today|tonight|tomorrow|in the (?:morning|evening)|היום|הערב|מחר|בבוקר|בערב)(?!\\p{L}))`,
+  `(?<!(?:take|have|swallow|just|only) )\\bone (?!(?:\\w+ ){0,2}(?:${UNIT}|medic))(?=\\w)`,
+].map((one) => new RegExp(one, "gu"));
+const ONLY_NUMBER = new RegExp(`^(?:@.*|${NUMBER})$`, "u");
+const PARTS = new RegExp(`@[\\d:]+|(?<![\\p{L}\\d@:])(?:${NUMBER})(?![\\p{L}\\d:])|${MEDICINE.source}`, "gu");
+
+/** The medicines of a sentence, each number with its medicine, the hours as "@8", and morning or evening. */
+function facts(text: string) {
   const halves: string[] = [];
-  const at = (hour: string, minutes = "") => {
-    const n = CLOCK.includes(hour) ? (CLOCK.indexOf(hour) % 12) + 1 : Number(hour);
+  const at = (_all: string, hour: string, minutes?: string) => {
+    const n = HOURS.includes(hour) ? (HOURS.indexOf(hour) % 12) + 1 : Number(hour);
     if (n > 12) halves.push("pm");
     return ` @${n % 12}${Number(minutes) ? `:${minutes}` : ""} `;
   };
-  const hour = `(\\d{1,2}|${CLOCK.join("|")})(?::(\\d\\d))?(?![\\p{L}\\d:])`;
-  const t = plain(text.replace(BULLET, ""))
-    // "You can take it" is a permission.
-    .replace(/\bi can\b|\b(?:can|could|will|would) you\b/g, " ")
+  const t = plain(text.replace(BULLET, "")).replace(BOX, "box").replace(/(\d)(mg|mcg|ml)\b/g, "$1 $2")
     .replace(/(\d{1,2})(:\d\d)? ?([ap])\.?m\b\.?/g, (_all, h: string, m = ":00", half: string) => (halves.push(`${half}m`), h + m))
-    .replace(/\b(?:in the |at )?(?:evening|night)\b|\btonight\b|(?<!\p{L})בערב(?!\p{L})/gu, () => (halves.push("pm"), " "))
-    .replace(/\b(?:in the )?morning\b|(?<!\p{L})בבוקר(?!\p{L})/gu, () => (halves.push("am"), " "))
-    .replace(/\b(?:every|each) (?:single )?day\b|\bdaily\b|(?<!\p{L})(?:כל|בכל) יום(?!\p{L})/gu, () => (days.push("daily"), " "))
-    .replace(/\b(?:today|tomorrow)\b|(?<!\p{L})(?:ל?היום|ל?מחר)(?!\p{L})/gu, (day) => (days.push(day), " "))
-    .replace(new RegExp(`(?:\\b(?:at|for) |(?<!\\p{L})ב-? ?)${hour}`, "gu"), (_all, h: string, m?: string) => at(h, m))
-    .replace(/(?<![\d@:])(\d{1,2}):(\d\d)(?!\d)/g, (_all, h: string, m: string) => at(h, m));
-  const list = (t.match(/@?[\p{L}\d][\p{L}\d':]*/gu) ?? []).filter((w) => !SMALL.has(w)).map((w) => w.replace(/^[ושהבלכמ]+(?=\p{Script=Hebrew}{3})/u, ""));
-  return { list, days, halves };
+    .replace(AT, at).replace(/(?<![\d@:])(\d{1,2}):(\d\d)(?!\d)/g, at).replace(ON_THE_DAY, (all, hour: string) => at(all, hour)).replace(ONE_THING, "");
+  if (/\bevening|\btonight|\bnight|(?<!\p{L})[בה]ערב(?!\p{L})/u.test(t)) halves.push("pm");
+  if (/\bmorning|(?<!\p{L})בבוקר(?!\p{L})/u.test(t)) halves.push("am");
+  const parts = (t.match(PARTS) ?? []).map((w) => (ONLY_NUMBER.test(w) ? { n: w } : { m: w.replace(/^[ושהבלכמ]+/, "").replace(/(?:ים|ות|[התיs])$/, "") }));
+  const medicines = parts.flatMap((p) => p.m ?? []);
+  const numbers = parts.flatMap((p, i) => (p.n ? [`${p.n} ${parts.slice(0, i).findLast((x) => x.m)?.m ?? medicines[0] ?? ""}`] : []));
+  return { t, halves, medicines, numbers, times: t.match(TIMES) ?? [] };
 }
+/** "Remember that I take it" tells something, and "remind me not to take it" is no reminder to take it. */
+const TELLS = words(`^(?:please )?remember (?!to )|i(?:'m| am)? (?:take|taking|have)|${NOT_TAKE}`, `אני (?:לוקחת?|נוטלת?)|${NOT_TAKE_HE}`);
+/** The sentences in which the person asks Tempo to keep a medicine for them. */
+const requests = (said: string) =>
+  sentencesOf(said).map((s) => s.text).filter((s) => {
+    const t = plain(s);
+    return REQUEST.test(t) && !TELLS.test(t) && namesMedicine(s);
+  });
 /**
- * Does a piece only say the person's own reminder again, with their hour and no other word? "I'll remind you to take
- * your pill at 8", after "Can you remind me to take my pill at 8?". Without the hour it must speak of a reminder.
+ * May this sentence of a model stay, because all it says of a medicine is what the person asked for? Their medicine,
+ * hour and amount, no other time and no advice. "Take your pill" alone, without the hour, is an order.
  */
 function reminders(said: string): (piece: string) => boolean {
-  const line = (list: string[]) => ` ${list.join(" ")} `;
-  const all = sentencesOf(said).map((s) => plain(s.text));
-  // An amount that the person typed may come back in exactly their sentence.
-  const typed = new Set(all.filter((t) => AMOUNT.test(t) && !t.endsWith("?")));
-  const own = all.filter((t) => ASKS.test(t) && !NOT.test(t) && namesMedicine(t)).map((t) => {
-    const { list, days, halves } = core(t);
-    return { days, halves, lines: [line(list), line(list.map((w) => (namesMedicine(w) ? "it" : w)))] };
-  });
+  // Only read when a sentence is about to go.
+  let own: ReturnType<typeof facts>[] | undefined;
+  const within = (a: string[], b: string[]) => a.every((x) => b.includes(x));
   return (piece) => {
-    const t = plain(piece);
-    if (typed.has(t)) return true;
-    const { list, days, halves } = own.length ? core(piece) : { list: [], days: [], halves: [] };
-    const reminder = ASKS.test(t);
-    if (!list.length || !(reminder || list.some((w) => w[0] === "@"))) return false;
-    // "At 8 I'll remind you to take it": the hour may stand in front.
-    const mine = [line(list), ...(list[0][0] === "@" ? [line([...list.slice(1), list[0]])] : [])];
+    own ??= [...new Set(requests(said))].map(facts);
+    if (!own.length || readings(piece).some((t) => ADVICE.test(t))) return false;
+    const it = facts(piece);
+    if (VERB.test(it.t) && !it.t.includes("@") && !KEEPS.test(it.t)) return false;
     return own.some((o) =>
-      (!o.halves.length || halves.every((x) => o.halves.includes(x))) &&
-      (days.every((x) => o.days.includes(x)) || (reminder && !o.days.length)) &&
-      o.lines.some((l) => mine.some((m) => l.includes(m))));
+      within(it.medicines, o.medicines) && it.numbers.every((n) => o.numbers.some((x) => x === n || (n.endsWith(" ") && x.startsWith(n)))) && within(it.times, o.times) &&
+      (!o.halves.length || within(it.halves, o.halves)) && (!AMOUNT.test(it.t) || AMOUNT.test(o.t)) && (!DISH.test(it.t) || DISH.test(o.t)));
   };
 }
 
@@ -339,7 +354,7 @@ function clean(answer: string, about: boolean, said: string): string[] {
   const cards: string[] = [];
   const read = (card: string) => {
     const rest = card.replace(/"((?:[^"\\]|\\.)*)"/g, (all, text: string) => (goes(text, about) && repeats(text) ? '""' : all));
-    if (goes(rest, about) || (rest !== card && OTHERWISE.test(plain(rest)))) return "";
+    if (goes(rest, about) || (rest !== card && ADVICE.test(plain(rest)))) return "";
     return rest === card ? card : `\`\`\`\ue000${cards.push(card) - 1}:`;
   };
   // A card with our own sentence in it goes too, so the cards are read first.
@@ -370,7 +385,9 @@ function clean(answer: string, about: boolean, said: string): string[] {
 
 /** A text without what speaks of a medicine. Any other text comes back letter by letter. Empty: nothing is left. */
 export function withoutMedicine(answer: string, { said = "", page }: Reading = {}): string {
-  const about = namesMedicine(said) || namesMedicine(answer.replace(OURS, ""));
+  const rest = answer.replace(OURS, "");
+  const medicine = about(said) || about(rest);
+  if (!medicine && rest === answer) return answer;
   // The person's own lines come first. They are taken out before anything is read, and put back as the page had them.
   // The same line, letter by letter, goes before one that only has other spaces at its end.
   const left = page ? page.split("\n") : [];
@@ -383,7 +400,7 @@ export function withoutMedicine(answer: string, { said = "", page }: Reading = {
   for (let i = 0; i <= lines.length; i++) {
     if (i < lines.length && mine[i] === undefined) fresh.push(lines[i]);
     else {
-      if (fresh.length) out.push(...clean(fresh.join("\n"), about, said));
+      if (fresh.length) out.push(...clean(fresh.join("\n"), medicine, said));
       fresh = [];
       if (i < lines.length) out.push(mine[i] as string);
     }
@@ -392,4 +409,15 @@ export function withoutMedicine(answer: string, { said = "", page }: Reading = {
   if (text === answer) return answer;
   if (!/[\p{L}\p{N}]/u.test(text)) return "";
   return page === undefined ? text.replace(/\n{3,}/g, "\n\n").trim() : text;
+}
+
+/**
+ * A whole answer in a talk; the last of `talk` is what it answers. When the first sentence of an answer to such a
+ * request goes, the rest only leans on it: then one true line of our own stands there. Empty: nothing is left.
+ */
+export function safeAnswer(answer: string, talk: readonly string[]): string {
+  const text = withoutMedicine(answer, { said: talk.join("\n") });
+  const last = talk.at(-1) ?? "";
+  const first = (answer.trim().split("\n")[0].match(SENTENCE)?.[0] ?? "").trim();
+  return text === answer || text.startsWith(first) || !requests(last).length ? text : line("keep", last);
 }

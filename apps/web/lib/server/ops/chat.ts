@@ -29,7 +29,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { doseReply, doseTalk, leaveMedicine, withoutMedicine } from "../../ai/dose";
+import { doseReply, doseTalk, leaveMedicine, safeAnswer } from "../../ai/dose";
 import { stuckOnMedicine, withoutMedicineLines } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
 import {
@@ -401,7 +401,7 @@ export async function chatOp(
     const said = [...theirs, text].join("\n");
     memory = splitMemory(out.text, known.memories, cards ? text : "", said);
     const came = withoutOpenCard(memory.text);
-    memory.text = withoutMedicine(came, { said });
+    memory.text = safeAnswer(came, [...theirs, text]);
     if (!hasWords(came)) memory = { text: "", items: [], forget: [] };
     else nothing = leaveMedicine(text);
   }

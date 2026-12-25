@@ -3,11 +3,11 @@
 import type { StuckTask } from "./coach-stuck";
 import { doseReply, doseTalk, isMedicineTask, leaveMedicine } from "./dose";
 
-/** The answer when someone is stuck on a medicine, or writes about a dose. Null: ask for a step as always. */
+/** The answer when the task is a medicine, or the words are about a dose. Null, also for a request: ask for a step. */
 export function stuckOnMedicine(text: string, task: StuckTask | null): string | null {
   const kind = doseTalk(text) ?? doseTalk(task?.title ?? "");
   if (kind) return doseReply(kind, text || (task?.title ?? ""));
-  return isMedicineTask(text) || isMedicineTask(task?.title ?? "") ? leaveMedicine(text || (task?.title ?? "")) : null;
+  return isMedicineTask(task?.title ?? "") ? leaveMedicine(text || (task?.title ?? "")) : null;
 }
 /** The task as the model may read it: without the lines about a medicine. */
 export const withoutMedicineLines = (task: StuckTask | null): StuckTask | null =>
