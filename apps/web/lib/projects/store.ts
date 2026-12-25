@@ -386,7 +386,9 @@ export async function plannedTasks(
       rows.some((row) => days.get(row._id)?.updatedAt !== row.updatedAt))) continue;
     return rows.map((row) => {
       const extra = days.get(row._id);
-      return extra ? { ...row, doOn: extra.doOn } : row;
+      if (!extra) return row;
+      if (practice) return { ...row, doOn: extra.doOn };
+      return { ...row, doOn: extra.doOn, dueAt: extra.dueAt, updatedAt: extra.updatedAt };
     });
   }
   return fail("stale");

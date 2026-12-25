@@ -224,7 +224,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       if (check) reads.add(check.resource);
       await Promise.all(
         [...reads, "user_preferences" as const].map(async (key) => {
-          let data = key === "tasks" && (screen === "today" || screen === "plan" || screen === "tasks")
+          let data = key === "tasks" && ["today", "plan", "tasks", "project", "board"].includes(screen)
             ? await plannedTasks(client, uid, mock)
             : await client.list(uid, key);
           if (key === "flow_items") {

@@ -339,7 +339,7 @@ function OneProject({
           {tasks.map((task) => (
             <div key={task._id}>
               <TaskRow task={task} removable />
-              <small>{dateWords({ compact: "list", doOn: hold.extras[task._id]?.doOn, dueAt: task.dueAt, today: day, cal, open: open(task) })}</small>
+              <small>{dateWords({ compact: "list", doOn: task.doOn, dueAt: task.dueAt, today: day, cal, open: open(task) })}</small>
             </div>
           ))}
           <QuickAdd project={project} reload={hold.reload} />
@@ -354,7 +354,7 @@ function OneProject({
           <Board tasks={tasks} extras={hold.extras} move={move} />
         </TabsContent>
         <TabsContent value="dates">
-          <Dates tasks={tasks} extras={hold.extras} hold={hold} onAdd={addTask} />
+          <Dates tasks={tasks} hold={hold} onAdd={addTask} />
         </TabsContent>
       </Tabs>
       {tasks.some((task) => task.status === "cancelled") && (
@@ -571,19 +571,17 @@ function Board({
 
 function Dates({
   tasks,
-  extras,
   hold,
   onAdd,
 }: {
   tasks: Task[];
-  extras: Record<string, { doOn?: string | null }>;
   hold: ReturnType<typeof useProjectState>;
   onAdd: () => void;
 }) {
   const { day, cal, run } = useFlow();
   const rows = tasks
     .filter((task) => task.status !== "cancelled")
-    .map((task) => ({ id: task._id, doOn: extras[task._id]?.doOn ?? null, dueAt: task.dueAt ?? null, task }));
+    .map((task) => ({ id: task._id, doOn: task.doOn ?? null, dueAt: task.dueAt ?? null, task }));
   const groups = weekGroups(rows, day, 1, cal);
   if (!rows.length)
     return (
