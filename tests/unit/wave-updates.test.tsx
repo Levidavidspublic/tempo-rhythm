@@ -332,4 +332,28 @@ describe.skipIf(!pg)("ticks at the same moment, on a real Postgres", () => {
         })
       ).rejects.toThrow(/permission denied/);
   });
+
+  test("a reply before the first tick is reported once across concurrent ticks and a restart", async () => {
+    const room = (op: string, a: Record<string, unknown>, u = A) => call(db)("room", { u, op, a });
+    const { room: { id } } = await room("create", { title: "טיול" }) as { room: { id: string } };
+    const scout = { room: id, handle: "scout" };
+    await room("add_agent", { ...scout, display_name: "Scout", kind: "webhook" });
+    await room("set_status", { ...scout, status: "working" });
+    await room("post", { room: id, sender_kind: "agent", sender_handle: "scout", body: "מוכן" });
+    await room("set_status", { ...scout, status: "idle" });
+    const at = START + 63 * minute;
+    await Promise.all([tick(at), tick(at)]);
+    const reports = () => db`select user_id, kind, body from agent_updates where who_id=${id} order by seq`;
+    const expected = [{ user_id: A, kind: "done", body: "Scout answered in “טיול”. It is resting now." }];
+    expect([...(await reports())]).toEqual(expected);
+
+    await db.close();
+    command("pg_ctl", "-D", `${home}/data`, "-l", `${home}/log`, "-m", "fast", "-w", "restart");
+    db = connect(8);
+    await tick(at + minute);
+    expect([...(await reports())]).toEqual(expected);
+    expect(await room("get", scout, B)).toMatchObject({ ok: false, room: null });
+    expect(await room("set_status", { ...scout, status: "working" }, B)).toMatchObject({ ok: false });
+    expect([...(await db`select status from room_agents where room_id=${id}`)]).toEqual([{ status: "idle" }]);
+  }, 30_000);
 });
