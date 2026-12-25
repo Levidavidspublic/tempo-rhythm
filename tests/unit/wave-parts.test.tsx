@@ -10,6 +10,7 @@ import { spawnSync } from "bun";
 import { Area, Empty, Field, Select } from "../../apps/web/components/flow/ui";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { launchChrome } from "./launch-chrome";
 
 // The same patience as the walk: the machine that runs this can be busy.
 const seen = browserExpect.configure({ timeout: 15000 });
@@ -193,7 +194,7 @@ beforeAll(async () => {
     read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")),
     read(join(flow, "flow.css")).replaceAll(/@import .*;/g, ""),
   ].join("\n");
-  browser = await chromium.launch({
+  browser = await launchChrome({
     executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome", Bun.which("chromium") ?? ""].find(existsSync),
     args: ["--no-sandbox"],
   });
