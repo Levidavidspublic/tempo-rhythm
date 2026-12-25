@@ -1,2 +1,103 @@
 /* Styles of the keys area only. flow.css can load after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] :is(.keys, .keys-form, .keys-panel, .keys-field) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tp-space-4);
+}
+.tf[data-tempo-flow] .keys-field {
+  gap: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .keys-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tf[data-tempo-flow] .keys-row {
+  border-block-start: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .keys-row:last-child {
+  border-block-end: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .keys-open {
+  display: flex;
+  justify-content: flex-start;
+  gap: var(--tp-space-3);
+  width: 100%;
+  min-height: 60px;
+  padding: var(--tp-space-3) var(--tp-space-2);
+  border: 0;
+  border-radius: 8px;
+  text-align: start;
+}
+.tf[data-tempo-flow] .keys-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--tp-line-strong);
+  border-radius: 9px 8px 10px 8px;
+  background: var(--tp-sunken);
+  font: 500 1.1em / 1 var(--tp-font-serif);
+}
+.tf[data-tempo-flow] .keys-name {
+  flex: 1;
+}
+.tf[data-tempo-flow] .keys-state {
+  flex: none;
+  color: var(--tp-ink-muted);
+  font-weight: 400;
+  font-size: 0.9em;
+}
+.tf[data-tempo-flow] [data-connected="true"] .keys-state {
+  color: var(--tp-done);
+  font-weight: 600;
+}
+.tf[data-tempo-flow] .keys-panel {
+  padding: var(--tp-space-2) var(--tp-space-2) var(--tp-space-5);
+}
+.tf[data-tempo-flow] .keys-panel[hidden] {
+  display: none;
+}
+.tf[data-tempo-flow] .keys-saved {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tp-space-3);
+}
+.tf[data-tempo-flow] .keys-saved + .keys-saved {
+  margin-block-start: var(--tp-space-4);
+  padding-block-start: var(--tp-space-4);
+  border-block-start: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .keys-label {
+  display: block;
+  font-weight: 600;
+}
+.tf[data-tempo-flow] .keys-small {
+  display: block;
+  color: var(--tp-ink-muted);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .keys .link {
+  align-self: flex-start;
+  padding-inline: 0;
+}
+.tf[data-tempo-flow] :is(.keys-note, .keys-open) {
+  /* Clear of the bars at the top and the bottom. */
+  scroll-margin-block: 80px 112px;
+}
+.tf[data-tempo-flow] .keys-note {
+  display: block;
+}
+.tf[data-tempo-flow] .keys-note:not(:empty) {
+  padding-inline-start: var(--tp-space-3);
+  border-inline-start: 3px solid var(--tp-done);
+}
+.tf[data-tempo-flow] .keys-note[data-wrong] {
+  border-inline-start-color: var(--tp-seal);
+}
+.tf[data-tempo-flow] .keys-form input[aria-invalid="true"] {
+  border-color: var(--tp-seal);
+}

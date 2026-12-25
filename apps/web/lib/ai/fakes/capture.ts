@@ -20,6 +20,8 @@ export const captureReplies: Readonly<Record<string, string>> = {
       { kind: "task", title: "Ask Noor for photos", quote: "ask Noor for photos tomorrow", project: "Pottery class website", day: "tomorrow", confidence: 0.9 },
       { kind: "note", title: "Glaze colours named after teas", quote: "glaze colours could be named after teas", confidence: 0.85 },
       { kind: "task", title: "Order seeds", quote: "order seeds before friday", project: "garden", due: "friday", confidence: 0.9 },
+      { kind: "event", title: "Checkup", quote: "Checkup 5 January at 10:00", day: "2027-01-05", start: "10:00", confidence: 1 },
+      { kind: "event", title: "Checkup", quote: "Checkup 12 January all day", day: "2027-01-12", confidence: 1 },
       { kind: "task", title: "Blue thing", quote: "blue thing", confidence: 0.2 },
       { kind: "task", title: "Something nobody wrote", quote: "words that are not in the text", confidence: 0.99 },
     ],
