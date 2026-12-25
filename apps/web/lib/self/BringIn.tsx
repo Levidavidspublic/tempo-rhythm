@@ -4,7 +4,7 @@ import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
 import { fail, uuid } from "../insforge/flow/contract";
 import { words as dateWords } from "../time/words";
 import { callSelf, type Import, type Mine } from "./client";
-import { type Box, type Candidate, importCalls, MAX_LINES, parts, reviewMemories, reviewSkills, reviewWords, type Source, wordsAfter } from "./review";
+import { type Box, type Candidate, firstLines, importCalls, MAX_LINES, parts, reviewMemories, reviewSkills, reviewWords, type Source, untickOld, wordsAfter } from "./review";
 import { MAX_WORDS_TOTAL } from "./split";
 import { type Doc, FileError, readFile } from "./zip";
 
@@ -137,14 +137,13 @@ export function BringIn() {
     finish(undefined);
     const all = (box: Box) => [text[box], ...files[box].map((doc) => doc.text)].join("\n\n");
     const pasted = text.skills.trim() ? [{ name: "", text: text.skills }] : [];
-    let list = [
+    const whole = [
       ...reviewWords(all("words"), source, mine.words),
       ...reviewSkills([...pasted, ...files.skills], source),
       ...reviewMemories(all("memories"), source, rows.memories),
     ];
-    const cut = list.length > MAX_LINES;
-    // The lines that are here already make room, so the same paste again brings the next ones.
-    if (cut) list = list.filter((c) => !c.here && !c.duplicate).slice(0, MAX_LINES);
+    const { list: shown, more } = firstLines(whole);
+    let list = shown;
     try {
       const facts = list.filter((c) => c.box === "memories");
       const back = new Set<string>();
@@ -154,10 +153,10 @@ export function BringIn() {
         for (const i of old) back.add(facts[at + i].id);
         at += lines.length;
       }
-      if (back.size) list = list.map((c) => (back.has(c.id) && c.selected ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
-      if (cut && !list.length) warn("You already have all of these.");
+      if (back.size) list = untickOld(list, back);
+      if (more && !list.length) warn("You already have all of these.");
       else if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
-      else if (cut) warn(`Only the first ${number(MAX_LINES)} new lines are shown. Save them, then paste the same text again for the rest.`);
+      else if (more) warn(`Only the first ${number(MAX_LINES)} new lines are shown. Save them, then paste the same text again for the rest.`);
       show(list);
     } catch {
       warn("I couldn’t check your list just now. Nothing is lost. Try again in a moment.");

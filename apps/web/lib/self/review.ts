@@ -80,6 +80,19 @@ export function reviewSkills(docs: readonly Doc[], source: Source): Candidate[] 
   });
 }
 
+/** The part of a long list that is shown now, and how many lines wait for the next time. */
+export function firstLines(list: Candidate[]): { list: Candidate[]; more: number } {
+  if (list.length <= MAX_LINES) return { list, more: 0 };
+  // The lines that are here already make room, so the same paste again brings the next ones.
+  const shown = list.filter((c) => !c.here && !c.duplicate).slice(0, MAX_LINES);
+  return { list: shown, more: list.length - shown.length };
+}
+
+/** An old export does not bring a changed or forgotten fact back with a tick. */
+export function untickOld(list: Candidate[], old: ReadonlySet<string>): Candidate[] {
+  return list.map((c) => (old.has(c.id) && c.selected ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
+}
+
 /** What the words take after this import: a new meaning takes the place of the old one. */
 export function wordsAfter(words: readonly Word[], list: readonly Candidate[]): number {
   const all = new Map<string, Word>();

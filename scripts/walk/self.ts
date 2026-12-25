@@ -280,7 +280,7 @@ export const steps: AreaStep[] = [
       await takeBack();
       assert.deepEqual(await live(), ["Late dock"]);
       await fits(w);
-      assert((await undoCases(w.rows as unknown as Db)) >= 13);
+      assert((await undoCases(w.rows as unknown as Db)) >= 14);
     },
   },
   {
@@ -375,6 +375,66 @@ export const steps: AreaStep[] = [
       await w.button("Discard").click();
       await expect(box).toHaveValue("");
       assert.equal(await count(w, "memories"), before);
+    },
+  },
+  {
+    name: "one fact of a small and a very long list",
+    needs: ["bring yourself in"],
+    async run(w) {
+      const { page, user } = w;
+      const start = await count(w, "memories");
+      const has = async (content: string) => (await w.rows`select id from memories where user_id = ${user.id} and deleted_at is null and content = ${content}`).length;
+      const show = async (text: string) => {
+        await open(w);
+        await page.getByLabel("Paste your memories").fill(text);
+        await w.button("Show me the list").click();
+        await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
+      };
+      const save = async (n: string) => {
+        await w.button(`Save ${n}`).click();
+        await page.getByText(`Saved ${n} memories`).waitFor({ timeout: 60000 });
+        await page.locator(ready).waitFor();
+      };
+      const takeBack = async (nth: number) => {
+        await open(w);
+        await summary(w, "Earlier imports").click();
+        const undo = page.locator(".self-imports li button");
+        const n = await undo.count();
+        await undo.nth(nth).click();
+        await expect(undo).toHaveCount(n - 1, { timeout: 60000 });
+        await page.locator(ready).waitFor();
+      };
+      const clay = (n: number) => Array.from({ length: n }, (_, i) => `- Clay note number ${i + 1}`);
+      await show("- Morning at dock\n- Blue chalk");
+      await save("2");
+      const long = ["- Morning at dock", "- White chalk", ...clay(1999)];
+      await show(long.join("\n"));
+      await expect(page.getByText("Only the first 2,000 new lines are shown")).toHaveCount(0);
+      await expect(page.getByLabel("Morning at dock")).toBeChecked();
+      await fits(w);
+      await save("2,001");
+      await takeBack(1);
+      assert.deepEqual([(await count(w, "memories")) - start, await has("Morning at dock"), await has("Blue chalk")], [2001, 1, 0]);
+      // Many lines that are here already, and 2,000 new ones: a count in place of the rows, and the screen stays quick.
+      const more = [...long, ...Array.from({ length: 2000 }, (_, i) => `- Slip note number ${i + 1}`)];
+      const begin = Date.now();
+      await show(more.join("\n"));
+      await page.getByText("You already have 2,001 of these lines.").waitFor();
+      const listed = Date.now();
+      await expect(page.getByLabel("Morning at dock")).toHaveCount(0);
+      await page.getByLabel("Slip note number 2", { exact: true }).uncheck();
+      await w.button("Save 4,000").waitFor();
+      const ticked = Date.now();
+      await w.button("Show them").click();
+      await page.getByLabel("Morning at dock").uncheck();
+      await w.button("Save 3,999").waitFor();
+      const known = Date.now();
+      await fits(w);
+      console.log(`INFO ${w.width} 2,000 new and 2,001 known lines: list ${listed - begin} ms, one tick ${ticked - listed} ms, show and untick a known one ${known - ticked} ms`);
+      assert(listed - begin < 5000 && ticked - listed < 2000);
+      await w.button("Discard").click();
+      await takeBack(0);
+      assert.equal(await count(w, "memories"), start);
     },
   },
   {

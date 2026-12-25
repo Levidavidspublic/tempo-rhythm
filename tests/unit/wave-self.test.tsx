@@ -32,7 +32,7 @@ import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
 import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
 import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
-import { importCalls, reviewMemories, reviewSkills, reviewWords, wordsAfter } from "../../apps/web/lib/self/review";
+import { type Candidate, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, untickOld, wordsAfter } from "../../apps/web/lib/self/review";
 import { readSkill, splitFacts, splitWords } from "../../apps/web/lib/self/split";
 import { FileError, readFile, unzip } from "../../apps/web/lib/self/zip";
 import { chatOp, chatRoute } from "../../apps/web/lib/server/ops/chat";
@@ -171,6 +171,48 @@ describe("the list before saving", () => {
   test("a ZIP of skill folders brings the skills and not the notes beside them", () => {
     const docs = [{ name: "a/SKILL.md", text: skillFile(skills[0]) }, { name: "a/README.md", text: "# Read me\nText" }];
     expect(reviewSkills(docs, "other").map((c) => c.skill?.name)).toEqual([skills[0].name]);
+    // They were beside it in that ZIP. A skill that was pasted, or chosen as its own file, is one the person wants.
+    const own = (name: string, pack?: string) => ({ name, pack, text: `# Skill ${name || "pasted"}\nBegin small.` });
+    const packed = docs.map((doc) => ({ ...doc, pack: "1" }));
+    expect(reviewSkills([own(""), ...packed, own("slow.md", "2")], "other").map((c) => c.skill?.name)).toEqual(["Skill pasted", skills[0].name, "Skill slow.md"]);
+  });
+  const clay = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `- Clay note number ${i + from}`);
+  const claimed = (list: Candidate[]) => importCalls(A, list).flatMap((c) => (c.memories ?? []) as { content: string }[]).map((m) => m.content);
+  const shown = (lines: string[], have: string[] = []) => firstLines(reviewMemories(lines.join("\n"), "other", have.map((content) => ({ content }))));
+  test("a long list takes 2,000 new lines, and every line that is here already beside them", () => {
+    for (const [n, more] of [[1999, 0], [2000, 0], [2001, 1]]) {
+      for (const lines of [["- Morning at dock", ...clay(n)], [...clay(n), "- Morning at dock"]]) {
+        const out = shown(lines, ["Morning at dock"]);
+        expect([out.more, out.list.length]).toEqual([more, Math.min(n, 2000) + 1]);
+        expect(claimed(out.list)).toContain("Morning at dock");
+        expect(claimed(out.list.map((c) => (c.here ? { ...c, selected: false } : c)))).not.toContain("Morning at dock");
+      }
+    }
+    // The same paste again: the 2,000 of the first time belong to both, and the last one is new.
+    const again = shown(clay(2001), clay(2000).map((line) => line.slice(2)));
+    expect([again.more, claimed(again.list).length]).toEqual([0, 2001]);
+    // No request is longer than the server takes.
+    expect(importCalls(A, again.list).every((c) => (c.memories as unknown[]).length <= 200)).toBe(true);
+  });
+  test("lines wait for the next time only when they are new", () => {
+    expect(shown([...clay(1500), ...clay(501)]).more).toBe(0);
+    expect(shown([...clay(2000), ...clay(1)]).more).toBe(0);
+    expect(shown([...clay(2001), ...clay(700)]).more).toBe(1);
+    // A line that is too long can't be saved, so it takes no place. It still says so.
+    const long = shown([`- ${"x".repeat(2001)}`, ...clay(2000)]);
+    expect([long.more, long.list.length, long.list[0].note]).toEqual([0, 2001, "too long"]);
+  });
+  test("words and skills are not lost behind a long list, and what is live now keeps its tick", () => {
+    const words = reviewWords("cave = 1\nBe kind", "other", [{ word: "cave", meaning: "1" }]);
+    const own = reviewSkills(skills.map((s) => ({ name: `${s.name}/SKILL.md`, text: skillFile(s) })), "other");
+    const { list, more } = firstLines([...words, ...own, ...reviewMemories(clay(2001).join("\n"), "other", [])]);
+    expect([list.filter((c) => c.word).length, list.filter((c) => c.skill).length, more]).toEqual([2, skills.length, 2]);
+    const facts = reviewMemories("- Likes figs\n- Likes pears", "other", [{ content: "Likes figs" }]);
+    expect(untickOld(facts, new Set(facts.map((c) => c.id))).map((c) => c.selected)).toEqual([true, false]);
+  });
+  test("lines between two rules are not taken for the top part of a file", () => {
+    expect(facts("---\n- Likes figs\n---\n- Likes pears")).toEqual(["Likes figs", "Likes pears"]);
+    expect(facts("---\nname: x\n---\n- Likes pears")).toEqual(["Likes pears"]);
   });
 });
 

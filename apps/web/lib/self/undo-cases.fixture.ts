@@ -1,6 +1,7 @@
 // What "undo this import" may and may not do, against the real SQL. scripts/walk/self.ts runs every case on its throwaway
 // Postgres, and so can a script with a database of its own. Each case makes its own invented person.
 import assert from "node:assert/strict";
+import { firstLines, importCalls, reviewMemories } from "./review";
 
 type Row = Record<string, unknown>;
 /** The tagged template of a database connection that may do everything. */
@@ -34,6 +35,14 @@ async function person(db: Db) {
       // The next import is a later one, also on a fast machine.
       await new Promise((done) => setTimeout(done, 3));
       return { id, out };
+    },
+    /** A paste on the screen: the list as it is shown, without the lines the person unticks, saved in its parts. */
+    async paste(lines: string[], untick: string[] = []) {
+      const { list, more } = firstLines(reviewMemories(lines.map((line) => `- ${line}`).join("\n"), "other", (await me.facts()).map((content) => ({ content }))));
+      const id = crypto.randomUUID();
+      for (const input of importCalls(id, list.map((c) => (untick.includes(c.content) ? { ...c, selected: false } : c))))
+        assert.equal((await call("flow_self", "import", input)).id, id);
+      return { id, more };
     },
     undo: ({ id }: { id: string }) => call("flow_self", "undo", { id }),
     /** What the Memory screen does with "Save correction", and without `old` with "Remember". */
@@ -146,6 +155,33 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
       assert.deepEqual([await me.facts(), await me.words(), await me.skills()], [[], [], []]);
     }
     assert.deepEqual(await me.gone(), []);
+  },
+  "a fact of a small and a very long list belongs to both, wherever it stands": async (me) => {
+    const clay = Array.from({ length: 1999 }, (_, i) => `Clay note number ${i + 1}`);
+    for (const last of [false, true]) {
+      const small = await me.paste(["Morning at dock", "Blue chalk"]);
+      const rest = ["White chalk", ...clay];
+      const long = await me.paste(last ? [...rest, "Morning at dock"] : ["Morning at dock", ...rest]);
+      // The older one first, and the other way round.
+      await me.undo(last ? long : small);
+      const facts = await me.facts();
+      assert.deepEqual([facts.length, facts.includes("Morning at dock"), facts.includes("Blue chalk")], [last ? 2 : 2001, true, last]);
+      assert.equal(long.more, 0);
+      await me.undo(last ? small : long);
+      assert.deepEqual(await me.facts(), []);
+    }
+    // Both in the order in which the older one goes first, with the shared line at the very end.
+    const small = await me.paste(["Morning at dock", "Blue chalk"]);
+    const long = await me.paste(["White chalk", ...clay, "Morning at dock"]);
+    await me.undo(small);
+    assert.equal((await me.facts()).length, 2001);
+    assert((await me.facts()).includes("Morning at dock"));
+    // A line without a tick is not claimed.
+    const third = await me.paste(["Morning at dock", ...clay, "Red apron"], ["Morning at dock"]);
+    await me.undo(long);
+    assert.deepEqual([(await me.facts()).length, (await me.facts()).includes("Morning at dock")], [2000, false]);
+    await me.undo(third);
+    assert.deepEqual(await me.facts(), []);
   },
   "a new meaning goes back to the one before, but never to one that was taken back": async (me) => {
     const one = await me.bring({ words: [["dock", "first"]], skills: [["Slow start", "one"]] });
