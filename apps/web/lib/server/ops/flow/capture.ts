@@ -401,12 +401,14 @@ const marksConflict = (a: Marks, b: Marks) =>
 // Numbers and signs stay in order. Only a sign spaced between two numbers has two readings.
 // Compare the readings at each sign independently, without expanding combinations.
 function numericParts(text: string) {
-  const hits = [...text.matchAll(/([+−-]?\p{N}+(?:[.,:/-]\p{N}+)*)|\p{Sc}/gu)];
+  // A range separator is its own token so the sign in "30 €-40 €" stays with 30.
+  // A minus can start a number only at the start, after whitespace or after an opening bracket.
+  const hits = [...text.matchAll(/((?:\+|(?<=^|[\s\p{Ps}])[–−-])?\p{N}+(?:[.,:/]\p{N}+)*)|(?<=[\p{N}\p{Sc}])([–−-])(?=\p{N})|\p{Sc}/gu)];
   const parts: { value: string; side?: "left" | "right" | "either" }[] = [];
   for (const [i, hit] of hits.entries()) {
     const value = hit[0];
-    if (hit[1]) {
-      parts.push({ value });
+    if (hit[1] || hit[2]) {
+      parts.push({ value: hit[2] ? "-" : value });
       continue;
     }
     const prev = hits[i - 1];
