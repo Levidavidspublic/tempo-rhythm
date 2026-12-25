@@ -528,3 +528,34 @@ test("the room deadline also bounds waiting for an app after a fast reply", asyn
   expect(out.ok && out.results[0].outcome).toBe("offline");
   expect(w.messages.some((m) => m.sender_kind === "agent")).toBe(false);
 });
+
+test("a guessed request ID cannot join another account's in-flight post", async () => {
+  const w = world();
+  const fake = fakeAdapter({ delayMs: 20 });
+  const input = { op: "post", room: ROOM, body: "שלום", requestId: crypto.randomUUID() };
+  const deps = { db: w.db, adapters: { builtin: fake } };
+  const pending = roomsOp(U, input, deps);
+  const other = await roomsOp(TASK, input, { db: async () => ({ room: null }), adapters: {} });
+  expect(other).toEqual({ ok: false, error: "no_room" });
+  const different = { ...input, body: "Different" };
+  const collision = await roomsOp(U, different, deps);
+  expect(await pending).toMatchObject({ ok: true, message: { body: input.body } });
+  expect(collision).toEqual({ ok: false, error: "request_conflict" });
+  expect(await roomsOp(U, different, deps)).toEqual(collision);
+  expect(fake.calls).toHaveLength(1);
+  expect(w.messages).toHaveLength(2);
+});
+
+test("identical unkeyed sends stay distinct and malformed request IDs save nothing", async () => {
+  const w = world();
+  const fake = fakeAdapter();
+  const deps = { db: w.db, adapters: { builtin: fake } };
+  const input = { op: "post", room: ROOM, body: "Same words" };
+  const [first, second] = await Promise.all([roomsOp(U, input, deps), roomsOp(U, input, deps)]);
+  expect(first.message).not.toEqual(second.message);
+  expect(fake.calls).toHaveLength(2);
+  for (const requestId of ["", false, {}, null, "short"]) {
+    await expect(roomsOp(U, { ...input, requestId }, deps)).rejects.toThrow("bad_request_id");
+  }
+  expect(w.messages.map((m) => m.sender_kind).sort()).toEqual(["agent", "agent", "human", "human"]);
+});

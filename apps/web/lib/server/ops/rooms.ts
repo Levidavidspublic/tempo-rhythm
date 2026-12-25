@@ -342,6 +342,16 @@ export async function postMessage(
   const snap = await snapshot(u, input.room, deps.db);
   if (!snap) return { ok: false, error: "no_room" };
   if (snap.room.archived_at) return { ok: false, error: "archived" };
+  return saveAndDispatch(u, input, deps, snap);
+}
+
+async function saveAndDispatch(
+  u: string,
+  input: PostInput,
+  deps: EngineDeps,
+  snap: RoomSnapshot,
+  requestId?: string
+): Promise<PostResult> {
   const hop = input.sender.kind === "agent" ? (input.parentHop ?? 0) + 1 : 0;
   const { known, unknown } = parseMentions(input.body, snap.agents);
   // 1. Save the message.
@@ -357,6 +367,7 @@ export async function postMessage(
       mentions: known,
       hop: Math.min(hop, 100),
       task_id: input.taskId ?? null,
+      ...(requestId ? { artifact: { requestId } } : {}),
     },
     deps.db
   );
@@ -1088,6 +1099,61 @@ export function liveDeps(
   };
 }
 
+// A keyed send returns a stable receipt. Replies and the brief are read
+// through get. Never infer a retry from text or time. The existing RPC only
+// exposes 200 messages and cannot make the lookup + insert atomic across workers.
+const posting = new Map<string, Promise<Input>>();
+
+async function submitPost(
+  u: string,
+  input: PostInput,
+  deps: EngineDeps,
+  requestId?: string
+): Promise<Input> {
+  const snap = await snapshot(u, input.room, deps.db);
+  if (!snap) return { ok: false, error: "no_room" };
+  if (snap.room.archived_at) return { ok: false, error: "archived" };
+  if (requestId) {
+    const prior = snap.messages.find(
+      (m) => m.sender_kind === "human" && (m.artifact as Input | null)?.requestId === requestId
+    );
+    if (prior) return { ok: true, message: prior };
+  }
+  const out = await saveAndDispatch(u, input, deps, snap, requestId);
+  if (!out.ok) return out;
+  const patched =
+    deps.briefChat &&
+    (await autoPatchBrief(u, input.room, roundMessages(out), {
+      db: deps.db,
+      chat: deps.briefChat,
+    }));
+  if (requestId) return { ok: true, message: out.message };
+  return patched ? { ...out, brief: patched.brief } : out;
+}
+
+async function keyedPost(
+  u: string,
+  input: PostInput,
+  deps: EngineDeps,
+  requestId: string
+): Promise<Input> {
+  const key = `${u}/${input.room.toLowerCase()}/${requestId}`;
+  const pending = posting.get(key) ?? submitPost(u, input, deps, requestId);
+  posting.set(key, pending);
+  try {
+    const result = await pending;
+    const saved = result.message as RoomMessage | undefined;
+    if (
+      saved &&
+      (saved.body !== input.body || saved.verb !== input.verb || saved.task_id !== input.taskId)
+    )
+      return { ok: false, error: "request_conflict" };
+    return result;
+  } finally {
+    if (posting.get(key) === pending) posting.delete(key);
+  }
+}
+
 /** One op for the signed-in person. `post` runs the engine; `stop` aborts running agents;
  *  `needs_you`, `decide` and `decide_job` are the Needs-you cards (P15). */
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
@@ -1103,26 +1169,18 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
       throw new RoomInputError("bad_body");
     const verb = a.verb ?? "chat";
     if (!(ROOM_VERBS as readonly unknown[]).includes(verb)) throw new RoomInputError("bad_verb");
-    const out = await postMessage(
-      u,
-      {
-        room: a.room,
-        sender: { kind: "human", handle: HUMAN },
-        verb: verb as RoomVerb,
-        body: a.body,
-        taskId: typeof a.task === "string" ? a.task : null,
-      },
-      deps
-    );
-    // P16: after the round, one Fast call patches the room brief. It never blocks a failed post.
-    if (out.ok && deps.briefChat) {
-      const patched = await autoPatchBrief(u, a.room, roundMessages(out), {
-        db: deps.db,
-        chat: deps.briefChat,
-      });
-      return { ...out, brief: patched.brief } as unknown as Input;
-    }
-    return out as unknown as Input;
+    const input: PostInput = {
+      room: a.room,
+      sender: { kind: "human", handle: HUMAN },
+      verb: verb as RoomVerb,
+      body: a.body,
+      taskId: typeof a.task === "string" ? a.task.toLowerCase() : null,
+    };
+    if (a.requestId === undefined) return submitPost(u, input, deps);
+    if (!isUuid(a.requestId)) throw new RoomInputError("bad_request_id");
+    if (!isUuid(a.room)) throw new RoomInputError("bad_room");
+    if (a.body.length > 20000) throw new RoomInputError("bad_body");
+    return keyedPost(u, input, deps, a.requestId.toLowerCase());
   }
   if (op === "brief_save") {
     if (!isUuid(a.room)) throw new RoomInputError("bad_room");
