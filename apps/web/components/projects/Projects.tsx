@@ -363,8 +363,14 @@ function Board({
                 onKeyDown={(e) => {
                   const order: Column[] = ["todo", "doing", "waiting", "done"];
                   const at = order.indexOf(column);
-                  if (e.key === "ArrowRight" && at < 3) move(task, order[at + 1]);
-                  if (e.key === "ArrowLeft" && at > 0) move(task, order[at - 1]);
+                  if (e.key === "ArrowRight" && at < 3) {
+                    e.preventDefault();
+                    move(task, order[at + 1]);
+                  }
+                  if (e.key === "ArrowLeft" && at > 0) {
+                    e.preventDefault();
+                    move(task, order[at - 1]);
+                  }
                 }}
               >
                 <bdi>{task.title}</bdi>
