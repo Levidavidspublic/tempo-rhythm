@@ -1,2 +1,74 @@
 /* Styles of the guide area only. flow.css can load after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+.tf[data-tempo-flow] .guide {
+  max-inline-size: 42rem;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .guide :is(h2, h3, p, figure) {
+  margin: 0;
+}
+.tf[data-tempo-flow] .guide h3 {
+  font: 500 clamp(1.35rem, 3vw, 1.8rem) / 1.2 var(--tp-font-serif);
+}
+.tf[data-tempo-flow] .guide-scene {
+  display: grid;
+  grid-template-columns: clamp(6rem, 24vw, 11rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .guide-bird {
+  text-align: center;
+}
+.tf[data-tempo-flow] .guide-bird svg {
+  width: 100%;
+}
+.tf[data-tempo-flow] .guide :is(figcaption, small) {
+  color: var(--tp-ink-muted);
+  font-size: 0.9375rem;
+}
+.tf[data-tempo-flow] :is(.guide-row, .guide-share) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.tf[data-tempo-flow] .guide-share {
+  position: sticky;
+  inset-block-start: 4.5rem;
+  z-index: 6;
+  justify-content: space-between;
+  padding: 0.5rem 1rem;
+  background: var(--tp-paper);
+  border-inline-start: 4px solid var(--tp-seal);
+  box-shadow: var(--tp-shadow-lift);
+}
+.tf[data-tempo-flow] .guide :focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.tf[data-tempo-flow] .guide [hidden] {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tf[data-tempo-flow]:not([data-still="true"]) .guide-gesture {
+    transform-origin: 50% 80%;
+    animation: guide-settle 530ms ease-out both;
+  }
+}
+@keyframes guide-settle {
+  0% {
+    transform: rotate(0);
+  }
+  36% {
+    transform: translateY(-4px) rotate(-5deg);
+  }
+  100% {
+    transform: rotate(0);
+  }
+}

@@ -285,6 +285,7 @@ describe("the guide in a browser", () => {
       mic.onresult({ results:[[{transcript:goal}]] });
       mic.onend();
     },goal);
+    await pose("Resting");
     expect(await p.getByLabel("What do you want to do?").inputValue()).toBe(goal);
     await button(p,"Turn voice on").click();
     await button(p,"Share a window").click();
