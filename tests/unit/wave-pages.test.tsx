@@ -126,7 +126,7 @@ test("caret follows a split into a checklist even before existing text", () => {
 	}
 });
 
-import { createPageEditor, pageMarkdown, pagePaste } from "../../apps/web/components/flow/editor/page-editor";
+import { checklistSelection, createPageEditor, pageMarkdown, pagePaste } from "../../apps/web/components/flow/editor/page-editor";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 
 const task = tempoFence(newTaskBlock("Call"));
@@ -381,6 +381,25 @@ test("checklist paste at the end of a nonempty item preserves its first check", 
 			expect(tr.doc.children.flatMap(n => n.children.map(i => [i.textContent, i.attrs.checked]))).toEqual([
 				["item", false], ["tea", true], ["milk", false],
 			]);
+		});
+	} finally { await editor.destroy(); }
+});
+
+test("an open slice of one checklist line pastes inline", async () => {
+	const editor = await createPageEditor("- [ ] item").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const state = ctx.get<State>("editorState");
+			const parse = ctx.get<(s: string) => State["doc"]>("parser");
+			const doc = parse("- [x] oat milk");
+			const Selection = state.selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+			const selected = Selection.create(doc, 7, 11);
+			const word = checklistSelection(selected.content(), selected);
+			expect(word.content.firstChild?.isText).toBe(true);
+			expect(word.content.firstChild?.textContent).toBe("milk");
+			const selection = state.selection.constructor as { near(pos: State["selection"]["$from"]): State["selection"] };
+			const end = state.apply(state.tr.setSelection(selection.near(state.doc.resolve(state.selection.$from.end()))));
+			expect(pagePaste(end, "milk", word, new Set(), parse)).toBeNull();
 		});
 	} finally { await editor.destroy(); }
 });

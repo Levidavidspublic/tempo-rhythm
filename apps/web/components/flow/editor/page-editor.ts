@@ -66,6 +66,9 @@ function taskView(payload: string, tick?: (id: string) => void) {
       event.preventDefault();
       tick?.(id);
     });
+    label.addEventListener("mousedown", event => {
+      if (document.activeElement === label.closest(".ProseMirror")) event.preventDefault();
+    });
     label.append(box, data.title);
     dom.append(label);
   }
@@ -167,17 +170,21 @@ export function checklistHTML(html: string) {
   if (!/<input\b|aria-checked/i.test(html)) return html;
   const template = document.createElement("template");
   template.innerHTML = html;
-  for (const box of template.content.querySelectorAll<HTMLElement>('input[type="checkbox"], [role="checkbox"][aria-checked]')) {
+  const boxes = 'input[type="checkbox"], [role="checkbox"][aria-checked]';
+  for (const box of template.content.querySelectorAll<HTMLElement>(boxes)) {
     if (box.closest("[data-tempo]")) continue;
     let item = box.closest("li");
-    const line = box.closest("p,div,label") ?? box.parentElement;
-    if (!item && line) {
+    if (!item) {
+      const line = box.closest("p,div") ?? box.closest("label");
+      if (!line || box.closest("table") || line.querySelectorAll(boxes).length !== 1 ||
+          line.querySelector("address,article,aside,blockquote,details,dialog,div,dl,fieldset,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hr,main,nav,ol,p,pre,section,table,ul")) continue;
       const list = document.createElement("ul");
       line.replaceWith(list);
       item = list.appendChild(document.createElement("li"));
       item.append(line);
     }
-    if (!item) continue;
+    for (const image of item.querySelectorAll('img[alt="checked" i], img[alt="unchecked" i]'))
+      if (image.closest("li") === item) image.remove();
     item.dataset.itemType = "task";
     item.dataset.checked = String(box instanceof HTMLInputElement ? box.checked : box.getAttribute("aria-checked") === "true");
     item.dataset.listType = item.parentElement?.tagName === "OL" ? "ordered" : "bullet";
@@ -186,10 +193,25 @@ export function checklistHTML(html: string) {
   return template.innerHTML;
 }
 
+// Only the source selection tells a whole item from a word that ProseMirror
+// wrapped in the same list. Keep the inline marks but leave its box behind.
+export function checklistSelection(slice: Slice, { $from, $to }: Selection) {
+  if ($from.depth < 2 || typeof $from.node(-1).attrs.checked !== "boolean") return slice;
+  if ($from.sameParent($to) && ($from.parentOffset || $to.parentOffset !== $to.parent.content.size)) {
+    const inline = $from.parent.slice($from.parentOffset, $to.parentOffset);
+    if (!inline.content.content.some(node => node.type.name === "hardbreak")) return inline;
+  }
+  if ($from.depth === 3 && $to.depth === 3 && $from.node(1) === $to.node(1) &&
+      !$from.parentOffset && $to.parentOffset === $to.parent.content.size)
+    return new Slice(slice.content, 0, 0);
+  return slice;
+}
+
 function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   let plain = false;
   let localCut: string | undefined;
   return {
+    transformCopied: (slice: Slice, view: EditorView) => checklistSelection(slice, view.state.selection),
     transformPastedHTML: checklistHTML,
     handleDOMEvents: {
       cut(view: EditorView, event: ClipboardEvent) {

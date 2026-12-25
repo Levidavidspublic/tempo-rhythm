@@ -427,9 +427,11 @@ export function MarkdownEditor({
   }, [drafts, scope, title, body, inline, saved, conflict]);
   const plain = parseTempoBlocks(body).every(part => part.kind === "markdown");
   const [winner, found] = useState<Note>();
+  const dayTasks = period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />;
   if (conflict) {
     return (
       <section>
+        {dayTasks}
         <p>This page changed while you were away. Your draft is still here.</p>
         <h2>{saved.title}</h2>
         <Prose body={saved.body} />
@@ -470,7 +472,7 @@ export function MarkdownEditor({
     if (oversized) return;
     run(() => persist(next, input), () => {
       markSaved({ title, body: next });
-      set(current => current === raw ? next : current);
+      set(current => current === raw ? next : mergeTaskChanges(body, next, current));
     });
   }
   async function persist(next: string, input: ReturnType<typeof taskInput>) {
@@ -500,7 +502,7 @@ export function MarkdownEditor({
   return (
     <>
       {failed && <p role="alert">Couldn’t refresh this page. Reload to try again.</p>}
-      {period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />}
+      {dayTasks}
       {tooLong && <p role="alert">This page is too long to save in one go. Your draft is still here. Copy some text to another page, then try saving again.</p>}
       <div className="editor-head">
         <Field
@@ -592,13 +594,22 @@ function DayTasks({ date, tasks }: { date: string; tasks: Row<"tasks">[] }) {
     <section>
       <h2>Tasks for this day</h2>
       {today.map(task => (
-        <label key={task._id} className="row">
+        <label key={task._id} className="row" onMouseDown={event => {
+          // Keep the text selection live while a pointer tick is saving.
+          if (document.activeElement?.matches(".milkdown .ProseMirror")) event.preventDefault();
+        }}>
           <input type="checkbox" checked={task.status === "done"} onChange={() => run(() => tick(task))} />
           <bdi>{task.title}</bdi>
         </label>
       ))}
     </section>
   );
+}
+
+function UnopenedDayTasks({ date }: { date: string }) {
+  const { tasks, failed } = usePageSnapshot(undefined, true);
+  if (failed) return <p role="alert">Couldn’t load tasks for this day.</p>;
+  return tasks ? <DayTasks date={date} tasks={tasks} /> : null;
 }
 
 function PeriodPage({ period }: { period: "daily" | "weekly" }) {
@@ -620,6 +631,7 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
         <bdi>{date}</bdi>
         <Button onClick={() => set(shift(date, diff))}>Next</Button>
       </div>
+      {needsDaily && <UnopenedDayTasks date={date} />}
       {needsDaily ? <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>
         Open daily page
       </Button> : <MarkdownEditor key={date} note={note} date={date} period={period} />}
@@ -630,6 +642,7 @@ export function Pages() {
   const { screen, rows, id, remove, create, day, go, run, update } = useFlow();
   const [query, set] = useState("");
   const [peek, preview] = useState<Note>();
+  const closing = useRef(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
     if (!peek) opener.current?.focus({ preventScroll: true });
@@ -700,6 +713,7 @@ export function Pages() {
             </span>
           </To>
           <Button aria-label={`Preview ${n.title}`} aria-haspopup="dialog" onClick={event => {
+            closing.current = false;
             opener.current = event.currentTarget;
             history.pushState({ pagePreview: n._id }, "");
             preview(n);
@@ -722,7 +736,11 @@ export function Pages() {
         </div>
       ))}
       {peek && (
-        <Sheet label={peek.title} close={() => history.back()}>
+        <Sheet label={peek.title} close={() => {
+          if (closing.current) return;
+          closing.current = true;
+          history.back();
+        }}>
           <div className="page-preview"><Prose body={peek.body} /></div>
           <To screen="page" id={peek._id}>Open page</To>
         </Sheet>
