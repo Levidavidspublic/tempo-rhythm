@@ -1,6 +1,6 @@
 // Browser steps of the reach area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=reach bun scripts/tempo-walk.ts
-// The clock of the tick moves, the clock of the screen does not. So the days here lie ahead of today.
+// The tick moves through future days. Only the live expiry check advances the screen clock.
 import assert from "node:assert/strict";
 import { expect, type Locator } from "@playwright/test";
 import { calendar, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
@@ -46,7 +46,7 @@ async function opens(walk: AreaWalk, path: string) {
 	if (path === "notifications") await walk.page.locator(".reach-times").waitFor();
 }
 /** Presses one key after the other, as a person does. */
-async function types({ page }: AreaWalk, field: Locator, text: string, delay = 65) {
+async function types({ page }: AreaWalk, field: Locator, text: string, delay = 0) {
 	await field.focus();
 	// A time field starts at its hours. A text field starts with what is in it.
 	if ((await field.getAttribute("type")) !== "time") await page.keyboard.press("ControlOrMeta+A");
@@ -368,10 +368,20 @@ export const steps: AreaStep[] = [
 			const [row] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, target_id, state, once_key, created_at, updated_at)
 				values (${walk.user.id}, 'start', ${start}, ${sentAt}, ${body}, ${block.id}, 'sent', ${"start:" + block.id + ":" + start}, 1, 1) returning id`;
 			assert.ok(row?.id);
-			await opens(walk, "notifications");
-			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(1);
-			await expect(walk.page.locator(".reach-list .reach-said").filter({ hasText: body })).toHaveCount(1, { timeout: 30_000 });
-			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+			// Run the screen's own expiry timer without reloading or changing the saved end.
+			const { page } = walk;
+			await page.clock.install();
+			try {
+				await opens(walk, "notifications");
+				const startButton = page.locator(".reach-card").getByRole("button", { name: "Start", exact: true });
+				await expect(startButton).toHaveCount(1);
+				await expect(card(walk).locator(".reach-said")).toHaveText(body);
+				await page.clock.runFor(20_000);
+				await expect(page.locator(".reach-list .reach-said").filter({ hasText: body })).toHaveCount(1, { timeout: 10_000 });
+				await expect(startButton).toHaveCount(0);
+			} finally {
+				await page.clock.setSystemTime(new Date());
+			}
 			await walk.rows`update coach_outreach set state = 'opened' where user_id = ${walk.user.id} and once_key = ${"morning:live:" + walk.width}`;
 			await walk.rows`update coach_outreach set state = 'opened' where id = ${row.id}`;
 		},
@@ -385,7 +395,7 @@ export const steps: AreaStep[] = [
 			assert.match(file.headers.get("content-type") ?? "", /javascript/);
 			assert((await file.text()).includes("Tempo has a message for you"));
 			assert.equal((await fetch(beta + "/notifications", { redirect: "manual" })).status, 307);
-			assert.equal((await page.request.get(beta + "/sw.js")).status(), 200);
+			assert.equal((await page.request.get(beta + "/sw.js", { headers: { "accept-encoding": "identity" } })).status(), 200);
 		},
 	},
 	{
