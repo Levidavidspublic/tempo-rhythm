@@ -57,7 +57,7 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
 $$;
 
 -- Everything the function answered before, and three more questions. None of them deletes anything.
--- person_here:   the server's own. a = {id}. Is this account still in auth.users? busy: another transaction holds the row.
+-- person_here:   the server's own. a = {id}. Is this account still in auth.users?
 -- delete_me:     may u delete their own account? forbidden for a shared one and the agent account, conflict for the last admin.
 -- delete_person: may this admin delete a = {id}? The same id again, after it is gone, is a yes with gone=true.
 alter function public.flow_access(uuid,text,jsonb) rename to access_delete_base;
@@ -69,11 +69,6 @@ declare
 begin
   if op = 'person_here' and u = '00000000-0000-0000-0000-000000000000' then
     if a->>'id' is null then raise invalid_parameter_value; end if;
-    if not exists(select from auth.users where id=(a->>'id')::uuid) then return '{"here":false}'; end if;
-    begin
-      perform from auth.users where id=(a->>'id')::uuid for key share nowait;
-    exception when lock_not_available then return '{"here":true,"busy":true}'; end;
-    -- It can have gone between the two looks.
     return jsonb_build_object('here',exists(select from auth.users where id=(a->>'id')::uuid));
   end if;
   if op is null or op not in ('delete_me','delete_person') or u = '00000000-0000-0000-0000-000000000000' then
