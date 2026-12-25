@@ -33,9 +33,10 @@ function named(title: string) {
   return `\u2068“${signs.length > 60 ? signs.slice(0, 59).join("").trimEnd() + "…" : signs.join("")}”\u2069`;
 }
 
-function reason(next: NonNullable<WordInput["next"]>, time: WordInput["time"]) {
+function reason(next: NonNullable<WordInput["next"]>, time: WordInput["time"], now: number) {
   if (next.status === "in_progress") return "you already began it";
-  if (next.timed && next.dueAt != null) return `it is due by ${time(next.dueAt)}`;
+  // A time that has passed is no reason, and nobody is told that it passed.
+  if (next.timed && next.dueAt != null && next.dueAt > now) return `it is due by ${time(next.dueAt)}`;
   if (next.picked) return "you picked it for today";
   if (next.priority === "high") return "it matters most on your list";
   if (next.minutes && next.minutes <= 15) return "it is short";
@@ -55,7 +56,7 @@ export function coachWord({ now, time, small, mood, allDone, focused, next, item
     return `${named(idea.title)} could start at ${time(idea.start)}, if you say yes. ${why}`;
   }
   if (!next) return "What’s one small step? Add one small thing, or empty your head first and sort it later.";
-  const start = `tart with ${named(next.title)}, because ${reason(next, time)}.`;
+  const start = `tart with ${named(next.title)}, because ${reason(next, time, now)}.`;
   const planned = items.filter((item) => item.status !== "done" && item.status !== "skipped");
   const on = planned.filter((item) => item.start <= now && now < item.end);
   if (on.some((item) => item.taskId === next.id))

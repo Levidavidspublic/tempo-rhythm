@@ -169,6 +169,8 @@ describe("the coach's word", () => {
     const why = (next: object) => say({ next: { ...base.next!, ...next } });
     expect(why({ status: "in_progress" })).toContain("because you already began it");
     expect(why({ dueAt: at("14:00"), timed: true })).toContain("because it is due by 14:00");
+    // A time that has passed is no reason.
+    expect(why({ dueAt: at("10:00"), timed: true })).toContain("because it is first on your list");
     expect(why({ picked: true })).toContain("because you picked it for today");
     expect(why({ priority: "high" })).toContain("because it matters most on your list");
     expect(why({ minutes: 10 })).toContain("because it is short");
