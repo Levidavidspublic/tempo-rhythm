@@ -1,6 +1,12 @@
 // Run against the local web server used by playwright.config.ts.
 // node apps/web/components/flow/practice.browser.ts
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, type Locator } from "@playwright/test";
+
+/** Choose in a list as a person does: press it, then press the choice. */
+const pick = async (list: Locator, value: string) => {
+  await list.click();
+  await list.page().locator(`[role=option][data-value="${value}"]`).click();
+};
 
 const browser = await chromium.launch();
 try {
@@ -29,7 +35,7 @@ try {
         requests.push(new URL(r.url()).pathname);
     });
     await page.locator("input[name=name]").fill("Demo");
-    await expect(page.locator("select[name=locale]")).toHaveCount(0);
+    await expect(page.locator(":is(select, [data-slot=select-trigger]):is([name=locale], [data-name=locale])")).toHaveCount(0);
     await page.locator("form button[type=submit]").click();
     await expect(page.locator(".tf h1")).toHaveText("Today");
     await button("Brain dump").click();
@@ -89,8 +95,8 @@ try {
     await page.locator("fieldset button").filter({ hasText: "First" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(field("title")).toHaveValue("First ראשון");
-    await field("energy").selectOption("low");
-    await page.locator("dialog button[type=submit]").click();
+    await pick(page.locator("[data-slot=select-trigger][data-name=energy]"), "low");
+    await page.locator("[role=dialog] button[type=submit]").click();
     await visit("Projects");
     await field("title").fill("Test project");
     await submit();
@@ -98,8 +104,8 @@ try {
     await button("Add task").click();
     await expect(page.locator("[data-task]")).toHaveCount(1);
     await button("Project board").click();
-    await page.locator("fieldset select").selectOption("done");
-    await expect(page.locator("fieldset select")).toHaveValue("done");
+    await pick(page.locator("fieldset [data-slot=select-trigger]"), "done");
+    await expect(page.locator("fieldset [data-slot=select-trigger]")).toHaveAttribute("data-value", "done");
     await visit("New page");
     await field("title").fill("Bilingual page");
     await submit();
@@ -120,16 +126,16 @@ try {
     await field("title").fill("Walk");
     await field("endTime").fill("08:00");
     await submit();
-    await expect(page.locator("dialog [role=alert]")).toBeVisible();
+    await expect(page.locator("[role=dialog] [role=alert]")).toBeVisible();
     await expect(field("title")).toHaveValue("Walk");
     await field("endTime").fill("10:00");
     await submit();
-    await expect(page.locator("dialog")).toHaveCount(0);
+    await expect(page.locator("[role=dialog]")).toHaveCount(0);
     await expect(page.locator("fieldset")).toContainText("Walk");
     await visit("Plan my day");
     await button("Schedule block").click();
     await field("title").fill("Focus block");
-    await page.locator("dialog button[type=submit]").click();
+    await page.locator("[role=dialog] button[type=submit]").click();
     await page.locator("fieldset button").filter({ hasText: "Focus block" }).click();
     await button("Finish").click();
     await expect(page.locator("fieldset button").filter({ hasText: "Focus block" })).toContainText(
