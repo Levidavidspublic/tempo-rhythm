@@ -3,10 +3,10 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:37  STATE building
-CREDITS 41886 plan left (606 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:42  STATE building
+CREDITS 41639 plan left (853 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
-  cloud/habits-small   building (Opus 5.6; Codex reviews)  from 10852ff1  try 1 of 3
+  cloud/habits-small   bf95c7dd built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
   cloud/capture-small  507e4544 review FAIL 5 (Opus 5.6), repair running (Codex gpt-6.3-astra)  try 2 of 3
   cloud/guide          e16c74ad built, fake model only (Codex gpt-6.3-astra), Opus 5.6 review running  try 1 of 3
   cloud/agents-b       building the smallest cut (Opus 5.6; Codex reviews)  report 86595f9a  try 1 of 3
@@ -15,6 +15,7 @@ BRANCHES
   fix/tempo-fast-checks  69535a82 (not mine) in review by Codex gpt-6.3-astra: can a step or a test go missing
 READY none
 NEEDS AMIT none
+NEEDS THE SUPERVISING CHAT  one migration for cloud/habits-small, no number is in its row (proposal 20261227120000_habits-keep-tick.sql with its undo): in flow_habits, done_after := coalesce(done_after, n>=target or (tick.id is not null and n>=before_count)). Without it "+ 1" on a day that was done under a smaller goal takes the tick away until the new goal is reached. The screen says so, and Undo brings it back
 UNKNOWN none
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
@@ -22,6 +23,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:42 habits-small built at bf95c7dd: wave-habits 9 to 13 tests, habits walk 28 PASS 0 FAIL (the builder's own numbers), nine files, all in its row. Point 1 cause proved: a size container inside a fieldset goes empty in Chromium 151, list height 436 to 0, not in 156. Codex review started
+12:42 NOTE for the lead on the server: coach.css:23 and today.css:53 use size containers too, whether they collapse is not tested. On a small day Today shows no habits at all (Today.tsx:87)
 12:37 Read section 8 of cloudroom.md (ebb96428). Started the review of fix/tempo-fast-checks and cloud/rooms-small. The picture in provider.ts goes to the guide's builder together with its review, as one second try. Six awake, the limit
 12:36 capture-small 507e4544: Opus 5.6 FAIL 5: a sorted card from an earlier day is hidden in the fold; midnight takes the result away; Edit changes the order; kept edits stay after their card was answered; a price before another number no longer matches. Both price examples of the row, three edits at once, 20,000 characters and a changed account held. Repair started
 12:36 DECISION prices: a sign with a space on both sides has two readings, one match is enough (2 € 30 is both 2€ 30 and 2 €30, which are never each other)
