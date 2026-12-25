@@ -806,6 +806,39 @@ test("repetition requires separate thoughts, not a phrase inside a longer line",
   expect(read("Buy milk\nbuy the milk", ["Buy milk", "buy the milk"]).items).toHaveLength(2);
 });
 
+test("sorting keeps both ticket prices and marks only the repeated rent", async () => {
+  const titles = ["buy 2 €30 tickets", "buy 2€ 30 tickets", "rent March 1 $900", "rent March 1: $900"];
+  replies["tool:capture-split"] = JSON.stringify({
+    items: titles.map((title) => ({ kind: "task", title, quote: title, confidence: 1 })),
+  });
+  const sorted = await call("split", { text: titles.join("\n") });
+  for (const out of [sorted, await call("waiting", {})]) {
+    expect(out.already).toEqual([{ id: rows[3].id, title: titles[2], twice: true }]);
+    expect(out.proposals.map((p: Proposal) => p.title)).toEqual(titles);
+  }
+  expect(rows.map((p) => p.payload.title)).toEqual(titles);
+});
+
+test("spacing around a price keeps the sign with its own number", () => {
+  const same = [
+    ["rent March 1 $900", "rent March 1: $900"],
+    ["$ 900", "$900"], ["900 €", "900€"],
+    ["לשלם ₪ 900 היום", "לשלם ₪900 היום"],
+    ["לקנות 2 ₪30 היום", "לקנות 2 ₪ 30 היום"],
+    ["$ 15 and 30 €", "$15 and 30€"],
+    ["$10 €20", "$ 10, € 20"],
+    ["row 2 €30 seat 4", "row 2: € 30 seat 4"],
+  ];
+  for (const [a, b] of same) expect(sameCaptureThing(a, b), a).toBe(true);
+  const different = [
+    ["buy 2 €30 tickets", "buy 2€ 30 tickets"],
+    ["לקנות 2 ₪30 היום", "לקנות 2₪ 30 היום"],
+    ["$10 €20", "$10€ 20"],
+    ["row 2 €30 4", "row 2€ 30 4"],
+  ];
+  for (const [a, b] of different) expect(sameCaptureThing(a, b), a).toBe(false);
+});
+
 test("pay Sam 30€ and pay Sam 30$ are not the same thought", () => {
   expect(sameCaptureThing("pay Sam 30€", "pay Sam 30$")).toBe(false);
   expect(sameCaptureThing("pay Sam €30", "pay Sam $30")).toBe(false);
@@ -869,17 +902,33 @@ beforeAll(async () => {
               import { calendar } from ${JSON.stringify(join(ROOT, "apps/web/lib/insforge/flow/dates.ts"))};
               import { Capture } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/Capture.tsx"))};
               import { Context } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/ui.tsx"))};
+              import { Drafts, openDrafts } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/Pages.tsx"))};
               const cal = calendar("Asia/Jerusalem");
               const run = async (write, after) => {
-                try { await write(); after?.(); } catch {}
+                try {
+                  await write();
+                  after?.();
+                  document.body.dataset.write = "saved";
+                } catch { document.body.dataset.write = "failed"; }
               };
               const view = {
-                cal, day: cal.date(), run, go() {}, screen: "dump", mock: false,
-                create: async () => "", client: {}, uid: "owner",
+                cal, day: cal.date(), run, go() { root.render(createElement("h1", null, "Tasks")); },
+                screen: "dump", mock: false, create: async () => "", uid: "owner",
+                client: { addPlan: async (_, rows) => rows.map((row) => row.id) },
               };
-              createRoot(document.querySelector("main")).render(
-                createElement(Context.Provider, { value: view }, createElement(Capture))
+              const root = createRoot(document.querySelector("main"));
+              const drafts = openDrafts("owner");
+              const render = () => root.render(
+                createElement(Context.Provider, { value: { ...view, day: cal.date() } },
+                  createElement(Drafts.Provider, { value: drafts }, createElement(Capture)))
               );
+              window.addEventListener("clock-tick", render);
+              window.hasCaptureDraft = () => !!drafts.capture;
+              const tasks = document.createElement("button");
+              tasks.textContent = "Tasks";
+              tasks.onclick = view.go;
+              document.body.append(tasks);
+              render();
             `,
           }));
         },
@@ -909,7 +958,10 @@ type ScreenCard = {
   undoUntil: number | null;
 };
 
-async function openCaptureScreen(width: number, splitStatus = 200, changeSplit?: (cards: ScreenCard[]) => void) {
+async function openCaptureScreen(
+  width: number, splitStatus = 200, changeSplit?: (cards: ScreenCard[]) => void,
+  seed?: { now: number; cards: [string, number][] }
+) {
   const page = await captureBrowser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(8000);
   const pending: ScreenCard[] = [];
@@ -923,9 +975,13 @@ async function openCaptureScreen(width: number, splitStatus = 200, changeSplit?:
     why: `You wrote: “${title}”`,
     from: { area: "capture", id: null },
     status: "pending",
-    createdAt: n,
+    createdAt: seed?.now ?? Date.now(),
     undoUntil: null,
   });
+  if (seed) {
+    await page.clock.setFixedTime(seed.now);
+    for (const [title, createdAt] of seed.cards) pending.push({ ...card(title), createdAt });
+  }
   await page.route("**/*", async (route) => {
     const request = route.request();
     if (request.url() === `${captureOrigin}/`)
@@ -936,7 +992,9 @@ async function openCaptureScreen(width: number, splitStatus = 200, changeSplit?:
     if (request.url() !== `${captureOrigin}/api/flow/capture` || request.method() !== "POST")
       return route.abort();
     const body = request.postDataJSON() as { op: string; text?: string; id?: string; payload?: { title?: string; description?: string } };
-    if (body.op === "waiting") return route.fulfill({ json: { proposals: pending, already: [] } });
+    if (body.op === "waiting") return route.fulfill({
+      json: { proposals: pending.filter((p) => p.status === "pending").slice(-200), already: [] },
+    });
     if (body.op === "undoable") return route.fulfill({ json: { proposals: [] } });
     if (body.op === "split") {
       if (splitStatus !== 200) return route.fulfill({ status: splitStatus, json: { error: "unavailable" } });
@@ -1155,3 +1213,452 @@ for (const width of [390, 1280]) {
     }
   }, 30000);
 }
+
+const boundary = cal.startOfDay("2027-01-06");
+const daySeed: { now: number; cards: [string, number][] } = {
+  now: boundary + 60000,
+  cards: [["Old one", boundary - 1], ["ישן שני", boundary - 30000], ["New one", boundary]],
+};
+
+test("local midnight separates waiting cards and bulk Accept leaves From before alone", async () => {
+  const page = await openCaptureScreen(390, 200, undefined, daySeed);
+  try {
+    await page.getByText("New one", { exact: true }).waitFor();
+    const fold = page.locator("details.capture-from-before");
+    await see(page.locator(".capture-cards h3")).toHaveText(["New one"]);
+    await see(fold.locator("summary")).toHaveText("From before (2)");
+    await see(fold).not.toHaveAttribute("open", "");
+    const accept = page.getByRole("button", { name: "Accept 1", exact: true });
+    await see(accept).toHaveAccessibleDescription(/From before/);
+    await accept.click();
+    await see(page.locator(".capture-cards [data-status=accepted]")).toHaveCount(1);
+    await fold.locator("summary").press("Enter");
+    await see(fold.locator("[data-status=pending] h3")).toHaveText(["ישן שני", "Old one"]);
+    await fold.getByRole("button", { name: "Accept", exact: true }).first().click();
+    await see(fold.locator("summary")).toHaveText("From before (1)");
+    await see(fold.locator("h3")).toHaveText("Old one");
+    await see(page.locator("[data-status=accepted]")).toHaveCount(2);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("review 2: entry cards keep their places and focused edit until the next visit", async () => {
+  const page = await openCaptureScreen(1280, 200, undefined, {
+    now: boundary - 1000, cards: [["First", boundary - 3000], ["Second", boundary - 2000]],
+  });
+  try {
+    await page.getByRole("button", { name: "Edit" }).first().click();
+    const title = page.getByLabel("Title", { exact: true });
+    await title.fill("שלום first");
+    await page.clock.setFixedTime(boundary);
+    await page.evaluate(() => window.dispatchEvent(new Event("clock-tick")));
+    await see(page.locator(".capture-cards h3")).toHaveText(["First", "Second"]);
+    await see(title).toBeFocused();
+    await see(title).toHaveValue("שלום first");
+    await see(page.getByRole("button", { name: "Accept 1" })).toBeEnabled();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await see(page.getByRole("button", { name: "Accept 2" })).toBeEnabled();
+    await see(page.locator("summary")).toHaveCount(0);
+    await revisit(page);
+    await see(page.locator("summary")).toHaveText("From before (2)");
+    await see(page.locator("details [data-status=pending]")).toHaveCount(2);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("a folded edit and the box survive reload, failed load, retry and an answer", async () => {
+  const page = await openCaptureScreen(390, 200, undefined, daySeed);
+  try {
+    const summary = page.locator("summary");
+    await summary.press("Space");
+    const box = page.getByLabel("What’s on your mind?");
+    await box.fill("שכר דירה $ 900");
+    await page.locator("details").getByRole("button", { name: "Edit" }).first().click();
+    const title = page.getByLabel("Title", { exact: true });
+    const details = page.getByLabel("Description");
+    await title.fill("ישן 2 €30");
+    await details.fill("Two lines\nשורה שנייה");
+    await summary.press("Enter");
+    await page.route("**/api/flow/capture", (route) =>
+      route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
+    await page.reload();
+    await page.addScriptTag({ content: captureBundle });
+    await page.getByRole("button", { name: "Try again" }).click();
+    await see(box).toHaveValue("שכר דירה $ 900");
+    await see(summary).toHaveText("From before (2)");
+    await see(page.locator("details")).not.toHaveAttribute("open", "");
+    await summary.press("Enter");
+    await see(title).toHaveValue("ישן 2 €30");
+    await see(details).toHaveValue("Two lines\nשורה שנייה");
+    await page.locator("details").getByRole("button", { name: "Accept", exact: true }).click();
+    await see(summary).toHaveText("From before (1)");
+    await see(details).toHaveValue("Two lines\nשורה שנייה");
+    await page.getByRole("button", { name: "Save and accept" }).click();
+    await see(page.locator("[data-status=accepted] h3")).toContainText(["ישן 2 €30"]);
+    await see(summary).toHaveCount(0);
+    await see(box).toHaveValue("שכר דירה $ 900");
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+async function revisit(page: Page, busy = false) {
+  await page.reload();
+  if (busy) await page.evaluate(() => {
+    const fieldset = document.createElement("fieldset");
+    fieldset.disabled = true;
+    document.body.append(fieldset);
+    fieldset.append(document.querySelector("main")!);
+  });
+  await page.addScriptTag({ content: captureBundle });
+  await page.getByLabel("What’s on your mind?").waitFor();
+}
+
+const draftKept = (page: Page) =>
+  page.evaluate(() => (window as Window & { hasCaptureDraft?: () => boolean }).hasCaptureDraft?.());
+
+test("review 1: a reused earlier card returns with its note under Your cards", async () => {
+  const page = await openCaptureScreen(390, 200, undefined, daySeed);
+  try {
+    await see(page.locator("summary")).toHaveText("From before (2)");
+    const id = await page.locator("details li").filter({ hasText: "Old one" }).getAttribute("data-id");
+    await sortLinesOnResult(page, "Old one");
+    const result = page.locator(".capture-cards li");
+    await see(result).toHaveAttribute("data-id", id!);
+    await see(result.getByText("You already have this: Old one")).toBeVisible();
+    await see(result.getByRole("checkbox")).not.toBeChecked();
+    await see(page.locator("li[data-id]")).toHaveCount(3);
+  } finally {
+    await page.close();
+  }
+}, 15000);
+
+async function sortLinesOnResult(page: Page, lines: string) {
+  await page.getByLabel("What’s on your mind?").fill(lines);
+  await page.getByRole("button", { name: "Sort it for me" }).click();
+  await page.getByText("Sorted. Your cards are below.").waitFor();
+}
+
+for (const slow of [false, true]) {
+  test(`review 2: midnight keeps the ${slow ? "in-flight" : "visible"} result, ticks and focus`, async () => {
+    const page = await openCaptureScreen(390, 200, undefined, { now: boundary - 60000, cards: [] });
+    const tick = async () => {
+      await page.clock.setFixedTime(boundary);
+      await page.evaluate(() => window.dispatchEvent(new Event("clock-tick")));
+    };
+    try {
+      if (slow) await page.route("**/api/flow/capture", async (route) => {
+        if (route.request().postDataJSON().op === "split") await tick();
+        await route.fallback();
+      });
+      await sortLinesOnResult(page, "Pay rent\nCall Dana");
+      const boxes = page.locator(".capture-cards").getByRole("checkbox");
+      await see(boxes).toHaveCount(2);
+      await boxes.first().uncheck();
+      await boxes.first().focus();
+      if (!slow) await tick();
+      await see(page.getByRole("button", { name: "Accept 1" })).toBeEnabled();
+      await see(boxes.first()).toBeFocused();
+      await see(boxes.first()).not.toBeChecked();
+      await see(boxes.last()).toBeChecked();
+      await see(page.locator("summary")).toHaveCount(0);
+      await revisit(page);
+      await see(page.locator("summary")).toHaveText("From before (2)");
+    } finally {
+      await page.close();
+    }
+  }, 15000);
+}
+
+for (const width of [390, 1280]) {
+  test(`review 3: edit keeps sort order and position at ${width}`, async () => {
+    const page = await openCaptureScreen(width, 200, undefined, {
+      now: boundary + 60000, cards: [["Buy soap", boundary]],
+    });
+    try {
+      const titles = ["Call Dana", "Pay rent", "Buy soap"];
+      const headings = page.locator(".capture-cards h3");
+      await see(headings).toHaveText(["Buy soap"]);
+      await sortLinesOnResult(page, titles.join("\n"));
+      await see(headings).toHaveText(titles);
+      const positions = () => headings.evaluateAll((nodes) =>
+        nodes.map((node) => [node.textContent, node.getBoundingClientRect().top + scrollY]));
+      const original = await positions();
+      const first = page.getByRole("region", { name: "Call Dana" });
+      const edit = first.getByRole("button", { name: "Edit" });
+      await edit.click();
+      expect((await positions())[0]).toEqual(original[0]);
+      await see(headings).toHaveText(titles);
+      await first.getByLabel("Title").fill("Call Dana tomorrow");
+      expect((await positions())[0]).toEqual(original[0]);
+      await first.getByRole("button", { name: "Cancel" }).click();
+      expect(await positions()).toEqual(original);
+      await edit.click();
+      await first.getByLabel("Title").fill("Call Dana tomorrow");
+      await first.getByRole("button", { name: "Save and accept" }).click();
+      await see(headings).toHaveText(["Call Dana tomorrow", "Pay rent", "Buy soap"]);
+    } finally {
+      await page.close();
+    }
+  }, 15000);
+}
+
+test("review 5: either reading of a spaced sign works without merging attached prices", () => {
+  for (const [left, spaced, right] of [
+    ["buy 900€ 2 tickets", "buy 900 € 2 tickets", "buy 900 €2 tickets"],
+    ["pay 30€ 1 March", "pay 30 € 1 March", "pay 30 €1 March"],
+    ["900₪ 1 March", "900 ₪ 1 March", "900 ₪1 March"],
+    ["לשלם 30₪ 12:45", "לשלם 30 ₪ 12:45", "לשלם 30 ₪12:45"],
+    ["pay 30$ 2027-01-06", "pay 30 $ 2027-01-06", "pay 30 $2027-01-06"],
+    ["2€ 30", "2 € 30", "2 €30"],
+  ]) {
+    for (const fixed of [left, right]) {
+      expect(sameCaptureThing(fixed, spaced), fixed).toBe(true);
+      expect(sameCaptureThing(spaced, fixed), spaced).toBe(true);
+    }
+    expect(sameCaptureThing(left, right)).toBe(false);
+  }
+  expect(sameCaptureThing("2 € 30 and 4$ 5", "2€ 30 and 4 $ 5")).toBe(true);
+  expect(sameCaptureThing("2 € 30 and 4$ 5", "2€ 30 and 4 $5")).toBe(false);
+  expect(sameCaptureThing("2 € 30", "2 € 31")).toBe(false);
+  expect(sameCaptureThing("2 € 30", "2 ₪ 30")).toBe(false);
+  const long = "2 € 30 and 4 $ 5 ".repeat(1000).padEnd(20000);
+  expect(sameCaptureThing(long, "2€ 30 and 4 $5 ".repeat(1000))).toBe(true);
+}, 2000);
+
+async function editForReload() {
+  const page = await openCaptureScreen(390, 200, undefined, {
+    now: boundary + 60000, cards: [["Pay rent", boundary]],
+  });
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Title").fill("שכר דירה €900");
+  expect(await draftKept(page)).toBe(true);
+  return page;
+}
+
+test("review 4: a remote answer clears the last draft only after both reads succeed", async () => {
+  const page = await editForReload();
+  try {
+    let fail = true;
+    await page.route("**/api/flow/capture", async (route) => {
+      if (route.request().postDataJSON().op === "undoable" && fail)
+        return route.fulfill({ status: 503, json: { error: "unavailable" } });
+      await route.fulfill({ json: { proposals: [] } });
+    });
+    await revisit(page);
+    const retry = page.getByRole("button", { name: "Try again" });
+    await retry.waitFor();
+    expect(await draftKept(page)).toBe(true);
+    fail = false;
+    await retry.click();
+    await see(retry).toHaveCount(0);
+    expect(await draftKept(page)).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 15000);
+
+test("review 4: leaving before the Save reply clears the edit on confirmed acceptance", async () => {
+  const page = await editForReload();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    let accepted: ScreenCard | undefined;
+    await page.route("**/api/flow/capture", async (route) => {
+      const body = route.request().postDataJSON();
+      if (body.op === "proposals.accept") {
+        accepted = {
+          id: body.id, kind: "task", title: body.payload.title, payload: body.payload,
+          confidence: 1, why: null, from: { area: "capture", id: null },
+          status: "accepted", createdAt: boundary, undoUntil: boundary + 300000,
+        };
+        await held;
+        return route.abort();
+      }
+      return route.fulfill({ json: { proposals: body.op === "undoable" ? [accepted] : [] } });
+    });
+    await Promise.all([
+      page.waitForRequest((req) => req.method() === "POST" && req.postDataJSON().op === "proposals.accept"),
+      page.getByRole("button", { name: "Save and accept" }).click(),
+    ]);
+    await revisit(page);
+    release();
+    await page.getByRole("button", { name: "Undo" }).waitFor();
+    await see(page.locator("h3")).toHaveText("שכר דירה €900");
+    expect(await draftKept(page)).toBe(false);
+  } finally {
+    release();
+    await page.close();
+  }
+}, 15000);
+
+test("review 4: a busy page restores typed words over a changed waiting card without saving", async () => {
+  const page = await editForReload();
+  try {
+    const writes: string[] = [];
+    await page.route("**/api/flow/capture", async (route) => {
+      const op = route.request().postDataJSON().op;
+      if (op === "undoable") return route.fallback();
+      if (op !== "waiting") {
+        writes.push(op);
+        return route.abort();
+      }
+      const title = "Changed elsewhere";
+      const changed: ScreenCard = {
+        id: "00000000-0000-4000-8000-000000000001", kind: "task", title,
+        payload: { title, description: "New details" }, confidence: 1, why: null,
+        from: { area: "capture", id: null }, status: "pending", createdAt: boundary, undoUntil: null,
+      };
+      return route.fulfill({ json: { proposals: [changed] } });
+    });
+    await revisit(page, true);
+    await page.getByRole("heading", { name: "Changed elsewhere" }).waitFor();
+    await page.locator("fieldset").evaluate((node) => { (node as HTMLFieldSetElement).disabled = false; });
+    await see(page.getByLabel("Title")).toHaveValue("שכר דירה €900");
+    await see(page.getByLabel("Description")).toHaveValue("New details");
+    await see(page.getByRole("button", { name: "Accept 0" })).toBeDisabled();
+    expect(await draftKept(page)).toBe(true);
+    expect(writes).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 15000);
+
+const pricePairs: [string, string, boolean][] = [
+  ["deposit 30€-40€ plumber", "deposit 30 €-40 € plumber", true],
+  ["200$-300$", "200 $-300 $", true],
+  ["200$-300", "200 $-300", true],
+  ["30₪-40₪", "30 ₪-40 ₪", true],
+  ["לתקן 30₪-40₪ היום", "לתקן 30 ₪-40 ₪ היום", true],
+  ["30€–40€", "30 €–40 €", true],
+  ["30€−40€", "30 €−40 €", true],
+  ["30-40", "30–40", true],
+  ["30-40", "30−40", true],
+  ["30€-40€", "30€-41€", false],
+  ["30€-40€", "30$-40$", false],
+  ["-5 €", "-5€", true],
+  ["-5 €", "5 €", false],
+  ["pay −5 €", "pay 5 €", false],
+  ["pay –5 €", "pay 5 €", false],
+  ["pay (-5€)", "pay (5€)", false],
+  ["rent March 1 $900", "rent March 1: $900", true],
+  ["buy 2 €30 tickets", "buy 2€ 30 tickets", false],
+  ["$ 900", "$900", true],
+  ["900 €", "900€", true],
+  ["לשלם ₪ 900 היום", "לשלם ₪900 היום", true],
+  ["$ 15 and 30 €", "$15 and 30€", true],
+  ["$10 €20", "$ 10, € 20", true],
+  ["row 2 €30 seat 4", "row 2: € 30 seat 4", true],
+  ["row 2 €30 4", "row 2€ 30 4", false],
+  ["2 € 30", "2€ 30", true],
+  ["2 € 30", "2 €30", true],
+  ["2€ 30", "2 €30", false],
+  ["buy 900€ 2 tickets", "buy 900 € 2 tickets", true],
+  ["pay 30€ 1 March", "pay 30 € 1 March", true],
+  ["900₪ 1 March", "900 ₪ 1 March", true],
+  ["pay 30$ 2027-01-06", "pay 30 $ 2027-01-06", true],
+  ["לשלם 30₪ 12:45", "לשלם 30 ₪ 12:45", true],
+  ["dentist 15.30", "dentist 16.30", false],
+  ["dentist on 3/1", "dentist on 1/3", false],
+  ["pay $3.15", "pay $15.3", false],
+  ["buy 2 pens and 3 books", "buy 3 pens and 2 books", false],
+  ["pay Sam 30€", "pay Sam 30$", false],
+  ["pay $30 to Sam", "pay Sam $30", true],
+  ["call Dana at 15:30", "15:30 call Dana", true],
+];
+for (const [a, b, same] of pricePairs) {
+  test(`price pair: ${a} ${same ? "matches" : "differs from"} ${b}`, () => {
+    expect(sameCaptureThing(a, b)).toBe(same);
+    expect(sameCaptureThing(b, a)).toBe(same);
+  });
+}
+
+for (const succeeds of [true, false]) {
+  test(`leaving for Tasks before the reply ${succeeds ? "clears a saved edit" : "keeps a failed edit"}`, async () => {
+    const page = await editForReload();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      await page.route("**/api/flow/capture", async (route) => {
+        if (route.request().postDataJSON().op !== "proposals.accept") return route.fallback();
+        await held;
+        return succeeds ? route.fallback() : route.fulfill({ status: 503, json: { error: "unavailable" } });
+      });
+      await page.getByRole("button", { name: "Save and accept" }).click();
+      await page.getByRole("button", { name: "Tasks", exact: true }).click();
+      await page.getByRole("heading", { name: "Tasks" }).waitFor();
+      expect(await draftKept(page)).toBe(true);
+      release();
+      await see(page.locator("body")).toHaveAttribute("data-write", succeeds ? "saved" : "failed");
+      expect(await draftKept(page)).toBe(!succeeds);
+      if (!succeeds) {
+        await revisit(page);
+        await see(page.getByLabel("Title")).toHaveValue("שכר דירה €900");
+      }
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 15000);
+}
+
+test("Add to plan after a half load clears the box but keeps the separate card edit", async () => {
+  const page = await editForReload();
+  try {
+    const box = page.getByLabel("What’s on your mind?");
+    await box.fill("Call Dana");
+    let fail = true;
+    await page.route("**/api/flow/capture", async (route) => {
+      if (fail && route.request().postDataJSON().op === "undoable") {
+        fail = false;
+        return route.fulfill({ status: 503, json: { error: "unavailable" } });
+      }
+      return route.fallback();
+    });
+    await revisit(page);
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+    await page.getByRole("button", { name: "Review tasks" }).click();
+    await page.getByRole("button", { name: "Add to plan (1)" }).click();
+    await page.getByRole("heading", { name: "Tasks" }).waitFor();
+    expect(await draftKept(page)).toBe(true);
+    await revisit(page);
+    await see(box).toHaveValue("");
+    await see(page.getByLabel("Title")).toHaveValue("שכר דירה €900");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await see(page.getByRole("button", { name: "Edit" })).toBeVisible();
+    expect(await draftKept(page)).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 15000);
+
+test("209 waiting cards show a lower bound until replies and reload reveal the oldest nine", async () => {
+  const page = await openCaptureScreen(390, 200, undefined, {
+    now: boundary + 60000,
+    cards: Array.from({ length: 209 }, (_, i) => [`Earlier ${i}`, boundary - 209 + i]),
+  });
+  try {
+    const fold = page.locator("details.capture-from-before");
+    const summary = fold.locator("summary");
+    await see(summary).toHaveText("From before (200 or more)");
+    await see(page.getByText(/older cards.*answer.*reload/i)).toBeVisible();
+    await see(page.locator('output[aria-live="polite"]')).toContainText("200 or more");
+    await see(fold.locator("h3").first()).toHaveText("Earlier 9");
+    await summary.press("Enter");
+    for (let i = 1; i <= 10; i++) {
+      await fold.getByRole("button", { name: "Accept", exact: true }).first().click();
+      await see(summary).toHaveText(`From before (${200 - i} or more)`);
+    }
+    await revisit(page);
+    await see(summary).toHaveText("From before (199)");
+    await see(page.getByText(/older cards.*answer.*reload/i)).toHaveCount(0);
+    await see(fold.locator("h3")).toHaveCount(199);
+    expect((await fold.locator("h3").allTextContents()).slice(0, 9)).toEqual(
+      Array.from({ length: 9 }, (_, i) => `Earlier ${i}`)
+    );
+  } finally {
+    await page.close();
+  }
+}, 30000);
