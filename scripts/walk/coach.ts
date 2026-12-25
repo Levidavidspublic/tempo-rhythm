@@ -526,10 +526,10 @@ export const steps: AreaStep[] = [
 			await expect(w.page.getByText("do that first")).toHaveCount(0);
 			await fits(w);
 			// "I'm stuck": Tempo's own answer stands alone. No title, no minutes, no next step.
+			await w.navigate("coach");
+			await w.button("I’m stuck").click();
+			const panel = w.page.locator(".coach-stuck");
 			for (const [text, answer] of [["I took too many pills", "Call your local emergency number now."], ["I missed my pill", "I can't judge a late or missed dose."]]) {
-				await w.navigate("coach");
-				await w.button("I’m stuck").click();
-				const panel = w.page.locator(".coach-stuck");
 				await type(w, panel.getByLabel("What is in the way? (optional)"), text);
 				await panel.getByRole("button", { name: "I’m stuck", exact: true }).click();
 				await expect(panel.locator(".coach-step h2")).toContainText(answer);
