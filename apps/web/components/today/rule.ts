@@ -78,9 +78,9 @@ export function ruleDay({
   /** The length that is there for the whole rule. */
   fit?: number;
   /** Whether a name can be read in half the width on a card of this height, or with `line` in one line beside its time. */
-  fits?: (title: string, height: number, line?: boolean) => boolean;
-  /** How high a card of the whole width must be when its name has no room beside its time. */
-  needs?: (item: Timed) => number | undefined;
+  fits?: (title: string, height: number, line?: boolean, item?: Timed) => boolean;
+  /** How high a card of the whole width must be when its words have no room at the height that its time gives. */
+  needs?: (item: Timed, height: number) => number | undefined;
   /** How high free time must be when its words need more than one line. */
   freeNeeds?: (ms: number) => number | undefined;
 }): { parts: Part[]; earlier: RuleItem[] } {
@@ -160,9 +160,9 @@ export function ruleDay({
         const rows: Part["more"] = [];
         shown.forEach(({ item, lane: at }, i) => {
           const lane = beside ? at : 0;
-          const need = beside && lanes > 1 ? undefined : needs(timed(item, 0));
-          const least = need ?? usual;
           const top = Math.max(place(item.start), bottoms[lane]);
+          const need = beside && lanes > 1 ? undefined : needs(timed(item, 0), place(item.end) - gap - top);
+          const least = need ?? usual;
           let height = Math.max(least, place(item.end) - gap - top);
           const next = shown[i + 1]?.item;
           if (!beside && next && next.start < item.end) {
@@ -188,7 +188,7 @@ export function ruleDay({
         return { cards, rows, floor: Math.max(...bottoms) };
       };
       let laid = lay(true);
-      if (lanes > 1 && laid.cards.some((c) => !fits(c.item.title, c.height))) laid = lay(false);
+      if (lanes > 1 && laid.cards.some((c) => !fits(c.item.title, c.height, false, timed(c.item, 0)))) laid = lay(false);
       placed.push(...laid.cards.map(({ item, least: _, ...box }, i) => ({ ...timed(item, shown[i].lane), ...box })));
       more.push(...laid.rows);
       floor = laid.floor;

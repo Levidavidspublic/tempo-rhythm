@@ -360,11 +360,11 @@ const fixture = `
       for (const t of only ?? ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20, ...(about && { energy: "low", projectName: "Studio" }) } : {});
       await task("Bank", { dueAt: cal.at("2026-12-24") }); ids.pop();
       if (about) await c.create(uid, "day_plans", { id: uuid(), localDate: day, timezone: zone, status: "committed", intention: "Finish before lunch", energy: "medium" });
-      const block = async (title, s, m, kind, taskId) => { const id = uuid(), start = at(s); await c.writeTimeBlock(uid, { action: "create", id, localDate: day, title, startMinute: Number(s.slice(0,2))*60+Number(s.slice(3)), durationMinutes: m, startsAtMs: start, endsAtMs: start+m*60000, kind, ...(taskId && { taskId }) });
+      const block = async (title, s, m, kind, taskId, days = 0) => { const id = uuid(), start = at(s) + days * 86400000; await c.writeTimeBlock(uid, { action: "create", id, localDate: day, title, startMinute: Number(s.slice(0,2))*60+Number(s.slice(3)), durationMinutes: m, startsAtMs: start, endsAtMs: start+m*60000, kind, ...(taskId && { taskId }) });
         blocks.push({ id, taskId: taskId ?? null, firstStep: taskId ? "Open the old one." : null, status: "planned" }); };
       await block("Invoice", "10:30", 30, "task", ids[0]); await block("Lunch", "12:30", 60, "break"); await block("Early", "07:00", 30, "focus");
       if (late) await block(late, "15:30", 5, "focus");
-      for (const [title, s, m] of more) await block(title, s, m, "focus");
+      for (const [title, s, m, days] of more) await block(title, s, m, "focus", undefined, days);
       await c.create(uid, "calendar_events", { id: uuid(), title: "Call", startsAtMs: at("14:00"), endsAtMs: at("15:00") });
       await c.create(uid, "habits", { id: uuid(), name: "Walk", cadence: "daily" });
       window.state.cards = [{ id: "c1", kind: "block", title: "Tape", confidence: .75, why: "There is room.", from: { area: "coach", id: "today:" + day }, status: "pending", createdAt: 1, undoUntil: null,
@@ -443,7 +443,7 @@ type Win = any;
 const seen = browserExpect.configure({ timeout: 15000 });
 async function show(options: Record<string, unknown> = {}, width = 1366, reducedMotion: "reduce" | "no-preference" = "no-preference") {
   const page = await browser.newPage({
-    viewport: { width, height: Number(options.height ?? (width <= 390 ? 844 : 768)) }, timezoneId: String(options.zone ?? "Asia/Jerusalem"), locale: "en-GB", hasTouch: width <= 390, reducedMotion,
+    viewport: { width, height: Number(options.height ?? (width <= 390 ? 844 : 768)) }, timezoneId: String(options.zone ?? "Asia/Jerusalem"), locale: String(options.locale ?? "en-GB"), hasTouch: width <= 390, reducedMotion,
   });
   page.setDefaultTimeout(15000);
   const errors: string[] = [];
@@ -1591,6 +1591,185 @@ describe("the rule at its edges", () => {
         await close();
       })));
     }, 90000);
+
+  /** Whether a sign or a control is what the person really sees there: nothing lies on it and nothing cuts it. */
+  const painted = (page: Page, selector: string, what: "words" | "control") => page.locator(selector).last().evaluate((el, what) => {
+    const hits = (x: number, y: number) => {
+      const top = document.elementsFromPoint(x, y).find((one) => !one.matches(".tf"));
+      // What lets presses through is not found like this, so its box counts too.
+      const over = [...document.querySelectorAll(".rule-float > *, .tf .saved")].some((one) => { const b = one.getBoundingClientRect(); return !one.contains(el) && !el.contains(one) && x > b.left && x < b.right && y > b.top && y < b.bottom; });
+      return !!top && (el.contains(top) || top.contains(el)) && !over && x > 0 && y > 0 && x < innerWidth && y < innerHeight;
+    };
+    if (what === "control") {
+      const b = el.getBoundingClientRect();
+      return [[b.left + 5, (b.top + b.bottom) / 2], [(b.left + b.right) / 2, (b.top + b.bottom) / 2], [b.right - 5, (b.top + b.bottom) / 2]].every(([x, y]) => hits(x, y));
+    }
+    const words = document.createRange(); words.selectNodeContents(el);
+    const lines = [...words.getClientRects()].filter((b) => b.width > 1);
+    const middle = lines[Math.floor((lines.length - 1) / 2)];
+    return !!middle && hits((middle.left + middle.right) / 2, (middle.top + middle.bottom) / 2);
+  }, what);
+
+  for (const letters of [undefined, "own"]) for (const locale of ["en-GB", "en-US", "he-IL"])
+    test(`a card says its whole time, also over midnight, in ${letters ?? "the page's letters"} and ${locale}`, async () => {
+      await Promise.all([320, 390, 1280].flatMap((width) => [true, false].flatMap((twice) => [false, true].map(async (night) => {
+        const more = night
+          ? [["Night", "23:30", 60, -1], ["Early on", "01:00", 15], ["Late", "23:45", 15]]
+          : [["Wrap-up", "23:45", 15], ["Party", "22:30", 15], ["Over", "23:00", 105], ["Send Maya the invoice for December", "20:00", 60]];
+        const { page, close } = await show({ twice, letters, locale, more, now: night ? "2026-12-27T00:10:00+02:00" : undefined }, width);
+        await block(page, String(more[0][0])).waitFor();
+        const where = [width, twice, night];
+        for (const [title] of more) {
+          const card = `.rule .rule-item:has(bdi:text-is("${title}"))`;
+          if (!(await page.locator(card).count())) continue;
+          await page.locator(card).evaluate((el) => el.scrollIntoView({ block: "center" }));
+          expect([where, title, await cut(page, card + " small")]).toEqual([where, title, []]);
+          // The last digit is inside the card and painted.
+          expect([where, title, await page.locator(card).evaluate((el) => {
+            const walk = document.createTreeWalker(el.querySelector("small")!, NodeFilter.SHOW_TEXT);
+            let last: DOMRect | undefined, sign = "";
+            while (walk.nextNode()) {
+              const text = walk.currentNode as Text;
+              if (text.parentElement!.closest(".sr-only")) continue;
+              for (let i = 0; i < text.length; i++) if (/\d/.test(text.data[i])) { const one = document.createRange(); one.setStart(text, i); one.setEnd(text, i + 1); last = one.getBoundingClientRect(); sign = text.data[i]; }
+            }
+            // What runs now says "now" where there is room for one line.
+            if (!last) return (el as HTMLElement).dataset.line === "true" && (el as HTMLElement).dataset.state === "now" ? true : "no digit";
+            const box = el.getBoundingClientRect(), x = (last.left + last.right) / 2, y = (last.top + last.bottom) / 2;
+            return y < box.bottom - 2 && last.right <= box.right && el.contains(document.elementFromPoint(x, y)) ? true : sign;
+          })]).toEqual([where, title, true]);
+        }
+        const boxes = await page.locator(".rule :is(.rule-item, .rule-more, .rule-free)").evaluateAll((all) => all.map((el) => ({ what: el.textContent, ...el.getBoundingClientRect().toJSON() })));
+        for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1))
+          expect([where, a.what, b.what, a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1]).toEqual([where, a.what, b.what, true]);
+        await close();
+      }))));
+    }, 90000);
+
+  const screens = [[320, 400], [320, 568], [390, 844], [1280, 768]] as const;
+  for (const no of ["refuse", "stale"] as const) {
+    test(`a refused drag is painted above the dock and goes again: ${no}`, async () => {
+      await Promise.all(screens.map(async ([width, height]) => {
+        const { page, close } = await show({ twice: true, letters: "own", height, more: [["Task", "11:30", 15]] }, width, "reduce");
+        const where = [no, width, height];
+        await block(page, "Task").waitFor();
+        await bring(page, "Task", width === 1280 ? 300 : 100);
+        await page.evaluate((no) => { (window as Win).state[no] = "validation"; }, no);
+        const it = await hand(page, "Task", "finger");
+        await it.move(it.y + (width === 1280 ? 170 : 120));
+        await it.drop();
+        const float = page.locator(".rule-refused");
+        await seen(float.getByRole("alert")).toBeVisible();
+        await frames(page);
+        expect([where, await painted(page, ".rule-refused .rule-word", "words")]).toEqual([where, true]);
+        const again = float.getByRole("button", { name: "Reload" });
+        if (no === "stale") {
+          expect([where, await painted(page, ".rule-refused button", "control")]).toEqual([where, true]);
+          // The focus is not lost when the word goes.
+          if (width !== 390) await again.focus();
+        } else await seen(again).toHaveCount(0);
+        const pane = await seenPage(page), box = (await float.locator(".rule-word").boundingBox())!;
+        expect([where, box.y >= pane.top && box.y + box.height <= pane.bottom]).toEqual([where, true]);
+        if (width === 390 && no === "stale") await again.click();
+        else {
+          await page.clock.runFor(8100);
+          await seen(float).toHaveCount(0);
+          const upper = page.locator("#flow-error button");
+          if (no === "stale") await seen(upper).toBeFocused(); else await upper.focus();
+          await frames(page);
+          expect([where, "the upper one", await painted(page, "#flow-error button", "control")]).toEqual([where, "the upper one", true]);
+          await page.evaluate((no) => { (window as Win).state[no] = undefined; }, no);
+          await page.keyboard.press("Enter");
+        }
+        await seen(page.locator("#flow-error")).toHaveCount(0);
+        await block(page, "Task").waitFor();
+        await idle(page);
+        expect(await page.evaluate(() => (window as Win).row("Task"))).toBe("11:30-11:45");
+        await close();
+      }));
+    }, 60000);
+
+    test(`the time form says its own failure in itself: ${no}`, async () => {
+      await Promise.all(screens.map(async ([width, height]) => {
+        const { page, button, close } = await show({ twice: true, letters: "own", height, more: crowd }, width, "reduce");
+        const where = [no, width, height];
+        await block(page, "Task").waitFor();
+        await bring(page, "Task", 100);
+        await page.evaluate((no) => { (window as Win).state[no] = "validation"; }, no);
+        await button("Move Task").focus();
+        await page.keyboard.press("Enter");
+        const form = page.getByRole("dialog", { name: "Move Task" });
+        await form.getByLabel("New start").fill("13:00");
+        await page.keyboard.press("Enter");
+        const word = form.getByRole("alert");
+        await seen(word).toBeVisible();
+        await seen(page.locator(".rule-refused")).toHaveCount(0);
+        await frames(page);
+        expect([where, await painted(page, ".rule-form [role=alert] .rule-word", "words")]).toEqual([where, true]);
+        // It stays, and so do the words in the field.
+        await page.clock.runFor(9000);
+        await seen(word).toBeVisible();
+        await seen(form.getByLabel("New start")).toHaveValue("13:00");
+        await form.getByLabel("New start").evaluate((el) => el.scrollIntoView({ block: "center" }));
+        expect([where, await painted(page, ".rule-form input", "control")]).toEqual([where, true]);
+        expect(await word.evaluate((el) => !!(el.compareDocumentPosition(el.closest("form")!.querySelector("button[type=submit]")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+        if (no === "stale") {
+          const again = word.getByRole("link", { name: "Reload" });
+          await again.scrollIntoViewIfNeeded();
+          expect([where, await painted(page, ".rule-form a", "control")]).toEqual([where, true]);
+          await again.focus();
+          await page.evaluate(() => { (window as Win).state.stale = undefined; });
+          await page.keyboard.press("Enter");
+          await seen(page.locator("#flow-error")).toHaveCount(0);
+          await seen(form).toHaveCount(0);
+        } else {
+          // A new try takes the word away. Closing does too.
+          await page.keyboard.press("Escape");
+          await seen(form).toHaveCount(0);
+          await button("Move Task").press("Enter");
+          await seen(form.getByRole("alert")).toHaveCount(0);
+          await page.evaluate(() => { (window as Win).state.refuse = undefined; });
+          await form.getByLabel("New start").fill("13:00");
+          await form.getByRole("button", { name: "Move time" }).click();
+          await seen(form).toHaveCount(0);
+        }
+        await block(page, "Task").waitFor();
+        await idle(page);
+        expect([where, await page.evaluate(() => (window as Win).row("Task"))]).toEqual([where, no === "stale" ? "11:30-11:45" : "13:00-13:15"]);
+        await close();
+      }));
+    }, 60000);
+  }
+
+  test("every control of Today is reached by the keyboard and seen on a small screen with large letters", async () => {
+    const states = [{}, { mood: 1, message: true }, { empty: true }, { message: true, more: crowd }];
+    const lost: unknown[] = [];
+    await Promise.all(states.flatMap((state) => [400, 568].map(async (height) => {
+      const { page, close } = await show({ ...state, twice: true, height, letters: "own" }, 320, "reduce");
+      await page.locator(".coach-says").waitFor();
+      if ("message" in state) await page.getByText(state.mood ? "The coach left you a message" : "Good morning.").first().waitFor();
+      const all = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".content :is(button, input, a[href])")].filter((el) => el.checkVisibility({ visibilityProperty: true }) && el.getAttribute("aria-hidden") !== "true" && !el.matches("[tabindex='-1']")).length);
+      const reached = new Set<number>();
+      for (let i = 0; i < all + 25; i++) {
+        await page.keyboard.press("Tab");
+        const at = await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement;
+          const every = [...document.querySelectorAll<HTMLElement>(".content :is(button, input, a[href])")];
+          if (!el.closest(".content") || el.matches(".content")) return null;
+          const b = el.getBoundingClientRect(), x = (b.left + b.right) / 2;
+          // Of a control that is higher than the page some place is enough.
+          const seenAt = [0.5, 0.25, 0.75].some((part) => { const top = document.elementFromPoint(x, b.top + b.height * part); return !!top && (el.contains(top) || top.contains(el)); });
+          return { n: every.indexOf(el), name: el.getAttribute("aria-label") ?? el.textContent, seen: seenAt, inside: b.left >= -1 && b.right <= innerWidth + 1 };
+        });
+        if (!at) { if (reached.size >= all) break; continue; }
+        reached.add(at.n);
+        if (!at.seen || !at.inside) lost.push([height, JSON.stringify(state).slice(0, 40), at.name, at.seen, at.inside]);
+      }
+      if (reached.size < all) lost.push([height, JSON.stringify(state).slice(0, 40), `reached ${reached.size} of ${all}`]);
+      await close();
+    })));
+    expect(lost).toEqual([]);
+  }, 90000);
 
   test("a refused move says so above the dock, where the person looks", async () => {
     await Promise.all(([[390, "refuse"], [360, "stale"], [1280, "refuse"], [1280, "stale"]] as const).map(async ([width, no]) => {

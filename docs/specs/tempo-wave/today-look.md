@@ -49,7 +49,8 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 - **What the lifted card shows is what is saved.** Each move and each scroll draws the new time at once; letting go only takes what was drawn. While a hand has a card the day stays as it was drawn, and the browser may not use the ruler as its scroll anchor.
 - **While a card is lifted** a pill says its time over the visible page: at the bottom, or at the top when the hand is low. It and the word about a refused move lie in the page's own grid row (`Float`), so they always end above the dock. Escape ends the lift wherever the focus is.
 - **The time form** hangs on the lower edge of the page under 720 pixels, else beside the handle, always whole. It names its card.
-- **The height of a card** is read from a real copy of it with the same words, once for each size and kind of letters.
+- **The height of a card** is read from a real copy of it, once for each size and kind of letters. The card and the copy take their words from one function (`saysOf`), so "tomorrow 0:00" counts too.
+- **A refused time** is said where the person is: after a drag at the bottom above the dock, for eight seconds; from the time form inside the form, until the next try or until it closes. About another tab both have Reload. No word floats longer than eight seconds.
 - **What is said about a drag** stands in the room of the hint: above the rule, and on a phone under its first part.
 - **One list that fails** says so in its own place (`Safe.tsx` round messages and habits, and a check of the answer in `Habits.tsx`). The rest of Today stays.
 

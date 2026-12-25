@@ -1,6 +1,7 @@
 import { ChevronsUpDown } from "lucide-react";
 import { createPortal, flushSync } from "react-dom";
 import { type CSSProperties, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Button as LinkButton } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { reason } from "@/lib/insforge/flow/contract";
 import { type calendar, minutes } from "@/lib/insforge/flow/dates";
@@ -34,6 +35,14 @@ const isLong = (title: string) => Array.from(title.trim()).length > 12;
 /** What a card says about itself besides its time. */
 const stateOf = (item: { status?: RuleItem["status"]; now?: boolean; over?: boolean }) =>
   item.status === "done" ? "Done" : item.status === "skipped" ? "Skipped" : item.now ? "now" : item.over ? "over" : null;
+
+/** The time as a card writes it, and what it says after it. The card and its hidden copy both take it from here. */
+function saysOf(item: RuleItem & { now?: boolean; over?: boolean }, dates: ReturnType<typeof words>, start = item.start) {
+  const range = dates.range(start, start + item.end - item.start);
+  const today = range.startsWith("today ");
+  const source = item.kind === "event" ? "from your calendar" : null;
+  return { today, range: today ? range.slice(6) : range, state: stateOf(item), source };
+}
 
 function useClock() {
   const [now, set] = useState(Date.now);
@@ -164,15 +173,14 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, 
     }
     return lines;
   };
-  // A time that is as wide as times get, so a card keeps its height while it is dragged.
-  const time = words(cal.timeZone).time(cal.at(day, "12:45"));
+  const dates = words(cal.timeZone);
   // Measured once for each size of the page and each kind of letters.
-  const cache = useRef(new WeakMap<typeof size, Map<string, { name: number; range: number; one: number; high: number }>>());
+  const cache = useRef(new WeakMap<typeof size, Map<string, { name: number; range: number; high: number }>>());
   const known = cache.current.get(size) ?? new Map();
   cache.current.set(size, known);
   /** A real copy of a card, in the same place, width and letters, with these words. It is gone again before anything is drawn. */
-  function copy(title: string, text: string) {
-    const key = title + "\n" + text;
+  function copy(title: string, text: string, how: "stack" | "whole" | "half" = "stack") {
+    const key = [how, title, text].join("\n");
     const card = known.has(key) ? null : rule.current?.querySelector<HTMLElement>(".rule > .rule-item");
     if (card) {
       const twin = card.cloneNode(true) as HTMLElement;
@@ -180,8 +188,8 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, 
       const small = twin.querySelector<HTMLElement>(".rule-open small");
       twin.removeAttribute("data-move-id");
       twin.querySelector(".struck svg")?.remove();
-      Object.assign(twin.dataset, { stack: "true", longName: String(isLong(title)), line: "false", low: "false", lifted: "false", kind: "block", state: "planned" });
-      twin.style.cssText = "top:0;height:auto;visibility:hidden;--lane:0;--lanes:1";
+      Object.assign(twin.dataset, { stack: String(how === "stack"), longName: String(isLong(title)), line: "false", low: "false", lifted: "false", kind: "block", state: "planned" });
+      twin.style.cssText = "top:0;height:auto;visibility:hidden;--lane:0;--lanes:" + (how === "half" ? 2 : 1);
       if (name && small) {
         const words = document.createElement("span");
         words.textContent = text;
@@ -192,24 +200,27 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, 
         // The same words in one line.
         twin.querySelector<HTMLElement>(".rule-open")?.style.setProperty("white-space", "nowrap");
         const wide = (el: HTMLElement) => el.getBoundingClientRect().width;
-        const range = wide(words);
-        words.textContent = time;
-        known.set(key, { name: wide(name), range, one: wide(words), high });
+        known.set(key, { name: wide(name), range: wide(words), high });
         twin.remove();
       }
     }
     return known.get(key);
   }
-  function needs(item: Timed) {
+  function needs(item: Timed, height: number) {
     if (!size.ready || size.inner <= 0) return;
-    const range = `${time} – ${time}`;
-    const state = stateOf(item);
-    const plain = copy(item.title, range);
-    if (!plain) return;
-    const beside = size.inner - 8 - plain.one;
-    // Room for the whole time of a lifted card, and for the name. Of a long one the beginning is enough.
-    if (plain.range <= size.inner && beside >= (isLong(item.title) ? Math.min(plain.name, size.letter * 6) : plain.name)) return;
-    return (state ? copy(item.title, `${range} · ${state}`) ?? plain : plain).high / size.unit;
+    const { range, state, source } = saysOf(item, dates);
+    const stacked = copy(item.title, state ? `${range} · ${state}` : range);
+    const time = copy(item.title, range);
+    const one = copy(item.title, state ?? dates.time(item.start));
+    if (!stacked || !time || !one) return;
+    const beside = size.inner - 8 - one.range;
+    // Room for the whole time, and for the name. Of a long one the beginning is enough.
+    if (time.range <= size.inner && beside >= (isLong(item.title) ? Math.min(one.name, size.letter * 6) : one.name)) {
+      // A high card writes everything. It must hold it, else it is written shorter.
+      const all = height < 72 ? undefined : copy(item.title, [range, state, source].filter(Boolean).join(" · "), "whole");
+      if (!all || all.high <= height * size.unit + 2) return;
+    }
+    return stacked.high / size.unit;
   }
   function freeNeeds(ms: number) {
     if (!size.freeFont || size.free <= 0) return;
@@ -217,11 +228,17 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, 
     if (width("Free", size.freeFont) + 8 + width(text, size.freeSmall) <= size.free) return;
     return ((1 + linesOf(text, size.freeSmall, size.free)) * size.unit * 17 * 1.4 + 14) / size.unit;
   }
-  const fits = (title: string, height: number, line = false) => {
+  const fits = (title: string, height: number, line = false, item?: Timed) => {
     const pen = size.font && (line || size.room >= 60) && document.createElement("canvas").getContext("2d");
     if (!pen) return false;
     pen.font = size.font;
-    if (!line && width(time, size.small) > size.room) return false;
+    if (item) {
+      const { range, state } = saysOf(item, dates);
+      const short = state ?? dates.time(item.start);
+      if (width(short, size.small) > size.room) return false;
+      const real = copy(title, height < 90 ? short : state ? `${range} · ${state}` : range, "half");
+      if (real && real.high > height * size.unit + 2) return false;
+    }
     if (line) return pen.measureText(title.trim()).width <= size.whole;
     const blank = pen.measureText(" ").width;
     let lines = 1;
@@ -261,6 +278,32 @@ function backTo(id: string) {
   watch.observe(fields, { attributeFilter: ["disabled"] });
 }
 
+type Problem = "stale" | "refused";
+/** Why a time was not saved, and the way on. */
+function Refusal({ problem, inForm = false }: { problem: Problem; inForm?: boolean }) {
+  const { reload } = useFlow();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (inForm) box.current?.scrollIntoView({ block: "nearest" });
+  }, [inForm]);
+  return (
+    <div ref={box} role="alert" className="rule-problem">
+      <p className="rule-word">
+        {problem === "stale" ? "The time changed in another tab. Reload to see the new time." : "Not moved. The new time could not be saved."}
+      </p>
+      {problem === "stale" && (inForm ? (
+        // The page is switched off until it is loaded again, and every button of the form with it. A link is not.
+        <LinkButton asChild variant="link" size="touch">
+          <a href={location.pathname} onClick={(e) => {
+            e.preventDefault();
+            reload?.();
+          }}>Reload</a>
+        </LinkButton>
+      ) : <Button onClick={reload}>Reload</Button>)}
+    </div>
+  );
+}
+
 /** A new start, and where its card stands while it is dragged: pixels under the top of its own ruler. */
 type Lift = { start: number; y: number } | undefined;
 
@@ -288,7 +331,13 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
     drag.current.stop();
     holding(false);
   }, [holding]);
-  const [editing, edit] = useState(false);
+  const [editing, setEditing] = useState(false);
+  /** Why the typed time was not saved. The form says it itself, until the next try or until it closes. */
+  const [problem, explain] = useState<Problem | null>(null);
+  const edit = (on: boolean) => {
+    explain(null);
+    setEditing(on);
+  };
   const narrow = useNarrow();
   // On a phone the form hangs on the lower edge of the visible page, whatever the card looks like. Else on the handle.
   const anchor = useRef({
@@ -352,12 +401,22 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
     const day = cal.date(item.start);
     return cal.time(start) === time && cal.date(start) === day ? start : cal.at(day, time);
   }
+  const why = (error: unknown): Problem => (reason(error) === "stale" ? "stale" : "refused");
   const send = (start: number) =>
     move(item, start).catch((error) => {
       lift(undefined);
-      report(reason(error) === "stale" ? "stale" : "refused");
+      report(why(error));
       throw error;
     });
+  async function sendTyped(time: string) {
+    explain(null);
+    try {
+      await move(item, typed(time));
+    } catch (error) {
+      explain(why(error));
+      throw error;
+    }
+  }
   function finish() {
     edit(false);
     report("moved");
@@ -482,9 +541,10 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
         <Form
           label="Move time"
           after={finish}
-          submit={async (data) => send(typed(value(data, "start")))}
+          submit={(data) => sendTyped(value(data, "start"))}
         >
           <Field type="time" name="start" required label="New start" defaultValue={cal.time(item.start)} />
+          {problem && <Refusal problem={problem} inForm />}
         </Form>
       </PopoverContent>
     </Popover>
@@ -518,12 +578,9 @@ function Item({ item, cal, open, move, report, holding, line, low, brief, half, 
   const to = lifted.hand || lifted.rows === rows ? lifted.to : undefined;
   const dates = words(cal.timeZone);
   const start = to?.start ?? item.start;
-  const range = dates.range(start, start + item.end - item.start);
-  const state = stateOf(item);
-  const source = item.kind === "event" ? "from your calendar" : null;
+  const { today, range, state, source } = saysOf(item, dates, start);
   const seen = brief ? state : [state, source].filter(Boolean).join(" · ");
   const said = [state, source].filter(Boolean).join(" · ") || "Planned";
-  const today = range.startsWith("today ");
   const short = line || half;
   return (
     <div
@@ -545,7 +602,7 @@ function Item({ item, cal, open, move, report, holding, line, low, brief, half, 
           {/* The rule shows the time by its place. A screen reader always gets the whole time. */}
           <span className={short && !to ? "sr-only" : undefined}>
             {today && <span className="sr-only">today </span>}
-            {today ? range.slice(6) : range}
+            {range}
           </span>
           {seen && !short && <span aria-hidden="true"> · {seen}</span>}
           <span className="sr-only"> · {said}</span>
@@ -553,7 +610,7 @@ function Item({ item, cal, open, move, report, holding, line, low, brief, half, 
         </small>
       </Button>
       {/* The same words as on the card, where they can always be read and never under the hand. The card says them to a screen reader. */}
-      {lifted.hand && <Float top={lifted.hand === "low"}><b className="rule-pill" aria-hidden="true">{today ? range.slice(6) : range}</b></Float>}
+      {lifted.hand && <Float top={lifted.hand === "low"}><b className="rule-pill" aria-hidden="true">{range}</b></Float>}
       {move && (
         <MoveHandle
           item={item}
@@ -698,8 +755,12 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   const [said, say] = useState<{ what: Told }>({ what: null });
   const told = said.what;
   useEffect(() => {
-    if (!said.what || said.what === "stale") return;
-    const timer = setTimeout(() => say({ what: null }), 8000);
+    if (!said.what) return;
+    const timer = setTimeout(() => {
+      // Its Reload button goes with it. A focus on it goes on to the same button at the top.
+      if (document.activeElement?.closest(".rule-refused")) document.querySelector<HTMLElement>("#flow-error button")?.focus();
+      say({ what: null });
+    }, 8000);
     return () => clearTimeout(timer);
   }, [said]);
   const column = useOneColumn();
@@ -743,10 +804,9 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   return (
     <div className="rule-day" data-parts={split}>
       {!split && hint}
-      {told === "stale" && failure === "stale" && (
-        <Float className="rule-refused"><p role="alert">The time changed in another tab. Reload to see the new time.</p></Float>
+      {((told === "stale" && failure === "stale") || told === "refused") && (
+        <Float className="rule-refused"><Refusal key={told} problem={told} /></Float>
       )}
-      {told === "refused" && <Float className="rule-refused"><p role="alert">Not moved. The new time could not be saved.</p></Float>}
       {!split && before}
       <div className="rule-parts" ref={places}>
         {parts.map((part, i) => (
