@@ -410,11 +410,14 @@ export function sameCaptureThing(
   cal: Cal = utc
 ) {
   if (marksConflict(marksOf(a, payloadA, cal), marksOf(b, payloadB, cal))) return false;
-  if (!latinOnly(a) || !latinOnly(b)) return collapse(a) === collapse(b);
+  // Match before compacting spaces. A sign attached on the left stays there (2€ 30).
+  // A separated sign belongs to the next number if there is one (2 €30 or 2 € 30).
+  const amount = /(?:\p{Sc} *|[+−-])?\p{N}+(?:[.,:/-]\p{N}+)*(?:\p{Sc}| +\p{Sc}(?! *\p{N}))?/gu;
+  const compact = (value: string) => value.replaceAll(" ", "");
+  if (!latinOnly(a) || !latinOnly(b))
+    return collapse(a).replace(amount, compact) === collapse(b).replace(amount, compact);
   // Keep the order and separators of quantities, dates, prices and times even when words move.
-  const numbers = (s: string) =>
-    s.replace(/(\p{Sc}) +(?=\p{N})/gu, "$1").replace(/(\p{N}) +(?=\p{Sc})/gu, "$1")
-      .match(/[\p{Sc}+−-]?\p{N}+(?:[.,:/-]\p{N}+)*\p{Sc}?/gu)?.join(" ");
+  const numbers = (s: string) => s.match(amount)?.map(compact).join(" ");
   if (numbers(a) !== numbers(b)) return false;
   const tokens = (s: string) =>
     collapse(s)
