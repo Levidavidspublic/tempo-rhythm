@@ -61,8 +61,8 @@ test("drag snaps to quarter hours and a tap leaves the time alone", () => {
 test("small mode offers three gentle starts even with an empty list", () => {
   for (const titles of [[], ["First", "Second", "Third", "Fourth"]]) {
     const html = renderToStaticMarkup(createElement(SmallSteps, { titles, doneKeys: [], onStep: () => {} }));
-    expect(html.match(/<li>/g)).toHaveLength(3);
-    expect(html.match(/type="checkbox"/g)).toHaveLength(3);
+    expect(html.match(/<li[ >]/g)).toHaveLength(3);
+    expect(html.match(/role="checkbox"/g)).toHaveLength(3);
     expect(html).not.toMatch(/Fourth|overdue|behind/i);
     if (titles.length) expect(html).toContain("First");
   }
@@ -101,10 +101,10 @@ test("general steps show today's saved completion only on the matching line", ()
   const html = renderToStaticMarkup(createElement(SmallSteps, {
     titles: [], doneKeys: ["Rest your eyes for a moment"], onStep: () => {},
   }));
-  const lines = html.split("<li>").slice(1);
-  expect(lines[1]).toContain("checked");
+  const lines = html.split(/<li[ >]/).slice(1);
+  expect(lines[1]).toContain('aria-checked="true"');
   expect(lines[1]).toContain("Done for today");
-  expect(lines[0] + lines[2]).not.toMatch(/checked|Done for today/);
+  expect(lines[0] + lines[2]).not.toMatch(/aria-checked="true"|Done for today/);
 });
 
 test("stuck asks once for this task and keeps only one timed action", async () => {

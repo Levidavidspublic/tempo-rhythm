@@ -210,6 +210,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const [dial, set] = useState(settings?.dial ?? 5);
   const drafts = useContext(Drafts);
   const [text, draft] = useState(() => drafts?.pages.get(storageKey)?.body ?? "");
+  const [actionSaved, savedAction] = useState(false);
   const [proposal, review] = useState("");
   const [panel, setPanel] = useState(id && !mock ? "step" : "");
   const [returnToStep, resume] = useState(false);
@@ -244,6 +245,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const [ids, renew] = useState<string[]>([]);
   const [storageError, warn] = useState(false);
   function write(value: string) {
+    savedAction(false);
     draft(value);
     review("");
     if (!drafts) return;
@@ -358,6 +360,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     },
                     () => {
                       write("");
+                      savedAction(true);
                       show("");
                     }
                   )
@@ -420,7 +423,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   return (
     <UniversalChat
       embedded
-      coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError }}
+      coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError, actionSaved }}
       help={() => help}
       cards={(state) => <Cards {...state} />}
     />
