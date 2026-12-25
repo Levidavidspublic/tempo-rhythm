@@ -905,11 +905,16 @@ beforeAll(async () => {
               import { Drafts, openDrafts } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/Pages.tsx"))};
               const cal = calendar("Asia/Jerusalem");
               const run = async (write, after) => {
-                try { await write(); after?.(); } catch {}
+                try {
+                  await write();
+                  after?.();
+                  document.body.dataset.write = "saved";
+                } catch { document.body.dataset.write = "failed"; }
               };
               const view = {
-                cal, day: cal.date(), run, go() {}, screen: "dump", mock: false,
-                create: async () => "", client: {}, uid: "owner",
+                cal, day: cal.date(), run, go() { root.render(createElement("h1", null, "Tasks")); },
+                screen: "dump", mock: false, create: async () => "", uid: "owner",
+                client: { addPlan: async (_, rows) => rows.map((row) => row.id) },
               };
               const root = createRoot(document.querySelector("main"));
               const drafts = openDrafts("owner");
@@ -919,6 +924,10 @@ beforeAll(async () => {
               );
               window.addEventListener("clock-tick", render);
               window.hasCaptureDraft = () => !!drafts.capture;
+              const tasks = document.createElement("button");
+              tasks.textContent = "Tasks";
+              tasks.onclick = view.go;
+              document.body.append(tasks);
               render();
             `,
           }));
@@ -983,7 +992,9 @@ async function openCaptureScreen(
     if (request.url() !== `${captureOrigin}/api/flow/capture` || request.method() !== "POST")
       return route.abort();
     const body = request.postDataJSON() as { op: string; text?: string; id?: string; payload?: { title?: string; description?: string } };
-    if (body.op === "waiting") return route.fulfill({ json: { proposals: pending, already: [] } });
+    if (body.op === "waiting") return route.fulfill({
+      json: { proposals: pending.filter((p) => p.status === "pending").slice(-200), already: [] },
+    });
     if (body.op === "undoable") return route.fulfill({ json: { proposals: [] } });
     if (body.op === "split") {
       if (splitStatus !== 200) return route.fulfill({ status: splitStatus, json: { error: "unavailable" } });
@@ -1514,3 +1525,140 @@ test("review 4: a busy page restores typed words over a changed waiting card wit
     await page.close();
   }
 }, 15000);
+
+const pricePairs: [string, string, boolean][] = [
+  ["deposit 30€-40€ plumber", "deposit 30 €-40 € plumber", true],
+  ["200$-300$", "200 $-300 $", true],
+  ["200$-300", "200 $-300", true],
+  ["30₪-40₪", "30 ₪-40 ₪", true],
+  ["לתקן 30₪-40₪ היום", "לתקן 30 ₪-40 ₪ היום", true],
+  ["30€–40€", "30 €–40 €", true],
+  ["30€−40€", "30 €−40 €", true],
+  ["30-40", "30–40", true],
+  ["30-40", "30−40", true],
+  ["30€-40€", "30€-41€", false],
+  ["30€-40€", "30$-40$", false],
+  ["-5 €", "-5€", true],
+  ["-5 €", "5 €", false],
+  ["pay −5 €", "pay 5 €", false],
+  ["pay –5 €", "pay 5 €", false],
+  ["pay (-5€)", "pay (5€)", false],
+  ["rent March 1 $900", "rent March 1: $900", true],
+  ["buy 2 €30 tickets", "buy 2€ 30 tickets", false],
+  ["$ 900", "$900", true],
+  ["900 €", "900€", true],
+  ["לשלם ₪ 900 היום", "לשלם ₪900 היום", true],
+  ["$ 15 and 30 €", "$15 and 30€", true],
+  ["$10 €20", "$ 10, € 20", true],
+  ["row 2 €30 seat 4", "row 2: € 30 seat 4", true],
+  ["row 2 €30 4", "row 2€ 30 4", false],
+  ["2 € 30", "2€ 30", true],
+  ["2 € 30", "2 €30", true],
+  ["2€ 30", "2 €30", false],
+  ["buy 900€ 2 tickets", "buy 900 € 2 tickets", true],
+  ["pay 30€ 1 March", "pay 30 € 1 March", true],
+  ["900₪ 1 March", "900 ₪ 1 March", true],
+  ["pay 30$ 2027-01-06", "pay 30 $ 2027-01-06", true],
+  ["לשלם 30₪ 12:45", "לשלם 30 ₪ 12:45", true],
+  ["dentist 15.30", "dentist 16.30", false],
+  ["dentist on 3/1", "dentist on 1/3", false],
+  ["pay $3.15", "pay $15.3", false],
+  ["buy 2 pens and 3 books", "buy 3 pens and 2 books", false],
+  ["pay Sam 30€", "pay Sam 30$", false],
+  ["pay $30 to Sam", "pay Sam $30", true],
+  ["call Dana at 15:30", "15:30 call Dana", true],
+];
+for (const [a, b, same] of pricePairs) {
+  test(`price pair: ${a} ${same ? "matches" : "differs from"} ${b}`, () => {
+    expect(sameCaptureThing(a, b)).toBe(same);
+    expect(sameCaptureThing(b, a)).toBe(same);
+  });
+}
+
+for (const succeeds of [true, false]) {
+  test(`leaving for Tasks before the reply ${succeeds ? "clears a saved edit" : "keeps a failed edit"}`, async () => {
+    const page = await editForReload();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      await page.route("**/api/flow/capture", async (route) => {
+        if (route.request().postDataJSON().op !== "proposals.accept") return route.fallback();
+        await held;
+        return succeeds ? route.fallback() : route.fulfill({ status: 503, json: { error: "unavailable" } });
+      });
+      await page.getByRole("button", { name: "Save and accept" }).click();
+      await page.getByRole("button", { name: "Tasks", exact: true }).click();
+      await page.getByRole("heading", { name: "Tasks" }).waitFor();
+      expect(await draftKept(page)).toBe(true);
+      release();
+      await see(page.locator("body")).toHaveAttribute("data-write", succeeds ? "saved" : "failed");
+      expect(await draftKept(page)).toBe(!succeeds);
+      if (!succeeds) {
+        await revisit(page);
+        await see(page.getByLabel("Title")).toHaveValue("שכר דירה €900");
+      }
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 15000);
+}
+
+test("Add to plan after a half load clears the box but keeps the separate card edit", async () => {
+  const page = await editForReload();
+  try {
+    const box = page.getByLabel("What’s on your mind?");
+    await box.fill("Call Dana");
+    let fail = true;
+    await page.route("**/api/flow/capture", async (route) => {
+      if (fail && route.request().postDataJSON().op === "undoable") {
+        fail = false;
+        return route.fulfill({ status: 503, json: { error: "unavailable" } });
+      }
+      return route.fallback();
+    });
+    await revisit(page);
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+    await page.getByRole("button", { name: "Review tasks" }).click();
+    await page.getByRole("button", { name: "Add to plan (1)" }).click();
+    await page.getByRole("heading", { name: "Tasks" }).waitFor();
+    expect(await draftKept(page)).toBe(true);
+    await revisit(page);
+    await see(box).toHaveValue("");
+    await see(page.getByLabel("Title")).toHaveValue("שכר דירה €900");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await see(page.getByRole("button", { name: "Edit" })).toBeVisible();
+    expect(await draftKept(page)).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 15000);
+
+test("209 waiting cards show a lower bound until replies and reload reveal the oldest nine", async () => {
+  const page = await openCaptureScreen(390, 200, undefined, {
+    now: boundary + 60000,
+    cards: Array.from({ length: 209 }, (_, i) => [`Earlier ${i}`, boundary - 209 + i]),
+  });
+  try {
+    const fold = page.locator("details.capture-from-before");
+    const summary = fold.locator("summary");
+    await see(summary).toHaveText("From before (200 or more)");
+    await see(page.getByText(/older cards.*answer.*reload/i)).toBeVisible();
+    await see(page.locator('output[aria-live="polite"]')).toContainText("200 or more");
+    await see(fold.locator("h3").first()).toHaveText("Earlier 9");
+    await summary.press("Enter");
+    for (let i = 1; i <= 10; i++) {
+      await fold.getByRole("button", { name: "Accept", exact: true }).first().click();
+      await see(summary).toHaveText(`From before (${200 - i} or more)`);
+    }
+    await revisit(page);
+    await see(summary).toHaveText("From before (199)");
+    await see(page.getByText(/older cards.*answer.*reload/i)).toHaveCount(0);
+    await see(fold.locator("h3")).toHaveCount(199);
+    expect((await fold.locator("h3").allTextContents()).slice(0, 9)).toEqual(
+      Array.from({ length: 9 }, (_, i) => `Earlier ${i}`)
+    );
+  } finally {
+    await page.close();
+  }
+}, 30000);
