@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { request } from "@/lib/habits/client";
-import { recall, touch as remember } from "@/lib/habits/recent";
+import { recall, type Tap, tap, touch as remember } from "@/lib/habits/recent";
 import { action, needsCheck, countLabel, goal, isSmall, opensAgain, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -13,8 +13,8 @@ import { HabitForm } from "./HabitForm";
 import { Progress, Week } from "./History";
 import "../flow/areas/habits.css";
 
-/** After a save: asks the server for its day, and remembers the habit under that day. */
-type Touch = (id: string) => Promise<void>;
+/** Called at the tap. What it returns is called after the save: it remembers the habit under the server's day. */
+type Touch = () => (id: string) => Promise<void>;
 
 function HabitRow({ habit, day, record, select, selected }: {
   habit: Habit; day: string; record: RecordAction; select?: () => void; selected?: boolean;
@@ -51,8 +51,10 @@ function Removed({ item, detail, touch }: {item: Journal["removed"][number]; det
     <div className="line">
       <output><bdi>{item.name}</bdi> removed.</output>
       <Button aria-label={"Undo removing " + item.name}
-        onClick={() => run(() => request("restore", {id:item.id,version:item.version}).then(() => touch(item.id)),
-          () => { if (detail) go("habits"); })}>Undo</Button>
+        onClick={() => {
+          const saved = touch();
+          run(() => request("restore", {id:item.id,version:item.version}).then(() => saved(item.id)), () => { if (detail) go("habits"); });
+        }}>Undo</Button>
       {detail && <To screen="habits">Back to habits</To>}
     </div>
   );
@@ -115,7 +117,7 @@ function Detail({ habit, data, record, simple, touch, choose }: {
 }
 
 const nothing = () => {};
-function Overview({ data, record, simple, recent = null, touch = async () => {}, choose = nothing }: {
+function Overview({ data, record, simple, recent = null, touch = () => async () => {}, choose = nothing }: {
   data: Journal; record: RecordAction; simple: boolean; recent?: string | null; touch?: Touch; choose?: (id: string) => void;
 }) {
   const { prefs, screen, id } = useFlow();
@@ -216,31 +218,30 @@ function JournalScreen() {
   const { rows, screen, uid } = useFlow();
   const [data, set] = useState<Journal>();
   const latest = useRef<Journal>(undefined);
-  // The order of the taps, not of the answers: a late answer never replaces a later touch.
-  const taps = useRef(0);
-  const kept = useRef(0);
-  const keep = useCallback((now: Journal, id: string, tap = ++taps.current) => {
-    if (tap < kept.current) return;
-    kept.current = tap;
-    remember(tabSessionStore(), uid, now, id);
-  }, [uid]);
-  const choose = useCallback((id: string) => { if (latest.current) keep(latest.current, id); }, [keep]);
+  const tapNow = useCallback(() => tap(uid, latest.current?.seen ?? null), [uid]);
+  const choose = useCallback((id: string) => {
+    if (latest.current) remember(tabSessionStore(), latest.current, id, tapNow());
+  }, [tapNow]);
   const [error, report] = useState("");
   const sequence = useRef(0);
-  const refresh = useCallback(async (touched?: string, tap?: number) => {
+  const refresh = useCallback(async (touched?: string, at?: Tap) => {
     const n = ++sequence.current;
     try {
       const next = await request<Journal>("list");
-      if (touched) keep(next, touched, tap);
+      if (touched && at) remember(tabSessionStore(), next, touched, at);
       if (sequence.current !== n) return;
       latest.current = next;
       set(next);
     } catch {
       // The save itself was answered, so its habit counts under the last day known.
-      if (touched && latest.current) keep(latest.current, touched, tap);
+      if (touched && at && latest.current) remember(tabSessionStore(), latest.current, touched, at);
       if (sequence.current === n) report("Could not load habits. Try again.");
     }
-  }, [keep]);
+  }, []);
+  const touch: Touch = () => {
+    const at = tapNow();
+    return id => refresh(id, at);
+  };
   useEffect(() => {
     // A Today snapshot without habits already has everything the strip needs.
     // A new Workspace snapshot follows an add, edit or mood change.
@@ -260,7 +261,7 @@ function JournalScreen() {
     if (op === "start") return choose(h.id);
     // A choice for the day is no touch: it wins by itself.
     const touched = op === "keep" || op === "show" ? undefined : h.id;
-    const tap = ++taps.current;
+    const at = tapNow();
     const date = String(args?.date ?? data.day);
     const payload = {id:h.id,version:h.version,request:uuid(),date,seen:h.history[date]?.seen,...args};
     const key = h.id + ":" + date;
@@ -275,7 +276,7 @@ function JournalScreen() {
         let result = await request<Reply>(op,{...payload, today:date===data.day});
         if (result.newDay) {
           // An Undo ends here. Another tap still has to be saved under the new day.
-          await refresh(op === "undo" ? touched : undefined, tap);
+          await refresh(op === "undo" ? touched : undefined, at);
           if (op === "undo") {
             report("A new day has started. The previous day is unchanged.");
             return;
@@ -284,7 +285,7 @@ function JournalScreen() {
         }
         receipt.seen = result.seen;
         report("");
-        await refresh(touched, tap);
+        await refresh(touched, at);
         after?.();
       } catch (e) {
         report(reason(e)==="stale" ? "This changed in another tab. Check the latest entry and try again." :
@@ -298,7 +299,7 @@ function JournalScreen() {
   if (screen === "today" && !rows.habits.length) return <p>Add a habit to see it here.</p>;
   return <>
     {error && <div role="alert">{error} <Button onClick={() => { report(""); void refresh(); }}>Reload</Button></div>}
-    {data ? <Overview data={data} record={record} simple={false} touch={refresh} choose={choose}
+    {data ? <Overview data={data} record={record} simple={false} touch={touch} choose={choose}
       recent={recall(tabSessionStore(), uid, data)} /> :
       error ? !rows.habits.length && screen==="habits" && <Practice /> :
         <Skeleton className="h-16" aria-label="Loading habits" />}

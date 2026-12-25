@@ -12,7 +12,7 @@ export function HabitForm({ habit, blocks, close, simple, touch }: {
   blocks: Block[];
   close: () => void;
   simple?: boolean;
-  touch?: (id: string) => Promise<void>;
+  touch?: () => (id: string) => Promise<void>;
 }) {
   const { create, update } = useFlow();
   const [id] = useState(() => habit?.id ?? uuid());
@@ -42,12 +42,13 @@ export function HabitForm({ habit, blocks, close, simple, touch }: {
       const blockId = f.block === "words" ? "" : f.block;
       const after = anchor(blockId, f.after, blocks);
       if (blockId && !after) fail("stale");
+      const saved = touch?.();
       await request(habit ? "edit" : "create", {
         id, version: habit?.version, name, cadence,
         amount: Number(f.amount), unit: f.unit === "custom" ? f.custom.trim() : f.unit,
         days: f.days ? Number(f.days) : null, part: f.part, after, blockId: blockId || null,
       });
-      await touch?.(id);
+      await saved?.(id);
     }}>
       {draft.notice}
       <Field name="name" required maxLength={120} label="Habit" {...draft.title} />

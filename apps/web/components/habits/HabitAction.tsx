@@ -64,8 +64,8 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
   };
   const open = canGoOn(habit, day);
   const confirm = needsCheck(habit, day);
-  // Did it and its Undo switch one tick. The others add, start or confirm an amount.
-  const toggles = action(habit) === "Did it" && !confirm;
+  // Did it and its Undo switch one tick. The others add, start, confirm, or take away one of several.
+  const toggles = action(habit) === "Did it" && !confirm && (entry?.count ?? 0) <= 1;
   const label = confirm ? "Did it" : action(habit);
   const { focus } = useFlow();
   const timing = (focus as HabitTimer | undefined)?.habitId === habit.id;
