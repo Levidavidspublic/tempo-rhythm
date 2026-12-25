@@ -987,7 +987,7 @@ export const steps: AreaStep[] = [
     async run({ page, width, user, rows, flow, button }) {
       const { plan, preference: zone, date, start } = suggestionClocks.get(page)!;
       await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
-      await rows`update day_plans set timezone=${zone} where user_id=${user.id} and local_date=${date}`;
+      await rows`update day_plans set timezone=${zone},mood=4,mode='normal' where user_id=${user.id} and local_date=${date}`;
       // Only this step's own things stand on the rule. The others come back at the end.
       await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
