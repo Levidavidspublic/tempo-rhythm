@@ -3,6 +3,7 @@
 // The voice follows the app language (en, he); an answer written mostly in Hebrew is read in Hebrew.
 // "Read answers aloud" (Settings) reads each new chat answer by itself. The setting is kept on
 // this device only. Nothing here calls a server or a paid voice service.
+import { Button } from "@/components/ui/button";
 import { useCallback, useEffect, useId, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { Switch } from "@/components/you/Controls";
@@ -241,7 +242,8 @@ export type ReadAloudButtonViewProps = {
 export function ReadAloudButtonView({ playing, lang, onPlay, onStop }: ReadAloudButtonViewProps) {
   const name = readAloudWord(playing ? "uc.stopReading" : "uc.readAloud", lang);
   return (
-    <button
+    <Button
+      variant="ghost"
       type="button"
       className="tp-btn tp-btn--ghost tp-btn--sm"
       data-component="ReadAloudButton"
@@ -251,7 +253,7 @@ export function ReadAloudButtonView({ playing, lang, onPlay, onStop }: ReadAloud
       onClick={playing ? onStop : onPlay}
     >
       <span aria-hidden="true">{playing ? "■" : "▶"}</span> <span>{name}</span>
-    </button>
+    </Button>
   );
 }
 

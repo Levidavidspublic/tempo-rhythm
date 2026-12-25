@@ -33,6 +33,17 @@ Install, lint, typecheck, the whole test command, the scans, the build, the test
 - Splitting the walk by area looked fast and lost the basic steps, about half of them. The rule that counts passed steps caught it. The walk stays in one piece.
 - A process that outlives its run keeps the lock. Children must not inherit it (`8>&-`).
 
+## The stopgap: the checks on the owner's own desktop
+
+From 25 December until the plan is bigger. Machine hours on the hosting plan are short, and the checks need none: they hold no sign-in and no key.
+
+- `rig.sh` puts a fence around the run: the system's programs read only, a home of its own, an empty `/tmp`, no other disks, no running programs, no keys. A limit of 18 GB and ten of sixteen threads, at low priority, because the desktop has other work.
+- Nothing is installed on the desktop. Bun, Node, Postgres and the browser are unpacked into one folder.
+- The build machine cannot reach the desktop, and the desktop cannot reach it. `broker.sh` on the server fetches a commit, runs it and brings the report back.
+- `ci-remote.sh` works as before for whoever calls it: exit 0, 1, or 3 for no answer.
+- Builders and reviewers stay on their own machine. Only checks run here.
+- To end it: stop the service `tempo-ci-broker` on the server and put `ci-remote-boat.sh` back in the place of `ci-remote.sh`. The folder on the desktop can then go.
+
 ## Files
 
 | File | Lives on |
@@ -41,6 +52,8 @@ Install, lint, typecheck, the whole test command, the scans, the build, the test
 | `run.sh`, `stop-all.sh` | the checking machine, `~/ci` |
 | `remote.sh` | the build machine, `~/w/ci-remote.sh` |
 | `wake.sh` | the server that directs, `ci-up.sh` |
+| `rig.sh`, `rig-setup.sh`, `rig-browser.sh` | the desktop, one folder |
+| `broker.sh` | the server, as a service that restarts itself |
 
 ## To copy it for another product
 
