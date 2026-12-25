@@ -61,7 +61,13 @@ export const steps: AreaStep[] = [
           (select conversation_id from messages where user_id=${user.id} and content=${words})`).length).toBe(2);
         await press("Sign out");
         await tab.locator("#sign-in-email").waitFor();
-        await second.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await second.bringToFront();
+        await second.evaluate(() => window.dispatchEvent(new Event("focus")));
+        // The beta proxy refuses refresh with 403 after logout. Check the
+        // unmounted workspace and its storage before navigating anywhere.
+        await expect(second.locator(".tf")).toHaveCount(0);
+        expect(await second.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
+        await second.goto(beta + "/coach");
         await second.locator("#sign-in-email").waitFor();
         ask.release();
         save.release();
@@ -222,7 +228,7 @@ export const steps: AreaStep[] = [
           await expect(tab.getByText(/Found 1 of 1 records/)).toBeVisible();
           await expect(text).toHaveValue(lost);
           await expect(accept).toBeEnabled();
-          expect(held.writes()).toBe(1);
+          expect(writes).toBe(1);
           await tab.unroute(plan);
           expect(await rows`select id from tasks where user_id=${user.id} and title=${lost}`).toHaveLength(1);
           await text.fill("");
