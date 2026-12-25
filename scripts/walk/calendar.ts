@@ -1515,6 +1515,8 @@ steps.push({
 			const at = cal.at(day, "10:00");
 			const [event] =
 				await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Old time',${at},${at + 3600000},1,1) returning id`;
+			await page.reload();
+			await pickDay(page, day);
 			await button(page, "Edit Old time").click();
 			await input(page, "title").fill("New time");
 			const setTime = async (a: string, b: string) => {
@@ -1616,6 +1618,8 @@ steps.push({
 			const at = cal.at(day, "10:00");
 			const [old] =
 				await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Check this edit',${at},${at + 3600000},1,1) returning id`;
+			await page.reload();
+			await pickDay(page, day);
 			await button(page, "Edit Check this edit").click();
 			await input(page, "title").fill("Check preserved");
 			await rows`update calendar_events set updated_at=2,title='Their version' where id=${old.id}`;
@@ -1638,6 +1642,48 @@ steps.push({
 				await rows`select title,updated_at from calendar_events where id=${old.id}`;
 			assert.equal(current.title, "Their version");
 			assert.equal(Number(current.updated_at), 2);
+		});
+	},
+});
+
+steps.push({
+	name: "copied event draft can save as a separate event",
+	async run(w) {
+		const { rows, user } = w;
+		await withDraft(w, 70, async (page, day, cal) => {
+			await startDraft(page, false);
+			await input(page, "title").fill("Dentist appointment");
+			const popup = page.waitForEvent("popup");
+			await page.evaluate(() => {
+				window.open(location.href, "_blank");
+			});
+			const second = await popup;
+			try {
+				await pickDay(second, day);
+				await startDraft(second, false);
+				await seen(input(second, "title")).toHaveValue("Dentist appointment");
+				await input(second, "title").fill("Grocery run");
+				await button(page, "Save").click();
+				await editor(page).waitFor({ state: "hidden" });
+				await button(second, "Save").click();
+				await seen(editor(second)).toContainText(
+					"Save again to apply your changes to that event",
+				);
+				const read = async () =>
+					rows`select id,title,starts_at_ms from calendar_events where user_id=${user.id} and title in ('Dentist appointment','Grocery run') order by title`;
+				const before = await read();
+				assert.equal(before.length, 1);
+				await button(second, "Save as a new one").click();
+				await editor(second).waitFor({ state: "hidden" });
+				const after = await read();
+				assert.equal(after.length, 2);
+				assert.deepEqual(after[0], before[0]);
+				assert.equal(after[1].title, "Grocery run");
+				assert.equal(Number(after[1].starts_at_ms), cal.at(day, "09:00"));
+				assert.notEqual(after[0].id, after[1].id);
+			} finally {
+				await closeTab(second);
+			}
 		});
 	},
 });
