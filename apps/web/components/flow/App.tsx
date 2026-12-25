@@ -1,5 +1,6 @@
 import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
 import { createPortal } from "react-dom";
+import { CoachSession } from "../chat/UniversalChat";
 import { roomsApi } from "../rooms/api";
 import { useLayers } from "./shell/useLayers";
 import {
@@ -64,6 +65,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const leave = () => {
     if (hasUnsavedChanges(drafts) &&
       !window.confirm("Leave and discard your unsaved changes?")) return;
+    stopRef.current?.();
     drafts.clear();
     exit();
   };
@@ -76,6 +78,16 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [drafts]);
+  // LiveFlow can remove this workspace after another tab signs out. A regular
+  // document reload keeps sessionStorage and does not unmount the React root.
+  const workspace = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = workspace.current;
+    return () => {
+      if (mock || node?.isConnected) return;
+      if (drafts.pages.delete(`tempo:coach:live:${session.account.user.id}`)) drafts.flush();
+    };
+  }, [drafts, mock, session.account.user.id]);
   const [profile, setProfile] = useState(session.account.profile);
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
@@ -124,6 +136,10 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   // A single React tree owns the draft in both locations. Activity pauses the
   // hidden coach's effects so opening it reads the current task list again.
   const [host, setHost] = useState<HTMLDivElement>();
+  const [answered, markAnswered] = useState(false);
+  const [stopAnswer, setStopAnswer] = useState<(() => void) | null>(null);
+  const stopRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => stopRef.current?.(), []);
   const [focusDraft, requestFocus] = useState(false);
   const pageSlot = useRef<HTMLDivElement>(null);
   const sideSlot = useRef<HTMLDivElement>(null);
@@ -132,6 +148,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     if (!host) return;
     // Keep the portal alive without leaving a second composer on Chat.
     const slot = full ? pageSlot.current : panel === "open" ? sideSlot.current : null;
+    if (slot && answered) markAnswered(false);
     if (!slot) host.remove();
     else if (host.parentNode !== slot) slot.appendChild(host);
   });
@@ -162,12 +179,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     go(key === "updates" ? "agentMap" : key);
   };
   const more = () => open("more");
-  const nav = { go, screen, panel: panel === "open", coach, more };
+  const nav = { go, screen, answered, panel: panel === "open", coach, more };
   const invalidateRef = useRef(invalidate);
   useEffect(() => {
     invalidateRef.current = invalidate;
   }, [invalidate]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
     const timer = setInterval(() => setNow(Date.now()), 15000);
     const resetSelection = () => select(undefined);
@@ -316,7 +333,13 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   });
   const reloadNeeded =
     failure && ["stale", "conflict", "missing", "expired", "unconfirmed"].includes(failure);
-  const run: View["run"] = async (write, after) => {
+  // A Coach action belongs to this account even if its starting page goes away.
+  // Refresh only the current route. Other screens still discard stale callbacks.
+  const currentLoad = useRef(load);
+  useLayoutEffect(() => {
+    currentLoad.current = load;
+  }, [load]);
+  const run = async (write: () => Promise<unknown>, after?: () => void, fromCoach = false) => {
     if (!data || lock.current || reloadNeeded) return;
     setReceipt("");
     const seq = gen.current;
@@ -326,12 +349,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     setSaved(false);
     try {
       await write();
-      if (!active.current || seq !== gen.current) return;
+      if (!active.current || (!fromCoach && seq !== gen.current)) return;
       after?.();
       setSaved(true);
-      await load();
+      await currentLoad.current();
     } catch (e) {
-      if (seq !== gen.current) return;
+      if (!active.current || (!fromCoach && seq !== gen.current)) return;
       if (reason(e) === "unconfirmed" && (full || panel === "open")) {
         const { resource } = e as Failure;
         const ids = reconciliationIds(e as Failure, uid);
@@ -430,6 +453,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   );
   return (
     <div
+      ref={workspace}
       onClickCapture={(event) => {
         // A second tap can land on Sign out as the phone panel disappears.
         const tap = lastClose.current;
@@ -481,6 +505,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
               {needsIntro && <Mascot />}
               <PageTitle screen={screen} day={cal.date(now)} />
               {!covered && feedback}
+              {stopAnswer && !full && !visible && (
+                <div className="line">
+                  <output>Waiting for Coach…</output>
+                  <Button onClick={stopAnswer}>Stop</Button>
+                </div>
+              )}
               {data || full ? (
                 <Context.Provider value={view}>
                   <Drafts.Provider value={drafts}>
@@ -544,7 +574,21 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                           You can read it while editing and saving are paused.
                         </output>
                       )}
-                      <CoachContent view={view} available={!!data} />
+                      <CoachSession.Provider value={{
+                        pending(stop) {
+                          stopRef.current = stop;
+                          setStopAnswer(() => stop);
+                        },
+                        answered() {
+                          if (!host.isConnected) markAnswered(true);
+                          return host.isConnected;
+                        },
+                      }}>
+                        <CoachContent
+                          view={{ ...view, run: (write, after) => run(write, after, true) }}
+                          available={!!data}
+                        />
+                      </CoachSession.Provider>
                     </Drafts.Provider>
                   </Activity>,
                   host
