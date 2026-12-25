@@ -18,6 +18,7 @@ import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/bu
 import { userEndpointResolver } from "../../ai/byok";
 import { COACH_DIAL_DEFAULT, dialMessage, readDial } from "../../ai/coach-dial";
 import {
+  askedToRemember,
   EMPTY_COACH_CONTEXT,
   type Fact,
   MEMORY_PROMPT,
@@ -29,8 +30,8 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { conversationDose, doseReply, leaveMedicine, withoutMedicine } from "../../ai/dose";
-import { stuckOnMedicine, withoutMedicineLines } from "../../ai/stuck-dose";
+import { conversationDose, leaveMedicine, namesMedicine, route, sentencesOf, withoutMedicine } from "../../ai/dose";
+import { stuckRoute } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
 import {
   type AnswerMeta,
@@ -338,24 +339,29 @@ export async function chatOp(
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-  const dose = conversationDose(text, theirs);
-  const stuck = dose ? null : stuckTurn(text, history);
-  if (dose) {
-    // Tempo answers this itself: no model, no card, no cost.
+  // `asked` is what a model gets: the person's words, without a medicine. `note` is Tempo's own line above the answer.
+  const { own, ask: asked = text, note } = route(text, theirs);
+  const stuck = own === undefined ? stuckTurn(asked, history) : null;
+  let line = note;
+  if (own !== undefined) {
+    // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
     out = tempo;
-    memory.text = doseReply(dose, text);
+    const told = cards && !doseTalk(text, theirs) ? askedToRemember(text) : null;
+    const remember = sentencesOf(told ?? "").map((s) => ({ content: s.text, confidence: 0.9 }));
+    memory = splitMemory(`${own}\n\`\`\`tempo-memory\n${JSON.stringify({ remember })}\n\`\`\``, [], told ? text : "");
   } else if (stuck) {
     out = tempo;
     const given: Record<string, unknown> = await flowSql(deps.db, "flow_coach", u, "stuck", {
       text: stuck.text.slice(0, 4000),
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
-    const own = stuckOnMedicine(stuck.text, task);
-    const step = own ? null : await stuckStep({ ...stuck, task: withoutMedicineLines(task), dial: readDial(given.dial), now: clockNow }, async (messages) => {
+    const words = stuckRoute(stuck.text, task);
+    line ??= words.note;
+    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, text: words.ask ?? "", task: words.note ? null : task, dial: readDial(given.dial), now: clockNow }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
-    memory.text = own ?? stepReply(step as NonNullable<typeof step>);
+    memory.text = words.own ?? stepReply(step as NonNullable<typeof step>);
   } else {
     // P09: sources that match the question. A failed search just means no sources.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
@@ -365,9 +371,9 @@ export async function chatOp(
       const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, wordings) : []);
       return { ...raw, hits: kept(raw.hits), failed: kept(raw.failed) };
     };
-    const [sources, { known, dial }] = await Promise.all([
-      searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
-      flowSql(deps.db, "flow_coach", u, "context", { text }).then(
+    const [sources, { known: all, dial }] = await Promise.all([
+      searchContext(u, asked, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
+      flowSql(deps.db, "flow_coach", u, "context", { text: asked }).then(
         async (raw) => ({ known: parseCoachContext(contextWithoutRetired(raw, await guard())), dial: readDial(raw.dial) }),
         () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
       ),
@@ -375,6 +381,11 @@ export async function chatOp(
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
     found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
+    // A page, a task or a memory about a medicine is left out whole. The wall in budget.ts would only take its lines.
+    // A guide of Tempo's own only loses the sentence.
+    const other = <T,>(rows: T[]) => rows.filter((row) => !namesMedicine(Object.values(row as object).filter((v) => typeof v === "string").join("\n")));
+    found.items = other(found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: withoutMedicine(item.text) } : item)));
+    const known = { memories: other(all.memories), tasks: other(all.tasks), notes: other(all.notes) };
     const clock = await clockNow();
     const system = [
       SYSTEM,
@@ -390,7 +401,7 @@ export async function chatOp(
         messages: [
           ...system.map((content) => ({ role: "system" as const, content })),
           ...history,
-          { role: "user", content: text },
+          { role: "user", content: asked },
         ],
       });
     } catch (e) {
@@ -410,7 +421,8 @@ export async function chatOp(
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found);
-  const answerText = answer.text || nothing;
+  const plain = answer.text || nothing;
+  const answerText = line && plain !== leaveMedicine(text) ? `${line}\n\n${plain}` : plain;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;

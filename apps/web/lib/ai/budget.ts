@@ -3,7 +3,7 @@
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
 import { agentSession } from "../access/visit";
-import { stampDose } from "./dose";
+import { stampDose, withoutMedicineIn } from "./dose";
 import { priceFor } from "./prices";
 import {
   buildChatBody,
@@ -121,6 +121,8 @@ export type BudgetOptions = {
   ledger: Ledger;
   deps?: ProviderDeps;
   app?: string;
+  /** Only where the person's own words are sorted or written: a brain dump, a page and a job. */
+  keepsMedicine?: true;
 };
 
 const liveEnvDeps = (): ProviderDeps => ({
@@ -178,7 +180,9 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
   return { state, send };
 }
 
-export async function chatWithBudget(input: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+/** Every prompt passes here, so here is the one wall: a model does not see a medicine (dose.ts). */
+export async function chatWithBudget(given: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+  const input: ChatInput = options.keepsMedicine ? given : { ...given, get messages() { return withoutMedicineIn(given.messages); } };
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";

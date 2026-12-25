@@ -128,3 +128,7 @@ The supervising chat leaves notes in `~/w/inbox.md` on boat. Read it before each
 ## Database changes and requests under way (25 December)
 
 A request that waits behind a migration goes on with the old rules after it. So wherever people can use the app: stop the app and its scheduler, make the copy, apply the migrations, start the app again. The same for an undo. The test link is moved this way too.
+
+## Vercel is not used (Amit, 25 December)
+
+"Make sure to stop using vercel." The live site is on Hostinger, the test link on the build machine. The old project `tempo-web` only built every push and failed; its preview builds are switched off since 21:33. Nobody switches them on, deploys there or waits for a Vercel result.

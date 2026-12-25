@@ -14,6 +14,8 @@ export type StuckStep = {
   askNext: string;
   /** An answer of Tempo itself about a medicine. It is no step, so it stands alone. */
   alone?: true;
+  /** Tempo's own line above the step: what the plan leaves out. */
+  note?: string;
 };
 /** What someone is stuck on, the steps they have done, and the ones that were still too big. */
 export type StuckState = { text: string; done: string[]; tooBig: string[] };
@@ -153,7 +155,7 @@ export async function stuckStep(
 
 export const aboutMinutes = (minutes: number) => `About ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
 /** A step as a chat answer. `stuckTurn` reads it back from the saved chat. */
-export const stepReply = (s: StuckStep) => `${s.firstStep}\n\n${aboutMinutes(s.minutes)} ${s.askNext}`;
+export const stepReply = (s: StuckStep) => `${s.note ? `${s.note}\n\n` : ""}${s.firstStep}\n\n${aboutMinutes(s.minutes)} ${s.askNext}`;
 
 /** True when a stuck step will ask the AI. With no task and no subject it only asks for the name. */
 export const stuckAsksAi = (task: StuckTask | null, text: string) => Boolean(task || subject(text));

@@ -42,7 +42,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
         { role: "user", content: JSON.stringify({ ask: input.ask, page: note?.body }) },
       ],
     },
-    { ledger: rpcLedger(db) }
+    { ledger: rpcLedger(db), keepsMedicine: true }
   );
   // Half a page must not take the place of a whole one.
   if (note && response.cut) return fail("unavailable");

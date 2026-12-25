@@ -68,6 +68,7 @@ async function ask(
     },
     {
       ledger: rpcLedger(db),
+      keepsMedicine: true,
       deps: withFreshClock(
         {
           env: process.env,
