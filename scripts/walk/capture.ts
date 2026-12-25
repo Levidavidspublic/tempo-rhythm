@@ -909,3 +909,47 @@ steps.push(
     },
   }
 );
+
+steps.push({
+  name: "a reused card follows sort order through Edit, Cancel and Save",
+  async run(walk) {
+    const { page, rows, user } = walk;
+    await walk.flow("brain-dump");
+    await sortLines(walk, "Buy soap", "Earlier errand");
+    const list = result(page);
+    const soap = await list.first().getAttribute("data-id");
+    const earlier = await list.last().getAttribute("data-id");
+    assert(soap && earlier && soap !== earlier);
+    await rows`update flow_proposals set created_at = ${Date.now() - 172800000}
+      where user_id = ${user.id} and id = ${earlier}`;
+    await walk.flow("brain-dump");
+    await expect(page.locator(`details li[data-id="${earlier}"]`)).toHaveCount(1);
+    const titles = ["Call Dana", "Pay rent", "Buy soap", "Earlier errand"];
+    await sortLines(walk, ...titles);
+    await expect(list.locator("h3")).toHaveText(titles);
+    await expect(list.nth(2)).toHaveAttribute("data-id", soap);
+    await expect(list.nth(3)).toHaveAttribute("data-id", earlier);
+    await expect(list.nth(3)).toContainText("You already have this: Earlier errand");
+    await expect(boxes(page).nth(3)).not.toBeChecked();
+    // Measure within the section so scrolling to a control cannot look like the card moved.
+    const top = () => card(page, "Call Dana").evaluate((node) =>
+      node.getBoundingClientRect().top - node.closest(".capture-cards")!.getBoundingClientRect().top);
+    const start = await top();
+    await act(page, "Call Dana", "Edit");
+    const title = card(page, "Call Dana").getByLabel("Title");
+    await title.waitFor();
+    assert.equal(await top(), start);
+    await type(page, title, "Call Dana tomorrow");
+    await expect(list.locator("h3")).toHaveText(titles);
+    assert.equal(await top(), start);
+    await act(page, "Call Dana", "Cancel");
+    await expect(list.locator("h3")).toHaveText(titles);
+    assert.equal(await top(), start);
+    await act(page, "Call Dana", "Edit");
+    await type(page, title, "Call Dana tomorrow");
+    await act(page, "Call Dana", "Save and accept");
+    await expect(list.locator("h3")).toHaveText(["Call Dana tomorrow", ...titles.slice(1)]);
+    await pending(walk, earlier);
+    await fits(page);
+  },
+});
