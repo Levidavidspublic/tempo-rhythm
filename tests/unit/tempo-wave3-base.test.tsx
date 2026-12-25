@@ -151,7 +151,7 @@ describe("the beta proxy", () => {
   test("the whole list is the nine from wave 0 and these six", () => {
     expect([...BETA_API_POSTS].sort()).toEqual(
       [
-        ...["today", "capture", "pages", "coach", "reach", "jobs"].map((a) => `/api/flow/${a}`),
+        ...["today", "capture", "pages", "coach", "reach", "jobs", "habits"].map((a) => `/api/flow/${a}`),
         "/api/chat",
         "/api/sources/upload",
         "/api/sources/link",
