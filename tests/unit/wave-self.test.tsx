@@ -32,7 +32,8 @@ import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
 import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
 import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
-import { type Candidate, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, untickOld, wordsAfter } from "../../apps/web/lib/self/review";
+import { type Candidate, firstLines, importCalls, normalize, reviewMemories, reviewSkills, reviewWords, untickOld, wordsAfter } from "../../apps/web/lib/self/review";
+import { pairCases, SQL_PAIRS } from "../../apps/web/lib/self/undo-cases.fixture";
 import { readSkill, splitFacts, splitWords } from "../../apps/web/lib/self/split";
 import { FileError, readFile, unzip } from "../../apps/web/lib/self/zip";
 import { chatOp, chatRoute } from "../../apps/web/lib/server/ops/chat";
@@ -210,6 +211,34 @@ describe("the list before saving", () => {
     const facts = reviewMemories("- Likes figs\n- Likes pears", "other", [{ content: "Likes figs" }]);
     expect(untickOld(facts, new Set(facts.map((c) => c.id))).map((c) => c.selected)).toEqual([true, false]);
   });
+  test("a corrected 10² line is not “already here”, and a retired line that looks known still loses its tick", () => {
+    const live = reviewMemories("- I print 10² labels each morning\n- I use blue ink", "other", [{ content: "I print 102 labels each morning" }]);
+    expect(live.map((c) => [c.content, c.here, c.note, c.selected])).toEqual([
+      ["I print 10² labels each morning", false, null, true],
+      ["I use blue ink", false, null, true],
+    ]);
+    expect(untickOld(live, new Set([live[0].id])).map((c) => [c.selected, c.note])).toEqual([
+      [false, "you changed or forgot this before"],
+      [true, null],
+    ]);
+    // Live now, and an older wording of itself is retired: still “You already have this”.
+    const kept = reviewMemories("- I print 102 labels each morning", "other", [{ content: "I print 102 labels each morning" }]);
+    expect(untickOld(kept, new Set(kept.map((c) => c.id))).map((c) => [c.here, c.selected, c.note])).toEqual([[true, true, "You already have this"]]);
+  });
+  test("same in the browser only when the save compare would surely call it the same row", async () => {
+    expect(normalize("Likes  FIGS")).toBe(normalize("likes figs"));
+    expect(normalize("I print 10² labels each morning")).not.toBe(normalize("I print 102 labels each morning"));
+    expect(normalize("café")).not.toBe(normalize("cafe\u0301"));
+    expect(normalize("A")).not.toBe(normalize("Ａ"));
+    for (const [a, b] of SQL_PAIRS) {
+      if (normalize(a) === normalize(b)) {
+        expect(a.replace(/[A-Z]/g, (ch) => ch.toLowerCase()).replace(/[ \t\n\r]+/g, " ").replace(/^ +| +$/g, "")).toBe(
+          b.replace(/[A-Z]/g, (ch) => ch.toLowerCase()).replace(/[ \t\n\r]+/g, " ").replace(/^ +| +$/g, "")
+        );
+      }
+    }
+    await pairCases();
+  }, { timeout: 60_000 });
   test("lines between two rules are not taken for the top part of a file", () => {
     expect(facts("---\n- Likes figs\n---\n- Likes pears")).toEqual(["Likes figs", "Likes pears"]);
     expect(facts("---\nname: x\n---\n- Likes pears")).toEqual(["Likes pears"]);

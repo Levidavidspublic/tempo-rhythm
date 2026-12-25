@@ -447,6 +447,59 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "an old correction stays off the list",
+    needs: ["bring yourself in"],
+    async run(w) {
+      const { page, user } = w;
+      const saveMem = async (content: string, replaces?: string) => (await w.api("coach", "remember", { content, ...(replaces ? { replaces } : {}) })).data.memory.id;
+      const live = async () => (await w.rows`select content from memories where user_id = ${user.id} and deleted_at is null`).map((r: { content: string }) => r.content);
+      const context = async () => ((await w.api("coach", "context", { text: "print labels morning" })).data.memories as { content: string }[]).map((m) => m.content);
+      const show = async (text: string) => {
+        await open(w);
+        await page.getByLabel("Paste your memories").fill(text);
+        await w.button("Show me the list").click();
+        await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
+      };
+      const id = await saveMem("I print 10² labels each morning");
+      await saveMem("I print 102 labels each morning", id);
+      assert((await context()).includes("I print 102 labels each morning"));
+      assert(!(await context()).includes("I print 10² labels each morning"));
+      await show("- I print 10² labels each morning\n- I use blue ink");
+      await expect(page.getByText("you changed or forgot this before")).toBeVisible();
+      await expect(page.getByLabel("I print 10² labels each morning")).not.toBeChecked();
+      await expect(page.getByText("You already have this")).toHaveCount(0);
+      await fits(w);
+      await w.button("Discard").click();
+      const clay = (n: number) => Array.from({ length: n }, (_, i) => `- Review clay number ${i + 1}`);
+      await show(clay(201).join("\n"));
+      await w.button("Save 201").click();
+      await page.getByText("Saved 201 memories").waitFor({ timeout: 60000 });
+      await page.locator(ready).waitFor();
+      await show(["- I print 10² labels each morning", ...clay(201), "- I use blue ink"].join("\n"));
+      await expect(page.getByText("You already have 201 of these lines.")).toBeVisible();
+      await expect(page.getByLabel("I print 10² labels each morning")).toBeVisible();
+      await expect(page.getByText("you changed or forgot this before")).toBeVisible();
+      await expect(page.getByLabel("I print 10² labels each morning")).not.toBeChecked();
+      await expect(page.getByLabel("I use blue ink")).toBeChecked();
+      await fits(w);
+      await w.button("Save 202").click();
+      await page.getByText("Saved 202 memories").waitFor({ timeout: 60000 });
+      await page.locator(ready).waitFor();
+      const rows = await live();
+      assert(rows.includes("I print 102 labels each morning"));
+      assert(!rows.includes("I print 10² labels each morning"));
+      assert(rows.includes("I use blue ink"));
+      const given = await context();
+      assert(given.includes("I print 102 labels each morning"));
+      assert(!given.includes("I print 10² labels each morning"));
+      await w.flow("settings/memory");
+      await page.locator(".tf .content input[type=search]").fill("labels");
+      await expect(page.locator("textarea[name=text]")).toHaveCount(1);
+      await expect(page.locator("textarea[name=text]")).toHaveValue("I print 102 labels each morning");
+      await fits(w);
+    },
+  },
+  {
     name: "a fact corrected twice",
     needs: ["one press takes back a wrong import"],
     async run(w) {

@@ -30,7 +30,12 @@ const TWICE = "the same line twice";
 /** More new lines than this in one go are for a second import. */
 export const MAX_LINES = 2000;
 
-export const normalize = (line: string) => line.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+// The browser may call a line "You already have this" only when the database would surely call it the same row, so it uses the narrow part both sides share on every server: upper and lower case of A to Z only, and runs of ordinary white space (space, tab, line breaks) as one space, trimmed. Nothing else is folded: no NFKC, no NFC, no no-break space, no É/é, no Turkish letters. If the database then finds a line the same that the browser called new, that is harmless; the other way round must never happen.
+export const normalize = (line: string) =>
+  line
+    .replace(/^ +| +$/g, "")
+    .replace(/[ \t\n\r]+/g, " ")
+    .replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
 
 function candidate(box: Box, content: string, source: Source, note: string | null, more: Partial<Candidate> = {}): Candidate {
   return { id: uuid(), box, content, source, duplicate: false, here: false, selected: !note, note, fits: true, day: null, ...more };
@@ -50,8 +55,9 @@ export function reviewMemories(raw: string, source: Source, memories: readonly {
 }
 
 export function reviewWords(raw: string, source: Source, words: readonly Word[]): Candidate[] {
-  const key = (w: Word) => normalize(w.word ?? `\n${w.meaning}`);
-  const same = (w: Word) => normalize(`${w.word ?? ""}\n${w.meaning}`);
+  const az = (text: string) => text.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
+  const key = (w: Word) => az(w.word ?? `\n${w.meaning}`);
+  const same = (w: Word) => az(`${w.word ?? ""}\n${w.meaning}`);
   const mine = new Set(words.map(same));
   const known = new Set<string>();
   const live = new Map(words.map((w) => [key(w), w]));
@@ -75,8 +81,8 @@ export function reviewSkills(docs: readonly Doc[], source: Source): Candidate[] 
   return docs.filter((doc) => !doc.name || isSkill(doc) || !folders.has(doc.pack)).map((doc) => {
     const skill = readSkill(doc.text, doc.name);
     if (typeof skill === "string") return candidate("skills", doc.name || "Pasted text", source, skill, { fits: false });
-    const duplicate = known.has(normalize(skill.name));
-    known.add(normalize(skill.name));
+    const duplicate = known.has(skill.name.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32)));
+    known.add(skill.name.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32)));
     return candidate("skills", `${skill.name}: ${skill.description}`, source, duplicate ? "the same name twice" : null, { duplicate, skill });
   });
 }
@@ -110,7 +116,7 @@ export function untickOld(list: Candidate[], old: ReadonlySet<string>): Candidat
 /** What the words take after this import: a new meaning takes the place of the old one. */
 export function wordsAfter(words: readonly Word[], list: readonly Candidate[]): number {
   const all = new Map<string, Word>();
-  const key = (w: Word) => normalize(w.word ?? `\n${w.meaning}`);
+  const key = (w: Word) => (w.word ?? `\n${w.meaning}`).replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
   for (const w of words) all.set(key(w), w);
   for (const c of list) if (c.word && c.selected) all.set(key(c.word), c.word);
   return [...all.values()].reduce((sum, w) => sum + wordSize(w), 0);

@@ -1,7 +1,72 @@
 // What "undo this import" may and may not do, against the real SQL. scripts/walk/self.ts runs every case on its throwaway
 // Postgres, and so can a script with a database of its own. Each case makes its own invented person.
 import assert from "node:assert/strict";
-import { firstLines, importCalls, reviewMemories } from "./review";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { firstLines, importCalls, normalize, reviewMemories } from "./review";
+
+/** Pairs the lead named. Browser “same” must imply the SQL save compare is same. */
+export const SQL_PAIRS: [string, string][] = [
+  ["I print 10² labels each morning", "I print 102 labels each morning"],
+  ["Ａ", "A"],
+  ["ﬁ", "fi"],
+  ["café", "cafe\u0301"],
+  ["שָׁלוֹם", "שלום"],
+  ["likes  figs", "likes figs"],
+  ["likes figs", "likes\u00a0figs"],
+  ["I", "i"],
+  ["I", "ı"],
+  ["É", "é"],
+  ["likes\tfigs", "likes figs"],
+  ["  likes figs  ", "likes figs"],
+];
+
+const SAVE = (a: string, b: string) =>
+  `select (lower(regexp_replace(btrim($a$${a}$a$),'\\s+',' ','g')) = lower(regexp_replace(btrim($b$${b}$b$),'\\s+',' ','g'))) as same`;
+
+/** Throwaway Postgres: --locale=C, then C.utf8 or en_US.utf8 when that locale is there. */
+export async function pairCases(log: (name: string) => void = () => {}) {
+  mkdirSync("/tmp/fix-tempo-self-live", { recursive: true });
+  const bin = process.env.PG_BIN || "/usr/lib/postgresql/16/bin";
+  const locales = ["C"];
+  const have = spawnSync("locale", ["-a"], { encoding: "utf8" }).stdout;
+  if (/\bC\.utf8\b/i.test(have)) locales.push("C.utf8");
+  else if (/\ben_US\.utf8\b/i.test(have)) locales.push("en_US.utf8");
+  for (const locale of locales) {
+    const root = mkdtempSync(join("/tmp/fix-tempo-self-live", "pairs-"));
+    const data = join(root, "data");
+    const sock = join(root, "sock");
+    spawnSync("mkdir", ["-p", sock]);
+    const init = spawnSync(join(bin, "initdb"), ["-D", data, "-U", "postgres", "-A", "trust", `--locale=${locale}`, "-E", "UTF8"], { encoding: "utf8" });
+    if (init.status !== 0) {
+      rmSync(root, { recursive: true, force: true });
+      throw Error(`initdb ${locale}: ${init.stderr}`);
+    }
+    const start = spawnSync(join(bin, "pg_ctl"), ["-D", data, "-o", `-k ${sock} -c listen_addresses=''`, "-l", join(root, "log"), "-w", "start"], { encoding: "utf8" });
+    if (start.status !== 0) {
+      rmSync(root, { recursive: true, force: true });
+      throw Error(`pg_ctl ${locale}: ${start.stderr}`);
+    }
+    try {
+      const psql = join(bin, "psql");
+      const envPsql = (sql: string) => {
+        const out = spawnSync(psql, ["-X", "-q", "-t", "-A", "-h", sock, "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql], { encoding: "utf8" });
+        if (out.status !== 0) throw Error(out.stderr || sql);
+        return out.stdout.trim();
+      };
+      for (const [a, b] of SQL_PAIRS) {
+        const browser = normalize(a) === normalize(b);
+        const sql = envPsql(SAVE(a, b)) === "t";
+        if (browser && !sql) throw Error(`${locale}: browser same, SQL different: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+      }
+      log(`pairs ${locale}`);
+    } finally {
+      spawnSync(join(bin, "pg_ctl"), ["-D", data, "-m", "fast", "stop"]);
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+}
 
 type Row = Record<string, unknown>;
 /** The tagged template of a database connection that may do everything. */
@@ -240,6 +305,7 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
 };
 
 export async function undoCases(db: Db, log: (name: string) => void = () => {}) {
+  await pairCases(log);
   for (const [name, run] of Object.entries(cases)) {
     try {
       await run(await person(db));

@@ -103,7 +103,7 @@ function Rows({ list, day, change }: RowsProps) {
 const MANY = 200;
 function Lines({ list, day, change }: RowsProps) {
   const [open, setOpen] = useState(false);
-  const here = list.filter((c) => c.here);
+  const here = list.filter((c) => c.here && c.note === "You already have this");
   if (here.length <= MANY) return <Rows list={list} day={day} change={change} />;
   return (
     <>
@@ -170,7 +170,7 @@ export function BringIn() {
     const { list: shown, more } = firstLines(whole);
     let list = shown;
     try {
-      const facts = list.filter((c) => c.box === "memories" && !c.here);
+      const facts = list.filter((c) => c.box === "memories");
       const back = new Set<string>();
       let at = 0;
       for (const lines of parts(facts.map((c) => c.content), MAX_LINES)) {
