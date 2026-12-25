@@ -2,7 +2,8 @@
 // The real operations and ticks on a real local Postgres, with the fake model.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { type Browser, chromium, expect as eventually } from "@playwright/test";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement } from "../../apps/web/node_modules/react";
@@ -973,4 +974,127 @@ test("the page of agents no longer says that everything stays there", () => {
   expect(typeof AgentMap).toBe("function");
   expect(source).not.toContain("It all stays on this page");
   expect(source).toContain("also come to Notifications");
+});
+
+/** The real pages in a browser, with the server's answers kept here. Only the network and the address are ours. */
+describe("in a browser", () => {
+  const web = join(root, "apps/web");
+  const folder = mkdtempSync(join(tmpdir(), "wave-team-page-"));
+  let browser: Browser;
+  let bundle = "";
+  beforeAll(async () => {
+    symlinkSync(join(web, "node_modules"), join(folder, "node_modules"));
+    writeFileSync(join(folder, "entry.tsx"), `
+      import { useEffect, useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { LocaleProvider } from "${web}/components/providers/LocaleProvider";
+      import { ThemeProvider } from "${web}/components/providers/ThemeProvider";
+      import { practice } from "${web}/lib/insforge/flow/practice";
+      import { Workspace } from "${web}/components/flow/App";
+      const { client, account, signOut } = practice();
+      account.profile = await client.updateProfile(account.user.id, { onboardedAt: 1 });
+      const session = { status: "approved", client, account } as const;
+      function Page() {
+        const [path, setPath] = useState(location.pathname);
+        useEffect(() => {
+          const push = history.pushState.bind(history);
+          history.pushState = (...x) => { push(...x); setPath(location.pathname); };
+        }, []);
+        return <Workspace session={session} path={path} mock={false} exit={signOut} invalidate={signOut} />;
+      }
+      createRoot(document.getElementById("root")!).render(<LocaleProvider><ThemeProvider><Page /></ThemeProvider></LocaleProvider>);
+    `);
+    const built = Bun.spawnSync([process.execPath, "build", join(folder, "entry.tsx"), "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+    if (!built.success) throw Error(String(built.stderr));
+    bundle = String(built.stdout);
+    browser = await chromium.launch({ executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync), args: ["--no-sandbox"] });
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+    rmSync(folder, { recursive: true });
+  });
+
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  async function open(width: number, target: string) {
+    const plan = [{ action: "order", text: "Put the steps in order" }, { action: "message", text: "Write a draft message for you to review" }];
+    const job = (n: number, goal: string, more = {}) => ({ id: uuid(n), goal, doneWhen: null, plan, status: "waiting", completed: 0, version: 1, limitation: null, pauseReason: null, deferred: false, ...more });
+    const agent = (n: number, name: string, role: string) => ({ parent: uuid(1), agent: { n, handle: name.toLowerCase(), name, role } });
+    const runs = [
+      ...[4, 5, 6, 7].map((n) => job(n, `A newer job ${n}`)),
+      job(1, goals[1], { status: "running", team: true, plan: [{ action: "join", text: "Put both parts together" }] }),
+      job(2, "Plan it", { status: "running", completed: 1, ...agent(1, "Conductor", "Planner") }),
+      job(3, "Check it", { status: "paused", completed: 1, asks: 2, asking: true, ...agent(2, "Coach", "Checker") }),
+    ];
+    const item = { id: uuid(9), kind: "job", body: "Coach, Checker needs your yes.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: target };
+    const settings = { timezone: "UTC", morningAt: "08:00", eveningAt: "20:00", quietFrom: "22:00", quietTo: "07:00", maxPerDay: 5, browserOn: false, pausedUntil: null, slowed: false };
+    const answer: Record<string, (a: { id: string }) => object> = {
+      inbox: () => ({ items: [item] }), settings: () => ({ settings }), answer: () => ({ item: { ...item, state: "opened" } }),
+      list: () => ({ runs }), team_rooms: () => ({ rooms: [] }),
+      get: ({ id }) => { const run = runs.find((x) => x.id === id); return run ? { run } : { error: "missing" }; },
+      resume: ({ id }) => ({ run: Object.assign(runs.find((x) => x.id === id)!, { status: "running", asking: false, version: 2 }) }),
+      stop: ({ id }) => ({ run: Object.assign(runs.find((x) => x.id === id)!, { status: "stopped", version: 3 }) }),
+    };
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    page.setDefaultTimeout(5000);
+    await page.route("http://localhost/**", async (route) => {
+      if (route.request().method() !== "POST") return route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' });
+      const body = route.request().postDataJSON();
+      const reply = answer[body.op]?.(body) ?? {};
+      await Bun.sleep(30);
+      return route.fulfill({ status: "error" in reply ? 404 : 200, json: reply });
+    });
+    await page.goto("http://localhost/notifications");
+    for (const name of ["flow.css", "areas/jobs.css"]) await page.addStyleTag({ content: file(`apps/web/components/flow/${name}`) });
+    await page.addScriptTag({ content: bundle, type: "module" });
+    await page.getByRole("button", { name: "Open jobs", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("region", { name: "A newer job 7" }).waitFor();
+    return page;
+  }
+
+  for (const width of [390, 1280]) {
+    test(`a message opens the team it speaks of, under four newer jobs, at ${width}`, async () => {
+      for (const target of [1, 2, 3]) {
+        const page = await open(width, uuid(target));
+        const team = page.getByRole("region", { name: goals[1] });
+        await eventually.poll(() => team.evaluate((el) => el === document.activeElement)).toBe(true);
+        const { top, height } = await team.evaluate((el) => ({ top: el.getBoundingClientRect().top, height: innerHeight }));
+        expect(top).toBeGreaterThanOrEqual(0);
+        expect(top).toBeLessThan(height / 2);
+        await page.close();
+      }
+    }, 30_000);
+
+    test(`a message of a job that is gone opens Jobs at ${width}`, async () => {
+      const page = await open(width, uuid(99));
+      expect(new URL(page.url()).pathname).toBe("/jobs");
+      await page.getByText("This job no longer exists").waitFor();
+      expect(await page.getByRole("region", { name: /A newer job/ }).count()).toBe(4);
+      expect(await page.getByRole("button", { name: "Plan this job" }).isEnabled()).toBe(true);
+      expect(await page.getByRole("alert").count()).toBe(0);
+      await page.close();
+    }, 30_000);
+
+    test(`after Yes and after Stop the focus stays in the team, at ${width}`, async () => {
+      const page = await open(width, uuid(1));
+      const team = page.getByRole("region", { name: goals[1] });
+      const now = () => page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.textContent].join(" ").slice(0, 40));
+      for (const [press, next, says] of [
+        ["Yes, do this step", "BUTTON Stop Coach", "Conductor: working · Coach: working"],
+        ["Stop Coach", "BUTTON Resume Coach", "Conductor: working · Coach: stopped"],
+      ]) {
+        const state = team.locator(".job-state");
+        await state.evaluate((el) => {
+          const heard: string[] = [];
+          Object.assign(window, { heard });
+          new MutationObserver(() => heard.push(el.textContent!)).observe(el, { subtree: true, childList: true, characterData: true });
+        });
+        await team.getByRole("button", { name: press }).focus();
+        await page.keyboard.press("Enter");
+        await eventually.poll(now).toBe(next);
+        expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual([says]);
+      }
+      await page.close();
+    }, 30_000);
+  }
 });

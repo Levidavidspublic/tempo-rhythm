@@ -211,7 +211,7 @@ function Newest({
                     }),
                   () => {
                     if (action === "open")
-                      go(said[item.kind].screen, (item.kind === "start" && item.targetId) || undefined);
+                      go(said[item.kind].screen, (["start", "job"].includes(item.kind) && item.targetId) || undefined);
                     else load();
                   }
                 )
