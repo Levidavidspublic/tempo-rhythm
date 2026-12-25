@@ -482,7 +482,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
               {data || full ? (
                 <Context.Provider value={view}>
                   <Drafts.Provider value={drafts}>
-                    <fieldset key={path} disabled={!data || busy || !!reloadNeeded} aria-busy={!data || busy}>
+                    {/* More and Find also portal here. A pending page read only locks Coach. */}
+                    <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={!data || busy}>
                       {!valid ? (
                         <Missing />
                       ) : needsIntro ? (
@@ -541,7 +542,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                           You can read it while editing and saving are paused.
                         </output>
                       )}
-                      <CoachContent view={view} />
+                      <CoachContent view={view} available={!!data} />
                     </Drafts.Provider>
                   </Activity>,
                   host
@@ -572,7 +573,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
 }
 
 // Keep the coach mounted across page loads. Its settings are independent of the page's read list.
-function CoachContent({ view }: { view: View }) {
+function CoachContent({ view, available }: { view: View; available: boolean }) {
   const { client, uid, rows } = view;
   const [settings, set] = useState<Tables["coach_settings"]>();
   const [failed, failRead] = useState(false);
@@ -611,7 +612,7 @@ function CoachContent({ view }: { view: View }) {
             rows: { ...rows, coach_settings: settings },
           }}
         >
-          <fieldset disabled={failed}>
+          <fieldset disabled={!available || failed}>
             <Content screen="coach" />
           </fieldset>
         </Context.Provider>

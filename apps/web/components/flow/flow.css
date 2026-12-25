@@ -1750,13 +1750,10 @@
   background: var(--tp-input);
 }
 
-@media (min-width: 1180px) {
-  /* The workspace scrolls below the 56px top bar. Keep the whole day in that space. */
-  .tf[data-tempo-flow][data-screen="today"] .content {
-    margin-block: 4px 12px;
-  }
-  .tf[data-tempo-flow][data-screen="today"] .content section.today-day {
-    top: 0;
-    max-height: calc(100dvh - 72px);
-  }
+/* Today shares its width with the rail and the resizable coach. */
+.tf[data-screen="today"] main {
+  container: today-page / inline-size;
+}
+.tf .side-coach .coach-head h1 {
+  display: none;
 }

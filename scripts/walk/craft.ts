@@ -250,6 +250,13 @@ export const steps: AreaStep[] = [
           await expect(draft).not.toHaveCSS("border-top-width", "0px");
           await expect(draft).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
           await page.waitForLoadState("networkidle");
+          if (width === 1280) {
+            // Today must switch to one column when Coach takes the other half.
+            const main = (await page.locator(".today-main").boundingBox())!;
+            const day = (await page.locator(".today-day").boundingBox())!;
+            expect(main.width).toBeGreaterThan(400);
+            expect(day.y).toBeGreaterThan(main.y);
+          }
           await capture("coach");
           await draft.fill("Keep my place");
           await draft.press("Control+b");
@@ -286,10 +293,18 @@ export const steps: AreaStep[] = [
                   exact: true,
                 })
                 .press("Enter");
+              const dialog = page.getByRole("dialog");
+              await expect(width === 390
+                ? dialog.getByRole("heading", { name: "More" })
+                : dialog.getByRole("searchbox", { name: "Search" })).toBeFocused();
               const list = page.locator("[role=dialog] .palette-list");
               await expect(list.getByText("Private mailbox", { exact: true })).toBeVisible();
               await expect(list.getByText("Updates", { exact: true })).toBeVisible();
-              await list.getByRole("button", { name, exact: true }).press("Enter");
+              const destination = list.getByRole("button", { name, exact: true });
+              await destination.focus();
+              await expect(destination).toBeFocused();
+              await destination.press("Enter");
+              await expect(dialog).toBeHidden();
             } else {
               await page.keyboard.press("Control+k");
               const input = page.locator("[cmdk-input]");
