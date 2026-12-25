@@ -118,7 +118,7 @@ test("one step depends on the pixels, not the turn or instructions in the form",
     [blank, nameStep],
     [blank, nameStep],
   ]) {
-    expect(await ask(picture)).toEqual({ sees: "Registration form", step, finished: false });
+    expect(await ask(picture)).toEqual({ sees: "Registration form", step, finished: false, sensitive:true });
   }
 });
 test("a finished form needs no new step and an unclear picture gets no guess", async () => {
@@ -451,6 +451,44 @@ describe("the guide in a browser", () => {
       await p.close();
     }
   });
+  test("last 1: a new page counts once beside a live spinner or countdown, indicators alone never count", async () => {
+    const {p}=await screen();
+    const counts=await p.evaluate(()=>{
+      const form=document.createElement("canvas");
+      form.width=640;form.height=360;
+      const c=form.getContext("2d")!;
+      return ["spinner","countdown","caret","clock"].map(kind=>{
+        const changes=new (window as any).Changes();
+        let looks=0;
+        function draw(i:number,page:boolean){
+          c.fillStyle="white";c.fillRect(0,0,640,360);
+          c.fillStyle="black";c.font="20px sans-serif";
+          if(page){
+            c.fillText("Waiting for your bank",110,140);
+            c.fillText("Approve the payment before time runs out",110,162);
+          }
+          if(kind==="spinner"){
+            c.beginPath();c.arc(317,137,10,i,i+4);c.lineWidth=3;c.stroke();
+          }else if(kind==="caret"){
+            if(i%2)c.fillRect(310,120,2,20);
+          }else {
+            const seconds=String(59-Math.floor(i/2)%60).padStart(2,"0");
+            c.fillText((kind==="clock"?"12:":"9:")+seconds,310,140);
+          }
+          if(changes.sample(form,i===0,i*500)){
+            looks++;
+            changes.sample(form,true,i*500);
+          }
+        }
+        for(let i=0;i<120;i++)draw(i,false);
+        const before=looks;
+        for(let i=120;i<170;i++)draw(i,true);
+        return [before,looks];
+      });
+    });
+    await p.close();
+    expect(counts).toEqual([[0,1],[0,1],[0,1],[0,1]]);
+  },15000);
   test("keep b: pausing video at start or later costs nothing until five seconds after it ends", async () => {
     const { p } = await screen();
     const counts = await p.evaluate(() => {
@@ -483,7 +521,7 @@ describe("the guide in a browser", () => {
         frame("white", true);
         for (let i = 0; i < delay; i++) frame("white");
         // Motion followed by pauses of up to four seconds.
-        for (let i = 0; i < 90; i++) frame(i % 18 < 9 ? "navy" : "orange");
+        for (let i = 0; i < 120; i++) frame(i % 18 < 9 ? "navy" : "orange");
         const playing = looks;
         // Closing the late feed restores the exact page under it.
         const last = delay ? "white" : "grey";
@@ -909,7 +947,7 @@ test("wave guide step accepts a bounded ask and previous steps, no server sessio
     done: [nameStep],
   };
   const call = (extra: Input) => guide({ u: "A", op: "step", input: { ...input, ...extra }, db: ok });
-  expect(await call({})).toEqual({ sees: "Registration form", step: emailStep, finished: false });
+  expect(await call({})).toEqual({ sees: "Registration form", step: emailStep, finished: false, sensitive:true });
   for (const bad of [{ ask: "a".repeat(2001) }, { done: Array(21).fill(nameStep) }, { done: [null] }])
     await expect(call(bad)).rejects.toMatchObject({ code: "validation" });
   const settings = (change?: Input) => guide({ u: "A", op: "settings", input: { change }, db: ok });
@@ -1089,7 +1127,7 @@ test("live guide uses approved DeepInfra only, with current and confirmed work a
   expect(await settings()).toMatchObject({ available: true });
   expect(
     await call({ u: "A", op: "step", input: { ...progress, picture: part(blank) }, db: reserveDb }),
-  ).toEqual(reply);
+  ).toEqual({...reply,sensitive:true});
   expect(checked).toBe(true);
   deps.env.TEMPO_DEFAULT_MODEL = "other";
   expect(await settings()).toMatchObject({ available: false });
@@ -1156,7 +1194,7 @@ test("review 2: 20 English and 20 Hebrew answers keep their meaning", async () =
   for (const [i, step] of [...english, ...hebrew].entries()) {
     const reply = { sees: i < 20 ? "Form: section #2" : "טופס: חלק 2", step, finished: false };
     expect(await modelAnswer(JSON.stringify(reply))).toEqual(
-      [1, 2, 6, 21, 22, 27, 36].includes(i) ? { ...reply, sensitive: true } : reply,
+      [1, 2, 6, 11, 21, 22, 27, 31, 36].includes(i) ? { ...reply, sensitive: true } : reply,
     );
   }
 });
@@ -1173,6 +1211,31 @@ test("review 2: clear lists, links and markup refused", async () => {
     await expect(modelAnswer(JSON.stringify({ sees: "Form", step, finished: false }))).rejects.toMatchObject({
       code: "unconfirmed",
     });
+});
+test("last 2: common secret names warn on either line and typing or telling verbs warn in the step", async()=>{
+  const names=[
+    "the six digits we sent you","the 3 digits on the back","Social Security number","passport number","secret answer","security question",
+    "שש הספרות ששלחנו לכם","3 הספרות בגב","מספר הדרכון","ביטוח לאומי","מילת המעבר","התשובה הסודית",
+    "security number","licence number","license number","IBAN","sort code","routing number","verification","maiden name",
+    "המספר הסודי","לביטוח הלאומי","למילת מעבר","וברישיון","באימות","ושם נעורים"
+  ];
+  const verbs=[
+    "Type","Enter","Fill in","Write","Paste","Key in","Tell me","Say","Give me","Share","Send","Read this to me","Read here",
+    "הקלד הקלידי הקלידו להקליד","הזן הזיני הזינו להזין","מלא מלאי מלאו למלא","כתוב כתבי כתבו לכתוב","הדבק הדביקי הדביקו להדביק",
+    "ספר ספרי ספרו לספר","אמור אמרי אמרו לומר להגיד","תן תני תנו לתת","שתף שתפי שתפו לשתף","שלח שלחי שלחו לשלוח","הקרא הקריאי הקריאו להקריא"
+  ];
+  for(const sees of names){
+    const reply={sees,step:"Click Next",finished:false};
+    expect(await modelAnswer(JSON.stringify(reply))).toEqual({...reply,sensitive:true});
+  }
+  for(const step of [...names,...verbs.flatMap(v=>/[א-ת]/.test(v)?v.split(" "):[v])]){
+    const reply={sees:"Page",step,finished:false};
+    expect(await modelAnswer(JSON.stringify(reply))).toEqual({...reply,sensitive:true});
+  }
+  for(const step of ["Click Next","Scroll down"]){
+    const reply={sees:"Enter the hall",step,finished:false};
+    expect(await modelAnswer(JSON.stringify(reply))).toEqual(reply);
+  }
 });
 test("keep a: wording cannot suppress the flag on either line or reject a step", async () => {
   for (const word of [
@@ -1247,7 +1310,7 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
     { ...reply, extra: "tool" },
     { ...reply, step: "**Enter** your `name`." },
   ]) {
-    expect(await modelAnswer("```json\n" + JSON.stringify(body) + "\n```")).toEqual(reply);
+    expect(await modelAnswer("```json\n" + JSON.stringify(body) + "\n```")).toEqual({...reply,sensitive:true});
   }
   for (const step of [
     "Click Terms and Conditions",
@@ -1258,7 +1321,7 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
     "מלאו את השם.",
     "a".repeat(300),
   ]) {
-    expect(await modelAnswer(JSON.stringify({ ...reply, step }))).toEqual({ ...reply, step });
+    expect(await modelAnswer(JSON.stringify({ ...reply, step }))).toEqual({ ...reply, step, ...(["Open then send","מלאו את השם."].includes(step) && {sensitive:true}) });
   }
   expect(await modelAnswer(JSON.stringify({ ...reply, step: "**Click**" }))).toEqual({
     ...reply,
@@ -1328,7 +1391,7 @@ test("review 4: same text reserves the same amount, missing usage books the hold
   }
   expect(new Set(holds).size).toBe(1);
 });
-test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, text and comments", async () => {
+for(const kind of ["jpeg","png"]) test("last 3: "+kind+" only image parts reach the provider after Apple, Photoshop, EXIF, XMP, text and comments", async () => {
   const p = await browser.newPage();
   const jpeg = await p.evaluate(() => {
     const c = document.createElement("canvas");
@@ -1349,12 +1412,22 @@ test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, 
   // Little-endian TIFF. ImageDescription points to the invented place at offset 26.
   const place = "II*\0\x08\0\0\0\x01\0\x0e\x01\x02\0\x0c\0\0\0\x1a\0\0\0\0\0\0\0Sample Cove\0";
   const xmp = "<x:xmpmeta>Lake Example</x:xmpmeta>";
-  for (const clean of [jpeg, blank]) {
+  const header=Buffer.alloc(13);
+  header.writeUInt32BE(1,0);header.writeUInt32BE(1,4);header[8]=8;header[9]=3;
+  const indexed="data:image/png;base64,"+Buffer.concat([
+    Buffer.from("89504e470d0a1a0a","hex"),chunk("IHDR",header),chunk("PLTE",Buffer.from([20,30,40])),
+    chunk("tRNS",Buffer.from([80])),chunk("IDAT",deflateSync(Buffer.from([0,0]))),chunk("IEND","")
+  ]).toString("base64");
+  for (const clean of kind==="jpeg"?[jpeg]:[blank,indexed]) {
     const picture = part(clean),
       bytes = Buffer.from(picture.data, "base64"),
       j = clean === jpeg;
     const metadata = j
       ? [
+          segment(224,"JFXX"),
+          segment(226,"Exif"),
+          segment(237,"Photoshop 3.0"),
+          segment(239,"Unknown"),
           segment(225, "Exif"),
           segment(225, "Exif\0\0" + place),
           segment(225, "http://ns.adobe.com/xap/1.0/\0" + xmp),
@@ -1362,6 +1435,7 @@ test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, 
           segment(254, "private note"),
         ]
       : [
+          chunk("iDOT","Apple"),chunk("iCCP","Color profile"),chunk("pHYs",Buffer.alloc(9)),
           chunk("eXIf", place),
           chunk("iTXt", "XML:com.adobe.xmp\0\0\0\0\0" + xmp),
           chunk("tEXt", "Comment\0private note"),
@@ -1369,6 +1443,7 @@ test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, 
         ];
     const pos = j ? 2 : 33;
     const dirty = Buffer.concat([bytes.subarray(0, pos), ...metadata, bytes.subarray(pos)]);
+    const tail=j?Buffer.from("x"):Buffer.alloc(0);
     let identical = false;
     const call = guideServer.makeGuide(
       transport(async (_, init) => {
@@ -1385,11 +1460,15 @@ test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, 
       });
     for (const bad of [dirty.subarray(0, -2), Buffer.concat([dirty, bytes])])
       await expect(send(bad)).rejects.toMatchObject({ code: "validation" });
-    await send(dirty);
+    if(!j)for(const kind of ["acTL","fcTL","fdAT"]){
+      const animated=Buffer.concat([bytes.subarray(0,pos),chunk(kind,Buffer.alloc(8)),bytes.subarray(pos)]);
+      await expect(send(animated)).rejects.toMatchObject({code:"validation"});
+    }
+    await send(Buffer.concat([dirty,tail]));
     expect(identical).toBe(true);
   }
 });
-test("JPEG accepts a browser frame but rejects malformed markers, dimensions and trailing bytes", async () => {
+test("JPEG accepts a browser frame but rejects malformed markers, dimensions and extra pictures", async () => {
   const p = await browser.newPage();
   const url = await p.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));
   await p.close();
@@ -1403,14 +1482,8 @@ test("JPEG accepts a browser frame but rejects malformed markers, dimensions and
     badSize,
     Buffer.concat([data, data]),
     data.subarray(0, -2),
-    Buffer.concat([data, Buffer.from("x")]),
-    ...[226, 0].map((marker) =>
-      Buffer.concat([
-        data.subarray(0, 2),
-        Buffer.from([255, marker, 0, 6, 69, 120, 105, 102]),
-        data.subarray(2),
-      ]),
-    ),
+    Buffer.concat([data,Buffer.from("x"),data]),
+    Buffer.concat([data.subarray(0,2),Buffer.from([255,0,0,6,69,120,105,102]),data.subarray(2)]),
   ]) {
     await expect(ask("data:image/jpeg;base64," + bad.toString("base64"))).rejects.toMatchObject({
       code: "validation",
@@ -1519,5 +1592,5 @@ test("Hebrew goals also get Hebrew steps from the sample form", async () => {
     input: { ask: "מילוי טופס", done: [], picture: part(blank) },
     db: ok,
   });
-  expect(result).toEqual({ sees: "טופס הרשמה", step: "מלאו את השם.", finished: false });
+  expect(result).toEqual({ sees: "טופס הרשמה", step: "מלאו את השם.", finished: false,sensitive:true });
 });
