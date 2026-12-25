@@ -3,48 +3,29 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:55  STATE building
-CREDITS 41182 plan left (1310 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:58  STATE building
+CREDITS 41095 plan left (1397 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd review FAIL 5 (Codex gpt-6.3-astra), repair and the allowed migration running (Opus 5.6)  try 2 of 3
   cloud/capture-small  8b6b88e5 second look FAIL 3 (Opus 5.6), last repair running (Codex gpt-6.3-astra)  try 3 of 3
-  cloud/guide          e16c74ad review FAIL 4 (Opus 5.6), repair and the real model running (Codex gpt-6.3-astra)  try 2 of 3
+  cloud/guide          799ce670 repaired, real model format in (Codex gpt-6.3-astra), second look by Opus 5.6 running  try 2 of 3
   cloud/agents-b       e4b673b9 review FAIL 11 (Codex gpt-6.3-astra), repair running (Opus 5.6)  try 2 of 3
-  cloud/rooms-small    7be31250 built as far as its files allow, waits for the answer under NEEDS (Codex gpt-6.3-astra)  try 1 of 3, not reviewed
+  cloud/rooms-small    being built again, smaller, on 20261227130000_rooms-once.sql (Codex gpt-6.3-astra)  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
-  fix/tempo-fast-checks  69535a82 review FAIL 11 (Codex gpt-6.3-astra): the supervising chat repairs it, the cases are below. I review the next commit at once
+  fix/tempo-fast-checks  1535ab73 second look by Codex gpt-6.3-astra running
 READY none
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  the repair of fix/tempo-fast-checks (cases below); cloud/speed waits for it
-NEEDS THE SUPERVISING CHAT  cloud/rooms-small cannot keep its promise inside rooms.ts. Asked for:
-  a  apps/web/components/rooms/RoomView.tsx, only send(): one id for each thing the person sends, kept for a retry. Today the browser sends none, so the server cannot tell a retry from the same words sent twice
-  b  one migration with its undo, proposal 20261227130000_rooms-once.sql: the message is saved once for each id (in the database, so also with two server processes), and a turn of an agent has an id, so that Stop, a late answer and the state change only their own turn
-  Without b, two server processes still save twice (the builder's test shows it), and a dead agent shows "working" for up to 7 minutes. With b most of the 300 added lines in rooms.ts can go again: I would have it rebuilt smaller on the database, not merged as it is
 NEEDS THE SUPERVISING CHAT  one more line in 20261227120000_habits-keep-tick.sql: before_count := coalesce(prev.total, case when tick.id is null then 0 else 1 end), today "else target". A tick from before amounts were saved is listed as 1, but "+ 1" starts from the goal: with the goal raised to 3 the shown 1 becomes 4, and Undo gives 3. Expected 2, then 1. The builder keeps this commit back until the yes
 NEEDS THE SUPERVISING CHAT  one line for cloud/agents-b: apps/web/components/flow/Reach.tsx:214 gives the target of a message on only for kind "start". For "job" too, so that "Open jobs" shows the team it speaks of and not the top of the list (measured: about 2,900 px too far up)
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
-FAIL 11 fix/tempo-fast-checks 69535a82: can a step or a test go missing, or count as passed, without having run? Yes. Lines are of docs/contracts/ci/run.sh unless named. "Lead" = I read or tried it too
-  New, the old way caught these:
-   1  :65 suites() copies only part of test-suites.ts: a file that looks like a test but does not match (lost.test.mtsx) is left out silently. The old command stops with exit 2
-   2  :65 it reads the list of browser suites by double quotes: one written in single quotes is left out
-   3  :64,72 names go through eval without quotes: route[id].test.ts beside routei.test.ts runs routei twice and route[id] never (lead: the shell does exactly that)
-  Holes in the new list of steps:
-   4  :105,128 if the list command fails, walk.list is empty and the comparison is skipped; a lost pages1 passes with 546 steps (lead)
-   5  tempo-walk.ts:576,878,927 the same label twice at one width (plan): sort -u makes one of the two enough. 582 entries, 580 different names
-   6  :108,128,139 in a rerun, a part that leaves out "390 login" borrows the PASS of another part. Compare each part with a list of its own
-   7  :128 a line "PASS ..." that a step prints itself counts, also beside its own NOT RUN
-   8  :78,128 the known exception is taken out by its start only: "390 pages: viewport 390 diagnostics check" missing passes. Match the whole name
-   9  :100,107,139 the exit code of a part is not kept: killed (137) after its last PASS is a pass; killed half way is not run again
-  Older than this branch:
-  10  :74,118-121 a file with 0 tests, test.skip or test.only and exit 0 passes. Each file needs a count above 0
-  11  :65-74 and test-suites.ts:24 drafts, phone, planner-forms and reload .browser.ts in components/flow are run by nobody. Run by hand here: drafts and reload pass, phone fails while loading CSS, planner-forms times out
-  Held: a missing step with its own name, one width left out, ordinary NOT RUN, uneven slices, an area without a part, errors while loading, a missing receipt of a test process, two checks at once. Not tried: the whole machine, an old build left behind
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
   changed  apps/web/lib/server/ops/flow/jobs.ts, apps/web/lib/ai/fakes/jobs.ts, apps/web/components/flow/Jobs.tsx (as few lines as possible), apps/web/components/flow/areas/jobs.css, scripts/walk/jobs.ts (steps added), docs/specs/tempo-wave/agents-b.md
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:58 Read the answers of 12:58. rooms-small starts again on the database, second look at fix/tempo-fast-checks 1535ab73 started (the 11 cases are in this file at commit da778f4b)
+12:58 guide repaired at 799ce670: guide tests 21 to 41, guide walk 26 PASS 0 FAIL, provider and budget tests pass (the builder's own numbers), picture sizes 1920x1080 for a screen and 2342x3122 for a photo. Second look started. My doubt: the check of the model's answer refuses commas and "and", a real model may fail it often
 12:55 capture-small 8b6b88e5: Opus 5.6 FAIL 3: ranges such as 30€-40€ no longer match (new); leaving during a save asks about unsaved changes; after a half load "Add to plan" clears a typed card edit. Four of the first five are gone. Last repair started, with the 200 cards the server gives at most (the fold must not say a wrong number)
 12:55 NOTE, older than this branch and left alone: a failed sort folds today's cards away and drops the ticks
 12:54 Read tempo-status.md of 12:51. guide and agents-b put all words of a model through one function now, so that the check of lib/ai/dose.ts is one line there. Neither is called READY before fix/tempo-dose is merged, that line is in and it is tested. rooms-small merges the wave in after it too
