@@ -25,7 +25,7 @@ import {
 } from "@/lib/calendar/schedule";
 import { Timeline } from "./Timeline";
 import { useDrag } from "./useDrag";
-import { confirmDraft, ScheduleNotice, useSchedule } from "./useSchedule";
+import { changedDuringSave, confirmDraft, ScheduleNotice, useSchedule } from "./useSchedule";
 
 const Month = lazy(() => import("./Month").then((m) => ({ default: m.Month })));
 
@@ -43,7 +43,14 @@ export type EventProps = {
   message: string;
   busy: boolean;
 };
-type Draft = { id: string; at: number; item?: Item; task?: Task; length: number };
+type Draft = {
+  existing?: Row<"time_blocks">;
+  id: string;
+  at: number;
+  item?: Item;
+  task?: Task;
+  length: number;
+};
 const phoneQuery = "(max-width: 760px)";
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.(phoneQuery).matches;
 
@@ -153,7 +160,8 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     summarize("");
     const key = "calendar:" + cal.date(next.at);
     const saved = next.item || next.task ? undefined : drafts?.pages.get(key);
-    edit({ ...next, key, restored: saved?.fields, id: saved?.inline || next.id });
+    const existing = saved && rows.time_blocks.find((row) => row._id === saved.inline);
+    edit({ ...next, key, restored: saved?.fields, id: saved?.inline || next.id, existing });
   }
   function close() {
     if (!draft) return;
@@ -175,7 +183,14 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   // A second drag can begin before the first acknowledgement has painted.
   // Rebase only gestures on our own acknowledged version, never a sheet edit.
   const previous = useRef<{ before: Item; after: Item } | undefined>(undefined);
-  function move(item: Item, at: number, length: number, drag = false, restoring = false) {
+  function move(
+    item: Item,
+    at: number,
+    length: number,
+    drag = false,
+    restoring = false,
+    checkForm?: (saved: Item) => void
+  ) {
     save(
       async () => {
         offer(undefined);
@@ -214,6 +229,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             throw new ScheduleNotice("Saved at a different time: " + clock.when(after.startsAtMs!));
           acknowledge(after);
           previous.current = { before: item, after };
+          checkForm?.(after);
           if (!restoring)
             offer({ restore: () => move(after, item.startsAtMs!, duration(item), false, true) });
           return;
@@ -273,7 +289,8 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     offer(undefined);
     begin({ id: uuid(), at, length: 30 });
   }
-  function submit(form: FormData, d: Draft) {
+  function submit(element: HTMLFormElement, d: Draft) {
+    const form = new FormData(element);
     const date = value(form, "date"),
       time = value(form, "time"),
       length = Number(value(form, "length"));
@@ -284,8 +301,13 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       tell("That time does not exist on this day. Choose another time.");
       return;
     }
+    function checkTime(item: Item) {
+      if (!changedDuringSave(element, form)) return;
+      edit((live) => (live === d ? { ...live, item, at, length } : live));
+      throw new ScheduleNotice("The earlier version was saved. Your newer time is still here.");
+    }
     if (d.item) {
-      move(d.item, at, length);
+      move(d.item, at, length, false, false, checkTime);
       return;
     }
     save(
@@ -328,32 +350,82 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           if (block.startsAtMs !== at) {
             throw new ScheduleNotice("Saved at a different time: " + clock.when(block.startsAtMs!));
           }
+          checkTime(block);
           return;
         }
-        await client
-          .writeTimeBlock(uid, {
-            action: "create",
-            id: d.id,
-            localDate: local.date,
-            title: d.task?.title ?? value(form, "title"),
-            kind: d.task ? "task" : "focus",
-            taskId: d.task?._id,
-            startMinute,
-            durationMinutes: length,
-            startsAtMs: at,
-            endsAtMs: at + length * minute,
-          })
-          .catch(async (error) => {
-            if (
-              reason(error) === "validation" &&
-              (await client.list(uid, "time_blocks")).some((b) => b._id === d.id)
-            )
+        const details = {
+          title: d.task?.title ?? value(form, "title"),
+          kind: d.task ? ("task" as const) : ("focus" as const),
+          startMinute,
+          durationMinutes: length,
+          startsAtMs: at,
+          endsAtMs: at + length * minute,
+        };
+        const read = async () =>
+          (await client.list(uid, "time_blocks")).find((row) => row._id === d.id);
+        const matches = (row: Row<"time_blocks">) =>
+          row.title === details.title &&
+          row.startsAtMs === at &&
+          row.endsAtMs === details.endsAtMs &&
+          row.kind === details.kind;
+        function adopt(existing: Row<"time_blocks">) {
+          edit((live) => (live === d ? { ...live, existing } : live));
+        }
+        if (d.existing) {
+          let version = d.existing.updatedAt;
+          if (local.date !== d.existing.localDate && !mock) {
+            const { item } = await callToday<{ item: Item }>("move", {
+              kind: "block",
+              id: d.id,
+              version,
+              startsAtMs: at,
+              endsAtMs: details.endsAtMs,
+            });
+            version = item.version;
+            if (item.startsAtMs !== at)
               throw new ScheduleNotice(
-                "The original block was already saved. Open it in Plan to change it."
+                "Saved at a different time: " + clock.when(item.startsAtMs!)
               );
-            throw error;
-          });
-        if (!d.task) confirmDraft(drafts, "calendar:" + cal.date(d.at), d.id, value(form, "title"));
+          }
+          await client.writeTimeBlock(uid, { action: "edit", id: d.id, version, ...details });
+        } else {
+          try {
+            await client.writeTimeBlock(uid, {
+              action: "create",
+              id: d.id,
+              localDate: local.date,
+              taskId: d.task?._id,
+              ...details,
+            });
+          } catch (error) {
+            // An unknown answer stays unknown until a retry. A refused ID
+            // may already belong to this account's earlier submission.
+            if (reason(error) === "unconfirmed") throw error;
+            const row = await read();
+            if (!row) throw error;
+            if (!matches(row)) {
+              adopt(row);
+              throw new ScheduleNotice(
+                "The block was already saved as “" +
+                  row.title +
+                  "”. Save again to apply your changes to that block."
+              );
+            }
+          }
+        }
+        if (!d.task)
+          await confirmDraft(
+            drafts,
+            "calendar:" + cal.date(d.at),
+            d.id,
+            element,
+            form,
+            async () => {
+              const row = await read();
+              if (!row || !matches(row)) return fail("stale");
+              adopt(row);
+            }
+          );
       },
       () => {
         choose(date);
@@ -677,7 +749,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             }}
             onSubmit={(e) => {
               e.preventDefault();
-              submit(new FormData(e.currentTarget), draft);
+              submit(e.currentTarget, draft);
             }}
           >
             {draft.restored && <p>Restored unsaved changes. Check the time before saving.</p>}

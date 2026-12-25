@@ -1,7 +1,7 @@
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
-import { confirmDraft } from "../calendar/useSchedule";
+import { confirmDraft, ScheduleNotice } from "../calendar/useSchedule";
 import { Planner, type EventProps } from "../calendar/Planner";
 import "./areas/calendar.css";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -228,8 +228,8 @@ function PlanScreen() {
     </>
   );
 }
-function EventEditor({ event: e, day, close, save, busy, message }: EventProps) {
-  const { cal, run, remove, create, update, uid, mock, client } = useFlow();
+function EventEditor({ event: original, day, close, save, busy, message }: EventProps) {
+  const { cal, run, remove, create, update, uid, mock, client, rows } = useFlow();
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -237,19 +237,24 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
       mounted.current = false;
     };
   }, []);
-  const start = e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day);
   const drafts = useContext(Drafts);
-  const scope = "event:" + (e?._id ?? day);
+  const scope = "event:" + (original?._id ?? day);
   const key = "form:" + scope;
-  const [id] = useState(() => e?._id || drafts?.pages.get(key)?.inline || uuid());
+  const [id] = useState(() => original?._id || drafts?.pages.get(key)?.inline || uuid());
+  const [e] = useState(() => original ?? rows.calendar_events.find((row) => row._id === id));
+  const version = useRef(e?.updatedAt);
   const [removed, setRemoved] = useState(false);
-  const text = usePlannerText(scope, e?.title, "", {
-    mode: e?.startDate ? "All day" : "Timed",
-    start,
-    startTime: e?.startsAtMs != null ? cal.time(e.startsAtMs) : "09:00",
-    end: e?.endDate ?? (e?.endsAtMs != null ? cal.date(e.endsAtMs) : start),
-    endTime: e?.endsAtMs != null ? cal.time(e.endsAtMs) : "",
-  });
+  function defaults(row?: EventProps["event"]) {
+    const start = row?.startDate ?? (row?.startsAtMs != null ? cal.date(row.startsAtMs) : day);
+    return {
+      mode: row?.startDate ? "All day" : "Timed",
+      start,
+      startTime: row?.startsAtMs != null ? cal.time(row.startsAtMs) : "09:00",
+      end: row?.endDate ?? (row?.endsAtMs != null ? cal.date(row.endsAtMs) : start),
+      endTime: row?.endsAtMs != null ? cal.time(row.endsAtMs) : "",
+    };
+  }
+  const text = usePlannerText(scope, e?.title, "", defaults(e));
   // usePlannerText keeps live fields locally. Persist only forms with new
   // words, and retain the same create id through edits, Back and reload.
   const entry = drafts?.pages.get(key);
@@ -294,7 +299,8 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
-          const d = new FormData(ev.currentTarget);
+          const element = ev.currentTarget;
+          const d = new FormData(element);
           save(async () => {
             const start = value(d, "start"),
               end = value(d, "end"),
@@ -306,28 +312,57 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
               startsAtMs: all ? null : instant(start, value(d, "startTime"), e?.startsAtMs),
               endsAtMs: !all && time ? instant(end, time, e?.endsAtMs) : null,
             };
-            if (!e) await create("calendar_events", fields, id);
-            else if (mock) await update("calendar_events", e._id, fields);
-            else
-              try {
-                await editEvent(uid, e._id, e.updatedAt, fields);
-              } catch (error) {
-                if (reason(error) !== "stale" && reason(error) !== "missing") throw error;
-                // A title-only edit can match even if another tab moved the event.
-                // Never write the old time back or claim a time edit that did not land.
-                const current = (await client.list(uid, "calendar_events")).find(
-                  (row) => row._id === e._id
+            const read = async () =>
+              (await client.list(uid, "calendar_events")).find((row) => row._id === id);
+            const sameTime = (row: NonNullable<EventProps["event"]>) =>
+              Object.entries(fields).every(
+                ([key, val]) => key === "title" || (row[key as keyof typeof row] ?? null) === val
+              );
+            const creating = version.current === undefined;
+            try {
+              if (version.current === undefined) await create("calendar_events", fields, id);
+              else if (mock) await update("calendar_events", id, fields);
+              else await editEvent(uid, id, version.current, fields);
+            } catch (error) {
+              if (!creating && reason(error) !== "stale" && reason(error) !== "missing")
+                throw error;
+              const current = await read();
+              setRemoved(!creating && !current);
+              if (!current) throw error;
+              // A title-only edit can match even if another tab moved the event.
+              if (
+                current.title !== fields.title ||
+                (!sameTime(current) && !(e && fields.title !== e.title && sameTime(e)))
+              ) {
+                if (!creating) throw error;
+                version.current = current.updatedAt;
+                throw new ScheduleNotice(
+                  "Already saved as “" +
+                    current.title +
+                    "”. Save again to apply your changes to that event."
                 );
-                setRemoved(!current);
-                if (!current || current.title !== fields.title) throw error;
-                const sameTime = (row: NonNullable<EventProps["event"]>) =>
-                  Object.entries(fields).every(
-                    ([key, val]) =>
-                      key === "title" || (row[key as keyof typeof row] ?? null) === val
-                  );
-                if (!sameTime(current) && !(fields.title !== e.title && sameTime(e))) throw error;
               }
-            confirmDraft(drafts, key, id, fields.title);
+            }
+            await confirmDraft(drafts, key, id, element, d, async () => {
+              const current = await read();
+              if (!current || current.title !== fields.title || !sameTime(current))
+                throw new ScheduleNotice("This changed in another tab");
+              version.current = current.updatedAt;
+              // Keep the live editor's defaults stable. A reopened draft compares
+              // against the version we just wrote, including after a reload.
+              const newer = drafts?.pages.get(key);
+              if (drafts && newer?.inline === id) {
+                drafts.pages.set(key, {
+                  ...newer,
+                  base: {
+                    title: current.title,
+                    body: "",
+                    schedule: JSON.stringify(defaults(current)),
+                  },
+                });
+                drafts.flush();
+              }
+            });
           }, finish);
         }}
       >

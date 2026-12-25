@@ -36,6 +36,7 @@ export function useSchedule(from: string, to: string) {
     },
     []
   );
+  const submitting = useRef<number | null>(null);
   const queue = useRef(Promise.resolve());
   const [busy, lock] = useState(false);
   const key = [uid, cal.timeZone, from, to].join("/");
@@ -82,6 +83,11 @@ export function useSchedule(from: string, to: string) {
     movingId?: string
   ) {
     const owner = editor.current;
+    // React may not have painted the disabled button before a second submit.
+    if (!movingId) {
+      if (submitting.current === owner) return;
+      submitting.current = owner;
+    }
     const report = (text: string) => {
       if (editor.current === owner) tell(text);
     };
@@ -111,6 +117,7 @@ export function useSchedule(from: string, to: string) {
           problem("Couldn’t confirm the save. Checking the calendar again.");
         }
       } finally {
+        if (!movingId && submitting.current === owner) submitting.current = null;
         clearTimeout(timer);
       }
       refresh((n) => n + 1);
@@ -159,13 +166,37 @@ export function useSchedule(from: string, to: string) {
 
 export class ScheduleNotice extends Error {}
 
-// A response can outlive its editor. Reconcile the submitted words before the
-// editor ownership check, without deleting another form's newer work.
-export function confirmDraft(drafts: SessionDrafts | null, key: string, id: string, title: string) {
+// Read the live form as well as the tab draft. Time-only changes deliberately
+// have no tab entry, but must survive an acknowledgement while still open.
+export function changedDuringSave(element: HTMLFormElement, sent: FormData) {
+  if (!element.isConnected) return "";
+  const live = new FormData(element);
+  if (live.get("title") !== sent.get("title")) return "words";
+  return [...sent.keys(), ...live.keys()].some((key) => live.get(key) !== sent.get(key))
+    ? "time"
+    : "";
+}
+
+export async function confirmDraft(
+  drafts: SessionDrafts | null,
+  key: string,
+  id: string,
+  element: HTMLFormElement,
+  sent: FormData,
+  advance: () => Promise<void>
+) {
   const saved = drafts?.pages.get(key);
-  if (!drafts || !saved) return;
-  if (saved.inline !== id || saved.title.trim() !== title)
-    throw new ScheduleNotice("The earlier version was saved. Your newer words are still here.");
-  drafts.pages.delete(key);
-  drafts.flush();
+  const changed = changedDuringSave(element, sent);
+  if (changed || (saved && (saved.inline !== id || saved.title !== sent.get("title")))) {
+    if (element.isConnected) await advance();
+    throw new ScheduleNotice(
+      changed === "time"
+        ? "The earlier version was saved. Your newer time is still here."
+        : "The earlier version was saved. Your newer words are still here."
+    );
+  }
+  if (saved && drafts) {
+    drafts.pages.delete(key);
+    drafts.flush();
+  }
 }
