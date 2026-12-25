@@ -510,7 +510,9 @@ export const steps: AreaStep[] = [
 	{
 		name: "keep a request only after review",
 		async run(w) {
-			await newChat(w);
+			await w.flow("chat");
+			await w.button("New chat").click();
+			await expect(answers(w)).toHaveCount(0);
 			await say(w, "What can I do today?");
 			await expect(w.button("Keep as a task")).toHaveCount(0);
 			const text = "Remind me at 8 to take  2.5 mg of medicine.";

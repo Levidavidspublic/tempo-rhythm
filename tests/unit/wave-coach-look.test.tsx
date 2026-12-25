@@ -22,6 +22,9 @@ async function launchFixture() {
     const drafts=openDrafts("local");
     window.leave=()=>drafts.clear();
     const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
+    window.kept=[];
+    view.cal={at:()=>0};
+    view.client.addPlan=async(_,rows)=>window.kept.push(...rows.map(row=>row.title));
     const Screen=location.pathname==="/chat"?Chat:Coach;
     createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><Screen/></Drafts.Provider></Context.Provider>);
   `,
@@ -265,20 +268,33 @@ for (const scenario of cases) {
         await send("How do I add a task?");
         await check(page.getByText("Add milk", { exact: true })).toBeVisible();
         await check(button("Keep as a task")).toHaveCount(0);
-        const words = "תזכירי לי לקחת  2.5 מ״ג בשעה 8";
-        await box.fill(words);
-        await button("Send").click();
-        const keep = button("לשמור כמשימה");
-        await check(keep).toBeEnabled();
-        await box.fill("Unsent draft");
-        await check(keep).toBeDisabled();
-        await box.fill("");
-        await keep.click();
-        await check(box).toHaveValue(words);
-        await button("Plan tasks").click();
-        expect(await page.locator(".coach-tools section p").textContent()).toBe(words);
-        await check(button("Accept and save")).toBeVisible();
-        expect(asks).toBe(2);
+        const kept = () => page.evaluate(() => (window as Window & { kept: string[] }).kept);
+        const requests = [
+          [390, "תזכירי לי לקחת  2.5 מ״ג בשעה 8", "לשמור כמשימה"],
+          [1280, "Remind me at 8 to take  2.5 mg of medicine.", "Keep as a task"],
+        ] as const;
+        const saved: string[] = [];
+        for (const [width, words, label] of requests) {
+          await page.setViewportSize({ width, height: 844 });
+          await box.fill(words);
+          await button("Send").click();
+          const keep = button(label);
+          await check(keep).toBeEnabled();
+          await box.fill("Unsent draft");
+          await check(keep).toBeDisabled();
+          await box.fill("");
+          await keep.click();
+          await check(box).toHaveValue(words);
+          await button("Plan tasks").click();
+          expect(await page.locator(".coach-tools section p").textContent()).toBe(words);
+          await check(button("Accept and save")).toBeVisible();
+          expect(await kept()).toEqual(saved);
+          await button("Accept and save").click();
+          await check(page.getByText("Action saved.", { exact: true })).toBeVisible();
+          saved.push(words);
+          expect(await kept()).toEqual(saved);
+          expect(asks).toBe(saved.length + 1);
+        }
       } else if (scenario === "step and draft") {
         await button("I’m stuck").click();
         const obstacle = page.getByLabel(/What is in the way/);
