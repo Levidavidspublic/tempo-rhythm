@@ -3,10 +3,10 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:47  STATE building
-CREDITS 41396 plan left (1096 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:48  STATE building
+CREDITS 41354 plan left (1138 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
-  cloud/habits-small   bf95c7dd built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
+  cloud/habits-small   bf95c7dd in review (Codex gpt-6.3-astra); beside it the builder (Opus 5.6) adds 20261227120000_habits-keep-tick.sql  try 1 of 3
   cloud/capture-small  8b6b88e5 repaired (Codex gpt-6.3-astra), second look by Opus 5.6 running  try 2 of 3
   cloud/guide          e16c74ad review FAIL 4 (Opus 5.6), repair and the real model running (Codex gpt-6.3-astra)  try 2 of 3
   cloud/agents-b       e4b673b9 built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
@@ -43,6 +43,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:48 habits-small: the allowed migration is being built, with its four conditions, as commits of its own
+12:48 Told that the counter-test of the faster checks ended in FAIL as it should. That shows it catches that case. The 11 cases above are other ones and stay open at 69535a82, so cloud/speed still waits
 12:47 rooms-small 7be31250: BLOCKED at two files outside its row, see NEEDS. Inside its row: 128 to 137 tests, rooms walk 38 PASS 0 FAIL (the builder's own numbers)
 12:47 Read the yes for 20261227120000_habits-keep-tick.sql with its four conditions. The builder gets it together with the review that is running, as one round
 12:45 capture-small repaired at 8b6b88e5: each of the five faults has tests that failed at 507e4544 and pass now; 132 to 141 tests, capture walk 68 PASS 0 FAIL (the builder's own numbers). Second look started
