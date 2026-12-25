@@ -825,13 +825,31 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     const { two } = await going();
     for (let i = 0; i < 2; i++) { await tick(); await say(); await change("stop", two); await change("resume", two); await say(); }
     expect((await inbox()).map((x) => x.target_id)).toEqual([two]);
-    // An answer at the same moment as the tick never leaves its question behind.
-    for (let i = 0; i < 12; i++) {
-      const team = await going();
-      await tick();
-      await Promise.all([say(), change("resume", team.two, { step: 2 }), say()]);
-      expect((await inbox()).filter((x) => x.target_id === team.two)).toHaveLength(0);
-    }
+    // The answer is on its way, not saved yet, when the tick wants to queue the question. The tick waits for it.
+    const team = await going();
+    await tick();
+    const { version } = await row(team.two);
+    let asking: Promise<unknown> = Promise.resolve();
+    await db.begin(async (tx) => {
+      await tx`select public.flow_jobs(${A}, 'resume', jsonb_build_object('id', ${team.two}::text, 'version', ${version}::int, 'step', 2))`;
+      asking = say();
+      await Bun.sleep(300);
+    });
+    await asking;
+    expect((await inbox()).filter((x) => x.target_id === team.two)).toHaveLength(0);
+  });
+
+  test("the draft says that an agent had failed before it was stopped", async () => {
+    const { id, one, two } = await going();
+    await tick();
+    await change("resume", two, { step: 2 });
+    Object.assign(FAKE_REPLIES, { "tool:jobs-step": "{" });
+    await code(tick());
+    Object.assign(FAKE_REPLIES, jobsReplies);
+    await change("stop", two);
+    await change("resume", one);
+    for (let i = 0; i < 2; i++) await tick();
+    expect(((await drafts(id))[0].payload as { body: string }).body).toContain("Coach ran into a problem after 1 of 2 steps, and then you stopped it.");
   });
 
   test("a signed-in person reaches no table and no function of a team directly", async () => {
