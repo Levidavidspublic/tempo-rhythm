@@ -2,7 +2,18 @@ import { expect } from "@playwright/test";
 import { routes } from "../../apps/web/components/flow/routes";
 import type { AreaStep } from "../tempo-walk";
 
-const targets = ["tasks", "notes", "calendar", "today", "coach", "chat", "jobs", "rooms", "needsYou", "agentMap"] as const;
+const targets = [
+  "tasks",
+  "notes",
+  "calendar",
+  "today",
+  "coach",
+  "chat",
+  "jobs",
+  "rooms",
+  "needsYou",
+  "agentMap",
+] as const;
 
 export const steps: AreaStep[] = [
   {
@@ -36,7 +47,8 @@ export const steps: AreaStep[] = [
   {
     name: "More and Find open ten destinations with the keyboard",
     async run({ page, width, flow, rows, user }) {
-      const [old] = await rows`select theme from user_preferences where user_id=${user.id} and deleted_at is null`;
+      const [old] =
+        await rows`select theme from user_preferences where user_id=${user.id} and deleted_at is null`;
       try {
         for (const theme of ["light", "dark"]) {
           await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
@@ -45,9 +57,13 @@ export const steps: AreaStep[] = [
           for (const key of targets) {
             const name = routes[key].en;
             if (theme === "light") {
-              await page.locator(width === 390 ? ".dock" : ".rail").getByRole("button", {
-                name: width === 390 ? "More" : routes.command.en, exact: true,
-              }).press("Enter");
+              await page
+                .locator(width === 390 ? ".dock" : ".rail")
+                .getByRole("button", {
+                  name: width === 390 ? "More" : routes.command.en,
+                  exact: true,
+                })
+                .press("Enter");
               const list = page.locator(".palette-list");
               await expect(list.getByText("Private mailbox", { exact: true })).toBeVisible();
               await expect(list.getByText("Updates", { exact: true })).toBeVisible();
@@ -57,7 +73,10 @@ export const steps: AreaStep[] = [
               const input = page.locator("[cmdk-input]");
               await expect(input).toBeFocused();
               await input.fill(name);
-              await expect(page.getByRole("option", { name, exact: true })).toHaveAttribute("aria-selected", "true");
+              await expect(page.getByRole("option", { name, exact: true })).toHaveAttribute(
+                "aria-selected",
+                "true"
+              );
               await input.press("Enter");
             }
             await expect(page.locator(".page-head h1")).toHaveText(name);
@@ -65,8 +84,15 @@ export const steps: AreaStep[] = [
             const count = await page.locator('[data-slot="card"] [data-slot="card"]').count();
             console.log("craft", width, theme, key, "nested cards", count);
             expect(count).toBe(0);
-            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-              [...document.querySelectorAll(".content, .rail, .dock")].every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+            expect(
+              await page.evaluate(
+                () =>
+                  document.documentElement.scrollWidth <= innerWidth &&
+                  [...document.querySelectorAll(".content, .rail, .dock")].every(
+                    (el) => el.scrollWidth <= el.clientWidth + 1
+                  )
+              )
+            ).toBe(true);
           }
         }
       } finally {

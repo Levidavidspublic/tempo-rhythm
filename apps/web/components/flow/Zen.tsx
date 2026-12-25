@@ -21,7 +21,7 @@ import { useTheme } from "@/components/providers/ThemeProvider";
 import { routes, type Screen } from "./routes";
 import { Button } from "./ui";
 
-// The mark and poses are the original, static SVGs from the Zen brand kit.
+// The seal and metronome are static, hand-drawn SVGs in art.
 export function Brand() {
   return (
     <span className="brand" dir="ltr">

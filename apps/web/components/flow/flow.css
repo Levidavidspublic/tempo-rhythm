@@ -172,7 +172,7 @@
 }
 .tf :is(.eyebrow, kbd:where(:not([data-slot])), small, .count, .tag) {
   color: var(--tp-ink-muted);
-  font: 400 0.765em / 1.5 var(--tp-font-mono);
+  font: 400 0.9375rem / 1.5 var(--tp-font-sans);
   letter-spacing: 0;
 }
 .tf .eyebrow {
@@ -344,7 +344,6 @@
   background: var(--tp-accent-wash);
 }
 .tf .row:has(input:checked) button.text {
-  text-decoration: line-through;
   color: var(--tp-ink-muted);
 }
 .tf :is(section:where(:not([aria-live])), .content, .paper) {
@@ -444,23 +443,24 @@
   display: inline-block;
   width: 30px;
   height: 30px;
-  background: url("./art/logo-a.svg") center / contain no-repeat;
+  background: var(--tp-seal);
+  mask: url("./art/tempo-seal.svg") center / contain no-repeat;
 }
 .tf.gateway .tp-auth-card__title::before,
 .tf .mascot {
   display: inline-block;
   flex: none;
   width: 64px;
-  aspect-ratio: 5 / 6;
-  background: url("./art/mascot-steady.svg") center / contain no-repeat;
+  aspect-ratio: 52 / 88;
+  background: url("./art/tempo-wood.svg") center / contain no-repeat;
 }
 .tf .mascot[data-pose="resting"] {
-  background-image: url("./art/mascot-resting.svg");
+  transform: rotate(-6deg);
 }
 .tf .mascot[data-pose="leaning"] {
-  background-image: url("./art/mascot-leaning.svg");
+  transform: rotate(7deg);
 }
- .tf .rail {
+.tf .rail {
   height: 100dvh;
   overflow: auto;
   padding: 16px 14px;
@@ -533,7 +533,7 @@
   justify-content: center;
 }
 .tf .status .mascot {
-  width: 28px;
+  width: 22px;
 }
 .tf .avatar {
   padding: 0;
@@ -546,7 +546,7 @@
   border-radius: 50%;
   background: var(--tp-accent-wash);
   color: var(--tp-accent);
-  font: 500 0.88em var(--tp-font-mono);
+  font: 500 0.88em var(--tp-font-sans);
 }
 .tf .dock {
   display: none;
@@ -667,7 +667,7 @@
   text-align: center;
 }
 .tf .grid7 button {
-  font: 400 0.88em / 1.2 var(--tp-font-mono);
+  font: 400 0.88em / 1.2 var(--tp-font-sans);
   padding: 4px 0;
   flex-direction: column;
   border-color: var(--tp-line);
@@ -1087,7 +1087,7 @@
 }
 .tf:is([data-screen="breathwork"], [data-screen="movement"], [data-screen="tracking"])
   strong[dir="ltr"] {
-  font: 500 2.47em var(--tp-font-mono);
+  font: 500 2.47em var(--tp-font-sans);
 }
 @media (max-width: 1080px) {
   .tf .plan-layout {
@@ -1131,7 +1131,7 @@
   justify-content: space-between;
 }
 .tf .period-nav bdi {
-  font: 500 0.88em var(--tp-font-mono);
+  font: 500 0.88em var(--tp-font-sans);
   direction: ltr;
 }
 .tf .note-row svg,
@@ -1229,7 +1229,7 @@
   color: var(--tp-ink-muted);
 }
 .tf .stats .feature {
-  font: 500 1.65em var(--tp-font-mono);
+  font: 500 1.65em var(--tp-font-sans);
   color: var(--tp-ink);
 }
 .tf .study-card {
@@ -1500,7 +1500,7 @@
   box-shadow: var(--tp-shadow-desk);
 }
 .tf:not(.auth)::after { background: var(--light); }
-.tf:not(.auth)::before { background: url("./art/paper.svg"); }
+.tf:not(.auth)::before { background: url("./art/fibre.svg"); }
 .tf:not(.auth) main {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -1621,4 +1621,78 @@
     box-shadow: var(--tp-shadow-card);
   }
   .tf .dock button[data-selected="true"] { font-weight: 700; }
+}
+
+.tf :is(kbd, pre, code) { font-family: var(--tp-font-mono); }
+.tf[data-tempo-flow] :is(.day-scale button, .eyebrow, small, .tag, .count, .quiet, .chip) {
+  font-family: var(--tp-font-sans);
+  font-size: max(.9375rem, .88em);
+}
+.tf .page-head .eyebrow { text-transform: none; letter-spacing: normal; }
+.tf .page-head:has(time) :is(.eyebrow, .tag) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.tf .row button.text {
+  position: relative;
+  width: fit-content;
+}
+.tf .row button.text::after {
+  content: "";
+  position: absolute;
+  inset: 49% 2% auto 1%;
+  height: 4px;
+  background: var(--tp-ink);
+  clip-path: polygon(0 45%, 33% 21%, 96% 5%, 100% 34%, 62% 56%, 2% 91%);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.tf .row:has(input:checked) button.text::after {
+  transform: scaleX(1);
+  transition: transform 230ms var(--ease);
+}
+.tf form.message-box {
+  padding: 8px 12px;
+  border-radius: 12px;
+  gap: 2px;
+  background: var(--tp-card);
+  box-shadow: var(--tp-shadow-card);
+  border: 1px solid var(--tp-line);
+  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+}
+.tf .message-box textarea {
+  min-height: 44px;
+  max-height: 120px;
+  field-sizing: content;
+  resize: none;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  font-size: 1.0625rem;
+}
+.tf .message-tools { display: flex; align-items: center; gap: 4px; }
+.tf .message-tools [data-slot="select-trigger"] { margin-inline-end: auto; }
+.tf .message-box small:empty { display: none; }
+
+/* Stationary paper beneath each scrolling viewport, never on a scrolling child. */
+.tf:not(.auth) main,
+.tf:not(.auth) #workspace-coach > div { position: relative; isolation: isolate; }
+.tf:not(.auth, [data-plain="true"]) main::before,
+.tf:not(.auth, [data-plain="true"]) #workspace-coach > div::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 56px 18px 18px 4px;
+  border-radius: 18px;
+  background: linear-gradient(color-mix(in srgb, var(--tp-paper) 56%, transparent) 0 100%),
+    url("./art/fibre.svg"), var(--tp-paper);
+}
+.tf:not(.auth, [data-plain="true"]) :is(.content, .side-coach) { background: transparent; }
+.tf[data-plain="true"] :is(.content, .side-coach) { box-shadow: none; }
+@media (max-width: 920px) {
+  .tf:not(.auth, [data-plain="true"]) main::before { inset: 60px 10px 0; }
+  .tf:not(.auth, [data-plain="true"]) #workspace-coach > div::before { inset: 4px 10px 0; }
 }
