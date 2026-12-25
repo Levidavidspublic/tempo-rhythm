@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 19:13 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 19:45 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -35,10 +35,20 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-capture-keep MERGED at d4d3b62, fix/tempo-walk-hours MERGED at 1cbcf6a (fce7b6e, train 17). fix/tempo-dose and fix/tempo-test-start STARTED 25 Dec
   fix/tempo-keys-form MERGED at 7607f37 (3b9fd4f, train 19)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK moving to a81c727 (a trial: the wave of 18:39 with fix/tempo-dose-last, not merged yet; private; same address, data and mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
+TEST LINK at a81c727 since 19:12 (a trial: the wave of 18:39 with fix/tempo-dose-last, not merged yet; private; same address, data and mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+19:45 ORDER for the first testers: medicine safety, the new menu and Today, delete my account, calendar; then the rest.
+  medicine safety (a81c727): NOT merged. With the real model on the link the 36 steps of the medicine trial pass (the job step on its second try), but the lead found that "Can you remind me to take my pill at 8?" got "I can't judge a late or missed dose". LEAD ERROR, the rule was too wide. Round 2 running: narrower, and a fixed list of 36 sentences decides both ways.
+  the new menu and Today (17a933c): NOT merged (train 46). Every check on the desktop true, 790 walk PASS. Astra FAIL 2: with letters at 200 percent on a 320 px phone a card shows one letter of its name; a damaged habits answer can still blank a screen. Round 3 of 3 running.
+  delete my account (695a0da): PASS by Grok. Being joined with the new Today (fix/tempo-delete-join).
+  calendar (0dcd719): Opus FAIL 2: words that can never be saved after a slow or lost first save; a wrong end time reported as "changed in another tab". Round 2 of 3 running.
+  bring yourself in (fix/tempo-self-done e8197ad): Astra PASS, being joined with the new Today; after the first four.
+  Today by planned day (975fcc1): Opus FAIL 1, one line: on a project's Dates a task due today can stand under next week. Round 3 after the new Today is merged. FOR THE CLOUD LEAD: its migration gets 20261227180000; 20261227140000 is yours.
+  fix/tempo-help-panel (new, before the first tester): words about too much of a medicine open "Help is available" in Coach, Chat, "I'm stuck" and Brain dump before any model is asked. Starts by itself when medicine safety is ready.
+  the old-way run (CI_WHOLE) on b617b61 is complete: 18 of 18 suites, 724 walk PASS, only the known "OTP alone" and "diagnostics".
+  known, unexplained: Jobs answered "unavailable" (503) once on the link at 19:13 and worked at 19:17.
 19:13 medicine safety: NOT merged at 5b1dd0b. Astra FAIL 3: a question such as "How much Advil do I take?" still went to the model; a note could keep half a sentence. Repaired on its own small branch, fix/tempo-dose-last a81c727. Astra's look, the merge check (train 45) and the trial with the real model run now. FOR THE CLOUD LEAD: names and arguments of the functions stay; please go on waiting.
   the new menu and Today, wave4/tempo-today-fonts d0f1681: every line of the merge check true (train 44), also with the desktop's fonts. Astra FAIL 1: one damaged entry in the list of habits could leave the Habits screen empty. Being repaired, next train after the medicine.
   calendar, wave4/tempo-calendar-drafts 0dcd719: built (Astra): a draft is compared with what is saved now, a lost answer is looked up, a removed event gets a new one. 108 walk steps pass. Opus look running, then its train.
