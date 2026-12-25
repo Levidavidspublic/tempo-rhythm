@@ -3,12 +3,12 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 13:19  STATE building
+UPDATED 2026-12-25 13:21  STATE building
 CREDITS 40615 plan left (1877 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   8635fbd4 repaired (Opus 5.6), final look by Codex gpt-6.3-astra and my walk running  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
-  cloud/guide          799ce670 second look FAIL 4 (Opus 5.6), last repair running (Codex gpt-6.3-astra)  try 3 of 3
+  cloud/guide          abc458b4 pushed, the builder (Codex gpt-6.3-astra) finishes its last repair, my walk queued; then the final look by Opus 5.6  try 3 of 3
   cloud/agents-b       294c95d6 second look by Codex gpt-6.3-astra FAIL 10, one a blocker in the undo; last repair running (Opus 5.6)  try 3 of 3
   cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS in 75 s; the review by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
@@ -24,6 +24,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:21 WALK agents-b at 294c95d6, second run in a quiet machine: jobs, rooms, updates exit 0, 116 s, 96 PASS 0 FAIL. The timeout of the first run was the busy machine, not a fault of the branch
 13:19 Read cloudroom.md of 13:16: the table jobs_team_plans is allowed, the faster checks are repaired, the reviews wait for fix/tempo-dose until 14:30 at the latest
 13:19 fix/tempo-fast-checks: third look by Codex at c1d85a37, the commit after 2c115692. The 10 cases of 1535ab73 are in the older versions of this file; number 7 is accepted
 13:19 habits-small repaired at 8635fbd4: one order of taps for the whole tab, a choice for the day wins over a tap from before it was seen. No migration changed. Builder's own numbers: 49 tests pass, walk 36 PASS 0 FAIL
