@@ -680,10 +680,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		return p;
 	};
 	const page = await context();
+	// Bun can stall reading chunked gzip through Playwright's request client.
+	// Keep Chromium's own compression negotiation unchanged.
+	const requestHeaders = { "accept-encoding": "identity" };
 	/** A same-origin POST with the browser's own cookies. */
 	async function post(path: string, body: Record<string, unknown>) {
 		const response = await page.request.post(beta + path, {
-			headers: { "content-type": "application/json", "x-tempo-session": "1" },
+			headers: { ...requestHeaders, "content-type": "application/json", "x-tempo-session": "1" },
 			data: body,
 		});
 		return { status: response.status(), data: await response.json().catch(() => null) };
@@ -1069,7 +1072,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	// After the areas: this wakes the coach at the real time, and by day its real message would still be on Today.
 	await step("tick", async () => {
 		await flow("today");
-		const refused = await page.request.post(beta + "/api/flow/tick");
+		const refused = await page.request.post(beta + "/api/flow/tick", { headers: requestHeaders });
 		if (refused.status() !== 404) throw Error("HTTP " + refused.status());
 		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok", updates: "ok" } });
 	});
