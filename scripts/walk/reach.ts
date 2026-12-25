@@ -46,7 +46,7 @@ async function opens(walk: AreaWalk, path: string) {
 	if (path === "notifications") await walk.page.locator(".reach-times").waitFor();
 }
 /** Presses one key after the other, as a person does. */
-async function types({ page }: AreaWalk, field: Locator, text: string, delay = 65) {
+async function types({ page }: AreaWalk, field: Locator, text: string, delay = 0) {
 	await field.focus();
 	// A time field starts at its hours. A text field starts with what is in it.
 	if ((await field.getAttribute("type")) !== "time") await page.keyboard.press("ControlOrMeta+A");
