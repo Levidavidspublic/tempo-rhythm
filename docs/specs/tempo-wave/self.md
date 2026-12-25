@@ -255,3 +255,18 @@ Code: b29fea5. All through `/home/user/w/heavy`, Bun 1.3.9. The rows marked 335c
 No test was removed, skipped or loosened. Only allowed files changed.
 
 UNKNOWN as before: a real model, a real drop of files, a screen reader.
+
+# fix/tempo-self-live, fix round 2: the database says it
+
+After the review FAIL 5 at 3008ed3. The builder does not mark this as passed.
+
+- **One place says what is "the same".** `self_fact`, `self_name` and `self_word_key` in 20261225170700_self-check.sql. The save uses them (`coach_ops` remember, `flow_self` import), and so does the new operation `check`, which "Show me the list" asks before the person sees anything. The browser compares nothing itself: it groups lines by the key that the database gave.
+- **`check` only reads.** It takes the same lists as one call of `import`, with the same limits (200 of each, the same lengths), and the owner comes from the session. A long paste is asked about in the same parts as it is saved in, four at a time.
+- **The migration changes two existing functions in place** (four spots in all) and stops when a spot is not as expected. The undo puts every function back exactly. A later migration that replaces `coach_ops` or `flow_self` whole must keep these calls.
+- **What the database knows takes no place among the 2,000 lines**, live or out. So the same file again goes on where the last time stopped.
+- **Two skills with one name, or one word with two meanings:** the second is off, says why, and a tick on it takes the tick from the first. The last one used to win without a word.
+- **More than 200 words in one import** go to the server with the shorter ones first, so a list that fits in the end is never full in between.
+- **`normalize` in Memory.tsx is the old helper again.** The help screens, the search and the practice list use it. The import has nothing in common with it.
+- Out by the database's own rule: on a database that folds only A to Z, "ÉCOLE" is another line than a forgotten "école", so it is new there and has a tick. The coach's guard still folds every letter.
+
+The cases run on two databases, C and C.utf8, from `tests/unit/wave-self.test.tsx`. They need the Postgres 16 programs (or PG_BIN) and a user who is not root, and say so when those are missing.

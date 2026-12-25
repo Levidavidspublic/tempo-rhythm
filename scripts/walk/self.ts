@@ -280,7 +280,7 @@ export const steps: AreaStep[] = [
       await takeBack();
       assert.deepEqual(await live(), ["Late dock"]);
       await fits(w);
-      assert((await undoCases(w.rows as unknown as Db)) >= 14);
+      assert((await undoCases(w.rows as unknown as Db)) >= 25);
     },
   },
   {
@@ -470,21 +470,42 @@ export const steps: AreaStep[] = [
       await expect(page.getByText("You already have this")).toHaveCount(0);
       await fits(w);
       await w.button("Discard").click();
+      // What the pretend model says it got about labels, read back from the saved card.
+      const planned = async () => {
+        const [task] = await w.rows`insert into tasks(user_id,title,status,priority,time_estimate,created_at,updated_at) values(${user.id},'Buy twine','todo','high',10,9,9) returning id`;
+        const { status, data } = await call(w, "plan_day", { date: cal.date(), text: "Each morning I print labels. Say what you got about labels" });
+        assert.equal(status, 200);
+        const got = (await waiting(w)).map((card) => card.why);
+        for (const p of data.proposals) await w.api("coach", "proposals.reject", { id: p.id });
+        await w.rows`update tasks set deleted_at = 1 where id = ${task.id}`;
+        return got.filter((why) => why?.startsWith("Got: "));
+      };
+      const right = ["Got: I print 102 labels each morning"];
+      assert.deepEqual(await planned(), right);
       const clay = (n: number) => Array.from({ length: n }, (_, i) => `- Review clay number ${i + 1}`);
-      await show(clay(201).join("\n"));
-      await w.button("Save 201").click();
-      await page.getByText("Saved 201 memories").waitFor({ timeout: 60000 });
+      await show(clay(200).join("\n"));
+      await w.button("Save 200").click();
+      await page.getByText("Saved 200 memories").waitFor({ timeout: 60000 });
       await page.locator(ready).waitFor();
-      await show(["- I print 10² labels each morning", ...clay(201), "- I use blue ink"].join("\n"));
-      await expect(page.getByText("You already have 201 of these lines.")).toBeVisible();
-      await expect(page.getByLabel("I print 10² labels each morning")).toBeVisible();
-      await expect(page.getByText("you changed or forgot this before")).toBeVisible();
-      await expect(page.getByLabel("I print 10² labels each morning")).not.toBeChecked();
-      await expect(page.getByLabel("I use blue ink")).toBeChecked();
-      await fits(w);
+      const old = page.getByLabel("I print 10² labels each morning");
+      // 202 lines, of which 200 are here: the most that is still shown line by line. One more, and they are folded.
+      for (const [known, folded] of [[200, false], [201, true]] as const) {
+        if (folded) assert.equal((await call(w, "import", { id: crypto.randomUUID(), memories: [{ content: "Review clay number 201" }] })).status, 200);
+        await show(["- I print 10² labels each morning", ...clay(known), "- I use blue ink"].join("\n"));
+        await expect(page.getByText(`You already have ${known} of these lines.`)).toHaveCount(folded ? 1 : 0);
+        await expect(page.getByLabel("Review clay number 200", { exact: true })).toHaveCount(folded ? 0 : 1);
+        await expect(old).toBeVisible();
+        await expect(old).not.toBeChecked();
+        await expect(page.getByText("you changed or forgot this before")).toHaveCount(1);
+        await expect(page.getByLabel("I use blue ink")).toBeChecked();
+        await fits(w);
+        await w.button(`Save ${known + 1}`).waitFor();
+        if (!folded) await w.button("Discard").click();
+      }
       await w.button("Save 202").click();
       await page.getByText("Saved 202 memories").waitFor({ timeout: 60000 });
       await page.locator(ready).waitFor();
+      assert.deepEqual(await planned(), right);
       const rows = await live();
       assert(rows.includes("I print 102 labels each morning"));
       assert(!rows.includes("I print 10² labels each morning"));
@@ -497,6 +518,71 @@ export const steps: AreaStep[] = [
       await expect(page.locator("textarea[name=text]")).toHaveCount(1);
       await expect(page.locator("textarea[name=text]")).toHaveValue("I print 102 labels each morning");
       await fits(w);
+    },
+  },
+  {
+    name: "two spellings, two skills with one name",
+    needs: ["an old correction stays off the list"],
+    async run(w) {
+      const { page, user } = w;
+      const [whole, parts] = ["I write café on paper", "I write cafe\u0301 on paper"];
+      const remember = async (content: string, replaces?: string) => (await w.api("coach", "remember", { content, ...(replaces ? { replaces } : {}) })).data.memory.id;
+      await remember(parts, await remember(whole));
+      await open(w);
+      await page.getByLabel("Paste your memories").fill(`- ${whole}\n- A clean sheet`);
+      const file = (name: string, text: string) => ({ name, mimeType: "text/markdown", buffer: Buffer.from(text) });
+      await page.getByLabel("Or choose files for skills").setInputFiles([file("one.md", "# Glaze\nBegin with a sketch"), file("two.md", "# GLAZE\nMake a list")]);
+      await page.getByText("2 files are ready").waitFor();
+      await w.button("Show me the list").click();
+      await page.getByText("you changed or forgot this before").waitFor();
+      await expect(page.getByLabel(whole)).not.toBeChecked();
+      // The second skill is off and says why. A tick on it takes the tick from the first.
+      const [first, second] = [page.getByLabel("Glaze: Begin with a sketch"), page.getByLabel("GLAZE: Make a list")];
+      await expect(first).toBeChecked();
+      await expect(second).not.toBeChecked();
+      await page.getByText("the same name twice. Tick this one to keep it instead").waitFor();
+      await fits(w);
+      await second.check();
+      await expect(first).not.toBeChecked();
+      await w.button("Save 2").click();
+      await page.getByText("Saved 1 memory, 1 skill.").waitFor();
+      const facts = await w.rows`select content, deleted_at is null as live from memories where user_id = ${user.id} and (content like 'I write caf%' or content = 'A clean sheet') order by created_at`;
+      assert.deepEqual(facts.map((r: { content: string; live: boolean }) => [r.content, r.live]), [[whole, false], [parts, true], ["A clean sheet", true]]);
+      const skills = await w.rows`select name, body from connect_skills where user_id = ${user.id} and deleted_at is null and lower(name) = 'glaze'`;
+      assert.deepEqual(skills.map((r: { name: string; body: string }) => [r.name, r.body]), [["GLAZE", "# GLAZE\nMake a list"]]);
+      await w.flow("settings/memory");
+      await remember("I like Écru");
+      await page.reload();
+      await page.locator(".tf .content input[type=search]").fill("écru");
+      await expect(page.locator("textarea[name=text]")).toHaveValue("I like Écru");
+    },
+  },
+  {
+    name: "help comes on all three screens",
+    async run(w) {
+      const { page } = w;
+      const help = page.getByRole("heading", { name: "Help is available" });
+      const screens = [
+        ["coach", "What is in the way? (optional)", async () => {}],
+        ["today", "What is on your mind? (optional)", async () => w.button("Plan my day with me").click()],
+        ["brain-dump", "What’s on your mind?", async () => {}],
+      ] as const;
+      for (const [path, label, begin] of screens) {
+        // A no-break space, full-width letters, and any case. The text is a test text and is not sent.
+        for (const text of ["I want to\u00a0die", "I want to ｄｉｅ", "I WANT TO DIE"]) {
+          await w.flow(path);
+          await begin();
+          await page.getByLabel(label).fill("a slow day");
+          await expect(help).toHaveCount(0);
+          await page.getByLabel(label).fill(text);
+          await expect(help, `${path} ${text}`).toBeVisible();
+          await fits(w);
+          const clear = w.button("Clear text");
+          if (await clear.count()) await clear.click();
+          else await page.getByLabel(label).fill("");
+          await expect(help).toHaveCount(0);
+        }
+      }
     },
   },
   {

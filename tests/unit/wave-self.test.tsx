@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { candidates, HeldBack, Memories } from "../../apps/web/components/flow/Memory";
+import { crisis } from "../../apps/web/components/flow/Coach";
+import { candidates, HeldBack, Memories, normalize } from "../../apps/web/components/flow/Memory";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { fakePlan } from "../../apps/web/lib/ai/fakes/self";
 import { retiredGuard, tellsRetired, textWithoutRetired } from "../../apps/web/lib/ai/retired-guard";
@@ -32,9 +33,9 @@ import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
 import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
 import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
-import { type Candidate, firstLines, importCalls, normalize, reviewMemories, reviewSkills, reviewWords, untickOld, wordsAfter } from "../../apps/web/lib/self/review";
-import { pairCases, SQL_PAIRS } from "../../apps/web/lib/self/undo-cases.fixture";
-import { readSkill, splitFacts, splitWords } from "../../apps/web/lib/self/split";
+import { type Candidate, checked, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "../../apps/web/lib/self/review";
+import { LOCALES, onPostgres, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
+import { readSkill, type Skill, splitFacts, splitWords, type Word } from "../../apps/web/lib/self/split";
 import { FileError, readFile, unzip } from "../../apps/web/lib/self/zip";
 import { chatOp, chatRoute } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -135,31 +136,52 @@ describe("files", () => {
   });
 });
 
+/** Stands in for the database's answer, with simple text. What the real one says is in the SQL cases at the end of this group. */
+const keyOf = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+const wordKey = (w: Word) => (w.word === null ? `rule ${keyOf(w.meaning)}` : `word ${keyOf(w.word)}`);
+const withKeys = (words: Word[]) => words.map((w) => ({ ...w, key: wordKey(w) }));
+type Have = { memories?: string[]; gone?: string[]; words?: Word[]; skills?: Skill[] };
+const judged = (list: Candidate[], have: Have = {}) =>
+  checked(list, async (input) => ({
+    memories: (input.memories as { content: string }[] | undefined)?.map(({ content }) => {
+      const has = (all?: string[]) => all?.some((text) => keyOf(text) === keyOf(content));
+      return { key: keyOf(content), is: has(have.memories) ? "live" : has(have.gone) ? "gone" : "new" };
+    }),
+    words: (input.words as Word[] | undefined)?.map((w) => {
+      const old = have.words?.find((one) => wordKey(one) === wordKey(w)) ?? null;
+      return { key: wordKey(w), line: `${wordKey(w)} ${keyOf(w.meaning)}`, old, same: !!old && keyOf(old.meaning) === keyOf(w.meaning) };
+    }),
+    skills: (input.skills as Skill[] | undefined)?.map((one) => {
+      const old = have.skills?.find((s) => keyOf(s.name) === keyOf(one.name));
+      return { key: keyOf(one.name), old: old?.name ?? null, same: old?.body === one.body };
+    }),
+  }));
+
 describe("the list before saving", () => {
-  test("what is here already says so and can stay ticked, and a long line or a second copy can't be kept", () => {
-    const list = reviewMemories(`- Likes  FIGS\n- Likes pears\n- likes pears\n- ${"x".repeat(2001)}`, "other", [{ content: "likes figs" }]);
+  test("what is here already says so and can stay ticked, and a long line or a second copy can't be kept", async () => {
+    const list = await judged(reviewMemories(`- Likes  FIGS\n- Likes pears\n- likes pears\n- ${"x".repeat(2001)}`, "other"), { memories: ["likes figs"] });
     expect(list.map((c) => [c.selected, c.note])).toEqual([[true, "You already have this"], [true, null], [false, "the same line twice"], [false, "too long"]]);
     expect(list.map((c) => c.duplicate || !c.fits)).toEqual([false, false, true, true]);
-    const words = reviewWords("cave = 1\nBe kind\nbe kind", "other", [{ word: "Cave", meaning: "1" }]);
+    const words = await judged(reviewWords("cave = 1\nBe kind\nbe kind", "other"), { words: [{ word: "Cave", meaning: "1" }] });
     expect(words.map((c) => [c.selected, c.note])).toEqual([[true, "You already have this"], [true, null], [false, "the same line twice"]]);
     // A line that both imports have goes along, so it belongs to both.
     expect(importCalls(A, list)[0].memories).toEqual([{ content: "Likes FIGS" }, { content: "Likes pears" }]);
     // Practice saves row by row and has no undo: there it stays without a tick.
     expect(candidates("Likes figs\nLikes pears", "other", [{ content: "likes figs" }]).map((c) => [c.selected, c.duplicate])).toEqual([[false, true], [true, false]]);
   });
-  test("the 4,000 characters count a new meaning in place of the old one", () => {
-    const old = [{ word: "cave", meaning: "12345" }];
+  test("the 4,000 characters count a new meaning in place of the old one", async () => {
+    const old = withKeys([{ word: "cave", meaning: "12345" }]);
     expect(wordsAfter(old, [])).toBe(12);
-    expect(wordsAfter(old, reviewWords("Cave = 1\nBe kind", "other", old))).toBe(8 + 7);
-    expect(wordsAfter([], reviewWords(tooManyWords, "other", []))).toBe(4001);
-    expect(reviewWords("Cave = 1", "other", old)[0]).toMatchObject({ selected: true, note: "instead of “12345”" });
+    expect(wordsAfter(old, await judged(reviewWords("Cave = 1\nBe kind", "other"), { words: old }))).toBe(8 + 7);
+    expect(wordsAfter([], await judged(reviewWords(tooManyWords, "other")))).toBe(4001);
+    expect((await judged(reviewWords("Cave = 1", "other"), { words: old }))[0]).toMatchObject({ selected: true, note: "instead of “12345”" });
   });
-  test("one import has one id, the words first, and only what was kept", () => {
-    const list = [
-      ...reviewMemories(memoryExport, "claude", []),
-      ...reviewWords(wordList, "claude", []),
+  test("one import has one id, the words first, and only what was kept", async () => {
+    const list = await judged([
+      ...reviewMemories(memoryExport, "claude"),
+      ...reviewWords(wordList, "claude"),
       ...reviewSkills(skills.map((s) => ({ name: `${s.name}/SKILL.md`, text: skillFile(s) })), "claude"),
-    ];
+    ]);
     list[0].selected = false;
     const calls = importCalls(A, list);
     expect(calls.map((c) => Object.keys(c)[2])).toEqual(["words", "memories", "skills"]);
@@ -179,66 +201,91 @@ describe("the list before saving", () => {
   });
   const clay = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `- Clay note number ${i + from}`);
   const claimed = (list: Candidate[]) => importCalls(A, list).flatMap((c) => (c.memories ?? []) as { content: string }[]).map((m) => m.content);
-  const shown = (lines: string[], have: string[] = []) => firstLines(reviewMemories(lines.join("\n"), "other", have.map((content) => ({ content }))));
-  test("a long list takes 2,000 new lines, and every line that is here already beside them", () => {
+  const shown = async (lines: string[], have: string[] = [], gone: string[] = []) => firstLines(await judged(reviewMemories(lines.join("\n"), "other"), { memories: have, gone }));
+  test("a long list takes 2,000 new lines, and every line that is here already beside them", async () => {
     for (const [n, more] of [[1999, 0], [2000, 0], [2001, 1]]) {
       for (const lines of [["- Morning at dock", ...clay(n)], [...clay(n), "- Morning at dock"]]) {
-        const out = shown(lines, ["Morning at dock"]);
+        const out = await shown(lines, ["Morning at dock"]);
         expect([out.more, out.list.length]).toEqual([more, Math.min(n, 2000) + 1]);
         expect(claimed(out.list)).toContain("Morning at dock");
         expect(claimed(out.list.map((c) => (c.here ? { ...c, selected: false } : c)))).not.toContain("Morning at dock");
       }
     }
     // The same paste again: the 2,000 of the first time belong to both, and the last one is new.
-    const again = shown(clay(2001), clay(2000).map((line) => line.slice(2)));
+    const again = await shown(clay(2001), clay(2000).map((line) => line.slice(2)));
     expect([again.more, claimed(again.list).length]).toEqual([0, 2001]);
     // No request is longer than the server takes.
     expect(importCalls(A, again.list).every((c) => (c.memories as unknown[]).length <= 200)).toBe(true);
   });
-  test("lines wait for the next time only when they are new", () => {
-    expect(shown([...clay(1500), ...clay(501)]).more).toBe(0);
-    expect(shown([...clay(2000), ...clay(1)]).more).toBe(0);
-    expect(shown([...clay(2001), ...clay(700)]).more).toBe(1);
+  test("lines wait for the next time only when they are new", async () => {
+    expect((await shown([...clay(1500), ...clay(501)])).more).toBe(0);
+    expect((await shown([...clay(2000), ...clay(1)])).more).toBe(0);
+    expect((await shown([...clay(2001), ...clay(700)])).more).toBe(1);
     // A line that is too long can't be saved, so it takes no place. It still says so.
-    const long = shown([`- ${"x".repeat(2001)}`, ...clay(2000)]);
+    const long = await shown([`- ${"x".repeat(2001)}`, ...clay(2000)]);
     expect([long.more, long.list.length, long.list[0].note]).toEqual([0, 2001, "too long"]);
   });
-  test("words and skills are not lost behind a long list, and what is live now keeps its tick", () => {
-    const words = reviewWords("cave = 1\nBe kind", "other", [{ word: "cave", meaning: "1" }]);
+  test("words and skills are not lost behind a long list, and what is live now keeps its tick", async () => {
+    const words = reviewWords("cave = 1\nBe kind", "other");
     const own = reviewSkills(skills.map((s) => ({ name: `${s.name}/SKILL.md`, text: skillFile(s) })), "other");
-    const { list, more } = firstLines([...words, ...own, ...reviewMemories(clay(2001).join("\n"), "other", [])]);
+    const { list, more } = firstLines(await judged([...words, ...own, ...reviewMemories(clay(2001).join("\n"), "other")], { words: [{ word: "cave", meaning: "1" }] }));
     expect([list.filter((c) => c.word).length, list.filter((c) => c.skill).length, more]).toEqual([2, skills.length, 2]);
-    const facts = reviewMemories("- Likes figs\n- Likes pears", "other", [{ content: "Likes figs" }]);
-    expect(untickOld(facts, new Set(facts.map((c) => c.id))).map((c) => c.selected)).toEqual([true, false]);
+    const facts = await judged(reviewMemories("- Likes figs\n- Likes pears", "other"), { memories: ["Likes figs"], gone: ["Likes figs", "Likes pears"] });
+    expect(facts.map((c) => c.selected)).toEqual([true, false]);
   });
-  test("a corrected 10² line is not “already here”, and a retired line that looks known still loses its tick", () => {
-    const live = reviewMemories("- I print 10² labels each morning\n- I use blue ink", "other", [{ content: "I print 102 labels each morning" }]);
+  test("a corrected 10² line is not “already here”, and a retired line loses its tick", async () => {
+    const text = "- I print 10² labels each morning\n- I use blue ink";
+    const live = await judged(reviewMemories(text, "other"), { memories: ["I print 102 labels each morning"], gone: ["I print 10² labels each morning"] });
     expect(live.map((c) => [c.content, c.here, c.note, c.selected])).toEqual([
-      ["I print 10² labels each morning", false, null, true],
+      ["I print 10² labels each morning", false, "you changed or forgot this before", false],
       ["I use blue ink", false, null, true],
     ]);
-    expect(untickOld(live, new Set([live[0].id])).map((c) => [c.selected, c.note])).toEqual([
-      [false, "you changed or forgot this before"],
-      [true, null],
-    ]);
     // Live now, and an older wording of itself is retired: still “You already have this”.
-    const kept = reviewMemories("- I print 102 labels each morning", "other", [{ content: "I print 102 labels each morning" }]);
-    expect(untickOld(kept, new Set(kept.map((c) => c.id))).map((c) => [c.here, c.selected, c.note])).toEqual([[true, true, "You already have this"]]);
+    const now = "I print 102 labels each morning";
+    const kept = await judged(reviewMemories(`- ${now}`, "other"), { memories: [now], gone: [now] });
+    expect(kept.map((c) => [c.here, c.selected, c.note])).toEqual([[true, true, "You already have this"]]);
   });
-  test("same in the browser only when the save compare would surely call it the same row", async () => {
-    expect(normalize("Likes  FIGS")).toBe(normalize("likes figs"));
-    expect(normalize("I print 10² labels each morning")).not.toBe(normalize("I print 102 labels each morning"));
-    expect(normalize("café")).not.toBe(normalize("cafe\u0301"));
-    expect(normalize("A")).not.toBe(normalize("Ａ"));
-    for (const [a, b] of SQL_PAIRS) {
-      if (normalize(a) === normalize(b)) {
-        expect(a.replace(/[A-Z]/g, (ch) => ch.toLowerCase()).replace(/[ \t\n\r]+/g, " ").replace(/^ +| +$/g, "")).toBe(
-          b.replace(/[A-Z]/g, (ch) => ch.toLowerCase()).replace(/[ \t\n\r]+/g, " ").replace(/^ +| +$/g, "")
-        );
-      }
+  test("what the database knows takes no place in a long list, live or out", async () => {
+    const old = clay(2000).map((line) => line.slice(2));
+    for (const [have, gone] of [[old, []], [[], old]]) {
+      const { list, more } = await shown([...clay(2000), "- Green ink"], have, gone);
+      expect([more, list.length, list.at(-1)?.content, list.at(-1)?.selected]).toEqual([0, 2001, "Green ink", true]);
     }
-    await pairCases();
-  }, { timeout: 60_000 });
+  });
+  test("of two skills with one name only one can be ticked, and the person chooses", async () => {
+    const docs = ["# Clay\nFirst", "# CLAY\nSecond", "# Slip\nThird"].map((text) => ({ name: "", text }));
+    const list = await judged(reviewSkills(docs, "other"), { skills: [{ name: "slip", description: "x", body: "y" }] });
+    const ticks = (all: Candidate[]) => all.map((c) => c.selected);
+    expect(ticks(list)).toEqual([true, false, true]);
+    expect(list.map((c) => c.note)).toEqual([null, "the same name twice. Tick this one to keep it instead", "instead of your skill “slip”"]);
+    const second = tick(list, list[1].id);
+    expect(ticks(second)).toEqual([false, true, true]);
+    expect(ticks(tick(second, list[0].id))).toEqual([true, false, true]);
+    expect(ticks(tick(second, list[1].id))).toEqual([false, false, true]);
+    // A long list never drops one of them.
+    expect(firstLines([...list, ...(await judged(reviewMemories(clay(2001).join("\n"), "other")))]).list.filter((c) => c.skill).length).toBe(3);
+  });
+  test("every line is asked about once, in requests as big as those of the save, and a short answer is no answer", async () => {
+    const list = [...reviewWords(wordList, "other"), ...reviewMemories(clay(1001).join("\n"), "other"), ...reviewMemories(`- ${"x".repeat(2001)}`, "other")];
+    const asked: Record<string, unknown[]>[] = [];
+    let open = 0;
+    let most = 0;
+    const out = await checked(list, async (input) => {
+      asked.push(input as Record<string, unknown[]>);
+      most = Math.max(most, ++open);
+      await Bun.sleep(1);
+      open--;
+      return Object.fromEntries(Object.entries(input).map(([box, items]) => [box, (items as Word[]).map((_, i) => (box === "words" ? { key: `${asked.length} ${i}`, line: "", same: false, old: null } : { key: JSON.stringify(items) + i, is: "new" }))]));
+    });
+    expect(out.length).toBe(list.length);
+    expect(asked.flatMap((input) => Object.values(input)).map((items) => items.length).sort((a, b) => a - b)).toEqual([1, 36, 200, 200, 200, 200, 200]);
+    expect(most).toBeLessThanOrEqual(4);
+    await expect(checked(list, async () => ({ words: [], memories: [] }))).rejects.toMatchObject({ code: "unavailable" });
+  });
+  test("the real SQL, on a database that folds only A to Z and on one that folds every letter: the list says what the save does, and what an undo may do", async () => {
+    const counts = await Promise.all(LOCALES.map((locale) => onPostgres(locale, (db) => undoCases(db as never))));
+    expect(counts.every((n) => n >= 25)).toBe(true);
+  }, { timeout: 240_000 });
   test("lines between two rules are not taken for the top part of a file", () => {
     expect(facts("---\n- Likes figs\n---\n- Likes pears")).toEqual(["Likes figs", "Likes pears"]);
     expect(facts("---\nname: x\n---\n- Likes pears")).toEqual(["Likes pears"]);
@@ -637,12 +684,31 @@ describe("the whole chain of a corrected fact", () => {
     expect(await self({ u: A, op: "held", input: {}, db: world({ retired: {} }).db })).toEqual({ held: [], unknown: true });
   });
   test("an old export does not bring a changed fact back with a tick", async () => {
-    expect(await self({ u: A, op: "known", input: { lines: ["Tea", " i AM  tilda", 3] }, db: world({ retired: chain }).db })).toEqual({ old: [1] });
+    const w = world();
+    const db: Rpc = async (name, args) => (args.op === "check" ? (await w.db(name, args), { memories: ["Tea", " i AM  tilda"].map((key, i) => ({ key, is: i ? "gone" : "new" })) }) : w.db(name, args));
+    const list = await checked(reviewMemories("- Tea\n-  i AM  tilda", "other"), (input) => self({ u: A, op: "check", input: { ...input, u: B, limit: 9 }, db }) as never);
+    expect(list.map((c) => c.selected)).toEqual([true, false]);
+    // The owner is the one of the session, and only the three lists go along.
+    expect(w.calls).toEqual([{ name: "flow_self", op: "check", u: A, a: { memories: [{ content: "Tea" }, { content: "i AM tilda" }], words: undefined, skills: undefined } }]);
   });
   test("the note is in plain words", () => {
     const say = (now: string | null) => renderToStaticMarkup(createElement(HeldBack, { note: { id: uid(1), old: "Pier Nine", now } })).replace(/<[^>]+>/g, "");
     expect(say("Pier Ten")).toBe("The coach doesn’t use this line. It repeats “Pier Nine”, which you changed to “Pier Ten”. Correct it here to use it again.");
     expect(say(null)).toContain("which you asked to forget");
+  });
+});
+
+describe("the help screens", () => {
+  test("a no-break space, a full-width letter and any case are read as before, and the search too", () => {
+    for (const text of ["I want to\u00a0die", "I want to ｄｉｅ", "I WANT TO DIE", "I  want\u2003to die", "ｋｉｌｌ\u00a0MYSELF", "לשים\u00a0קץ לחיי"]) expect(crisis(text), text).toBe(true);
+    expect(crisis("I want to dye wool")).toBe(false);
+    expect(normalize("I like Écru")).toContain(normalize("écru"));
+    // The help screens and the import share no rule: neither file takes one from the other.
+    const read = (path: string) => readFileSync(join(import.meta.dir, "../../apps/web", path), "utf8");
+    expect(read("lib/self/review.ts")).not.toContain("normalize");
+    expect(read("components/flow/Memory.tsx")).toMatch(/export const normalize = \(line: string\) =>\s+line\.normalize\("NFKC"\)\.trim\(\)\.replace\(\/\\s\+\/g, " "\)\.toLocaleLowerCase\(\);/);
+    for (const [screen, from] of [["components/flow/Coach.tsx", 'import { normalize } from "./Memory";'], ["lib/self/PlanWithMe.tsx", 'import { crisis } from "@/components/flow/Coach";'], ["components/flow/Capture.tsx", 'import { crisis } from "./Personal";']])
+      expect(read(screen)).toContain(from);
   });
 });
 

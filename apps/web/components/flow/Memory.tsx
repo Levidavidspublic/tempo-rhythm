@@ -3,14 +3,23 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { type Fields, fail, type Row, reason } from "@/lib/insforge/flow/contract";
 import { BringIn } from "@/lib/self/BringIn";
 import { callSelf, type HeldNote } from "@/lib/self/client";
-import { normalize, reviewMemories } from "@/lib/self/review";
+import { reviewMemories } from "@/lib/self/review";
 import { Area, Button, Empty, Field, Form, Select, To, useFlow, value } from "./ui";
 
 type Source = NonNullable<Fields["memories"]["source"]>;
-export { normalize };
+// The help screens (Coach.tsx) and the search below read a text through this. It is no rule for the import: there the
+// database says what is the same (lib/self/review.ts).
+export const normalize = (line: string) =>
+  line.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+/** The list in practice, which has no database: a line that is here already can't be kept a second time. */
 export function candidates(raw: string, source: Source, memories: { content: string }[]) {
-  // Practice saves row by row, so there a line that is here already can't be kept a second time.
-  return reviewMemories(raw, source, memories).map((c) => (c.here ? { ...c, duplicate: true, selected: false } : c));
+  const known = new Set(memories.map((m) => normalize(m.content)));
+  return reviewMemories(raw, source).map((c) => {
+    const key = normalize(c.content);
+    const duplicate = known.has(key);
+    known.add(key);
+    return duplicate ? { ...c, duplicate, selected: false } : c;
+  });
 }
 function memory(content: string, source: Source | null): Fields["memories"] {
   if (!content.trim() || content.length > 2000) fail("validation");

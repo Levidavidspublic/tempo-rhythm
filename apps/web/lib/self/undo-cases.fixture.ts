@@ -2,11 +2,14 @@
 // Postgres, and so can a script with a database of its own. Each case makes its own invented person.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { firstLines, importCalls, normalize, reviewMemories } from "./review";
+import { SQL } from "bun";
+import type { OwnWord } from "./client";
+import { type Candidate, checked, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "./review";
 
-/** Pairs the lead named. Browser “same” must imply the SQL save compare is same. */
+/** Pairs that look alike. What the list says about the second one must be what saving it does. */
 export const SQL_PAIRS: [string, string][] = [
   ["I print 10² labels each morning", "I print 102 labels each morning"],
   ["Ａ", "A"],
@@ -20,51 +23,82 @@ export const SQL_PAIRS: [string, string][] = [
   ["É", "é"],
   ["likes\tfigs", "likes figs"],
   ["  likes figs  ", "likes figs"],
+  // From the review of round 1.
+  ["one\ntwo", "one two"],
+  ["one\r\ntwo", "one two"],
+  ["\tone", "one"],
+  ["one\t", "one"],
+  ["tea\u2003cup", "tea cup"],
+  ["tea\u202fcup", "tea cup"],
+  ["tea\u200bcup", "tea cup"],
+  ["CAFÉ", "café"],
+  ["İ", "i"],
+  ["Ω", "ω"],
+  ["Ё", "ё"],
+  ["ẞ", "ß"],
+  ["ß", "ss"],
+  ["Ａ", "ａ"],
+  ["４", "4"],
+  ["5³", "53"],
+  ["ﬂower", "flower"],
+  ["école", "éCOLE"],
+  ["נייר", "נייר"],
 ];
 
-const SAVE = (a: string, b: string) =>
-  `select (lower(regexp_replace(btrim($a$${a}$a$),'\\s+',' ','g')) = lower(regexp_replace(btrim($b$${b}$b$),'\\s+',' ','g'))) as same`;
+/** Where Postgres is: PG_BIN, or the usual folder of version 16 or 17. The cases need its programs and a user who is not root. */
+function pgBin() {
+  const bin = [process.env.PG_BIN, "/usr/lib/postgresql/16/bin", "/usr/lib/postgresql/17/bin"].find((dir) => dir && existsSync(join(dir, "initdb")));
+  if (!bin) throw Error("These cases need the Postgres 16 programs (initdb, pg_ctl). Install them or set PG_BIN to their folder.");
+  return bin;
+}
+const top = join(import.meta.dir, "../../../..");
+const sqlFile = (path: string) => readFileSync(join(top, path), "utf8");
+/** Two databases that fold case in two ways: C knows only A to Z, C.utf8 every letter. */
+export const LOCALES = ["C", "C.utf8"] as const;
 
-/** Throwaway Postgres: --locale=C, then C.utf8 or en_US.utf8 when that locale is there. */
-export async function pairCases(log: (name: string) => void = () => {}) {
-  mkdirSync("/tmp/fix-tempo-self-live", { recursive: true });
-  const bin = process.env.PG_BIN || "/usr/lib/postgresql/16/bin";
-  const locales = ["C"];
-  const have = spawnSync("locale", ["-a"], { encoding: "utf8" }).stdout;
-  if (/\bC\.utf8\b/i.test(have)) locales.push("C.utf8");
-  else if (/\ben_US\.utf8\b/i.test(have)) locales.push("en_US.utf8");
-  for (const locale of locales) {
-    const root = mkdtempSync(join("/tmp/fix-tempo-self-live", "pairs-"));
-    const data = join(root, "data");
-    const sock = join(root, "sock");
-    spawnSync("mkdir", ["-p", sock]);
-    const init = spawnSync(join(bin, "initdb"), ["-D", data, "-U", "postgres", "-A", "trust", `--locale=${locale}`, "-E", "UTF8"], { encoding: "utf8" });
-    if (init.status !== 0) {
-      rmSync(root, { recursive: true, force: true });
-      throw Error(`initdb ${locale}: ${init.stderr}`);
-    }
-    const start = spawnSync(join(bin, "pg_ctl"), ["-D", data, "-o", `-k ${sock} -c listen_addresses=''`, "-l", join(root, "log"), "-w", "start"], { encoding: "utf8" });
-    if (start.status !== 0) {
-      rmSync(root, { recursive: true, force: true });
-      throw Error(`pg_ctl ${locale}: ${start.stderr}`);
-    }
+/** A throwaway Postgres of this locale with every migration, in a folder of its own. It is gone afterwards. */
+export async function onPostgres<T>(locale: (typeof LOCALES)[number], use: (db: SQL) => Promise<T>): Promise<T> {
+  const bin = pgBin();
+  const home = mkdtempSync(join(tmpdir(), "self-cases-"));
+  const run = (tool: string, ...args: string[]) => {
+    const out = spawnSync(join(bin, tool), args, { encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
+    if (out.status !== 0) throw Error(`${tool} ${locale}: ${out.stderr}`);
+  };
+  try {
+    run("initdb", "-D", `${home}/data`, "-U", "postgres", "-A", "trust", `--locale=${locale}`, "-E", "UTF8");
+    run("pg_ctl", "-D", `${home}/data`, "-l", `${home}/log`, "-o", `-k '${home}' -h '' -p 5432 -c fsync=off`, "-w", "start");
+    const connect = (max: number) => new SQL({ adapter: "postgres", path: `${home}/.s.PGSQL.5432`, username: "postgres", database: "postgres", max });
+    const db = connect(1);
     try {
-      const psql = join(bin, "psql");
-      const envPsql = (sql: string) => {
-        const out = spawnSync(psql, ["-X", "-q", "-t", "-A", "-h", sock, "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql], { encoding: "utf8" });
-        if (out.status !== 0) throw Error(out.stderr || sql);
-        return out.stdout.trim();
-      };
-      for (const [a, b] of SQL_PAIRS) {
-        const browser = normalize(a) === normalize(b);
-        const sql = envPsql(SAVE(a, b)) === "t";
-        if (browser && !sql) throw Error(`${locale}: browser same, SQL different: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+      await db.unsafe(sqlFile("scripts/insforge-local/stub.sql")).simple();
+      await db`set role project_admin`;
+      const functions = async () =>
+        JSON.stringify(await db`select oid::regprocedure::text as name, pg_get_functiondef(oid) as body, proacl::text as open from pg_proc
+          where pronamespace='public'::regnamespace and (proname ~ '^(self_|coach_)' or proname='flow_self') order by 1`);
+      const check = "20261225170700_self-check.sql";
+      let before = "";
+      for (const name of readdirSync(join(top, "insforge/migrations")).filter((n) => n.endsWith(".sql")).sort()) {
+        if (name === check) before = await functions();
+        await db.unsafe(sqlFile(`insforge/migrations/${name}`)).simple();
       }
-      log(`pairs ${locale}`);
+      // The undo of the newest one puts every function back as it was, and it can run again.
+      const after = await functions();
+      await db.unsafe(sqlFile("insforge/undo/self_check.sql")).simple();
+      assert.equal(await functions(), before);
+      await db.unsafe(sqlFile(`insforge/migrations/${check}`)).simple();
+      assert.equal(await functions(), after);
     } finally {
-      spawnSync(join(bin, "pg_ctl"), ["-D", data, "-m", "fast", "stop"]);
-      rmSync(root, { recursive: true, force: true });
+      await db.close();
     }
+    const cases = connect(2);
+    try {
+      return await use(cases);
+    } finally {
+      await cases.close();
+    }
+  } finally {
+    spawnSync(join(bin, "pg_ctl"), ["-D", `${home}/data`, "-m", "fast", "-w", "stop"], { stdio: "ignore" });
+    rmSync(home, { recursive: true, force: true });
   }
 }
 
@@ -73,6 +107,10 @@ type Row = Record<string, unknown>;
 export type Db = (text: TemplateStringsArray, ...values: unknown[]) => PromiseLike<Row[]>;
 type Reply = { error?: string; proposals: { id: string }[]; full?: boolean; over?: number; id?: string; memory: { id: string }; words: number; memories: number; skills: number };
 type Brought = { memories?: string[]; words?: [string | null, string][]; skills?: [string, string][] };
+
+const bullets = (lines: string[]) => lines.map((line) => `- ${line}`).join("\n");
+const OLD = "you changed or forgot this before";
+const told = (list: Candidate[]) => list.map((c) => [c.content, c.selected, c.note]);
 
 async function person(db: Db) {
   const u = crypto.randomUUID();
@@ -87,6 +125,7 @@ async function person(db: Db) {
   const texts = async (rows: PromiseLike<Row[]>) => (await rows).map((r) => String(r.t)).sort();
   const me = {
     u,
+    db,
     call,
     async bring({ memories = [], words = [], skills = [] }: Brought) {
       const id = crypto.randomUUID();
@@ -101,20 +140,49 @@ async function person(db: Db) {
       await new Promise((done) => setTimeout(done, 3));
       return { id, out };
     },
-    /** A paste on the screen: the list as it is shown, without the lines the person unticks, saved in its parts. */
-    async paste(lines: string[], untick: string[] = []) {
-      const { list, more } = firstLines(reviewMemories(lines.map((line) => `- ${line}`).join("\n"), "other", (await me.facts()).map((content) => ({ content }))));
+    /** "Show me the list" on the screen. */
+    async look({ memories = "", words = "", skills = [] }: { memories?: string; words?: string; skills?: string[] }) {
+      const own = ((await call("flow_self", "mine", {})) as unknown as { words: OwnWord[] }).words;
+      const all = [...reviewWords(words, "other"), ...reviewSkills(skills.map((text) => ({ name: "", text })), "other"), ...reviewMemories(memories, "other")];
+      const { list, more } = firstLines(await checked(all, (input) => call("flow_self", "check", input) as never));
+      return { list, more, own, size: (now: Candidate[]) => wordsAfter(own, now) };
+    },
+    /** "Save": the requests the screen makes. */
+    async keep(list: Candidate[], own: OwnWord[] = []) {
       const id = crypto.randomUUID();
-      for (const input of importCalls(id, list.map((c) => (untick.includes(c.content) ? { ...c, selected: false } : c))))
-        assert.equal((await call("flow_self", "import", input)).id, id);
+      const out = [];
+      for (const input of importCalls(id, list, own)) out.push(await call("flow_self", "import", input));
+      return { id, out };
+    },
+    /** A paste of memories: the list as it is shown, without the lines the person unticks, saved in its parts. */
+    async paste(lines: string[], untick: string[] = []) {
+      const { list, more } = await me.look({ memories: bullets(lines) });
+      const { id, out } = await me.keep(list.map((c) => (untick.includes(c.content) ? { ...c, selected: false } : c)));
+      for (const one of out) assert.equal(one.id, id);
       return { id, more };
     },
     undo: ({ id }: { id: string }) => call("flow_self", "undo", { id }),
     /** What the Memory screen does with "Save correction", and without `old` with "Remember". */
-    async type(content: string, old?: string) {
+    async type(content: string, old?: string, said?: string) {
       const out = await call("flow_coach", "remember", { content, ...(old ? { replaces: await me.find(old) } : {}) });
       assert.equal(out.error, undefined);
+      // As if the fact came from this message in a chat.
+      if (said)
+        await db`with c as (insert into public.conversations(user_id,title,created_at,updated_at) values(${u},'x',1,1) returning id),
+          m as (insert into public.messages(user_id,conversation_id,role,content,created_at,updated_at) select ${u},id,'user',${said},1,1 from c returning id)
+          update public.memories set source_message_id=(select id from m) where id=${out.memory.id}`;
     },
+    /** Another invented person in the same database. */
+    fresh: () => person(db),
+    forgetAll: async () => void (await db`update public.memories set deleted_at=1 where user_id=${u} and deleted_at is null`),
+    everything: async () =>
+      JSON.stringify([
+        await db`select * from public.memories where user_id=${u} order by id`,
+        await db`select * from public.self_words where user_id=${u} order by id`,
+        await db`select * from public.connect_skills where user_id=${u} order by id`,
+        await db`select * from public.self_imports where user_id=${u} order by id`,
+        await db`select * from public.self_items where user_id=${u} order by import_id,ref`,
+      ]),
     async find(content: string) {
       const [row] = await db`select id from public.memories where user_id=${u} and content=${content} and deleted_at is null`;
       assert(row, "no such live fact");
@@ -129,6 +197,8 @@ async function person(db: Db) {
       const [row] = await db`select public.coach_gone(${u}) as r`;
       return (row.r as { gone: { said: string }[] }).gone.map((g) => g.said).sort();
     },
+    /** Does this database fold these two into one name? */
+    folds: async (a: string, b: string) => Boolean((await db`select lower(${a}::text)=lower(${b}::text) as y`)[0].y),
     size: async () => Number((await db`select public.self_words_size(${u}) as n`)[0].n),
     /** Rows that no import can make: more than 4,000 characters. */
     over: async () => {
@@ -302,19 +372,155 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
     await me.undo(one);
     assert.equal(await me.size(), 5007);
   },
+  "what the list says about a line, a word or a skill is what saving it does": async (me) => {
+    // The spaces around a line are not a part of it, so each pair stands in a sentence too.
+    for (const [a, b] of SQL_PAIRS.flatMap(([x, y]) => [[x, y], [`My code is ${x} today`, `My code is ${y} today`]])) {
+      const one = await me.fresh();
+      await one.bring({ memories: [a], words: [[a, "blue"]], skills: [[a, "Begin small."]] });
+      const said = (await one.call("flow_self", "check", { memories: [{ content: b }], words: [{ word: b, meaning: "blue" }], skills: [{ name: b, description: `About ${b}`, body: "Begin small." }] })) as unknown as Said;
+      await one.bring({ memories: [b], words: [[b, "blue"]], skills: [[b, "Begin small."]] });
+      const rows = [await one.facts(), await one.words(), await one.skills()].map((all) => all.length);
+      assert.deepEqual([said.memories[0].is === "live", said.words[0].old !== null, said.skills[0].old !== null], rows.map((n) => n === 1), JSON.stringify([a, b]));
+    }
+  },
+  "asking changes nothing, sees one person only, and has the limits of the save": async (me) => {
+    await me.bring({ memories: ["Red apron"], words: [["dock", "first"]], skills: [["Slow start", "one"]] });
+    await me.forget("Red apron");
+    const other = await me.fresh();
+    const input = { memories: [{ content: "red  APRON" }], words: [{ word: "Dock", meaning: "new" }], skills: [{ name: "slow start", description: "x", body: "y" }] };
+    const before = await me.everything();
+    const mine = (await me.call("flow_self", "check", input)) as unknown as Said;
+    assert.deepEqual([mine.memories[0].is, mine.words[0].old, mine.skills[0].old], ["gone", { word: "dock", meaning: "first" }, "Slow start"]);
+    const theirs = (await other.call("flow_self", "check", input)) as unknown as Said;
+    assert.deepEqual([theirs.memories[0].is, theirs.words[0].old, theirs.skills[0].old], ["new", null, null]);
+    assert.equal(await me.everything(), before);
+    for (const bad of [
+      { memories: Array(201).fill({ content: "a" }) }, { memories: "a" }, { memories: [{ content: "a".repeat(2001) }] }, { memories: [{ content: " " }] }, { memories: [{ content: "a", user_id: me.u }] },
+      { words: [{ word: "a".repeat(61), meaning: "b" }] }, { words: [{ word: "a", meaning: "b".repeat(1001) }] }, { skills: [{ name: "a".repeat(101), description: "b", body: "c" }] }, { u: me.u },
+    ])
+      assert.deepEqual(await me.call("flow_self", "check", bad), { error: "validation" }, Object.keys(bad)[0]);
+  },
+  "the save and the list ask the same functions, and the index still helps": async (me) => {
+    const [{ body }] = await me.db`select string_agg(prosrc,'') as body from pg_proc where proname in ('coach_ops','flow_self','self_check')`;
+    assert.equal(/lower\((?:regexp_replace|name|word|meaning)/.test(String(body)), false);
+    const [{ index }] = await me.db`select pg_get_indexdef('public.self_memory_text'::regclass) as index`;
+    const plan = JSON.stringify(await me.db`explain (verbose) select from public.memories where public.self_fact(content)='a'`);
+    // The function is put into the query as the very expression that the index has.
+    const own = /lower\(regexp_replace\(btrim\(content\)/;
+    assert.match(String(index), own);
+    assert.match(plan.replaceAll("memories.", ""), own);
+  },
+  "a retired spelling stays off, also when the other spelling is live": async (me) => {
+    const [whole, parts] = ["I write café on paper", "I write cafe\u0301 on paper"];
+    for (const [old, now] of [[whole, parts], [parts, whole]]) {
+      const one = await me.fresh();
+      await one.type(old);
+      await one.type(now, old);
+      const { list } = await one.look({ memories: bullets([old, "A clean sheet", now]) });
+      assert.deepEqual(told(list), [[old, false, OLD], ["A clean sheet", true, null], [now, true, "You already have this"]]);
+      await one.keep(list);
+      assert.deepEqual(await one.facts(), ["A clean sheet", now].sort());
+      assert.deepEqual(await one.gone(), [old]);
+    }
+  },
+  "a line that says the chat message of a forgotten fact stays off, and one of an undone import does not": async (me) => {
+    await me.type("Red apron", undefined, "I still wear the red apron");
+    await me.forget("Red apron");
+    await me.undo(await me.bring({ memories: ["Green door"] }));
+    const { list } = await me.look({ memories: bullets(["I still wear the red apron", "red apron", "Green door"]) });
+    assert.deepEqual(told(list).map((line) => line[1]), [false, false, true]);
+    // Live again in the same words: then it is not old.
+    await me.type("Red apron");
+    assert.deepEqual((await me.look({ memories: bullets(["red APRON"]) })).list.map((c) => [c.selected, c.here]), [[true, true]]);
+  },
+  "the same long file again reaches its last line": async (me) => {
+    const notes = (word: string) => Array.from({ length: 2000 }, (_, i) => `${word} note ${i + 1}`);
+    const folds = await me.folds("École", "école");
+    await me.paste(notes("École"));
+    const file = [...notes("école"), "Green ink"];
+    // Where É and é are two letters, the first time brings 2,000 new facts and the second time the last one.
+    for (let turn = folds ? 1 : 2; turn > 0; turn--) assert.equal((await me.paste(file)).more, turn - 1);
+    const facts = await me.facts();
+    assert.deepEqual([facts.length, facts.filter((text) => text === "Green ink").length], [folds ? 2001 : 4001, 1]);
+  },
+  "forgotten lines do not use up the places of a long file": async (me) => {
+    const old = Array.from({ length: 2000 }, (_, i) => `Clay note ${i + 1}`);
+    await me.paste(old);
+    await me.forgetAll();
+    const { list, more } = await me.look({ memories: bullets([...old, "Green ink"]) });
+    assert.deepEqual([more, list.length, list.filter((c) => c.note === OLD).length], [0, 2001, 2000]);
+    await me.keep(list);
+    assert.deepEqual(await me.facts(), ["Green ink"]);
+  },
+  "two skills with one name: the second stays off until the person chooses it": async (me) => {
+    const folds = await me.folds("Élan", "élan");
+    const skills = ["# Élan\nBegin with a sketch", "# élan\nMake a list"];
+    const { list } = await me.look({ skills });
+    assert.deepEqual(list.map((c) => [c.selected, c.note?.includes("the same name twice") ?? false, c.duplicate]), [[true, false, false], [!folds, folds, false]]);
+    await me.keep(list);
+    assert.deepEqual(await me.skills(), folds ? [`Élan: ${skills[0]}`] : [`Élan: ${skills[0]}`, `élan: ${skills[1]}`].sort());
+    const next = await me.fresh();
+    const seen = (await next.look({ skills })).list;
+    const chosen = folds ? tick(seen, seen[1].id) : seen;
+    assert.deepEqual(chosen.map((c) => c.selected), [!folds, true]);
+    await next.keep(chosen);
+    const saved = await next.skills();
+    assert.deepEqual([saved.length, saved.some((text) => text.endsWith("Make a list"))], [folds ? 1 : 2, true]);
+    // One that is saved already says which one it takes the place of.
+    const again = (await me.look({ skills: ["# ÉLAN\nThird"] })).list[0];
+    // Only A to Z differ in these two names, so both databases say so.
+    assert.equal(again.note, "instead of your skill “Élan”");
+  },
+  "a word that is there twice: the second meaning stays off until the person chooses it": async (me) => {
+    const { list } = await me.look({ words: "cave = blue\nCAVE = gold\ncave = Blue" });
+    assert.deepEqual(list.map((c) => [c.selected, c.duplicate]), [[true, false], [false, false], [false, true]]);
+    await me.keep(tick(list, list[1].id));
+    assert.deepEqual(await me.words(), ["CAVE = gold"]);
+  },
+  "a new meaning that fits is never full, and the count is the one that is saved": async (me) => {
+    const folds = await me.folds("Élan", "élan");
+    await me.bring({ words: [["Élan", "blue"], ...["a", "b", "c"].map((c) => [null, c.repeat(1000)] as [null, string]), [null, "d".repeat(989)]] });
+    assert.equal(await me.size(), 4000);
+    for (const text of ["élan = gold", "élan = blue"]) {
+      const { list, size } = await me.look({ words: text });
+      assert.equal(size(list), folds ? 4000 : 4011);
+      assert.deepEqual((await me.keep(list)).out.map((one) => Boolean(one.full)), [!folds]);
+      assert.equal(await me.size(), 4000);
+    }
+    assert.equal((await me.words()).includes(folds ? "élan = blue" : "Élan = blue"), true);
+  },
+  "many new meanings that fit together are never full in between": async (me) => {
+    const words = (a: number, b: number) => Array.from({ length: 260 }, (_, i) => [`w${100 + i}`, "x".repeat(i < 130 ? a : b)] as [string, string]);
+    const text = (all: [string, string][]) => all.map((pair) => pair.join(" = ")).join("\n");
+    await me.keep((await me.look({ words: text(words(8, 8)) })).list);
+    assert.equal(await me.size(), 3900);
+    const { list, size, own } = await me.look({ words: text(words(14, 2)) });
+    assert.equal(size(list), 3900);
+    assert.deepEqual((await me.keep(list, own)).out.map((one) => one.full), [undefined, undefined]);
+    assert.deepEqual(await me.words(), words(14, 2).map((pair) => pair.join(" = ")));
+  },
 };
+type Said = { memories: { is: string }[]; words: { old: object | null }[]; skills: { old: string | null }[] };
 
 export async function undoCases(db: Db, log: (name: string) => void = () => {}) {
-  await pairCases(log);
-  for (const [name, run] of Object.entries(cases)) {
-    try {
-      await run(await person(db));
-    } catch (error) {
-      // The people here are invented, so the values may be shown.
-      console.error(`CASE ${name}: ${(error as Error).message}`);
-      throw error;
-    }
-    log(name);
-  }
+  const failed: unknown[] = [];
+  const waiting = Object.entries(cases);
+  // Two at a time: each case has a person of its own.
+  await Promise.all(
+    [1, 2].map(async () => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const [name, run] = next;
+        try {
+          await run(await person(db));
+          log(name);
+        } catch (error) {
+          // The people here are invented, so the values may be shown.
+          console.error(`CASE ${name}: ${(error as Error).message}`);
+          failed.push(error);
+        }
+      }
+    })
+  );
+  if (failed.length) throw failed[0];
   return Object.keys(cases).length;
 }

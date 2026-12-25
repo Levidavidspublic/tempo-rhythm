@@ -4,7 +4,7 @@ import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
 import { fail, uuid } from "../insforge/flow/contract";
 import { words as dateWords } from "../time/words";
 import { callSelf, type Import, type Mine } from "./client";
-import { type Box, type Candidate, firstLines, importCalls, MAX_LINES, parts, reviewMemories, reviewSkills, reviewWords, type Source, untickOld, wordsAfter } from "./review";
+import { type Box, type Candidate, checked, firstLines, importCalls, MAX_LINES, reviewMemories, reviewSkills, reviewWords, type Source, tick, wordsAfter } from "./review";
 import { MAX_WORDS_TOTAL } from "./split";
 import { type Doc, FileError, readFile } from "./zip";
 
@@ -132,7 +132,7 @@ export function BringIn() {
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewing = review.length > 0;
   const day = useMemo(() => dateWords(cal.timeZone).day, [cal.timeZone]);
-  const toggle = useCallback((id: string) => show((all) => all.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c))), [show]);
+  const toggle = useCallback((id: string) => show((all) => tick(all, id)), [show]);
   // The list takes the place of the boxes, so the focus goes to it.
   useEffect(() => {
     if (reviewing) heading.current?.focus();
@@ -162,23 +162,9 @@ export function BringIn() {
     finish(undefined);
     const all = (box: Box) => [text[box], ...files[box].map((doc) => doc.text)].join("\n\n");
     const pasted = text.skills.trim() ? [{ name: "", text: text.skills }] : [];
-    const whole = [
-      ...reviewWords(all("words"), source, mine.words),
-      ...reviewSkills([...pasted, ...files.skills], source),
-      ...reviewMemories(all("memories"), source, rows.memories),
-    ];
-    const { list: shown, more } = firstLines(whole);
-    let list = shown;
+    const whole = [...reviewWords(all("words"), source), ...reviewSkills([...pasted, ...files.skills], source), ...reviewMemories(all("memories"), source)];
     try {
-      const facts = list.filter((c) => c.box === "memories");
-      const back = new Set<string>();
-      let at = 0;
-      for (const lines of parts(facts.map((c) => c.content), MAX_LINES)) {
-        const { old } = await callSelf<{ old: number[] }>("known", { lines });
-        for (const i of old) back.add(facts[at + i].id);
-        at += lines.length;
-      }
-      if (back.size) list = untickOld(list, back);
+      const { list, more } = firstLines(await checked(whole, (input) => callSelf("check", input)));
       if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
       else if (more) warn(`Only the first ${number(MAX_LINES)} new lines are shown. Save them, then bring in the same text or files again for the rest.`);
       show(list);
@@ -203,7 +189,7 @@ export function BringIn() {
       pending.current ??= uuid();
       const id = pending.current;
       let last: Omit<Import, "createdAt"> = { id, memories: 0, words: 0, skills: 0 };
-      for (const call of importCalls(id, review)) {
+      for (const call of importCalls(id, review, mine.words)) {
         const out = await callSelf<Omit<Import, "createdAt"> & { full?: boolean }>("import", call);
         if (out.full) {
           warn("Your words are full, so nothing was saved. Take some out and save again.");
@@ -342,7 +328,7 @@ export function BringIn() {
                   <summary>
                     {title} · {number(on)} of {number(list.length)}
                   </summary>
-                  <Button onClick={() => show(review.map((c) => (c.box === box ? { ...c, selected: !on && c.fits && !c.duplicate } : c)))}>
+                  <Button onClick={() => show(review.map((c) => (c.box === box ? { ...c, selected: !on && c.fits && !c.duplicate && !c.second } : c)))}>
                     {on ? "Untick all" : "Tick all"}
                   </Button>
                   <Lines list={list} day={day} change={toggle} />

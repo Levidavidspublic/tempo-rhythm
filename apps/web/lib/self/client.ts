@@ -7,7 +7,8 @@ export function callSelf<T = Record<string, unknown>>(op: string, input: Record<
   // The first name only fills the address that is replaced here.
   return callFlow<T>("coach", op, input, Object.assign(there, { preconnect: fetch.preconnect }));
 }
-export type OwnWord = { id: string; word: string | null; meaning: string };
+/** key is the database's name for the word: a new meaning with the same key takes its place. */
+export type OwnWord = { id: string; key: string; word: string | null; meaning: string };
 export type Import = { id: string; createdAt: number; memories: number; words: number; skills: number };
 export type Mine = { words: OwnWord[]; used: number; limit: number; imports: Import[];
   /** What the coach does not get. Null when that could not be checked: then it gets no words at all. */

@@ -58,6 +58,10 @@ export function fakePlan(messages: readonly ChatMessage[]): string {
       uses: [...base, ...rules.map((r) => r.tag), ...(skill ? [skill.tag] : [])],
     }];
   });
+  // "Say what you got about labels": the first reason repeats every line of the request that has this word, so a walk can read
+  // back what reached the model.
+  const word = /\bsay what you got about (\w+)/i.exec(said)?.[1].toLowerCase();
+  if (word && items[0]) items[0].why = `Got: ${system.split("\n").filter((row) => row.toLowerCase().includes(word)).join(" / ")}`;
   return JSON.stringify({ items });
 }
 

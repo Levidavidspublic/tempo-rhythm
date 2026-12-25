@@ -1,6 +1,6 @@
 // The list a person looks through before anything is saved, and the calls that save what they kept.
 import type { Fields } from "../insforge/flow/contract";
-import { uuid } from "../insforge/flow/contract";
+import { fail, uuid } from "../insforge/flow/contract";
 import { MAX_FACT, MAX_MEANING, readSkill, type Skill, splitFacts, splitWords, type Word, wordSize } from "./split";
 import type { Doc } from "./zip";
 
@@ -12,10 +12,16 @@ export type Candidate = {
   /** What the list shows. For a memory it is also what is saved. */
   content: string;
   source: Source;
-  /** The same line a second time in this list. */
+  /** The database's name for it. Two with one key are the same for the save. Empty until the database was asked. */
+  key: string;
+  /** The same line a second time in this list. It can't be ticked. */
   duplicate: boolean;
+  /** Another one above has the same name and says something else. Only one of them can be kept, and the person chooses. */
+  second: boolean;
   /** The person has it already. Kept with a tick, it belongs to this import too, so undoing the older one keeps it. */
   here: boolean;
+  /** The person corrected or forgot it before, and it is not live now. */
+  gone: boolean;
   selected: boolean;
   /** What the person should know about this line. */
   note: string | null;
@@ -27,69 +33,92 @@ export type Candidate = {
 };
 const HERE = "You already have this";
 const TWICE = "the same line twice";
+const GONE = "you changed or forgot this before";
+const RATHER = "Tick this one to keep it instead";
 /** More new lines than this in one go are for a second import. */
 export const MAX_LINES = 2000;
 
-// The browser may call a line "You already have this" only when the database would surely call it the same row, so it uses the narrow part both sides share on every server: upper and lower case of A to Z only, and runs of ordinary white space (space, tab, line breaks) as one space, trimmed. Nothing else is folded: no NFKC, no NFC, no no-break space, no É/é, no Turkish letters. If the database then finds a line the same that the browser called new, that is harmless; the other way round must never happen.
-export const normalize = (line: string) =>
-  line
-    .replace(/^ +| +$/g, "")
-    .replace(/[ \t\n\r]+/g, " ")
-    .replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
-
-function candidate(box: Box, content: string, source: Source, note: string | null, more: Partial<Candidate> = {}): Candidate {
-  return { id: uuid(), box, content, source, duplicate: false, here: false, selected: !note, note, fits: true, day: null, ...more };
+function candidate(box: Box, content: string, source: Source, problem: string | null, more: Partial<Candidate> = {}): Candidate {
+  return { id: uuid(), box, content, source, key: "", duplicate: false, second: false, here: false, gone: false, selected: !problem, note: problem, fits: !problem, day: null, ...more };
 }
 
-export function reviewMemories(raw: string, source: Source, memories: readonly { content: string }[]): Candidate[] {
-  const mine = new Set(memories.map((m) => normalize(m.content)));
-  const known = new Set<string>();
-  return splitFacts(raw).map(({ content, day }) => {
-    const key = normalize(content);
-    const duplicate = known.has(key);
-    known.add(key);
-    const fits = content.length <= MAX_FACT;
-    const here = fits && !duplicate && mine.has(key);
-    return candidate("memories", content, source, duplicate ? TWICE : fits ? (here ? HERE : null) : "too long", { duplicate, here, fits, day, selected: fits && !duplicate });
-  });
-}
+export const reviewMemories = (raw: string, source: Source): Candidate[] =>
+  splitFacts(raw).map(({ content, day }) => candidate("memories", content, source, content.length <= MAX_FACT ? null : "too long", { day }));
 
-export function reviewWords(raw: string, source: Source, words: readonly Word[]): Candidate[] {
-  const az = (text: string) => text.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
-  const key = (w: Word) => az(w.word ?? `\n${w.meaning}`);
-  const same = (w: Word) => az(`${w.word ?? ""}\n${w.meaning}`);
-  const mine = new Set(words.map(same));
-  const known = new Set<string>();
-  const live = new Map(words.map((w) => [key(w), w]));
-  return splitWords(raw).map((word) => {
-    const duplicate = known.has(same(word));
-    known.add(same(word));
-    const fits = word.meaning.length <= MAX_MEANING;
-    const old = live.get(key(word));
-    const text = word.word === null ? word.meaning : `${word.word} = ${word.meaning}`;
-    const here = fits && !duplicate && mine.has(same(word));
-    const made = candidate("words", text, source, duplicate ? TWICE : fits ? (here ? HERE : null) : "too long", { duplicate, here, fits, word, selected: fits && !duplicate });
-    return old && !duplicate && !here && old.word !== null ? { ...made, note: `instead of “${old.meaning}”` } : made;
-  });
-}
+export const reviewWords = (raw: string, source: Source): Candidate[] =>
+  splitWords(raw).map((word) =>
+    candidate("words", word.word === null ? word.meaning : `${word.word} = ${word.meaning}`, source, word.meaning.length <= MAX_MEANING ? null : "too long", { word })
+  );
 
 export function reviewSkills(docs: readonly Doc[], source: Source): Candidate[] {
   // A ZIP of skill folders also holds other notes. Only the skills themselves count there. A pasted text has no name.
   const isSkill = (doc: Doc) => /(?:^|\/)SKILL\.md$/i.test(doc.name);
   const folders = new Set(docs.filter(isSkill).map((doc) => doc.pack));
-  const known = new Set<string>();
   return docs.filter((doc) => !doc.name || isSkill(doc) || !folders.has(doc.pack)).map((doc) => {
     const skill = readSkill(doc.text, doc.name);
-    if (typeof skill === "string") return candidate("skills", doc.name || "Pasted text", source, skill, { fits: false });
-    const duplicate = known.has(skill.name.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32)));
-    known.add(skill.name.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32)));
-    return candidate("skills", `${skill.name}: ${skill.description}`, source, duplicate ? "the same name twice" : null, { duplicate, skill });
+    if (typeof skill === "string") return candidate("skills", doc.name || "Pasted text", source, skill);
+    return candidate("skills", `${skill.name}: ${skill.description}`, source, null, { skill });
   });
 }
 
+/** What the database says about one line (flow_self 'check'). Only it knows which two texts are the same when it saves. */
+export type Answer =
+  | { key: string; is: "live" | "gone" | "new" }
+  | { key: string; line: string; same: boolean; old: { word: string | null; meaning: string } | null }
+  | { key: string; same: boolean; old: string | null };
+type Answers = Partial<Record<Box, Answer[]>>;
+
+/** Puts the answers beside the lines: what is here, what is out, what is there twice, and what takes the place of what. */
+export function judge(all: readonly Candidate[], answers: ReadonlyMap<string, Answer>): Candidate[] {
+  const names = new Set<string>();
+  const lines = new Set<string>();
+  return all.map((c) => {
+    const said = answers.get(c.id);
+    if (!c.fits || !said) return c;
+    const name = `${c.box} ${said.key}`;
+    const again = names.has(name);
+    names.add(name);
+    const one = { ...c, key: said.key };
+    if (again && (c.box === "memories" || ("line" in said && lines.has(said.line)))) return { ...one, duplicate: true, selected: false, note: TWICE };
+    if ("line" in said) lines.add(said.line);
+    if (again) return { ...one, second: true, selected: false, note: `${c.word ? "the same word twice" : "the same name twice"}. ${RATHER}` };
+    if ("is" in said) return said.is === "live" ? { ...one, here: true, note: HERE } : said.is === "gone" ? { ...one, gone: true, selected: false, note: GONE } : one;
+    if (said.same) return { ...one, here: true, note: HERE };
+    if (!said.old) return one;
+    return { ...one, note: typeof said.old === "string" ? `instead of your skill “${said.old}”` : `instead of “${said.old.meaning}”` };
+  });
+}
+
+/** Asks about every line that can be saved, in requests as big as those of the save, and a few at a time. */
+export async function checked(all: readonly Candidate[], ask: (input: Record<string, unknown>) => Promise<Answers>): Promise<Candidate[]> {
+  const answers = new Map<string, Answer>();
+  const waiting = requests(all.filter((c) => c.fits));
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const { box, ids, items } = next;
+        const said = (await ask({ [box]: items }))[box];
+        // An answer that misses a line could call something new that is not.
+        if (said?.length !== ids.length) return fail("unavailable");
+        for (const [i, id] of ids.entries()) answers.set(id, said[i]);
+      }
+    })
+  );
+  return judge(all, answers);
+}
+
+/** A tick, or no tick. Of two with one name only one can be kept, so a tick on the one takes it from the other. */
+export function tick(list: readonly Candidate[], id: string): Candidate[] {
+  const one = list.find((c) => c.id === id);
+  if (!one || one.duplicate || !one.fits) return [...list];
+  const rival = (c: Candidate) => !one.selected && c.key !== "" && c.box === one.box && c.key === one.key;
+  return list.map((c) => (c.id === id ? { ...c, selected: !c.selected } : rival(c) && c.selected ? { ...c, selected: false } : c));
+}
+
 /**
- * The part of a long list that is shown now, and how many new lines wait for the next time. Only new lines count. What the
- * person has already always stays, so this import claims it too. Skills are not lines: each file has its own limit.
+ * The part of a long list that is shown now, and how many new lines wait for the next time. Only new lines count: what the
+ * database knows, live or out, takes no place, so the same file again goes on where the last time stopped. What the person
+ * has already always stays, so this import claims it too. Skills are not lines: each file has its own limit.
  */
 export function firstLines(all: Candidate[]): { list: Candidate[]; more: number } {
   let room = MAX_LINES;
@@ -97,7 +126,7 @@ export function firstLines(all: Candidate[]): { list: Candidate[]; more: number 
   const list = all.filter((c) => {
     // The first copy is in the list, or waits with the rest.
     if (c.duplicate) return all.length <= MAX_LINES;
-    if (c.box === "skills" || c.here || !c.fits) return true;
+    if (c.box === "skills" || c.here || c.gone || !c.fits) return true;
     if (room > 0) {
       room--;
       return true;
@@ -108,22 +137,18 @@ export function firstLines(all: Candidate[]): { list: Candidate[]; more: number 
   return { list, more };
 }
 
-/** An old export does not bring a changed or forgotten fact back with a tick. A fact that is live now is not old. */
-export function untickOld(list: Candidate[], old: ReadonlySet<string>): Candidate[] {
-  return list.map((c) => (old.has(c.id) && c.selected && !c.here ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
-}
-
-/** What the words take after this import: a new meaning takes the place of the old one. */
-export function wordsAfter(words: readonly Word[], list: readonly Candidate[]): number {
-  const all = new Map<string, Word>();
-  const key = (w: Word) => (w.word ?? `\n${w.meaning}`).replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
-  for (const w of words) all.set(key(w), w);
-  for (const c of list) if (c.word && c.selected) all.set(key(c.word), c.word);
+type Kept = Word & { key: string };
+/** What the words take after this import: a new meaning takes the place of the one with the same key. */
+export function wordsAfter(words: readonly Kept[], list: readonly Candidate[]): number {
+  const all = new Map<string, Word>(words.map((w) => [w.key, w]));
+  for (const c of list) if (c.word && c.selected) all.set(c.key, c.word);
   return [...all.values()].reduce((sum, w) => sum + wordSize(w), 0);
 }
 
+/** As many as the server takes in one request. */
+const MOST = 200;
 /** Parts that each fit in one request. */
-export function parts<T>(items: readonly T[], most = 200, bytes = 300_000): T[][] {
+export function parts<T>(items: readonly T[], most = MOST, bytes = 300_000): T[][] {
   const out: T[][] = [];
   const encoder = new TextEncoder();
   let size = 0;
@@ -141,16 +166,32 @@ export function parts<T>(items: readonly T[], most = 200, bytes = 300_000): T[][
   return out;
 }
 
-/** The requests of one import. The words come first: when they are full, nothing else has been saved. */
-export function importCalls(id: string, list: readonly Candidate[]): Record<string, unknown>[] {
-  const kept = list.filter((c) => c.selected && c.fits);
+const factOf = (c: Candidate) => ({ content: c.content, ...(c.day ? { validFrom: Date.parse(`${c.day}T00:00:00Z`) } : {}) });
+/** The lines in parts for the server, the words first, and which line each part holds. */
+function requests(list: readonly Candidate[]): { box: Box; ids: string[]; items: unknown[] }[] {
+  return (["words", "memories", "skills"] as const).flatMap((box) => {
+    const mine = list.filter((c) => c.box === box);
+    let at = 0;
+    return parts(mine.map((c) => c.word ?? c.skill ?? factOf(c))).map((items) => {
+      const ids = mine.slice(at, at + items.length).map((c) => c.id);
+      at += items.length;
+      return { box, ids, items };
+    });
+  });
+}
+
+/**
+ * The requests of one import. The words come first: when they are full, nothing else has been saved. When they need more than
+ * one request, the ones that make the list shorter go first (`words` is what is saved now). So a list that fits in the end
+ * also fits in between.
+ */
+export function importCalls(id: string, list: readonly Candidate[], words: readonly Kept[] = []): Record<string, unknown>[] {
+  let kept = list.filter((c) => c.selected && c.fits);
   const source = kept[0]?.source ?? "other";
-  const calls = [];
-  for (const words of parts(kept.flatMap((c) => (c.word ? [c.word] : [])))) calls.push({ id, source, words });
-  for (const memories of parts(
-    kept.flatMap((c) => (c.box === "memories" ? [{ content: c.content, ...(c.day ? { validFrom: Date.parse(`${c.day}T00:00:00Z`) } : {}) }] : []))
-  ))
-    calls.push({ id, source, memories });
-  for (const skills of parts(kept.flatMap((c) => (c.skill ? [c.skill] : [])))) calls.push({ id, source, skills });
-  return calls;
+  if (kept.filter((c) => c.word).length > MOST) {
+    const old = new Map(words.map((w) => [w.key, wordSize(w)]));
+    const grows = (c: Candidate) => (c.word ? wordSize(c.word) - (old.get(c.key) ?? 0) : 0);
+    kept = [...kept].sort((a, b) => grows(a) - grows(b));
+  }
+  return requests(kept).map(({ box, items }) => ({ id, source, [box]: items }));
 }

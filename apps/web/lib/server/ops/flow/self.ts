@@ -1,5 +1,5 @@
 // Operations of the self area (docs/contracts/tempo-wave.md section 11b): bring yourself in, my words, and
-// "Plan my day with me". SQL: insforge/migrations/20261225170500_self-import.sql.
+// "Plan my day with me". SQL: insforge/migrations/20261225170500_self-import.sql and 20261225170700_self-check.sql.
 // Every other name is refused here, also the ones our own server code uses in SQL (words, memories, save_plan).
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { dialMessage, readDial } from "../../../ai/coach-dial";
@@ -127,12 +127,10 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
       return run(op, { id: id(input) });
     case "held":
       return held(db, u);
-    case "known": {
-      // Which of these lines the person has corrected or forgotten before. An old export would bring them back.
-      if (!Array.isArray(input.lines) || input.lines.length > 2000) return fail("validation");
-      const { wordings } = await guardOf(db, u)();
-      const out = new Set(wordings);
-      return { old: input.lines.flatMap((text, i) => (typeof text === "string" && out.has(fold(text)) ? [i] : [])) };
+    case "check": {
+      // Before the list is shown: which lines are here, out or new, as the database compares them when it saves.
+      const { memories, words, skills } = input;
+      return run(op, { memories, words, skills });
     }
     case "plan":
       return run(op, { date: input.date });
