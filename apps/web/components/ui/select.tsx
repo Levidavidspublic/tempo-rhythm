@@ -1,13 +1,24 @@
 "use client";
 
-import type * as React from "react";
+import * as React from "react";
 import { portalHome } from "@/components/ui/portal";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { Select as SelectPrimitive } from "radix-ui";
+import { useComposedRefs } from "radix-ui/internal";
+
+/** The button of the list, so the list can give the focus back to it. */
+const TriggerContext = React.createContext<React.RefObject<HTMLButtonElement | null>>({
+  current: null,
+});
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  return (
+    <TriggerContext value={trigger}>
+      <SelectPrimitive.Root data-slot="select" {...props} />
+    </TriggerContext>
+  );
 }
 
 function SelectGroup({ ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {
@@ -22,12 +33,14 @@ function SelectTrigger({
   className,
   size = "default",
   children,
+  ref,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: "sm" | "default";
 }) {
   return (
     <SelectPrimitive.Trigger
+      ref={useComposedRefs(ref, React.use(TriggerContext))}
       data-slot="select-trigger"
       data-size={size}
       className={cn(
@@ -44,16 +57,59 @@ function SelectTrigger({
   );
 }
 
+/**
+ * Radix gives the focus back in a timer. Until then nothing has it: a quick Tab starts at the top of
+ * the page, and a quick Enter lands on the list again. Radix draws the choices once more, outside the
+ * page, as soon as the list is gone. This is drawn with them, so the button has the focus before the
+ * next key.
+ */
+function GiveBack({
+  closed,
+  trigger,
+}: {
+  closed: React.RefObject<boolean>;
+  trigger: React.RefObject<HTMLButtonElement | null>;
+}) {
+  React.useLayoutEffect(() => {
+    if (!closed.current) return;
+    closed.current = false;
+    trigger.current?.focus({ preventScroll: true });
+  }, [closed, trigger]);
+  return null;
+}
+
 function SelectContent({
   className,
   children,
   position = "popper",
   align = "start",
+  ref,
+  onCloseAutoFocus,
+  onKeyDown,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
+  const trigger = React.use(TriggerContext);
+  // True from the moment the open list leaves the page.
+  const closed = React.useRef(false);
+  const watch = React.useCallback((list: HTMLDivElement | null) => {
+    closed.current = !list;
+  }, []);
   return (
     <SelectPrimitive.Portal container={portalHome()}>
       <SelectPrimitive.Content
+        ref={useComposedRefs(ref, watch)}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          // The timer of Radix: only for a focus that is nowhere (or on the invisible edge of a sheet),
+          // never away from where someone is now.
+          const now = document.activeElement;
+          if (now && !now.matches("body, [data-radix-focus-guard]")) event.preventDefault();
+        }}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          // This Enter has chosen. It must not press the button too, which has the focus by now.
+          if (event.key === "Enter") event.preventDefault();
+        }}
         data-slot="select-content"
         className={cn(
           "relative z-50 max-h-(--radix-select-content-available-height) max-w-[calc(100vw-1rem)] min-w-(--radix-select-trigger-width) origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border bg-popover text-popover-foreground shadow-float data-[state=open]:animate-float",
@@ -65,6 +121,7 @@ function SelectContent({
         align={align}
         {...props}
       >
+        <GiveBack closed={closed} trigger={trigger} />
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           className={cn(
