@@ -18,7 +18,7 @@ import { RoomComposer } from "./RoomComposer";
 export const POLL_MS = 2000;
 
 // Approval and receipt are separate system messages with the same change ID.
-export function roomReceipts(messages: RoomMessage[], now: number) {
+export function roomReceipts(messages: RoomMessage[], now: number, seen: Map<string, number>) {
   const open = new Map<string, RoomMessage>();
   for (const m of messages) {
     const id = (m.artifact as { changeId?: string } | null)?.changeId;
@@ -26,7 +26,7 @@ export function roomReceipts(messages: RoomMessage[], now: number) {
     if (m.body.startsWith("Approved · ")) open.set(id, m);
     else open.delete(id); // Both confirmation and failure end the wait.
   }
-  const late = new Set([...open.values()].filter((m) => now - Date.parse(m.created_at) >= 60_000));
+  const late = new Set([...open.values()].filter((m) => now - (seen.get(m.id) ?? now) >= 60_000));
   const note = "\nNo confirmation yet. Check the app before trying again.";
   return {
     waiting: open.size > late.size,
@@ -204,6 +204,7 @@ type Loaded = {
 
 export function RoomScreen({ id }: { id: string }) {
   const { t } = useLocale();
+  const [seen, setSeen] = useState(() => new Map<string, number>());
   const [data, setData] = useState<Loaded | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [busy, setBusy] = useState(false);
@@ -225,10 +226,13 @@ export function RoomScreen({ id }: { id: string }) {
         return;
       }
       const room = out.room as RoomInfo;
+      const messages = Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [];
+      const at = performance.now();
+      setSeen((prev) => new Map(messages.map((m) => [m.id, prev.get(m.id) ?? at])));
       setData({
         room,
         agents: Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [],
-        messages: Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [],
+        messages,
         brief: normalizeBrief(out.brief),
         approvals: (Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : []).map((a) =>
           itemFromApproval(a, room.title)
@@ -243,26 +247,27 @@ export function RoomScreen({ id }: { id: string }) {
 
   useEffect(() => {
     alive.current = true;
+    const refresh = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", refresh);
     void load();
     return () => {
       alive.current = false;
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, [load]);
 
-  const { decide, busyOf, outcomeOf } = useDecisions(() => void load());
-  const deciding = data?.approvals.some((item) => busyOf(item));
-  const [now, setNow] = useState(Date.now);
-  const { waiting, messages } = roomReceipts(data?.messages ?? [], now);
+  const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
+  const [now, setNow] = useState(0);
+  const { waiting, messages } = roomReceipts(data?.messages ?? [], now, seen);
   const working = data?.agents.some((a) => statusOf(a.status) === "working") ?? false;
   useEffect(() => {
-    if (!busy && !working && !deciding && !waiting) return;
+    if (!busy && !working && !anyBusy && !waiting) return;
     const timer = setInterval(() => {
-      if (document.hidden) return;
-      if (waiting) setNow(Date.now());
+      if (waiting) setNow(performance.now());
       void load();
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [busy, working, deciding, waiting, load]);
+  }, [busy, working, anyBusy, waiting, load]);
 
   const pendingSend = useRef<{ room: string; body: string; requestId: string; edited: boolean } | null>(null);
   // Seeing the message clears the warning. A retry still needs the same ID.
