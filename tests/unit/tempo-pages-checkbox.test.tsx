@@ -17,6 +17,7 @@ import {
 	chromium,
 	type Page,
 } from "@playwright/test";
+import { launchChrome } from "./launch-chrome";
 
 const root = resolve(import.meta.dir, "../..");
 const exec = promisify(execFile);
@@ -125,7 +126,7 @@ beforeAll(async () => {
 	].find(existsSync);
 	if (!executablePath)
 		throw new Error("Chromium is required for the mounted checkbox regression");
-	browser = await chromium.launch({
+	browser = await launchChrome({
 		executablePath,
 		args: ["--no-sandbox"],
 		timeout: 30_000,
