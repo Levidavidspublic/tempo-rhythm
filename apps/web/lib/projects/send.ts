@@ -1,7 +1,7 @@
 import { reason, validId } from "@/lib/insforge/flow/contract";
 import { validDay } from "@/lib/insforge/flow/dates";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
-import { ReceiptRateLimit } from "./store";
+import { UnconfirmedReceipt } from "./store";
 
 export type OpenSend = Readonly<{
   id: string;
@@ -32,7 +32,7 @@ export async function settleQuickAdd({ send, check, look, create }: {
       return { kind: "refused", message: "Please wait before trying again." } as const;
     return {
       kind: "unknown",
-      message: code === "rate-limit" || error instanceof ReceiptRateLimit
+      message: code === "rate-limit" || (error instanceof UnconfirmedReceipt && reason(error.lookupError) === "rate-limit")
         ? "I couldn't check yet. Try Check again in a moment."
         : "",
     } as const;

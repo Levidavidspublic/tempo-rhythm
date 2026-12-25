@@ -156,6 +156,12 @@ export function QuickAdd({ project, primary = !project, reload }: {
   const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: "", projectName: "" });
   const { id, doOn, projectName } = text.fields;
   const planned = doOn || day;
+  const [restoredTitle] = useState(text.title.value);
+  const expired = text.fields.expired === "yes";
+  const clearWarning = useEffectEvent(() => text.change({ expired: "" }));
+  useEffect(() => {
+    if (expired && text.title.value !== restoredTitle) clearWarning();
+  }, [expired, restoredTitle, text.title.value]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const active = useRef(false);
@@ -173,7 +179,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
       id: id || uuid(), title, doOn: planned, projectId,
       projectName: id ? projectName : project?.title ?? "",
     };
-    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName });
+    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName, expired: "" });
     try {
       const result = await settleQuickAdd({
         send,
@@ -207,11 +213,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
   }
 
   const check = useEffectEvent(() => {
-    if (document.hidden) return;
-    if (text.fields.expired) {
-      setMessage(`We could not confirm that ${text.title.value} was saved. Look in your list before you add it again.`);
-      text.change({ expired: "" });
-    } else if (id) void submit();
+    if (id && !document.hidden) void submit();
   });
   useEffect(() => {
     active.current = true;
@@ -248,7 +250,12 @@ export function QuickAdd({ project, primary = !project, reload }: {
         <Field name="do" type="date" label="Day to work on it" value={planned} disabled={locked}
           onChange={(event) => changeDay(event.target.value)} />
       )}
-      {!locked && text.notice}
+      {!locked && (expired ? (
+        <div className="line">
+          <output>We could not confirm that {text.title.value} was saved. Look in your list before you add it again.</output>
+          <Button onClick={text.clear}>Discard draft</Button>
+        </div>
+      ) : text.notice)}
       {message && <output>{message}</output>}
       {id && !busy && !message && <output>I can't tell yet if this was saved.</output>}
       <Button className={primary ? "primary" : undefined} type="submit" disabled={busy}>
