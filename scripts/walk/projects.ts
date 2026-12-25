@@ -75,7 +75,7 @@ export const steps: AreaStep[] = [
       await expect(page.getByRole("heading", { name: "To do" })).toBeVisible();
       await shot(page, "board", width);
       const tape = page.locator(".projects-card").filter({ hasText: "Buy tape " + width });
-      const doing = page.getByRole("region", { name: "Doing now" }).or(page.locator("section[aria-label='Doing now']"));
+      const doing = page.locator("section[aria-label='Doing now']");
       await tape.dragTo(doing);
       await expect(doing.getByText("Buy tape " + width)).toBeVisible();
       const floor = page.locator(".projects-card").filter({ hasText: "Cover the floor " + width });
