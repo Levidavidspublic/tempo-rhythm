@@ -254,7 +254,7 @@ export const failureCodes: readonly FailureCode[] = [
 ];
 
 /** The areas with their own route, POST /api/flow/<area> (docs/contracts/tempo-wave.md section 6). */
-export const flowAreas = ["today", "capture", "pages", "coach", "reach", "jobs", "rooms", "updates", "keys", "guide"] as const;
+export const flowAreas = ["today", "capture", "pages", "coach", "reach", "jobs", "rooms", "updates", "keys", "guide", "habits"] as const;
 export type FlowArea = (typeof flowAreas)[number];
 
 /** Something the AI wants to save. It waits for the person (section 5). */
