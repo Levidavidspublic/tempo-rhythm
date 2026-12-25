@@ -11,6 +11,9 @@ declare
   a jsonb;
   r jsonb;
   ver bigint;
+  plain uuid := gen_random_uuid();
+  walk uuid := gen_random_uuid();
+  tab jsonb;
 begin
   insert into auth.users(id,email,email_verified) values(u,u||'@example.invalid',true),(b,b||'@example.invalid',true);
   insert into public.user_preferences(user_id,time_zone) values(u,'Pacific/Kiritimati');
@@ -52,5 +55,60 @@ begin
   assert (select note='Original' and updated_at=1 and deleted_at is null from public.habit_check_ins where habit_id=old and local_date=d-1);
   assert not has_function_privilege('authenticated','public.flow_habits(uuid,text,jsonb)','execute');
   assert not has_table_privilege('authenticated','public.habit_entries','select');
+  -- A second gesture on a completed yes/no habit is inert, even on replay after Undo.
+  a := jsonb_build_object('id',old,'version',1,'date',d,'request',gen_random_uuid());
+  r := public.flow_habits(u,'add',a);
+  assert r->>'count'='1','Did it counted twice';
+  assert (select count(*)=1 from public.habit_check_ins where habit_id=old and local_date=d and deleted_at is null);
+  assert public.flow_habits(u,'undo',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'))->>'count'='0';
+  assert public.flow_habits(u,'add',a)->>'replayed'='true';
+  assert not exists(select from public.habit_check_ins where habit_id=old and local_date=d and deleted_at is null);
+
+  insert into public.habits(id,user_id,name,cadence,amount,unit,created_at,updated_at)
+    values(plain,u,'Stretch','daily',1,'times',1,1);
+  tab := a||jsonb_build_object('id',plain,'request',gen_random_uuid());
+  r := public.flow_habits(u,'add',tab);
+  assert public.flow_habits(u,'add',tab||jsonb_build_object('request',gen_random_uuid()))->'seen'=r->'seen';
+  assert public.flow_habits(u,'undo',tab||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'))->>'count'='0';
+  assert not exists(select from public.habit_check_ins where habit_id=plain and deleted_at is null);
+
+  -- Removal is discoverable only by the owner through the entire restore window.
+  r := public.flow_habits(u,'remove',a);
+  update public.habits set deleted_at=deleted_at-299000 where id=old;
+  assert public.flow_habits(u,'list','{}')#>>'{removed,0,id}'=old::text;
+  assert public.flow_habits(b,'list','{}')->'removed'='[]'::jsonb;
+  assert public.flow_habits(b,'restore',r)->>'error'='missing';
+  assert public.flow_habits(u,'restore',r)->>'id'=old::text;
+  assert (select note='Original' and updated_at=1 and deleted_at is null from public.habit_check_ins where habit_id=old and local_date=d-1);
+  update public.habits set deleted_at=1 where id=old;
+  assert public.flow_habits(u,'list','{}')->'removed'='[]'::jsonb;
+  assert public.flow_habits(u,'restore',r)->>'error'='missing';
+  insert into public.habits(id,user_id,name,cadence,amount,unit,created_at,updated_at)
+    values(walk,u,'Walk','daily',60,'minutes',1,1);
+  a := jsonb_build_object('id',walk,'version',1,'date',d);
+  r := public.flow_habits(u,'add',a||jsonb_build_object('request',gen_random_uuid(),'minutes',10));
+  assert r->>'count'='10';
+  tab := a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen');
+  r := public.flow_habits(u,'add',a||jsonb_build_object('request',gen_random_uuid(),'minutes',20));
+  assert r->>'count'='30';
+  assert public.flow_habits(u,'undo',tab)->>'error'='stale';
+  tab := a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen');
+  r := public.flow_habits(u,'undo',tab);
+  assert r->>'count'='10';
+  assert public.flow_habits(u,'undo',tab)->>'replayed'='true';
+  r := public.flow_habits(u,'undo',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'));
+  assert r->>'count'='0','second Undo invented minutes';
+  assert public.flow_habits(u,'undo',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'))->>'count'='0';
+  a := a||jsonb_build_object('date',d-1,'past',true);
+  r := public.flow_habits(u,'history',a||jsonb_build_object('request',gen_random_uuid(),'count',8));
+  assert r->>'count'='8';
+  tab := a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen','count',30);
+  r := public.flow_habits(u,'history',tab);
+  assert r->>'count'='30';
+  assert public.flow_habits(u,'history',tab)->>'replayed'='true';
+  assert public.flow_habits(u,'undo',tab||jsonb_build_object('request',gen_random_uuid()))->>'error'='stale';
+  r := public.flow_habits(u,'undo',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'));
+  assert r->>'count'='8';
+  assert public.flow_habits(u,'undo',a||jsonb_build_object('request',gen_random_uuid(),'seen',r->'seen'))->>'count'='0';
 end $$;
 rollback;

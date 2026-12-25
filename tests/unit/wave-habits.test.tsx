@@ -4,7 +4,7 @@ import { betaProxy } from "../../apps/web/proxy";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { Progress, Week } from "../../apps/web/components/habits/History";
-import { action, type Habit, visible, anchor, parts } from "../../apps/web/lib/habits/model";
+import { action, countLabel, type Habit, visible, anchor, parts } from "../../apps/web/lib/habits/model";
 import { habits } from "../../apps/web/lib/server/ops/flow/habits";
 import { shift } from "../../apps/web/lib/insforge/flow/dates";
 
@@ -102,4 +102,11 @@ test("the beta proxy admits only an approved session at the exact habits POST pa
   expect((await betaProxy(request(), async () => null)).status).toBe(403);
   expect((await betaProxy(request(), session("pending"))).status).toBe(403);
   expect((await betaProxy(request("/x"), session("approved"))).status).toBe(404);
+});
+
+test("one day and one glass are singular on the row and in spoken history", () => {
+  expect(countLabel(old,day)).toBe("1 day a week");
+  const one = {...water, history:{[day]:{count:1,done:false}}};
+  expect(countLabel({...one,amount:1},day)).toBe("1 of 1 glass");
+  expect(renderToStaticMarkup(h(Week,{habit:one,day,start:1}))).toContain("1 glass<");
 });

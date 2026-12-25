@@ -24,6 +24,25 @@ export const steps: AreaStep[] = [{
       return result.data;
     };
     assert.equal((await list()).day,date);
+    const failures: string[] = [];
+    const verify = async (label:string, check:()=>Promise<void>) => {
+      try { await check(); }
+      catch (error) {
+        console.log(label, String(error).slice(0,350));
+        failures.push(label);
+      }
+    };
+    const verifyForm = async (label:string) => {
+      const fields = page.locator(".habit-form :is(input, [data-slot=select-trigger]):visible");
+      const boxes = await fields.evaluateAll(nodes => nodes.map(node=>{
+        const {left,width} = node.getBoundingClientRect();
+        return [left,width];
+      }));
+      assert(boxes.length>=6);
+      console.log(label, width, boxes);
+      assert(boxes.every(([x,w])=>Math.abs(x-boxes[0][0])<1 && Math.abs(w-boxes[0][1])<1));
+      await page.screenshot({path:`/home/user/w/reports/habits/fix2-${label}-${width}.png`,fullPage:true});
+    };
     const select = async (name:string, option:string) => {
       await page.locator(`[data-name="${name}"]`).click();
       await page.getByRole("option",{name:option,exact:true}).click();
@@ -36,6 +55,7 @@ export const steps: AreaStep[] = [{
       await select("unit",unit);
       await select("part",part);
       if (name==="Water") await sheet.getByLabel("After",{exact:true}).fill("breakfast");
+      if (name==="Water") await verify("New fields",()=>verifyForm("form"));
       await button("Add habit").click();
       await sheet.waitFor({state:"hidden"});
       await page.getByRole("button",{name,exact:true}).first().waitFor();
@@ -81,6 +101,57 @@ export const steps: AreaStep[] = [{
     const [check] = await rows`select local_date::text as day from habit_check_ins
       where habit_id=${legacy.id} and user_id=${user.id} and deleted_at is null`;
     assert.equal(check.day,date);
+
+    await verify("Did it counts once",async()=>{
+      await button("Read Undo").click();
+      await button("Read Did it").dblclick();
+      await button("Read Undo").waitFor();
+      await expect.poll(async()=> {
+        const [row] = await rows`select total from habit_entries where habit_id=${legacy.id} order by sequence_id desc limit 1`;
+        return row.total;
+      }).toBe(1);
+      await button("Read Undo").click();
+      await button("Read Did it").waitFor();
+      await count(legacy.id,0);
+      await button("Read Did it").click();
+      await button("Read Undo").waitFor();
+    });
+    const timerRow = page.locator(".habit-row").filter({hasText:"Walk"});
+    await verify("Undo whole minutes",async()=>{
+      await timerRow.getByText("Start").click();
+      await page.getByRole("timer").waitFor();
+      await page.clock.fastForward(185000);
+      await button("Save minutes").click();
+      await page.getByText(/5 of 10 minutes/).waitFor();
+      for (const n of [2,0]) {
+        await timerRow.getByText("Undo").click();
+        await expect(timerRow).toContainText(n+" of 10 minutes");
+        await count(walk,n);
+      }
+      await expect(button("Walk Start")).toBeFocused();
+    });
+    await button("Water").click();
+    await button("Edit habit").click();
+    await button("Remove").waitFor();
+    await verify("Edit fields",()=>verifyForm("edit"));
+    const removed = page.waitForResponse(r=>r.url().endsWith("/api/flow/habits") && r.request().postDataJSON().op==="remove");
+    await button("Remove").click();
+    assert.equal((await removed).status(),200);
+    await verify("Undo on refreshed detail",async()=>{
+      await expect(button("Undo removing Water")).toBeVisible();
+      await page.reload();
+      await expect(button("Undo removing Water")).toBeVisible();
+      await button("Back to habits").click();
+      await button("Walk").waitFor();
+      await expect(button("Undo removing Water")).toBeVisible();
+    });
+    await flow("habits");
+    await verify("Undo on list",async()=>{
+      await button("Undo removing Water").click({timeout:5000});
+      await two.waitFor();
+      await count(water,2);
+    });
+    assert.deepEqual(failures,[]);
     for (const theme of ["light","dark"]) {
       await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
       const [stored] = await rows`select theme from user_preferences where user_id=${user.id}`;
@@ -126,7 +197,7 @@ export const steps: AreaStep[] = [{
         });
         console.log(width,theme,view,"minimum text contrast",minimum.toFixed(2));
         assert(minimum>=4.5);
-        await page.screenshot({path:`/home/user/w/reports/habits/${view}-${theme}-${width}.png`,fullPage:true});
+        await page.screenshot({path:`/home/user/w/reports/habits/fix2-${view}-${theme}-${width}.png`,fullPage:true});
       }
     }
     await page.getByRole("tab",{name:"Today"}).click();
