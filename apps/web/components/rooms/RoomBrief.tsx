@@ -11,12 +11,14 @@ import {
   type BriefItem,
   briefToDraft,
   draftToEdit,
+  rebaseBrief,
 } from "@/lib/rooms/brief";
 
 export type RoomBriefViewProps = {
   brief: Brief | null;
   /** Edit mode shows the form with this text. */
   draft?: BriefDraft | null;
+  conflicts?: Partial<BriefDraft>;
   saving?: boolean;
   error?: string | null;
   onEdit?: () => void;
@@ -76,11 +78,26 @@ export function RoomBriefView(props: RoomBriefViewProps) {
         dir="auto"
         rows={rowsFor(draft?.[key] ?? "", rows)}
         maxLength={key === "purpose" ? 2000 : 8000}
-        aria-describedby={hint ? `${id}-${key}-hint` : undefined}
+        aria-describedby={
+          [
+            hint && `${id}-${key}-hint`,
+            props.conflicts?.[key] !== undefined && `${id}-${key}-saved`,
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         value={draft?.[key] ?? ""}
         disabled={props.saving}
         onChange={(e) => draft && props.onDraft?.({ ...draft, [key]: e.target.value })}
       />
+      {props.conflicts?.[key] !== undefined && (
+        <div className="tp-small" id={`${id}-${key}-saved`} style={textStyle}>
+          <strong>Saved now</strong>
+          <div dir="auto" style={{ whiteSpace: "pre-wrap" }}>
+            {props.conflicts[key] || t("brief.empty")}
+          </div>
+        </div>
+      )}
       {hint ? (
         <span id={`${id}-${key}-hint`} className="tp-help">
           {hint}
@@ -224,15 +241,17 @@ export function RoomBrief({
   onSave,
 }: {
   brief: Brief | null;
-  onSave: (edit: BriefEdit) => Promise<boolean>;
+  onSave: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
 }) {
   const { t } = useLocale();
+  const [base, setBase] = useState<Brief | null>(null);
+  const [conflicts, setConflicts] = useState<Partial<BriefDraft>>({});
   const [draft, setDraft] = useState<BriefDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const save = async () => {
-    if (!draft) return;
+    if (!draft || saving) return;
     const parsed = draftToEdit(draft);
     if ("badRoleLine" in parsed) {
       setError(t("brief.badRole").replace("{n}", String(parsed.badRoleLine)));
@@ -240,9 +259,17 @@ export function RoomBrief({
     }
     setSaving(true);
     setError(null);
-    const ok = await onSave(parsed.edit).catch(() => false);
+    const result = await onSave(parsed.edit, base?.version).catch(() => false);
     setSaving(false);
-    if (ok) setDraft(null);
+    if (typeof result === "object") {
+      const next = rebaseBrief(briefToDraft(base), draft, result, conflicts);
+      setBase(result);
+      setDraft(next.draft);
+      setConflicts(next.conflicts);
+      setError(
+        "The brief changed while you were typing. Your words are still here. Check them, then save."
+      );
+    } else if (result) setDraft(null);
     else setError(t("brief.saveError"));
   };
 
@@ -250,13 +277,23 @@ export function RoomBrief({
     <RoomBriefView
       brief={brief}
       draft={draft}
+      conflicts={conflicts}
       saving={saving}
       error={error}
       onEdit={() => {
         setError(null);
+        setBase(brief);
+        setConflicts({});
         setDraft(briefToDraft(brief));
       }}
-      onDraft={setDraft}
+      onDraft={(next) => {
+        setDraft(next);
+        setConflicts((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(([key, text]) => next[key as keyof BriefDraft] !== text)
+          )
+        );
+      }}
       onCancel={() => {
         setError(null);
         setDraft(null);

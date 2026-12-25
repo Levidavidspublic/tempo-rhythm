@@ -34,6 +34,8 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 	assert.equal((await fetch(origin + INBOX_PATH + "?key=wrong")).status, 403);
 	pass("the inbox refuses without its key");
 
+	const inboxKey = new URL(inboxUrl).searchParams.get("key") ?? "";
+
 	const browser = await chromium.launch({
 		executablePath: Bun.which("chromium") ?? undefined,
 		// The browser gets no settings from this process: a key's name could be among them.
@@ -60,6 +62,7 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 				blocked.add(new URL(socket.url()).origin);
 				socket.close();
 			});
+			await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 			const page = await context.newPage();
 			page.on("response", (response) => {
 				if (isInsforgeCall(response.request().method(), new URL(response.url()).pathname) && response.ok()) dataCalls++;
@@ -97,6 +100,65 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		}
 
 		const run = crypto.randomUUID().slice(0, 8);
+		const testerA = `mail-a-${run}@example.invalid`;
+		const testerB = `mail-b-${run}@example.invalid`;
+		const adminMail = await person();
+		const personalLink = async (email: string) => {
+			await adminMail.goto(inboxUrl);
+			await adminMail.getByRole("link", { name: "Make a personal mailbox", exact: true }).click();
+			const field = adminMail.locator("input[name=email]");
+			await field.click();
+			const started = Date.now();
+			await field.pressSequentially(email, { delay: Math.max(220, Math.ceil(6100 / email.length)) });
+			assert.ok(Date.now() - started > 6000, "the form was typed in under six seconds");
+			assert.equal(await field.inputValue(), email);
+			await adminMail.getByRole("button", { name: "Make a personal link", exact: true }).click();
+			assert.equal(new URL(adminMail.url()).searchParams.get("key"), null);
+			const copy = adminMail.locator("#copy");
+			await copy.click();
+			await expect(copy).toHaveText("Copied");
+			const shown = (await adminMail.locator("#full").innerText()).trim();
+			assert.ok(shown.startsWith(origin + INBOX_PATH + "?email="), shown);
+			return shown;
+		};
+		const linkA = await personalLink(testerA);
+		const linkB = await personalLink(testerB);
+		await adminMail.context().close();
+		const pageA = await person();
+		const pageB = await person();
+		for (const [page, address] of [
+			[pageA, testerA],
+			[pageB, testerB],
+		] as const) {
+			await page.goto(origin + "/sign-up?lang=en");
+			await page.locator("input[type=email]").fill(address);
+			await press(page, "Request sign-in code").click();
+			await page.locator("#otp-code").waitFor();
+		}
+		const boxA = await person();
+		const boxB = await person();
+		await boxA.goto(linkA);
+		await boxB.goto(linkB);
+		const codeA = await boxA.locator("li").filter({ hasText: testerA }).locator("strong").innerText();
+		const codeB = await boxB.locator("li").filter({ hasText: testerB }).locator("strong").innerText();
+		assert.equal(await boxA.getByText(testerB).count(), 0);
+		assert.equal(await boxB.getByText(testerA).count(), 0);
+		assert.equal((await boxA.content()).includes(codeB), false);
+		assert.equal((await boxB.content()).includes(codeA), false);
+		const stolen = new URL(linkA);
+		stolen.searchParams.set("email", testerB);
+		assert.equal((await fetch(stolen)).status, 403);
+		await pageA.locator("#otp-code").fill(codeA);
+		await press(pageA, "Verify code").click();
+		await pageA.waitForURL((url) => url.pathname !== "/sign-in/verify");
+		await pageB.locator("#otp-code").fill(codeB);
+		await press(pageB, "Verify code").click();
+		await pageB.waitForURL((url) => url.pathname !== "/sign-in/verify");
+		await pageA.getByTestId("approval-waiting").waitFor();
+		await pageB.getByTestId("approval-waiting").waitFor();
+		pass(`${width} two new addresses signed up, each read only its own code, and A's link with B's address answered 403`);
+		for (const one of [pageA, pageB, boxA, boxB]) await one.context().close();
+
 		const newcomer = `new-${run}@example.invalid`;
 		const newPage = await person();
 		await signIn(newPage, "/sign-up?lang=en", newcomer);
@@ -112,6 +174,7 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		await signIn(adminPage, "/sign-in?lang=en", admin);
 		await reachesToday(adminPage);
 		await adminPage.goto(origin + "/admin/approvals");
+		await adminPage.getByRole("heading", { name: "People" }).waitFor();
 		const line = adminPage.locator(".access-list li").filter({ hasText: newcomer });
 		await expect(line).toContainText("Waiting");
 		await press(adminPage, `Approve ${newcomer}`).click();
