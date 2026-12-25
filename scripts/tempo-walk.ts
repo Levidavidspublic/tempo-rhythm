@@ -71,6 +71,22 @@ for (const area of walkAreas) {
 	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
 	for (const step of steps) areaSteps.push({ area, label: `${area}: ${step.name}`, step });
 }
+// Several walks beside each other, each with a part of the steps (docs/contracts/ci/run.sh). Without these three, nothing changes.
+//   TEMPO_WALK_BASIC=1       every step except those of the areas
+//   TEMPO_WALK_SLICE=1/2     with TEMPO_WALK_AREAS: only this part of their steps
+//   TEMPO_WALK_WIDTHS=390    only this width
+if (process.env.TEMPO_WALK_BASIC) {
+	if (wanted.length) throw Error("requires TEMPO_WALK_BASIC or TEMPO_WALK_AREAS, not both");
+	areaSteps.length = 0;
+}
+if (process.env.TEMPO_WALK_SLICE) {
+	const [part, parts] = process.env.TEMPO_WALK_SLICE.split("/").map(Number);
+	if (!wanted.length || !(part >= 1 && part <= parts)) throw Error("requires TEMPO_WALK_AREAS and a slice such as 1/2");
+	const size = Math.ceil(areaSteps.length / parts);
+	areaSteps.splice(0, areaSteps.length, ...areaSteps.slice((part - 1) * size, part * size));
+}
+const widths = (process.env.TEMPO_WALK_WIDTHS ?? "1280,390").split(",").map(Number);
+if (!widths.length || widths.some((w) => w !== 1280 && w !== 390)) throw Error("requires 1280, 390 or both in TEMPO_WALK_WIDTHS");
 
 const root = mkdtempSync(join(tmpdir(), "tempo-walk-"));
 const output = join("playwright-report", root.split("/").at(-1)!);
@@ -599,6 +615,11 @@ const steps = wanted.length ? [
 	"protected page",
 	"diagnostics",
 ];
+// TEMPO_WALK_LIST=1 names every step and runs none, so that a split walk can prove that nothing was left out.
+if (process.env.TEMPO_WALK_LIST) {
+	console.log(widths.flatMap((w) => steps.map((s) => `${w} ${s}`)).join("\n"));
+	process.exit(0);
+}
 const reports = new Map<string, string>();
 const diagnostics: string[] = [];
 function report(key: string, status: string) {
@@ -1309,6 +1330,7 @@ try {
 		[1280, "a"],
 		[390, "b"],
 	] as const) {
+		if (!widths.includes(width)) continue;
 		stage = width + " walk";
 		await walk(width, name, server, browser);
 	}
@@ -1327,7 +1349,7 @@ try {
 		"database",
 		"servers",
 		"browser",
-		...[1280, 390].flatMap((w) => steps.map((s) => w + " " + s)),
+		...widths.flatMap((w) => steps.map((s) => w + " " + s)),
 	])
 		if (!reports.has(key))
 			report(key, "NOT RUN | " + (reports.has(stage) ? stage + " unavailable" : "onboarding unavailable"));

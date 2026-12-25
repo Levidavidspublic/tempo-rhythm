@@ -58,9 +58,20 @@ lane_sql() {
 lane_build() { tree build && step build env NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build || line "build tree installs" false ""; }
 
 fails() { grep -E '^\(fail\)' "$1" | sed -E 's/ \[[0-9.]+ms\]$//' | sort -u | head -30 | tr '\n|' ';/' | head -c 1200; }
-lane_test() {
+pool() { # pool <how many at once>   runs each line of standard input as a command; its log is $O/<first word>.log, its seconds go to times
+  local n=$1 l; while read -r l; do while [ "$(jobs -rp | wc -l)" -ge "$n" ]; do wait -n; done
+    ( s=$(date +%s); eval "${l#* }" > "$O/${l%% *}.log" 2>&1; echo $? > "$O/${l%% *}.rc"; took "${l%% *}" "$s" ) 8>&- & done; wait; }
+suites() { bun -e 'const t = await Bun.file("scripts/test-suites.ts").text(); const re = new RegExp(/BROWSER_SUITE = \/(.+)\/;/.exec(t)[1]); const own = [...(/COMPONENT_BROWSER_SUITES = \[([^\]]*)\]/.exec(t)[1]).matchAll(/"([^"]+)"/g)].map((m) => m[1]); const all = [...new Bun.Glob("tests/unit/**/*").scanSync({ onlyFiles: true })].filter((p) => /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i.test(p)).sort(); console.log([...all.filter((p) => re.test(p)), ...own].map((p) => "B " + p).join("\n") + "\n" + all.filter((p) => !re.test(p)).map((p) => "U " + p).join("\n"))'; }
+ran() { cat "$@" 2>/dev/null | grep -oE '^Ran [0-9]+ tests' | awk '{s+=$2} END {print s+0}'; }
+lane_test() { # the same files as "bun run test", in separate processes beside each other. Every group must have run; the total is written down.
   tree test || { line "test tree installs" false ""; return; }
-  local s; s=$(date +%s); bun run test > "$O/test.log" 2>&1; echo $? > "$O/test.rc"; took test "$s"
+  local s L; s=$(date +%s); L=$(suites) || L=""
+  if [ -z "$L" ] || ! grep -q '^B ' <<< "$L" || ! grep -q '^U ' <<< "$L"; then bun run test > "$O/test.log" 2>&1; echo $? > "$O/test.rc"; took test "$s"; return; fi
+  { echo "t-convex bun test convex"; echo "t-lib bun test apps/web/lib"; echo "t-components bun test apps/web/components"
+    echo "t-unit bun test packages $(sed -n 's/^U //p' <<< "$L" | tr '\n' ' ')"
+    sed -n 's/^B //p' <<< "$L" | while read -r f; do echo "t-$(basename "$f" | sed 's/\..*//') bun test $f --max-concurrency=1"; done; } | pool "${TEST_AT_ONCE:-6}"
+  cat "$O"/t-*.log > "$O/test.log"; local bad; bad=$(grep -Lx 0 "$O"/t-*.rc | wc -l); [ "$bad" = 0 ] && [ "$(ls "$O"/t-*.rc | wc -l)" = $(( 4 + $(grep -c '^B ' <<< "$L") )) ]; echo $? > "$O/test.rc"
+  took test "$s"
 }
 
 KNOWN='^FAIL (390|1280) (OTP alone|diagnostics)'   # the same two known steps as merge-proof.sh, no more
@@ -74,19 +85,32 @@ lane_own() {
     grep -qE '^FAIL' "$O/own-$a.log" && rc=1
     [ $rc = 0 ] || { env $(wenv $i) bun scripts/walk/$a.ts > "$O/own-$a-again.log" 2>&1; rc=$?; grep -qE '^FAIL' "$O/own-$a-again.log" && rc=1; }
     took "own-$a" "$s"; [ $rc = 0 ] && line "own walk of $a passes" true "$(grep -cE '^PASS' "$O/own-$a.log") PASS" || line "own walk of $a passes" false "twice: $(grep -hE '^FAIL|rror:' "$O/own-$a-again.log" | head -4 | tr '\n|' ';/' | cut -c1-500)"; done; }
-lane_walk() { # the whole walk in one piece. TEMPO_WALK_AREAS leaves out the basic steps (about half), so it may never decide a merge
+parts() { # name|environment for each part of the walk. Together they are the whole walk; the step list proves it below.
+  local w b; echo "basic|TEMPO_WALK_BASIC=1"
+  for w in 1280 390; do echo "pages1-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=pages TEMPO_WALK_SLICE=1/2"; echo "pages2-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=pages TEMPO_WALK_SLICE=2/2"
+    for b in "$@"; do echo "${b//,/_}-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=$b"; done; done; }
+bins() { # the other areas in three groups of about the same size
+  local a; for a in $(areas | grep -vx pages); do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" || echo "$(stat -c %s "scripts/walk/$a.ts") $a"; done | sort -rn | awk '{m=1; for(i=2;i<=3;i++) if (n[i]+0<n[m]+0) m=i; n[m]+=$1; l[m]=l[m] (l[m]?",":"") $2} END {for(i=1;i<=3;i++) if (l[i]) print l[i]}'; }
+one_walk() { # one_walk <number> <name> <environment> <log>
+  tree "w-$2" || { echo "FAIL tree of $2" > "$O/$4"; return; }
+  local s; s=$(date +%s); env $(wenv $((10+$1))) $3 bun scripts/tempo-walk.ts > "$O/$4" 2>&1; took "walk-$2" "$s"; }
+lane_walk() {
   tree walk1 || { line "walk tree installs" false ""; return; }
-  local s; s=$(date +%s); env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"
+  local s i=0 p; s=$(date +%s)
+  if ! grep -q TEMPO_WALK_LIST scripts/tempo-walk.ts; then env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"; return; fi
+  TEMPO_WALK_LIST=1 bun scripts/tempo-walk.ts | grep -E '^(1280|390) ' | sort -u > "$O/walk.list"; parts $(bins) > "$O/walk.parts"
+  while IFS='|' read -r p e; do i=$((i+1)); one_walk $i "$p" "$e" "walk-$p.log" & done < "$O/walk.parts"; wait
+  cat "$O"/walk-*.log > "$O/walk.log"; took walk "$s"
 }
 
 # First the build and the short checks beside the whole test command. Then the walk, still beside the tests. Then, alone, whatever failed.
 # Everything at the same moment was tried on 24 December: load 36 on 8 cores, and steps timed out that are fine.
 # 8>&-: a leftover child must never keep the lock
 lane_test 8>&- & LT=$!
-lane_quick 8>&- & LQ=$!; lane_sql 8>&- & LS=$!; lane_build 8>&- & LB=$!; wait $LQ $LS $LB
+lane_quick 8>&- & LQ=$!; lane_sql 8>&- & LS=$!; lane_build 8>&- & LB=$!; [ -n "${CI_WALK_WAITS:-}" ] && wait $LQ $LS $LB
 lane_walk 8>&- & lane_own 8>&- & wait
 
-if [ "$(cat "$O/test.rc" 2>/dev/null)" = 0 ]; then line "test exits 0" true "first whole run"
+if [ "$(cat "$O/test.rc" 2>/dev/null)" = 0 ]; then line "test exits 0" true "first whole run, $(ran "$O/test.log") tests"
 elif [ -f "$O/test.rc" ]; then
   cd "$C/trees/test"; s=$(date +%s); bun run test > "$O/test-again.log" 2>&1; rc=$?; took test-again "$s"
   [ $rc = 0 ] && line "test exits 0" true "second whole run, alone; the first run failed: $(fails "$O/test.log")" || line "test exits 0" false "both whole runs failed. first: $(fails "$O/test.log") second: $(fails "$O/test-again.log")"
@@ -96,6 +120,7 @@ W="walk passes at 390 and 1280 (known: OTP alone, diagnostics)"
 bad() { # what is wrong with this walk; empty = nothing
   grep -hE '^FAIL' "$@" | grep -vE "$KNOWN" | cut -c1-140
   [ "$(grep -hE '^PASS' "$@" | sort -u | wc -l)" -ge 200 ] || echo "stopped early: $(grep -hE '^PASS' "$@" | sort -u | wc -l) PASS"
+  if [ -s "$O/walk.list" ]; then local n; n=$(grep -hE '^PASS (1280|390) ' "$@" | sed 's/^PASS //' | sort -u | comm -13 - "$O/walk.list" | grep -vE "${KNOWN#^FAIL }"); [ -z "$n" ] || echo "$(echo "$n" | wc -l) steps without a PASS: $(echo "$n" | head -5 | tr '\n' ';')"; fi
   local a w A; cd "$C/trees/quick"; A=$(areas); [ "$(echo "$A" | wc -w)" -ge 10 ] || echo "area list unreadable"
   for a in $(ls scripts/walk | grep '\.ts$' | sed 's/\.ts$//'); do echo "$A" | grep -qx "$a" || own | grep -qx "$a" || echo "$a is walked by nobody"; done
   for a in $A; do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" && continue   # an area that has no steps yet
@@ -103,6 +128,12 @@ bad() { # what is wrong with this walk; empty = nothing
 sum() { echo "$(grep -hE '^PASS' "$@" | sort -u | wc -l) PASS, NOT RUN $(grep -hE '^NOT RUN' "$@" | sort -u | wc -l)"; }
 F1=$(bad "$O/walk.log" 2>/dev/null)
 if [ -z "$F1" ]; then line "$W" true "$(sum "$O/walk.log"), first whole run"
+elif [ -s "$O/walk.parts" ]; then # only the parts that were not green run again, each one whole and alone
+  F1=$(echo "$F1" | tr '\n|' ';/' | head -c 500); i=0; s=$(date +%s); AG=()
+  while IFS='|' read -r p e; do i=$((i+1)); L=$O/walk-$p.log
+    if [ -n "$(grep -hE '^(FAIL|NOT RUN)' "$L" | grep -vE "$KNOWN")" ] || ! grep -qE '^PASS (1280|390) ' "$L"; then one_walk $i "$p" "$e" "again-$p.log"; AG+=("$p"); grep -hE '^(PASS|FAIL|NOT RUN)' "$O/again-$p.log"; else grep -hE '^(PASS|FAIL|NOT RUN)' "$L"; fi; done < "$O/walk.parts" > "$O/walk-again.log"
+  took walk-again "$s"; F2=$(bad "$O/walk-again.log")
+  [ -z "$F2" ] && line "$W" true "again, whole and alone: ${AG[*]}. $(sum "$O/walk-again.log"); first: $F1" || line "$W" false "again, whole and alone: ${AG[*]}. $(echo "$F2" | tr '\n|' ';/' | head -c 700)"
 elif cd "$C/trees/walk1"; then
   s=$(date +%s); env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk-again.log" 2>&1; took walk-again "$s"; F2=$(bad "$O/walk-again.log")
   F1=$(echo "$F1" | tr '\n|' ';/' | head -c 500)
