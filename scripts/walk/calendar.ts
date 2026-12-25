@@ -127,13 +127,14 @@ export const steps: AreaStep[] = [
 			mkdirSync(folder, { recursive: true });
 			const [pref] =
 				await rows`select theme,time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
-			if (!pref)
-				await rows`insert into user_preferences(user_id) values(${user.id})`;
 			const zone =
 				pref?.time_zone ??
 				(await page.evaluate(
 					() => Intl.DateTimeFormat().resolvedOptions().timeZone,
 				));
+			// As the app does it: a first row takes the zone of the browser. Without it the database writes UTC.
+			if (!pref)
+				await rows`insert into user_preferences(user_id,time_zone) values(${user.id},${zone})`;
 			const cal = calendar(zone);
 			const date = shift(cal.date(), 10);
 			const title = "Make a sketch";
