@@ -514,7 +514,9 @@
   font-size: 0.9em;
 }
 .tf[data-tempo-flow] .rule-parts {
+  container: rule-width / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding-block: 10px;
 }
@@ -528,8 +530,17 @@
 }
 .tf[data-tempo-flow] .rule {
   position: relative;
-  /* Room for "10:00" in any font. It grows with the letters: 50 pixels at the usual size. DayRule.tsx counts it too. */
-  --gutter: calc(2.65em + 5px);
+  /* Room for "10:00" in any font: 43 pixels at the usual size of 17, and 7 up to the wood. DayRule.tsx reads it from the wood. */
+  --gutter: calc(43em / 17 + 7px);
+}
+/* Large letters on a narrow rule: "10" instead of "10:00", so the cards keep their room. */
+@container rule-width (max-width: 12em) {
+  .tf[data-tempo-flow] .rule {
+    --gutter: calc(1.2em + 7px);
+  }
+  .tf[data-tempo-flow] .rule-mark b > span {
+    display: none;
+  }
 }
 .tf[data-tempo-flow] .rule-wood {
   position: absolute;
@@ -560,7 +571,7 @@
 }
 .tf[data-tempo-flow] .rule-mark b {
   position: absolute;
-  inset-inline-end: 16px;
+  inset-inline-end: 18px;
   translate: 0 -50%;
   font: 400 0.84em / 1 var(--tp-font-sans);
   font-variant-numeric: tabular-nums;
@@ -682,6 +693,23 @@
   margin: 0 0 0 auto;
   white-space: nowrap;
 }
+/* No room beside each other: the time under the name, and the card as high as both. DayRule.tsx counts the lines. */
+.tf[data-tempo-flow] [data-stack="true"] .rule-open > .struck {
+  display: block;
+  max-height: 2.5em;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.tf[data-tempo-flow] :is([data-stack="true"], [data-lifted="true"]) .rule-open {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* A lifted card says its whole time. It may grow under the hand, its top stays on the tick. */
+.tf[data-tempo-flow] [data-lifted="true"][data-line="true"] .rule-open {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 8px;
+}
 .tf[data-tempo-flow] .rule-handle {
   flex: none;
   min-width: 34px;
@@ -693,8 +721,10 @@
 }
 .tf[data-tempo-flow] .rule-free {
   display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
   align-items: baseline;
-  gap: 8px;
+  gap: 0 8px;
   padding: 5px 12px;
   border: 1.5px dashed var(--tp-line-strong);
   border-radius: 10px;
@@ -713,15 +743,15 @@
 .tf[data-tempo-flow] .rule-now {
   position: absolute;
   z-index: 3;
-  inset-inline-start: calc(var(--gutter) - 7px);
-  width: 31px;
+  inset-inline-start: calc(var(--gutter) - 5px);
+  width: 29px;
   border-block-start: 2px solid var(--tp-seal);
   pointer-events: none;
 }
 .tf[data-tempo-flow] .rule-now i {
   position: absolute;
   inset: -11px auto auto 0;
-  width: 26px;
+  width: 22px;
   height: 20px;
   border-radius: 4px;
   background: var(--tp-seal);

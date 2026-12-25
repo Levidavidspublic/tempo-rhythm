@@ -6,7 +6,7 @@ import { type calendar, minutes } from "@/lib/insforge/flow/dates";
 import { words } from "@/lib/time/words";
 import { Button, Field, Form, useFlow, value } from "../flow/ui";
 import { Fold, Struck } from "./TaskLine";
-import { type Part, ruleDay, type RuleItem } from "./rule";
+import { type Part, ruleDay, type RuleItem, type Timed } from "./rule";
 
 type Cal = ReturnType<typeof calendar>;
 type Move = (item: RuleItem, startsAtMs: number) => Promise<unknown>;
@@ -19,12 +19,18 @@ const HOUR = 60 * MINUTE;
 const long = (n: number) => `calc(var(--rule-unit) * ${n.toFixed(2)})`;
 /** "10:00", or "10 AM" where the clock has twelve hours. */
 const hourName = (time: string) => time.replace(/:00(?= ?[AP]M)/i, "");
+/** An hour, and what a narrow rule with large letters leaves out. */
+const hourParts = (name: string) => /^(\d+)(.*)$/.exec(name)?.slice(1) ?? [name, ""];
 const lasts = (ms: number) => {
   const all = Math.round(ms / MINUTE);
   const h = Math.floor(all / 60);
   const m = all % 60;
   return [h && `${h} ${h === 1 ? "hour" : "hours"}`, m && `${m} min`].filter(Boolean).join(" ");
 };
+
+/** What a card says about itself besides its time. */
+const stateOf = (item: { status?: RuleItem["status"]; now?: boolean; over?: boolean }) =>
+  item.status === "done" ? "Done" : item.status === "skipped" ? "Skipped" : item.now ? "now" : item.over ? "over" : null;
 
 function useClock() {
   const [now, set] = useState(Date.now);
@@ -62,8 +68,10 @@ export const usePhone = under("640px");
  * With `line`: whether it stands whole beside its time on a card of the full width.
  * The numbers are those of .rule-item and .rule-open in today.css.
  */
-function useFits(rule: RefObject<HTMLDivElement | null>) {
-  const [size, set] = useState({ room: 0, whole: 0, unit: 1, font: "", letter: 16 });
+function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string) {
+  const [size, set] = useState({
+    room: 0, whole: 0, inner: 0, free: 0, unit: 1, font: "", letter: 16, small: "", smallLine: 20, freeFont: "", freeSmall: "", letters: 0,
+  });
   useLayoutEffect(() => {
     const el = rule.current;
     if (!el) return;
@@ -72,30 +80,98 @@ function useFits(rule: RefObject<HTMLDivElement | null>) {
       const words = getComputedStyle(el.querySelector(".rule-open") ?? el);
       const handle = el.querySelector<HTMLElement>(".rule-handle")?.offsetWidth ?? 0;
       const letter = Number.parseFloat(words.fontSize);
-      const gutter = Number.parseFloat(all.fontSize) * 2.65 + 29;
+      // The wood says where the gutter ends, so there is one number for it: in today.css.
+      const gutter = (el.querySelector<HTMLElement>(".rule-wood")?.offsetLeft ?? 50) + 24;
+      const little = getComputedStyle(el.querySelector(".rule-open small") ?? el);
+      const font = (style: CSSStyleDeclaration, weight = style.fontWeight) => `${weight} ${style.fontSize} ${style.fontFamily}`;
+      const pen = document.createElement("canvas").getContext("2d");
+      if (pen) pen.font = font(words);
       const next = {
         whole: Math.floor(el.clientWidth - gutter - 4 - 2 - 16 - 8 - handle - letter * 4.2),
         room: Math.floor((el.clientWidth - gutter) / 2 - 4 - 2 - 16 - handle),
         unit: Number.parseFloat(all.fontSize) / 17,
         letter,
-        font: `${words.fontWeight} ${words.fontSize} ${words.fontFamily}`,
+        font: font(words),
+        inner: el.clientWidth - gutter - 4 - 2 - 16 - handle - 1,
+        free: el.clientWidth - gutter - 4 - 3 - 24 - 1,
+        small: font(little),
+        smallLine: Number.parseFloat(little.lineHeight) || Number.parseFloat(little.fontSize) * 1.4,
+        freeFont: font(all, "400"),
+        freeSmall: font(little, "400"),
+        // The same font name can get other letters when its file arrives.
+        letters: pen?.measureText("Hamburg 0123").width ?? 0,
       };
       set((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     };
     measure();
     let here = true;
     document.fonts?.ready.then(() => here && measure());
+    document.fonts?.addEventListener?.("loadingdone", measure);
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     return () => {
       here = false;
+      document.fonts?.removeEventListener?.("loadingdone", measure);
       watch.disconnect();
     };
   });
-  return (title: string, height: number, line = false) => {
+  const width = (text: string, font: string) => {
+    const pen = document.createElement("canvas").getContext("2d");
+    if (!pen) return 0;
+    pen.font = font;
+    return pen.measureText(text).width;
+  };
+  /** How many lines the words take. A word that is too long goes on in the next line. */
+  const linesOf = (text: string, font: string, room: number) => {
+    const blank = width(" ", font);
+    let lines = 1;
+    let at = 0;
+    for (const word of text.trim().split(/\s+/)) {
+      const wide = width(word, font);
+      if (at && at + blank + wide > room) {
+        lines++;
+        at = 0;
+      }
+      if (at) at += blank;
+      if (wide <= room) at += wide;
+      else
+        for (const sign of word) {
+          const one = width(sign, font);
+          if (at && at + one > room) {
+            lines++;
+            at = 0;
+          }
+          at += one;
+        }
+    }
+    return lines;
+  };
+  // A time that is as wide as times get, so a card keeps its height while it is dragged.
+  const time = words(cal.timeZone).time(cal.at(day, "12:45"));
+  function needs(item: Timed) {
+    if (!size.font || size.inner <= 0) return;
+    const name = width(item.title.trim(), size.font);
+    const range = `${time} – ${time}`;
+    const beside = size.inner - 8 - width(time, size.small);
+    // Room for the whole time of a lifted card, and for the name or about eight letters of it.
+    if (width(range, size.small) <= size.inner && beside >= Math.min(name, size.letter * 6)) return;
+    const state = stateOf(item);
+    const text = state ? `${range} · ${state}` : range;
+    const high = Math.min(2, linesOf(item.title, size.font, size.inner)) * size.letter * 1.25 +
+      linesOf(text, size.small, size.inner) * size.smallLine + 16;
+    return high / size.unit;
+  }
+  function freeNeeds(ms: number) {
+    if (!size.freeFont || size.free <= 0) return;
+    const text = lasts(ms);
+    if (width("Free", size.freeFont) + 8 + width(text, size.freeSmall) <= size.free) return;
+    return ((1 + linesOf(text, size.freeSmall, size.free)) * size.unit * 17 * 1.4 + 14) / size.unit;
+  }
+  const fits = (title: string, height: number, line = false) => {
     const pen = size.font && (line || size.room >= 60) && document.createElement("canvas").getContext("2d");
     if (!pen) return false;
     pen.font = size.font;
+    if (!line && width(time, size.small) > size.room) return false;
     if (line) return pen.measureText(title.trim()).width <= size.whole;
     const blank = pen.measureText(" ").width;
     let lines = 1;
@@ -110,10 +186,11 @@ function useFits(rule: RefObject<HTMLDivElement | null>) {
       at += (at && blank) + wide;
     }
     // Under the name there is one line for the time, or two on a tall card.
-    const time = (height < 90 ? 1 : 2) * size.letter * 1.26;
+    const under = (height < 90 ? 1 : 2) * size.letter * 1.26;
     // 8 is the space above the name. The space under the time may be used up.
-    return lines * size.letter * 1.25 + time + 8 <= height * size.unit;
+    return lines * size.letter * 1.25 + under + 8 <= height * size.unit;
   };
+  return { fits, needs, freeNeeds };
 }
 
 /** Gives the focus back to the handle, also when a save has it switched off, or it moved to another part of the day. */
@@ -316,7 +393,7 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
 }
 
 function Item({ item, cal, open, move, report, line, low, brief, half, listed, style, className = "" }: {
-  item: RuleItem & { now?: boolean; over?: boolean; cut?: boolean };
+  item: RuleItem & { now?: boolean; over?: boolean; cut?: boolean; stack?: boolean };
   cal: Cal;
   open: (item: RuleItem) => void;
   move?: Move;
@@ -341,8 +418,7 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
   const dates = words(cal.timeZone);
   const start = to?.start ?? item.start;
   const range = dates.range(start, start + item.end - item.start);
-  const state =
-    item.status === "done" ? "Done" : item.status === "skipped" ? "Skipped" : item.now ? "now" : item.over ? "over" : null;
+  const state = stateOf(item);
   const source = item.kind === "event" ? "from your calendar" : null;
   const seen = brief ? state : [state, source].filter(Boolean).join(" · ");
   const said = [state, source].filter(Boolean).join(" · ") || "Planned";
@@ -356,6 +432,7 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
       data-state={state ?? "planned"}
       data-line={line}
       data-low={low}
+      data-stack={item.stack}
       data-cut={item.cut}
       data-lifted={!!to}
       style={style?.(to?.y)}
@@ -440,6 +517,11 @@ function More({ row, open, ...shared }: {
   );
 }
 
+function Hour({ name }: { name: string }) {
+  const [hour, rest] = hourParts(name);
+  return <b>{hour}<span>{rest}</span></b>;
+}
+
 function RulePart({ part, cal, live, item, more }: {
   part: Part;
   cal: Cal;
@@ -463,7 +545,7 @@ function RulePart({ part, cal, live, item, more }: {
         <span className="rule-wood" />
         {part.marks.map((mark) => (
           <span key={mark.at} className="rule-mark" data-hour={mark.hour} style={{ top: long(mark.top) }}>
-            {mark.hour && <b>{hourName(dates.time(mark.at))}</b>}
+            {mark.hour && <Hour name={hourName(dates.time(mark.at))} />}
           </span>
         ))}
         {[...part.placed, ...part.more.flatMap((m) => m.items)].map((p) => (
@@ -517,8 +599,8 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   const column = useOneColumn();
   const split = inParts ?? column;
   const places = useRef<HTMLDivElement>(null);
-  const fits = useFits(places);
-  const { parts, earlier } = ruleDay({ cal, day, items, now, since, inParts: split, fits });
+  const { fits, needs, freeNeeds } = useFits(places, cal, day);
+  const { parts, earlier } = ruleDay({ cal, day, items, now, since, inParts: split, fits, needs, freeNeeds });
   const live = cal.date(since) === day;
   const shared = { cal, open, move, report: (what: Told) => say({ what }) };
   const words =
@@ -563,13 +645,13 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
                 <Item
                   key={p.id}
                   item={p}
-                  line={p.lanes === 1 && p.height < 50}
-                  low={p.lanes === 1 && p.height >= 50 && p.height < 72}
+                  line={!p.stack && p.lanes === 1 && p.height < 50}
+                  low={!p.stack && p.lanes === 1 && p.height >= 50 && p.height < 72}
                   half={p.lanes > 1 && p.height < 90}
-                  brief={p.height < 72 || p.lanes > 1}
+                  brief={p.stack || p.height < 72 || p.lanes > 1}
                   style={(y) => ({
                     top: y === undefined ? long(p.top) : y,
-                    height: long(p.height),
+                    [y === undefined ? "height" : "minHeight"]: long(p.height),
                     "--lane": p.lane,
                     "--lanes": p.lanes,
                   }) as CSSProperties}
