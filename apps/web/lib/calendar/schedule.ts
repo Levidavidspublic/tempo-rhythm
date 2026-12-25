@@ -1,5 +1,5 @@
-import { type calendar, shift, week } from "../insforge/flow/dates";
-import { fail } from "../insforge/flow/contract";
+import { calendar, minutes, shift, week } from "../insforge/flow/dates";
+import { fail, type Row } from "../insforge/flow/contract";
 
 export const views = ["Day", "3 days", "Week", "Month", "List"] as const;
 export type Mode = (typeof views)[number];
@@ -98,4 +98,21 @@ export function placement(cal: Clock, day: string, free: Span[], length: number,
       at += minute;
     }
   }
+}
+
+// A plan's wall time only describes an instant when the date sent to SQL
+// also selects that plan. Try the displayed date first, then its local date.
+export function planTime(
+  cal: Clock,
+  at: number,
+  plans: Pick<Row<"day_plans">, "localDate" | "timezone">[]
+) {
+  const local = (day: string) =>
+    calendar(plans.find((p) => p.localDate === day)?.timezone ?? cal.timeZone);
+  const day = cal.date(at);
+  const first = local(day);
+  const date = first.date(at);
+  const zone = date === day ? first : local(date);
+  if (zone.date(at) !== date) return { conflict: first.timeZone };
+  return { date, zone, startMinute: minutes(zone.time(at)) };
 }

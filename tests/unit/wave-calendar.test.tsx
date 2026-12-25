@@ -9,6 +9,7 @@ import {
 	itemsOn,
 	moveInput,
 	placement,
+	planTime,
 	unplanned,
 	type Item,
 } from "../../apps/web/lib/calendar/schedule";
@@ -121,4 +122,16 @@ test("the repeated half hour is never suggested as an ambiguous wall minute", ()
 	expect(placement(lordHowe, date, gaps(lordHowe, date, []), 15, early)).toBe(
 		early + 30 * 60000,
 	);
+});
+
+test("the day sent to the server selects the clock used to encode the minute", () => {
+	const date = "2027-04-26";
+	const plans = [{ localDate: date, timezone: "Asia/Tokyo" }];
+	const at = cal.at(date, "14:00");
+	expect(planTime(cal, at, plans).conflict).toBe("Asia/Tokyo");
+	expect(planTime(cal, cal.at(date, "08:00"), plans).startMinute).toBe(21 * 60);
+	plans.push({ localDate: shift(date, 1), timezone: "Asia/Tokyo" });
+	const next = planTime(cal, at, plans);
+	expect(next.date).toBe(shift(date, 1));
+	expect(next.startMinute).toBe(180);
 });

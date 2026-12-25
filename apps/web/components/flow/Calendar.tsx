@@ -1,12 +1,13 @@
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Planner } from "../calendar/Planner";
+import { editEvent } from "@/lib/calendar/editEvent";
+import { Planner, type EventProps } from "../calendar/Planner";
 import "./areas/calendar.css";
 import { type ReactNode, useRef, useState } from "react";
 import { words, zoneLabel } from "@/lib/time/words";
 import { usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
-import { reason, type Row } from "@/lib/insforge/flow/contract";
+import { reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
@@ -226,16 +227,9 @@ function PlanScreen() {
     </>
   );
 }
-function EventEditor({
-  event: e,
-  day,
-  close,
-}: {
-  event: EventRow | null;
-  day: string;
-  close: () => void;
-}) {
-  const { cal, run, remove, create, update } = useFlow();
+function EventEditor({ event: e, day, close, save, busy, message }: EventProps) {
+  const { cal, run, remove, create, update, uid, mock } = useFlow();
+  const [id] = useState(uuid);
   const start = e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day);
   const text = usePlannerText("event:" + (e?._id ?? day), e?.title, "", {
     mode: e?.startDate ? "All day" : "Timed",
@@ -244,6 +238,12 @@ function EventEditor({
     end: e?.endDate ?? (e?.endsAtMs != null ? cal.date(e.endsAtMs) : start),
     endTime: e?.endsAtMs != null ? cal.time(e.endsAtMs) : "",
   });
+  // Preserve the exact instant when a title-only edit falls in a repeated hour.
+  function instant(day: string, time: string, original?: number | null) {
+    return original != null && day === cal.date(original) && time === cal.time(original)
+      ? original
+      : cal.at(day, time);
+  }
   const all = text.fields.mode === "All day";
   const finish = () => {
     text.clear();
@@ -257,20 +257,25 @@ function EventEditor({
     );
   return (
     <Sheet close={close} label="Event">
-      <Form
-        after={finish}
-        submit={(d) => {
-          const start = value(d, "start"),
-            end = value(d, "end"),
-            time = value(d, "endTime");
-          const fields = {
-            title: value(d, "title"),
-            startDate: all ? start : null,
-            endDate: all ? end : null,
-            startsAtMs: all ? null : cal.at(start, value(d, "startTime")),
-            endsAtMs: !all && time ? cal.at(end, time) : null,
-          };
-          return e ? update("calendar_events", e._id, fields) : create("calendar_events", fields);
+      <form
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          const d = new FormData(ev.currentTarget);
+          save(async () => {
+            const start = value(d, "start"),
+              end = value(d, "end"),
+              time = value(d, "endTime");
+            const fields = {
+              title: value(d, "title"),
+              startDate: all ? start : null,
+              endDate: all ? end : null,
+              startsAtMs: all ? null : instant(start, value(d, "startTime"), e?.startsAtMs),
+              endsAtMs: !all && time ? instant(end, time, e?.endsAtMs) : null,
+            };
+            if (!e) return create("calendar_events", fields, id);
+            if (mock) return update("calendar_events", e._id, fields);
+            return editEvent(uid, e._id, e.updatedAt, fields);
+          }, finish);
         }}
       >
         {text.notice}
@@ -317,7 +322,11 @@ function EventEditor({
             />
           )}
         </div>
-      </Form>
+        {message && <p role="alert">{message}</p>}
+        <Button type="submit" className="primary" disabled={busy}>
+          Save
+        </Button>
+      </form>
       {e && (
         <Button
           className="remove"

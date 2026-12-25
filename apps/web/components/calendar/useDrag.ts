@@ -1,16 +1,18 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { type Item, type Clock, duration, minute } from "@/lib/calendar/schedule";
+import { shift } from "@/lib/insforge/flow/dates";
+import { words } from "@/lib/time/words";
 import type { Row } from "@/lib/insforge/flow/contract";
 import { scale } from "./Timeline";
 
-type Source = { item: Item; resize?: boolean } | { task: Row<"tasks"> };
+type Source = { item: Item; resize?: boolean; handle?: boolean } | { task: Row<"tasks"> };
 type Pointer = PointerEvent<HTMLButtonElement>;
 export function useDrag(
   cal: Clock,
-  move: (item: Item, at: number, length: number) => void,
+  move: (item: Item, at: number, length: number, drag: true) => void,
   plan: (task: Row<"tasks">, date: string, at?: number) => void
 ) {
-  const origin = useRef<{ x: number; y: number } | null>(null);
+  const origin = useRef<{ x: number; y: number; date?: string } | null>(null);
   const [preview, show] = useState("");
   const suppress = useRef(false);
   function handlers(source: Source, click: () => void) {
@@ -32,27 +34,33 @@ export function useDrag(
         : undefined;
       if ("task" in source)
         return {
-          label: point ? cal.time(point) : "Find a place",
+          label: words(cal.timeZone).day(date) + " · " + (point ? cal.time(point) : "Find a place"),
           apply: () => plan(source.task, date, point),
         };
       const { item, resize } = source;
       const start = item.startsAtMs;
       if (start == null) return;
-      const length = duration(item) + (resize ? delta : 0);
-      if (length < 5 || (item.localDate && length > 720)) return;
+      const stretch = resize && column;
+      const length = duration(item) + (stretch ? delta : 0);
+      if (length < (item.localDate ? 5 : 1) || (item.localDate && length > 720)) return;
       let at = start;
-      if (!resize) {
-        const old = cal.date(start);
-        if (old !== date) {
+      if (!stretch) {
+        const days = (Date.parse(date) - Date.parse(down.date ?? date)) / 86400000;
+        if (days) {
           try {
-            at = cal.at(date, cal.time(start));
+            at = cal.at(shift(cal.date(start), days), cal.time(start));
           } catch {
             return;
           }
         }
-        if (column || old === date) at += delta * minute;
+        if (column) at += delta * minute;
       }
-      return { label: cal.time(at) + " · " + length + " min", apply: () => move(item, at, length) };
+      if (at === start && length === duration(item)) return;
+      return {
+        label:
+          words(cal.timeZone).day(cal.date(at)) + " · " + cal.time(at) + " · " + length + " min",
+        apply: () => move(item, at, length, true),
+      };
     }
     return {
       onClick: (e: React.MouseEvent) => {
@@ -60,9 +68,15 @@ export function useDrag(
       },
       onPointerDown: (e: Pointer) => {
         if (!e.isPrimary || e.button !== 0) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        origin.current = { x: e.clientX, y: e.clientY };
         suppress.current = false;
+        if (e.pointerType === "touch" && !("item" in source && (source.resize || source.handle)))
+          return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        origin.current = {
+          x: e.clientX,
+          y: e.clientY,
+          date: e.currentTarget.closest<HTMLElement>("[data-drop]")?.dataset.drop,
+        };
       },
       onPointerMove: (e: Pointer) => {
         if (origin.current && e.isPrimary) show(target(e)?.label ?? "");

@@ -30,8 +30,7 @@
   font: 500 1.4rem / 1.2 var(--tp-font-serif);
   margin: 0;
 }
-.tf .cal-tools,
-.tf .cal-actions {
+.tf .cal-tools {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -39,13 +38,16 @@
 }
 .tf .cal-tools h2 {
   margin-inline-end: 4px;
-  font-size: 1.8rem;
+  font-size: 1.55rem;
 }
 .tf .cal-tools button,
-.tf .cal-actions button,
 .tf .cal-head button {
-  padding: 5px 9px;
+  padding: 5px 6px;
   font-size: 15px;
+}
+.tf .cal-tools button svg {
+  width: 18px;
+  height: 18px;
 }
 .tf .cal-tools .primary {
   align-self: center;
@@ -61,17 +63,51 @@
   box-shadow: var(--tp-shadow-card);
   color: var(--tp-ink);
 }
-.tf .cal-actions {
-  gap: 10px;
-  margin-block: 8px;
+.tf .cal-tools {
+  margin-bottom: 8px;
 }
-.tf .cal-actions label {
-  flex-direction: row;
+.tf .cal-tools .cal-heading {
+  font: inherit;
+  padding-inline: 0;
+}
+.tf .cal-jump:not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.tf .cal-feedback {
+  display: flex;
   align-items: center;
-  font-size: 15px;
+  gap: 8px;
+  position: fixed;
+  bottom: 12%;
+  pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: var(--tp-paper);
+  box-shadow: var(--tp-shadow-lift);
 }
-.tf .cal-actions input {
-  max-width: 156px;
+.tf .cal-feedback button {
+  pointer-events: auto;
+}
+.tf .cal-grip {
+  display: none;
+  touch-action: none;
+}
+@media (any-pointer: coarse) {
+  .tf .cal-grip {
+    display: flex;
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+    height: min(100%, 40px);
+    width: 24px;
+  }
 }
 .tf .cal-task,
 .tf .cal-move {
@@ -83,7 +119,7 @@
   min-width: 0;
   text-align: start;
   white-space: normal;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: grab;
   padding: 6px 10px;
   line-height: 1.25;
@@ -176,6 +212,23 @@
 .tf .cal-column:not(:first-child) .cal-now span {
   left: 0;
 }
+.tf .cal .cal-gap {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.tf .cal .cal-more {
+  position: absolute;
+  left: 0;
+  z-index: 4;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  min-height: 24px;
+  font-size: 15px;
+  background: var(--tp-paper);
+}
+.tf .cal-gap,
 .tf .cal-free {
   position: absolute;
   inset-inline: 3px;
@@ -285,10 +338,13 @@
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  min-height: 88px;
+  height: 96px;
+  gap: 2px;
+  justify-content: start;
+  overflow: hidden;
   padding: 4px;
   border-radius: 0;
-  font: 400 15px/1.2 var(--tp-font-sans);
+  font: 400 15px / 1.2 var(--tp-font-sans);
   background: transparent;
 }
 .tf .cal-date bdi {
@@ -323,23 +379,41 @@
     margin: 0;
     padding: 10px;
   }
-  .tf .cal-views {
-    order: 2;
-    width: 100%;
-  }
-  .tf .cal-views button {
-    flex: 1;
+  .tf .cal-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px 44px auto auto;
+    gap: 4px 2px;
   }
   .tf .cal-tools h2 {
-    font-size: 1.25rem;
-    flex: 1;
+    margin: 0;
+    min-width: 0;
   }
-  .tf .cal-tools button,
-  .tf .cal-actions button {
+  .tf .cal-tools button {
     padding-inline: 5px;
+    white-space: nowrap;
   }
-  .tf .cal-actions {
-    gap: 2px 8px;
+  .tf .cal-tools .cal-heading {
+    font-size: 18px;
+    gap: 2px;
+  }
+  .tf .cal-tools .cal-views {
+    grid-area: 2 / 1 / 3 / 5;
+    width: 100%;
+    margin: 0;
+  }
+  .tf .cal-tools .cal-views button {
+    flex: 1;
+    padding-inline: 2px;
+    font-size: 14px;
+  }
+  .tf .cal-tools .cal-unplanned {
+    grid-area: 2 / 5;
+    padding-inline: 2px;
+    font-size: 13px;
+  }
+  .tf .cal-preview {
+    left: 10%;
+    right: 10%;
   }
   .tf .cal-scroll {
     height: 54dvh;
@@ -351,7 +425,8 @@
     touch-action: pan-y;
   }
   .tf[data-screen="calendar"] .cal .cal-month button.cal-date {
-    min-height: 52px;
+    height: 64px;
+    gap: 1px;
   }
   .tf .cal-date bdi {
     width: 7px;

@@ -30,7 +30,15 @@ function lanes(items: Item[], start: number, end: number) {
       group,
     });
   }
-  return result;
+  const overflow = new Map<number[], number>();
+  for (const piece of result) {
+    if (piece.lane >= 2) overflow.set(piece.group, (overflow.get(piece.group) ?? 0) + 1);
+  }
+  return result.map((piece) => {
+    const hidden = overflow.get(piece.group);
+    if (piece.lane === 2) overflow.delete(piece.group);
+    return { ...piece, hidden };
+  });
 }
 
 export function Timeline({
@@ -40,6 +48,7 @@ export function Timeline({
   today,
   now,
   choose,
+  more,
   add,
   render,
 }: {
@@ -49,6 +58,7 @@ export function Timeline({
   today: string;
   now: number;
   choose: (date: string) => void;
+  more: (date: string) => void;
   add: (date: string, at: number) => void;
   render: (item: Item, compact: boolean) => ReactNode;
 }) {
@@ -73,15 +83,17 @@ export function Timeline({
       <div className="cal-head">
         {dates.map((date) => (
           <div key={date}>
-            <Button
-              className="quiet-button"
-              data-drop={date}
-              aria-pressed={day === date}
-              aria-current={date === today ? "date" : undefined}
-              onClick={() => choose(date)}
-            >
-              {weekday.format(new Date(date))}
-            </Button>
+            {!single && (
+              <Button
+                className="quiet-button"
+                data-drop={date}
+                aria-pressed={day === date}
+                aria-current={date === today ? "date" : undefined}
+                onClick={() => choose(date)}
+              >
+                {weekday.format(new Date(date))}
+              </Button>
+            )}
             {entries
               .get(date)
               ?.filter((i) => i.startDate)
@@ -114,6 +126,7 @@ export function Timeline({
               })}
               {gaps(cal, date, items).map((g) => {
                 const height = ((g.end - g.start) / minute) * scale;
+                const marked = single && height >= scale * 60;
                 const defaultAt =
                   g.start <= offset && offset < g.end
                     ? Math.floor(offset / (15 * minute)) * 15 * minute
@@ -121,7 +134,7 @@ export function Timeline({
                 return (
                   <Button
                     key={g.start}
-                    className="quiet-button cal-free"
+                    className={marked ? "quiet-button cal-free" : "quiet-button cal-gap"}
                     aria-label={"Add block · " + clock.range(g.start, g.end)}
                     style={{ top: ((g.start - start) / minute) * scale, height }}
                     onClick={(e) => {
@@ -135,7 +148,7 @@ export function Timeline({
                       add(date, Math.max(g.start, Math.min(g.end - minute, g.start + delta)));
                     }}
                   >
-                    {height >= 44 && <span>Free</span>}
+                    {marked && <span>Free</span>}
                   </Button>
                 );
               })}
@@ -144,21 +157,34 @@ export function Timeline({
                   <span>Now</span>
                 </div>
               )}
-              {lanes(items, start, end).map(({ item, top, height, lane, group }) => (
-                <div
-                  key={item.id}
-                  className="cal-piece"
-                  data-kind={item.localDate ? "block" : "event"}
-                  style={{
-                    top,
-                    height,
-                    left: (lane / group.length) * 100 + "%",
-                    width: 100 / group.length + "%",
-                  }}
-                >
-                  {render(item, height < 60 || !single || group.length > 1)}
-                </div>
-              ))}
+              {lanes(items, start, end).map(({ item, top, height, lane, group, hidden }) =>
+                lane >= 2 ? (
+                  lane === 2 && hidden ? (
+                    <Button
+                      key={item.id}
+                      className="cal-more"
+                      style={{ top: top + Math.min(32, height / 2) }}
+                      onClick={() => more(date)}
+                    >
+                      +{hidden} more
+                    </Button>
+                  ) : null
+                ) : (
+                  <div
+                    key={item.id}
+                    className="cal-piece"
+                    data-kind={item.localDate ? "block" : "event"}
+                    style={{
+                      top,
+                      height,
+                      left: (lane / Math.min(2, group.length)) * 100 + "%",
+                      width: 100 / Math.min(2, group.length) + "%",
+                    }}
+                  >
+                    {render(item, height < 60 || !single || group.length > 1)}
+                  </div>
+                )
+              )}
             </div>
           );
         })}

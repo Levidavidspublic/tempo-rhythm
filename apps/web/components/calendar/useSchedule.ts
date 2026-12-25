@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Item, type Range, unplanned } from "@/lib/calendar/schedule";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { callToday } from "../flow/Plan";
@@ -20,6 +20,8 @@ export function useSchedule(from: string, to: string) {
   const [data, set] = useState<Snapshot>();
   const [revision, refresh] = useState(0);
   const [message, tell] = useState("");
+  const [loadFailed, setFailed] = useState(false);
+  const queue = useRef(Promise.resolve());
   const [busy, lock] = useState(false);
   const key = [uid, cal.timeZone, from, to].join("/");
   const source = rows.calendar_events;
@@ -40,63 +42,75 @@ export function useSchedule(from: string, to: string) {
         client.list(uid, "day_plans"),
         client.list(uid, "time_blocks"),
       ]);
-      if (live)
-        set({
-          key,
-          revision,
-          source,
-          items: [...range.blocks, ...range.events],
-          tasks: unplanned(tasks, blocks.map(entry)),
-          plans,
-        });
+      if (!live) return;
+      setFailed(false);
+      set({
+        key,
+        source,
+        revision,
+        items: [...range.blocks, ...range.events],
+        tasks: unplanned(tasks, blocks.map(entry)),
+        plans,
+      });
     }
     void load().catch(() => {
-      if (live) tell("Couldn’t load the calendar. Try again.");
+      if (live) setFailed(true);
     });
     return () => {
       live = false;
     };
   }, [key, from, to, uid, client, mock, source, revision]);
-  async function save(write: () => Promise<unknown>, close: () => void) {
-    if (busy) return;
+  function save(write: () => Promise<unknown>, close: () => void) {
     lock(true);
-    tell("");
-    try {
-      await write();
-      close();
-      tell("Saved");
-      refresh((n) => n + 1);
-    } catch (error) {
-      if (reason(error) === "stale" || reason(error) === "missing") {
+    const pending = queue.current.then(async () => {
+      tell("");
+      try {
+        await write();
         close();
-        tell("This changed in another tab");
-        refresh((n) => n + 1);
-      } else
-        tell(
-          reason(error) === "validation"
-            ? "Choose a valid time and length. Nothing changed."
-            : "Couldn’t save. The calendar is unchanged."
-        );
-    } finally {
-      lock(false);
-    }
+        tell("Saved");
+      } catch (error) {
+        if (reason(error) === "stale" || reason(error) === "missing") {
+          close();
+          tell("This changed in another tab");
+        } else if (error instanceof ScheduleNotice) {
+          tell(error.message);
+        } else if (reason(error) === "validation") {
+          tell("Check the time and length.");
+          return;
+        } else {
+          tell("Couldn’t confirm the save. Checking the calendar again.");
+        }
+      }
+      refresh((n) => n + 1);
+    });
+    queue.current = pending;
+    void pending.finally(() => {
+      if (queue.current === pending) lock(false);
+    });
   }
   return {
     data: data?.key === key ? data : undefined,
-    busy:
-      busy ||
-      !!(
-        data &&
-        data.key === key &&
-        (data.revision !== revision || data.source !== source) &&
-        !message.includes("load")
-      ),
+    busy,
+    loadFailed,
+    refreshing:
+      !loadFailed && (data?.key !== key || data.revision !== revision || data.source !== source),
+    afterWrites: (show: () => void) => queue.current.then(show),
+    acknowledge(item: Item) {
+      set(
+        (current) =>
+          current && {
+            ...current,
+            items: current.items.map((row) =>
+              row.id === item.id && row.version < item.version ? { ...row, ...item } : row
+            ),
+          }
+      );
+    },
     save,
     message,
     tell,
-    retry: () => {
-      tell("");
-      refresh((n) => n + 1);
-    },
+    retry: () => refresh((n) => n + 1),
   };
 }
+
+export class ScheduleNotice extends Error {}

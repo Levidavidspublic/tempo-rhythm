@@ -1,9 +1,11 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
+import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
 import { callToday } from "../flow/Plan";
-import { calendar, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
+import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { words } from "@/lib/time/words";
 import {
@@ -14,6 +16,7 @@ import {
   minute,
   moveInput,
   placement,
+  planTime,
   views,
   type Item,
   type Mode,
@@ -21,21 +24,29 @@ import {
 } from "@/lib/calendar/schedule";
 import { Timeline } from "./Timeline";
 import { useDrag } from "./useDrag";
-import { useSchedule } from "./useSchedule";
+import { ScheduleNotice, useSchedule } from "./useSchedule";
 
 const Month = lazy(() => import("./Month").then((m) => ({ default: m.Month })));
 
 type Task = Row<"tasks">;
-type EventRow = Row<"calendar_events">;
-type Draft = { at: number; item?: Item; task?: Task; length: number };
+type EventRow = Omit<Row<"calendar_events">, "createdAt">;
+function asEvent(item?: Item): EventRow | undefined {
+  if (!item || item.localDate) return;
+  return { ...item, _id: item.id, updatedAt: item.version };
+}
+export type EventProps = {
+  day: string;
+  event: EventRow | null;
+  close: () => void;
+  save: ReturnType<typeof useSchedule>["save"];
+  message: string;
+  busy: boolean;
+};
+type Draft = { id: string; at: number; item?: Item; task?: Task; length: number };
 const phoneQuery = "(max-width: 760px)";
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.(phoneQuery).matches;
 
-export function Planner({
-  EventEditor,
-}: {
-  EventEditor: ComponentType<{ day: string; event: EventRow | null; close: () => void }>;
-}) {
+export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps> }) {
   const { uid, day: today, id, cal, prefs, client, mock, rows, go } = useFlow();
   const [phone, resize] = useState(isPhone);
   const storage = "tempo-calendar-view:" + uid;
@@ -50,7 +61,22 @@ export function Planner({
   const mode = phone && view === "Week" ? "Day" : view;
   const [day, choose] = useState(id && validDay(id) ? id : today);
   const [draft, edit] = useState<Draft>();
-  const [event, openEvent] = useState<EventRow | null>();
+  const [event, setEvent] = useState<EventRow | null>();
+  function openEvent(row?: EventRow | null) {
+    if (row !== undefined) {
+      tell("");
+      offer(undefined);
+    }
+    setEvent(row);
+  }
+  const [picker, pick] = useState(false);
+  const [summary, summarize] = useState("");
+  const [undo, offer] = useState<{ restore: () => void }>();
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => offer(undefined), 8000);
+    return () => clearTimeout(timer);
+  }, [undo]);
   const [sheet, open] = useState(false);
   const [now, tick] = useState(Date.now);
   useEffect(() => {
@@ -65,7 +91,18 @@ export function Planner({
   }, []);
   const first = prefs.weekStartsOn ?? 1;
   const dates = datesFor(day, mode, first);
-  const { data, busy, save, message, tell, retry } = useSchedule(dates[0], dates[dates.length - 1]);
+  const {
+    data,
+    busy,
+    save,
+    message,
+    tell,
+    retry,
+    loadFailed,
+    refreshing,
+    acknowledge,
+    afterWrites,
+  } = useSchedule(dates[0], dates[dates.length - 1]);
   const entries = new Map(dates.map((date) => [date, itemsOn(cal, date, data?.items ?? [])]));
   const clock = words(cal.timeZone);
   const zone = (date: string) =>
@@ -79,11 +116,43 @@ export function Planner({
         : shift(day, step * dates.length)
     );
   }
-  function move(item: Item, at: number, length: number) {
-    void save(
+  // A second drag can begin before the first acknowledgement has painted.
+  // Rebase only gestures on our own acknowledged version, never a sheet edit.
+  const previous = useRef<{ before: Item; after: Item } | undefined>(undefined);
+  function move(item: Item, at: number, length: number, drag = false, restoring = false) {
+    save(
       async () => {
+        offer(undefined);
+        const last = previous.current;
+        if (drag && last?.before.id === item.id && last.before.version === item.version) {
+          at += last.after.startsAtMs! - item.startsAtMs!;
+          length += duration(last.after) - duration(item);
+          item = last.after;
+        }
         const input = moveInput(item, at, length);
-        if (!mock) return callToday("move", input);
+        if (!mock) {
+          if (item.localDate) {
+            const sourceZone = zone(item.localDate);
+            const target = calendar(sourceZone).date(at);
+            const targetZone = data?.plans.find((p) => p.localDate === target)?.timezone;
+            if (targetZone && targetZone !== sourceZone)
+              throw new ScheduleNotice(
+                "Can’t move this block from " +
+                  sourceZone +
+                  " to a day planned in " +
+                  targetZone +
+                  "."
+              );
+          }
+          const { item: after } = await callToday<{ item: Item }>("move", input);
+          if (after.startsAtMs !== at)
+            throw new ScheduleNotice("Saved at a different time: " + clock.when(after.startsAtMs!));
+          acknowledge(after);
+          previous.current = { before: item, after };
+          if (!restoring)
+            offer({ restore: () => move(after, item.startsAtMs!, duration(item), false, true) });
+          return;
+        }
         if (!item.localDate)
           return client.update(uid, "calendar_events", item.id, {
             startsAtMs: at,
@@ -104,7 +173,12 @@ export function Planner({
         });
       },
       () => {
-        choose(cal.date(at));
+        if (
+          !drag ||
+          mode === "Month" ||
+          (!dates.includes(cal.date(at)) && cal.date(at + length * minute - 1) !== day)
+        )
+          choose(cal.date(at));
         close();
       }
     );
@@ -125,12 +199,14 @@ export function Planner({
       return;
     }
     tell("");
-    edit({ at, task, length });
+    summarize("");
+    edit({ id: uuid(), at, task, length });
   }
   const { handlers, preview } = useDrag(cal, move, plan);
   function add(date: string, at = cal.at(date, "09:00")) {
     tell("");
-    edit({ at, length: 30 });
+    summarize("");
+    edit({ id: uuid(), at, length: 30 });
   }
   function submit(form: FormData, d: Draft) {
     const date = value(form, "date"),
@@ -147,10 +223,17 @@ export function Planner({
       move(d.item, at, length);
       return;
     }
-    void save(
+    save(
       async () => {
-        const local = calendar(zone(date));
-        const startMinute = minutes(local.time(at));
+        const plans = await client.list(uid, "day_plans");
+        const local = planTime(cal, at, plans);
+        if (!local.zone)
+          throw new ScheduleNotice(
+            "This day was planned in " +
+              local.conflict +
+              ". That time falls on a different day there. Choose another time."
+          );
+        const { startMinute } = local;
         if (d.task && !mock) {
           const current = await callToday<Range>("range", { from: date, to: date });
           const free = gaps(cal, date, [...current.events, ...current.blocks]);
@@ -160,17 +243,22 @@ export function Planner({
             blocks.some((b) => b.taskId === d.task?._id && b.status !== "skipped")
           )
             return fail("stale");
-          return callToday("block_from_task", {
-            date: local.date(at),
+          const { block } = await callToday<{ block: Item }>("block_from_task", {
+            date: local.date,
             taskId: d.task._id,
             startMinute,
             durationMinutes: length,
           });
+          if (block.startsAtMs !== at) {
+            close();
+            throw new ScheduleNotice("Saved at a different time: " + clock.when(block.startsAtMs!));
+          }
+          return;
         }
         return client.writeTimeBlock(uid, {
           action: "create",
-          id: uuid(),
-          localDate: local.date(at),
+          id: d.id,
+          localDate: local.date,
           title: d.task?.title ?? value(form, "title"),
           kind: d.task ? "task" : "focus",
           taskId: d.task?._id,
@@ -188,17 +276,25 @@ export function Planner({
   }
   function render(item: Item, compact = false) {
     const at = item.startsAtMs;
-    const eventRow = rows.calendar_events.find((r) => r._id === item.id);
-    const label = at == null ? "All day" : clock.range(at, at + duration(item) * minute);
+    const eventRow = asEvent(item);
+    const label =
+      at == null ? "All day" : cal.time(at) + " to " + cal.time(at + duration(item) * minute);
     if (at == null)
       return (
         <Button className="text" onClick={() => eventRow && openEvent(eventRow)}>
           All day · {item.title}
         </Button>
       );
-    const show = () => {
-      tell("");
-      edit({ at, item, length: duration(item) });
+    const show = (details = false) => {
+      // A click can land before the move response or its React render.
+      void afterWrites(() => {
+        const last = previous.current?.after;
+        const fresh = last?.id === item.id && last.version > item.version ? last : item;
+        if (details) return openEvent(asEvent(fresh));
+        tell("");
+        summarize("");
+        edit({ id: uuid(), at: fresh.startsAtMs!, item: fresh, length: duration(fresh) });
+      });
     };
     return (
       <div data-move-id={item.id} className="cal-item" data-compact={compact}>
@@ -206,9 +302,7 @@ export function Planner({
           className="text cal-move"
           title={item.title + " · " + label}
           aria-label={item.localDate ? "Open " + item.title + " in Plan" : "Edit " + item.title}
-          {...handlers({ item }, () =>
-            item.localDate ? go("plan", item.localDate) : eventRow ? openEvent(eventRow) : show()
-          )}
+          {...handlers({ item }, () => (item.localDate ? go("plan", item.localDate) : show(true)))}
         >
           <bdi>{item.title}</bdi>
           <span className={compact ? "sr-only" : ""}>
@@ -216,9 +310,20 @@ export function Planner({
             {item.status ? " · " + item.status : ""}
           </span>
         </Button>
+        {mode !== "Month" && mode !== "List" && (
+          <Button
+            className="quiet-button cal-grip"
+            aria-label={"Move " + item.title}
+            {...handlers({ item, handle: true }, show)}
+          >
+            ⠿
+          </Button>
+        )}
         <Button
           className="quiet-button cal-pull"
-          title="Move or change length"
+          title={
+            mode === "List" || mode === "Month" ? "Move to another day" : "Move or change length"
+          }
           aria-label={"Move or change length of " + item.title}
           {...handlers({ item, resize: true }, show)}
         >
@@ -259,16 +364,56 @@ export function Planner({
     </>
   );
   const heading = new Intl.DateTimeFormat("en-GB", {
-    month: "long",
+    month: phone ? "short" : "long",
     ...(mode === "Month" ? { year: "numeric" } : { day: "numeric" }),
     timeZone: "UTC",
   }).format(new Date(day));
-  const editingEvent = rows.calendar_events.find((e) => e._id === draft?.item?.id);
+  const editingEvent = asEvent(draft?.item);
+  const emptyList = mode === "List" && !dates.some((date) => entries.get(date)?.length);
+  function changeView(next: Mode) {
+    setView(next);
+    try {
+      localStorage.setItem(storage, next);
+    } catch {
+      /* Device storage may be off. */
+    }
+  }
+  const selected = new Date(day + "T12:00:00");
+  const retryLoad = loadFailed && (
+    <div role="alert">
+      Couldn’t load the calendar. <Button onClick={retry}>Try again</Button>
+    </div>
+  );
   return (
-    <fieldset className="cal" disabled={busy} data-view={mode}>
+    <fieldset className="cal" data-view={mode} aria-busy={busy || refreshing}>
       <div className="cal-main">
         <div className="cal-tools">
-          <h2>{heading}</h2>
+          <h2>
+            <Popover open={picker} onOpenChange={pick}>
+              <PopoverTrigger asChild>
+                <Button className="quiet-button cal-heading">
+                  {heading}
+                  <ChevronDown />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-auto p-0">
+                <Calendar
+                  mode="single"
+                  required
+                  autoFocus
+                  selected={selected}
+                  defaultMonth={selected}
+                  weekStartsOn={first}
+                  onSelect={(date: Date) => {
+                    choose(
+                      iso(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())))
+                    );
+                    pick(false);
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+          </h2>
           <Button className="quiet-button" aria-label="Previous" onClick={() => navigate(-1)}>
             <ChevronLeft />
           </Button>
@@ -284,58 +429,71 @@ export function Planner({
                   key={v}
                   className="quiet-button"
                   aria-pressed={mode === v}
-                  onClick={() => {
-                    setView(v);
-                    try {
-                      localStorage.setItem(storage, v);
-                    } catch {
-                      /* Device storage may be off. */
-                    }
-                  }}
+                  onClick={() => changeView(v)}
                 >
                   {v}
                 </Button>
               ))}
           </ButtonGroup>
-          <Button className="primary" onClick={() => add(day)}>
-            <Plus />
-            New
-          </Button>
+          <ButtonGroup aria-label="Create">
+            <Button className="primary" onClick={() => add(day)}>
+              <Plus />
+              New
+            </Button>
+            <Button title="New event" onClick={() => openEvent(null)}>
+              <CalendarPlus />
+              <span className="sr-only">Add event</span>
+            </Button>
+          </ButtonGroup>
+          {phone && (
+            <Button className="cal-unplanned" onClick={() => open(true)}>
+              Not planned yet
+            </Button>
+          )}
         </div>
         <div className="cal-actions">
-          <Field
-            type="date"
-            label="Date"
-            value={day}
-            onChange={(e) => {
-              if (validDay(e.target.value)) choose(e.target.value);
-            }}
-          />
-          <Button className="link" onClick={() => openEvent(null)}>
-            Add event
-          </Button>
-          <To className="link" screen="plan" id={day} />
-          {phone && <Button onClick={() => open(true)}>Not planned yet</Button>}
+          <div className="cal-jump">
+            <Field
+              type="date"
+              label="Jump to date"
+              value={day}
+              onChange={(e) => {
+                if (validDay(e.target.value)) choose(e.target.value);
+              }}
+            />
+          </div>
         </div>
-        {message && !draft && (
-          <output>
-            {message}
-            {message.includes("load") && <Button onClick={retry}>Try again</Button>}
-          </output>
+        {!draft && retryLoad}
+        {message && !draft && event === undefined && (
+          <div className="cal-feedback">
+            <output>{message}</output>
+            {undo && (
+              <Button disabled={busy} onClick={undo.restore}>
+                Undo
+              </Button>
+            )}
+          </div>
         )}
         {preview && <output className="cal-preview">{preview}</output>}
-        {!data && !message && <output>Loading…</output>}
+        {!data && !message && !loadFailed && <output>Loading…</output>}
         {data && mode === "Month" && (
           <Suspense fallback={<output>Loading month…</output>}>
             <Month day={day} today={today} first={first} entries={entries} choose={choose} />
           </Suspense>
         )}
         {data && mode !== "List" && mode !== "Month" && (
-          <Timeline key={mode + day} {...{ entries, cal, day, today, now, choose, add, render }} />
+          <Timeline
+            key={mode + day}
+            more={(date) => {
+              choose(date);
+              changeView("List");
+            }}
+            {...{ entries, cal, day, today, now, choose, add, render }}
+          />
         )}
         {data &&
           (mode === "List" || mode === "Month") &&
-          (mode === "List" ? dates : [day]).map((date) => (
+          (mode === "List" ? (emptyList ? [day] : dates) : [day]).map((date) => (
             <div className="cal-list" key={date} data-drop={date}>
               <div className="line">
                 <h3>{clock.day(date)}</h3>
@@ -345,7 +503,7 @@ export function Planner({
               </div>
               {entries.get(date)?.length ? (
                 entries.get(date)?.map((i) => <div key={i.id}>{render(i)}</div>)
-              ) : (
+              ) : mode === "List" && !emptyList ? null : (
                 <Empty>No plans yet.</Empty>
               )}
             </div>
@@ -363,7 +521,12 @@ export function Planner({
         </Sheet>
       )}
       {event !== undefined && (
-        <EventEditor day={day} event={event} close={() => openEvent(undefined)} />
+        <EventEditor
+          {...{ save, message, busy }}
+          day={day}
+          event={event}
+          close={() => openEvent(undefined)}
+        />
       )}
       {draft && (
         <Sheet
@@ -376,7 +539,17 @@ export function Planner({
           }
           close={close}
         >
+          {retryLoad}
           <form
+            onChange={(e) => {
+              const fields = new FormData(e.currentTarget);
+              try {
+                const at = cal.at(value(fields, "date"), value(fields, "time"));
+                summarize(clock.range(at, at + Number(value(fields, "length")) * minute));
+              } catch {
+                summarize("Choose a valid time.");
+              }
+            }}
             onSubmit={(e) => {
               e.preventDefault();
               submit(new FormData(e.currentTarget), draft);
@@ -385,7 +558,7 @@ export function Planner({
             {draft.item || draft.task ? (
               <>
                 <strong>{draft.item?.title ?? draft.task?.title}</strong>
-                <p>{clock.range(draft.at, draft.at + draft.length * minute)}</p>
+                <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
               </>
             ) : (
               <Field name="title" label="Title" required />
@@ -424,6 +597,7 @@ export function Planner({
                 Edit event
               </Button>
             )}
+            {!draft.task && !draft.item && <To screen="plan" id={day} />}
           </form>
         </Sheet>
       )}
