@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 16:13 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 16:31 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,12 @@ TEST LINK up on ce07408 (a trial: 89a1a17 with the third round of fix/tempo-dose
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+16:31 MERGED at b4d702c (train 31, pushed as 669077c): fix/tempo-fast-checks b094acf (built and reviewed in Cloudroom, Astra PASS), checked the old way: every line true on the first run, 654 walk PASS, 35 fixtures, 4915 tests, own walks of access 51 and keys 50. The desktop runs the faster checks since 16:30 (fast-on.sh). Once a day one run the old way on the newest wave commit.
+  IN THE MERGE CHECK (train 32, the first with the faster checks): fix/tempo-quiet-clock e7e434d, Astra PASS at 16:13.
+  Today by planned day (6ef6540): built, three tries used, says STUCK: 226 of 228 steps pass, two timed out that had passed before (cause UNKNOWN). Opus review started; the desktop decides about the two steps. It meets the wave in Habits.tsx and goes in after today-join.
+  CORRECTION to 16:13: the trial of medicine safety with the real model was 31 tries, not 27; none failed.
+  The trial of the quieter clock with the real model waits for its build on the link; the link is down while it builds.
+  Running: medicine safety (join with the wave), self-last, today-join, pages, delete my account; Opus looks at calendar and projects-send. Usage this hour UNKNOWN. Disk 45 GB free.
 16:13 Nothing merged since 15:40; the order for the testers (dose, today-join, calendar, the rest) is noted.
   medicine safety (bcc5b58): last look FAIL 12. The twelve older findings are gone; the twelve new ones are other variants (a trademark sign hides a medicine word, a shortened quote changes a time, "the whole box of books" calls for help). Tried on the link with the real model at 16:01: 27 questions and tasks in English and Hebrew, none failed. The branch is parked after three rounds; it is being joined with the wave (rooms.ts) and goes on as fix/tempo-dose-small with a simpler rule: the person's own line is kept word for word by code, and the time guard goes. FOR THE CLOUD LEAD: the function names stay.
   self (e03924b): Astra FAIL 1 (a draft kept by the version before is thrown away). The desktop found more: its undo files run in the wrong order and the new test about deleting a person has no rows for its tables. 712 walk steps and the whole test command pass. Goes on as fix/tempo-self-last, running.
