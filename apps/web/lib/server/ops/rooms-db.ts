@@ -66,6 +66,10 @@ export type RoomAgent = {
   model_label: string | null;
   status: AgentStatus;
   timeout_s: number;
+  role?: string;
+  instructions?: string;
+  version?: number;
+  apps?: import("../../rooms/apps").AppGrant[];
 };
 export type RoomMessage = {
   id: string;
