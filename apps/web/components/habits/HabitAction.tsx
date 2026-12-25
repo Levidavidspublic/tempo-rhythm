@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { action, type Habit } from "@/lib/habits/model";
+import { action, needsCheck, type Habit } from "@/lib/habits/model";
 import { uuid } from "@/lib/insforge/flow/contract";
 import { elapsed, type Timer } from "../flow/Life";
 import { Button, Field, To, useFlow } from "../flow/ui";
@@ -61,15 +61,16 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
     else row?.querySelector<HTMLButtonElement>(".habit-name button")?.focus();
     record("undo",habit);
   };
-  const label = action(habit);
+  const confirm = needsCheck(habit, day);
+  const label = confirm ? "Did it" : action(habit);
   const { focus } = useFlow();
   const timing = (focus as HabitTimer | undefined)?.habitId === habit.id;
   return (
     <div className="habit-actions">
       {!!entry?.count && !entry.done && <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>}
-      {label === "Start" && (!entry?.done || timing) ? <Minutes habit={habit} record={record} /> :
+      {timing || (label === "Start" && !entry?.done) ? <Minutes habit={habit} record={record} /> :
         <Button aria-label={habit.name + " " + (entry?.done ? "Undo" : label)}
-          aria-pressed={!!entry?.done} onClick={entry?.done ? undo : () => record("add",habit)}>
+          aria-pressed={!!entry?.done} onClick={entry?.done ? undo : () => record("add",habit,{confirm})}>
           {entry?.done ? "Undo" : label}
         </Button>}
     </div>

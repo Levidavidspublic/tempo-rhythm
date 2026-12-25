@@ -16,6 +16,7 @@ create table public.habit_entries (
   action text not null check (action in ('add','undo','keep','show','history','noop')),
   total integer not null check (total >= 0),
   prior integer not null,
+  prior_done boolean not null default false,
   -- On a write this links to the preceding live write. On Undo it is the new stack top.
   previous_write uuid,
   sequence_id bigint generated always as identity,
@@ -41,6 +42,7 @@ declare
   key_id uuid;
   n integer;
   before_count integer;
+  done_after boolean;
   target integer;
   result jsonb;
 begin
@@ -122,7 +124,7 @@ begin
     if public.flow_proposal_day(a,'date') not between d-41 and d-1 then raise invalid_parameter_value; end if;
     d := public.flow_proposal_day(a,'date');
   elsif d is distinct from public.flow_proposal_day(a,'date') then
-    if op='add' and a->'today'='true'::jsonb then return jsonb_build_object('newDay',d); end if;
+    if op in ('add','undo') and a->'today'='true'::jsonb then return jsonb_build_object('newDay',d); end if;
     return '{"error":"stale"}';
   end if;
   if op in ('keep','show') then
@@ -139,43 +141,47 @@ begin
   target := coalesce(h.amount,1);
   before_count := coalesce(prev.total,case when tick.id is null then 0 else target end);
   top_write := case when prev.action='undo' then prev.previous_write else prev.request_id end;
-  if op='add' then
+  if op<>'add' and coalesce(prev.request_id,tick.id) is distinct from (a->>'seen')::uuid then
+    return '{"error":"stale"}';
+  end if;
+  -- Goal edits never write checks. A tap can confirm an existing amount without adding to it.
+  if op='undo' then
+    if top_write is null then
+      n := 0;
+      done_after := false;
+    else
+      select prior,prior_done,previous_write into strict n,done_after,top_write from public.habit_entries
+        where user_id=u and request_id=top_write and habit_id=key_id and local_date=d;
+    end if;
+  elsif op='history' and a ? 'count' then
+    n := (a->>'count')::integer;
+    if n is null or n not between 0 and 9999 then raise invalid_parameter_value; end if;
+  elsif tick.id is null and before_count>=target and not (op='add' and h.unit='minutes' and a ? 'minutes') then
+    n := before_count;
+  elsif op='history' then
+    if before_count>0 and tick.id is null then raise invalid_parameter_value; end if;
+    n := case when tick.id is null then target else 0 end;
+  elsif tick.id is not null and ((target=1 and coalesce(h.unit,'times')='times') or a->'confirm'='true'::jsonb) then
+    n := before_count;
+    done_after := true;
+  else
     n := case when h.unit='minutes' then (a->>'minutes')::integer else 1 end;
     if n is null or n not between 1 and 480 then raise invalid_parameter_value; end if;
     n := before_count+n;
-    if target=1 and coalesce(h.unit,'times')='times' and (tick.id is not null or before_count>=1) then
-      n := before_count;
-    end if;
-  else
-    if coalesce(prev.request_id,tick.id) is distinct from (a->>'seen')::uuid then return '{"error":"stale"}'; end if;
-    if op='history' then
-      if a ? 'count' then
-        n := (a->>'count')::integer;
-        if n is null or n not between 0 and 9999 then raise invalid_parameter_value; end if;
-      elsif before_count>0 and tick.id is null then
-        raise invalid_parameter_value;
-      else
-        n := case when tick.id is null then target else 0 end;
-      end if;
-    elsif top_write is not null then
-      select prior,previous_write into strict n,top_write from public.habit_entries
-        where user_id=u and request_id=top_write and habit_id=key_id and local_date=d;
-    else
-      n := 0;
-    end if;
   end if;
+  done_after := coalesce(done_after,n>=target);
   -- Remember even an inert gesture so a late retry cannot resurrect an undone tick.
-  if n=before_count then
+  if n=before_count and done_after=(tick.id is not null) then
     insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior)
       values(u,rid,key_id,d,'noop',n,before_count);
     return jsonb_build_object('count',n,'seen',coalesce(prev.request_id,tick.id));
   end if;
-  insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior,previous_write)
-    values(u,rid,key_id,d,op,n,before_count,top_write);
-  if n>=target and tick.id is null then
+  insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior,prior_done,previous_write)
+    values(u,rid,key_id,d,op,n,before_count,tick.id is not null,top_write);
+  if done_after and tick.id is null then
     insert into public.habit_check_ins(user_id,habit_id,local_date,source,checked_at,created_at,updated_at)
       values(u,key_id,d,'habits',stamp,stamp,stamp);
-  elsif n<target and tick.id is not null then
+  elsif not done_after and tick.id is not null then
     update public.habit_check_ins set deleted_at=stamp,updated_at=greatest(stamp,tick.updated_at+1)
       where user_id=u and id=tick.id;
   end if;

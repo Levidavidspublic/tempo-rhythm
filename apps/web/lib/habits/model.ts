@@ -29,6 +29,10 @@ export function visible(items: Habit[], mood: number | null, keep: string | null
 export function anchor(id: string, text: string, blocks: Block[]) {
   return id ? blocks.find(block => block.id === id)?.title ?? null : text.trim() || null;
 }
+export function needsCheck(h: Habit, day: string) {
+  const entry = h.history[day];
+  return !entry?.done && (entry?.count ?? 0) >= (h.amount ?? 1);
+}
 export function action(h: Habit) {
   if (h.unit === "minutes") return "Start";
   return (h.amount ?? 1) > 1 || (h.unit && h.unit !== "times") ? "+ 1" : "Did it";

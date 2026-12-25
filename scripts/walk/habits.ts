@@ -265,6 +265,32 @@ export const steps: AreaStep[] = [{
     await button("Water Undo "+date).click();
     await past.waitFor({state:"hidden"});
     assert.equal(await pastTotal(),1);
+    // Keep an editor open while a separate request changes this exact day.
+    const tab = await page.context().newPage();
+    try {
+      await tab.goto(page.url());
+      await tab.getByRole("button",{name:"Water "+date,exact:true}).click();
+      const field = tab.getByRole("dialog").getByLabel("Amount in glasses");
+      await expect(field).toHaveValue("1");
+      await field.fill("3");
+      const [otherWrite] = await rows`select flow_habits(${user.id},'history',jsonb_build_object(
+        'id',id,'version',updated_at,'date',${date}::date,'request',gen_random_uuid(),'count',2,
+        'seen',(select request_id from habit_entries where habit_id=${water} and local_date=${date}
+          and action in ('add','history','undo') order by sequence_id desc limit 1))) as result
+        from habits where id=${water}`;
+      assert.equal(otherWrite.result.count,2);
+      const save = tab.getByRole("button",{name:"Save amount"});
+      await save.click();
+      await expect(tab.getByRole("dialog")).toContainText("The latest amount is shown.");
+      await expect(field).toHaveValue("2");
+      assert.equal(await pastTotal(),2);
+      await field.fill("1");
+      await save.click();
+      await field.waitFor({state:"hidden"});
+      assert.equal(await pastTotal(),1);
+    } finally {
+      await tab.close();
+    }
     await flow("habits");
     const stretch = await add("Stretch","Times",3,"Morning");
     const today = shift(date,1);
@@ -320,6 +346,14 @@ export const steps: AreaStep[] = [{
       await expect(page.getByText(/Could not confirm/)).toHaveCount(0);
     });
     assert.deepEqual(failures,[]);
+    await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+    await flow("habits");
+    await button("Water Undo").waitFor();
+    await rows`update user_preferences set time_zone=${tomorrow} where user_id=${user.id}`;
+    await button("Water Undo").click();
+    await expect(page.getByText(/A new day has started/)).toBeVisible();
+    await expect(page.getByText(/changed in another tab/)).toHaveCount(0);
+    assert.equal(await pastTotal(),1);
     const [privateList] = await rows`select flow_habits(${other.id},'list',jsonb_build_object('u',${user.id}::text)) as data`;
     assert(!privateList.data.items.some((h:{id:string})=>[water,walk,legacy.id].includes(h.id)));
     const [denied] = await rows`select flow_habits(${other.id},'add',jsonb_build_object('id',${water}::text)) as data`;

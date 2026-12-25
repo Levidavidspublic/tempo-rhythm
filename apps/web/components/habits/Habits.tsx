@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { request } from "@/lib/habits/client";
-import { action, countLabel, goal, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
+import { action, needsCheck, countLabel, goal, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Missing, Sheet, To, useFlow } from "../flow/ui";
@@ -57,7 +57,10 @@ function Detail({ habit, data, record, simple }: {
   habit: Habit; data: Journal; record: RecordAction; simple: boolean;
 }) {
   const { go, run, remove } = useFlow();
-  const [edit, setEdit] = useState<{date:string; amount:string; seen?:string}>();
+  const [draft, setEdit] = useState<{date:string; amount:string; seen?:string}>();
+  const latest = draft && habit.history[draft.date];
+  const changed = draft && draft.seen !== latest?.seen;
+  const edit = changed ? {...draft, amount:String(latest?.count ?? 0), seen:latest?.seen} : draft;
   const close = () => setEdit(undefined);
   return (
     <>
@@ -66,18 +69,23 @@ function Detail({ habit, data, record, simple }: {
       <div className="grid7">
         {Array.from({ length: 42 }, (_, i) => shift(data.day, i - 41)).map(date => {
           const entry = habit.history[date];
-          const op = date !== data.day ? "history" : entry?.count ? "undo" : "add";
+          const past = date !== data.day;
+          const confirm = needsCheck(habit, date);
+          const op = past ? "history" : entry?.count && !confirm ? "undo" : "add";
           return <Button key={date} aria-label={habit.name + " " + date} title={date}
             aria-pressed={!!entry?.done} onClick={() => {
               if (op === "history" && !simple && action(habit) !== "Did it") {
                 setEdit({date, amount:String(entry?.count ?? 0), seen:entry?.seen});
-              } else record(op, habit, {date, minutes: 1});
+              } else if (past && entry?.done) {
+                record("undo",habit,{date,past:true});
+              } else record(op, habit, confirm ? {date,confirm} : {date, minutes:1});
             }}>
             {entry?.done && "✓ "}{date.slice(8)}
           </Button>;
         })}
       </div>
       {edit && <Sheet label={habit.name + " · " + edit.date} close={close}>
+        {changed && <p role="alert">This day changed in another tab. The latest amount is shown.</p>}
         <Field type="number" label={"Amount in " + habit.unit} min={0} max={9999}
           value={edit.amount} onChange={e => setEdit({...edit, amount:e.target.value})} />
         <Button className="primary" disabled={!edit.amount || !Number.isInteger(Number(edit.amount)) ||
@@ -236,6 +244,10 @@ function JournalScreen() {
         let result = await request<Reply>(op,{...payload, today:date===data.day});
         if (result.newDay) {
           await refresh();
+          if (op === "undo") {
+            report("A new day has started. The previous day is unchanged.");
+            return;
+          }
           result = await request<Reply>(op,{...payload,date:result.newDay});
         }
         receipt.seen = result.seen;
@@ -246,8 +258,9 @@ function JournalScreen() {
         report(reason(e)==="stale" ? "This changed in another tab. Check the latest entry and try again." :
           "Could not confirm the change. Check the latest entry.");
         await refresh();
+      } finally {
+        if (pending.current.get(key) === receipt) pending.current.delete(key);
       }
-      if (pending.current.get(key) === receipt) pending.current.delete(key);
     });
   };
   if (screen === "today" && !rows.habits.length) return <p>Add a habit to see it here.</p>;
