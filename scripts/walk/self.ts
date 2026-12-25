@@ -383,10 +383,16 @@ export const steps: AreaStep[] = [
     async run(w) {
       const { page, user } = w;
       const start = await count(w, "memories");
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: w.beta });
       const has = async (content: string) => (await w.rows`select id from memories where user_id = ${user.id} and deleted_at is null and content = ${content}`).length;
       const show = async (text: string) => {
         await open(w);
-        await page.getByLabel("Paste your memories").fill(text);
+        // A real paste. fill() takes longer than 15 s with this many lines.
+        const box = page.getByLabel("Paste your memories");
+        await page.evaluate((all) => navigator.clipboard.writeText(all), text);
+        await box.focus();
+        await page.keyboard.press("Control+V");
+        await expect.poll(() => box.evaluate((el: HTMLTextAreaElement) => el.value.length)).toBe(text.length);
         await w.button("Show me the list").click();
         await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
       };
