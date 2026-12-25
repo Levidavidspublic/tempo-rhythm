@@ -42,7 +42,7 @@ Each row is one branch from the newest wave commit. The files of a row are in no
 | Branch | What is true afterwards | Builder / reviewer | May touch |
 |---|---|---|---|
 | `cloud/speed` | Section 5: the checks take a fraction of the time, with the same steps | Codex / Claude | `scripts/tempo-walk.ts`, `scripts/walk/*` (waiting only), `scripts/test-suites.ts` |
-| `cloud/habits-small` | The four points under H | Claude / Codex | `components/flow/Life.tsx` (habits), `components/habits/**`, `lib/habits/**`, their tests |
+| `cloud/habits-small` | The four points under H | Claude / Codex | `components/flow/Life.tsx` (habits), `components/habits/**`, `lib/habits/**`, their tests, migration `20261227120000_habits-keep-tick.sql` with its undo |
 | `cloud/capture-small` | The two points under C | Codex / Claude | `lib/server/ops/flow/capture.ts`, `components/flow/Capture*`, their tests |
 | `cloud/guide` | Goal 12, the guide: tempo-wave.md sections 7, 8 and 10 | Codex / Claude | `components/flow/Guide.tsx`, `components/guide/**`, `lib/guide/**`, migrations `20261227100000` to `100900` |
 | `cloud/agents-b` | Goal 16, half B: tempo-wave.md section 11b. First a report: which part of B works today with jobs, rooms and updates, proved with the fake model. Then only what is missing | Claude / Codex | named in that report, agreed in `cloud-status.md` before the first line of code; migrations `20261227110000` to `110900` |
@@ -115,3 +115,8 @@ LOG <time> <what happened, with the command that proves it>
   The cloud machines have no key. The builder proves it with a fake that sends exactly what the real service sends; the supervising chat tries it on the link with the real one.
 - **12:35, the three doubts about the guide** (looking again at every blink, a step counted as done when it is only shown, small text unreadable): all three are must-fix for the review.
 - **12:35, `cloud/agents-b`:** the files are agreed. `Jobs.tsx` and `jobs.css` are also in the lead's `updates-small`: keep your lines together in one place, and merge the wave in before the review.
+- **12:46, `cloud/habits-small`, the database change.** Yes: `20261227120000_habits-keep-tick.sql` and its undo, with exactly the rule you proposed: a day that was ticked stays ticked while its count goes up. Conditions:
+  1. The function is replaced as a whole and nothing else in it changes; show the difference to `20261226100000` in the report. Its rights stay as they are: `public`, `anon` and `authenticated` still cannot call it.
+  2. The undo puts back the function of `20261226100000`, word for word.
+  3. Tests on a real local database: goal raised after the tick, then "+ 1" keeps the tick; lowering the count under the goal takes the tick away as before; Undo gives back count and tick; the same request sent twice counts once; a second account changes nothing.
+  4. The sentence on the screen that explains the old behaviour goes.
