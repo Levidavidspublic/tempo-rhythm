@@ -836,7 +836,7 @@ describe.serial("what the look at the small branch found", () => {
   });
   test("4: a note keeps all of its quote", async () => {
     const text = "- Take medication at 8.\n- Call home.";
-    expect(await split(text, [{ kind: "note", title: "Routine", quote: text }])).toMatchObject({ proposals: [{ kind: "page", title: "Routine", payload: { body: text } }], later: [] });
+    expect(await split(text, [{ kind: "note", title: "Routine", quote: text }])).toMatchObject({ proposals: [{ kind: "page", title: "Take medication at 8.", payload: { body: text } }], later: [] });
     const both = "Take medication at 14:00. Call at 16:00.";
     expect(await split(both, [{ kind: "note", title: "Routine", quote: both }])).toMatchObject({ proposals: [{ payload: { body: both } }], later: [] });
   });
@@ -908,6 +908,48 @@ describe.serial("what the last look found", () => {
     expect(await split(long, { title: "x" })).toEqual([[long.slice(0, 500)], []]);
     const full = `I take my medication at 8 ${"a".repeat(1975)}`;
     expect(await kept(`Remember that ${full}`, full)).toEqual([full.slice(0, 2000)]);
+  });
+});
+
+describe.serial("what the look at the last branch found", () => {
+  // Their steps name real medicines. Here the invented name stands in, and dose.test.ts walks the list of names.
+  const split = async (text: string, ...rows: { kind?: string; title: string; quote?: string }[]) => {
+    const items = rows.map((row) => ({ kind: "note", quote: text, confidence: 0.95, ...row }));
+    const out = (await withModel(JSON.stringify({ items }), () =>
+      capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }),
+    )) as { proposals: { title: string; why: string; payload: { title: string; body?: string } }[]; later: string[] };
+    return { cards: out.proposals.map((p) => [p.payload.title, p.payload.body]), titles: out.proposals.map((p) => p.title), why: out.proposals.map((p) => p.why), later: out.later };
+  };
+  test("1: a question about taking gets the fixed answer, and no model is asked", async () => {
+    for (const [said, answer] of [["How much Zorphenidate do I take?", "Take 400 mg with breakfast."], ["When do I take my Zorphenidate?", "Take at 8 am."], ["Should I take Zorphenidate?", "Take 1 with breakfast."]])
+      expect(await ask(said, answer, { cards: true })).toMatchObject({ text: `${EN}\n${MORE_EN}`, asked: 0, proposals: [] });
+    expect(await ask("מתי לקחת תרופה?", "בשמונה בבוקר.")).toMatchObject({ text: `${HE}\n${MORE_HE}`, asked: 0 });
+    for (const answer of ["Take one with breakfast.", "Take 1 with breakfast.", "Take 400 mg with breakfast."]) expect((await ask(FIRST, answer)).text).toBe(LEFT_EN);
+  });
+  test("2: a note has the person's sentence as its title", async () => {
+    for (const [text, title] of [["I take Zorphenidate with breakfast.", "Take 400 mg at 9."], ["Take Zorphenidate at 8.", "Take 5 mg at 9 instead"]])
+      expect(await split(text, { title })).toMatchObject({ cards: [[text, text]], titles: [text], later: [] });
+  });
+  test("3: a note grows to the whole sentence, so no warning is lost", async () => {
+    const [warning, routine] = ["Do not take Zorphenidate at 8.", "I take Zorphenidate with breakfast."];
+    expect(await split(warning, { quote: "take Zorphenidate at 8", title: "Take Zorphenidate at 8" })).toMatchObject({ cards: [[warning, warning]], why: [`You wrote: “${warning}”`], later: [] });
+    expect(await split(routine, { quote: "with breakfast", title: "Breakfast" })).toMatchObject({ cards: [[routine, routine]], later: [] });
+    const two = "I take Zorphenidate at 8. I take Zorphenidate at 10.";
+    expect(await split(two, { quote: "I take Zorphenidate", title: "x" })).toMatchObject({ cards: [["I take Zorphenidate at 8.", "I take Zorphenidate at 8."]], later: ["I take Zorphenidate at 10."] });
+    // From the middle of one sentence to the middle of the next.
+    expect(await split(`Buy bread. ${two}`, { quote: "bread. I take", title: "x" })).toMatchObject({ cards: [["I take Zorphenidate at 8.", "Buy bread. I take Zorphenidate at 8."]], later: ["I take Zorphenidate at 10."] });
+    expect(await split("Tea is nice. It helps.", { quote: "Tea is nice", title: "About tea" })).toMatchObject({ cards: [["About tea", "Tea is nice"]] });
+  });
+  test("a part of what an automatic note has adds nothing", async () => {
+    for (const kind of ["note", "task", "event"]) expect((await split("I forgot my pill.", { kind, quote: "my pill", title: "My pill" })).cards).toEqual([["I forgot my pill.", "I forgot my pill."]]);
+  });
+  test("saving a page's tasks and starting from a template pass word for word", async () => {
+    const body = "# Day\nTake medication now\n\nShould I skip my dose?  \n";
+    for (const op of ["save_tasks", "from_template"]) {
+      const seen: Seen[] = [];
+      await pages({ u: A, op, input: { noteId: TASK, body, before: body, title: "Take my pill at 8", dueAt: 1 }, db: fakeDb((n) => (n === "flow_pages" ? {} : undefined), seen) });
+      expect(seen.map((x) => [x.name, x.op, x.a.body, x.a.title])).toEqual([["flow_pages", op, body, "Take my pill at 8"]]);
+    }
   });
 });
 

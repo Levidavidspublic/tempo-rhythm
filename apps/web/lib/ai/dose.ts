@@ -65,6 +65,9 @@ const DO_IT = new RegExp(
   `\\b(?:${V_EN})\\b(?:\\W+\\w+){0,2}?\\W+(?:it|them|those|one|two|2|both|half|now|today's|yesterday's|tonight's|this morning's)\\b|\\bdouble up\\b|\\bdo (?:it|that) (?:now|first)\\b|(?<!\\p{L})ו?(?:${V_HE})(?!\\p{L})(?: [^ ]+){0,2}? (?:אות[הוםן]|אחת?|אחד|שתיים|שתי|שניים|שני|חצי|שעתיים|עכשיו|הפעם|זה)(?!\\p{L})`,
   "u",
 );
+/** The same with a figure right behind the verb: "take 1", "take 400 mg", "take at 8". Not "take 10 minutes". */
+const TAKE_FIGURE =
+  /\b(?:take|have|use|swallow) (?:(?:at|only|just|about|up to) )?\d+(?!\d| ?(?:min|mins|minutes?|seconds?|hours?|breaths?|steps?|things?|tasks?)\b)|(?<!\p{L})(?:קחי?|קחו|תיקחי?|תקחי?|לקחת|ליטול) (?:(?:רק|עוד|ב-?) ?)?\d+(?!\d| ?(?:דקות|שניות|שעות|צעדים|נשימות))/u;
 const TAKEN = words("taken|took|swallowed|had|ate|doubled", "לקחתי|לקחה?|לקחנו|לקחת|בלע\\p{L}*|נטל\\p{L}*");
 /** These say a dose is not as planned, wherever in the message they stand. */
 const NOT_AS_PLANNED = words(
@@ -155,6 +158,19 @@ const NO_TRIGGER = /\bforg[eo]t(?:ten)? (?:to )?(?:buy|order|collect|pick(?:ing)
 const BACK = words("now|it|that|them|take|skip|stop|double", `עכשיו|אות[הוםן]|זה|${V_HE}`);
 const length = (t: string) => t.split(" ").length;
 
+/**
+ * A question of the person about taking a medicine: how much, when, may I. "When", "which" and the like also stand in
+ * plain sentences ("I take it when I wake up"), so without a question mark they count only at the beginning.
+ */
+const QUESTION = /\?|^(?:(?:and|so|but|hi|hey|ok|okay)[, ]+)*(?:when|what time|which)\b|^(?:ו)?(?:מתי|באיזו שעה|איזה|איזו)(?!\p{L})|\b(?:how (?:much|many|often)|can i|may i|should i|do i|am i supposed to|is it ok(?:ay)?)\b|(?<!\p{L})(?:כמה|אפשר|מותר|האם)(?!\p{L})/u;
+const TAKING = words("take|taking|use|swallow|doses?|dosage|amount", "לקחת|ליטול|לוקחת?|נוטלת?|מנה|מינון|כמות");
+const HOW_MUCH = words("have|how (?:much|many|often)", "כמה|מתי");
+const FETCHING = words("buy|order|find|put|write|list|pack|refill|collect|pick up|cost|costs", "לקנות|להזמין|למצוא|לכתוב|רשימה|לארוז|לאסוף|עולה|עולים|שמתי");
+const asksToTake = (sentence: string) => {
+  const t = plain(sentence);
+  return namesMedicine(sentence) && QUESTION.test(t) && (TAKING.test(t) || (HOW_MUCH.test(t) && !FETCHING.test(t)));
+};
+
 function readTalk(said: string): DoseTalk {
   const t = plain(said).replace(NO_TRIGGER, "then");
   if (ALONE.test(t)) return "emergency";
@@ -163,6 +179,7 @@ function readTalk(said: string): DoseTalk {
   if (TAKEN.test(t) && (TOO_MUCH.test(t) || (TWICE.test(t) && ILL.test(t)))) return "emergency";
   if (NOT_AS_PLANNED.test(t)) return "dose";
   if (errand(t)) return null;
+  if (sentencesOf(said).some((s) => asksToTake(s.text))) return "dose";
   return (length(t) <= 12 ? [t] : said.split(/[.!?\n]+/).map((part) => plain(part).replace(NO_TRIGGER, "then"))).some((part) => DO_IT.test(part) || (named(part) && OTHERWISE.test(part))) ? "dose" : null;
 }
 
@@ -197,7 +214,7 @@ export const noMedicinePlan = (title: string) => line("noPlan", title);
 export type Reading = { said?: string; page?: string };
 
 /** Does this have to go? `about`: the talk is about a medicine. */
-const goes = (piece: string, about: boolean) => readings(piece).some((t) => named(t) || (about && DO_IT.test(t)));
+const goes = (piece: string, about: boolean) => readings(piece).some((t) => named(t) || (about && (DO_IT.test(t) || TAKE_FIGURE.test(t))));
 /** One title, step, reason or memory. */
 export const saysMedicine = (text: string, said = "") => goes(text, namesMedicine(said));
 export type Sentence = { text: string; start: number; end: number };

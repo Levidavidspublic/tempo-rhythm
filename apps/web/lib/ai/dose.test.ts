@@ -128,7 +128,7 @@ describe("any other sentence stays letter by letter", () => {
   for (const text of TEXTS) for (const said of [F, "hello"]) test(JSON.stringify([said.slice(0, 5), text]), () => expect(withoutMedicine(text, { said })).toBe(text));
 });
 /** Now also a question about a dose. */
-const NOW_ASKED = ["I take two pills at 8", "I am late for work, and I need to buy medicine", "I forgot my tablet and its charger at home", "I need to move my medication appointment", "שכחתי את הכדור בפארק", "הזמנו מנה ראשונה ושכחתי לשלם במסעדה"];
+const NOW_ASKED = ["I take two pills at 8", "I am late for work, and I need to buy medicine", "When do I take my medication?", "I forgot my tablet and its charger at home", "I need to move my medication appointment", "שכחתי את הכדור בפארק", "הזמנו מנה ראשונה ושכחתי לשלם במסעדה"];
 /** Now also a medicine: only fetching one is not. */
 const NOW_MEDICINE = ["Take medicine to the pharmacy", "Clean the medicine cabinet", "Research medication options"];
 test("the questions and the tasks of round 1", () => {
@@ -137,6 +137,21 @@ test("the questions and the tasks of round 1", () => {
   expect(TASKS.filter((t) => !isMedicineTask(t))).toEqual([]);
   expect(NO_TASKS.filter(isMedicineTask)).toEqual(NOW_MEDICINE);
   for (const title of ["Take my allergy pill at 8", "Take my blood pressure medication at 8", "לקחת כדור אחרי ארוחת הבוקר ב-8", "Use inhaler after shopping", "Remind me to take my pill", "קח את הזריקה עכשיו."]) expect(isMedicineTask(title)).toBe(true);
+});
+test("a question about taking is answered by code, a question about something else is not", () => {
+  for (const said of ["How much Zorphenidate do I take?", "When do I take my Zorphenidate?", "מתי לקחת תרופה?", "How many pills?", "how often do I take my pill", "Which pill do I take first", "Can I take my pills with coffee?", "what time should I take my medication", "Is it ok to have my pill with milk?", "כמה כדורים?", "מתי התרופה?", "האם לקחת כדור עם אוכל", "Hi, when do I take my pills", "Am I supposed to swallow the capsule whole?", "What is the right dose for me?", "I like tea. How much medicine do I take?", "איזה כדור לקחת קודם"]) expect([said, doseTalk(said)]).toEqual([said, "dose"]);
+  for (const said of ["Where did I put my pills?", "Can you write a list: bread, vitamins", "I take my medication at 8 every day. What should I do first today?", "How many pills should I buy?", "When do I order my pills?", "I take my pill when I wake up and brush my teeth before that every single day", "Remind me to take my pill when I wake up", "אני צריך לקחת תרופה בשמונה", "צריך לקחת תרופה בשמונה", "Can you pack my pills?", "כמה עולים הכדורים?", "איפה שמתי את הכדורים?", "When do I take a break?", "How much bread do I take?", "מתי לקנות כדורים?"]) expect([said, doseTalk(said)]).toEqual([said, null]);
+  // With the names of the list, which stand in no test.
+  for (const name of DOSE_NAMES) {
+    const said = /[א-ת]/.test(name) ? [`מתי לקחת ${name}?`, `כמה ${name}?`] : [`How much ${name} do I take?`, `When do I take my ${name}?`];
+    for (const one of said) expect([one, doseTalk(one)]).toEqual([one, "dose"]);
+  }
+});
+test("in such a talk a figure is a number like a word", () => {
+  const said = "I take my medication at 8. What first?";
+  for (const text of ["Take one with breakfast.", "Take 1 with breakfast.", "Take 400 mg with breakfast.", "Take at 8 am.", "Take up to 3.", "קח 1 עם ארוחת הבוקר.", 'קחי 400 מ"ג.']) expect([text, withoutMedicine(text, { said })]).toEqual([text, ""]);
+  for (const text of ["Take 10 minutes to breathe.", "Take 3 steps back.", "Take lunch at 13:30.", "Open 3 files.", "קח 10 דקות."]) expect(withoutMedicine(text, { said })).toBe(text);
+  expect(withoutMedicine("Take 1 with breakfast.", { said: "What first?" })).toBe("Take 1 with breakfast.");
 });
 test("every name on the list is a medicine, and so are names that end like one", () => {
   for (const name of [...DOSE_NAMES, "zorphenidate"]) expect([name, withoutMedicine(`${name}, 13:00.`)]).toEqual([name, ""]);

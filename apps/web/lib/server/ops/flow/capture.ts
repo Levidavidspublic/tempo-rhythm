@@ -278,8 +278,10 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
   const saved: Span[] = [];
   const seen = new Map<string, Span[]>();
   let about = Array.isArray(list) && !list.length;
-  /** The sentences that name a medicine. Each one is on one card, or in what is left. */
-  const medicine = sentencesOf(text).filter((s) => namesMedicine(s.text));
+  const sentences = sentencesOf(text);
+  /** The ones that name a medicine. Each is on one card, or in what is left. */
+  const medicine = new Set(sentences.filter((s) => namesMedicine(s.text)));
+  const touches = (a: Span) => (b: Span) => a.start < b.end && a.end > b.start;
   const notes = doseNotes(text).slice(0, MAX_CARDS);
   const noted = ({ start, end }: Span) => notes.some((n) => start < n.end && end > n.start);
   for (const { item, start, end } of notes) {
@@ -301,20 +303,27 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
       continue;
     }
     // Does the place of the quote touch a sentence about a medicine? Then the card is that whole sentence as typed, and
-    // nothing else that was quoted. The AI's own title is not read. A second row for it is the same card.
-    const touched = raw.kind === "note" ? [] : spans.flatMap((s) => medicine.find((m) => m.start < s.end && m.end > s.start) ?? []);
-    if (touched.length) {
-      const own = touched.find((m) => !noted(m) && !covered.includes(m));
-      if (!own || items.length === MAX_CARDS) continue;
-      items.push(toItem(raw, own.text, text, ctx, titleOf(own.text)));
-      covered.push(own);
-      saved.push(own);
+    // nothing else that was quoted. A note grows to all sentences it touches, with the first one about a medicine as its
+    // title. The AI's own title is not read. What is on a card already gets no second one.
+    const places = spans.map((span) => {
+      const all = sentences.filter(touches(span));
+      const own = all.filter((s) => medicine.has(s)).slice(0, raw.kind === "note" ? undefined : 1);
+      const place = raw.kind === "note" && own.length ? { start: Math.min(span.start, all[0].start), end: Math.max(span.end, all[all.length - 1].end) } : own[0];
+      return { span, own, place };
+    });
+    if (places[0].place) {
+      const free = places.find(({ own, place }) => place && !own.some((s) => covered.some(touches(s))));
+      if (!free || items.length === MAX_CARDS) continue;
+      items.push(toItem(raw, text.slice(free.place.start, free.place.end), text, ctx, titleOf(free.own[0].text)));
+      covered.push(free.place);
+      saved.push(free.place);
       continue;
     }
-    // Here the words of the quote name no medicine, or it is a note. A title of the AI's that names one goes.
+    // The words of the quote name no medicine here. The same words inside a sentence about one are not this card's.
+    spans.splice(0, spans.length, ...places.filter(({ place }) => !place).map(({ span }) => span));
+    // A title of the AI's that names a medicine goes.
     const given = words(raw.title, 200);
-    const strange = saysMedicine(given, quote) && !(raw.kind === "note" && whole(text, anywhere(text, given)).length);
-    const item = toItem(raw, quote, text, ctx, strange || !given ? words(quote, 200) : given);
+    const item = toItem(raw, quote, text, ctx, saysMedicine(given, quote) || !given ? words(quote, 200) : given);
     const key = saves(item);
     const twin = seen.get(key);
     // Two quotes of the same words at one location are one suggestion. Two whole
