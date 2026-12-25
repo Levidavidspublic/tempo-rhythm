@@ -76,7 +76,7 @@ export const steps: AreaStep[] = [
       await shot(page, "board", width);
       const tape = page.locator(".projects-card").filter({ hasText: "Buy tape " + width });
       const doing = page.locator("section[aria-label='Doing now']");
-      await tape.dragTo(doing);
+      await tape.locator("bdi").dragTo(doing);
       await expect(doing.getByText("Buy tape " + width)).toBeVisible();
       const floor = page.locator(".projects-card").filter({ hasText: "Cover the floor " + width });
       await floor.press("ArrowRight");
@@ -150,11 +150,14 @@ export const steps: AreaStep[] = [
       await other.goto(beta + "/projects");
       await other.getByRole("button", { name: "Kitchen " + width }).first().click();
       await other.getByRole("tab", { name: "Board" }).click();
+      await other.locator(".tf .content > fieldset[aria-busy='false']").waitFor();
       await other.locator(".projects-card").filter({ hasText: "Buy tape " + width }).getByRole("button", { name: "Move" }).click();
-      await other.getByRole("menuitem", { name: "Done" }).click();
+      await other.getByRole("menuitem", { name: "Done", exact: true }).click();
+      await expect(other.locator("section[aria-label='Done']").getByText("Buy tape " + width)).toBeVisible();
+      await page.locator(".tf .content > fieldset[aria-busy='false']").waitFor();
       await page.locator(".projects-card").filter({ hasText: "Buy tape " + width }).getByRole("button", { name: "Move" }).click();
-      await page.getByRole("menuitem", { name: "To do" }).click();
-      await expect(page.getByText(/another tab|changed|back where it was|Reload/i)).toBeVisible();
+      await page.getByRole("menuitem", { name: "To do", exact: true }).click();
+      await expect(page.getByText(/another tab|back where it was/i).first()).toBeVisible();
       await other.close();
     },
   },
