@@ -22,11 +22,11 @@ import { type AreaHandler, flowSql } from "./proposals";
 
 type OmitRange = (start: number, end: number) => void;
 
-// Keep JFIF and a bounded colour profile. Drop APP1 (EXIF/XMP) and comments
-// at marker boundaries only, never by searching compressed image data.
+// Inspect markers without decoding entropy data. Only a thumbnail-free
+// JFIF header and a bounded, single-segment colour profile can survive.
 function checkJpeg(bytes: Buffer, omit: OmitRange) {
   if (bytes.readUInt16BE(0) !== 0xffd8) throw Error();
-  let first = 2,
+  let jfif = false,
     components = 0,
     progressive = false,
     scanned = false,
@@ -37,39 +37,44 @@ function checkJpeg(bytes: Buffer, omit: OmitRange) {
     if (bytes[i] !== 255) throw Error();
     while (bytes[i + 1] === 255) i++;
     const marker = bytes[i + 1];
-    if (marker === 0xd9 && scanned && i + 2 === bytes.length) return;
+    if (marker === 0xd9 && scanned) {
+      const tail = bytes.subarray(i + 2);
+      if (
+        tail.includes(Buffer.from([255, 216])) ||
+        tail.includes(Buffer.from("89504e470d0a1a0a", "hex"))
+      )
+        throw Error();
+      if (tail.length) omit(i + 2, bytes.length);
+      return;
+    }
     const length = bytes.readUInt16BE(i + 2);
     const start = i + 4,
       end = i + 2 + length;
     if (length < 2 || end > bytes.length) throw Error();
-    if (marker === 0xe1 || marker === 0xfe) {
-      omit(i, end);
-      if (first === i) first = end;
-    } else if (marker === 0xe0) {
-      if (
-        i !== first ||
-        length !== 16 ||
-        bytes.toString("latin1", start, start + 5) !== "JFIF\0" ||
-        bytes[end - 1] ||
-        bytes[end - 2]
-      )
-        throw Error();
-    } else if (marker === 0xe2) {
-      // Canvas sRGB fits in one ICC segment. Reject chunks, other APP2 formats and padding.
+    if ((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe) {
       const header = start + 14;
       if (
-        profile ||
-        scanned ||
-        length < 148 ||
-        length > 32 * 1024 ||
-        bytes.toString("latin1", start, start + 12) !== "ICC_PROFILE\0" ||
-        bytes[start + 12] !== 1 ||
-        bytes[start + 13] !== 1 ||
-        bytes.readUInt32BE(header) !== end - header ||
-        bytes.toString("latin1", header + 36, header + 40) !== "acsp"
+        marker === 0xe0 &&
+        !jfif &&
+        !scanned &&
+        length === 16 &&
+        bytes.toString("latin1", start, start + 5) === "JFIF\0" &&
+        !bytes.readUInt16BE(end - 2)
       )
-        throw Error();
-      profile = true;
+        jfif = true;
+      else if (
+        marker === 0xe2 &&
+        !profile &&
+        !scanned &&
+        length >= 148 &&
+        length <= 32 * 1024 &&
+        bytes.toString("latin1", start, header) === "ICC_PROFILE\0\x01\x01" &&
+        bytes.readUInt32BE(header) === end - header &&
+        bytes.toString("latin1", header + 36, header + 40) === "acsp" &&
+        bytes.readUInt32BE(header + 128) <= (end - header - 132) / 12
+      )
+        profile = true;
+      else omit(i, end);
     } else if (marker === 0xdd) {
       if (length !== 4) throw Error();
     } else if (marker === 0xdb) {
@@ -163,18 +168,23 @@ function checkPng(png: Buffer, fake: boolean, omit: OmitRange) {
   if (png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error();
   const width = png.readUInt32BE(16);
   const height = png.readUInt32BE(20);
+  const depth = png[24],
+    color = png[25];
+  const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[color];
   if (
     !width ||
     !height ||
     Math.max(width, height) > maxSide ||
-    png[24] !== 8 ||
-    ![2, 6].includes(png[25]) ||
+    !channels ||
+    !(depth === 8 || ((color === 3 || color === 0) && [1, 2, 4].includes(depth))) ||
     png[26] ||
     png[27] ||
     png[28]
   )
     throw Error();
   const chunks: Buffer[] = [];
+  let palette = 0,
+    transparent = false;
   for (let pos = 8; pos < png.length; ) {
     const length = png.readUInt32BE(pos);
     const end = pos + 8 + length;
@@ -183,26 +193,42 @@ function checkPng(png: Buffer, fake: boolean, omit: OmitRange) {
     const kind = png.toString("latin1", pos + 4, pos + 8);
     if (pos === 8) {
       if (kind !== "IHDR" || length !== 13) throw Error();
-    } else if (["eXIf", "tEXt", "zTXt", "iTXt"].includes(kind)) omit(pos, end + 4);
-    else if (kind === "IDAT") chunks.push(png.subarray(pos + 8, end));
+    } else if (kind === "PLTE") {
+      if (
+        chunks.length ||
+        palette ||
+        transparent ||
+        color === 0 ||
+        color === 4 ||
+        !length ||
+        length % 3 ||
+        length > 3 * (1 << depth)
+      )
+        throw Error();
+      palette = length / 3;
+    } else if (kind === "tRNS") {
+      if (
+        chunks.length ||
+        transparent ||
+        !(color === 3
+          ? length > 0 && length <= palette
+          : (color === 2 && length === 6) || (color === 0 && length === 2))
+      )
+        throw Error();
+      transparent = true;
+    } else if (kind === "IDAT") chunks.push(png.subarray(pos + 8, end));
     else if (kind === "IEND" && !length && end + 4 === png.length) {
       const compressed = Buffer.concat(chunks);
-      const channels = png[25] === 6 ? 4 : 3;
-      if (fake) return fakeReading(compressed, width, height, channels);
-      const stride = 1 + channels * width;
+      if (color === 3 && !palette) throw Error();
+      if (fake && channels >= 3) return fakeReading(compressed, width, height, channels);
+      const stride = 1 + Math.ceil((channels * width * depth) / 8);
       const raw = inflateSync(compressed, { maxOutputLength: height * stride });
       if (raw.length !== height * stride) throw Error();
       for (let y = 0; y < height; y++) if (raw[y * stride] > 4) throw Error();
       return { field: "unknown", text: "" };
-    } else if (
-      !(
-        (kind === "sRGB" && length === 1) ||
-        (kind === "gAMA" && length === 4) ||
-        (kind === "cHRM" && length === 32) ||
-        (kind === "pHYs" && length === 9)
-      )
-    )
-      throw Error();
+    } else if (/^[a-z][A-Za-z]{3}$/.test(kind) && !["acTL", "fcTL", "fdAT"].includes(kind))
+      omit(pos, end + 4);
+    else throw Error();
     pos = end + 4;
   }
   throw Error();
