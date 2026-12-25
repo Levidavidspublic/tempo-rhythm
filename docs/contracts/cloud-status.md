@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:43  STATE building
-CREDITS 41639 plan left (853 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:44  STATE building
+CREDITS 41571 plan left (921 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
   cloud/capture-small  507e4544 review FAIL 5 (Opus 5.6), repair running (Codex gpt-6.3-astra)  try 2 of 3
   cloud/guide          e16c74ad review FAIL 4 (Opus 5.6), repair and the real model running (Codex gpt-6.3-astra)  try 2 of 3
-  cloud/agents-b       building the smallest cut (Opus 5.6; Codex reviews)  report 86595f9a  try 1 of 3
+  cloud/agents-b       e4b673b9 built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
   cloud/rooms-small    building (Codex gpt-6.3-astra; Opus 5.6 reviews)  from ebb96428  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
   fix/tempo-fast-checks  69535a82 (not mine) in review by Codex gpt-6.3-astra: can a step or a test go missing
@@ -23,6 +23,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:44 agents-b built at e4b673b9, wave merged in: B1 to B7 each with a test that failed first, 27 new tests, walk of jobs, rooms, updates 94 PASS 0 FAIL (80 before), the builder's own numbers; the 13 agreed files. About 800 lines of product instead of 400. Codex review started
+12:44 NOTE for the lead on the server: scripts/walk/updates.ts:222 expects that a person has no `job` message at all. With teams that is true for single jobs only. agents-b removes its own two test rows in the walk; better is to narrow that line to its own job
 12:43 guide e16c74ad: Opus 5.6 FAIL 4: a blinking cursor gave 11 calls in 20 s and the step vanished; a shown step was sent as done; 1920x1080 became 960x540; a lost connection ended the sharing. Privacy, rights, limits and bad pictures held. Second try started with provider.ts for pictures (section 8)
 12:43 READ the page of DeepSeek-V4.1-Flash-1214 on deepinfra.com: "takes text and images as input". budget.ts needs no change: it holds back one token for each byte before the call and books the real count after it
 12:43 DECISION guide: a picture is sent once, no retry and no second provider. A picture that a person picks on the phone counts as the person's own act, without a sharing
