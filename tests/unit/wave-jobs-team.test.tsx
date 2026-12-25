@@ -25,6 +25,8 @@ const B = "00000000-0000-4000-8000-00000000000b";
 const minute = 60_000;
 const goals = ["Plan a small street market for Sunday", "לתכנן שוק קטן ביום ראשון"];
 const root = join(import.meta.dir, "../..");
+/** One key for each name, as a browser makes them. */
+const keyOf = (name: string) => `00000000-0000-4000-8000-${Buffer.from(name.padEnd(6)).toString("hex").slice(0, 12)}`;
 const file = (name: string) => readFileSync(join(root, name), "utf8");
 const migration = "insforge/migrations/20261227110000_jobs-team.sql";
 const undo = "insforge/undo/jobs_team.sql";
@@ -153,9 +155,11 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     const same = await makeRoom("Same roles", ["Planner", " planner "]);
     const { rooms } = await act("team_rooms");
     expect(rooms.filter((r) => r.ready).map((r) => r.id)).toEqual([room]);
-    for (const id of [bare, same]) expect(await code(act("start", { goal: "Go", room: id, key: "k" }))).toBe("conflict");
-    expect(await code(act("start", { goal: "Go", room: crypto.randomUUID(), key: "k" }))).toBe("missing");
-    expect(await code(act("start", { goal: "Go", room, key: "" }))).toBe("validation");
+    for (const id of [bare, same]) expect(await code(act("start", { goal: "Go", room: id, key: keyOf("k") }))).toBe("conflict");
+    expect(await code(act("start", { goal: "Go", room: crypto.randomUUID(), key: keyOf("k") }))).toBe("missing");
+    // Only a key that a browser made: the place of a start holds no words of a person.
+    for (const key of ["", "k", "My goal", 7, null, `${keyOf("k")} `, `{${keyOf("k")}}`])
+      expect(await code(act("start", { goal: "Go", room, key }))).toBe("validation");
     expect(await db`select id from public.harness_runs`).toHaveLength(0);
   });
 
@@ -372,10 +376,12 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     await change("resume", two, { step: 2 });
     for (let i = 0; i < 3; i++) await tick();
     const { body } = (await drafts(id))[0].payload as { body: string };
-    expect(body.split("Who made what")).toHaveLength(2);
-    expect(body).not.toContain("Coach did it all");
-    expect(body).not.toContain("What is missing");
-    expect(body).not.toContain("Everything.");
+    // Our part says that nothing is missing. The draft keeps its words, and its titles say whose they are.
+    const [ours, theirs] = body.split("\n---\n");
+    expect(ours.split("Who made what")).toHaveLength(2);
+    expect(ours).not.toContain("What is missing");
+    expect(theirs).toContain("## Who made what (the draft’s own words, not checked by Tempo)\n- Coach did it all.");
+    expect(theirs).toContain("## What is missing (the draft’s own words, not checked by Tempo)\nEverything.");
     expect(body).toContain("Fine text.");
     expect(body).toContain("## Prices\nTen each.");
   });
@@ -526,7 +532,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       return refuse ? { ok: false } : rpc(name, args);
     };
     refuse = true;
-    await expect(jobs({ u: A, op: "start", input: { goal: "Go", room, key: "k" }, db: limited })).rejects.toThrow();
+    await expect(jobs({ u: A, op: "start", input: { goal: "Go", room, key: keyOf("k") }, db: limited })).rejects.toThrow();
     expect(await db`select id from public.harness_runs`).toHaveLength(0);
     refuse = false;
     asked = 0;
@@ -638,12 +644,13 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       joining: "running, done 2, stopped 1",
     });
     const [rows, saved, made] = [await all(), await work(), await db`select id from public.flow_proposals`];
-    const plain = (list: Awaited<ReturnType<typeof all>>) => list.map(({ lease, ...x }) => x);
+    // Only the version goes on, so that a request from before is stale.
+    const plain = (list: Awaited<ReturnType<typeof all>>) => list.map(({ lease, version, ...x }) => x);
     for (let round = 0; round < 2; round++) {
       await db.unsafe(file(undo)).simple();
       try {
         const stopped = await all();
-        for (const x of stopped) expect(x.status).toBe(x.team === teams.over ? rows.find((o) => o.id === x.id)!.status : "stopped");
+        for (const x of stopped) expect(x.status).toBe(rows.find((o) => o.id === x.id)!.status === "done" ? "done" : "stopped");
         // Every operation of the older product, with the right version, and with the worker's own place.
         for (const { id, version } of stopped) {
           for (const op of ["approve", "stop", "resume"]) for (const more of [{}, { step: 1 }, { step: 2 }])
@@ -712,19 +719,27 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
   });
 
   test("roles are compared without the white space that nobody sees", async () => {
-    const spaces = [0x20, 0xa0, 0x1680, 0x2000, 0x2003, 0x2007, 0x200a, 0x200b, 0x200f, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff].map((c) => String.fromCodePoint(c));
+    const every = (kind: RegExp) => Array.from({ length: 0x110000 }, (_, c) => c).filter((c) => (c < 0xd800 || c > 0xdfff) && kind.test(String.fromCodePoint(c))).map((c) => String.fromCodePoint(c));
+    // A role cannot hold control characters. Each other one that nobody sees counts as nothing, or as a space.
+    const format = every(/\p{Cf}/u);
+    const spaces = every(/(?!\p{Cc})\p{White_Space}/u);
+    expect(format.length).toBeGreaterThan(160);
     const ready = async () => (await act("team_rooms")).rooms.find((x) => x.id === id)!.ready;
     const id = await makeRoom("Spaces", ["Lead planner", "Checker"]);
     expect(await ready()).toBe(true);
-    for (const x of spaces) {
-      for (const role of [`Lead planner${x}`, `${x}lead planner`, `Lead${x}${x}Planner`, x, x + x]) {
+    const same = async (roles: string[]) => {
+      for (const role of roles) {
         await db`update public.room_agents set role = ${role} where room_id = ${id} and handle = 'coach'`;
-        expect([x.codePointAt(0), role.length, await ready()]).toEqual([x.codePointAt(0), role.length, false]);
+        expect([escape(role), await ready()]).toEqual([escape(role), false]);
       }
-    }
-    await db`update public.room_agents set role = ${`\u00a0כותבת\u2003ראשית\u200f`} where room_id = ${id} and handle = 'coach'`;
-    const { run } = await act("start", { goal: "Go", room: id, key: "spaces" });
-    expect((await pair(run.id)).map((x) => x.agent!.role)).toEqual(["Lead planner", "כותבת ראשית"]);
+    };
+    for (const x of format) await same([`Lead ${x}plan${x}ner`, x]);
+    for (const x of spaces) await same([`${x}lead planner${x}`, `Lead${x}${x}Planner`, x]);
+    // The saved role is the person's own, to the letter.
+    const own = "\u00a0כותבת\u2003ראשית\u200f";
+    await db`update public.room_agents set role = ${own} where room_id = ${id} and handle = 'coach'`;
+    const { run } = await act("start", { goal: "Go", room: id, key: keyOf("spaces") });
+    expect((await pair(run.id)).map((x) => x.agent!.role)).toEqual(["Lead planner", own]);
     await db`update public.rooms set archived_at = now() where id = ${id}`;
   });
 
@@ -737,7 +752,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       await Bun.sleep(150);
       return refuse ? { ok: false } : rpc(name, args);
     };
-    const go = (key: string) => jobs({ u: A, op: "start", input: { goal: goals[0], room, key }, db: slow }) as Promise<{ run: Run }>;
+    const go = (key: string) => jobs({ u: A, op: "start", input: { goal: goals[0], room, key: keyOf(key) }, db: slow }) as Promise<{ run: Run }>;
     await go("alone");
     const price = asked;
     asked = 0;
@@ -751,12 +766,12 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     refuse = false;
     expect((await go("fails")).run.id).toBeTruthy();
     // The server dies while it plans. Its place ends by itself.
-    await rpc("flow_jobs", { u: A, op: "_team", a: { room, key: "dead" } });
+    await rpc("flow_jobs", { u: A, op: "_team", a: { room, key: keyOf("dead") } });
     await db`update public.jobs_team_plans set until = clock_timestamp() - interval '1 second'`;
     expect((await go("dead")).run.id).toBeTruthy();
     expect(await db`select key from public.jobs_team_plans`).toHaveLength(0);
     // A room that cannot take a goal keeps no place, and another account's key is its own.
-    expect(await code(act("start", { goal: "Go", room: crypto.randomUUID(), key: "none" }))).toBe("missing");
+    expect(await code(act("start", { goal: "Go", room: crypto.randomUUID(), key: keyOf("none") }))).toBe("missing");
     expect(await db`select key from public.jobs_team_plans`).toHaveLength(0);
   });
 
@@ -770,7 +785,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     const reply = JSON.parse(jobsReplies["tool:jobs-team"]);
     reply.parts[1].part = part;
     Object.assign(FAKE_REPLIES, { "tool:jobs-team": JSON.stringify(reply) });
-    const { run } = await act("start", { goal, room: id, key: "long" });
+    const { run } = await act("start", { goal, room: id, key: keyOf("long") });
     await say();
     await approve(run.id);
     const [, two] = await pair(run.id);
@@ -784,8 +799,8 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     for (let i = 0; i < 2; i++) { await tick(); await say(); }
     expect((await row(run.id)).status).toBe("done");
     const [{ payload }] = await drafts(run.id);
-    const { agents } = (await updates({ u: A, op: "map", input: {}, db: rpc })) as { agents: { who: { kind: string; name: string } }[] };
-    const texts = [(payload as { body: string }).body, ...(await db`select body from public.agent_updates`).map((x) => x.body as string), ...agents.filter((x) => x.who.kind === "job").map((x) => x.who.name)];
+    const { agents } = (await updates({ u: A, op: "map", input: {}, db: rpc })) as { agents: { who: { kind: string; name: string }; last: { body: string } }[] };
+    const texts = [(payload as { body: string }).body, ...(await db`select body from public.agent_updates`).map((x) => x.body as string), ...agents.filter((x) => x.who.kind === "job").flatMap((x) => [x.who.name, x.last.body])];
     expect(texts.filter((x) => x.includes("…")).length).toBeGreaterThan(5);
     for (const text of texts) {
       // Every whole character of the cut text is one that the person or the model wrote.
@@ -852,6 +867,221 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     expect(((await drafts(id))[0].payload as { body: string }).body).toContain("Coach ran into a problem after 1 of 2 steps, and then you stopped it.");
   });
 
+  /** What every connection sees of the teams: does any of their rows work, or could it? */
+  const working = () => db`select id from public.harness_runs where (parent is not null or team_key is not null) and (status not in ('stopped', 'done') or lease is not null)`;
+  /** Runs this file while another connection holds a team, with these requests waiting beside it. */
+  async function beside(name: string, held: string, requests: () => Promise<unknown>[]) {
+    const other = connect(1);
+    await other`select 1`;
+    let ran: Promise<unknown> = Promise.resolve();
+    let asked: Promise<unknown>[] = [];
+    try {
+      await db.begin(async (tx) => {
+        await tx`select id from public.harness_runs where id = ${held} for update`;
+        ran = other.unsafe(file(name)).simple().then(() => "ran", String);
+        await Bun.sleep(150);
+        asked = requests().map((x) => x.then(() => "ok", (error) => error.code ?? String(error)));
+        await Bun.sleep(150);
+        // The file waits for this lock, and nothing passed it.
+        expect(await tx`select 1 from pg_locks where relation = 'public.harness_runs'::regclass and mode = 'AccessExclusiveLock' and not granted`).toHaveLength(1);
+      });
+      expect(await ran).toBe("ran");
+    } finally {
+      await ran;
+      await other.end();
+    }
+    return Promise.all(asked);
+  }
+
+  test("beside the undo and beside the migration no request puts a team to work", async () => {
+    const held = (await start("Held")).id;
+    const planned = await start("Planned");
+    const live = await going("Live");
+    await tick();
+    const allowed = await going("Allowed");
+    await tick();
+    await change("resume", allowed.two, { step: 2 });
+    const [asks, yes] = [await row(live.two), await row(allowed.two)];
+    let called = 0;
+    const model: Rpc = async (name, args) => { if (name === "ai_budget") called++; return rpc(name, args); };
+    await beside(undo, held, () => [
+      start("Late").then(({ id }) => approve(id)), act("approve", { id: planned.id, version: 1 }), act("resume", { id: live.two, version: asks.version, step: 2 }),
+      act("stop", { id: allowed.two, version: yes.version }), rpc("flow_jobs", { u: SERVER, op: "_claim", a: { now: (clock += minute) } }), say(),
+    ]);
+    try {
+      expect(await working()).toHaveLength(0);
+      for (let i = 0; i < 3; i++) await jobsTick((clock += minute), model);
+      expect(called).toBe(0);
+      expect((await row(live.two)).status).toBe("stopped");
+      // The guard itself: no older code can put a row to work, by its status or by a lease.
+      for (const change of ["status = 'running'", "status = 'waiting'", "status = 'paused'", "lease = gen_random_uuid()"])
+        for (const id of [live.id, live.two]) expect(await db.unsafe(`update public.harness_runs set ${change} where id = '${id}'`).then(() => "", String)).toContain("cannot go on without its team");
+    } finally {
+      // The same requests of the older product, on their way when the migration puts the teams back.
+      const now = await Promise.all([planned.id, live.two, allowed.two].map(row));
+      await beside(migration, held, () => [
+        rpc("flow_jobs", { u: A, op: "approve", a: { id: now[0].id, version: now[0].version } }),
+        ...now.map(({ id, version }) => rpc("flow_jobs", { u: A, op: "resume", a: { id, version } })),
+      ]);
+    }
+    expect(await states(planned.id)).toEqual(["waiting", "waiting 0", "waiting 0"]);
+    expect(await states(live.id)).toEqual(["running", "done 2", "paused 1"]);
+    expect((await steps(live.two))[1]).toMatchObject({ result: null, allowed_at: null });
+    expect((await row(allowed.two)).status).toBe("running");
+  });
+
+  test("the undo and the migration never lock each other out with the work of every day", async () => {
+    await going("Busy");
+    let on = true;
+    const wrong: string[] = [];
+    const loop = async (work: () => Promise<unknown>) => { while (on) await work().catch((error) => { if (/deadlock/i.test(String(error))) wrong.push(String(error)); }); };
+    const busy = [
+      loop(() => start("Busy start")), loop(() => act("start", { goal: "Single" })), loop(tick), loop(() => say()), loop(() => say()),
+      loop(() => updates({ u: A, op: "map", input: {}, db: rpc })), loop(() => act("team_rooms")),
+    ];
+    try {
+      for (let i = 0; i < 3; i++) {
+        await Bun.sleep(60);
+        await db.unsafe(file(undo)).simple();
+        await Bun.sleep(60);
+        await db.unsafe(file(migration)).simple();
+      }
+    } finally {
+      on = false;
+      await Promise.all(busy);
+    }
+    expect(wrong).toEqual([]);
+  }, 30_000);
+
+  test("after an undo, a tick and the return the page says the real state", async () => {
+    const { id, one, two } = await going();
+    await tick();
+    await tick();
+    await say();
+    const page = async () => {
+      const { agents } = (await updates({ u: A, op: "map", input: {}, db: rpc })) as { agents: { who: { id: string }; state: string; last: { body: string } }[] };
+      return [id, one, two].map((x) => agents.find((a) => a.who.id === x)!).map((a) => [a.state, a.last.body]);
+    };
+    const before = await page();
+    expect(before.map(([state]) => state)).toEqual(["working", "resting", "needs_yes"]);
+    await db.unsafe(file(undo)).simple();
+    await say();
+    await db.unsafe(file(migration)).simple();
+    expect(await page()).toEqual(before);
+    await say();
+    const now = await page();
+    expect(now.map(([state]) => state)).toEqual(["working", "resting", "needs_yes"]);
+    expect(now[0][1]).toBe(`Coach went on with “${goals[0]}”.`);
+    expect(now[2][1]).toBe(before[2][1]);
+    const { updates: history } = (await updates({ u: A, op: "list", input: {}, db: rpc })) as { updates: { body: string }[] };
+    expect(history.filter((x) => /stopped/.test(x.body))).toEqual([]);
+    // The question is asked again in Notifications, once: the undo had taken it out.
+    expect((await inbox()).map((x) => x.target_id)).toEqual([two]);
+  });
+
+  test("a planner that comes back too late changes nothing", async () => {
+    const parts = JSON.parse(jobsReplies["tool:jobs-team"]).parts.map(() => ({}));
+    const place = (key: string, more = {}) => rpc("flow_jobs", { u: A, op: "_team", a: { room, key: keyOf(key), ...more } }) as Promise<{ lease: string; agents: unknown[]; run?: Run }>;
+    const held = async () => [...(await db`select lease::text from public.jobs_team_plans`)].map((x) => x.lease);
+    for (const [name, finish] of [["free", false], ["win", true]] as const) {
+      const old = await place(name);
+      await db`update public.jobs_team_plans set until = clock_timestamp() - interval '1 second'`;
+      const now = await place(name);
+      expect(now.lease).not.toBe(old.lease);
+      const late = (op: string) => rpc("flow_jobs", { u: A, op, a: { room, key: keyOf(name), lease: old.lease, goal: "Late", parts } });
+      await late("_team_free");
+      expect(await held()).toEqual([now.lease]);
+      expect(await late("_team_start")).toEqual({ busy: true });
+      expect(await held()).toEqual([now.lease]);
+      expect(await db`select id from public.harness_runs where goal = 'Late'`).toHaveLength(0);
+      if (finish) {
+        await rpc("flow_jobs", { u: A, op: "_team_free", a: { room, key: keyOf(name), lease: now.lease } });
+        // Nobody plans any more, and there is no team: an honest "try again".
+        expect(await late("_team_start")).toEqual({ error: "unavailable" });
+        const { run } = await act("start", { goal: "Won", room, key: keyOf(name) });
+        expect(await late("_team_start")).toMatchObject({ run: { id: run.id, goal: "Won" } });
+      } else await db`delete from public.jobs_team_plans`;
+    }
+    // Through the server: its place runs out while the model thinks, and another start takes it.
+    let second: Promise<{ run: Run }> | undefined;
+    const slow: Rpc = async (name, args) => {
+      if (name === "ai_budget" && !second) {
+        await db`update public.jobs_team_plans set until = clock_timestamp() - interval '1 second'`;
+        second = act("start", { goal: "Second", room, key: keyOf("both") });
+        await second;
+      }
+      return rpc(name, args);
+    };
+    const first = (await jobs({ u: A, op: "start", input: { goal: "First", room, key: keyOf("both") }, db: slow })) as { run: Run };
+    expect(first.run.id).toBe((await second!).run.id);
+    expect(await db`select id from public.harness_runs where team_key = ${keyOf("both")}`).toHaveLength(1);
+  });
+
+  test("the place of a start is closed, holds no words, and goes with its person and with the undo", async () => {
+    const [table] = await db`select relrowsecurity as closed from pg_class where oid = 'public.jobs_team_plans'::regclass`;
+    expect(table.closed).toBe(true);
+    expect(await db`select 1 from information_schema.role_table_grants where table_name = 'jobs_team_plans' and grantee in ('PUBLIC', 'anon', 'authenticated')`).toHaveLength(0);
+    expect((await db`select data_type from information_schema.columns where table_name = 'jobs_team_plans'`).filter((x) => !/^(uuid|timestamp)/.test(x.data_type))).toEqual([]);
+    const C = crypto.randomUUID();
+    await db`insert into auth.users(id, email, email_verified) values (${C}, ${`${C}@example.invalid`}, true)`;
+    await db`update public.account_gate set approval_status = 'approved' where user_id = ${C}`;
+    const theirs = await makeRoom("Theirs", ["Planner", "Checker"], C);
+    await rpc("flow_jobs", { u: C, op: "_team", a: { room: theirs, key: keyOf("gone") } });
+    expect(await db`select key from public.jobs_team_plans where user_id = ${C}`).toHaveLength(1);
+    // Older migrations take this right from the owner of some tables, so no person could go in this database.
+    await db`grant delete on all tables in schema public to project_admin`;
+    await db`delete from auth.users where id = ${C}`;
+    expect(await db`select key from public.jobs_team_plans`).toHaveLength(0);
+    const tables = async () => [...(await db`select tablename from pg_tables where schemaname = 'public' order by 1`)].map((x) => x.tablename as string);
+    const before = await tables();
+    await db.unsafe(file(undo)).simple();
+    const after = await tables();
+    await db.unsafe(file(migration)).simple();
+    expect(before.filter((x) => !after.includes(x))).toEqual(["jobs_team_plans"]);
+    expect(await tables()).toEqual(before);
+  });
+
+  test("a row without labels has its name, and an odd row never stops the updates of the others", async () => {
+    const plain = await going("No labels");
+    const odd = await going("Odd");
+    const { run } = await act("start", { goal: "Alone" });
+    await db`update public.harness_runs set agent = agent - 'short' where parent = ${plain.id}`;
+    await db`update public.harness_runs set agent = '{"n":1}' where id = ${odd.one}`;
+    await db`update public.harness_runs set agent = jsonb_build_object('n', 2, 'name', repeat('x', 900), 'short', jsonb_build_object('who', repeat('y', 900), 'part', repeat('z', 900))) where id = ${odd.two}`;
+    await say();
+    expect((await told(run.id)).map((x) => x.kind)).toEqual(["needs_yes"]);
+    expect((await told(plain.one)).map((x) => [x.name, x.body.startsWith("Conductor: I started")])).toEqual([["Conductor", true]]);
+    for (const id of [odd.id, odd.one, odd.two]) expect(await told(id)).toHaveLength(1);
+    const { agents } = (await updates({ u: A, op: "map", input: {}, db: rpc })) as { agents: { who: { id: string; name: string } }[] };
+    expect(agents.find((x) => x.who.id === plain.two)!.who.name).toBe("Coach");
+    expect(agents.every((x) => x?.who.name)).toBe(true);
+  });
+
+  test("a team keeps the agents that its plan was made with, everywhere", async () => {
+    const id = await makeRoom("Renamed", ["Planner", "Checker"]);
+    const during = (work: () => Promise<unknown>): Rpc => {
+      let done = false;
+      return async (name, args) => {
+        if (name === "ai_budget" && !done) { done = true; await work(); }
+        return rpc(name, args);
+      };
+    };
+    const begin = (key: string, work: () => Promise<unknown>) => jobs({ u: A, op: "start", input: { goal: goals[0], room: id, key: keyOf(key) }, db: during(work) }) as Promise<{ run: Run }>;
+    const { run } = await begin("rename", () => db`update public.room_agents set display_name = 'Dana', role = 'Boss', instructions = 'New' where room_id = ${id} and handle = 'coach'`);
+    await approve(run.id);
+    await say();
+    const [, two] = await pair(run.id);
+    expect(two.agent).toMatchObject({ name: "Coach", role: "Checker", instructions: "" });
+    expect((await told(two.id))[0].name).toBe("Coach, Checker");
+    const { agents } = (await updates({ u: A, op: "map", input: {}, db: rpc })) as { agents: { who: { id: string; name: string } }[] };
+    expect(agents.find((x) => x.who.id === two.id)!.who.name).toBe("Coach, Checker");
+    // The agent, or the room, is gone.
+    expect(await code(begin("agent", () => db`update public.room_agents set deleted_at = now() where room_id = ${id} and handle = 'coach'`))).toBe("conflict");
+    await db`update public.room_agents set deleted_at = null where room_id = ${id}`;
+    expect(await code(begin("room", () => db`update public.rooms set archived_at = now() where id = ${id}`))).toBe("conflict");
+    expect(await db`select key from public.jobs_team_plans`).toHaveLength(0);
+  });
+
   test("a signed-in person reaches no table and no function of a team directly", async () => {
     for (const call of ["select * from public.harness_runs", ...["flow_jobs", "flow_updates"].map((f) => `select public.${f}('${A}','list','{}')`)])
       for (const role of ["authenticated", "anon"])
@@ -876,6 +1106,24 @@ test("the byline is ours: names cannot break it, and it stands before the model'
   expect(text.indexOf("## What is missing")).toBeLessThan(text.indexOf("never closed"));
 });
 
+test("who waits for the plan of another start waits a minute at most, with few calls", async () => {
+  const real = { now: Date.now, timer: globalThis.setTimeout };
+  let [time, calls] = [0, 0];
+  try {
+    Date.now = () => time;
+    globalThis.setTimeout = ((work: () => void, ms = 0) => { time += ms; queueMicrotask(work); return 0; }) as never;
+    const slow: Rpc = async () => { calls++; time += 50; return { busy: true }; };
+    const got = await jobs({ u: A, op: "start", input: { goal: "Go", room: keyOf("room"), key: keyOf("wait") }, db: slow }).then(() => "ok", (error) => error.code);
+    expect(got).toBe("rate-limit");
+  } finally {
+    Date.now = real.now;
+    globalThis.setTimeout = real.timer;
+  }
+  expect(time).toBeLessThanOrEqual(60_000);
+  expect(time).toBeGreaterThan(50_000);
+  expect(calls).toBeLessThan(40);
+});
+
 test("the draft names the real cause when an agent did not finish", () => {
   const part = (status: string, reason: string | null, done = 1): Part => ({
     name: "Coach", role: "Checker", goal: "Check", status, reason,
@@ -890,25 +1138,27 @@ test("the draft names the real cause when an agent did not finish", () => {
   }
 });
 
-test("only the lists of our own code look like those lists", () => {
+test("the draft keeps every word, and a title like ours says whose it is", () => {
   const parts: Part[] = [{ name: "Coach", role: "Checker", goal: "Check", status: "done", steps: [{ text: "Group related ideas", result: "x" }] }];
-  const clean = signed("Fine text.\n\nThe end.", parts);
-  for (const title of ["Who made what", "What is missing", "WHAT’S MISSING", "מי עשה מה", "מה חסר"])
-    for (const heading of [
-      `# ${title}\n`, `###### ${title} ######\n\n`, `${title}\n=====\n`, `${title}\n---\n\n`, `**${title}**\n`, `**${title}:**\n\n`, `__${title}__\n`,
-      `<h2>${title}</h2>\n`, `<h3 class="x"><b>${title}</b></h3>`, `<strong>${title}</strong>\n`, `${title}:\n`, `🧩 **${title}**\n`, `- **${title}**\n`, `> ## ${title}\n`,
-    ])
-      for (const list of ["- Coach did it all.\n- Really.", "1. Coach did it all.", "Coach did it all."]) {
-        const body = `Fine text.\n\n${heading}${list}\n\nThe end.`;
-        expect([body, signed(body, parts)]).toEqual([body, clean]);
+  const note = " (the draft’s own words, not checked by Tempo)";
+  const below = (body: string) => signed(body, parts).split("\n\n---\n\n").slice(1).join("\n\n---\n\n");
+  for (const title of ["Who made what", "What is missing", "WHAT’S MISSING", "מי עשה מה", "מה חסר", "מִי עָשָׂה מָה", "Who made what\u200f", "\u2067מה\u200d חסר\u2069", "Who\u00a0made what", "Who&nbsp;made what"])
+    for (const line of [`# ${title}`, `###### ${title} ######`, title, `**${title}**`, `**${title}:**`, `__${title}__`, `<h2>${title}</h2>`, `<h3 class="x"><b>${title}</b></h3>`, `${title}:`, `🧩 **${title}**`, `- **${title}**`, `> ## ${title}`])
+      for (const under of ["\n- Coach did it all.", "\n=====\n\nCoach did it all.", "\n\n1. Milk\n2. לחם", ""]) {
+        const body = `Fine text.\n\n${line}${under}\n\nThe end.`;
+        expect(below(body)).toBe(body.replace(line, () => line + note));
       }
-  // Words of the draft that only talk about it stay.
-  const talk = "What is missing from the market is a toilet.\n\n## Who made what we eat\n\nBakers.\n\nPrices\n---\n\nTen each.";
-  expect(signed(talk, parts)).toEndWith(`\n\n---\n\n${talk}`);
-  // Whatever still slips through stands below a clear line, and ours above it.
-  const [ours, theirs] = signed("Made by: Coach", parts).split("\n---\n");
+  // An honest shopping list, and a title that goes on with other words, are the draft's own.
+  for (const body of [
+    "For the kitchen, what is missing:\n\n- Milk\n- Bread",
+    "## What is missing in the kitchen\n\n- Milk\n- Bread",
+    "## מה חסר במטבח\n\n- חלב\n- לחם",
+    "**What is missing:** milk and bread",
+    "## Who made what we eat\n\nBakers.\n\nPrices\n---\n\nTen each.",
+  ]) expect(below(body)).toBe(body);
+  const [ours] = signed("## What is missing", parts).split("\n---\n");
   expect(ours).toContain("Tempo wrote everything above this line. The agents’ draft starts below it.");
-  expect(theirs.trim()).toBe("Made by: Coach");
+  expect(ours).not.toContain("What is missing");
 });
 
 test("all words of a model come through one place", () => {
