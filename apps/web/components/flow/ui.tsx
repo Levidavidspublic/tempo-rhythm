@@ -156,6 +156,8 @@ export function Button({
   const reason = props.disabled
     ? (disabledReason ?? props.title ?? disabledHint(props))
     : undefined;
+  // The adjacent draft actions share the visible instruction under Plan tasks.
+  const shared = reason === "Write something first." && props.children !== "Plan tasks";
   const words = className?.split(/\s+/) ?? [];
   const [, variant, more] = looks.find(([word]) => words.includes(word)) ?? ["", "outline", ""];
   return (
@@ -166,11 +168,12 @@ export function Button({
         size="touch"
         className={cn(more, className)}
         {...props}
+        aria-description={shared ? reason : props["aria-description"]}
         aria-describedby={
-          [props["aria-describedby"], reason && hint].filter(Boolean).join(" ") || undefined
+          [props["aria-describedby"], !shared && reason && hint].filter(Boolean).join(" ") || undefined
         }
       />
-      {reason && (
+      {reason && !shared && (
         <small id={hint} className="quiet">
           {reason}
         </small>

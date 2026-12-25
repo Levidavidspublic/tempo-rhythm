@@ -1,3 +1,4 @@
+import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
 import { createPortal } from "react-dom";
 import { roomsApi } from "../rooms/api";
 import { useLayers } from "./shell/useLayers";
@@ -47,7 +48,11 @@ const initialDevice = {
   reducedMotion: false,
   plainMode: false,
 };
-export function Workspace({ session, path, mock, exit, invalidate }: Props) {
+export function Workspace(props: Props) {
+  return <AccountWorkspace key={props.session.account.user.id} {...props} />;
+}
+
+function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const { client } = session;
   // This workspace is keyed by account. Drafts never leave the session.
   const [drafts] = useState(() => openDrafts(mock ? null : session.account.user.id));
@@ -91,7 +96,17 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const [device, setDevice] = useState<Device>(initialDevice);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [now, setNow] = useState(Date.now);
-  const [snapshot, setSnapshot] = useState<Snapshot>();
+  // Only the coach can use the previous snapshot, and only for display.
+  const [snapshot, setSnapshot] = useState<Snapshot>({
+    path: "", rows: {} as Tables, queue: [], connection: null,
+  });
+  const [unavailable, setUnavailable] = useState(false);
+  const pending = useRef<{
+    resource: "tasks" | "notes" | "templates";
+    ids: readonly string[];
+  } | null>(null);
+  const [receipt, setReceipt] = useState("");
+  const lastClose = useRef<{ rect: DOMRect; until: number } | null>(null);
   const route = resolve(path);
   const needsIntro = !profile?.onboardedAt;
   const screen = needsIntro ? "onboarding" : (route?.screen ?? "today");
@@ -101,7 +116,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const denied = screen === "approvals" && !account.access?.isAdmin;
   const valid = !!route?.valid && !denied;
   const { coach: visible, narrow, dialog, open, close, navigate } = useLayers();
-  const full = screen === "coach" && valid;
+  const full = (screen === "coach" || screen === "chat") && valid;
   const panel = visible && !full ? "open" : "closed";
   const covered = narrow && panel === "open";
   // A single React tree owns the draft in both locations. Activity pauses the
@@ -113,8 +128,10 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   useLayoutEffect(() => {
     if (!host && (full || visible)) setHost(document.createElement("div"));
     if (!host) return;
-    const slot = full ? pageSlot.current : sideSlot.current;
-    if (slot && host.parentNode !== slot) slot.appendChild(host);
+    // Keep the portal alive without leaving a second composer on Chat.
+    const slot = full ? pageSlot.current : panel === "open" ? sideSlot.current : null;
+    if (!slot) host.remove();
+    else if (host.parentNode !== slot) slot.appendChild(host);
   });
   const coach = () => {
     if (full || location.pathname === routes.coach.path) {
@@ -133,7 +150,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       const url = routes[s].path.replace(":id", id ?? "");
       if (!(mock ? resolve(url)?.valid : betaRoute(url))) return;
       select(id && !routes[s].path.includes(":") ? { screen: s, id } : undefined);
-      navigate(url, s === "coach");
+      navigate(url, s === "coach" || s === "chat");
       window.scrollTo(0, 0);
     },
     [mock, navigate]
@@ -190,7 +207,9 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     const seq = ++gen.current;
     const rows = {} as Tables;
     try {
-      const reads = valid ? routes[screen].read : [];
+      const reads = new Set(valid ? routes[screen].read : []);
+      const check = pending.current;
+      if (check) reads.add(check.resource);
       await Promise.all(
         [...reads, "user_preferences" as const].map(async (key) => {
           let data = await client.list(uid, key);
@@ -210,10 +229,18 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       const connection =
         screen === "integrations" && valid ? await client.connectionStatus(uid) : null;
       if (seq !== gen.current || !active.current) return;
+      if (check) {
+        const found = rows[check.resource].filter((row) => check.ids.includes(row._id)).length;
+        setReceipt(found
+          ? `Found ${found} of ${check.ids.length} records. Check them before saving again.`
+          : "No matching records found. You can try saving again.");
+        pending.current = null;
+      }
       setSnapshot({ path, rows, queue, connection });
+      setUnavailable(false);
     } catch (e) {
       if (seq === gen.current) {
-        setSnapshot(undefined);
+        setUnavailable(true);
         report(e);
       }
     }
@@ -221,6 +248,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   useEffect(() => {
     setFailure(undefined);
     setSaved(false);
+    setReceipt("");
     void load();
     return () => {
       gen.current++;
@@ -231,13 +259,13 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     const timer = setTimeout(() => setSaved(false), 2600);
     return () => clearTimeout(timer);
   }, [saved]);
-  const data = snapshot?.path === path ? snapshot : undefined;
+  const data = !unavailable && snapshot.path === path ? snapshot : undefined;
   const inMore = dialog === "more";
   const [counts, count] = useState<{ notifications?: number; needsYou?: number }>({});
   useEffect(() => {
-    if (mock || !data || needsIntro || (narrow && !inMore)) return;
+    if (mock || !data || needsIntro) return;
     let live = true;
-    const notifications = data.rows.notifications ?? client.list(uid, "notifications");
+    const notifications = (!inMore && data.rows.notifications) || client.list(uid, "notifications");
     void Promise.allSettled([notifications, roomsApi({ op: "needs_you" })]).then(
       ([inbox, needs]) => {
         if (!live) return;
@@ -254,7 +282,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     return () => {
       live = false;
     };
-  }, [client, uid, data, mock, needsIntro, inMore, narrow]);
+  }, [client, uid, data, mock, needsIntro, inMore]);
   // The URL may already say /coach while its page fieldset is still loading.
   // Wait for the live slot, including the first settings read, before focusing.
   useEffect(() => {
@@ -262,7 +290,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     if (!focusDraft || !full || !data || !slot || busy) return;
     const focus = () => {
       const field =
-        slot.querySelector<HTMLTextAreaElement>(".composer textarea") ??
+        slot.querySelector<HTMLTextAreaElement>('[data-component=Composer] textarea') ??
         slot.querySelector("textarea");
       if (!field) return false;
       field.focus();
@@ -274,7 +302,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     observer.observe(slot, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [focusDraft, full, data, busy]);
-  const pref = data?.rows.user_preferences[0];
+  const pref = snapshot.rows.user_preferences?.[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const theme = useZenTheme(pref?.theme);
   const ops = operations(client, uid, (item) => {
@@ -287,7 +315,8 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const reloadNeeded =
     failure && ["stale", "conflict", "missing", "expired", "unconfirmed"].includes(failure);
   const run: View["run"] = async (write, after) => {
-    if (lock.current || reloadNeeded) return;
+    if (!data || lock.current || reloadNeeded) return;
+    setReceipt("");
     const seq = gen.current;
     lock.current = true;
     setBusy(true);
@@ -300,13 +329,20 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       setSaved(true);
       await load();
     } catch (e) {
-      if (seq === gen.current) report(e);
+      if (seq !== gen.current) return;
+      if (reason(e) === "unconfirmed" && (full || panel === "open")) {
+        const { resource } = e as Failure;
+        const ids = reconciliationIds(e as Failure, uid);
+        if (ids.length && (resource === "tasks" || resource === "notes" || resource === "templates"))
+          pending.current = { resource, ids };
+      }
+      report(e);
     } finally {
       lock.current = false;
       if (active.current) setBusy(false);
     }
   };
-  const view: View | undefined = snapshot && {
+  const view: View = {
     failure,
     ...ops,
     ...snapshot,
@@ -357,7 +393,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       <Button
         onClick={() => {
           setFailure(undefined);
-          if (reloadNeeded) setSnapshot(undefined);
+          if (reloadNeeded) setUnavailable(true);
           void load();
         }}
       >
@@ -366,7 +402,8 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     </div>
   ) : (
     <>
-      {last && (
+      {receipt && data && <output>{receipt}</output>}
+      {data && last && (
         <div className="undo">
           <output>Change saved</output>
           <Button
@@ -391,6 +428,16 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   );
   return (
     <div
+      onClickCapture={(event) => {
+        // A second tap can land on Sign out as the phone panel disappears.
+        const tap = lastClose.current;
+        if (!tap || !event.detail || performance.now() > tap.until) return;
+        const { left, right, top, bottom } = tap.rect;
+        if (event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       data-tempo-flow=""
       data-screen={screen}
       data-panel={panel}
@@ -415,6 +462,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
             <TopBar
               name={profile?.name ?? ""}
               intro={needsIntro}
+              waiting={!!(counts.notifications || counts.needsYou)}
               more={needsIntro ? undefined : more}
               find={needsIntro ? undefined : () => open("find")}
               mock={mock}
@@ -431,10 +479,10 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
               {needsIntro && <Mascot />}
               <PageTitle screen={screen} day={cal.date(now)} />
               {!covered && feedback}
-              {view && data ? (
+              {data || full ? (
                 <Context.Provider value={view}>
                   <Drafts.Provider value={drafts}>
-                    <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={busy}>
+                    <fieldset key={path} disabled={!data || busy || !!reloadNeeded} aria-busy={!data || busy}>
                       {!valid ? (
                         <Missing />
                       ) : needsIntro ? (
@@ -473,23 +521,31 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
             >
               <div className="line">
                 <h2 className="grow">Coach</h2>
-                <Button className="quiet-button" id="coach-close" onClick={close}>
+                <Button className="quiet-button" id="coach-close" onClick={(event) => {
+                  if (covered && event.detail)
+                    lastClose.current = { rect: event.currentTarget.getBoundingClientRect(), until: performance.now() + 400 };
+                  close();
+                }}>
                   Close coach
                 </Button>
               </div>
               {covered && feedback}
               <fieldset disabled={!data || busy || !!reloadNeeded}>
                 <div ref={sideSlot} />
-                {host &&
-                  view &&
-                  createPortal(
-                    <Activity mode={full || visible ? "visible" : "hidden"}>
-                      <Drafts.Provider value={drafts}>
-                        <CoachContent view={view} />
-                      </Drafts.Provider>
-                    </Activity>,
-                    host
-                  )}
+                {createPortal(
+                  <Activity mode={full || panel === "open" ? "visible" : "hidden"}>
+                    <Drafts.Provider value={drafts}>
+                      {!data && (
+                        <output>
+                          {failure ? "Page unavailable." : "Loading the page…"} Your draft is here.
+                          You can read it while editing and saving are paused.
+                        </output>
+                      )}
+                      <CoachContent view={view} />
+                    </Drafts.Provider>
+                  </Activity>,
+                  host
+                )}
               </fieldset>
             </aside>
           </ResizablePanel>
@@ -504,6 +560,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
             email={account.user.email}
             mailbox={dialog === "mailbox"}
             choose={choose}
+            narrow={narrow}
             more={dialog === "more"}
             counts={counts}
             close={close}

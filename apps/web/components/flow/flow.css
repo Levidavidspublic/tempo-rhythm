@@ -1730,3 +1730,33 @@
 @media (max-width: 370px) {
   .tf:not(.auth) .topbar .brand { font-size: 0; gap: 0; }
 }
+
+.tf .waiting-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tp-accent);
+}
+
+.tf[data-tempo-flow] .coach-row {
+  flex-wrap: wrap;
+}
+.tf[data-tempo-flow] .coach-row > small {
+  flex-basis: 100%;
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea {
+  border: 1px solid var(--tp-line-control);
+  border-radius: 8px;
+  background: var(--tp-input);
+}
+
+@media (min-width: 1180px) {
+  /* The workspace scrolls below the 56px top bar. Keep the whole day in that space. */
+  .tf[data-tempo-flow][data-screen="today"] .content {
+    margin-block: 4px 12px;
+  }
+  .tf[data-tempo-flow][data-screen="today"] .content section.today-day {
+    top: 0;
+    max-height: calc(100dvh - 72px);
+  }
+}

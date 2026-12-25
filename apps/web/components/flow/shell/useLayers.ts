@@ -19,14 +19,26 @@ export function useLayers() {
   );
   const [layers, set] = useState<Layers>({});
   const desktop = useRef(false);
+  // Reload keeps the same-address entries but discards the covering UI.
+  // Return to its opener once, including Find opened over a phone coach.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const layer = history.state?.tempo;
+    if (layer) history.go(layer.depth === 2 ? -2 : -1);
+  }, []);
   const opener = useRef<HTMLElement | null>(null);
   const open = useCallback((dialog?: Dialog) => {
     if (!dialog) desktop.current = !phone().matches;
     const next = { coach: !dialog || desktop.current || !!history.state?.tempo?.coach, dialog };
     if (!dialog) opener.current = document.activeElement as HTMLElement;
     if (dialog || phone().matches) {
-      if (history.state?.tempo?.dialog) history.replaceState({ tempo: next }, "");
-      else history.pushState({ tempo: next }, "");
+      const current = history.state?.tempo;
+      const depth = current?.dialog ? current.depth : current ? 2 : 1;
+      const state = { tempo: { ...next, depth } };
+      if (current?.dialog) history.replaceState(state, "");
+      else history.pushState(state, "");
     }
     set(next);
   }, []);

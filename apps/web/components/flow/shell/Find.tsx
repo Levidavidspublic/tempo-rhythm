@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Command,
   CommandInput,
@@ -59,6 +59,7 @@ export default function Find({
   close,
   mailbox,
   more,
+  narrow,
   counts,
   email,
 }: {
@@ -67,14 +68,25 @@ export default function Find({
   close: () => void;
   mailbox: boolean;
   more: boolean;
+  narrow: boolean;
   counts: Counts;
   email: string;
 }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  const first: Entry[] = ["notifications", "needsYou"];
+  const destinations = narrow
+    ? [...first.filter((key) => list.includes(key)), ...list.filter((key) => !first.includes(key))]
+    : list;
   const [back] = useState(() => document.activeElement);
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          if (!more || !narrow) return;
+          event.preventDefault();
+          title.current?.focus();
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (
@@ -85,11 +97,11 @@ export default function Find({
             back.focus();
         }}
       >
-        <DialogTitle>{mailbox ? "Private mailbox" : more ? "More" : "Find"}</DialogTitle>
+        <DialogTitle tabIndex={-1} ref={title}>{mailbox ? "Private mailbox" : more ? "More" : "Find"}</DialogTitle>
         {mailbox ? (
           <Mailbox email={email} />
         ) : more ? (
-          <DestinationList list={list} choose={choose} counts={counts} />
+          <DestinationList list={destinations} choose={choose} counts={counts} />
         ) : (
           <Command label="Find a screen">
             <CommandInput placeholder="Find a screen…" />

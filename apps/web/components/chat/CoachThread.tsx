@@ -334,12 +334,12 @@ export function CoachThread({
               type="submit"
               aria-label="Send"
               disabled={!canSend}
+              disabledReason={mock ? "Chat is off in practice." : draft ? "Finish drafting first." : !input.trim() ? "Write a message first." : undefined}
             >
               <ArrowUp />
             </Button>
           )}
         </div>
-        {mock && <small>Chat is off in practice.</small>}
       </form>
     </div>
     </>

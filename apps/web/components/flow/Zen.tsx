@@ -253,6 +253,7 @@ export function Dock({ screen, go, coach, panel }: NavProps) {
 }
 
 export function TopBar({
+  waiting,
   find,
   more,
   intro,
@@ -263,6 +264,7 @@ export function TopBar({
 }: {
   find?: () => void;
   more?: () => void;
+  waiting: boolean;
   intro: boolean;
   name: string;
   mock: boolean;
@@ -286,8 +288,13 @@ export function TopBar({
       </div>
 
       {more && (
-        <Button className="quiet-button phone-find" onClick={more}>
+        <Button
+          className="quiet-button phone-find"
+          onClick={more}
+          aria-description={waiting ? "Items waiting in Inbox or Needs your yes" : undefined}
+        >
           More
+          {waiting && <span className="waiting-dot" aria-hidden="true" />}
         </Button>
       )}
       {find && (
