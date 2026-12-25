@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:17  STATE building
+UPDATED 2026-12-25 15:18  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -45,6 +45,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+15:18 WALK guide-keep at 17394d8f: guide exit 0, 79 s, 26 PASS 0 FAIL
+15:18 WALK agents-b-keep at 0ec4d994, second run: 1 FAIL, "1280 rooms: decline then approve from two tabs", the second tab never showed "The app confirmed the change." (scripts/walk/rooms.ts:165). Read in the code, not a fault of this branch: when two tabs press Approve at once, the tab that comes second loads the room once, before the app has answered the first one, and RoomView.tsx:237-242 does not look again. Older than all cloud branches, and not the fault of Bun. For the person: the change is done once, only the second tab is silent until the next load. It wants a small repair, one more look while an approved change has no receipt; it is in nobody's row. Third run queued
 15:17 guide-keep 17394d8f FAIL 2: a next page gets no look while a small spinner or a countdown moves inside its text; everyday names of secrets ("the six digits we sent you", a passport number, in Hebrew too) get no warning. Held: no look while a film or a person on camera plays, all 25 requests for a secret and all 14 good steps, EXIF and XMP gone, cost, privacy
 15:17 DECISION guide-keep: the warning also comes with every step that lets the person type or tell something, so a secret with an unknown name is covered by the verb. Of a picture only the parts it needs are kept, because pictures written by Apple carry more parts than EXIF
 15:11 WALK agents-b-keep at 0ec4d994, first run: 1 FAIL, "1280 updates: opens the chosen job", a route.fetch that got 200 OK and never the end of the answer. That is the fault of Bun above, now proven. It runs again
