@@ -29,7 +29,8 @@ async function displayedTime(page: Page, ms: number, timeZone?: string) {
 }
 
 const ready = ".tf .content > fieldset[aria-busy=false]";
-async function drag(page: Page, title: string) {
+/** Drags a block down the rule by half an hour, or by `halves` of it. With `out` the hand lets go beside the rule. */
+async function drag(page: Page, title: string, halves = 1, out = false) {
   const handle = page.getByRole("button", { name: "Move " + title, exact: true });
   await page.locator(ready).waitFor();
   await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -44,7 +45,8 @@ async function drag(page: Page, title: string) {
   });
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, y + half, { steps: 6 });
+  await page.mouse.move(x, y + half * halves, { steps: 6 });
+  if (out) await page.mouse.move(4, y + half * halves, { steps: 6 });
   await page.mouse.up();
 }
 
@@ -355,6 +357,11 @@ export const steps: AreaStep[] = [
       await expect(sheet.getByLabel("Title", { exact: true })).toHaveValue("Sketch" + width);
       await flow("today");
       await expect(button("Feeling very low")).toBeVisible();
+      // After a reload the feeling is still the pressed one, not only the word on the button.
+      await feeling(page).click();
+      await expect(button("Very low")).toHaveAttribute("aria-pressed", "true");
+      await expect(button("Good")).toHaveAttribute("aria-pressed", "false");
+      await page.keyboard.press("Escape");
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
@@ -971,6 +978,140 @@ export const steps: AreaStep[] = [
       await rows`update day_plans set top_task_ids=null where user_id=${user.id} and local_date=${date}`;
       await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
       await rows`update tasks set deleted_at=1 where user_id=${user.id} and id in (${task.id},${accepted.data.savedId})`;
+    },
+  },
+  {
+    name: "the rule says what is saved",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow, button }) {
+      const { plan, preference: zone, date, start } = suggestionClocks.get(page)!;
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      await rows`update day_plans set timezone=${zone} where user_id=${user.id} and local_date=${date}`;
+      // Only this step's own things stand on the rule. The others come back at the end.
+      const blocks = await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null returning id`;
+      const events = await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null returning id`;
+      const at = calendar(plan).at(date, start) - 15 * 60000;
+      const add = async (title: string, from: number, long: number) => {
+        const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+          values(${user.id},${title},${date},${minutes(calendar(zone).time(from))},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
+        return made.id as string;
+      };
+      const lunch = await add("Lunch" + width, at, 35);
+      const trio = await Promise.all(["Meet Ana", "Book train", "Collect bag"].map((title) => add(title + width, at + 90 * 60000, 15)));
+      await flow("today");
+      const row = page.locator("[data-move-id='" + lunch + "']");
+      const saved = async (id: string) => (await rows`select starts_at_ms,ends_at_ms,updated_at from time_blocks where id=${id}`)[0];
+      const honest = async (id: string, wanted: number, long: number) => {
+        const now = await saved(id);
+        assert.equal(Number(now.starts_at_ms), wanted);
+        assert.equal(Number(now.ends_at_ms), wanted + long * 60000);
+        const card = page.locator("[data-move-id='" + id + "']");
+        await expect(card).toContainText("today " + await displayedTime(page, wanted, zone));
+        await expect(card).toHaveAttribute("data-lifted", "false");
+      };
+      const top = () => row.evaluate((el) => (el as HTMLElement).offsetTop);
+      await row.waitFor();
+      const first = await top();
+      const move = async (halves: number) => {
+        const wait = page.waitForResponse((r) => r.url().endsWith("/api/flow/today") && r.request().postDataJSON().op === "move");
+        await drag(page, "Lunch" + width, halves);
+        assert.equal((await wait).status(), 200);
+        await page.locator(ready).waitFor();
+      };
+      await move(1);
+      await honest(lunch, at + 1800000, 35);
+      await move(-1);
+      await honest(lunch, at, 35);
+      assert.equal(await top(), first);
+      // Away by hand and back by the keyboard.
+      await move(1);
+      await button("Move Lunch" + width).press("Enter");
+      const field = page.getByLabel("New start");
+      await field.fill(calendar(zone).time(at));
+      await field.press("Enter");
+      await expect(field).toHaveCount(0);
+      await page.locator(ready).waitFor();
+      await honest(lunch, at, 35);
+      assert.equal(await top(), first);
+      // Letting go beside the rule writes nothing.
+      const before = await saved(lunch);
+      await drag(page, "Lunch" + width, 2, true);
+      await expect(page.getByText("Not moved. You let go outside the day.", { exact: true })).toBeVisible();
+      assert.deepEqual({ ...(await saved(lunch)) }, { ...before });
+      await honest(lunch, at, 35);
+      // Three things at one moment: two with a name, one behind "+1 more" with the same actions.
+      const more = page.getByRole("button", { name: "+1 more at this time", exact: true });
+      const hidden = (await more.getAttribute("data-more"))!;
+      assert(trio.includes(hidden));
+      for (const id of trio.filter((id) => id !== hidden)) {
+        const name = page.locator("[data-move-id='" + id + "'] bdi");
+        const [box, card] = [await name.boundingBox(), await page.locator("[data-move-id='" + id + "']").boundingBox()];
+        assert(box && card && box.width >= 50 && box.x >= card.x && box.x + box.width <= card.x + card.width && box.y + box.height <= card.y + card.height);
+        await expect(page.locator("[data-move-id='" + id + "']")).toContainText("today " + await displayedTime(page, at + 90 * 60000, zone));
+      }
+      await more.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: `playwright-report/together-${width}.png` });
+      await more.click();
+      const other = page.locator("[data-move-id='" + hidden + "']");
+      await expect(other).toContainText("today " + await displayedTime(page, at + 90 * 60000, zone));
+      await other.getByRole("button", { name: /^Move / }).click();
+      await field.fill(calendar(zone).time(at + 45 * 60000));
+      await field.press("Enter");
+      await expect(more).toHaveCount(0);
+      await page.locator(ready).waitFor();
+      await honest(hidden, at + 45 * 60000, 15);
+      await page.reload();
+      await page.locator(ready).waitFor();
+      await honest(lunch, at, 35);
+      await honest(hidden, at + 45 * 60000, 15);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await rows`update time_blocks set deleted_at=1 where id=any(${[lunch, ...trio]}::uuid[])`;
+      await rows`update time_blocks set deleted_at=null where id=any(${blocks.map((b) => b.id)}::uuid[])`;
+      await rows`update calendar_events set deleted_at=null where id=any(${events.map((e) => e.id)}::uuid[])`;
+      console.log(width, "rule and row agree", zone, lunch);
+    },
+  },
+  {
+    name: "a message line only with a message",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow, button }) {
+      const { preference: zone, date } = suggestionClocks.get(page)!;
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      const open = await rows`update coach_outreach set state='opened' where user_id=${user.id} and state='sent' returning id`;
+      const now = Date.now();
+      const from = now - 3600000;
+      const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${user.id},${"Letters" + width},${date},0,30,${from},${now - 1800000},'focus','planned','user',1,1) returning id`;
+      const body = "Time to start: Letters" + width;
+      const [message] = await rows`insert into coach_outreach(user_id,kind,due_at,sent_at,body,target_id,state,once_key,created_at,updated_at)
+        values(${user.id},'start',${from},${from},${body},${block.id},'sent',${"start:" + block.id + ":" + from},1,1) returning id`;
+      await flow("today");
+      await feel(page, "Low");
+      await page.locator(".small-steps").waitFor();
+      const inbox = () => page.waitForResponse((r) => r.url().endsWith("/api/flow/reach") && r.request().postDataJSON().op === "inbox");
+      const line = button("The coach left you a message");
+      const reload = async () => {
+        const answer = inbox();
+        await page.reload();
+        const { items } = await (await answer).json();
+        assert.equal(items.find((i: { id: string }) => i.id === message.id)?.state, "sent");
+        await page.locator(".small-steps").waitFor();
+        await page.locator(ready).waitFor();
+      };
+      // The time is over: the message is still in the list, and nothing here promises it.
+      await reload();
+      await page.waitForTimeout(500);
+      await expect(line).toHaveCount(0);
+      // The same message while its time runs: one press opens it.
+      await rows`update time_blocks set ends_at_ms=${now + 1800000} where id=${block.id}`;
+      await reload();
+      await line.click();
+      await expect(page.locator(".reach-card").getByText(body, { exact: true })).toBeVisible();
+      await feel(page, "Good");
+      await page.locator(ready).waitFor();
+      await rows`update coach_outreach set state='opened' where id=${message.id}`;
+      await rows`update coach_outreach set state='sent' where id=any(${open.map((o) => o.id)}::uuid[])`;
+      await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
     },
   },
   {

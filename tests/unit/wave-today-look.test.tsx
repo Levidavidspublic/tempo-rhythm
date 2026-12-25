@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, chromium, expect as browserExpect } from "@playwright/test";
+import { type Browser, chromium, expect as browserExpect, type Page } from "@playwright/test";
 import { spawnSync } from "bun";
 import { coachWord, type WordInput } from "../../apps/web/components/today/coach-word";
 import { ruleDay, type RuleItem } from "../../apps/web/components/today/rule";
@@ -45,10 +45,13 @@ describe("the wooden rule", () => {
     ];
     for (const more of [{}, { inParts: true }]) {
       const { parts } = rule(list, at("10:12"), more);
-      expect(parts.flatMap((p) => p.placed)).toHaveLength(list.length);
+      // Each one has a card, or a name in the list behind "+1 more". Never both, never neither.
+      expect(parts.flatMap((p) => [...p.placed, ...p.more.flatMap((m) => m.items)]).map((p) => p.id).sort()).toEqual(list.map((i) => i.id).sort());
+      expect(parts.flatMap((p) => p.more.flatMap((m) => m.items)).map((p) => p.id)).toEqual(["same3", "same4"]);
       for (const part of parts) {
         const boxes = [
           ...part.placed.map((p) => ({ x: p.lane / p.lanes, w: 1 / p.lanes, y: p.top, h: p.height })),
+          ...part.more.map((m) => ({ x: m.lane / m.lanes, w: 1 / m.lanes, y: m.top, h: m.height })),
           ...part.free.map((f) => ({ x: 0, w: 1, y: f.top, h: f.height })),
         ];
         for (const [i, a] of boxes.entries()) {
@@ -59,12 +62,29 @@ describe("the wooden rule", () => {
           }
         }
         // A card that had to move down for its words still shows its real length on the wood.
-        for (const p of part.placed) {
+        for (const p of [...part.placed, ...part.more.flatMap((m) => m.items)]) {
           expect(p.from).toBeCloseTo(((p.start - part.start) / HOUR) * part.scale);
           expect(p.long).toBeCloseTo(((p.end - p.start) / HOUR) * part.scale);
         }
       }
     }
+  });
+
+  test("at most two stand side by side, and where two names do not fit, they stand under each other", () => {
+    const three = ["a", "b", "c"].map((id) => item(id, "14:00", "14:15"));
+    for (const [fits, lanes] of [[true, 2], [false, 1]] as const) {
+      const { parts: [part] } = rule(three, at("10:12"), { fits: () => fits });
+      expect(part.placed.map((p) => [p.id, p.lanes])).toEqual([["a", lanes], ["b", lanes]]);
+      expect(part.placed[1].top > part.placed[0].top).toBe(!fits);
+      expect(part.more.map((m) => m.items.map((i) => i.id))).toEqual([["c"]]);
+    }
+    // One long thing does not push a short one, that begins later, to its own end.
+    const { parts: [long] } = rule([item("long", "11:00", "15:00"), item("in it", "12:00", "12:30")], at("10:12"), { fits: () => false });
+    expect(long.placed[1].top - long.placed[1].from).toBeLessThan(8);
+    expect(long.placed[0].long).toBeCloseTo(4 * long.scale);
+    // What begins when the first two are over has a place of its own again.
+    const { parts: [after] } = rule([...three, item("d", "14:15", "15:00")], at("10:12"), { fits: () => true });
+    expect(after.placed.map((p) => p.id)).toEqual(["a", "b", "d"]);
   });
 
   test("a block that is over, done or skipped is not now", () => {
@@ -105,6 +125,23 @@ describe("the wooden rule", () => {
     expect(over[1].start).toBe(at("14:00"));
   });
 
+  test("something after noon is not the morning, also when the morning ran a little over", () => {
+    const names = (list: RuleItem[], now = "10:12") => rule(list, at(now), { inParts: true }).parts.map((p) => p.placed.map((x) => x.id));
+    expect(names([item("task", "11:00", "12:15"), item("lunch", "12:30", "13:30")])).toEqual([["task"], ["lunch"], []]);
+    expect(names([item("task", "11:00", "12:20"), item("lunch", "12:20", "13:30")])).toEqual([["task"], ["lunch"], []]);
+    expect(names([item("task", "17:00", "18:10"), item("dinner", "18:30", "19:00")])).toEqual([[], ["task"], ["dinner"]]);
+    // Only what really shares a moment stays together.
+    expect(names([item("task", "11:00", "12:45"), item("lunch", "12:30", "13:30")])).toEqual([["task", "lunch"], [], []]);
+    for (let minute = 0; minute < 1440; minute += 5) {
+      const now = cal.startOfDay(day) + minute * 60000;
+      const { parts } = ruleDay({ cal, day, items: [item("task", "11:00", "12:20"), item("lunch", "12:25", "13:30")], now, since: now - 1500000, inParts: true });
+      // No minute is drawn twice, and now stands in one place.
+      for (const [i, p] of parts.entries()) if (i) expect(p.start).toBeGreaterThanOrEqual(parts[i - 1].end);
+      if (parts.some((p) => p.start <= now)) expect(parts.filter((p) => p.now !== undefined).length).toBeLessThanOrEqual(1);
+      for (const p of parts) for (const m of p.marks) expect(Number(cal.time(m.at).slice(3)) % 15).toBe(0);
+    }
+  });
+
   for (const [place, date, hours] of [
     ["Europe/Paris", "2026-03-29", 23], ["Europe/Paris", "2026-10-25", 25],
     ["America/New_York", "2026-11-01", 25], ["America/Santiago", "2026-09-06", 23],
@@ -141,7 +178,7 @@ describe("the wooden rule", () => {
 
 describe("the coach's word", () => {
   const base: WordInput = {
-    now: at("10:12"), time: (ms) => cal.time(ms), small: false, mood: null, allDone: false,
+    now: at("10:12"), time: (ms) => cal.time(ms), small: false, mood: null, done: 0,
     next: { id: "1", title: "Send Maya the invoice", priority: "medium", status: "todo", picked: false },
     items: [],
   };
@@ -154,7 +191,10 @@ describe("the coach's word", () => {
     ["a small day", { small: true, mood: 1 }, /One small step is enough today, because you feel very low/],
     ["a small day with an empty list", { small: true, mood: 2, next: undefined }, /because you feel low.*slow breath/],
     ["an idea", { idea: { title: "Send Maya the invoice", taskId: "1", start: at("14:05"), why: "It fits before lunch." } }, /could start at 14:05.*It fits before lunch\./],
-    ["all done", { allDone: true, next: undefined }, /finished your three things.*because/],
+    ["all done", { done: 3, next: undefined }, /finished your three things.*because/],
+    ["one done", { done: 1, next: undefined }, /^You did it\. .*because/],
+    ["two done", { done: 2, next: undefined }, /^You finished two things\. .*because/],
+    ["many done", { done: 9, next: undefined }, /^You finished 9 things\. .*because/],
     ["the timer", { focused: true }, /are on “Send Maya the invoice” now/],
     ["nothing", { next: undefined }, /What’s one small step\?/],
   ];
@@ -213,7 +253,7 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false }) => {
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, zone = "Asia/Jerusalem", cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -226,13 +266,14 @@ const fixture = `
     const task = async (title, more = {}) => { const id = uuid(); await c.create(uid, "tasks", { id, title, status: "todo", priority: "medium", dueAt: at("00:00"), ...more }); ids.push(id); return id; };
     window.addFresh = async (title) => { fresh.add(title); await task(title); };
     if (!empty) {
-      for (const t of ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20, ...(about && { energy: "low", projectName: "Studio" }) } : {});
+      for (const t of only ?? ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20, ...(about && { energy: "low", projectName: "Studio" }) } : {});
       await task("Bank", { dueAt: cal.at("2026-12-24") }); ids.pop();
       if (about) await c.create(uid, "day_plans", { id: uuid(), localDate: day, timezone: zone, status: "committed", intention: "Finish before lunch", energy: "medium" });
       const block = async (title, s, m, kind, taskId) => { const id = uuid(), start = at(s); await c.writeTimeBlock(uid, { action: "create", id, localDate: day, title, startMinute: Number(s.slice(0,2))*60+Number(s.slice(3)), durationMinutes: m, startsAtMs: start, endsAtMs: start+m*60000, kind, ...(taskId && { taskId }) });
         blocks.push({ id, taskId: taskId ?? null, firstStep: taskId ? "Open the old one." : null, status: "planned" }); };
       await block("Invoice", "10:30", 30, "task", ids[0]); await block("Lunch", "12:30", 60, "break"); await block("Early", "07:00", 30, "focus");
       if (late) await block(late, "15:30", 5, "focus");
+      for (const [title, s, m] of more) await block(title, s, m, "focus");
       await c.create(uid, "calendar_events", { id: uuid(), title: "Call", startsAtMs: at("14:00"), endsAtMs: at("15:00") });
       await c.create(uid, "habits", { id: uuid(), name: "Walk", cadence: "daily" });
       window.state.cards = [{ id: "c1", kind: "block", title: "Tape", confidence: .75, why: "There is room.", from: { area: "coach", id: "today:" + day }, status: "pending", createdAt: 1, undoUntil: null,
@@ -253,15 +294,19 @@ const fixture = `
         if (b.op === "set_mood") { window.state.mood = b.mood; if (window.state.holdAfterMood) window.state.hold = true; return J({}); }
         if (b.op === "set_step") { window.state.done = b.done ? [b.key] : []; return J({ doneKeys: window.state.done }); }
         if (b.op === "move") {
+          window.moves = (window.moves ?? 0) + 1;
+          if (window.state.refuse) return Response.json({ error: window.state.refuse }, { status: 400 });
           if (window.state.stale) return Response.json({ error: "stale" }, { status: 409 });
           const row = (await list(uid, "time_blocks")).find((r) => r._id === b.id); window.moved = { minutes: (b.startsAtMs - row.startsAtMs) / 60000, length: (b.endsAtMs - b.startsAtMs) / 60000 };
           await c.writeTimeBlock(uid, { action: "edit", id: b.id, version: b.version, title: row.title, kind: row.kind, startMinute: 0, durationMinutes: row.durationMinutes, startsAtMs: b.startsAtMs, endsAtMs: b.endsAtMs }); return J({});
         }
       }
       if (u.endsWith("/coach")) return J({ firstStep: "Find the envelope.", minutes: 1 });
-      if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: window.state.message ? [{ id: "r", kind: "morning", body: "Good morning.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: null }] : [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
+      if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach ? reach.map((r, i) => ({ id: "r" + i, state: "sent", dueAt: r.sentAt, targetId: null, ...r })) : window.state.message ? [{ id: "r", kind: "morning", body: "Good morning.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: null }] : [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
       return J({});
     };
+    // What is saved, on the person's clock.
+    window.row = async (title) => { const r = (await list(uid, "time_blocks")).find((x) => x.title === title); return cal.time(r.startsAtMs) + "-" + cal.time(r.endsAtMs); };
     window.seen = [];
     new MutationObserver(() => { for (const c of ["today-day", "today-three", "small-day", "day-shape"]) if (document.querySelector("." + c) && window.seen.at(-1) !== c && !window.seen.includes(c)) window.seen.push(c); }).observe(document.body, { childList: true, subtree: true });
     const root = createRoot(document.body);
@@ -305,7 +350,7 @@ type Win = any;
 const seen = browserExpect.configure({ timeout: 15000 });
 async function show(options: Record<string, unknown> = {}, width = 1366, reducedMotion: "reduce" | "no-preference" = "no-preference") {
   const page = await browser.newPage({
-    viewport: { width, height: width === 390 ? 844 : 768 }, timezoneId: "Asia/Jerusalem", locale: "en-GB", hasTouch: width === 390, reducedMotion,
+    viewport: { width, height: width <= 390 ? 844 : 768 }, timezoneId: "Asia/Jerusalem", locale: "en-GB", hasTouch: width <= 390, reducedMotion,
   });
   page.setDefaultTimeout(15000);
   const errors: string[] = [];
@@ -566,6 +611,212 @@ describe("Today on the screen", () => {
       await seen(row).toContainText("16:15 – 17:15");
       await close();
     }, 60000);
+
+  /** Takes the handle of a block, and gives its middle and the length of an hour. */
+  async function hold(page: Page, title: string) {
+    const handle = page.getByRole("button", { name: "Move " + title, exact: true });
+    await handle.waitFor();
+    await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const hour = await handle.evaluate((el) => { const r = el.closest<HTMLElement>("[data-rule]")!; return (r.offsetHeight / Number(r.dataset.long)) * Number(r.dataset.hour); });
+    const box = (await handle.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    return { x, y, hour, handle };
+  }
+  const card = (page: Page, title: string) => page.locator(".rule .rule-item").filter({ has: page.getByText(title, { exact: true }) });
+  /** What the rule says and where the card stands, beside what is saved. */
+  async function honest(page: Page, title: string, time: string) {
+    await seen(card(page, title)).toContainText(time.replace("-", " – "));
+    expect(await page.evaluate((t) => (window as Win).row(t), title)).toBe(time);
+    await seen(card(page, title)).toHaveAttribute("data-lifted", "false");
+    const [top, from] = await card(page, title).evaluate((el) => {
+      const rule = el.closest<HTMLElement>("[data-rule]")!;
+      const first = rule.querySelector(".rule-mark[data-hour=true]")!;
+      return [el.getBoundingClientRect().top - rule.getBoundingClientRect().top, first.getBoundingClientRect().top - rule.getBoundingClientRect().top];
+    });
+    return top - from;
+  }
+
+  for (const width of [1280, 390]) {
+    test(`the rule shows the saved time, also when a block comes back to where it began, at ${width}`, async () => {
+      const { page, button, ready, close } = await show({}, width);
+      await card(page, "Lunch").waitFor();
+      const before = await honest(page, "Lunch", "12:30-13:30");
+      const drag = async (hours: number) => {
+        const { x, y, hour } = await hold(page, "Lunch");
+        await page.mouse.move(x, y + hour * hours, { steps: 5 });
+        await page.mouse.up();
+        await ready();
+      };
+      await drag(0.5);
+      await honest(page, "Lunch", "13:00-14:00");
+      await drag(-0.5);
+      expect(await honest(page, "Lunch", "12:30-13:30")).toBeCloseTo(before, 0);
+      // Away by hand, back by the keyboard.
+      await drag(1);
+      await honest(page, "Lunch", "13:30-14:30");
+      await button("Move Lunch").press("Enter");
+      await page.getByLabel("New start").fill("12:30");
+      await page.getByLabel("New start").press("Enter");
+      await ready();
+      await seen(page.getByLabel("New start")).toHaveCount(0);
+      expect(await honest(page, "Lunch", "12:30-13:30")).toBeCloseTo(before, 0);
+      // The server says no: back to the saved time, and the next move begins there.
+      for (const no of ["refuse", "stale"]) {
+        await page.evaluate((key) => { (window as Win).state[key] = "validation"; }, no);
+        await drag(0.5);
+        await seen(page.locator("#flow-error")).toBeVisible();
+        expect(await honest(page, "Lunch", "12:30-13:30")).toBeCloseTo(before, 0);
+        await page.evaluate((key) => { (window as Win).state[key] = undefined; }, no);
+      }
+      await close();
+    }, 60000);
+
+    test(`letting go outside the rule changes nothing and says so at ${width}`, async () => {
+      const { page, button, ready, close } = await show({}, width);
+      await card(page, "Lunch").waitFor();
+      const before = await honest(page, "Lunch", "12:30-13:30");
+      const sheet = (await page.locator(".rule-parts").boundingBox())!;
+      for (const to of [{ x: 4, dy: 65 }, { x: sheet.x - 6, dy: 40 }, { x: sheet.x + sheet.width + 4, dy: 40 }]) {
+        const { x, y } = await hold(page, "Lunch");
+        // Through the rule and out of it.
+        await page.mouse.move(x, y + 30, { steps: 3 });
+        await page.mouse.move(to.x, y + to.dy, { steps: 8 });
+        // It goes back while the hand is still there, so letting go is no surprise.
+        await seen(card(page, "Lunch")).toHaveAttribute("data-lifted", "false");
+        await page.mouse.up();
+        await seen(page.getByText("Not moved. You let go outside the day.", { exact: true })).toBeVisible();
+        await ready();
+        expect(await honest(page, "Lunch", "12:30-13:30")).toBeCloseTo(before, 0);
+        expect(await page.evaluate(() => (window as Win).moves)).toBeUndefined();
+        await seen(page.getByLabel("New start")).toHaveCount(0);
+      }
+      // Out and in again, and let go inside: that is a move.
+      const { x, y, hour } = await hold(page, "Lunch");
+      await page.mouse.move(4, y + 20, { steps: 4 });
+      await page.mouse.move(x - 40, y + hour / 2, { steps: 4 });
+      await page.mouse.up();
+      await ready();
+      await seen(page.getByText("Time moved.", { exact: true })).toBeVisible();
+      await seen(page.getByText(/^Not moved/)).toHaveCount(0);
+      await honest(page, "Lunch", "13:00-14:00");
+      await seen(button("Move Lunch")).toBeEnabled();
+      await close();
+    }, 60000);
+
+    test(`a line about the coach's message is there only when a message opens at ${width}`, async () => {
+      const now = Date.parse("2026-12-27T10:12:00+02:00");
+      const start = { kind: "start", body: "It is time for Talk.", sentAt: now - 3600000, startsAtMs: now - 3600000, startDueMs: now - 3600000 };
+      const gone = [
+        { ...start, endsAtMs: now - 1800000 }, { ...start, endsAtMs: now + 1800000, blockStatus: "done" },
+        { ...start, endsAtMs: now + 1800000, blockGone: true }, { ...start, startsAtMs: now + 60000, endsAtMs: now + 1800000 },
+        { ...start, kind: "morning", sentAt: now - 19 * 3600000 }, { ...start, kind: "morning", state: "opened" },
+      ];
+      const old = await show({ mood: 1, reach: gone }, width);
+      await seen(old.page.locator(".small-steps li:visible")).toHaveCount(1);
+      await seen.poll(() => old.page.evaluate(() => (window as Win).log.includes("reach:inbox"))).toBe(true);
+      await old.page.evaluate(() => new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go))));
+      await seen(old.button("The coach left you a message")).toHaveCount(0);
+      await old.close();
+      // One that still runs opens, and the line goes when its time is over.
+      const { page, button, close } = await show({ mood: 1, reach: [...gone, { ...start, endsAtMs: now + 20000 }] }, width);
+      await button("The coach left you a message").click();
+      await seen(page.getByText("It is time for Talk.")).toBeVisible();
+      await page.clock.runFor(21000);
+      await seen(page.getByText("It is time for Talk.")).toHaveCount(0);
+      await seen(button("The coach left you a message")).toHaveCount(0);
+      await close();
+    }, 60000);
+
+    test(`one finished task is one, not three, at ${width}`, async () => {
+      const { page, ready, close } = await show({ only: ["Invoice"], more: [] }, width);
+      await page.getByRole("checkbox", { name: "Invoice", exact: true }).click();
+      await ready();
+      await seen(page.locator(".coach-says")).toContainText("You did it.");
+      await seen(page.locator(".coach-says")).not.toContainText(/three|two/);
+      await close();
+    }, 60000);
+  }
+
+  for (const width of [1280, 390, 320])
+    test(`things at the same time keep a name that can be read at ${width}`, async () => {
+      const names = ["Meet Ana", "Book train", "Collect bag", "Call the bank about the card"];
+      await Promise.all([names.slice(0, 2), names.slice(0, 3), names].map(async (more) => {
+        const { page, button, ready, close } = await show({ more: more.map((n) => [n, "16:00", 15]) }, width);
+        const cards = page.locator(".rule .rule-item").filter({ hasText: /Meet Ana|Book train|Collect bag|Call the bank/ });
+        await seen(cards).toHaveCount(2);
+        const found = await cards.evaluateAll((all) => all.map((el) => {
+          const name = el.querySelector("bdi")!;
+          const box = el.getBoundingClientRect();
+          const words = document.createRange(); words.selectNodeContents(name);
+          const r = words.getBoundingClientRect();
+          const line = name.closest<HTMLElement>(".struck")!;
+          return { name: name.textContent, room: line.clientWidth, wide: line.scrollWidth, top: r.top - box.top, bottom: box.bottom - r.bottom };
+        }));
+        // The words stand inside their own card. Only a long name ends in "…", after most of it.
+        for (const f of found) expect({ ...f, good: f.top >= 0 && f.bottom >= 0 && (f.wide <= f.room + 1 || (f.wide > 200 && f.room > 120)) }).toMatchObject({ good: true });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+        // The wood still says fifteen minutes.
+        const wood = await cards.first().evaluate((el) => { const r = el.closest<HTMLElement>("[data-rule]")!; return [...r.querySelectorAll(".rule-inlay")].map((i) => i.getBoundingClientRect().height / ((r.offsetHeight / Number(r.dataset.long)) * Number(r.dataset.hour))); });
+        expect(wood.filter((w) => Math.abs(w - 0.25) < 0.02).length).toBe(more.length);
+        const shown = found.map((f) => f.name);
+        const hidden = more.filter((n) => !shown.includes(n));
+        if (!hidden.length) {
+          await seen(button(/^\+\d+ more/)).toHaveCount(0);
+          await close();
+          return;
+        }
+        const open = button(new RegExp("^\\+" + hidden.length + " more"));
+        await open.click();
+        const list = page.getByRole("dialog", { name: "Also at this time" });
+        for (const n of hidden) {
+          await seen(list.getByText(n, { exact: true })).toBeVisible();
+          await seen(list.locator(".rule-item").filter({ hasText: n })).toContainText("16:00 – 16:15");
+        }
+        // Escape closes it and gives the focus back.
+        await page.keyboard.press("Escape");
+        await seen(list).toHaveCount(0);
+        await seen(open).toBeFocused();
+        // The same actions: its editor, and a new time.
+        await open.press("Enter");
+        await list.getByText(hidden[0], { exact: true }).click();
+        const sheet = page.getByRole("dialog", { name: "Time block" });
+        await seen(sheet.getByRole("button", { name: "Finish" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await seen(sheet).toHaveCount(0);
+        await open.click();
+        await list.getByRole("button", { name: "Move " + hidden[0], exact: true }).click();
+        await page.getByLabel("New start").fill("17:00");
+        await page.getByLabel("New start").press("Enter");
+        await ready();
+        await seen(card(page, hidden[0])).toContainText("17:00");
+        expect(await page.evaluate((t) => (window as Win).row(t), hidden[0])).toBe("17:00-17:15");
+        if (hidden.length === 1) await seen(button("Move " + hidden[0])).toBeFocused();
+        await close();
+      }));
+    }, 90000);
+
+  test("on the phone the day comes soon after the three things, and adding is one writing line", async () => {
+    for (const theme of ["light", "dark"]) {
+      const { page, button, ready, close } = await show({ theme }, 390);
+      const field = page.getByLabel("Quick add", { exact: true });
+      await field.waitFor();
+      const line = page.locator("form").filter({ has: field });
+      expect((await line.boundingBox())!.height).toBeLessThanOrEqual(52);
+      expect(await line.evaluate((el) => { const s = getComputedStyle(el); return [s.borderTopWidth, s.boxShadow]; })).toEqual(["0px", "none"]);
+      // The rule itself begins on the first screen, also with the wider letters that this test has.
+      const top = (await page.locator(".rule-wood").first().boundingBox())!.y;
+      expect(top).toBeLessThan(800);
+      await field.fill("Buy string");
+      await button("Add task").click();
+      await ready();
+      // The stand-in server says that it was made long ago, so it is among the rest.
+      await button("3 more").click();
+      await seen(page.locator("[data-task]").getByText("Buy string", { exact: true })).toBeVisible();
+      await close();
+    }
+  }, 60000);
 
   test("a block opens its editor, and Done stays Done", async () => {
     const { page, button, close } = await show({ late: "A very long name for a very short thing that has five minutes" });

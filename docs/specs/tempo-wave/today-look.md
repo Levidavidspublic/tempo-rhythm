@@ -26,16 +26,16 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 
 | Bar | How it works now | Checked by |
 |---|---|---|
-| B1 | One or two sentences with a reason: the small day, the running timer, all three done, an idea that waits, what is on now, the free time before the next thing, the mood, the next task. With nothing: "What’s one small step?" | `wave-today-look`: ten scenes, each at most two sentences |
+| B1 | One or two sentences with a reason: the small day, the running timer, all done (it counts what was really done: "You did it." for one), an idea that waits, what is on now, the free time before the next thing, the mood, the next task. With nothing: "What’s one small step?" | `wave-today-look`: ten scenes, each at most two sentences |
 | B2 | Rows with thin lines. The first unfinished one is open: its step, Start, "I'm stuck". The step is the saved one, else the next item of its checklist, else a plain one. "2 more" opens the rest. What was added in the last ten minutes stays in sight as "just added" | same file, in a browser |
 | B3 | Below | same file, and the walk |
-| B4 | One filled button: Start. With no task it is "Add task". The feeling is one small button with five words in it. The small day shows one thing and one step; "Pick another small thing" shows the other two. Under it: "The coach left you a message", "A reminder is waiting", "1 more thing is waiting", and "Show the full day" | same file, and the walk |
+| B4 | One filled button: Start. With no task it is "Add task". The feeling is one small button with five words in it. The small day shows one thing and one step; "Pick another small thing" shows the other two. Under it: "The coach left you a message" (only when one opens: `reachFocus` in `Reach.tsx` decides for the line and for the card), "A reminder is waiting", "1 more thing is waiting", and "Show the full day" | same file, and the walk |
 | B5 | All there, below the three things or beside them | the walk's older steps |
 | B6 | One stroke on each line of the title, drawn once when it is ticked. The rows keep their places. Reduced motion shows it without drawing it | same file |
 | B7 | A grey shape until the day is read, on Today and on Plan. Then the small day or the full one. Today loads 20.6 KB more at 1280 and 20.4 KB more at 390 than before, with what the merged wave brought | same file |
 | B8 | Below | same file, and the walk |
 
-**B3, the rule.** A card starts at its time and is as long as its time. A very short one needs room for its words, so its card is taller; the blue line on the wood then still shows the true length. Things at the same time stand side by side, never on each other. The rule begins an hour before the page was opened, and it does not jump at the next hour. What ended before that is under "Earlier today". Pressing a block opens its editor with Finish, Skip, Reopen and Remove. An event opens the calendar, as before. To move: drag the handle by quarter hours, or press it (or Enter) and type a time. Escape lets go without a move. All places come from instants, so days of 23 and 25 hours are right.
+**B3, the rule.** A card starts at its time and is as long as its time. A very short one needs room for its words, so its card is taller; the blue line on the wood then still shows the true length. Of things at the same time at most two have a card, never on each other: side by side when both names can be read in half the width, else under each other. The rest is behind "+1 more": a list with name, time, the editor and Move. Each keeps its own blue line on the wood. The rule begins an hour before the page was opened, and it does not jump at the next hour. What ended before that is under "Earlier today". Pressing a block opens its editor with Finish, Skip, Reopen and Remove. An event opens the calendar, as before. To move: drag the handle by quarter hours, or press it (or Enter) and type a time. Escape lets go without a move, and so does letting go outside the rule: the block goes back and the page says "Not moved. You let go outside the day." In "Earlier today" and behind "+1 more" the handle only opens the time. While a move is being saved the block stays under the hand; as soon as the saved times are read again, only they count. All places come from instants, so days of 23 and 25 hours are right.
 
 **B8.** S1: `range`, an operation that was there, reads the day on the screen's clock when the plan has another one. The first step then shows on a small day too. S2: a walk step moves a block by keyboard with two zones. A small day waits while a form is open, also when the answer to a low mood comes late, and says so.
 
@@ -53,7 +53,9 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 | "Drag Move up or down by 15 minutes, or tap to choose a time." | "Drag ⇕ by 15 minutes, or tap it to choose a time." |
 | "Planned" on a block | said to a screen reader. On the screen a block has a word only when it is now, over, done or skipped |
 | "Intention", "Energy" as sections | behind the feeling button. In practice, which has no feelings, behind "About today" |
-| "Tasks" | "Three things today", "2 more" |
+| "Tasks" | "Three things today", "2 more". On a phone the heading is only for a screen reader, as the drawing has none there |
+| Quick add in a frame with a label and a button | one line to write on, "Add task" at its end. The label is for a screen reader |
+| on a phone: Brain dump and Focus above the day, "Earlier today" and "Drag …" above the rule | below it, so the day begins sooner |
 | "Later" | "Left over from before". New beside "Bring to today": Tomorrow, No date, Let it go |
 | "Three main things", with Suggest my day | "Ideas for your day". Plan keeps the old heading |
 | "Three small things", "Pick any one. It’s fine to stop there." | "One small thing", "It’s fine to stop there." With the others open it is the old sentence |
@@ -69,4 +71,5 @@ On the code of this branch with the wave merged in: lint, typecheck, the four sc
 
 - "Show the full day" does not change the feeling, because the person did not say it changed. It lasts until the page is loaded again. To keep it, there would have to be an operation.
 - The filled buttons in the coach's message and in the ideas are quiet on Today only, in `today.css`.
+- Morning, afternoon and evening: something belongs where it begins. When the morning runs over noon, only what shares a moment with it stays in the morning.
 - The rule makes nine hours fit at 1366 by 768. A longer day scrolls inside its own sheet.

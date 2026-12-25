@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { coachWord } from "@/components/today/coach-word";
-import { DayRule } from "@/components/today/DayRule";
+import { DayRule, useOneColumn } from "@/components/today/DayRule";
 import { AboutDay } from "@/components/today/MoodPick";
 import type { RuleItem } from "@/components/today/rule";
 import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
@@ -103,6 +103,7 @@ export function Today() {
   const [message, showMessage] = useState(false);
   const [extra, showExtra] = useState(false);
   const [gone, letGo] = useState(false);
+  const column = useOneColumn();
 
   const active = rows.tasks.slice().sort(ordered).filter(open);
   const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
@@ -158,7 +159,7 @@ export function Today() {
   const isNext = full || !small ? next : (target ?? undefined);
   const word = coachWord({
     now: Date.now(), time: dates.time, small: !!small && !full, mood: state?.plan.mood ?? null,
-    allDone: three.length > 0 && !three.some(open), focused: !!focus && !focus.stopped && focus.taskId === isNext?._id,
+    done: three.length > 0 && !three.some(open) ? finished.length : 0, focused: !!focus && !focus.stopped && focus.taskId === isNext?._id,
     next: isNext && {
       id: isNext._id, title: isNext.title, priority: isNext.priority, status: isNext.status,
       picked: top.includes(isNext._id), dueAt: isNext.dueAt, minutes: isNext.timeEstimate,
@@ -262,38 +263,42 @@ export function Today() {
               {fresh.map((t) => <TaskLine key={t._id} task={t} note="just added" />)}
             </ul>
           )}
-          {rest.length > 0 && (
-            <Fold label={`${rest.length} more`}>
-              <ul className="today-list">{rest.map((t) => <TaskLine key={t._id} task={t} />)}</ul>
-            </Fold>
-          )}
         </section>
-        {!!earlier.length && (
-          <Fold label="Left over from before" className="day-later">
-            <ul className="today-list">
-              {earlier.map((task) => {
-                const set = (fields: Partial<Task>) => run(() => update("tasks", task._id, fields), () => letGo(!!fields.status));
-                return (
-                  <TaskLine key={task._id} task={task}>
-                    <div className="line">
-                      <Button className="link" onClick={() => set({ dueAt: from })}>Bring to today</Button>
-                      <Button className="link" onClick={() => set({ dueAt: to })}>Tomorrow</Button>
-                      <Button className="link" onClick={() => set({ dueAt: null })}>No date</Button>
-                      <Button className="link" onClick={() => set({ status: "cancelled" })}>Let it go</Button>
-                    </div>
-                  </TaskLine>
-                );
-              })}
-            </ul>
-            {!mock && !undo && (
-              <>
-                <p className="quiet">Start fresh takes the dates off these tasks. You can undo for five minutes.</p>
-                <Button onClick={() => run(() => callToday("start_fresh", { date: day }), () => setSkipped(0))}>
-                  Start fresh
-                </Button>
-              </>
+        {(rest.length > 0 || earlier.length > 0) && (
+          <div className="today-folds">
+            {rest.length > 0 && (
+              <Fold label={`${rest.length} more`}>
+                <ul className="today-list">{rest.map((t) => <TaskLine key={t._id} task={t} />)}</ul>
+              </Fold>
             )}
-          </Fold>
+            {!!earlier.length && (
+              <Fold label="Left over from before" className="day-later">
+                <ul className="today-list">
+                  {earlier.map((task) => {
+                    const set = (fields: Partial<Task>) => run(() => update("tasks", task._id, fields), () => letGo(!!fields.status));
+                    return (
+                      <TaskLine key={task._id} task={task}>
+                        <div className="line">
+                          <Button className="link" onClick={() => set({ dueAt: from })}>Bring to today</Button>
+                          <Button className="link" onClick={() => set({ dueAt: to })}>Tomorrow</Button>
+                          <Button className="link" onClick={() => set({ dueAt: null })}>No date</Button>
+                          <Button className="link" onClick={() => set({ status: "cancelled" })}>Let it go</Button>
+                        </div>
+                      </TaskLine>
+                    );
+                  })}
+                </ul>
+                {!mock && !undo && (
+                  <>
+                    <p className="quiet">Start fresh takes the dates off these tasks. You can undo for five minutes.</p>
+                    <Button onClick={() => run(() => callToday("start_fresh", { date: day }), () => setSkipped(0))}>
+                      Start fresh
+                    </Button>
+                  </>
+                )}
+              </Fold>
+            )}
+          </div>
         )}
         {gone && <output className="quiet">Let go. You can find it under Cancelled in Tasks.</output>}
         {skipped > 0 && (
@@ -316,7 +321,7 @@ export function Today() {
           </Button>
         )}
         <QuickAdd primary={!next} />
-        <Links to={["dump", "tracking"]} />
+        {!column && <Links to={["dump", "tracking"]} />}
       </div>
       <section className="today-day" aria-label="Your day">
         <div className="today-day-head">
@@ -344,7 +349,7 @@ export function Today() {
             });
           }}
         />
-        <Links to={["calendar", "daily", "weekly"]} />
+        <Links to={column ? ["dump", "tracking", "calendar", "daily", "weekly"] : ["calendar", "daily", "weekly"]} />
       </section>
       <div className="today-rest">
         <Reminders />

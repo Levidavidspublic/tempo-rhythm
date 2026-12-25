@@ -1,12 +1,25 @@
 import { useEffect, useState } from "react";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { ReachItem } from "@/lib/reach/types";
+import { reachFocus } from "../flow/Reach";
 import { useFlow } from "../flow/ui";
 
-/** Whether the coach left a message that has no answer yet. Only looks, and only when `on`. */
+/**
+ * Whether the coach left a message that opens when it is asked for. Only looks, and only when `on`.
+ * `reachFocus` picks the message on the card too, so the line never promises one that is not there.
+ */
 export function useMessage(on: boolean) {
   const { rows } = useFlow();
-  const [waiting, set] = useState(false);
+  const [items, set] = useState<ReachItem[]>([]);
+  const [, again] = useState(0);
+  const { waiting } = reachFocus(on ? items : [], Date.now());
+  // A call to begin something is over when that thing is over.
+  const ends = waiting?.kind === "start" ? (waiting as { endsAtMs?: number }).endsAtMs : undefined;
+  useEffect(() => {
+    if (typeof ends !== "number") return;
+    const timer = setTimeout(() => again((n) => n + 1), Math.max(0, ends - Date.now()) + 20);
+    return () => clearTimeout(timer);
+  }, [ends]);
   useEffect(() => {
     // Every write makes new rows, so an answer is seen at once.
     if (!on || !rows.tasks) return;
@@ -15,8 +28,7 @@ export function useMessage(on: boolean) {
       if (document.visibilityState !== "visible") return;
       callFlow<{ items: ReachItem[] }>("reach", "inbox")
         .then(({ items }) => {
-          // The same 18 hours as the message itself: an older one only stays in Notifications.
-          if (active) set(items.some((i) => i.state === "sent" && i.sentAt > Date.now() - 18 * 3600000));
+          if (active) set(items);
         })
         .catch(() => {});
     };
@@ -29,5 +41,5 @@ export function useMessage(on: boolean) {
       document.removeEventListener("visibilitychange", look);
     };
   }, [on, rows.tasks]);
-  return waiting;
+  return !!waiting;
 }

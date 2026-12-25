@@ -13,19 +13,19 @@ export type RuleItem = {
   taskId?: string | null;
 };
 /** All lengths are for text of 17 pixels. The screen multiplies them, so large text gets a longer rule. */
-export type Placed = RuleItem & {
-  top: number;
-  height: number;
-  lane: number;
-  lanes: number;
+export type Timed = RuleItem & {
   /** Where its time really is on the wood, and how long. */
   from: number;
   long: number;
+  /** Things at the same time have their lengths beside each other on the wood: 0, 1 or 2. */
+  strip: number;
   /** It began before the rule does. */
   cut: boolean;
   now: boolean;
   over: boolean;
 };
+type Box = { top: number; height: number; lane: number; lanes: number };
+export type Placed = Timed & Box;
 export type Part = {
   name?: "Morning" | "Afternoon" | "Evening";
   start: number;
@@ -35,6 +35,8 @@ export type Part = {
   height: number;
   marks: { at: number; top: number; hour: boolean }[];
   placed: Placed[];
+  /** What has no place of its own, because two things already stand there. */
+  more: (Box & { items: Timed[] })[];
   free: { start: number; end: number; top: number; height: number }[];
   now?: number;
   /** Free time before and after what is drawn, up to this moment. Only in parts, where the rule is short. */
@@ -44,7 +46,10 @@ export type Part = {
 
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
+const QUARTER = 15 * MINUTE;
 const gap = 4;
+/** The row that says "+1 more". */
+const moreRow = 28;
 
 export function ruleDay({
   cal,
@@ -54,6 +59,7 @@ export function ruleDay({
   since = now,
   inParts = false,
   fit = 500,
+  fits = () => true,
 }: {
   cal: ReturnType<typeof calendar>;
   day: string;
@@ -65,6 +71,8 @@ export function ruleDay({
   inParts?: boolean;
   /** The length that is there for the whole rule. */
   fit?: number;
+  /** Whether a name can be read in half the width, on a card of this height. */
+  fits?: (title: string, height: number) => boolean;
 }): { parts: Part[]; earlier: RuleItem[] } {
   const first = cal.startOfDay(day);
   const last = cal.startOfDay(shift(day, 1));
@@ -86,6 +94,7 @@ export function ruleDay({
     const place = (ms: number) => ((Math.min(end, Math.max(start, ms)) - start) / HOUR) * scale;
     const placed: Placed[] = [];
     const free: Part["free"] = [];
+    const more: Part["more"] = [];
     let floor = 0;
     let known = live ? Math.max(start, since) : start;
     function leave(until: number) {
@@ -99,44 +108,84 @@ export function ruleDay({
       }
     }
     for (let i = 0; i < here.length; ) {
-      // Everything that shares a moment stands side by side.
+      // Everything that shares a moment is laid out together.
       let until = here[i].end;
       let next = i + 1;
       while (next < here.length && here[next].start < until) until = Math.max(until, here[next++].end);
       const group = here.slice(i, next);
       i = next;
       leave(group[0].start);
-      const lanes: { until: number; bottom: number }[] = [];
-      const at = group.map((item) => {
-        let lane = lanes.findIndex((l) => l.until <= item.start);
-        // Three side by side is the most that still leaves room for words. A fourth goes below.
-        if (lane < 0 && lanes.length < 3) lane = lanes.push({ until: 0, bottom: floor }) - 1;
-        if (lane < 0) lane = lanes.indexOf(lanes.reduce((a, b) => (b.bottom < a.bottom ? b : a)));
-        const top = Math.max(place(item.start), lanes[lane].bottom);
-        const height = Math.max(min, place(item.end) - gap - top);
-        lanes[lane] = { until: Math.max(lanes[lane].until, item.end), bottom: top + height + gap };
-        return { item, lane, top, height };
+      const timed = (item: RuleItem, strip: number): Timed => ({
+        ...item,
+        strip,
+        from: place(item.start),
+        long: place(item.end) - place(item.start),
+        cut: item.start < start,
+        now: item.status !== "done" && item.status !== "skipped" && item.start <= now && now < item.end,
+        over: item.end <= now,
       });
-      for (const { item, ...box } of at)
-        placed.push({
-          ...item,
-          ...box,
-          lanes: lanes.length,
-          from: place(item.start),
-          long: place(item.end) - place(item.start),
-          cut: item.start < start,
-          now: item.status !== "done" && item.status !== "skipped" && item.start <= now && now < item.end,
-          over: item.end <= now,
+      // Two at one moment have a place. What comes on top of them goes behind "+1 more".
+      const ends = [0, 0];
+      const shown: { item: RuleItem; lane: number }[] = [];
+      const hidden: { after: number; until: number; items: RuleItem[] }[] = [];
+      for (const item of group) {
+        const lane = ends.findIndex((end) => end <= item.start);
+        if (lane >= 0) {
+          ends[lane] = item.end;
+          shown.push({ item, lane });
+          continue;
+        }
+        const open = hidden.find((h) => h.until > item.start);
+        if (open) open.items.push(item);
+        else hidden.push({ after: shown.length - 1, until: Math.min(...ends), items: [item] });
+      }
+      const lanes = shown.some((s) => s.lane) ? 2 : 1;
+      /** Side by side, or all under each other in the whole width. */
+      const lay = (beside: boolean) => {
+        const least = lanes === 1 ? min : beside ? 50 : 54;
+        const bottoms = [floor, floor];
+        const cards: (Box & { item: RuleItem })[] = [];
+        const rows: Part["more"] = [];
+        shown.forEach(({ item, lane: at }, i) => {
+          const lane = beside ? at : 0;
+          const top = Math.max(place(item.start), bottoms[lane]);
+          let height = Math.max(least, place(item.end) - gap - top);
+          const next = shown[i + 1]?.item;
+          if (!beside && next && next.start < item.end) {
+            // The next one begins at its own time. When that is too soon, the two share the time they both have.
+            const room = place(next.start) - gap - top;
+            const half = (place(Math.min(item.end, next.end)) - top) / 2 - gap;
+            height = Math.min(height, Math.max(least, room >= least ? room : half));
+          }
+          cards.push({ item, lane, lanes: beside ? lanes : 1, top, height });
+          bottoms[lane] = top + height + gap;
+          for (const h of hidden.filter((h) => h.after === i)) {
+            // At the foot of the card that ends first, inside its time when there is room.
+            const under = beside && bottoms[0] < bottoms[1] ? 0 : beside ? lanes - 1 : 0;
+            const card = cards.findLast((c) => c.lane === under);
+            if (card && bottoms[under] === card.top + card.height + gap) {
+              card.height = Math.max(least, card.height - moreRow - gap);
+              bottoms[under] = card.top + card.height + gap;
+            }
+            rows.push({ lane: under, lanes: beside ? lanes : 1, top: bottoms[under], height: moreRow, items: h.items.map((x) => timed(x, 2)) });
+            bottoms[under] += moreRow + gap;
+          }
         });
-      floor = Math.max(...lanes.map((l) => l.bottom));
+        return { cards, rows, floor: Math.max(...bottoms) };
+      };
+      let laid = lay(true);
+      if (lanes > 1 && laid.cards.some((c) => !fits(c.item.title, c.height))) laid = lay(false);
+      laid.cards.forEach(({ item, ...box }, i) => placed.push({ ...timed(item, shown[i].lane), ...box }));
+      more.push(...laid.rows);
+      floor = laid.floor;
       known = Math.max(known, until);
     }
     leave(end);
     const marks: Part["marks"] = [];
-    for (let t = start; t <= end; t += 15 * MINUTE)
+    for (let t = Math.ceil(start / QUARTER) * QUARTER; t <= end; t += QUARTER)
       marks.push({ at: t, top: place(t), hour: minutes(cal.time(t)) % 60 === 0 });
     return {
-      name, start, end, scale, marks, placed, free,
+      name, start, end, scale, marks, placed, more, free,
       height: Math.max(place(end), floor),
       ...(now >= start && now < end && { now: place(now) }),
     };
@@ -162,15 +211,17 @@ export function ruleDay({
     while (left.length && left[0].start < Math.max(end, until)) {
       const item = left.shift() as RuleItem;
       here.push(item);
-      until = hourAfter(Math.min(last, Math.max(until, item.end)));
+      until = Math.min(last, Math.max(until, item.end));
     }
     if (!here.length) {
       parts.push(part(name, start, end, [], 72, 46));
       begun = end;
       continue;
     }
-    const a = hourOf(Math.max(start, Math.min(here[0].start, inside ? now : here[0].start)));
-    const b = Math.max(until, inside ? hourAfter(now + 1) : 0);
+    const a = Math.max(start, hourOf(Math.max(start, Math.min(here[0].start, inside ? now : here[0].start))));
+    // The next part begins with its own first thing, also when this one ran a little over.
+    const whole = Math.max(hourAfter(until), inside ? hourAfter(now + 1) : 0);
+    const b = left.length ? Math.max(until, Math.min(whole, left[0].start)) : whole;
     const half = 30 * MINUTE;
     parts.push({
       ...part(name, a, b, here, 72, 46),

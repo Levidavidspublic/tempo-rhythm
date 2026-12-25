@@ -1,6 +1,6 @@
 import { ChevronsUpDown } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { reason } from "@/lib/insforge/flow/contract";
 import { type calendar } from "@/lib/insforge/flow/dates";
 import { words } from "@/lib/time/words";
@@ -10,6 +10,7 @@ import { type Part, ruleDay, type RuleItem } from "./rule";
 
 type Cal = ReturnType<typeof calendar>;
 type Move = (item: RuleItem, startsAtMs: number) => Promise<unknown>;
+type Told = "moved" | "stale" | "back" | null;
 
 const MINUTE = 60000;
 /** A length of the rule. It grows with the text. */
@@ -42,12 +43,67 @@ const watch = (change: () => void) => {
 export const useOneColumn = () =>
   useSyncExternalStore(watch, () => matchMedia(narrow).matches, () => false);
 
+/**
+ * Whether a name can be read on a card of half the width: each word whole, and all lines on the card.
+ * The numbers are those of .rule-item and .rule-open in today.css.
+ */
+function useFits(rule: RefObject<HTMLDivElement | null>) {
+  const [size, set] = useState({ room: 0, unit: 1, font: "", letter: 16 });
+  useLayoutEffect(() => {
+    const el = rule.current;
+    if (!el) return;
+    const measure = () => {
+      const all = getComputedStyle(el);
+      const words = getComputedStyle(el.querySelector(".rule-open") ?? el);
+      const handle = el.querySelector<HTMLElement>(".rule-handle")?.offsetWidth ?? 0;
+      const next = {
+        room: Math.floor((el.clientWidth - 74) / 2 - 4 - 2 - 16 - handle),
+        unit: Number.parseFloat(all.fontSize) / 17,
+        letter: Number.parseFloat(words.fontSize),
+        font: `${words.fontWeight} ${words.fontSize} ${words.fontFamily}`,
+      };
+      set((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+    };
+    measure();
+    let here = true;
+    document.fonts?.ready.then(() => here && measure());
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => {
+      here = false;
+      watch.disconnect();
+    };
+  });
+  return (title: string, height: number) => {
+    const pen = size.font && size.room >= 60 && document.createElement("canvas").getContext("2d");
+    if (!pen) return false;
+    pen.font = size.font;
+    const blank = pen.measureText(" ").width;
+    let lines = 1;
+    let at = 0;
+    for (const word of title.trim().split(/\s+/)) {
+      const wide = pen.measureText(word).width;
+      if (wide > size.room) return false;
+      if (at && at + blank + wide > size.room) {
+        lines++;
+        at = 0;
+      }
+      at += (at && blank) + wide;
+    }
+    // Under the name there is one line for the time, or two on a tall card.
+    const time = (height < 90 ? 1 : 2) * size.letter * 1.26;
+    return lines * size.letter * 1.25 + time + 14 <= height * size.unit + 1;
+  };
+}
+
 /** Gives the focus back to the handle, also when a save has it switched off, or it moved to another part of the day. */
 function backTo(id: string) {
   const go = () => {
     const now = document.activeElement;
     if (now && now !== document.body && !now.matches(":disabled")) return true;
-    const handle = document.querySelector<HTMLElement>(`[data-move-id="${id}"] .rule-handle`);
+    const handle =
+      document.querySelector<HTMLElement>(`[data-move-id="${id}"] .rule-handle`) ??
+      document.querySelector<HTMLElement>(`[data-more~="${id}"]`);
     if (!handle || handle.matches(":disabled")) return false;
     handle.focus();
     return true;
@@ -58,14 +114,14 @@ function backTo(id: string) {
   watch.observe(fields, { attributeFilter: ["disabled"] });
 }
 
-/** Moves one thing: drag by quarter hours, or press it (or Enter) and type the time. */
-function MoveHandle({ item, cal, move, lift, done, failed }: {
+/** Moves one thing: drag by quarter hours, or press it (or Enter) and type the time. In a list it only has the second way. */
+function MoveHandle({ item, cal, move, lift, report, listed }: {
   item: RuleItem;
   cal: Cal;
   move: Move;
   lift: (minutes: number) => void;
-  done: () => void;
-  failed: (stale: boolean) => void;
+  report: (what: Told) => void;
+  listed?: boolean;
 }) {
   const { run } = useFlow();
   const handle = useRef<HTMLButtonElement>(null);
@@ -74,19 +130,28 @@ function MoveHandle({ item, cal, move, lift, done, failed }: {
   function minutesOf(y: number) {
     const part = handle.current?.closest<HTMLElement>("[data-rule]");
     if (origin.current === null) return 0;
-    // Outside the drawn rule, for example in "Earlier today", an hour is 72 pixels long.
-    const hour = part ? (part.offsetHeight / Number(part.dataset.long)) * Number(part.dataset.hour) : 72;
+    if (!part) return 0;
+    const hour = (part.offsetHeight / Number(part.dataset.long)) * Number(part.dataset.hour);
     return Math.round(((y - origin.current) / hour) * 4) * 15;
+  }
+  /** Only a hand on the rule itself moves something. */
+  function outside(x: number, y: number) {
+    const day = handle.current?.closest(".rule-day");
+    const places = [day, handle.current?.closest(".rule-parts")];
+    return places.some((place) => {
+      const box = place?.getBoundingClientRect();
+      return box && (x < box.left || x > box.right || y < box.top || y > box.bottom);
+    });
   }
   const send = (start: number) =>
     move(item, start).catch((error) => {
       lift(0);
-      failed(reason(error) === "stale");
+      report(reason(error) === "stale" ? "stale" : null);
       throw error;
     });
   function finish() {
     edit(false);
-    done();
+    report("moved");
   }
   function cancel() {
     origin.current = null;
@@ -101,12 +166,12 @@ function MoveHandle({ item, cal, move, lift, done, failed }: {
           aria-expanded={editing}
           className="quiet-button day-handle rule-handle"
           onPointerDown={(e) => {
-            if (!e.isPrimary || e.button !== 0) return;
+            if (listed || !e.isPrimary || e.button !== 0) return;
             e.currentTarget.setPointerCapture(e.pointerId);
             origin.current = e.clientY;
           }}
           onPointerMove={(e) => {
-            if (origin.current !== null && e.isPrimary) lift(minutesOf(e.clientY));
+            if (origin.current !== null && e.isPrimary) lift(outside(e.clientX, e.clientY) ? 0 : minutesOf(e.clientY));
           }}
           onPointerCancel={cancel}
           onKeyDown={(e) => {
@@ -114,16 +179,27 @@ function MoveHandle({ item, cal, move, lift, done, failed }: {
           }}
           onPointerUp={(e) => {
             if (origin.current === null || !e.isPrimary) return;
-            const minutes = minutesOf(e.clientY);
+            const out = outside(e.clientX, e.clientY);
+            const minutes = out ? 0 : minutesOf(e.clientY);
             origin.current = null;
-            if (minutes) run(() => send(item.start + minutes * MINUTE), finish);
-            else {
+            if (minutes) {
+              let sent = false;
+              run(() => {
+                sent = true;
+                return send(item.start + minutes * MINUTE);
+              }, finish);
+              // Something else is being saved, so this did not go out.
+              if (!sent) lift(0);
+            } else if (out) {
+              lift(0);
+              report("back");
+            } else {
               lift(0);
               edit(!editing);
             }
           }}
           onClick={(e) => {
-            if (!e.detail) edit(!editing);
+            if (listed || !e.detail) edit(!editing);
           }}
         >
           <ChevronsUpDown size={17} aria-hidden="true" />
@@ -153,22 +229,29 @@ function MoveHandle({ item, cal, move, lift, done, failed }: {
   );
 }
 
-function Item({ item, cal, open, move, report, line, brief, style, className = "" }: {
+function Item({ item, cal, open, move, report, line, low, brief, half, listed, style, className = "" }: {
   item: RuleItem & { now?: boolean; over?: boolean; cut?: boolean };
   cal: Cal;
   open: (item: RuleItem) => void;
   move?: Move;
-  report: (what: "moved" | "stale" | null) => void;
+  report: (what: Told) => void;
   /** Room for one line of words only. */
   line: boolean;
+  /** Room for one line of the name, with the time under it. */
+  low?: boolean;
   /** No room to say where it comes from: only a screen reader says it. */
   brief?: boolean;
+  /** Half the width: the name, and only its first moment. */
+  half?: boolean;
+  /** One of the things behind "+1 more". */
+  listed?: boolean;
   style?: (minutes: number) => CSSProperties;
   className?: string;
 }) {
-  // The place under the pointer holds until the saved time arrives, so nothing jumps back in between.
-  const [lifted, lift] = useState({ start: item.start, minutes: 0 });
-  const minutes = lifted.start === item.start ? lifted.minutes : 0;
+  const { rows } = useFlow();
+  // The place under the pointer holds until the saved times are read again, and not a moment longer.
+  const [lifted, lift] = useState({ rows, minutes: 0 });
+  const minutes = lifted.rows === rows ? lifted.minutes : 0;
   const dates = words(cal.timeZone);
   const start = item.start + minutes * MINUTE;
   const range = dates.range(start, item.end + minutes * MINUTE);
@@ -178,6 +261,7 @@ function Item({ item, cal, open, move, report, line, brief, style, className = "
   const seen = brief ? state : [state, source].filter(Boolean).join(" · ");
   const said = [state, source].filter(Boolean).join(" · ") || "Planned";
   const today = range.startsWith("today ");
+  const short = line || half;
   return (
     <div
       className={"rule-item " + className}
@@ -185,6 +269,7 @@ function Item({ item, cal, open, move, report, line, brief, style, className = "
       data-kind={item.rest ? "rest" : item.kind}
       data-state={state ?? "planned"}
       data-line={line}
+      data-low={low}
       data-cut={item.cut}
       data-lifted={minutes !== 0}
       style={style?.(minutes)}
@@ -193,13 +278,13 @@ function Item({ item, cal, open, move, report, line, brief, style, className = "
         <Struck done={item.status === "done"}><bdi>{item.title}</bdi></Struck>{" "}
         <small>
           {/* The rule shows the time by its place. A screen reader always gets the whole time. */}
-          <span className={line && !minutes ? "sr-only" : undefined}>
+          <span className={short && !minutes ? "sr-only" : undefined}>
             {today && <span className="sr-only">today </span>}
             {today ? range.slice(6) : range}
           </span>
-          {seen && !line && <span aria-hidden="true"> · {seen}</span>}
+          {seen && !short && <span aria-hidden="true"> · {seen}</span>}
           <span className="sr-only"> · {said}</span>
-          {line && !minutes && <span aria-hidden="true">{state ?? dates.time(start)}</span>}
+          {short && !minutes && <span aria-hidden="true">{state ?? dates.time(start)}</span>}
         </small>
       </Button>
       {move && (
@@ -209,21 +294,75 @@ function Item({ item, cal, open, move, report, line, brief, style, className = "
           move={move}
           lift={(m) => {
             if (m) report(null);
-            lift({ start: item.start, minutes: m });
+            lift({ rows, minutes: m });
           }}
-          done={() => report("moved")}
-          failed={(stale) => report(stale ? "stale" : null)}
+          report={report}
+          listed={listed}
         />
       )}
     </div>
   );
 }
 
-function RulePart({ part, cal, live, item }: {
+/** "+1 more": what has no place of its own, with its name, its time and the same actions. */
+function More({ row, open, ...shared }: {
+  row: Part["more"][number];
+  cal: Cal;
+  open: (item: RuleItem) => void;
+  move?: Move;
+  report: (what: Told) => void;
+}) {
+  const [shown, show] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const left = useRef(false);
+  return (
+    <Popover open={shown} onOpenChange={show}>
+      <PopoverTrigger asChild>
+        <Button
+          ref={button}
+          className="quiet-button rule-more"
+          data-more={row.items.map((i) => i.id).join(" ")}
+          style={{ top: long(row.top), height: long(row.height), "--lane": row.lane, "--lanes": row.lanes } as CSSProperties}
+        >
+          +{row.items.length} more<span className="sr-only"> at this time</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        aria-label="Also at this time"
+        className="rule-list"
+        onCloseAutoFocus={(e) => {
+          // The editor has the focus now. It gives it back to this button.
+          if (left.current) e.preventDefault();
+          left.current = false;
+        }}
+      >
+        {row.items.map((i) => (
+          <Item
+            key={i.id}
+            item={i}
+            line={false}
+            listed
+            open={(item) => {
+              left.current = true;
+              button.current?.focus();
+              show(false);
+              open(item);
+            }}
+            {...shared}
+          />
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function RulePart({ part, cal, live, item, more }: {
   part: Part;
   cal: Cal;
   live: boolean;
   item: (placed: Part["placed"][number]) => ReactNode;
+  more: (row: Part["more"][number]) => ReactNode;
 }) {
   const dates = words(cal.timeZone);
   const freeUntil = (ms: number) => (
@@ -243,8 +382,8 @@ function RulePart({ part, cal, live, item }: {
             {mark.hour && <b>{hourName(dates.time(mark.at))}</b>}
           </span>
         ))}
-        {part.placed.map((p) => (
-          <span key={p.id} className="rule-inlay" style={{ top: long(p.from), height: long(Math.max(2, p.long)) }} />
+        {[...part.placed, ...part.more.flatMap((m) => m.items)].map((p) => (
+          <span key={p.id} className="rule-inlay" data-strip={p.strip} style={{ top: long(p.from), height: long(Math.max(2, p.long)) }} />
         ))}
       </div>
       {part.free.map((f) => (
@@ -253,6 +392,7 @@ function RulePart({ part, cal, live, item }: {
         </div>
       ))}
       {part.placed.map(item)}
+      {part.more.map(more)}
       {part.now !== undefined && (
         <div className="rule-now" style={{ top: long(part.now) }}>
           <i aria-hidden="true" />
@@ -283,31 +423,36 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   const { failure } = useFlow();
   const now = useClock();
   const [since] = useState(Date.now);
-  const [told, report] = useState<"moved" | "stale" | null>(null);
+  const [told, report] = useState<Told>(null);
   const column = useOneColumn();
   const split = inParts ?? column;
-  const { parts, earlier } = ruleDay({ cal, day, items, now, since, inParts: split });
+  const places = useRef<HTMLDivElement>(null);
+  const fits = useFits(places);
+  const { parts, earlier } = ruleDay({ cal, day, items, now, since, inParts: split, fits });
   const live = cal.date(since) === day;
   const shared = { cal, open, move, report };
+  const hint = move && items.length > 0 && (
+    <small className="rule-hint">
+      Drag <ChevronsUpDown size={14} aria-hidden="true" /><span className="sr-only">Move</span> by 15 minutes, or tap it to choose a time.
+    </small>
+  );
+  const before = earlier.length > 0 && (
+    <Fold label="Earlier today">
+      {earlier.map((e) => (
+        <Item key={e.id} item={{ ...e, over: true }} line={false} listed className="rule-earlier" {...shared} />
+      ))}
+    </Fold>
+  );
   return (
     <div className="rule-day" data-parts={split}>
-      {move && items.length > 0 && (
-        <small className="rule-hint">
-          Drag <ChevronsUpDown size={14} aria-hidden="true" /><span className="sr-only">Move</span> by 15 minutes, or tap it to choose a time.
-        </small>
-      )}
+      {!split && hint}
       {told === "stale" && failure === "stale" && (
         <p role="alert">The time changed in another tab. Reload to see the new time.</p>
       )}
       {told === "moved" && !failure && <output>Time moved.</output>}
-      {earlier.length > 0 && (
-        <Fold label="Earlier today">
-          {earlier.map((e) => (
-            <Item key={e.id} item={{ ...e, over: true }} line={false} className="rule-earlier" {...shared} />
-          ))}
-        </Fold>
-      )}
-      <div className="rule-parts">
+      {told === "back" && !failure && <output>Not moved. You let go outside the day.</output>}
+      {!split && before}
+      <div className="rule-parts" ref={places}>
         {parts.map((part) => (
           <div key={part.name ?? "day"} className="rule-part">
             {part.name && <h3>{part.name}</h3>}
@@ -315,11 +460,14 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
               part={part}
               cal={cal}
               live={live}
+              more={(row) => <More key={row.items[0].id} row={row} {...shared} />}
               item={(p) => (
                 <Item
                   key={p.id}
                   item={p}
-                  line={p.height < 50}
+                  line={p.lanes === 1 && p.height < 50}
+                  low={p.lanes === 1 && p.height >= 50 && p.height < 72}
+                  half={p.lanes > 1 && p.height < 90}
                   brief={p.height < 72 || p.lanes > 1}
                   style={(minutes) => ({
                     top: long(p.top + (minutes / 60) * part.scale),
@@ -334,6 +482,9 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
           </div>
         ))}
       </div>
+      {/* In one column the day itself comes first. */}
+      {split && before}
+      {split && hint}
     </div>
   );
 }

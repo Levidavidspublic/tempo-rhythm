@@ -203,7 +203,7 @@
   display: flex;
   align-items: center;
   gap: 18px;
-  margin-block: 10px 6px;
+  margin-block: 4px 2px;
 }
 .tf[data-tempo-flow] .coach-says .mascot {
   width: 62px;
@@ -292,7 +292,67 @@
 .tf[data-tempo-flow] .day-start p {
   line-height: 1.4;
 }
-.tf[data-tempo-flow] :is(.today-main, .today-rest) form.line {
+/* What is folded away is named on one row. What is open has the whole width. */
+.tf[data-tempo-flow] .today-folds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.tf[data-tempo-flow] .today-folds > [data-state="open"] {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+/* Quick add is one line to write on. Its label is above the edge of the line: heard, not seen. */
+.tf[data-tempo-flow] .today-main > form.line {
+  align-items: center;
+  gap: 0 8px;
+  padding: 0;
+  border: 0;
+  border-block-end: 1px solid var(--tp-line-control);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .today-main > form.line::before {
+  content: "+" / "";
+  width: 21px;
+  margin-inline-end: 7px;
+  text-align: center;
+  font: 400 1.4em / 1 var(--tp-font-sans);
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .today-main > form.line > label {
+  display: flex;
+  flex: 1 1 8rem;
+  height: 44px;
+  min-width: 0;
+  justify-content: flex-end;
+  overflow: clip;
+}
+.tf[data-tempo-flow] .today-main > form.line input {
+  flex: none;
+  height: 44px;
+  min-height: 0;
+  padding-inline: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .today-main > form.line input:focus-visible {
+  outline-offset: -2px;
+}
+.tf[data-tempo-flow] .today-main > form.line > button:not(.primary) {
+  color: var(--tp-accent);
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .today-main > form.line > div.line {
+  order: 3;
+  flex-basis: 100%;
+}
+.tf[data-tempo-flow] .today-rest form.line {
   padding: 8px 8px 12px 14px;
   border: 1px solid var(--tp-line);
   border-radius: 12px;
@@ -471,6 +531,14 @@
   border-radius: 2px;
   background: var(--tp-accent);
 }
+/* Things at the same time have their lengths beside each other. */
+.tf[data-tempo-flow] .rule-inlay[data-strip="1"] {
+  inset-inline-start: 67px;
+}
+.tf[data-tempo-flow] .rule-inlay[data-strip="2"] {
+  inset-inline-start: 71px;
+  width: 2px;
+}
 .tf[data-tempo-flow] .rule-item {
   display: flex;
   min-width: 0;
@@ -479,12 +547,28 @@
   background: var(--tp-input);
   box-shadow: var(--tp-shadow-card);
 }
-.tf[data-tempo-flow] .rule .rule-item {
+.tf[data-tempo-flow] .rule :is(.rule-item, .rule-more) {
   --free: calc(100% - 74px);
   position: absolute;
   z-index: 1;
   inset-inline-start: calc(74px + var(--free) * var(--lane) / var(--lanes));
   width: calc(var(--free) / var(--lanes) - 4px);
+}
+.tf[data-tempo-flow] .rule-more {
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 0 12px;
+  font: 600 0.94em / 1.25 var(--tp-font-sans);
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .rule-list {
+  display: grid;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 10px;
+}
+.tf[data-tempo-flow] .rule-list .rule-item {
+  min-height: 52px;
 }
 .tf[data-tempo-flow] .rule-earlier {
   margin-block-start: 6px;
@@ -533,7 +617,10 @@
   gap: 8px;
   padding-block: 0;
 }
-.tf[data-tempo-flow] [data-line="true"] .rule-open > .struck {
+.tf[data-tempo-flow] [data-low="true"] .rule-open > .struck {
+  display: block;
+}
+.tf[data-tempo-flow] :is([data-line="true"], [data-low="true"]) .rule-open > .struck {
   min-width: 0;
   overflow: clip;
   overflow-clip-margin: 4px;
@@ -640,10 +727,10 @@
   }
   .tf[data-tempo-flow][data-screen="today"] .page-head {
     grid-row: 1;
-    padding-block-start: 18px;
+    padding-block-start: 12px;
   }
   .tf[data-tempo-flow][data-screen="today"] .day-mood {
-    inset-block-start: 24px;
+    inset-block-start: 18px;
     inset-inline-end: 422px;
   }
   .tf[data-tempo-flow] .today-main {
@@ -673,10 +760,25 @@
 }
 @media (max-width: 1179px) {
   .tf[data-tempo-flow] .today-day {
-    padding-block-start: var(--tp-space-6);
+    padding-block-start: 0;
+  }
+  /* The day comes soon after the three things. How to move something is said under it. */
+  .tf[data-tempo-flow] .today-main {
+    gap: 8px;
+  }
+  .tf[data-tempo-flow] :is(.today-day, .rule-part) {
+    gap: 8px;
   }
 }
 @media (max-width: 640px) {
+  /* The three rows say it by themselves here, as in the drawing. A screen reader still hears it. */
+  .tf[data-tempo-flow] .today-three > h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .tf[data-tempo-flow][data-screen="today"] .day-mood {
     inset-block-start: 12px;
     inset-inline-end: 8px;

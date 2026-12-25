@@ -8,7 +8,8 @@ export type WordInput = {
   time: (ms: number) => string;
   small: boolean;
   mood: number | null;
-  allDone: boolean;
+  /** How many things are finished, when nothing is open any more. */
+  done: number;
   focused?: boolean;
   next?: {
     id: string;
@@ -44,13 +45,16 @@ function reason(next: NonNullable<WordInput["next"]>, time: WordInput["time"], n
 }
 
 /** One or two sentences with a reason, made from what the app already knows. No model is asked. */
-export function coachWord({ now, time, small, mood, allDone, focused, next, items, idea }: WordInput): string {
+export function coachWord({ now, time, small, mood, done, focused, next, items, idea }: WordInput): string {
   const feeling = mood ? feelings[mood - 1].toLowerCase() : null;
   if (small)
     return `One small step is enough today${feeling ? `, because you feel ${feeling}` : ""}. ` +
       (next ? `Begin with ${named(next.title)}, and stop there if you like.` : "Take one slow breath first.");
   if (next && focused) return `You are on ${named(next.title)} now. Everything else can wait, because one thing at a time is enough.`;
-  if (allDone) return "You finished your three things. You can stop here, because the rest can wait.";
+  if (done) {
+    const what = done === 1 ? "You did it" : `You finished ${done === 3 ? "your three" : (numbers[done] ?? done)} things`;
+    return `${what}. You can stop here, because the rest can wait.`;
+  }
   if (idea && (!next || idea.taskId === next.id)) {
     const why = idea.why?.trim().split(/(?<=[.?!])\s+/)[0] || "There is room for it.";
     return `${named(idea.title)} could start at ${time(idea.start)}, if you say yes. ${why}`;
