@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 19:49  STATE building
+UPDATED 2026-12-25 19:53  STATE building
 CREDITS 5274 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 19:08); the bought 20000 untouched.
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -15,7 +15,7 @@ BRANCHES
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
   cloud/speed          7b034374 MERGED by the server lead (5b1fcb60)
   cloud/rooms-tabs     193b3f56 built (Codex gpt-6.3-astra), review by Claude Opus 5.6 and my walk running  try 1 of 3
-  cloud/updates-small  points 1, 3 and 4 building (Codex gpt-6.3-astra), 2 and 5 after agents-b-keep because it holds Jobs.tsx  try 1 of 3
+  cloud/updates-small  fa5fadca points 1, 3 and 4 built (Codex gpt-6.3-astra), review by Claude Opus 5.6 and my walk running; 2 and 5 after agents-b-keep  try 1 of 3
   fix/tempo-fast-checks  b094acf7 MERGED by the server lead (b4d702c6)
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
@@ -68,6 +68,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+19:53 updates-small built at fa5fadca, points 1, 3 and 4: point 1 was repaired already (without the wait of the step 20 of 20 tries were out of order, with it none); a rest status written again keeps its first time; an answer before the first tick gives one "done" update, once. 20261227140000_updates-small.sql with its undo, one trigger and one function, no row changed; 247 tests, SQL 109, walk of updates and rooms 68 PASS 0 FAIL (the builder's own numbers). Six old expectations in updates-wave3.sql changed with point 4, the reviewer looks at each
+19:53 WALK rooms-tabs at 193b3f56: rooms exit 0, 96 s, 46 PASS 0 FAIL
 19:49 rooms-tabs built at 193b3f56: the cause is proven, the second tab loaded the room between the approval and the receipt and then stopped looking; now it looks on until the receipt, an error or one minute; a new walk step holds the receipt back on purpose; 29 lines in, 5 out, 161 tests, walk of rooms 46 PASS 0 FAIL (the builder's own numbers). NeedsYou.tsx has the same silence, not in the row and not touched
 19:40 started: rooms-tabs, and updates-small with its points 1, 3 and 4. AgentMap.tsx is in both agents-b-keep (one sentence) and updates-small, so updates-small touches only the lines about "Resting since" there
 17:35 looked at the wave of 17:33: no new row and no answer yet, fix/tempo-dose-small is in its round 2. Nothing ran here
