@@ -650,7 +650,8 @@ export const steps: AreaStep[] = [
       await page.waitForTimeout(500);
       await expect(page.getByRole("heading", { name: "Keep what is right" })).toHaveCount(0);
       await expect(box).toHaveValue("- Draft later");
-      if (w.width !== 1280) return;
+      // What stands in the boxes stays there for the next step too, so this one empties them.
+      if (w.width !== 1280) return box.fill("");
       // Half a minute without an answer: it stops by itself. Once is enough.
       await hook(w, "check", "hold");
       await w.button("Show me the list").click();
