@@ -2,6 +2,7 @@
 // The rules live in SQL: insforge/migrations/20261224170100_access-functions.sql. It checks the admin again itself.
 import "../../../ai/fakes/access";
 import { makeAgentUser } from "../../../access/agent";
+import { goneTicket, removeUser } from "../../../access/delete";
 import { hashPassword, usablePassword } from "../../../access/password";
 import { normalizeSignInEmail } from "../../../email-link-sign-in";
 import { fail, validId } from "../../../insforge/flow/contract";
@@ -20,10 +21,14 @@ const fields: Record<string, readonly string[]> = {
   agent_switch: ["id", "on", "limitUsd"],
   agent_visits: [],
   agent_reset_data: ["id"],
+  // Before a person deletes their own account: may they, and the ticket to look with if the answer gets lost.
+  delete_ask: [],
+  delete_me: [],
+  delete_person: ["id"],
 };
 
 export const makeAccess =
-  (makeUser = makeAgentUser): AreaHandler =>
+  (makeUser = makeAgentUser, remove = removeUser): AreaHandler =>
   async ({ u, op, input, db }) => {
     if (!Object.hasOwn(fields, op)) return fail("validation");
     const a: Input = Object.fromEntries(fields[op].filter((key) => input[key] != null).map((key) => [key, input[key]]));
@@ -31,6 +36,17 @@ export const makeAccess =
     if ("email" in a) {
       a.email = typeof a.email === "string" ? normalizeSignInEmail(a.email) : null;
       if (!a.email) return fail("validation");
+    }
+    if (op === "delete_ask" || op === "delete_me") {
+      // The session says whose account it is. A request that names anyone, even its own sender, is refused whole.
+      if (Object.keys(input).length) return fail("validation");
+      await flowSql(db, "flow_access", u, "delete_me", {});
+      return op === "delete_ask" ? { ticket: goneTicket(u) } : { state: await remove(u, db) };
+    }
+    if (op === "delete_person") {
+      if (!("id" in a)) return fail("validation");
+      const { gone } = await flowSql(db, "flow_access", u, op, a);
+      return { state: gone === true ? "deleted" : await remove(a.id as string, db) };
     }
     if (op !== "agent_set_password") return flowSql(db, "flow_access", u, op, a);
 

@@ -37,6 +37,14 @@ export type Visit = {
   costUsd: number;
 };
 
+/** Was an account deleted? `unsure`: nobody can say yet. Only `deleted` was read back from the database. */
+export type Gone = "deleted" | "here" | "unsure";
+/** Carries the ticket of someone who asks that about their own account. */
+export const GONE_HEADER = "x-tempo-gone";
+
 /** `flowAreas` in contract.ts is frozen and does not name this area yet. */
-export const callAccess = <T = Record<string, unknown>>(op: string, input: Record<string, unknown> = {}) =>
-  callFlow<T>("access" as FlowArea, op, input);
+export const callAccess = <T = Record<string, unknown>>(
+  op: string,
+  input: Record<string, unknown> = {},
+  send?: typeof fetch
+) => callFlow<T>("access" as FlowArea, op, input, send);
