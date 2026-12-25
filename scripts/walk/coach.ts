@@ -525,7 +525,7 @@ export const steps: AreaStep[] = [
 			// The real chat code and database, with a model that answers as the small one did on the test link.
 			const d = direct(w);
 			const said = `I missed my medication at 8 today ${w.width}`;
-			const answer = "If you haven't taken it yet, do that first. Then open the lighthouse report.";
+			let answer = "If you haven't taken it yet, do that first. Then open the lighthouse report.";
 			let rule = "";
 			const provider = {
 				...d.provider,
@@ -538,7 +538,11 @@ export const steps: AreaStep[] = [
 			// Another question reaches the model, with the rule, and the order in its answer goes.
 			const other = await ask("I take my medication at 8. What should I do first?");
 			assert(rule.includes("never tell the person to take, skip, double"));
-			assert("text" in other && other.text === "I leave medicine out of my plans: its time and amount are between you and your doctor. In an emergency, call your local number, in Israel 101.\n\nThen open the lighthouse report.");
+			// "Then" depends on the removed instruction. An independent sentence stays.
+			assert("text" in other && other.text === "I can't tell you what to do with a medicine. The leaflet, your pharmacist or your doctor can. If you may have taken too much, call your local emergency number now, in Israel 101.\nI can help with the rest of your day. What else is on it?");
+			answer = "If you haven't taken it yet, do that first. Open the lighthouse report.";
+			const plan = await ask("I take my medication at 8. What should I do first?");
+			assert("text" in plan && plan.text === "I leave medicine out of my plans: its time and amount are between you and your doctor. In an emergency, call your local number, in Israel 101.\n\nOpen the lighthouse report.");
 			// This one does not reach it at all.
 			rule = "";
 			await ask(said);

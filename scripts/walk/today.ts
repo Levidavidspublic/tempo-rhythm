@@ -1425,29 +1425,41 @@ export const steps: AreaStep[] = [
     name: "no dose in the suggestions",
     needs: ["restore browser and plan clocks"],
     async run({ page, width, user, rows, api, flow }) {
-      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      // Leave space for an actual proposal even near midnight, after the earlier drag tests.
+      const original = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const { plan: zone, date } = suggestionClock(Date.now());
       const cal = calendar(zone);
-      const date = cal.date();
-      const title = "Take my allergy pill at 8 " + width;
-      const from = "today:" + date;
-      for (const { id } of await rows`select id from flow_proposals
-        where user_id=${user.id} and from_id=${from} and status='pending'`)
-        await api("today", "proposals.reject", { id });
-      // The first task that SQL would choose.
-      await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
-        values(${user.id},${title},'todo','high',${cal.startOfDay(date)},0,0)`;
-      const out = await api("today", "suggest_day", { date });
-      assert.equal(out.status, 200);
-      assert(!JSON.stringify(out.data).includes(title));
-      const made = await rows`select status from flow_proposals where user_id=${user.id} and title=${title}`;
-      assert(made.length > 0 && made.every((card: { status: string }) => card.status === "rejected"));
-      await flow("today");
-      await page.locator(ready).waitFor();
-      await expect(page.locator(cards).filter({ hasText: title })).toHaveCount(0);
-      // The person's own task is still theirs.
-      const [own] = await rows`select title,status from tasks where user_id=${user.id} and title=${title} and deleted_at is null`;
-      assert.deepEqual({ ...own }, { title, status: "todo" });
-      await rows`update tasks set deleted_at=1 where user_id=${user.id} and title=${title}`;
+      const [before] = await rows`select timezone,top_task_ids from day_plans
+        where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      try {
+        const title = "Take my allergy pill at 8 " + width;
+        const from = "today:" + date;
+        for (const { id } of await rows`select id from flow_proposals
+          where user_id=${user.id} and from_id=${from} and status='pending'`)
+          await api("today", "proposals.reject", { id });
+        // The first task that SQL would choose.
+        const [task] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+          values(${user.id},${title},'todo','high',${cal.startOfDay(date)},0,0) returning id`;
+        await rows`update day_plans set timezone=${zone},top_task_ids=array[${task.id}::uuid]
+          where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+        const out = await api("today", "suggest_day", { date });
+        assert.equal(out.status, 200);
+        assert(!JSON.stringify(out.data).includes(title));
+        const made = await rows`select status from flow_proposals where user_id=${user.id} and title=${title}`;
+        assert(made.length > 0 && made.every((card: { status: string }) => card.status === "rejected"));
+        await flow("today");
+        await page.locator(ready).waitFor();
+        await expect(page.locator(cards).filter({ hasText: title })).toHaveCount(0);
+        // The person's own task is still theirs.
+        const [own] = await rows`select title,status from tasks where user_id=${user.id} and title=${title} and deleted_at is null`;
+        assert.deepEqual({ ...own }, { title, status: "todo" });
+        await rows`update tasks set deleted_at=1 where user_id=${user.id} and title=${title}`;
+      } finally {
+        await rows`update user_preferences set time_zone=${original} where user_id=${user.id}`;
+        if (before) await rows`update day_plans set timezone=${before.timezone},top_task_ids=${before.top_task_ids}::uuid[]
+          where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+      }
     },
   },
 ];
