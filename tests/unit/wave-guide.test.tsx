@@ -452,6 +452,11 @@ describe("the guide in a browser", () => {
         let looks=0,now=0;
         function frame(color:string,reset=false){
           c.fillStyle=color;c.fillRect(80,60,480,240);
+          // Late camera feed with a stationary background and a moving face.
+          if(delay && (color==="navy"||color==="orange")){
+            c.fillStyle="lightgrey";c.fillRect(80,60,480,240);
+            c.fillStyle=color;c.beginPath();c.arc(color==="navy"?250:300,170,60,0,Math.PI*2);c.fill();
+          }
           now+=500;
           if(changes.sample(form,reset,now)){
             looks++;
@@ -532,7 +537,12 @@ describe("the guide in a browser", () => {
         draw(name);
         sample();
       }
-      out.push(settle());
+      for(let i=0;i<12;i++){
+        draw("Lee");
+        if(i%2)c.fillRect(253,130,2,23);
+        sample();
+      }
+      out.push(count);
       for (const y of [10, 30, 55]) {
         draw("Lee", y);
         sample();
