@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
-import { ChatArtifactView } from "./ChatArtifact";
+import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
@@ -21,6 +21,7 @@ export type CoachTools = {
   tools: (unread: boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
   storageError: boolean;
+  actionSaved?: boolean;
 };
 
 const effort = { fast: "Quick", think: "Think", super: "Think deeply" };
@@ -227,7 +228,7 @@ export function CoachThread({
                 </p>
                 {turn.role === "assistant" && (
                   <>
-                    {turn.artifact && <ChatArtifactView artifact={turn.artifact} />}
+                    {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     <div className="coach-used">
                       <span>
                         {[
@@ -251,6 +252,7 @@ export function CoachThread({
         <UploadChips uploads={props.uploads ?? []} />
       </div>
       {below && !panel && <Button className="coach-below" onClick={bottom}>New answer below</Button>}
+      {coach.actionSaved && <output>Action saved.</output>}
       {phase && <output aria-live="polite">{phase}</output>}
       {props.error && (
         <div className="line" role="alert">
@@ -337,6 +339,7 @@ export function CoachThread({
               type="submit"
               aria-label="Send"
               disabled={!canSend}
+              disabledReason={mock ? "Chat is off in practice." : draft ? "Finish drafting first." : !input.trim() ? "Write a message first." : undefined}
             >
               <ArrowUp />
             </Button>

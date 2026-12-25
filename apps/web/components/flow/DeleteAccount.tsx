@@ -190,14 +190,14 @@ export function DeletePerson({
 }
 
 /** The last page. By now the Workspace is gone, so nothing writes a draft after this. */
-export function AccountDeleted() {
+export function AccountDeleted({ id }: { id: string }) {
   const theme = useZenTheme();
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    forgetPerson();
+    forgetPerson(id);
     void stopMessages();
     title.current?.focus();
-  }, []);
+  }, [id]);
   return (
     <div data-tempo-flow="" data-zen-theme={theme} className="tf auth" lang="en" dir="ltr">
       <main>

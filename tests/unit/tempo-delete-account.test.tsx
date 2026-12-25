@@ -627,10 +627,10 @@ test("nothing of a person stays in the browser's storage, only how the device lo
     };
   };
   const tab = store({ "tempo:flow:tab:v1": "draft", "tempo:tasks:draft": "x", "tempo:brain-dump:session": "y" });
-  const browser = store({ "tempo-theme": "dark", "chat-name:1": "Private", "tempo-text-size": "l", later: "new key" });
+  const browser = store({ "tempo-theme": "dark", "chat-name:1": "Private", "tempo-text-size": "l", later: "new key", [`tempo:flow:sign-out:${id}`]: "1", [`tempo:flow:sign-out:${other}`]: "2" });
   const broken = { get length(): number { throw Error("off"); }, key: () => null, removeItem: () => {} };
-  forgetPerson(() => [broken, tab, browser]);
-  expect([...tab.map.keys(), ...browser.map.keys()]).toEqual(["tempo-theme", "tempo-text-size"]);
+  forgetPerson(id, () => [broken, tab, browser]);
+  expect([...tab.map.keys(), ...browser.map.keys()]).toEqual(["tempo-theme", "tempo-text-size", `tempo:flow:sign-out:${other}`]);
 });
 
 describe("a job whose person goes in the middle", () => {

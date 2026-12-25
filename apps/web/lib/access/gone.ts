@@ -160,10 +160,11 @@ export async function isGone(id = ownTicket().id) {
 }
 
 /** For a tab that lands on the sign-in page: the person's words go when the account is gone, and stay when it is not. */
-export async function clearIfGone(stores?: Parameters<typeof forgetPerson>[0]) {
-  if (!(await isGone())) return;
+export async function clearIfGone(stores?: Parameters<typeof forgetPerson>[1]) {
+  const { id } = ownTicket();
+  if (!id || !(await isGone(id))) return;
   notes.drop(OWN);
-  forgetPerson(stores);
+  forgetPerson(id, stores);
 }
 
 const NEWS = "tempo:account-gone";
@@ -204,12 +205,22 @@ const LOOKS: ReadonlySet<string> = new Set([
   LANG_STORAGE_KEY,
 ]);
 
-/** Everything the app kept in this tab and this browser goes, whatever it is called. New keys are covered too. */
-export function forgetPerson(stores: () => Pick<Storage, "length" | "key" | "removeItem">[] = browserStores) {
+/** What Auth.tsx leaves for a sleeping tab when somebody signs out: an id and a time, no words. */
+const SIGNED_OUT = "tempo:flow:sign-out:";
+
+/**
+ * Everything the app kept in this tab and this browser goes, whatever it is called. New keys are covered too.
+ * Only the sign-out notes of other people stay: their own tabs still have to read them.
+ */
+export function forgetPerson(
+  id: string,
+  stores: () => Pick<Storage, "length" | "key" | "removeItem">[] = browserStores
+) {
+  const stays = (key: string) => LOOKS.has(key) || (key.startsWith(SIGNED_OUT) && key !== SIGNED_OUT + id);
   for (const store of stores())
     try {
       const keys = Array.from({ length: store.length }, (_, i) => store.key(i));
-      for (const key of keys) if (key !== null && !LOOKS.has(key)) store.removeItem(key);
+      for (const key of keys) if (key !== null && !stays(key)) store.removeItem(key);
     } catch {
       // Storage that is switched off keeps nothing.
     }

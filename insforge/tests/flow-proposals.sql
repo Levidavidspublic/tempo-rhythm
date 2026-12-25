@@ -244,8 +244,13 @@ begin
   perform pg_temp.ok((select bool_and(not has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute'))
     from pg_proc where pronamespace='public'::regnamespace and (proname like 'flow_proposal%' or proname in
     ('flow_today','flow_capture','flow_pages','flow_coach','flow_reach','flow_jobs'))), 'server only');
-  perform pg_temp.ok((select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in
+  perform pg_temp.ok((select count(distinct proname) from pg_proc where pronamespace='public'::regnamespace and proname in
     ('flow_today','flow_capture','flow_pages','flow_coach','flow_reach','flow_jobs')) = 6, 'six area functions');
+  perform pg_temp.ok((select bool_and(not has_function_privilege(grantee, signature, 'execute'))
+    from (values ('public'), ('anon'), ('authenticated')) roles(grantee)
+    cross join (values ('public.flow_pages(uuid,text,jsonb)'::regprocedure),
+                       ('public.flow_pages(uuid,text,jsonb,text)'::regprocedure)) pages(signature)),
+    'both flow_pages signatures are server only');
   perform pg_temp.ok(public.flow_today(current_setting('test.a')::uuid,'nope','{}') = '{"error":"validation"}', 'empty area function');
 end $$;
 rollback;

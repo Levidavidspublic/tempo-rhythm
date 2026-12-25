@@ -749,6 +749,21 @@ async function main() {
 		const kept = question.getByRole("button", { name: "Keep my account" });
 		const opener = leaver.getByRole("button", { name: "Delete my account", exact: true });
 		let theirs: Record<string, string> = {};
+		// Somebody else in the same browser, whose tab stays open.
+		const guest = await leaver.context().newPage();
+		made.push(guest);
+		keep.add(guest);
+		const elsewhere = `tempo:flow:sign-out:${crypto.randomUUID()}`;
+		await step("another person's tab in the same browser", guest, async () => {
+			const user = await local.add(mail("guest"));
+			await db`update account_gate set approval_status='approved' where user_id=${user.id}`;
+			await code(guest, user.email, "/sign-in");
+			await named(guest, "Guest");
+			await drafts(guest);
+			// A note that a third person signed out here.
+			await guest.evaluate((key) => localStorage.setItem(key, "1"), elsewhere);
+			await guest.context().clearCookies();
+		});
 		await step("delete my account is two steps from the menu", leaver, async () => {
 			await code(leaver, gone.email, "/sign-in");
 			await named(leaver, "Leaver");
@@ -761,12 +776,18 @@ async function main() {
 			await code(device, gone.email, "/sign-in");
 			await device.locator(".tf[data-screen=today]").waitFor();
 			await drafts(device);
-			const menu = leaver.getByRole("navigation", { name: width === 390 ? "Main" : "More" }).filter({ visible: true }).first();
-			await menu.getByRole("button", { name: width === 390 ? "More" : "Settings", exact: true }).click();
+			// The way a person takes. On a phone the menu is behind More.
+			if (width === 390) {
+				await leaver.locator(".topbar").getByRole("button", { name: "More", exact: true }).click();
+				await leaver.getByRole("dialog").getByRole("button", { name: "Settings", exact: true }).click();
+			} else await leaver.locator(".rail").getByRole("button", { name: "Settings", exact: true }).click();
+			await expect(leaver).toHaveURL(beta + "/settings");
 			// A tile on Settings has its arrow in its name.
 			await leaver.locator(".content").getByRole("button", { name: /^Privacy( ›)?$/ }).click();
 			await opener.waitFor();
 			await expect(leaver).toHaveURL(beta + "/settings/privacy");
+			await opener.scrollIntoViewIfNeeded();
+			await shot(leaver, "path-own");
 		});
 		await step("one question, and the focus is on keeping", leaver, async () => {
 			// By keyboard, to the button and back.
@@ -884,8 +905,13 @@ async function main() {
 			await twin.getByRole("heading", { name: "Your account is deleted." }).waitFor();
 			for (const page of [leaver, twin]) {
 				const left = await page.evaluate(() => [...Object.keys(sessionStorage), ...Object.keys(localStorage)]);
-				assert.deepEqual(left.filter((key) => !["tempo-theme", "tempo-dyslexia", "tempo-text-size", "tempo-lang"].includes(key)), []);
+				assert.deepEqual(left.filter((key) => !["tempo-theme", "tempo-dyslexia", "tempo-text-size", "tempo-lang"].includes(key)), [elsewhere]);
 			}
+			// The other person's tab heard it too, and it is not about them.
+			assert(await words(guest));
+			assert.equal(await guest.getByText("Your account is deleted.").count(), 0);
+			await expect(composer(guest)).toHaveValue("Nobody else may read this");
+			keep.delete(guest);
 			await shot(leaver, "done-light");
 			await leaver.locator(".tf").evaluate((node) => node.setAttribute("data-zen-theme", "dark"));
 			await shot(leaver, "done-dark");
@@ -954,6 +980,8 @@ async function main() {
 			await refused(removed, "/api/flow/access", "delete_person", { id: boss.id });
 			await refused(admin, "/api/flow/access", "delete_person", { id: boss.id });
 			await approvals();
+			await button(admin, `Delete ${email}`).scrollIntoViewIfNeeded();
+			await shot(admin, "path-admin");
 			await button(admin, `Delete ${email}`).click();
 			const ask = admin.getByRole("alertdialog", { name: "Delete this account?" });
 			await expect(ask).toContainText(email);
@@ -969,6 +997,9 @@ async function main() {
 			assert.deepEqual(await deleted(admin, id, true), { status: 200, data: { state: "deleted" } });
 			// Their open tab was told nothing. It finds out when they come back to it, and keeps none of their words.
 			assert(await removed.evaluate(() => JSON.stringify(sessionStorage).includes("Nobody else may read this")));
+			// A sign-out from another tab arrives as well. It says less, and does not hide what happened.
+			await removed.evaluate((who) => new BroadcastChannel("tempo:flow:sign-out").postMessage(who), id);
+			await removed.getByText("We couldn’t verify access.").waitFor();
 			await removed.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 			await removed.getByRole("heading", { name: "Your account is deleted." }).waitFor();
 			assert.deepEqual(await removed.evaluate(() => Object.keys(sessionStorage)), []);

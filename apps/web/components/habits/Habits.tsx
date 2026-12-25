@@ -214,6 +214,16 @@ function Practice() {
   return <Overview simple data={{day,items,removed:[],mood:null,keep:null,seen:null,blocks:[]}} record={record} />;
 }
 
+/** A broken answer counts as no answer: the screen says so and offers to load again. */
+function whole(next: Journal) {
+  const named = (id: unknown, words: unknown) => typeof id === "string" && !!id && typeof words === "string";
+  const sound = Array.isArray(next?.items) && Array.isArray(next.removed) && Array.isArray(next.blocks) &&
+    next.items.every((h) => named(h?.id, h?.name) && h.history && typeof h.history === "object") &&
+    next.removed.every((h) => named(h?.id, h?.name)) && next.blocks.every((b) => named(b?.id, b?.title));
+  if (!sound) throw new Error("Broken answer");
+  return next;
+}
+
 function JournalScreen() {
   const { rows, screen, uid } = useFlow();
   const [data, set] = useState<Journal>();
@@ -227,7 +237,7 @@ function JournalScreen() {
   const refresh = useCallback(async (touched?: string, at?: Tap) => {
     const n = ++sequence.current;
     try {
-      const next = await request<Journal>("list");
+      const next = whole(await request<Journal>("list"));
       if (touched && at) remember(tabSessionStore(), next, touched, at);
       if (sequence.current !== n) return;
       latest.current = next;
