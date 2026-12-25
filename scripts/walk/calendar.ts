@@ -1588,10 +1588,9 @@ for (const [i, kind] of [
 				}
 				const notice =
 					"This was removed in the meantime. Save again to add it as a new one.";
-				if (
-					!(await editor(page).getByText(notice, { exact: true }).isVisible())
-				)
-					await button(page, "Save").click();
+				// Reopening reads the list before showing the form. A live form
+				// only learns about the removal when its first Save is refused.
+				if (!kind.includes("reopened")) await button(page, "Save").click();
 				await seen(editor(page)).toContainText(notice);
 				await seen(input(page, "title")).toHaveValue(title + " newer");
 				const gone = await read();

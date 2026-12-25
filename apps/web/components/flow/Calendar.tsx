@@ -439,9 +439,7 @@ function EventEditor({ event: e, scope, day, close, save, busy, message }: Event
         {message &&
           message !== removedDraft &&
           (conflict || message !== "This changed in another tab") && <p role="alert">{message}</p>}
-        {conflict && (
-          <p>Close and reopen the event to decide later. Choose Cancel to keep your draft.</p>
-        )}
+        {conflict && <p>Close and reopen to decide later.</p>}
         <Button type="submit" className="primary" disabled={busy || !!conflict}>
           Save
         </Button>

@@ -94,8 +94,10 @@ export function DraftComparison({
       <p>Your draft</p>
       <div dir="auto">{title}</div>
       <p>{times}</p>
-      <Button onClick={keep}>Keep my draft</Button>
-      <Button onClick={useSaved}>Use saved text</Button>
+      <div className="line">
+        <Button onClick={keep}>Keep my draft</Button>
+        <Button onClick={useSaved}>Use saved text</Button>
+      </div>
     </section>
   );
 }
