@@ -303,6 +303,10 @@ const fixture = `
     window.release = () => { window.state.hold = false; waiting.splice(0).forEach((go) => go()); };
     const task = async (title, more = {}) => { const id = uuid(); await c.create(uid, "tasks", { id, title, status: "todo", priority: "medium", dueAt: at("00:00"), ...more }); ids.push(id); return id; };
     window.addFresh = async (title) => { fresh.add(title); await task(title); };
+    window.moveBank = async (doOn) => {
+      const row = (await c.list(uid, "tasks")).find(t => t.title === "Bank");
+      await c.update(uid, "tasks", row._id, { doOn });
+    };
     window.taskRows = () => c.list(uid, "tasks");
     for (const row of matrix ?? []) await task(row.title, row);
     if (!empty) {
@@ -1052,6 +1056,24 @@ describe("Today on the screen", () => {
     await close();
   }, 60000);
 });
+
+test("another tab changes the planned day before No date, Tomorrow or Bring to today", async () => {
+  for (const action of ["No date", "Tomorrow", "Bring to today"]) {
+    const { page, button, close } = await show();
+    await button("Left over from before").click();
+    if (action === "Tomorrow") {
+      await button("Tomorrow").click();
+      await seen(page.getByText("Planned for tomorrow", { exact: true })).toBeVisible();
+    }
+    const changed = action === "Tomorrow" ? null : "2026-12-28";
+    await page.evaluate((day) => (window as Win).moveBank(day), changed);
+    await button(action).click();
+    await seen(page.getByText("This record changed or expired. Reload to continue.")).toBeVisible();
+    const bank = await page.evaluate(async () => (await (window as Win).taskRows()).find((t: { title: string }) => t.title === "Bank"));
+    expect(bank).toMatchObject({ doOn: changed, dueAt: cal.at("2026-12-24") });
+    await close();
+  }
+}, 60000);
 
 test("SQL day cases on the open page through midnight", async () => {
   const cases = [...read(join(web, "../../insforge/tests/today-by-day.sql")).matchAll(/\((-?\d),(-?\d),'(\w+)'\)/g)];

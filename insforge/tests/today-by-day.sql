@@ -42,6 +42,18 @@ begin
     morning := public.reach_morning(a,d,z,0);
     assert morning like '%0/1%' and morning like '%1/0%' and morning like '%9/9%' and morning not like '%1/9%', morning;
     assert public.reach_morning(b,d,z,0) not like '%0/1%';
+    -- Explicit commitments remain in the message even with a past deadline.
+    update public.tasks set status='todo' where user_id=a and title in ('9/-1','0/-1');
+    update public.day_plans set top_task_ids=array(select id from public.tasks where user_id=a and title='9/-1')
+      where user_id=a and local_date=d;
+    insert into public.time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,
+      kind,task_id,status,source,created_at,updated_at)
+      select a,'With block',d,600,30,ms,ms+1800000,'task',id,'planned','user',1,1
+        from public.tasks cross join lateral (select extract(epoch from ((d+time '10:00') at time zone z))*1000 as ms) start_time
+        where user_id=a and title='0/-1';
+    morning := public.reach_morning(a,d,z,0);
+    assert morning like '%9/-1%With block%10:00%', morning;
+    assert public.reach_morning(b,d,z,0) not like '%With block%';
   end loop;
 end $$;
 -- Keep enough daylight for three suggestions regardless of the host clock.
