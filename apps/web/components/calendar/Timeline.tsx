@@ -11,7 +11,7 @@ const weekday = new Intl.DateTimeFormat("en", {
 });
 
 // Assign lanes only within a cluster of intersecting appointments.
-function lanes(items: Item[], start: number, end: number) {
+function lanes(items: Item[], start: number, end: number, single: boolean) {
   const result: { item: Item; top: number; height: number; lane: number; group: number[] }[] = [];
   let group: number[] = [];
   for (const item of items) {
@@ -37,16 +37,17 @@ function lanes(items: Item[], start: number, end: number) {
   let nextMark = 0;
   return result.map((piece) => {
     const hidden = overflow.get(piece.top);
+    const shifted = piece.top < nextMark;
     if (piece.lane >= 2 && hidden) {
       overflow.delete(piece.top);
       piece.top = Math.max(nextMark, piece.top);
-      nextMark = piece.top + 24;
+      nextMark = piece.top + (shifted && !single ? 36 : 24);
     }
     const width =
       piece.group.length > 2
         ? "calc((100% - var(--cal-more-width)) / 2)"
         : 100 / piece.group.length + "%";
-    return { ...piece, hidden, width };
+    return { ...piece, hidden, width, shifted };
   });
 }
 
@@ -166,35 +167,38 @@ export function Timeline({
                   <span>Now</span>
                 </div>
               )}
-              {lanes(items, start, end).map(({ item, top, height, lane, group, hidden, width }) =>
-                lane >= 2 ? (
-                  hidden ? (
-                    <Button
+              {lanes(items, start, end, single).map(
+                ({ item, top, height, lane, group, hidden, width, shifted }) =>
+                  lane >= 2 ? (
+                    hidden ? (
+                      <Button
+                        key={item.id}
+                        className="cal-more"
+                        data-shifted={shifted}
+                        title={cal.time(item.startsAtMs!)}
+                        style={{ top }}
+                        onClick={() => more(date)}
+                      >
+                        +{hidden}
+                        <span className={single && !shifted ? undefined : "sr-only"}> more</span>
+                        {shifted && <span>{cal.time(item.startsAtMs!)}</span>}
+                      </Button>
+                    ) : null
+                  ) : (
+                    <div
                       key={item.id}
-                      className="cal-more"
-                      title={cal.time(item.startsAtMs!)}
-                      style={{ top }}
-                      onClick={() => more(date)}
+                      className="cal-piece"
+                      data-kind={item.localDate ? "block" : "event"}
+                      style={{
+                        top,
+                        height,
+                        left: lane ? width : 0,
+                        width,
+                      }}
                     >
-                      +{hidden}
-                      <span className={single ? undefined : "sr-only"}> more</span>
-                    </Button>
-                  ) : null
-                ) : (
-                  <div
-                    key={item.id}
-                    className="cal-piece"
-                    data-kind={item.localDate ? "block" : "event"}
-                    style={{
-                      top,
-                      height,
-                      left: lane ? width : 0,
-                      width,
-                    }}
-                  >
-                    {render(item, height < 60 || !single || group.length > 1)}
-                  </div>
-                )
+                      {render(item, height < 60 || !single || group.length > 1)}
+                    </div>
+                  )
               )}
             </div>
           );

@@ -1,9 +1,10 @@
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
+import { confirmDraft } from "../calendar/useSchedule";
 import { Planner, type EventProps } from "../calendar/Planner";
 import "./areas/calendar.css";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { words, zoneLabel } from "@/lib/time/words";
 import { Drafts, usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
@@ -236,10 +237,11 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
       mounted.current = false;
     };
   }, []);
-  const [id] = useState(uuid);
   const start = e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day);
   const drafts = useContext(Drafts);
   const scope = "event:" + (e?._id ?? day);
+  const key = "form:" + scope;
+  const [id] = useState(() => e?._id || drafts?.pages.get(key)?.inline || uuid());
   const [removed, setRemoved] = useState(false);
   const text = usePlannerText(scope, e?.title, "", {
     mode: e?.startDate ? "All day" : "Timed",
@@ -248,6 +250,15 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
     end: e?.endDate ?? (e?.endsAtMs != null ? cal.date(e.endsAtMs) : start),
     endTime: e?.endsAtMs != null ? cal.time(e.endsAtMs) : "",
   });
+  // usePlannerText keeps live fields locally. Persist only forms with new
+  // words, and retain the same create id through edits, Back and reload.
+  const entry = drafts?.pages.get(key);
+  useLayoutEffect(() => {
+    if (!drafts || !entry) return;
+    if (!entry.title.trim() || entry.title === entry.base.title) drafts.pages.delete(key);
+    else entry.inline = id;
+    drafts.flush();
+  }, [drafts, key, id, entry]);
   // Preserve the exact instant when a title-only edit falls in a repeated hour.
   function instant(day: string, time: string, original?: number | null) {
     return original != null && day === cal.date(original) && time === cal.time(original)
@@ -261,7 +272,7 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
     close();
   };
   function dismiss() {
-    if (drafts?.pages.has("form:" + scope)) {
+    if (drafts?.pages.has(key)) {
       const discard = window.confirm(
         removed
           ? "Discard your changes? Cancel keeps this editor open."
@@ -295,25 +306,28 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
               startsAtMs: all ? null : instant(start, value(d, "startTime"), e?.startsAtMs),
               endsAtMs: !all && time ? instant(end, time, e?.endsAtMs) : null,
             };
-            if (!e) return create("calendar_events", fields, id);
-            if (mock) return update("calendar_events", e._id, fields);
-            try {
-              await editEvent(uid, e._id, e.updatedAt, fields);
-            } catch (error) {
-              if (reason(error) !== "stale" && reason(error) !== "missing") throw error;
-              // A previous response may have been lost. Only accept an exact saved match.
-              const current = (await client.list(uid, "calendar_events")).find(
-                (row) => row._id === e._id
-              );
-              setRemoved(!current);
-              if (
-                !current ||
-                Object.entries(fields).some(
-                  ([key, val]) => (current[key as keyof EventRow] ?? null) !== val
-                )
-              )
-                throw error;
-            }
+            if (!e) await create("calendar_events", fields, id);
+            else if (mock) await update("calendar_events", e._id, fields);
+            else
+              try {
+                await editEvent(uid, e._id, e.updatedAt, fields);
+              } catch (error) {
+                if (reason(error) !== "stale" && reason(error) !== "missing") throw error;
+                // A title-only edit can match even if another tab moved the event.
+                // Never write the old time back or claim a time edit that did not land.
+                const current = (await client.list(uid, "calendar_events")).find(
+                  (row) => row._id === e._id
+                );
+                setRemoved(!current);
+                if (!current || current.title !== fields.title) throw error;
+                const sameTime = (row: NonNullable<EventProps["event"]>) =>
+                  Object.entries(fields).every(
+                    ([key, val]) =>
+                      key === "title" || (row[key as keyof typeof row] ?? null) === val
+                  );
+                if (!sameTime(current) && !(fields.title !== e.title && sameTime(e))) throw error;
+              }
+            confirmDraft(drafts, key, id, fields.title);
           }, finish);
         }}
       >
@@ -334,7 +348,7 @@ function EventEditor({ event: e, day, close, save, busy, message }: EventProps) 
           />
           All day
         </FieldLabel>
-        <div className="tiles" key={String(all)}>
+        <div className="tiles cal-event-times" key={String(all)}>
           <Field name="start" type="date" required label="Starts" {...text.field("start")} />
           {!all && (
             <Field

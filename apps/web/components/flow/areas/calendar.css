@@ -214,7 +214,7 @@
   box-shadow: none;
 }
 .tf .cal-column {
-  --cal-more-width: 26px;
+  --cal-more-width: 38px;
 }
 .tf .cal[data-view="Day"] .cal-column {
   --cal-more-width: 68px;
@@ -445,5 +445,23 @@
   .tf .cal * {
     transition: none;
     animation: none;
+  }
+}
+
+.tf .cal .cal-more[data-shifted="true"] {
+  font-size: 13px;
+}
+.tf .cal:not([data-view="Day"]) .cal-more[data-shifted="true"] {
+  flex-direction: column;
+  line-height: 1;
+  height: 36px;
+}
+@media (min-width: 380px) and (max-width: 760px) {
+  .tf .tiles.cal-event-times {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tf .cal-event-times input {
+    min-width: 0;
+    width: 100%;
   }
 }

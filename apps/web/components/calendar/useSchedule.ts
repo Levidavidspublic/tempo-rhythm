@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Item, type Range, unplanned } from "@/lib/calendar/schedule";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { callToday } from "../flow/Plan";
+import type { SessionDrafts } from "../flow/Pages";
 import { useFlow } from "../flow/ui";
 
 type Snapshot = {
@@ -157,3 +158,14 @@ export function useSchedule(from: string, to: string) {
 }
 
 export class ScheduleNotice extends Error {}
+
+// A response can outlive its editor. Reconcile the submitted words before the
+// editor ownership check, without deleting another form's newer work.
+export function confirmDraft(drafts: SessionDrafts | null, key: string, id: string, title: string) {
+  const saved = drafts?.pages.get(key);
+  if (!drafts || !saved) return;
+  if (saved.inline !== id || saved.title.trim() !== title)
+    throw new ScheduleNotice("The earlier version was saved. Your newer words are still here.");
+  drafts.pages.delete(key);
+  drafts.flush();
+}

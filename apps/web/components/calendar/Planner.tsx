@@ -25,7 +25,7 @@ import {
 } from "@/lib/calendar/schedule";
 import { Timeline } from "./Timeline";
 import { useDrag } from "./useDrag";
-import { ScheduleNotice, useSchedule } from "./useSchedule";
+import { confirmDraft, ScheduleNotice, useSchedule } from "./useSchedule";
 
 const Month = lazy(() => import("./Month").then((m) => ({ default: m.Month })));
 
@@ -112,26 +112,56 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   const clock = words(cal.timeZone);
   const zone = (date: string) =>
     data?.plans.find((p) => p.localDate === date)?.timezone ?? cal.timeZone;
+  // The workspace supplies the complete event list, even outside the current view.
+  useEffect(() => {
+    if (!drafts) return;
+    let removed = false;
+    let confirmed = false;
+    for (const [key, saved] of drafts.pages) {
+      if (key.startsWith("calendar:")) {
+        // Old time-only sheets used item ids here. Only New Block uses a day.
+        if (!validDay(key.slice("calendar:".length)) || !saved.title.trim())
+          drafts.pages.delete(key);
+        else if (
+          rows.time_blocks.some((b) => b._id === saved.inline && b.title === saved.title.trim())
+        ) {
+          drafts.pages.delete(key);
+          confirmed = true;
+        }
+      }
+      if (!key.startsWith("form:event:")) continue;
+      const scope = key.slice("form:event:".length);
+      const isNew = validDay(scope);
+      const row = rows.calendar_events.find((r) => r._id === (isNew ? saved.inline : scope));
+      if (!isNew && !row) {
+        drafts.pages.delete(key);
+        removed = true;
+      } else if (row && row.title === saved.title.trim()) {
+        drafts.pages.delete(key);
+        confirmed = true;
+      } else if (!saved.title.trim() || saved.title === saved.base.title) {
+        drafts.pages.delete(key);
+      }
+    }
+    drafts.flush();
+    if (removed) tell("An event was removed. Its draft was cleared.");
+    else if (confirmed) tell("Saved");
+  }, [drafts, rows.calendar_events, rows.time_blocks, tell]);
+
   function begin(next: Draft) {
     changeEditor();
-    const key = "calendar:" + (next.item?.id ?? next.task?._id ?? cal.date(next.at));
-    const saved = drafts?.pages.get(key);
-    if (saved?.fields) {
-      const { date, time, length } = saved.fields;
-      try {
-        const at = cal.at(date, time);
-        summarize(clock.range(at, at + Number(length) * minute));
-      } catch {
-        summarize("Choose a valid time.");
-      }
-    } else summarize("");
+    summarize("");
+    const key = "calendar:" + cal.date(next.at);
+    const saved = next.item || next.task ? undefined : drafts?.pages.get(key);
     edit({ ...next, key, restored: saved?.fields, id: saved?.inline || next.id });
   }
   function close() {
     if (!draft) return;
     changeEditor();
-    drafts?.pages.delete(draft.key);
-    drafts?.flush();
+    if (!draft.item && !draft.task) {
+      drafts?.pages.delete(draft.key);
+      drafts?.flush();
+    }
     edit(undefined);
   }
   function navigate(step: number) {
@@ -170,7 +200,16 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                   "."
               );
           }
-          const { item: after } = await callToday<{ item: Item }>("move", input);
+          const { item: after } = await callToday<{ item: Item }>("move", input).catch(
+            async (error) => {
+              if (drag || restoring || reason(error) !== "stale") throw error;
+              const row = (
+                await client.list(uid, item.localDate ? "time_blocks" : "calendar_events")
+              ).find((r) => r._id === item.id);
+              if (!row || row.startsAtMs !== at || row.endsAtMs !== input.endsAtMs) throw error;
+              return { item: { ...item, ...row, id: item.id, version: row.updatedAt } };
+            }
+          );
           if (after.startsAtMs !== at)
             throw new ScheduleNotice("Saved at a different time: " + clock.when(after.startsAtMs!));
           acknowledge(after);
@@ -266,6 +305,16 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           const free = gaps(cal, date, [...current.events, ...current.blocks]);
           const blocks = await client.list(uid, "time_blocks");
           if (
+            blocks.some(
+              (b) =>
+                b.taskId === d.task?._id &&
+                b.status !== "skipped" &&
+                b.startsAtMs === at &&
+                b.durationMinutes === length
+            )
+          )
+            return;
+          if (
             placement(cal, date, free, length, at) !== at ||
             blocks.some((b) => b.taskId === d.task?._id && b.status !== "skipped")
           )
@@ -281,7 +330,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           }
           return;
         }
-        return client
+        await client
           .writeTimeBlock(uid, {
             action: "create",
             id: d.id,
@@ -304,6 +353,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               );
             throw error;
           });
+        if (!d.task) confirmDraft(drafts, "calendar:" + cal.date(d.at), d.id, value(form, "title"));
       },
       () => {
         choose(date);
@@ -606,23 +656,18 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               const date = value(fields, "date"),
                 time = value(fields, "time"),
                 length = value(fields, "length");
-              if (
-                !title &&
-                date === cal.date(draft.at) &&
-                time === cal.time(draft.at) &&
-                length === String(draft.length)
-              ) {
-                drafts?.pages.delete(draft.key);
-              } else {
-                drafts?.pages.set(draft.key, {
-                  title,
-                  body: "",
-                  inline: draft.id,
-                  base: { title: "", body: "" },
-                  fields: { title, date, time, length },
-                });
+              if (!draft.item && !draft.task && drafts) {
+                if (!title.trim()) drafts.pages.delete(draft.key);
+                else
+                  drafts.pages.set(draft.key, {
+                    title,
+                    body: "",
+                    inline: draft.id,
+                    base: { title: "", body: "" },
+                    fields: { title, date, time, length },
+                  });
+                drafts.flush();
               }
-              drafts?.flush();
               try {
                 const at = cal.at(value(fields, "date"), value(fields, "time"));
                 summarize(clock.range(at, at + Number(value(fields, "length")) * minute));

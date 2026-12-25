@@ -387,6 +387,8 @@ steps.push(
 				["Visit", at + 4500000],
 			);
 			await seen(editor(page)).toContainText("Close and reopen");
+			if (w.width === 390)
+				await seen(button(page, "Save")).toBeInViewport({ ratio: 1 });
 			await seen(page.locator(".cal")).toHaveAttribute("aria-busy", "false");
 			await page.keyboard.press("Escape");
 			await button(page, "Edit Visit").click();
@@ -790,6 +792,7 @@ steps.push({
 		await open();
 		const marks = page.locator(".cal-more");
 		await seen(marks).toHaveCount(2);
+		await seen(marks.last()).toContainText("15:05", { useInnerText: true });
 		assert(
 			await marks.evaluateAll(
 				(els) =>
@@ -871,33 +874,336 @@ steps.push(
 		name: "Today sign out has no unsaved changes question",
 		async run({ page, flow }) {
 			await flow("today");
-			const remaining = await pageDrafts(page);
-			// A same-origin popup inherits a copy of the tab's drafts. Stop before revocation.
-			const popup = page.waitForEvent("popup");
-			await page.evaluate(() => {
-				window.open(location.href, "_blank");
-			});
-			const probe = await popup;
-			try {
-				await seen(probe.locator(".topbar .exit")).toBeVisible();
-				assert.deepEqual(await pageDrafts(probe), remaining);
-				let question: string | undefined;
-				probe.once("dialog", async (d) => {
-					question = d.message();
-					await d.dismiss();
-				});
-				await probe.route("**/api/auth/insforge/sign-out", async (route) => {
-					question = "";
-					await route.fulfill({ status: 204 });
-				});
-				await probe.locator(".topbar .exit").click();
-				await expect.poll(() => question).toBeDefined();
-
-				assert.equal(question, "");
-				assert.deepEqual(remaining, []);
-			} finally {
-				await probe.close();
-			}
+			await noQuestion(page);
 		},
 	},
 );
+
+async function noQuestion(page: Page) {
+	const remaining = await pageDrafts(page);
+	// A same-origin popup inherits a copy of the tab's drafts. Stop before revocation.
+	const popup = page.waitForEvent("popup");
+	await page.evaluate(() => {
+		window.open(location.href, "_blank");
+	});
+	const probe = await popup;
+	try {
+		await seen(probe.locator(".topbar .exit")).toBeVisible();
+		assert.deepEqual(await pageDrafts(probe), remaining);
+		let question: string | undefined;
+		probe.once("dialog", async (d) => {
+			question = d.message();
+			await d.dismiss();
+		});
+		await probe.route("**/api/auth/insforge/sign-out", async (route) => {
+			question = "";
+			await route.fulfill({ status: 204 });
+		});
+		await probe.locator(".topbar .exit").click();
+		await expect.poll(() => question).toBeDefined();
+
+		assert.equal(question, "");
+		assert.deepEqual(remaining, []);
+	} finally {
+		await probe.close();
+	}
+}
+
+for (const [i, kind] of [
+	"event",
+	"block",
+	"edit",
+	"length",
+	"escape",
+	"switch",
+	"elsewhere",
+].entries()) {
+	steps.push({
+		name: "leave during " + kind + " save",
+		async run(w) {
+			const page = await w.page.context().newPage();
+			try {
+				const { rows, user } = w;
+				const { day, cal, seed, saved } = await openDay(w, 20 + i);
+				const title = "Leave " + kind;
+				const at = cal.at(day, "10:00");
+				const event = ["event", "escape", "edit", "switch"].includes(kind);
+				if (kind === "edit" || kind === "switch")
+					await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},${title},${at},${at + 3600000},1,1)`;
+				if (kind === "length" || kind === "elsewhere") await seed(title);
+				await page.goto(new URL("/today", w.page.url()).href);
+				await page.locator(".topbar .exit").waitFor();
+				const calendarPage = async () => {
+					await page.evaluate(() => history.pushState(null, "", "/calendar"));
+					await button(page, "Day").click();
+					await pickDay(page, day);
+					await page.locator('.cal-column[data-drop="' + day + '"]').waitFor();
+				};
+				await calendarPage();
+				if (kind === "length" || kind === "switch" || kind === "elsewhere") {
+					await move(page, title).click();
+					await input(page, "length").fill("75");
+					if (kind === "switch") {
+						await button(page, "Edit event").click();
+						await input(page, "startTime").fill("13:00");
+						await input(page, "endTime").fill("14:00");
+					} else if (kind === "elsewhere") {
+						await button(page, "Open in Plan").click();
+						await page.waitForURL("**/plan");
+						await rows`update time_blocks set starts_at_ms=starts_at_ms+14400000,ends_at_ms=ends_at_ms+14400000,start_minute=840,updated_at=updated_at+1 where user_id=${user.id} and title=${title}`;
+						await calendarPage();
+					}
+				} else {
+					if (kind === "edit") await button(page, "Edit " + title).click();
+					else if (event) {
+						await button(page, "New").click();
+						await button(page, "Add event").click();
+					} else await newBlock(page);
+					await input(page, "title").fill(
+						title + (kind === "edit" ? " revised" : ""),
+					);
+				}
+				if (kind !== "elsewhere") {
+					const path = event
+						? "**/calendar_events*"
+						: kind === "length"
+							? "**/api/flow/today"
+							: "**/rpc/flow_write_time_block*";
+					let sending = false,
+						returned = false;
+					await page.route(path, async (route) => {
+						const req = route.request();
+						if (
+							!["POST", "PATCH"].includes(req.method()) ||
+							(kind === "length" && req.postDataJSON().op !== "move")
+						)
+							return route.continue();
+						const response = await route.fetch();
+						assert(response.ok());
+						sending = true;
+						await page.waitForTimeout(4000);
+						await route.fulfill({ response });
+						returned = true;
+					});
+					await button(page, "Save").click();
+					await seen.poll(() => sending).toBe(true);
+					if (kind === "escape") {
+						await page.keyboard.press("Escape");
+						await editor(page).waitFor({ state: "hidden" });
+					} else if (kind !== "switch") {
+						await page.goBack();
+						await page.waitForURL("**/today");
+					}
+					await seen.poll(() => returned).toBe(true);
+					await page.unroute(path);
+					await editor(page).waitFor({ state: "hidden" });
+				}
+				const expected =
+					kind === "switch"
+						? 13
+						: kind === "elsewhere"
+							? 14
+							: kind === "edit" || kind === "length"
+								? 10
+								: 9;
+				const start = cal.at(day, String(expected).padStart(2, "0") + ":00");
+				const check = async () => {
+					if (event) {
+						const entries =
+							await rows`select starts_at_ms from calendar_events where user_id=${user.id} and title=${title + (kind === "edit" ? " revised" : "")}`;
+						assert.deepEqual(
+							entries.map((row) => Number(row.starts_at_ms)),
+							[start],
+						);
+					} else assert.deepEqual(await saved(title), [start]);
+				};
+				await check();
+				if (kind === "switch" || kind === "elsewhere") {
+					await move(page, title).click();
+					const time = await input(page, "time").inputValue(),
+						length = await input(page, "length").inputValue();
+					await button(page, "Save").click();
+					await editor(page).waitFor({ state: "hidden" });
+					await check();
+					assert.deepEqual([time, length], [cal.time(start), "60"]);
+				}
+				if (kind === "length") {
+					const [row] =
+						await rows`select duration_minutes from time_blocks where user_id=${user.id} and title=${title}`;
+					assert.equal(row.duration_minutes, 75);
+				}
+				// The backend verifies the account after the HTTP write returns.
+				// Check confirmation in the original tab before copying it for Sign out.
+				await seen.poll(() => pageDrafts(page)).toEqual([]);
+				await noQuestion(page);
+			} finally {
+				await page.close();
+			}
+		},
+	});
+}
+
+steps.push(
+	{
+		name: "new event keeps its id across a failed save and reload",
+		async run(w) {
+			const { page, rows, user } = w;
+			const { open, day, cal } = await openDay(w, 29);
+			await open();
+			const start = async () => {
+				await button(page, "New").click();
+				await button(page, "Add event").click();
+			};
+			await start();
+			await input(page, "title").fill("Retry one event");
+			const path = "**/calendar_events*";
+			const ids: string[] = [];
+			await page.route(path, async (route) => {
+				const req = route.request();
+				if (req.method() !== "POST") return route.continue();
+				const payload = req.postDataJSON();
+				ids.push((Array.isArray(payload) ? payload[0] : payload).id);
+				if (ids.length === 1)
+					return route.fulfill({ status: 400, body: "null" });
+				return route.continue();
+			});
+			try {
+				await button(page, "Save").click();
+				await editor(page).locator("[role=alert]").waitFor();
+				await page.reload();
+				await pickDay(page, day);
+				await start();
+				await seen(input(page, "title")).toHaveValue("Retry one event");
+				await button(page, "Save").click();
+				await editor(page).waitFor({ state: "hidden" });
+				const entries =
+					await rows`select id,starts_at_ms from calendar_events where user_id=${user.id} and title='Retry one event'`;
+				assert.equal(entries.length, 1);
+				assert.equal(Number(entries[0].starts_at_ms), cal.at(day, "09:00"));
+				assert.deepEqual(ids, [entries[0].id, entries[0].id]);
+				await noQuestion(page);
+			} finally {
+				await page.unroute(path);
+			}
+		},
+	},
+	{
+		name: "lost length and placement acknowledgements",
+		async run(w) {
+			const { page, rows, user, width } = w;
+			const { seed, open, day } = await openDay(w, 30);
+			const at = await seed("Length retry");
+			const [task] =
+				await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at) values(${user.id},'Place retry','todo','medium',1,1) returning id`;
+			await open();
+			for (const op of ["move", "block_from_task"]) {
+				if (op === "move") {
+					await move(page, "Length retry").click();
+					await input(page, "length").fill("75");
+				} else {
+					if (width === 390) await button(page, "Not planned yet").click();
+					await page.getByRole("button", { name: /Place retry/ }).click();
+				}
+				const path = "**/api/flow/today";
+				await page.route(path, async (route) => {
+					if (route.request().postDataJSON().op !== op) return route.continue();
+					const response = await route.fetch();
+					assert(response.ok());
+					await route.fulfill({ response, body: "null" });
+				});
+				try {
+					await input(page, "length").press("Enter");
+					await seen(editor(page)).toContainText("confirm the save");
+				} finally {
+					await page.unroute(path);
+				}
+				await input(page, "length").press("Enter");
+				await seen(page.locator(".cal-feedback output")).toHaveText("Saved");
+				await editor(page).waitFor({ state: "hidden" });
+				const blocks =
+					await rows`select starts_at_ms,duration_minutes from time_blocks where user_id=${user.id} and (title='Length retry' or task_id=${task.id}) order by starts_at_ms`;
+				assert.equal(blocks.length, op === "move" ? 1 : 2);
+				assert(
+					blocks.some(
+						(b) => Number(b.starts_at_ms) === at && b.duration_minutes === 75,
+					),
+				);
+			}
+			await noQuestion(page);
+		},
+	},
+);
+
+steps.push({
+	name: "matching words and removed events clear on a full read",
+	async run(w) {
+		const { page, rows, user } = w;
+		const { open, cal, day } = await openDay(w, 31);
+		const at = cal.at(day, "10:00");
+		const [event] =
+			await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Original words',${at},${at + 3600000},1,1) returning id`;
+		await open();
+		await button(page, "Edit Original words").click();
+		await input(page, "title").fill("Same words");
+		await page.keyboard.press("Escape");
+		await rows`update calendar_events set title='Same words',updated_at=2 where id=${event.id}`;
+		await page.reload();
+		await seen(page.locator(".cal-feedback output")).toHaveText("Saved");
+		await pickDay(page, day);
+		await button(page, "Edit Same words").click();
+		await seen(input(page, "title")).toHaveValue("Same words");
+		assert.deepEqual(await pageDrafts(page), []);
+		await input(page, "title").fill("Words left behind");
+		await page.keyboard.press("Escape");
+		await rows`update calendar_events set deleted_at=3 where id=${event.id}`;
+		await page.reload();
+		await seen(page.locator(".cal-feedback output")).toContainText(
+			"An event was removed",
+		);
+		await noQuestion(page);
+		await page.reload();
+		await button(page, "Day").waitFor();
+		await seen(page.getByText(/An event was removed/)).toHaveCount(0);
+	},
+});
+
+steps.push({
+	name: "a late confirmation leaves newer words in the event editor",
+	async run(w) {
+		const { page, rows, user } = w;
+		const { open, cal, day } = await openDay(w, 32);
+		const at = cal.at(day, "10:00");
+		const [event] =
+			await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'First title',${at},${at + 3600000},1,1) returning id`;
+		await open();
+		await button(page, "Edit First title").click();
+		await input(page, "title").fill("Submitted words");
+		const path = "**/calendar_events*";
+		let sent = false;
+		await page.route(path, async (route) => {
+			if (route.request().method() !== "PATCH") return route.continue();
+			const response = await route.fetch();
+			assert(response.ok());
+			sent = true;
+			await page.waitForTimeout(4000);
+			await route.fulfill({ response });
+		});
+		try {
+			await button(page, "Save").click();
+			await seen.poll(() => sent).toBe(true);
+			await input(page, "title").fill("Newer words");
+			await seen(editor(page)).toContainText("Your newer words are still here");
+			await seen(input(page, "title")).toHaveValue("Newer words");
+			assert.deepEqual(await pageDrafts(page), ["form:event:" + event.id]);
+			const [saved] =
+				await rows`select title from calendar_events where id=${event.id}`;
+			assert.equal(saved.title, "Submitted words");
+			page.once("dialog", (dialog) => dialog.accept());
+			await page.keyboard.press("Escape");
+			await editor(page).waitFor({ state: "hidden" });
+			await noQuestion(page);
+		} finally {
+			await page.unroute(path);
+		}
+	},
+});
