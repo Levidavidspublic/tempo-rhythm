@@ -91,15 +91,17 @@ parts() { # name|environment for each part of the walk. Together they are the wh
     for b in "$@"; do echo "${b//,/_}-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=$b"; done; done; }
 bins() { # the other areas in three groups of about the same size
   local a; for a in $(areas | grep -vx pages); do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" || echo "$(stat -c %s "scripts/walk/$a.ts") $a"; done | sort -rn | awk '{m=1; for(i=2;i<=3;i++) if (n[i]+0<n[m]+0) m=i; n[m]+=$1; l[m]=l[m] (l[m]?",":"") $2} END {for(i=1;i<=3;i++) if (l[i]) print l[i]}'; }
-one_walk() { # one_walk <number> <name> <environment> <log>
-  tree "w-$2" || { echo "FAIL tree of $2" > "$O/$4"; return; }
-  local s; s=$(date +%s); env $(wenv $((10+$1))) $3 bun scripts/tempo-walk.ts > "$O/$4" 2>&1; took "walk-$2" "$s"; }
+one_walk() { # one_walk <name> <environment> <log>   one part, on the shared build, with a network and ports of its own; it can only write its pictures
+  local s T=$C/trees/walk1; s=$(date +%s)
+  bwrap --unshare-net --dev-bind / / --ro-bind "$T" "$T" --bind "$T/playwright-report" "$T/playwright-report" --tmpfs "$T/apps/web/.next/cache" --chdir "$T" \
+    env $(wenv 1) TEMPO_WALK_BUILT=1 $2 bun scripts/tempo-walk.ts > "$O/$3" 2>&1; took "walk-$1" "$s"; }
 lane_walk() {
   tree walk1 || { line "walk tree installs" false ""; return; }
-  local s i=0 p; s=$(date +%s)
-  if ! grep -q TEMPO_WALK_LIST scripts/tempo-walk.ts; then env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"; return; fi
+  local s p e; s=$(date +%s)
+  if ! grep -q TEMPO_WALK_BUILD_ONLY scripts/tempo-walk.ts || ! bwrap --unshare-net --dev-bind / / true; then env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"; return; fi
   TEMPO_WALK_LIST=1 bun scripts/tempo-walk.ts | grep -E '^(1280|390) ' | sort -u > "$O/walk.list"; parts $(bins) > "$O/walk.parts"
-  while IFS='|' read -r p e; do i=$((i+1)); one_walk $i "$p" "$e" "walk-$p.log" & done < "$O/walk.parts"; wait
+  rm -rf apps/web/.next; mkdir -p playwright-report; env $(wenv 1) TEMPO_WALK_BUILD_ONLY=1 bun scripts/tempo-walk.ts > "$O/walk-build.log" 2>&1; took walk-build "$s"; mkdir -p apps/web/.next/cache
+  while IFS='|' read -r p e; do one_walk "$p" "$e" "walk-$p.log" & done < "$O/walk.parts"; wait
   cat "$O"/walk-*.log > "$O/walk.log"; took walk "$s"
 }
 
@@ -129,9 +131,9 @@ sum() { echo "$(grep -hE '^PASS' "$@" | sort -u | wc -l) PASS, NOT RUN $(grep -h
 F1=$(bad "$O/walk.log" 2>/dev/null)
 if [ -z "$F1" ]; then line "$W" true "$(sum "$O/walk.log"), first whole run"
 elif [ -s "$O/walk.parts" ]; then # only the parts that were not green run again, each one whole and alone
-  F1=$(echo "$F1" | tr '\n|' ';/' | head -c 500); i=0; s=$(date +%s); AG=()
-  while IFS='|' read -r p e; do i=$((i+1)); L=$O/walk-$p.log
-    if [ -n "$(grep -hE '^(FAIL|NOT RUN)' "$L" | grep -vE "$KNOWN")" ] || ! grep -qE '^PASS (1280|390) ' "$L"; then one_walk $i "$p" "$e" "again-$p.log"; AG+=("$p"); grep -hE '^(PASS|FAIL|NOT RUN)' "$O/again-$p.log"; else grep -hE '^(PASS|FAIL|NOT RUN)' "$L"; fi; done < "$O/walk.parts" > "$O/walk-again.log"
+  F1=$(echo "$F1" | tr '\n|' ';/' | head -c 500); s=$(date +%s); AG=()
+  while IFS='|' read -r p e; do L=$O/walk-$p.log
+    if [ -n "$(grep -hE '^(FAIL|NOT RUN)' "$L" | grep -vE "$KNOWN")" ] || ! grep -qE '^PASS (1280|390) ' "$L"; then one_walk "$p" "$e" "again-$p.log" < /dev/null; AG+=("$p"); grep -hE '^(PASS|FAIL|NOT RUN)' "$O/again-$p.log"; else grep -hE '^(PASS|FAIL|NOT RUN)' "$L"; fi; done < "$O/walk.parts" > "$O/walk-again.log"
   took walk-again "$s"; F2=$(bad "$O/walk-again.log")
   [ -z "$F2" ] && line "$W" true "again, whole and alone: ${AG[*]}. $(sum "$O/walk-again.log"); first: $F1" || line "$W" false "again, whole and alone: ${AG[*]}. $(echo "$F2" | tr '\n|' ';/' | head -c 700)"
 elif cd "$C/trees/walk1"; then

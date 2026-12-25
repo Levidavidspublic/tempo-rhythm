@@ -71,10 +71,11 @@ for (const area of walkAreas) {
 	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
 	for (const step of steps) areaSteps.push({ area, label: `${area}: ${step.name}`, step });
 }
-// Several walks beside each other, each with a part of the steps (docs/contracts/ci/run.sh). Without these three, nothing changes.
+// Several walks beside each other, each with a part of the steps (docs/contracts/ci/run.sh). Without them, nothing changes.
 //   TEMPO_WALK_BASIC=1       every step except those of the areas
 //   TEMPO_WALK_SLICE=1/2     with TEMPO_WALK_AREAS: only this part of their steps
 //   TEMPO_WALK_WIDTHS=390    only this width
+//   TEMPO_WALK_BUILD_ONLY=1  makes the build and stops; TEMPO_WALK_BUILT=1 uses that build, on the same ports
 if (process.env.TEMPO_WALK_BASIC) {
 	if (wanted.length) throw Error("requires TEMPO_WALK_BASIC or TEMPO_WALK_AREAS, not both");
 	areaSteps.length = 0;
@@ -1269,7 +1270,12 @@ try {
 		"-addext",
 		"subjectAltName=IP:127.0.0.1,DNS:localhost",
 	);
-	run("bun", "run", "--cwd", "apps/web", "build");
+	if (!process.env.TEMPO_WALK_BUILT) run("bun", "run", "--cwd", "apps/web", "build");
+	else if (!existsSync("apps/web/.next/BUILD_ID")) throw Error("requires a build by TEMPO_WALK_BUILD_ONLY");
+	if (process.env.TEMPO_WALK_BUILD_ONLY) {
+		rmSync(root, { recursive: true });
+		process.exit(0);
+	}
 	report(stage, "PASS");
 	stage = "database";
 	await database();
