@@ -5,6 +5,10 @@ branch: wave1/tempo-link  code head: 00d5f62 (the commit that updates this file 
 
 The builder does not mark this work as passed. A reviewer does.
 
+**Follow-up `fix/tempo-link-access`:** new people can sign up, and agent accounts work. See "People and agent accounts" below. The sections "Checks", "Fix round 1" and "Fix round 2" are about the first version.
+
+**Follow-up `fix/tempo-link-mailbox`:** each tester gets a personal mailbox link. The full inbox stays the admin's.
+
 `scripts/tempo-link.ts` serves one checkout on port 3200, with a test inbox and a throwaway local database.
 
 ## Start and stop
@@ -18,7 +22,7 @@ bun scripts/tempo-link.ts <tree> --check   # separate data, a real browser, exit
 - `<tree>` is the checkout to serve. The default is the current folder. It needs `bun install`, and no `.env` file in `apps/web`.
 - Do not put it behind `heavy` or `flock`. It stays up, and it waits for its own turn when it has to build.
 - It builds when there is no build, or when the build is from other code or other ports. A build made by the walk is replaced. While the link is up, do not build in the same tree.
-- `--check` uses the same port, so stop the link first.
+- `--check` uses the same port, so stop the link first, or move the ports (see "Ports").
 - To keep it up after the terminal closes, run it in `tmux`.
 - Data is in `/home/user/w/link/live` (`--check`: `/home/user/w/link/check`). Screenshots are in `/home/user/w/link/shots`.
 
@@ -28,6 +32,7 @@ bun scripts/tempo-link.ts <tree> --check   # separate data, a real browser, exit
 |---|---|
 | App | `/` (it opens `/today`, or `/sign-in` first) |
 | Test inbox | `/__inbox?key=<printed at start>` |
+| Personal mailbox | `/__inbox?email=<address>&key=<that address's key>` |
 | Data calls from the browser | `/api/database/...` and `GET /api/auth/sessions/current` |
 
 On this machine the address is `http://localhost:3200`. The script prints the four test addresses and the full inbox address.
@@ -35,7 +40,63 @@ The run id and the inbox key stay the same until `--fresh`, so a saved link keep
 
 **For a private address:** the link listens on 127.0.0.1 only, and no setting changes that. The lead publishes port 3200, for example with `host 3200 --localhost --private`. I did not do that.
 It must be HTTPS: the app's sign-in cookies are refused on a plain `http://` address other than localhost.
-If sign-in does not go on after the email address, the forwarder hides the public address. Then start with `TEMPO_LINK_ORIGIN=https://<the public address>`.
+If sign-in does not go on after the email address, the forwarder hides the public address. Then start with `TEMPO_LINK_ORIGIN=https://<the public address>`. A value that is not a readable address stops the start. The personal link uses this origin when it is set; otherwise the admin's browser fills in the address it is using.
+
+## People and agent accounts
+
+- **A new person:** open `/sign-up`, type any address, and read the code on the test inbox page. No email is sent. The right code makes the account, with its email verified. The app then shows "Waiting for approval".
+- **Approve them:** sign in as the `admin-...` address, then Settings, then Approvals. The waiting page opens Tempo by itself, within 30 seconds or when the person comes back to it.
+- **An agent account:** the admin makes it on the same screen, with an email and a password. It signs in with "Sign in as an agent" on `/sign-in`.
+- The four test accounts are always on the inbox page. Any other address is there while it has a code that still works, newest first, at most 200.
+- **A personal mailbox:** the admin opens the full inbox, types an address in the form, and copies the link. That link shows only the codes sent to that address, newest first, with the time, and refreshes itself. It works before the person has an account. A wrong key, a changed address, or a cut key answers 403 with the same plain page. The full inbox key and a personal key do not make each other.
+
+How the admin makes and sends a link:
+
+1. Open the full inbox with its key.
+2. Press "Make a personal mailbox". That page does not refresh.
+3. Type the tester's address and send the form.
+4. Copy the personal link, or press and hold it.
+5. Send that link to the tester. It works before they sign up.
+
+Approval can take half a minute to show. The waiting page has "Check approval".
+- **The app's own limits count here too**, also after a restart: 6 codes an hour for one address, and 40 for everyone who comes from the same network address.
+
+### What the access code asks of InsForge
+
+| Call | With | The stand-in's answer |
+|---|---|---|
+| `POST /api/auth/email/send-otp` | public key | A code for any address, on the inbox page only. Always the same answer. It makes no account |
+| `POST /api/auth/sessions`, `method: "otp"` | public key | The right code signs in. The first one makes the row in `auth.users`; the app's own trigger makes it wait. 401 for a wrong code |
+| `POST /api/auth/sessions`, password | public key | Signs in an account that has a password here. The SDK sends no `method`; the app's own call sends `"password"`. Both work. Otherwise 401 |
+| `POST /api/auth/users` | **server key** | Makes a verified account with a password. 403 without the server key or without `autoConfirm: true`, 409 when the address is taken |
+| `GET /api/auth/sessions/current` | session | The person, for anyone in `auth.users` |
+| `POST /api/auth/refresh` | refresh token | A new access token. The refresh token stays the same |
+| `POST /api/auth/logout` | session | Ends this sign-in: its access tokens and its refresh token |
+| `POST /api/database/rpc/...` (`flow_access`, `flow_reach`) | **server key** | Runs in Postgres as `project_admin`, as before |
+| `GET /api/database/records/account_gate` | session | Runs in Postgres as that person, as before |
+| `PATCH /api/database/records/account_gate` (`BETA_ALLOWLIST_EMAILS`) | server key | 401, as before. So nobody on the link skips the admin |
+
+- The server key opens one thing more than before: `POST /api/auth/users`. From outside, the front server passes on the same calls as before, and refuses the server key.
+- Each new token has its own id, and the database gets the token's claims. Without them an agent account would read nothing.
+
+### What is kept
+
+- `link.passwords` is new, made with `create table if not exists`. It holds an argon2id hash, never a password. The app's roles cannot read the `link` schema.
+- `state.json` gets a `serviceKey` at the next start; the rest of the file stays. Before, the server key was new at each start. The app works out an agent account's InsForge password from that key, so no agent account could have signed in after a restart.
+- `state.json` also gets a `mailboxKey` at the next start, mode 0600, kept over a restart. A personal key is HMAC-SHA-256 of the lower-cased, trimmed address, keyed with that secret. An old folder without it gets one and keeps the rest.
+- Old rows, sessions and accounts stay as they are.
+
+### Ports
+
+`TEMPO_LINK_PORT` (3200), `TEMPO_LINK_APP_PORT` (47301), `TEMPO_LINK_INSFORGE_PORT` (47300) and `TEMPO_LINK_PG_PORT` (55600) move the ports, so a check can run beside the link. `TEMPO_LINK_DIR` must then be another folder. With the usual folder the script stops: a second copy would stop the running link's database.
+
+```
+TEMPO_LINK_DIR=/tmp/link-check TEMPO_LINK_PORT=3180 TEMPO_LINK_APP_PORT=47381 TEMPO_LINK_INSFORGE_PORT=47380 \
+  TEMPO_LINK_PG_PORT=55680 bun scripts/tempo-link.ts --check
+```
+
+`--check` signs in as account A and as the admin twice, so the code limit stops the fourth run within an hour on the same data. Then add `--fresh`.
+The unit test starts its own Postgres 16. `PG_BIN` names its folder if it is not in `/usr/lib/postgresql/16/bin`.
 
 ## How it works
 
@@ -49,7 +110,7 @@ If sign-in does not go on after the email address, the forwarder hides the publi
 - The build has the stand-in's private address in it. The front server replaces that text with the page's own origin, so one build works on any address. There is no path prefix, because the InsForge SDK drops it. If a build uses the address in a way it cannot replace, the script stops.
 - On a restart, only new migrations run. If an old migration changed after it ran, the script stops and asks for `--fresh`.
 - The coach's tick runs once a minute.
-- A sign-in code works once, for 10 minutes, and stops after 5 wrong tries. Codes for any other address are not made.
+- A sign-in code works once, for 10 minutes, and stops after 5 wrong tries.
 
 ## AI
 
