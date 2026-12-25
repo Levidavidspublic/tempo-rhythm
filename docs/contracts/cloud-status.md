@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:58  STATE building
+UPDATED 2026-12-25 13:03  STATE building
 CREDITS 41095 plan left (1397 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd review FAIL 5 (Codex gpt-6.3-astra), repair and the allowed migration running (Opus 5.6)  try 2 of 3
@@ -12,18 +12,33 @@ BRANCHES
   cloud/agents-b       e4b673b9 review FAIL 11 (Codex gpt-6.3-astra), repair running (Opus 5.6)  try 2 of 3
   cloud/rooms-small    being built again, smaller, on 20261227130000_rooms-once.sql (Codex gpt-6.3-astra)  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
-  fix/tempo-fast-checks  1535ab73 second look by Codex gpt-6.3-astra running
+  fix/tempo-fast-checks  1535ab73 second look FAIL 10 (Codex gpt-6.3-astra), cases below; 9 of the first 11 are caught now, 10 and 11 partly
 READY none
 NEEDS AMIT none
+NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: the 10 cases below, with my advice; cloud/speed waits for the PASS
 NEEDS THE SUPERVISING CHAT  one more line in 20261227120000_habits-keep-tick.sql: before_count := coalesce(prev.total, case when tick.id is null then 0 else 1 end), today "else target". A tick from before amounts were saved is listed as 1, but "+ 1" starts from the goal: with the goal raised to 3 the shown 1 becomes 4, and Undo gives 3. Expected 2, then 1. The builder keeps this commit back until the yes
 NEEDS THE SUPERVISING CHAT  one line for cloud/agents-b: apps/web/components/flow/Reach.tsx:214 gives the target of a message on only for kind "start". For "job" too, so that "Open jobs" shows the team it speaks of and not the top of the list (measured: about 2,900 px too far up)
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
+FAIL 10 fix/tempo-fast-checks 1535ab73 (healthy run: all ten part lists, 582 entries and the habits walk are fine)
+   1  test-suites.ts:69 a new tests/unit/new.browser.ts that throws is not noticed. Forgotten browser files are only looked for in apps and packages
+   2  run.sh:33,73 test.only beside a test that throws passes
+   3  run.sh:145-148 in the rerun another passing test may stand in the place of the failing one. Compare the names, not the count
+   4  run.sh:73 a report cut off after its first line passes without one test in it
+   5  run.sh:73 too strict: healthy files with a quote or < > in their name FAIL (XML escaping)
+   6  run.sh:84 the whole-mode way back accepts a browser suite with 0 tests
+   7  run.sh:118-123, tempo-walk.ts:629 a step that writes into the report itself is believed; a report played twice passes
+   8  run.sh:120-123 all PASS, then END 1 and exit 1, passes without a rerun
+   9  run.sh:123 the two known failures may be missing altogether. Known to fail must still mean: has run
+  10  run.sh:117 two step names that differ by one more space count as one (awk)
+  My advice: 1, 2, 3, 4, 6, 8 and 9 before a PASS, they can happen by accident. 5 and 10 are one line each. 7 needs somebody who wants to cheat: accept it and write it down
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
   changed  apps/web/lib/server/ops/flow/jobs.ts, apps/web/lib/ai/fakes/jobs.ts, apps/web/components/flow/Jobs.tsx (as few lines as possible), apps/web/components/flow/areas/jobs.css, scripts/walk/jobs.ts (steps added), docs/specs/tempo-wave/agents-b.md
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:03 fix/tempo-fast-checks 1535ab73: Codex FAIL 10, cases above. The supervising chat decides on my advice there; I look again at the next commit
+13:03 SAVING: about 1,500 credits in the last hour with 12 children. From now on: no new machine, reading and reviewing in the lead's own machine, the area walk once for each commit and there too. No check is dropped
 12:58 Read the answers of 12:58. rooms-small starts again on the database, second look at fix/tempo-fast-checks 1535ab73 started (the 11 cases are in this file at commit da778f4b)
 12:58 guide repaired at 799ce670: guide tests 21 to 41, guide walk 26 PASS 0 FAIL, provider and budget tests pass (the builder's own numbers), picture sizes 1920x1080 for a screen and 2342x3122 for a photo. Second look started. My doubt: the check of the model's answer refuses commas and "and", a real model may fail it often
 12:55 capture-small 8b6b88e5: Opus 5.6 FAIL 3: ranges such as 30€-40€ no longer match (new); leaving during a save asks about unsaved changes; after a half load "Add to plan" clears a typed card edit. Four of the first five are gone. Last repair started, with the 200 cards the server gives at most (the fold must not say a wrong number)
