@@ -1,13 +1,13 @@
 // One goal for two agents of a room (docs/specs/tempo-wave/agents-b.md). The rules live in SQL:
 // insforge/migrations/20261227110000_jobs-team.sql. This file only asks the model, and signs the draft.
 import { personClock, workClock } from "../ai/now";
-import { fail } from "../insforge/flow/contract";
+import { fail, validId } from "../insforge/flow/contract";
 import type { Input, Rpc } from "../server/ops/connect";
 import { flowSql } from "../server/ops/flow/proposals";
 import { ask, parsePlan, type Work } from "./coach";
 import { approvedStep, planLimits, planningInstructions } from "./planner";
 
-type Agent = { handle: string; name: string; role: string; instructions: string };
+type Agent = { id: string; handle: string; name: string; role: string; instructions: string };
 export type Part = {
   name: string;
   role: string;
@@ -47,24 +47,27 @@ export function short(text: string, longest: number) {
 export async function startTeam(db: Rpc, owner: string, input: Input) {
   const goal = typeof input.goal === "string" ? input.goal.trim() : "";
   const { room, key } = input;
-  if (!goal || goal.length > 500 || typeof room !== "string" || typeof key !== "string") return fail("validation");
-  if (!key.trim() || key.length > 100) return fail("validation");
-  const place = (more = {}) => flowSql(db, "flow_jobs", owner, "_team", { room, key, ...more });
-  let found = await place();
-  // The same start is being planned beside this one. Wait for its team, and never plan or pay twice.
-  for (let i = 0; found.busy; i++) {
-    if (i === 240) return fail("rate-limit");
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    found = await place({ wait: true });
+  if (!goal || goal.length > 500 || typeof room !== "string" || typeof key !== "string" || !validId(key)) return fail("validation");
+  const call = (op: string, more = {}) => flowSql(db, "flow_jobs", owner, op, { room, key, ...more });
+  let found = await call("_team");
+  if (found.agents) {
+    const { lease } = found;
+    try {
+      const parts = await planTeam(db, owner, goal, found.agents as Agent[], input.timeZone);
+      found = await call("_team_start", { lease, goal, parts });
+    } catch (error) {
+      await call("_team_free", { lease }).catch(() => {});
+      throw error;
+    }
   }
-  if (found.run) return found;
-  try {
-    const parts = await planTeam(db, owner, goal, found.agents as Agent[], input.timeZone);
-    return await flowSql(db, "flow_jobs", owner, "_team_start", { room, key, goal, parts });
-  } catch (error) {
-    await flowSql(db, "flow_jobs", owner, "_team_free", { lease: found.lease }).catch(() => {});
-    throw error;
+  // Someone else plans this start. Wait for that team for a minute at most, and never plan or pay twice.
+  const until = Date.now() + 58_000;
+  for (let pause = 250; found.busy; pause = Math.min(2 * pause, 2000)) {
+    if (Date.now() + pause > until) return fail("rate-limit");
+    await new Promise((resolve) => setTimeout(resolve, pause));
+    found = await call("_team", { wait: true });
   }
+  return found;
 }
 
 async function planTeam(db: Rpc, owner: string, goal: string, agents: Agent[], timeZone: unknown) {
@@ -100,7 +103,8 @@ async function planTeam(db: Rpc, owner: string, goal: string, agents: Agent[], t
     // An update holds 280 characters, with one name, one role and one goal.
     const name = short(agents[i].name, 28);
     const labels = { name, who: `${name}, ${short(agents[i].role, 28)}`, part: short(part, 80), team: short(goal, 80) };
-    return { handle, goal: part, limitation, short: labels, plan: parsePlan({ steps }).map(approvedStep) };
+    // The agent as it was for this plan, everywhere, whatever its room says later.
+    return { agent: { ...agents[i], short: labels }, goal: part, limitation, plan: parsePlan({ steps }).map(approvedStep) };
   });
 }
 
@@ -123,30 +127,15 @@ export async function teamStep(db: Rpc, work: TeamWork) {
 /** A person's or a model's words inside our own lines: one line, and no Markdown. */
 const plain = (text: string) => short(text, 200).replace(/[\\`*_[\]<>#|~]/g, "\\$&");
 
-/** A line that looks like the title of one of our two lists, in any kind of heading, in bold or alone. */
-const title = new RegExp(
-  "^(?:<[^>]*>|[^\\p{L}<])*" +
-    "(?:who\\s+(?:made|did)\\s+what|what(?:\\s+is|['’]s)\\s+missing|מי\\s+(?:עשה|הכין|יצר)\\s+מה|מה\\s+חסר)" +
-    "(?:<[^>]*>|[\\s?!.…])*(?:$|[:*_|=#~–—-])",
-  "iu"
-);
-const heading = /^ {0,3}(?:#{1,6}\s|<h[1-6]|(\*\*|__).+\1:?\s*$)/i;
-const listed = /^\s*(?:[-*+]\s|\d+[.)]\s|[>|<]|\s{2})/;
-
-/** The draft without lists that look like ours: each title goes, with the text or the list right under it. */
-function unlisted(body: string) {
-  let under: "" | "title" | "text" | "gap" = "";
-  const kept = body.replace(/(<\/h[1-6]>)(?=[^\n])/gi, "$1\n").split(/\r?\n/).filter((line) => {
-    if (title.test(line)) under = "title";
-    else if (!line.trim()) under = under === "text" ? "gap" : under;
-    // The line under a title, as in "Title" and then "=====".
-    else if (under === "title" && /^\s*[=-]+\s*$/.test(line)) return false;
-    else if (heading.test(line) || (under === "gap" && !listed.test(line))) under = "";
-    else if (under) under = "text";
-    return !under;
-  });
-  return kept.join("\n").trim();
-}
+/** The titles of our two lists, and what a model may make of them. */
+const titles = ["who made what", "what is missing", "what s missing", "מי עשה מה", "מה חסר"];
+/** The letters of a line, without marks, tags and what nobody sees. */
+const letters = (line: string) =>
+  line.replace(/<[^>]*>|&#?\w+;/g, " ").replace(/[\p{Cf}\p{M}]/gu, "").replace(/\P{L}+/gu, " ").trim().toLowerCase();
+/** A draft that uses one of our titles keeps all its words. Only the title says whose it is. */
+const owned = (body: string) =>
+  body.replace(/^.+$/gm, (line) =>
+    titles.includes(letters(line)) ? `${line.trimEnd()} (the draft’s own words, not checked by Tempo)` : line);
 
 /** What is known about an agent that did not finish. Only its own stop is the person's. */
 function why(name: string, { status, reason, steps }: Part) {
@@ -173,7 +162,7 @@ export function signed(body: string, parts: Part[]) {
     ...(missing.length ? ["## What is missing", missing.join("\n")] : []),
     "Tempo wrote everything above this line. The agents’ draft starts below it.",
     "---",
-    unlisted(body) || fail("unavailable"),
+    owned(body),
   ].join("\n\n");
 }
 
