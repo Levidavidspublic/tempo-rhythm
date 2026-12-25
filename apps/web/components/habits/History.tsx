@@ -21,14 +21,14 @@ function Day({ habit, day, label }: Props & { label?: boolean }) {
 }
 
 export function Progress({ habit, day }: Props) {
-  const days = Array.from({ length: 32 }, (_, i) => shift(day, i - 31));
+  const days = Array.from({ length: 28 }, (_, i) => shift(day, i - 27));
   const count = days.filter(date => habit.history[date]?.done).length;
   return (
     <div className="habit-progress">
       <div className="habit-calendar">
         {days.map(date => <Day key={date} habit={habit} day={date} />)}
       </div>
-      <p>{count} of the last 32 days</p>
+      <p>{count} of the last 28 days</p>
     </div>
   );
 }

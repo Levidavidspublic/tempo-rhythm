@@ -18,12 +18,12 @@ const water: Habit = { ...old, id: "b", name: "Water", amount: 4, unit: "glasses
 
 test("Progress counts distinct days with a check, omitting partial and older days", () => {
   const habit = { ...water, history: { ...water.history, ...Object.fromEntries(
-    [...Array.from({ length: 23 }, (_, i) => i+1),32].map(n => [shift(day,-n), { count:4, done:true }])
+    [...Array.from({ length: 23 }, (_, i) => i+1),28].map(n => [shift(day,-n), { count:4, done:true }])
   ) } };
   const html = renderToStaticMarkup(h(Progress, { habit: habit, day }));
-  expect(html).toContain("23 of the last 32 days");
+  expect(html).toContain("23 of the last 28 days");
   expect(html).not.toMatch(/missed|streak|overdue/i);
-  expect(renderToStaticMarkup(h(Progress, { habit: water, day }))).toContain("0 of the last 32 days");
+  expect(renderToStaticMarkup(h(Progress, { habit: water, day }))).toContain("0 of the last 28 days");
 });
 test("Week includes leap day and uses the person's week start", () => {
   const html = renderToStaticMarkup(h(Week, { habit: old, day, start: 1 }));
@@ -55,7 +55,7 @@ test("legacy checks, minutes and custom units have their own actions", () => {
   expect(action(water)).toBe("+ 1");
   expect(action({...water,unit:"pages"})).toBe("+ 1");
   expect(action({...water,unit:"minutes"})).toBe("Start");
-  expect(renderToStaticMarkup(h(Progress, { habit: old, day }))).toContain("1 of the last 32 days");
+  expect(renderToStaticMarkup(h(Progress, { habit: old, day }))).toContain("1 of the last 28 days");
 });
 test("session owner wins, the same request id reaches SQL unchanged, stale is refused", async () => {
   const calls: unknown[]=[];

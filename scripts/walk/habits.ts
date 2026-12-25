@@ -174,7 +174,7 @@ export const steps: AreaStep[] = [{
         await tab.press("Enter");
         await expect(tab).toHaveAttribute("aria-selected","true");
         await expect(page.getByRole("tabpanel")).toContainText(
-          view==="Today" ? "2 of 4 glasses" : view==="Week" ? "this week" : "of the last 32 days");
+          view==="Today" ? "2 of 4 glasses" : view==="Week" ? "this week" : "of the last 28 days");
         assert(await tab.evaluate(el=>getComputedStyle(el).outlineStyle!=="none"));
         await expect(page.locator('.habits :is(button,input,select):not([aria-hidden=true]):not([data-slot])')).toHaveCount(0);
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
