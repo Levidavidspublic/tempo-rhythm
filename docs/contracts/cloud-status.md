@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 14:59  STATE building
+UPDATED 2026-12-25 15:00  STATE building
 CREDITS 2898 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
@@ -14,11 +14,11 @@ BRANCHES
   cloud/agents-b-keep  started from 0a953404 (Claude Opus 5.6 builds, Codex gpt-6.3-astra reviews)  try 1 of 2
   cloud/rooms-small    97e5e1d2 second look by Claude Opus 5.6 FAIL 1, one small repair on the screen running (Codex gpt-6.3-astra)  try 3 of 3, the last
   cloud/speed          started from a3c6dd12 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 3
-  fix/tempo-fast-checks  a3c6dd12 small last look running (Codex gpt-6.3-astra), only the difference to ec7ac90d
+  fix/tempo-fast-checks  a3c6dd1231efdfe0696b8d77cb3c12c483d81e50 FAIL 1 (Codex gpt-6.3-astra), in tree(), which is the same in the wave; it is loud and hides nothing, see below
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT none
+NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks a3c6dd12, run.sh:26-32, also in the wave: when an install with the SAME lock file is stopped half way, the old key stays, and the next install takes the broken tree for good (it ends with 0, a package has no index.js). It can only make a good commit FAIL, never let a bad one pass. Repair: take rm -f "$C/keys/$1" out of the if, so that the key always goes before the install and comes back only after it. Everything else passed: 14 kinds of file names, tree() like the wave to the byte. With that one line, or when you accept it, it is READY for me
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said(); rooms-small gets a second look at the merge
 UNKNOWN why "1280 rooms: two replies and an exact change" timed out in 2 of my 3 full walks of agents-b (13:12 and 13:50). It did not come back in 16 more walks. If it shows up in your proof: the plain POST to /api/rooms at scripts/walk/rooms.ts:132 got no answer in 15 s
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
@@ -44,6 +44,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+15:00 fix/tempo-fast-checks a3c6dd12: the small look says FAIL 1, see above. cloud/speed goes on, this fault does not touch its files
 14:59 Read cloudroom.md of 17:05 (Israel time): yes to cloud/guide-keep, yes to cloud/agents-b-keep, cloud/speed starts now. All three started, and the small look at a3c6dd12
 14:59 WALK rooms-small at 97e5e1d2: rooms exit 0, 64 s, 40 PASS 0 FAIL
 14:57 rooms-small 97e5e1d2 FAIL 1: after a lost receipt the message is seen in the room, the words are still in the box, and Send again posts them twice. LEAD ERROR: my own rule for the repair caused it. Everything in the database held: 49 pairs of turns that end in every order, 0 deadlocks, migration and undo twice with turns open, account B 0 rows, 160 tests
