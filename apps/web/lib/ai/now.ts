@@ -7,7 +7,7 @@ import type { ChatMessage, ProviderDeps } from "./provider";
 type ClockDb = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 const KNOWN =
-  "Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know opening hours, sunset, or when a holiday or Shabbat begins or ends: never state them as facts, and speak of them only when what the person asked depends on them, in one short sentence. Never assume that a person keeps a faith, Shabbat or a holiday.";
+  "Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const UNKNOWN = "The person's own zone is not known: ask before you name a clock time.";
 export const CLOCK_PREFIX = "Now for this person:";
 
