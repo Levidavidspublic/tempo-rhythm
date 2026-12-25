@@ -3,8 +3,8 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 18:37  STATE waiting
-CREDITS 5248 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 17:04); the bought 20000 untouched. No child is running
+UPDATED 2026-12-25 19:08  STATE waiting
+CREDITS 5274 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 19:08); the bought 20000 untouched. No child is running
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
