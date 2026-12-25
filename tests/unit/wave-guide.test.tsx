@@ -87,7 +87,8 @@ beforeAll(async () => {
             import {Context} from "${web}/components/flow/ui.tsx";
             const root = createRoot(document.querySelector("main"));
             window.leave = () => root.unmount();
-            root.render(h(Context.Provider,{value:{uid:"owner"}},h(Guide)));
+            window.account = uid => root.render(h(Context.Provider,{value:{uid}},h(Guide)));
+            window.account("A");
           `,
           }));
         },
@@ -158,6 +159,7 @@ test("pictures never reach SQL or errors, including unknown operations and accou
     code: "validation",
   });
   expect(JSON.stringify(calls).includes("image/png")).toBe(false);
+  expect(JSON.stringify(calls).includes("iVBORw0KGgo")).toBe(false);
   expect(JSON.stringify(calls).includes(goal)).toBe(false);
   await expect(
     ask(blank, async () => {
@@ -257,7 +259,7 @@ test("a text-only provider cannot enable capture or accept an image", async () =
 });
 
 describe("the guide in a browser", () => {
-  async function screen(width = 1280, available = true, voice = false) {
+  async function screen(width = 1280, available = true, voice = false, share = true) {
     const p = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
     p.setDefaultTimeout(1800);
     const looks: Input[] = [];
@@ -323,6 +325,7 @@ describe("the guide in a browser", () => {
         : undefined;
       w.webkitSpeechRecognition = undefined;
     }, voice);
+    if (!share) await p.evaluate(() => Reflect.deleteProperty(navigator.mediaDevices, "getDisplayMedia"));
     await p.addStyleTag({ path: join(import.meta.dir, "../../apps/web/components/flow/areas/guide.css") });
     await p.addScriptTag({ content: bundle });
     return { p, looks, release };
@@ -343,6 +346,37 @@ describe("the guide in a browser", () => {
     expect(await p.locator("input[capture=environment]").count()).toBe(1);
     expect(await p.locator("input[type=file]:not([capture])").count()).toBe(1);
     expect(looks).toHaveLength(0);
+    await p.close();
+  });
+  test("a computer without display capture offers a file and camera and sends only on selection", async () => {
+    const { p, looks, release } = await screen(1280, true, false, false);
+    await p.getByLabel("What do you want to do?").fill(goal);
+    expect(await button(p, "Share a window").count()).toBe(0);
+    await button(p, "Use camera").waitFor();
+    expect(looks).toHaveLength(0);
+    release();
+    await p.locator("input[capture]").setInputFiles({
+      name: "form.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(part(blank).data, "base64"),
+    });
+    await p.getByText(nameStep).waitFor();
+    expect(looks).toHaveLength(1);
+    expect(await p.evaluate(() => (window as any).calls)).toEqual([]);
+    await p.close();
+  });
+  test("switching accounts erases the previous answer and stops the stream, voice starts off", async () => {
+    const { p, release } = await screen(1280, true, true);
+    await p.getByLabel("What do you want to do?").fill(goal);
+    release();
+    await button(p, "Share a window").click();
+    await p.getByText(nameStep).waitFor();
+    expect(await p.evaluate(() => (window as any).calls)).toEqual(["share"]);
+    await p.evaluate(() => (window as any).account("B"));
+    await button(p, "Share a window").waitFor();
+    expect(await p.getByLabel("What do you want to do?").inputValue()).toBe("");
+    expect(await p.getByText(nameStep).count()).toBe(0);
+    expect(await p.evaluate(() => (window as any).stream.active)).toBe(false);
     await p.close();
   });
   for (const stop of ["Stop sharing", "browser", "leave", "pagehide"]) {
@@ -366,7 +400,7 @@ describe("the guide in a browser", () => {
           },
           "data:image/png;base64," + (looks[0].picture as { data: string }).data,
         ),
-      ).toBeLessThan(2048);
+      ).toBe(1280);
       if (stop === "Stop sharing") await button(p, stop).click();
       else
         await p.evaluate((stop) => {
