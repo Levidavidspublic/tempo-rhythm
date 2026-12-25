@@ -498,4 +498,164 @@ export const steps: AreaStep[] = [
       }
     },
   })),
+  {
+    name: "both tabs see a receipt saved after the second tab reloaded",
+    needs: ["reload and check the other account"],
+    async run({ page, button, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const url = beta + "/api/flow/rooms";
+      const headers = { "accept-encoding": "identity" };
+      await page.setExtraHTTPHeaders(headers);
+      await page.goto(beta + "/rooms/" + id);
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("@conductor propose that line again.");
+      await button("Send").click();
+      await button("Approve").waitFor();
+      const tab = await page.context().newPage();
+      const writing = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let writes = 0;
+      try {
+        await tab.setExtraHTTPHeaders(headers);
+        await tab.goto(page.url());
+        const second = tab.getByRole("button", { name: "Approve", exact: true });
+        await second.waitFor();
+        const receipt = "The app confirmed the change.";
+        const before = await tab.getByText(receipt, { exact: true }).count();
+        const approved = tab.getByText(/Approved · @conductor/);
+        const decisions = await approved.count();
+        // Hold the winning request between the two real database commits.
+        const { answerChange } = await import("../../apps/web/lib/server/ops/room-apps");
+        await page.route(url, async (route) => {
+          const input = route.request().postDataJSON();
+          if (input.op !== "answer_change") return route.continue();
+          const json = await answerChange({
+            u: user.id,
+            tools: [{ path: "tools.paper.append", field: "line", read: false }],
+            db: async (_, { u, op, a }) =>
+              (await rows`select flow_rooms(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result,
+            async send() {
+              writes++;
+              writing.resolve();
+              await release.promise;
+              return "Paper received the line.";
+            },
+          }, input);
+          await route.fulfill({ json });
+        });
+        await tab.route(url, async (route) => {
+          await writing.promise;
+          await route.continue({ headers: { ...route.request().headers(), ...headers } });
+        });
+        await Promise.all([button("Approve").click(), second.click()]);
+        await expect(approved).toHaveCount(decisions + 1);
+        await expect(second).toHaveCount(0);
+        await expect(tab.locator('[data-status="working"]')).toHaveCount(0);
+        await expect(tab.getByText(receipt, { exact: true })).toHaveCount(before);
+        release.resolve();
+        await expect(page.getByText(receipt, { exact: true })).toHaveCount(before + 1);
+        await expect(tab.getByText(receipt, { exact: true })).toHaveCount(before + 1);
+        expect(writes).toBe(1);
+      } finally {
+        writing.resolve();
+        release.resolve();
+        await page.unroute(url);
+        await tab.close();
+      }
+    },
+  },
+  {
+    name: "keep Stop available across the gap between approved turns",
+    needs: ["reload and check the other account"],
+    async run({ page, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const tab = await page.context().newPage();
+      const done = Promise.withResolvers<void>();
+      let decisions = 0;
+      let second = false;
+      try {
+        await tab.setExtraHTTPHeaders({ "accept-encoding": "identity" });
+        await tab.route(beta + "/api/rooms", async (route) => {
+          const { op } = route.request().postDataJSON();
+          if (op === "decide") {
+            decisions++;
+            await done.promise;
+            return route.fulfill({ json: { ok: true } });
+          }
+          if (op === "approvals") return route.fulfill({ json: { approvals: decisions ? [] : [
+            { id: "rule", room_id: id, reason: "instruct", payload: { from: "human", to: "conductor" } },
+          ] } });
+          const agent = (handle: string, working: boolean) => ({
+            id: handle, room_id: id, handle, display_name: handle, status: working ? "working" : "idle",
+          });
+          return route.fulfill({ json: {
+            room: { id, title: title(width) },
+            agents: [agent("conductor", false), agent("coach", second)],
+            messages: decisions ? [{ id: "reply", sender_kind: "agent", sender_handle: "conductor", body: "@coach continue" }] : [],
+          } });
+        });
+        await tab.goto(beta + "/rooms/" + id);
+        await tab.getByRole("button", { name: "Approve", exact: true }).click();
+        await tab.getByText("@coach continue", { exact: true }).waitFor();
+        await expect(tab.locator('[data-component="ApprovalCard"], [data-status="working"]')).toHaveCount(0);
+        second = true;
+        await expect(tab.locator('[data-handle="coach"] [data-action="stop"]')).toBeVisible();
+        expect(decisions).toBe(1);
+      } finally {
+        done.resolve();
+        await tab.close();
+      }
+    },
+  },
+  ...[-1, 1].map((hours): AreaStep => ({
+    name: `receipt waits use time in this tab with the clock ${hours} hour off`,
+    needs: ["reload and check the other account"],
+    async run({ page, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const tab = await page.context().newPage();
+      const created_at = new Date().toISOString();
+      const note = (key: string, body: string) => ({
+        id: key, created_at, body, sender_kind: "system", artifact: { changeId: key[0] },
+      });
+      const messages = [note("a", "Approved · @coach · paper append")];
+      try {
+        await tab.setExtraHTTPHeaders({ "accept-encoding": "identity" });
+        // The walk session itself lasts one hour. Skew the room clock after
+        // sign-in but before delivering the first approval to the screen.
+        const skew = (offset: number) => tab.evaluate((ms) => {
+          Date.now = () => new Date().getTime() + ms;
+        }, offset);
+        let first = true;
+        await tab.route(beta + "/api/rooms", async (route) => {
+          if (first && route.request().postDataJSON().op === "get") {
+            first = false;
+            await skew(hours * 3600000);
+          }
+          await route.fulfill({ json: { room: { id, title: title(width) }, messages, approvals: [] } });
+        });
+        await tab.goto(beta + "/rooms/" + id);
+        const late = tab.getByText(/No confirmation yet/);
+        await tab.getByText(/Approved · @coach/).waitFor();
+        await expect(late).toHaveCount(0);
+        const advance = (ms: number) => tab.evaluate((n) => {
+          const now = performance.now.bind(performance);
+          performance.now = () => now() + n;
+        }, ms);
+        await advance(30000);
+        messages.push(note("b", "Approved · @conductor · paper append"));
+        await expect(tab.getByText(/Approved · @conductor/)).toBeVisible();
+        await advance(30000);
+        await expect(late).toHaveCount(1);
+        await expect(late).toContainText("@coach");
+        await advance(30000);
+        await expect(late).toHaveCount(2);
+        messages.push(note("a-receipt", "The app confirmed the change."));
+        await skew(0); // Returning to the tab also rechecks the session.
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await expect(late).toHaveCount(1);
+        await expect(late).toContainText("@conductor");
+      } finally {
+        await tab.close();
+      }
+    },
+  })),
 ];
