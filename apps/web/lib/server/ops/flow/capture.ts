@@ -398,6 +398,40 @@ const marksConflict = (a: Marks, b: Marks) =>
   (a.times.length > 0 && b.times.length > 0 && a.times.join("\0") !== b.times.join("\0")) ||
   (a.dates.length > 0 && b.dates.length > 0 && a.dates.join("\0") !== b.dates.join("\0"));
 
+// Numbers and signs stay in order. Only a sign spaced between two numbers has two readings.
+// Compare the readings at each sign independently, without expanding combinations.
+function numericParts(text: string) {
+  const hits = [...text.matchAll(/([+−-]?\p{N}+(?:[.,:/-]\p{N}+)*)|\p{Sc}/gu)];
+  const parts: { value: string; side?: "left" | "right" | "either" }[] = [];
+  for (const [i, hit] of hits.entries()) {
+    const value = hit[0];
+    if (hit[1]) {
+      parts.push({ value });
+      continue;
+    }
+    const prev = hits[i - 1];
+    const next = hits[i + 1];
+    const left = prev?.[1] && text.slice(prev.index + prev[0].length, hit.index);
+    const right = next?.[1] && text.slice(hit.index + value.length, next.index);
+    const afterNumber = left !== undefined && !left.trim();
+    const beforeNumber = right !== undefined && !right.trim();
+    if (left === "") parts.push({ value, side: "left" });
+    else if (right === "") parts.push({ value, side: "right" });
+    else if (afterNumber && beforeNumber) parts.push({ value, side: "either" });
+    else if (afterNumber || beforeNumber) parts.push({ value, side: afterNumber ? "left" : "right" });
+  }
+  return parts;
+}
+
+function sameNumbers(a: string, b: string) {
+  const first = numericParts(a);
+  const second = numericParts(b);
+  return first.length === second.length && first.every(({ value, side }, i) => {
+    const other = second[i];
+    return value === other.value && (side === other.side || side === "either" || other.side === "either");
+  });
+}
+
 /**
  * True when two titles are the same thing. Small words, case, punctuation and word order do not matter.
  * Other scripts match only after case and spaces. Times or dates that differ never match.
@@ -410,15 +444,12 @@ export function sameCaptureThing(
   cal: Cal = utc
 ) {
   if (marksConflict(marksOf(a, payloadA, cal), marksOf(b, payloadB, cal))) return false;
-  // Match before compacting spaces. A sign attached on the left stays there (2€ 30).
-  // A separated sign belongs to the next number if there is one (2 €30 or 2 € 30).
-  const amount = /(?:\p{Sc} *|[+−-])?\p{N}+(?:[.,:/-]\p{N}+)*(?:\p{Sc}| +\p{Sc}(?! *\p{N}))?/gu;
-  const compact = (value: string) => value.replaceAll(" ", "");
-  if (!latinOnly(a) || !latinOnly(b))
-    return collapse(a).replace(amount, compact) === collapse(b).replace(amount, compact);
-  // Keep the order and separators of quantities, dates, prices and times even when words move.
-  const numbers = (s: string) => s.match(amount)?.map(compact).join(" ");
-  if (numbers(a) !== numbers(b)) return false;
+  if (!sameNumbers(a, b)) return false;
+  if (!latinOnly(a) || !latinOnly(b)) {
+    // The attachment was checked above. Keep the original word order and punctuation.
+    const words = (s: string) => collapse(s).replace(/(\p{N}) (?=\p{Sc})|(\p{Sc}) (?=\p{N})/gu, "$1$2");
+    return words(a) === words(b);
+  }
   const tokens = (s: string) =>
     collapse(s)
       .replace(/[^\p{L}\p{N}]+/gu, " ")
