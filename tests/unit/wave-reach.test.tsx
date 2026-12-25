@@ -22,7 +22,7 @@ import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
 import { betaSignOutPath, sameOriginSignOut } from "../../apps/web/lib/surface";
 import { betaProxy } from "../../apps/web/proxy";
 import { announceJob, reach, reachTick, SERVER } from "../../apps/web/lib/server/ops/flow/reach";
-import { launchChrome } from "./launch-chrome";
+import { clearOldPipes, launchChrome } from "./launch-chrome";
 
 // What a browser does with the message. It comes with web-push.
 const ece = createRequire(
@@ -395,6 +395,7 @@ describe("two people in one browser", () => {
     const built = await Bun.build({ entrypoints: [join(import.meta.dir, "../../apps/web/lib/reach/browser.ts")], target: "browser" });
     const library = await built.outputs[0].text();
     const javascript = { headers: { "content-type": "text/javascript" } };
+    clearOldPipes(); // Before the server opens: launchChrome clears them too, and could close the server's own connection.
     site = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
