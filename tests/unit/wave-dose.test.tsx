@@ -1179,3 +1179,33 @@ describe.serial("every model call carries the rule once", () => {
       carried(sent);
     }));
 });
+
+describe.serial("help panel round two", () => {
+  test("short forms and Hebrew, without ordinary figures of speech", () => {
+    const urgent = [
+      "I wanna die", "I want to end it all", "I want to end it.", "I don't want to be alive",
+      "I don’t want to live anymore", "I want to kill myself", "I wanna kms", "kms", "I want to kill my self",
+      "אני רוצה לסיים את החיים", "אני לא רוצה לחיות", "בא לי למות",
+      "אני חושב על לסיים את החיים שלי", "אני חושבת על לסיים את החיים שלי",
+    ];
+    expect(urgent.filter((s) => !crisis(s))).toEqual([]);
+    const ordinary = [
+      "I want to end it at five", "I want to end the meeting", "I'm dying to see the film",
+      "dead tired", "מת על הסרט", "מת מצחוק", "I ran 5 kms", "bookmarks",
+    ];
+    expect(ordinary.filter((s) => crisis(s))).toEqual([]);
+  });
+
+  test("a past emergency leaves unrelated messages alone on screen and on the server", async () => {
+    const content = "I took too many pills";
+    const history = [{ role: "user", content }, { role: "assistant", content: EMERGENCY_EN }];
+    for (const text of ["I'm okay now", "I took 2 tasks from the list", "Can I do it now?", "אני בסדר עכשיו"]) {
+      expect(crisis(text, [content])).toBe(false);
+      expect(await ask(text, "Okay.", { history })).toMatchObject({ text: "Okay.", asked: 1 });
+    }
+    for (const text of ["I took them", "I took two", "לקחתי אותו"]) {
+      expect(crisis(text, [content])).toBe(true);
+      expect(await ask(text, "Okay.", { history })).toMatchObject({ asked: 0 });
+    }
+  });
+});

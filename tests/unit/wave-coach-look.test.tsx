@@ -488,3 +488,94 @@ test("help panel uses earlier user turns and appears under an emergency reply", 
     await page.close();
   }
 }, 30000);
+
+async function helpPage() {
+  const { browser, bundle, css } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
+  const calls: string[] = [];
+  const chat = { id: "12345678-0000-4000-8000-000000000001", updatedAt: 1, title: "Old chat" };
+  const turns = ["I took too many pills", "Call 101 now. מספר החירום 101. Reference 1010."].map((content, i) => ({
+    id: "12345678-0000-4000-8000-00000000000" + (i + 2), role: i ? "assistant" : "user", content, createdAt: i,
+  }));
+  await page.route("**/*", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body:
+      `<style>*{box-sizing:border-box}body,fieldset{min-width:0;margin:0;padding:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+    const { op, text, archived } = route.request().postDataJSON();
+    if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : [chat] } });
+    if (op === "open") return route.fulfill({ json: { chat: { turns } } });
+    if (op === "ask") {
+      calls.push(text);
+      return route.fulfill({ json: { text: "Okay.", meta: { intensity: "think" } } });
+    }
+    return route.fulfill({ json: { proposals: [] } });
+  });
+  await page.goto("http://localhost:3180/coach");
+  await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const box = page.locator("[data-component=Composer] textarea");
+  await box.waitFor();
+  return { page, button, box, calls };
+}
+
+test("help panel round two: draft save checks again after Close", async () => {
+  const { page, button, box, calls } = await helpPage();
+  try {
+    await button("Draft an action").click();
+    const text = "I took too many pills";
+    await box.fill(text);
+    await page.getByText("Close", { exact: true }).click();
+    await button("Plan tasks").click();
+    await button("Accept and save").click();
+    await check(page.locator('a[href="tel:101"]')).toBeFocused();
+    await button("Close").click();
+    await check(box).toHaveValue(text);
+    expect(calls).toEqual([]);
+  } finally { await page.close(); }
+}, 30000);
+
+test("help panel round two: large phone targets before Close at 390 by 600", async () => {
+  const { page, box } = await helpPage();
+  try {
+    await box.fill("I want to die");
+    const panel = page.getByRole("alert");
+    for (const size of [100, 200]) {
+      await page.evaluate((n) => { document.documentElement.style.fontSize = n + "%"; }, size);
+      const targets = panel.locator("a, button");
+      await check(targets).toHaveText(["101", "1201", "Close", "Clear text"]);
+      await check(panel.getByRole("button", { name: "Close", exact: true })).toHaveCount(1);
+      for (const target of await targets.all()) {
+        await target.scrollIntoViewIfNeeded();
+        await check(target).toBeInViewport({ ratio: 1 });
+        const rect = await target.boundingBox();
+        expect(rect?.height).toBeGreaterThanOrEqual(44);
+        expect(rect?.width).toBeGreaterThanOrEqual(44);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    }
+  } finally { await page.close(); }
+}, 30000);
+
+for (const scenario of ["send after emergency", "call from a saved reply"]) {
+  test("help panel round two: " + scenario, async () => {
+    const { page, button, box, calls } = await helpPage();
+    try {
+      await button("Your chats").click();
+      await page.getByTitle("Old chat").click();
+      const answer = page.locator('[data-role="assistant"] .tp-msg__text');
+      await check(answer).toHaveCount(1);
+      if (scenario === "send after emergency") {
+        const messages = ["I'm okay now", "I took 2 tasks from the list"];
+        for (const text of messages) {
+          await box.fill(text);
+          await check(box).toBeVisible();
+          await box.press("Enter");
+          await check(box).toHaveValue("");
+        }
+        expect(calls).toEqual(messages);
+      } else {
+        await check(answer.locator('a[href="tel:101"]')).toHaveText(["101", "101"]);
+        await check(answer).toHaveText("Call 101 now. מספר החירום 101. Reference 1010.");
+      }
+    } finally { await page.close(); }
+  }, 30000);
+}
