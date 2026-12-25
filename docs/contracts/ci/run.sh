@@ -20,7 +20,16 @@ tree() { # one tree for each lane, so that a build and a walk never write into t
   local d=$C/trees/$1
   [ -d "$d/.git" ] || [ -f "$d/.git" ] || git -C "$C/hub.git" worktree add -q --detach "$d" "$SHA" || return 1
   cd "$d" && git checkout -q --detach -f "$SHA" && [ "$(git rev-parse HEAD)" = "$SHA" ] || return 1
-  flock "$C/install.lock" bun install --frozen-lockfile > "$O/install-$1.log" 2>&1
+  # Another bun.lock gets its own node_modules: bun install does not renew the links inside packages that did not change themselves,
+  # so a tree kept zod 4.3.6 beside 4.6.6 and the build failed for a commit that is right (25 Dec). Nothing is deleted: the old ones wait for their lock.
+  local k o; k=$(sha256sum bun.lock | cut -c1-12); o=$(cat "$C/keys/$1" 2>/dev/null || echo "first-$(date +%s%N)"); mkdir -p "$C/keys" "$C/mods"
+  if [ "$k" != "$o" ]; then
+    local m
+    for m in node_modules apps/*/node_modules packages/*/node_modules; do [ -d "$m" ] && [ ! -L "$m" ] && { mkdir -p "$C/mods/$1/$o/$(dirname "$m")" && mv "$m" "$C/mods/$1/$o/$m" || return 1; }; done
+    [ -d "$C/mods/$1/$k" ] && (cd "$C/mods/$1/$k" && find . -maxdepth 3 -name node_modules -prune) | while read -r m; do mv "$C/mods/$1/$k/$m" "$m" || exit 1; done
+    rm -f "$C/keys/$1"
+  fi
+  flock "$C/install.lock" bun install --frozen-lockfile > "$O/install-$1.log" 2>&1 && echo "$k" > "$C/keys/$1"
 }
 step() { local n=$1 s; shift; s=$(date +%s); "$@" > "$O/$n.log" 2>&1; local rc=$?; took "$n" "$s"
   [ $rc = 0 ] && line "$n exits 0" true "" || line "$n exits 0" false "see $n.log: $(tail -2 "$O/$n.log" | tr '\n|' ' /' | head -c 300)"; }
