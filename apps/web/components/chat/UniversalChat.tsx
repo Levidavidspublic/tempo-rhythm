@@ -31,6 +31,7 @@ import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { parseChips, type SourceChip } from "@/lib/sources/search";
 import { ChatArtifactView } from "./ChatArtifact";
+import { CoachThread, type CoachTools } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
 import {
   maybeAutoRead,
@@ -392,12 +393,18 @@ export function UniversalChatView(props: UniversalChatViewProps) {
   );
 }
 
-async function call(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function call(
+  input: Record<string, unknown>,
+  signal?: AbortSignal,
+  answering?: () => void
+): Promise<Record<string, unknown>> {
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "content-type": "application/json", "x-tempo-session": "1" },
     body: JSON.stringify(input),
+    signal,
   });
+  if (res.ok) answering?.();
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok && typeof data.error !== "string") throw new Error(String(res.status));
   return data;
@@ -435,6 +442,7 @@ export function toTurns(raw: unknown): Turn[] {
 }
 
 export type UniversalChatProps = {
+  coach?: CoachTools;
   embedded?: boolean;
   /** Draws the cards. Without it the server makes none, because nobody could answer them. */
   cards?: (state: ChatCards) => ReactNode;
@@ -442,7 +450,7 @@ export type UniversalChatProps = {
   help?: (text: string, clear: () => void) => ReactNode;
 };
 
-export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}) {
+export function UniversalChat({ embedded, cards, help, coach }: UniversalChatProps = {}) {
   const { t } = useLocale();
   const [opened, setOpened] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCards[]>([]);
@@ -453,7 +461,22 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [intensity, setIntensity] = useState<Intensity>("fast");
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [input, setInput] = useState("");
+  const [local, setLocal] = useState("");
+  const input = coach?.text ?? local;
+  const setInput = coach?.write ?? setLocal;
+  const practice = !!coach?.mock;
+  const [announcement, announce] = useState("");
+  const [failureCode, setFailureCode] = useState("");
+  const [limited, setLimited] = useState(false);
+  const [phase, setPhase] = useState("");
+  const request = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+    },
+    []
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -514,6 +537,7 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
   );
 
   useEffect(() => {
+    if (practice) return;
     let live = true;
     call({ op: "models" })
       .then((out) => {
@@ -525,12 +549,12 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
         }
       })
       .catch(() => {
-        if (live) setNotice(t("uc.loadError"));
+        if (live) setNotice("Model choices didn’t load. The default is selected.");
       });
     return () => {
       live = false;
     };
-  }, [t]);
+  }, [practice]);
 
   const loadChats = useCallback(
     async (q: string) => {
@@ -571,10 +595,19 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
   );
 
   useEffect(() => {
+    if (practice) return;
     const timer = setTimeout(() => void loadChats(query), query ? SEARCH_DEBOUNCE_MS : 0);
     return () => clearTimeout(timer);
-  }, [loadChats, query]);
+  }, [loadChats, query, practice]);
 
+  const show = coach?.show;
+  const reset = useCallback(() => {
+    setPhase("");
+    announce("");
+    setLimited(false);
+    show?.("");
+    setQuery("");
+  }, [show]);
   const openChat = useCallback(
     async (id: string) => {
       if (busy) return;
@@ -585,8 +618,11 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
         const chat = out.chat as Record<string, unknown> | null | undefined;
         if (chat && typeof chat === "object") {
           stopSpeaking();
+          reset();
           setChatId(id);
-          setTurns(toTurns(chat.turns));
+          const saved = toTurns(chat.turns);
+          setLimited(saved.length === 200);
+          setTurns(saved);
           setOpened(id);
           setMade([]);
           setUploads([]);
@@ -601,7 +637,7 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
         setBusy(false);
       }
     },
-    [busy, loadChats, query, t]
+    [busy, loadChats, query, t, reset]
   );
 
   const setArchivedState = useCallback(
@@ -620,6 +656,7 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
   const newChat = useCallback(() => {
     if (busy) return;
     stopSpeaking();
+    reset();
     setChatId(null);
     setTurns([]);
     setOpened(null);
@@ -627,30 +664,49 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
     setUploads([]);
     setError(null);
     setNotice(null);
-  }, [busy]);
+  }, [busy, reset]);
 
   const helping = help?.(input, () => setInput(""));
   const blocked = !!helping;
-  const send = useCallback(async () => {
+  const send = async () => {
     const text = input.trim();
-    if (!text || busy || blocked) return;
-    const history = turns.slice(-20).map(({ role, content }) => ({ role, content }));
-    setTurns((all) => [...all, { id: newId(), role: "user", content: text }]);
-    setInput("");
+    if (!text || busy || blocked || practice || uploading || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    show?.("");
+    announce("");
+    setFailureCode("");
+    setPhase("Waiting for Coach…");
+    const previous = turns.at(-1);
+    const retry = previous?.role === "user" && previous.content === text;
+    const history = (retry ? turns.slice(0, -1) : turns)
+      .slice(-20)
+      .map(({ role, content }) => ({ role, content }));
+    if (!retry) setTurns((all) => [...all, { id: newId(), role: "user", content: text }]);
     setError(null);
     setBusy(true);
     try {
-      const out = await call({
-        op: "ask",
-        text,
-        model,
-        intensity,
-        history,
-        chatId,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(wantsCards ? { cards: true } : {}),
-      });
+      const out = await call(
+        {
+          op: "ask",
+          text,
+          model,
+          intensity,
+          history,
+          chatId,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(wantsCards ? { cards: true } : {}),
+        },
+        controller.signal,
+        () => {
+          if (request.current === controller) setPhase("Answering…");
+        }
+      );
+      if (request.current !== controller) return;
       if (typeof out.text === "string" && out.meta) {
+        setPhase("");
+        setInput("");
+        announce(out.text);
         const meta = out.meta as AnswerMeta;
         const answerId = newId();
         setTurns((all) => [
@@ -678,14 +734,83 @@ export function UniversalChat({ embedded, cards, help }: UniversalChatProps = {}
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         void loadChats(query);
       } else {
-        setError(typeof out.error === "string" ? out.error : t("uc.sendError"));
+        setPhase("Answer failed.");
+        const reason = typeof out.error === "string" ? out.error : "";
+        setFailureCode(typeof out.code === "string" ? out.code : "");
+        setError(
+          coach
+            ? [reason, "Your message is still here."].filter(Boolean).join(" ")
+            : reason || t("uc.sendError")
+        );
       }
     } catch {
-      setError(t("uc.sendError"));
+      if (request.current !== controller) return;
+      setPhase("Answer failed.");
+      setError("Your message is still here.");
     } finally {
-      setBusy(false);
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+      }
     }
-  }, [blocked, busy, chatId, input, intensity, loadChats, model, query, readAloud, speechLang, t, turns, wantsCards]);
+  };
+  const stop = () => {
+    request.current?.abort();
+    request.current = null;
+    setBusy(false);
+    setPhase("Answer stopped.");
+    setError("Your message is still here.");
+  };
+  if (coach)
+    return (
+      <CoachThread
+        coach={coach}
+        phase={phase}
+        announcement={announcement}
+        limited={limited}
+        failureCode={failureCode}
+        stop={stop}
+        onNew={newChat}
+        history={
+          <ChatHistory
+            chats={chats}
+            archived={archived}
+            query={query}
+            activeId={chatId}
+            now={now}
+            loading={listLoading}
+            error={listError}
+            onQuery={setQuery}
+            onOpen={(id) => void openChat(id)}
+            onArchive={(id) => void setArchivedState(id, "archive")}
+            onUnarchive={(id) => void setArchivedState(id, "unarchive")}
+            onNew={newChat}
+            storageKey={coach.storageKey}
+          />
+        }
+        models={models}
+        model={model}
+        intensity={intensity}
+        turns={turns}
+        input={busy && phase ? "" : input}
+        busy={busy}
+        error={error}
+        notice={notice}
+        onModel={setModel}
+        onIntensity={setIntensity}
+        onInput={(value) => {
+          setInput(value);
+          setError(null);
+          if (!busy) setPhase("");
+        }}
+        onSend={() => void send()}
+        uploads={uploads}
+        uploading={uploading}
+        onUpload={(file) => void upload(file)}
+        cards={!practice && cards?.({ opened, made })}
+        help={helping}
+      />
+    );
 
   return (
     <div
