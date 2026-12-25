@@ -592,4 +592,82 @@ export const steps: AreaStep[] = [
 			assert(!(await live(w)).some((m: { content: string }) => m.content.includes("music")));
 		},
 	},
+	{
+		name: "keep a request only after review",
+		async run(w) {
+			await w.flow("chat");
+			await w.button("New chat").click();
+			await expect(answers(w)).toHaveCount(0);
+			await say(w, "What can I do today?");
+			await expect(w.button("Keep as a task")).toHaveCount(0);
+			for (const text of [
+				"Remind me at 8 to take  2.5 mg of medicine.",
+				`Remind me to take my “blue” pills at 8:
+  2.5 mg  warfarin (not 25)
+תרופה ב-8, "אחרי" אוכל`,
+			]) {
+				const count = async () => (await w.rows`select count(*) as n from tasks where user_id = ${w.user.id}`)[0].n;
+				const before = await count();
+				const n = await answers(w).count();
+				await w.page.locator("[data-component=Composer] textarea").fill(text);
+				await w.button("Send").click();
+				await expect(answers(w)).toHaveCount(n + 1);
+				await fits(w);
+				const keep = w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" });
+				await expect(keep).toBeVisible();
+				await fits(w);
+				if (w.width === 390 && text.includes("\n")) {
+					const viewport = w.page.viewportSize()!;
+					const box = w.page.locator("[data-component=Composer] textarea");
+					await w.page.setViewportSize({ width: 390, height: 400 });
+					await box.fill("Unsent draft");
+					await keep.click();
+					await expect(w.page.getByText("Finish your current draft first.")).toBeInViewport({ ratio: 1 });
+					await expect(box).toHaveValue("Unsent draft");
+					await box.fill("");
+					await w.page.setViewportSize(viewport);
+				}
+				await keep.click();
+				await expect(w.page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
+				await expect(w.page.locator("[data-component=Composer] textarea")).toHaveValue(text);
+				await w.button("Plan tasks").click();
+				await expect(w.page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
+				const one = w.page.getByRole("radio", { name: "One task", exact: true });
+				const split = w.page.getByRole("radio", { name: "One task per line (3)" });
+				const shown = () => w.page.locator(".coach-tools section li p").allTextContents();
+				const lines = text.split("\n").map(line => line.trim());
+				if (lines.length > 1) {
+					await expect(one).toBeChecked();
+					await split.check();
+					assert.deepEqual(await shown(), lines);
+					await one.check();
+				} else await expect(w.page.locator(".coach-tools [type=radio]")).toHaveCount(0);
+				assert.equal(await w.page.locator(".coach-tools section p").textContent(), text);
+				assert.deepEqual(await shown(), [text]);
+				assert.equal(await count(), before);
+				await w.button("Accept and save").click();
+				await w.page.getByText("Action saved.").waitFor();
+				const saved = await w.rows`select title, status from tasks where user_id = ${w.user.id}
+					and title = ${text} and deleted_at is null`;
+				assert.equal(Number(await count()), Number(before) + 1);
+				assert.equal(saved.length, 1);
+				assert.deepEqual({ ...saved[0] }, { title: text, status: "todo" });
+				if (lines.length > 1) {
+					await keep.click();
+					await w.button("Plan tasks").click();
+					await split.check();
+					const preview = await shown();
+					assert.deepEqual(preview, lines);
+					assert.equal(Number(await count()), Number(before) + 1);
+					await w.button("Accept and save").click();
+					await w.page.getByText("Action saved.").waitFor();
+					const rows = await w.rows`select title from tasks where user_id = ${w.user.id}
+						and title in (${lines[0]}, ${lines[1]}, ${lines[2]}) and deleted_at is null order by created_at`;
+					assert.deepEqual([...rows].map(row => row.title), preview);
+					assert.equal(Number(await count()), Number(before) + 4);
+				}
+				await fits(w);
+			}
+		},
+	},
 ];

@@ -1,10 +1,11 @@
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
+import { keepTaskLabel } from "@/lib/ai/keep-task";
 import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
 import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
@@ -15,7 +16,7 @@ export type CoachTools = {
   storageKey: string;
   mock: boolean;
   text: string;
-  write: (text: string) => void;
+  write: (text: string, fromMessage?: boolean) => void;
   panel: string;
   show: (panel: string) => void;
   toggle: (panel: string) => void;
@@ -126,6 +127,31 @@ export function CoachThread({
     following.current = true;
     onSend();
   }
+  const [conflict, setConflict] = useState(false);
+  useEffect(() => {
+    if (!conflict) return;
+    const timer = setTimeout(() => setConflict(false), 4000);
+    return () => clearTimeout(timer);
+  }, [conflict]);
+  function keepTask(text: string) {
+    const label = keepTaskLabel(text);
+    if (!label) return null;
+    return (
+      <Button
+        className="link"
+        aria-disabled={busy || props.uploading}
+        onClick={() => {
+          if (busy || props.uploading) return;
+          if (input && input.trim() !== text) return setConflict(true);
+          setConflict(false);
+          onInput(text, true);
+          show("draft");
+        }}
+      >
+        {label}
+      </Button>
+    );
+  }
   const draft = panel === "draft";
   const canSend = !mock && !draft && !busy && !props.uploading && !!input.trim();
   const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
@@ -137,6 +163,7 @@ export function CoachThread({
         {announcement && `Coach: ${announcement}`}
       </span>
       <div className="coach-head">
+        {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
         {!mock && (
           <>
@@ -231,6 +258,7 @@ export function CoachThread({
                 <p className="tp-msg__text" dir="auto">
                   {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
                 </p>
+                {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
                   <>
                     <ReplyHelp text={turn.content} />
@@ -288,7 +316,10 @@ export function CoachThread({
           placeholder="Write to your coach"
           value={input}
           readOnly={busy}
-          onChange={(e) => onInput(e.target.value)}
+          onChange={(e) => {
+            setConflict(false);
+            onInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mock && !draft) {
               e.preventDefault();

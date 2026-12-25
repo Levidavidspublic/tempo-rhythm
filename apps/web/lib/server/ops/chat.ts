@@ -32,7 +32,8 @@ import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { conversationDose, leaveMedicine, namesMedicine, route, sentencesOf, withoutMedicine } from "../../ai/dose";
 import { stuckRoute } from "../../ai/stuck-dose";
-import { personClock, withFreshClock } from "../../ai/now";
+import { keepTaskLabel } from "../../ai/keep-task";
+import { personClock, withFreshClock, withSaveRule } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -324,9 +325,16 @@ export async function chatOp(
   const clockNow = personClock(deps.db, u, a.timeZone);
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
+  const cards = a.cards === true;
   const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
     chatWithBudget(
-      { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, ...input },
+      {
+        userId: u,
+        model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id,
+        intensity,
+        ...input,
+        messages: withSaveRule(input.messages, cards ? keepTaskLabel(text) : null),
+      },
       {
         ledger: deps.ledger ?? rpcLedger(deps.db),
         deps: provider,
@@ -335,7 +343,6 @@ export async function chatOp(
   let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
-  const cards = a.cards === true;
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
@@ -346,7 +353,7 @@ export async function chatOp(
   if (own !== undefined) {
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
     out = tempo;
-    const told = cards && !doseTalk(text, theirs) ? askedToRemember(text) : null;
+    const told = cards && !conversationDose(text, theirs) ? askedToRemember(text) : null;
     const remember = sentencesOf(told ?? "").map((s) => ({ content: s.text, confidence: 0.9 }));
     memory = splitMemory(`${own}\n\`\`\`tempo-memory\n${JSON.stringify({ remember })}\n\`\`\``, [], told ? text : "");
   } else if (stuck) {
