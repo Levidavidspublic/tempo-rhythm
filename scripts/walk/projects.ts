@@ -796,6 +796,8 @@ export const steps: AreaStep[] = [
       await page.getByRole("tab", { name: "Board" }).click();
       await page.locator(".projects-card").filter({ hasText: "Measure the wall " + width }).getByRole("button", { name: "Move" }).click();
       await page.getByRole("menuitem", { name: "To do", exact: true }).click();
+      await expect(page.locator("section[aria-label='To do']").getByText("Measure the wall " + width)).toBeVisible();
+      await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
       await expect(page.getByText(/another tab/i)).toHaveCount(0);
       const [row] = await rows`select status from tasks where user_id = ${user.id} and title = ${"Measure the wall " + width}`;
       assert.equal(row.status, "todo");
