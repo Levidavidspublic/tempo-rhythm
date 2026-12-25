@@ -436,4 +436,399 @@ export const steps: AreaStep[] = [
       await ask("undo", { id: first.proposals[0].id });
     },
   },
+  {
+    name: "a second dump names what is already there and starts unticked",
+    async run(walk) {
+      const { page, button, rows, user, width } = walk;
+      const title = `Buy masking tape`;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await rows`insert into tasks (user_id, title, status, priority, created_at, updated_at)
+        values (${user.id}, ${title}, 'todo', 'medium', ${stamp}, ${stamp})`;
+      const before = await counts(walk);
+      await walk.flow("brain-dump");
+      await type(page, page.getByLabel("What’s on your mind?"), messyText);
+      await button("Sort it for me").click();
+      const rowBuy = page.locator(".capture-cards li").filter({ hasText: "You already have this: Buy masking tape" });
+      await rowBuy.getByText("You already have this: Buy masking tape").waitFor();
+      await expect(rowBuy.getByRole("checkbox", { name: "Save this" })).not.toBeChecked();
+      await page.getByText("Waiting for your yes: 7.").waitFor();
+      assert.deepEqual(await counts(walk), before);
+      const tapeRows = async () =>
+        [...(await rows`select id, title, status, created_at from tasks
+          where user_id = ${user.id} and title = ${title} and deleted_at is null
+          order by created_at, id`)].map((r) => ({ ...r }));
+      const beforeAccept = await tapeRows();
+      const [buyProposal] = await rows`select id, title, status from flow_proposals
+        where user_id = ${user.id} and from_area = 'capture' and title = ${title} and status = 'pending'
+        order by created_at desc`;
+      assert(buyProposal?.id);
+      const buyRow = page.locator(`.capture-cards li[data-id="${buyProposal.id}"]`);
+      const tick = buyRow.getByRole("checkbox", { name: "Save this" });
+      const buyCard = buyRow.locator('[data-component="ProposalCard"]');
+      await expect(tick).not.toBeChecked();
+      await button("Accept 6").click();
+      await state(page, "Measure the wall", "accepted");
+      await expect(buyCard).toHaveAttribute("data-status", "pending");
+      const still = await tapeRows();
+      assert.equal(still.length, beforeAccept.length);
+      assert.deepEqual(still.map((r) => r.id), beforeAccept.map((r) => r.id));
+      const [held] = await rows`select id, status from flow_proposals where id = ${buyProposal.id}`;
+      assert.equal(held.status, "pending");
+      await tick.check();
+      await button("Accept 1").click();
+      await expect(buyCard).toHaveAttribute("data-status", "accepted");
+      const saved = await tapeRows();
+      assert.equal(saved.length, beforeAccept.length + 1);
+      const added = saved.filter((r) => !beforeAccept.some((b) => b.id === r.id));
+      assert.equal(added.length, 1);
+      await buyCard.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(buyCard).toHaveAttribute("data-status", "undone");
+      const afterUndo = await tapeRows();
+      assert.equal(afterUndo.length, beforeAccept.length);
+      assert.equal(afterUndo.some((r) => r.id === added[0].id), false);
+      await fits(page);
+      await rows`update tasks set deleted_at = ${Date.now()} where user_id = ${user.id} and title = ${title} and created_at = ${stamp}`;
+      void width;
+    },
+  },
+  {
+    name: "old unanswered cards sit under From before while a new text is sorted",
+    async run(walk) {
+      const { page, button, propose, rows, user, width } = walk;
+      const oldTitle = `Old card ${width}`;
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${Date.now()}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await propose(
+        [{ kind: "task", title: oldTitle, payload: { title: oldTitle }, confidence: 1, why: null }],
+        { area: "capture", id: null }
+      );
+      await walk.flow("brain-dump");
+      await card(page, oldTitle).waitFor();
+      await expect(page.getByText(/^From before/)).toHaveCount(0);
+      await type(page, page.getByLabel("What’s on your mind?"), messyText);
+      await button("Sort it for me").click();
+      const heading = page.getByText(/^From before \(\d+\)$/);
+      await heading.waitFor();
+      const fold = page.locator("details.capture-from-before");
+      await expect(fold).not.toHaveAttribute("open", "");
+      await expect(fold.getByRole("heading", { name: oldTitle, exact: true })).toBeHidden();
+      await heading.click();
+      await expect(fold).toHaveAttribute("open", "");
+      await card(page, oldTitle).getByRole("button", { name: "Accept", exact: true }).waitFor();
+      const tape = page.locator('.capture-cards .proposal-card[data-status="pending"]').filter({
+        has: page.getByRole("heading", { name: "Buy masking tape", exact: true }),
+      });
+      await tape.scrollIntoViewIfNeeded();
+      await expect(tape).toBeVisible();
+      const waiting = await rows`select title from flow_proposals where user_id = ${user.id} and from_area = 'capture' and status = 'pending' and title = ${oldTitle}`;
+      assert.equal(waiting.length, 1);
+      await fits(page);
+      await act(page, oldTitle, "Reject");
+    },
+  },
+  {
+    name: "another account's task is not a match",
+    async run(walk) {
+      const { page, button, rows, user, other, width } = walk;
+      const theirs = `Private the bank ${width}`;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await rows`insert into tasks (user_id, title, status, priority, created_at, updated_at)
+        values (${other.id}, ${theirs}, 'todo', 'medium', ${stamp}, ${stamp})`;
+      try {
+        await walk.flow("brain-dump");
+        await type(page, page.getByLabel("What’s on your mind?"), `Private bank ${width}`);
+        await button("Sort it for me").click();
+        await page.getByText("Waiting for your yes:").waitFor();
+        await expect(page.getByRole("checkbox", { name: "Save this" })).toBeChecked();
+        await expect(page.getByText(theirs)).toHaveCount(0);
+        await expect(page.getByText("You already have this: " + theirs)).toHaveCount(0);
+        const mine = await rows`select 1 from tasks where user_id = ${user.id} and title = ${theirs} and deleted_at is null`;
+        assert.equal(mine.length, 0);
+      } finally {
+        await rows`update tasks set deleted_at = ${Date.now()} where user_id = ${other.id} and title = ${theirs}`;
+      }
+    },
+  },
 ];
+
+async function sortLines({ page, button }: AreaWalk, ...lines: string[]) {
+  await type(page, page.getByLabel("What’s on your mind?"), lines.join("\n"));
+  await button("Sort it for me").click();
+  await page.getByText("Sorted. Your cards are below.").waitFor();
+}
+
+const result = (page: AreaWalk["page"]) => page.locator(".capture-cards > ul > li");
+const boxes = (page: AreaWalk["page"]) => result(page).getByRole("checkbox", { name: "Save this" });
+
+async function taskTitles({ rows, user }: AreaWalk) {
+  return [...await rows`select title from tasks where user_id = ${user.id} and deleted_at is null`]
+    .map((r) => String(r.title)).sort();
+}
+
+async function pending({ rows, user }: AreaWalk, id: string | null) {
+  assert(id);
+  const [row] = await rows`select status from flow_proposals where user_id = ${user.id} and id = ${id}`;
+  assert.equal(row.status, "pending");
+}
+
+steps.push(
+  {
+    name: "different numbers and local event days stay ticked",
+    async run(walk) {
+      const { page, rows, user, button } = walk;
+      const stamp = Date.now();
+      for (const title of ["buy 2 tickets", "dentist 3 January", "pay Sam $20", "get the money from Dana"])
+        await rows`insert into tasks (user_id,title,status,priority,created_at,updated_at)
+          values (${user.id},${title},'todo','medium',${stamp},${stamp})`;
+      const before = await taskTitles(walk);
+      await walk.flow("brain-dump");
+      const lines = ["buy 3 tickets", "dentist 4 January", "pay Sam $30", "get the money to Dana"];
+      await sortLines(walk, ...lines);
+      await expect(boxes(page)).toHaveCount(4);
+      for (const box of await boxes(page).all()) await expect(box).toBeChecked();
+      await button("Accept 4").click();
+      await expect(result(page).locator('[data-status="accepted"]')).toHaveCount(4);
+      assert.deepEqual(await taskTitles(walk), [...before, ...lines].sort());
+      await sortLines(walk, "Checkup 5 January at 10:00", "Checkup 12 January all day");
+      await expect(boxes(page)).toHaveCount(2);
+      for (const box of await boxes(page).all()) await expect(box).toBeChecked();
+      await button("Accept 2").click();
+      await expect(result(page).locator('[data-status="accepted"]')).toHaveCount(2);
+      const events = await rows`select starts_at_ms,start_date::text as day from calendar_events
+        where user_id = ${user.id} and title = 'Checkup' and deleted_at is null`;
+      assert.equal(events.length, 2);
+      assert(events.some((e) => e.day === "2027-01-12"));
+      assert(events.some((e) => e.starts_at_ms != null));
+    },
+  },
+  {
+    name: "a match stays unticked after reload and sorting the same words",
+    async run(walk) {
+      const { page, rows, user, button } = walk;
+      const stamp = Date.now();
+      await rows`insert into tasks (user_id,title,status,priority,created_at,updated_at)
+        values (${user.id},'call the bank about the card','todo','medium',${stamp},${stamp})`;
+      const before = await taskTitles(walk);
+      await walk.flow("brain-dump");
+      await sortLines(walk, "Call bank about card", "Wash towels");
+      const note = "You already have this: call the bank about the card";
+      const id = await result(page).filter({ hasText: note }).getAttribute("data-id");
+      const match = page.locator(`li[data-id="${id}"]`);
+      await expect(match.getByRole("checkbox")).not.toBeChecked();
+      await walk.flow("brain-dump");
+      await match.getByText(note).waitFor();
+      await expect(match.getByRole("checkbox")).not.toBeChecked();
+      await button("Sort it for me").click();
+      await button("Accept 1").waitFor();
+      await match.getByText(note).waitFor();
+      await expect(match.getByRole("checkbox")).not.toBeChecked();
+      await button("Accept 1").click();
+      await state(page, "Wash towels", "accepted");
+      await expect(button("Accept 0")).toBeDisabled();
+      await pending(walk, id);
+      assert.deepEqual(await taskTitles(walk), [...before, "Wash towels"].sort());
+    },
+  },
+  {
+    name: "accept keeps the edit form and every typed letter",
+    async run(walk) {
+      const { page, button } = walk;
+      const before = await taskTitles(walk);
+      await walk.flow("brain-dump");
+      await sortLines(walk, "Buy soap", "Buy bread");
+      const soap = card(page, "Buy soap");
+      const id = await result(page).first().getAttribute("data-id");
+      await act(page, "Buy soap", "Edit");
+      const title = "Buy soap for the guest room";
+      const description = "Unscented, please";
+      await type(page, soap.getByLabel("Title"), title);
+      await type(page, soap.getByLabel("Description"), description);
+      await button("Accept 1").click();
+      await state(page, "Buy bread", "accepted");
+      await page.getByText("One card is still being edited.").waitFor();
+      await expect(soap.getByLabel("Title")).toHaveValue(title);
+      await expect(soap.getByLabel("Description")).toHaveValue(description);
+      await expect(button("Accept 0")).toBeDisabled();
+      await pending(walk, id);
+      assert.deepEqual(await taskTitles(walk), [...before, "Buy bread"].sort());
+      await fits(page);
+    },
+  },
+  {
+    name: "retrying a failed load keeps late cards under From before",
+    async run(walk) {
+      const { page, button, propose } = walk;
+      const [old, other] = await propose(["Old late", "Other late"].map((title) =>
+        ({ kind: "task" as const, title, payload: { title }, confidence: 1, why: null })), { area: "capture", id: null });
+      const before = await taskTitles(walk);
+      const path = "**/api/flow/capture";
+      await page.route(path, (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
+      await walk.flow("brain-dump");
+      await button("Try again").waitFor();
+      await sortLines(walk, "Brand new");
+      await button("Try again").click();
+      const fold = page.locator(".capture-from-before");
+      await fold.locator("summary").click();
+      await expect(fold.getByText("Old late", { exact: true })).toBeVisible();
+      await expect(result(page)).toHaveCount(1);
+      await expect(boxes(page)).toBeChecked();
+      await button("Accept 1").click();
+      await state(page, "Brand new", "accepted");
+      await pending(walk, old.id);
+      assert.deepEqual(await taskTitles(walk), [...before, "Brand new"].sort());
+      await act(page, "Old late", "Accept");
+      await state(page, "Old late", "accepted");
+      await pending(walk, other.id);
+      await expect(page.getByText("Nothing is waiting", { exact: false })).toHaveCount(0);
+      assert.deepEqual(await taskTitles(walk), [...before, "Brand new", "Old late"].sort());
+    },
+  },
+  {
+    name: "two ways of saying the same thing save once",
+    async run(walk) {
+      const { page, button } = walk;
+      const before = await taskTitles(walk);
+      await walk.flow("brain-dump");
+      await sortLines(walk, "call the garage about the car", "Call garage about car", "buy 5 pens", "buy 6 pens");
+      await expect(boxes(page)).toHaveCount(4);
+      for (const index of [0, 2, 3]) await expect(boxes(page).nth(index)).toBeChecked();
+      const second = result(page).nth(1);
+      await second.getByText("You wrote this twice", { exact: true }).waitFor();
+      await expect(boxes(page).nth(1)).not.toBeChecked();
+      const id = await second.getAttribute("data-id");
+      await button("Accept 3").click();
+      await expect(result(page).locator('[data-status="accepted"]')).toHaveCount(3);
+      await pending(walk, id);
+      assert.deepEqual(await taskTitles(walk), [...before, "call the garage about the car", "buy 5 pens", "buy 6 pens"].sort());
+      await fits(page);
+    },
+  },
+  {
+    name: "sort keeps the words typed in an open card",
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await walk.flow("brain-dump");
+      await sortLines(walk, "Buy soap", "Buy bread");
+      const soap = card(page, "Buy soap");
+      const title = "Buy soap for the guest room";
+      const description = "Unscented, please";
+      const hold = "First save or cancel the card you are changing.";
+      const typed = async () => {
+        await act(page, "Buy soap", "Edit");
+        await type(page, soap.getByLabel("Title"), title);
+        await type(page, soap.getByLabel("Description"), description);
+      };
+      const kept = async () => {
+        await expect(soap.getByLabel("Title")).toHaveValue(title);
+        await expect(soap.getByLabel("Description")).toHaveValue(description);
+        await page.getByText(hold).waitFor();
+        await expect(button("Sort it for me")).toBeEnabled();
+        assert.equal(await soap.locator("form").evaluate((form) => form.contains(document.activeElement)), true);
+      };
+      const boxHolds = async (text: string) => {
+        await expect(page.getByLabel("What’s on your mind?")).toHaveValue(text);
+      };
+      await typed();
+      await type(page, page.getByLabel("What’s on your mind?"), "Water plants");
+      await button("Sort it for me").click();
+      await kept();
+      await boxHolds("Water plants");
+      await page.route("**/api/flow/capture", (route) => {
+        const body = route.request().postDataJSON() as { op?: string };
+        if (body.op === "split") return route.fulfill({ status: 503, json: { error: "unavailable" } });
+        return route.fallback();
+      });
+      await button("Sort it for me").click();
+      await kept();
+      await boxHolds("Water plants");
+      await page.unroute("**/api/flow/capture");
+      await soap.getByRole("button", { name: "Cancel", exact: true }).click();
+      await sortLines(walk, "Water plants");
+      const fold = page.locator("details.capture-from-before");
+      await fold.locator("summary").click();
+      await typed();
+      await type(page, page.getByLabel("What’s on your mind?"), "Buy soap");
+      await button("Sort it for me").click();
+      await kept();
+      await boxHolds("Buy soap");
+      await fits(page);
+    },
+  },
+  {
+    name: "typing during a slow sort of the same words keeps the open card",
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await walk.flow("brain-dump");
+      await sortLines(walk, "Buy soap", "Buy bread");
+      await walk.flow("brain-dump");
+      await expect(page.getByLabel("What’s on your mind?")).toHaveValue("Buy soap\nBuy bread");
+      await page.getByText("Waiting for your yes:").waitFor();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/api/flow/capture", async (route) => {
+        const body = route.request().postDataJSON() as { op?: string };
+        if (body.op === "split") await held;
+        return route.fallback();
+      });
+      await button("Sort it for me").click();
+      await page.getByText("Sorting…").waitFor();
+      const fold = page.locator("details.capture-from-before");
+      await fold.locator("summary").click();
+      const soap = card(page, "Buy soap");
+      const title = "Buy soap for the guest room";
+      const description = "Unscented, please";
+      await act(page, "Buy soap", "Edit");
+      await type(page, soap.getByLabel("Title"), title);
+      await type(page, soap.getByLabel("Description"), description);
+      await soap.getByLabel("Description").click();
+      release();
+      await page.getByText("Sorted. Your cards are below.").waitFor();
+      await expect(soap.getByLabel("Title")).toHaveValue(title);
+      await expect(soap.getByLabel("Description")).toHaveValue(description);
+      assert.equal(await soap.locator("form").evaluate((form) => form.contains(document.activeElement)), true);
+      await expect(fold.getByRole("heading", { name: "Buy soap", exact: true })).toBeVisible();
+      await soap.getByRole("button", { name: "Save and accept", exact: true }).click();
+      await page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
+        .getByText("Saved", { exact: true }).waitFor();
+      const saved = await rows`select title, description from tasks
+        where user_id = ${user.id} and title = ${title} and deleted_at is null`;
+      assert.deepEqual([...saved].map((r) => ({ ...r })), [{ title, description }]);
+      await page.unroute("**/api/flow/capture");
+      await fits(page);
+    },
+  },
+  {
+    name: "a number in another place is the same thought twice",
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      const before = await taskTitles(walk);
+      await walk.flow("brain-dump");
+      await sortLines(walk, "buy 2 lamps", "2 lamps to buy", "the 3 pens", "3 pens");
+      await expect(boxes(page)).toHaveCount(4);
+      await expect(page.getByText("You wrote this twice", { exact: true })).toHaveCount(2);
+      await expect(boxes(page).nth(0)).toBeChecked();
+      await expect(boxes(page).nth(1)).not.toBeChecked();
+      await expect(boxes(page).nth(2)).toBeChecked();
+      await expect(boxes(page).nth(3)).not.toBeChecked();
+      await button("Accept 2").click();
+      await expect(result(page).locator('[data-status="accepted"]')).toHaveCount(2);
+      assert.deepEqual(await taskTitles(walk), [...before, "buy 2 lamps", "the 3 pens"].sort());
+      await fits(page);
+    },
+  }
+);
