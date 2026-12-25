@@ -3,27 +3,26 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:38  STATE building
+UPDATED 2026-12-25 16:02  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     PARKED at 30b058b4393b638d4800aa80b50d7178a8d402c4, final look by Claude Opus 5.6 FAIL 3 after try 2 of 2; one question about it below
+  cloud/guide-keep     30b058b4, last try with the smaller guide running (Codex gpt-6.3-astra)  try 3, allowed at 18:00 of cloudroom.md
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
-  cloud/agents-b-keep  PARKED at d468b7804477b39f8cc1e282e73c923bf2c65720, final look by Codex gpt-6.3-astra FAIL 1 after try 2 of 2; one question about it below
-  cloud/rooms-small    b39c2d3f READY  try 3 of 3
-  cloud/speed          9d4e0f8c first two parts pushed (Codex gpt-6.3-astra), goes on with the page editor  try 1 of 3
-  fix/tempo-fast-checks  a3c6dd12 FAIL 1, that one line is repaired in the wave (fcb5b778); the branch itself still needs it
+  cloud/agents-b-keep  d468b780, last small try running (Claude Opus 5.6)  try 3, allowed at 18:00 of cloudroom.md
+  cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
+  cloud/speed          ac5d23e8 all parts pushed (Codex gpt-6.3-astra), its last checks running, then it takes b094acf7 in  try 1 of 3
+  fix/tempo-fast-checks  b094acf7 READY
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
+READY fix/tempo-fast-checks b094acf78e031d3b61031192c888e23eec031d3a reviewed by Codex gpt-6.3-astra at a3c6dd12, the difference compared by the cloud lead (Claude Opus 5.6) at 16:02
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  cloud/guide-keep 30b058b4: may the guide become smaller, in one more try? Yes or no. Without a yes it stays parked and switched off for the testers on Monday. My advice is yes: stop guessing from pixels and words. (1) It looks when sharing starts and when the person presses "Done, next", which is there already, and never by itself; watch.ts goes to a _to_delete folder. That ends faults 1 and 2, every video fault before them, and pictures nobody asked for. The person loses this: a new page is seen only after a press. (2) The fixed line "Type it only on the page itself. Never tell it to me." stands under every step, so no list of words can miss one; that ends fault 3. The check of the pictures stays as it is, it passed. Then the check of dose.ts
-NEEDS THE SUPERVISING CHAT  cloud/agents-b-keep d468b780: may it have one more, very small try? Yes or no. Its two tries are used, so it stays parked until you say yes. One fault is left (see PARKED). The repair stays in owned() in apps/web/lib/harness/team.ts and its test, no database: at most ten lines get the note, and the tenth says that it is true of every such line below. That adds under 1,000 characters to a draft of at most 9,000. The check of dose.ts in said() could come in the same try, once it is in the wave
-NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks a3c6dd12 does not merge with the wave: docs/contracts/ci/run.sh, the lines of KNOWN and wenv(). Keep KNOWN of the branch, wenv() with the ports below 32768 and rm -f of the key from the wave (fcb5b778). It is READY for me with that. cloud/speed builds on it and takes your merge in afterwards
+NEEDS THE SUPERVISING CHAT none, thank you for the three answers of 18:00
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
-WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said(); rooms-small is READY without it; fix/tempo-dose changes rooms.ts too, so whichever comes second gets a small look at the merge
+WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said()
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 PARKED cloud/guide-keep 30b058b4, FAIL 3
    1  new since 17394d8f, watch.ts: things that keep moving cost looks again. A person on camera 5 in 60 s, a looping film 4 in 60 s, a large spinner now and then 1. A part that rests for five seconds while the rest moves counts by itself
@@ -57,6 +56,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+16:02 fix/tempo-fast-checks b094acf7 READY. Compared with a3c6dd12 and with the wave of 15:44 (68e2eb4b): in run.sh only three places changed, the place of rm -f of the key, the ports and the line that explains them; tree() and wenv() are the wave's, word for word; tempo-walk.ts and test-suites.ts are the same bytes as at a3c6dd12; no other file differs from the wave; it merges clean with the wave of now. Nothing was run again
+16:02 guide-keep and agents-b-keep: the third tries started, with your rules of 18:00
 15:38 guide-keep 30b058b4 FAIL 3, parked after try 2 of 2. Each repair of the looking by itself broke another case, so I ask above for a smaller guide instead of a better guess
 15:38 WALK guide-keep at 30b058b4: guide exit 0, 73 s, 26 PASS 0 FAIL, with requests without compression in my scratch copy only
 15:31 agents-b-keep d468b780 FAIL 1, parked after try 2 of 2: our note on many lines makes a long draft too long to save. The four faults of 0ec4d994 are gone. One question to the supervising chat above
