@@ -338,3 +338,72 @@ Needs me · Lead to check the practice entry point and run reload on the checkin
 UNKNOWN · Reload completion and practice coverage of the calendar. No change to sign-in or time limits.
 
 DONE wave4/tempo-calendar 761031af92cb0db07519296c37eee618cb204f88
+
+## Forms
+
+WALK · 2026-12-25 · Branch `wave4/tempo-calendar-forms` from `2053812888aed6e894d7b9c130dc7af9f4437110`. The previous branch stands still. No remote.
+
+### Findings and evidence
+
+M1 · With only the new walk cases on 2053812 all six cases failed at 390 and 1280. A move, Undo or stale response closed the new block form. An event or a failed move showed the wrong feedback. Another block’s length editor waited on the first move. Each case holds the request for at least four seconds. The checks cover values, active input, title caret, no unrelated alert, the source row and a separate query for the one saved result or changed length. An editor now waits only for moves of its own item. Earlier errors are labelled separately after the sheet closes.
+
+M2 · Read result, lines, test.log, walk.log and walk-again.log from the checking machine for 2053812. The test log recorded 5661 pass, 3 todo, 0 fail. Both walks failed Calendar wording and logout at both widths. The local baseline also failed the wording at both widths. Today’s Calendar check now compares the displayed range with both stored instants and checks the heading in words. Plan retains its original assertion. Both still check ISO dates and horizontal overflow. Reach passed on the machine’s second try. OTP and general diagnostics remain with the lead.
+
+M3 · The original event case stopped after a refused edit with “Stale” still in the open form. usePlannerText stored that unsaved event under form:event. A new page restored it from the same tab, so Sign out correctly asked about unsaved changes. M5 also left “Keep this” open. Its block was previously only in memory. Persisting block edits in this round made that second unfinished form survive navigation too. The red sign-out probe reproduced the exact question at both widths and identified both kinds of entries. The successful event retry had cleared its own entry before M5. No blanket draft deletion was added.
+
+The event case now reopens, compares, keeps the draft, loses a successful reply and retries. The stored title and version are unchanged by the retry. M5 explicitly closes after all original checks. A dirty event asks whether to discard. Accepting clears it. Declining keeps a recoverable draft, or keeps the editor open for an event removed elsewhere. Block Close and Escape discard that block’s edits. Returning fields to their original values clears the block entry. The final probe checks for zero non-coach page drafts and clicks Sign out in a same-origin popup with a copy of the tab state. It records any question and intercepts the sign-out request before revocation so later walk steps retain their session. This tests the decision to sign out, not server logout.
+
+### Which form each path can close
+
+- useSchedule.ts 28–37, 77–115 and 130–138. A new opening, dismissal or unmount invalidates older callbacks. Only the submitting editor can run finish at 98. Refresh, acknowledgement, stale, missing, validation and lost answers close none. Delayed opens recheck the editor before showing.
+- Planner.tsx 68–72, 115–136. begin opens one block, task placement or length form. close removes its own tab entry and empties that draft. openEvent sets one event or clears it only when called with undefined at 586.
+- Planner.tsx 208. The length or move form closes on its own successful submit. Drag, resize by hand and Undo have no form to close. The task picker at 216 and 567 closes only the Not planned yet sheet.
+- Planner.tsx 310 and 598. Successful creation closes the submitting New Block or task placement form. Its own Close or Escape uses the same scoped cleanup. A time mismatch does not dismiss a form.
+- Planner.tsx 575–586 and Calendar.tsx 258–282, 382. A successful event save or explicit removal finishes only its mounted event editor. Its review sheet and regular sheet share dismiss for Close and Escape. Discard draft and Use saved text reset that event’s fields only. An exact stored match reconciles a retried event edit.
+- Planner.tsx 680–681. Edit event deliberately switches from that event’s length sheet to its full editor. Any unsaved length fields remain recoverable in the length sheet.
+- Calendar.tsx 56–57, 88, 91 and 225. Plan’s inline mover toggles just that row or finishes its own move. The separate Plan block editor clears only Plan’s selected block. Neither writes the Calendar form state.
+
+Before and after, a modal blocks date and view clicks behind it. Editing its date keeps the other inputs. Leaving the screen unmounts the sheet. Events already restored by account and tab. Block fields previously disappeared. They now use the same tab store and reopen by starting day, task or item, including after Open in Plan. The walk checks Plan navigation and return. The existing workspace unload guard and draft lifetime apply.
+
+S1 · Focus returns to New on Escape and successful creation. S2–S3 · The refused editor explains how to reopen both versions and choose Keep my draft. Removed events get a separate warning. S5 · Counts closer than 24 pixels are spaced vertically in the reserved gutter, with the original time in the tooltip. The walk measures marks five minutes apart.
+
+Known faults · S4 narrow titles and S6 three rapid drags on a slow connection were left as requested.
+
+### Checks
+
+Bun 1.3.9 through /home/user/w/heavy, sequential. No test removed, skipped or loosened. The two red baseline walks exited 1 as described above.
+
+| Command | Exit | Evidence |
+| --- | --- | --- |
+| bun run lint | 0 | five tasks succeeded, warnings remain |
+| bun run typecheck | 0 | web uncached |
+| bun run scan:forbidden-tech | 0 | OK |
+| bun run scan:ram-only-audit | 0 | OK |
+| bun run scan:design-tokens | 0 | OK |
+| bun run check:notices | 0 | OK |
+| env -u CLAUDECODE bun test tests/unit/wave-calendar.test.tsx | 0 | 8 passed |
+| env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts | 0 | 10 passed |
+| TEMPO_WALK_AREAS=calendar,today bun scripts/tempo-walk.ts | 0 | final retry 104/104 across 1280 and 390. Local web 3113, Postgres 55513, InsForge 47213 and stub 47214 |
+
+First combined run exited 1 with 103/104. The phone picker returned zero rectangles during the measurement but was visible in the screenshot. The walk now waits for a rendered picker and measures in the same frame. All dimension and overlap checks remain. Repeated the checks above. The second combined run exited 1 on Today’s desktop drag at today.ts:175 with three dependent cases blocked. All Calendar cases passed. The unchanged retry passed all 104 checks.
+
+whole test and walk: checking machine, asked
+
+Code and test commit `6e3facc46589780c62610efb5389db139228fea9`. Diff from 2053812 to this commit
+
+```text
+ apps/web/components/calendar/Planner.tsx    | 109 +++++++++---
+ apps/web/components/calendar/Timeline.tsx   |   8 +-
+ apps/web/components/calendar/useSchedule.ts |  60 +++++--
+ apps/web/components/flow/Calendar.tsx       |  63 ++++++-
+ apps/web/components/flow/areas/calendar.css |   1 +
+ scripts/walk/calendar.ts                    | 258 +++++++++++++++++++++++++++-
+ scripts/walk/today.ts                       |  15 +-
+ 7 files changed, 464 insertions(+), 50 deletions(-)
+```
+
+Done · WALK. All changed paths matched the forms allow file. No registration change or pictures committed.
+Needs me · None for this scope. Independent review remains with the lead.
+UNKNOWN · Full suite and full walk on this new head. The targeted probe deliberately did not revoke a session. No physical phone.
+
+DONE wave4/tempo-calendar-forms 6e3facc46589780c62610efb5389db139228fea9
