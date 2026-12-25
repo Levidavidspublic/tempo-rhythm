@@ -194,6 +194,7 @@ export type Connection =
   | "disconnected"
   | null;
 export interface Backend {
+  readonly practice?: true;
   current(): Promise<User>;
   account(): Promise<Account>;
   updateProfile(uid: string, patch: Partial<Profile>): Promise<Profile>;

@@ -332,7 +332,7 @@
 }
 .tf[data-tempo-flow] .today-main > form.line > label {
   display: flex;
-  flex: 1 1 8rem;
+  flex: 1 1 4rem;
   height: 44px;
   min-width: 0;
   justify-content: flex-end;

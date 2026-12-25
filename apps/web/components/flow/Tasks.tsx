@@ -154,7 +154,8 @@ export function QuickAdd({ project, primary = !project, reload }: {
   primary?: boolean;
   reload?: () => Promise<void>;
 }) {
-  const { create, day, uid, mock, run } = useFlow();
+  const { create, day, uid, mock: preview, client, screen, run } = useFlow();
+  const mock = preview || !!client.practice;
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
   const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: "", projectName: "" });
@@ -233,8 +234,9 @@ export function QuickAdd({ project, primary = !project, reload }: {
           setMessage("");
           text.title.onChange(event);
         }} />
-      {project ? (
-        <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay} />
+      {project || screen === "today" ? (
+        <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay}
+          compact={screen === "today" && planned === day} />
       ) : (
         <Field name="do" type="date" label="Day to work on it" value={planned} disabled={locked}
           onChange={(event) => changeDay(event.target.value)} />

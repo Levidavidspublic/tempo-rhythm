@@ -23,6 +23,7 @@ function DatePicker({
   min,
   max,
   weekStartsOn = 1,
+  compact,
   className,
   disabled,
 }: {
@@ -35,6 +36,7 @@ function DatePicker({
   min?: string;
   max?: string;
   weekStartsOn?: 0 | 1 | 6;
+  compact?: boolean;
   className?: string;
   disabled?: boolean;
 }) {
@@ -60,10 +62,11 @@ function DatePicker({
           data-slot="date-picker-trigger"
           aria-label={`${label}: ${words}`}
           disabled={disabled}
-          className={cn("justify-start font-normal", className)}
+          title={compact ? words : undefined}
+          className={cn("justify-start font-normal", compact && "size-11 justify-center p-0", className)}
         >
           <CalendarIcon className="size-4" aria-hidden="true" />
-          {words}
+          {!compact && words}
         </Button>
       </PopoverTrigger>
       {name && <input type="hidden" name={name} value={value} disabled={disabled} />}

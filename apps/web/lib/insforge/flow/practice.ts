@@ -131,6 +131,7 @@ export function practice() {
     return id;
   }
   const client: Backend = {
+    practice: true,
     async account() {
       guard(uid);
       return structuredClone(account);
