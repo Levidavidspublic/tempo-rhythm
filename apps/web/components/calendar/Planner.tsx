@@ -29,7 +29,7 @@ type Task = Row<"tasks">;
 type EventRow = Row<"calendar_events">;
 type Draft = { at: number; item?: Item; task?: Task; length: number };
 const phoneQuery = "(max-width: 760px)";
-const isPhone = () => typeof window !== "undefined" && window.matchMedia(phoneQuery).matches;
+const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.(phoneQuery).matches;
 
 export function Planner({
   EventEditor,
@@ -54,12 +54,12 @@ export function Planner({
   const [sheet, open] = useState(false);
   const [now, tick] = useState(Date.now);
   useEffect(() => {
-    const media = window.matchMedia(phoneQuery);
-    const update = () => resize(media.matches);
-    media.addEventListener("change", update);
+    const media = window.matchMedia?.(phoneQuery);
+    const update = () => resize(isPhone());
+    media?.addEventListener("change", update);
     const timer = setInterval(() => tick(Date.now()), 30000);
     return () => {
-      media.removeEventListener("change", update);
+      media?.removeEventListener("change", update);
       clearInterval(timer);
     };
   }, []);
