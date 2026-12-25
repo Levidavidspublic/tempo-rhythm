@@ -13,6 +13,14 @@ const plan = '[{"action":"options","text":"List options and trade-offs"},{"actio
 
 const row = ({ page }: AreaWalk, text: string) => page.locator(".updates-row").filter({ hasText: text });
 const said = ({ page }: AreaWalk, text: string) => page.locator(".updates-said li").filter({ hasText: text });
+/** The list that says how often, and the choice it shows: its value and its words. */
+const every = ({ page }: AreaWalk) => page.locator(".updates-every").getByRole("combobox", { name: "How often should they tell you how it is going?", exact: true });
+async function shows(walk: AreaWalk, minutes: string, words: string) {
+	await expect(every(walk)).toHaveAttribute("data-value", minutes);
+	await expect(every(walk)).toHaveText(words);
+}
+const savedEvery = async ({ rows, user }: AreaWalk) =>
+	(await rows`select every_minutes::int as every from update_settings where user_id = ${user.id}`)[0].every;
 const theJob = async ({ rows, user, width }: AreaWalk) =>
 	(await rows`select id, version, status, completed, lease from harness_runs where user_id = ${user.id} and goal = ${goal(width)}`)[0];
 const saved = ({ rows, user }: AreaWalk, id: string) =>
@@ -67,7 +75,7 @@ async function chosen({ page }: AreaWalk, region: Locator) {
 async function opens(walk: AreaWalk) {
 	const { page } = walk;
 	await walk.flow("agents");
-	await page.locator(".updates-every select").waitFor();
+	await every(walk).waitFor();
 	await fits(walk);
 }
 async function fits({ page }: AreaWalk) {
@@ -88,7 +96,7 @@ export const steps: AreaStep[] = [
 			const empty = walk.page.getByText(/^No agents are working/);
 			if (data.agents.length) await expect(empty).toBeHidden();
 			else await expect(empty).toBeVisible();
-			await expect(walk.page.locator(".updates-every select")).toHaveValue("15");
+			await shows(walk, "15", "Every 15 minutes");
 		},
 	},
 	{
@@ -150,15 +158,13 @@ export const steps: AreaStep[] = [
 		name: "every 30 minutes",
 		needs: ["at 15 and at 30 minutes"],
 		async run(walk) {
-			const { page, rows, user } = walk;
+			const { page } = walk;
 			const { id } = await theJob(walk);
-			const often = page.getByLabel("How often should they tell you how it is going?");
-			await often.selectOption({ label: "Every 30 minutes" });
-			await expect
-				.poll(async () => (await rows`select every_minutes::int as every from update_settings where user_id = ${user.id}`)[0].every)
-				.toBe(30);
+			await every(walk).click();
+			await page.getByRole("option", { name: "Every 30 minutes", exact: true }).click();
+			await expect.poll(() => savedEvery(walk)).toBe(30);
 			await page.reload();
-			await expect(often).toHaveValue("30");
+			await shows(walk, "30", "Every 30 minutes");
 			assert.equal((await tick(walk, id, 45)).length, 0);
 			const [next, ...none] = await tick(walk, id, 60);
 			assert.equal(none.length, 0);
@@ -201,7 +207,7 @@ export const steps: AreaStep[] = [
 
 			await opens(walk);
 			await page.reload();
-			await page.locator(".updates-every select").waitFor();
+			await every(walk).waitFor();
 			for (const { body } of [asks, again, done]) await expect(said(walk, body)).toHaveCount(1);
 			await fits(walk);
 			// A second query, on its own: each moment is there once, in order.
@@ -222,6 +228,21 @@ export const steps: AreaStep[] = [
 		async run(walk) {
 			const { page, beta, width } = walk;
 			await opens(walk);
+			// The list, by keys only: Tab to it, open it, move one choice, take it. Then back to the choice it had.
+			for (const [key, words, minutes] of [["ArrowDown", "Every hour", 60], ["ArrowUp", "Every 30 minutes", 30]] as const) {
+				await page.locator(".page-head h1").click();
+				const there = () => every(walk).evaluate((el) => el === document.activeElement);
+				for (let i = 0; i < 40 && !(await there()); i++) await page.keyboard.press("Tab");
+				await expect(every(walk)).toBeFocused();
+				await page.keyboard.press("Enter");
+				await expect(page.getByRole("option", { selected: true })).toBeFocused();
+				await page.keyboard.press(key);
+				await expect(page.getByRole("option", { name: words, exact: true })).toBeFocused();
+				await page.keyboard.press("Enter");
+				await shows(walk, String(minutes), words);
+				await expect.poll(() => savedEvery(walk)).toBe(minutes);
+				await expect(page.locator(".tf .content > fieldset[aria-busy=false]")).toHaveCount(1);
+			}
 			await page.locator(".page-head h1").click();
 			const here = () => page.evaluate((text) => {
 				const el = document.activeElement as HTMLElement;
@@ -348,7 +369,7 @@ export const steps: AreaStep[] = [
 				await expect(row(walk, name)).toContainText("Resting since");
 				await expect(row(walk, name)).not.toContainText("draft for you to check");
 			}
-			await expect(page.locator(".updates-every select")).toHaveValue("0");
+			await shows(walk, "0", "Not while they work");
 		},
 	},
 	{
