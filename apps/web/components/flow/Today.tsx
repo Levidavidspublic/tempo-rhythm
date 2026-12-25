@@ -309,7 +309,7 @@ export function Today() {
                 </ul>
                 {!mock && !undo && earlier.some((task) => task.doOn) && (
                   <>
-                    <p className="quiet">Start fresh clears planned days. Deadlines stay. You can undo for five minutes.</p>
+                    <p className="quiet">Start fresh clears past planned days. Deadlines stay. You can undo for five minutes.</p>
                     <Button onClick={() => run(() => callToday("start_fresh", { date: day }), () => setSkipped(0))}>
                       Start fresh
                     </Button>

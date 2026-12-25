@@ -494,6 +494,9 @@ export function BlockEditor({
     link: b?.taskId ?? b?.habitId ?? "",
   });
   const kind = text.fields.kind as Details["kind"];
+  const { current, earlier, future } = dayLists(
+    rows.tasks.filter((r) => r.status === "todo" || r.status === "in_progress"), date, cal
+  );
   const finish = () => {
     text.clear();
     close();
@@ -570,8 +573,7 @@ export function BlockEditor({
               ...Object.fromEntries(
                 kind === "habit"
                   ? rows.habits.map((h) => [h._id, h.name])
-                  : dayLists(rows.tasks.filter((r) => r.status === "todo" || r.status === "in_progress"), date, cal)
-                      .current.map((r) => [r._id, r.title])
+                  : [...current, ...earlier, ...future].map((r) => [r._id, r.title])
               ),
             }}
           />

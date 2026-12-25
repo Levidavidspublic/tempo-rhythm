@@ -44,12 +44,12 @@ export function planPatch(kind: "do" | "due", day: string) {
 
 type Dates = Pick<Task, "doOn" | "dueAt">;
 
-/** Same precedence as task_day_bucket. A past deadline stays visible after replanning. */
+/** Same precedence as task_day_bucket. Only a deadline today overrides the planned day. */
 export function taskDay(task: Dates, today: string, cal: Cal) {
   const due = task.dueAt == null ? null : cal.date(task.dueAt);
   const day = task.doOn ?? due;
-  const bucket = (day && day < today) || (due && due < today) ? "left"
-    : day === today || due === today ? "today" : day ? "future" : "loose";
+  const bucket = due === today || day === today ? "today"
+    : !day ? "loose" : day < today ? "left" : "future";
   return { day, bucket } as const;
 }
 
@@ -57,7 +57,7 @@ export function taskDay(task: Dates, today: string, cal: Cal) {
 export function dayLists<T extends Dates>(tasks: T[], day: string, cal: Cal) {
   const groups = { today: [] as T[], loose: [] as T[], left: [] as T[], future: [] as T[] };
   for (const task of tasks) groups[taskDay(task, day, cal).bucket].push(task);
-  return { current: [...groups.today, ...groups.loose], earlier: groups.left };
+  return { current: [...groups.today, ...groups.loose], earlier: groups.left, future: groups.future };
 }
 
 export function leftover(
@@ -66,8 +66,7 @@ export function leftover(
   cal: Cal
 ) {
   if (task.status === "done" || task.status === "cancelled") return false;
-  if (task.dueAt != null && cal.date(task.dueAt) < today) return false;
-  return !!(task.doOn && task.doOn < today);
+  return !!task.doOn && taskDay(task, today, cal).bucket === "left";
 }
 
 export function dateWords({
@@ -86,19 +85,20 @@ export function dateWords({
   compact?: "list" | "today";
 }) {
   if (!doOn && dueAt == null) return "";
+  const left = unfinished && leftover({ status: "todo", doOn, dueAt }, today, cal);
   if (compact) {
     const dates = words(cal.timeZone, cal.startOfDay(today));
     const planned = doOn && !(compact === "today" && doOn === today)
-      ? unfinished && doOn < today ? `was planned for ${dates.day(doOn)} · left over` : `for ${dates.day(doOn)}`
+      ? unfinished && doOn < today ? `was planned for ${dates.day(doOn)}` : `for ${dates.day(doOn)}`
       : "";
-    return [planned, dueAt != null && dates.due(dueAt)].filter(Boolean).join(" · ");
+    return [planned, left && "left over", dueAt != null && dates.due(dueAt)].filter(Boolean).join(" · ");
   }
   const weekday = (date: string) =>
     new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }).format(new Date(date));
   const said: string[] = [];
   if (doOn) {
     const name = weekday(doOn);
-    if (unfinished && doOn < today) said.push(`was planned for ${name}`, "left over");
+    if (unfinished && doOn < today) said.push(`was planned for ${name}`);
     else said.push(`planned for ${name}`);
   }
   if (dueAt != null) {
@@ -107,8 +107,7 @@ export function dateWords({
     if (unfinished && on < today) said.push(`the date was ${name}`);
     else said.push(`must be done by ${name}`);
   }
-  if (unfinished && leftover({ status: "todo", doOn, dueAt }, today, cal) && !said.includes("left over"))
-    said.push("left over");
+  if (left) said.push("left over");
   return said.join(". ");
 }
 
