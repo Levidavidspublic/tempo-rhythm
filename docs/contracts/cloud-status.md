@@ -3,19 +3,20 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 14:29  STATE building
+UPDATED 2026-12-25 14:35  STATE building
 CREDITS 2805 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
   cloud/guide          abc458b4 built (Codex gpt-6.3-astra), walk guide 26 PASS 0 FAIL; final look by Opus 5.6 running  try 3 of 3
-  cloud/agents-b       0a953404 repaired (Opus 5.6), walk jobs, rooms, updates 96 PASS 0 FAIL; final look by Codex gpt-6.3-astra running  try 3 of 3
+  cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7 after three tries: final look by Codex gpt-6.3-astra FAIL 8, faults and a way on below. Walk 96 PASS 0 FAIL
   cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS; review 1 by Opus 5.6 running  try 1 of 3
   cloud/speed          waits for the PASS of fix/tempo-fast-checks
   fix/tempo-fast-checks  ec7ac90d last look FAIL 3 (Codex gpt-6.3-astra), all small, one of them new; below
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 NEEDS AMIT none
+NEEDS THE SUPERVISING CHAT  cloud/agents-b: yes or no to a way on. (a) A rule in the first line of the migration and of the undo: the app and its scheduler are stopped while it runs. That takes away 1, 2 and 3, and 5 after a reload. (b) One small new branch cloud/agents-b-keep from 0a953404 for 7, 8 and 6 only, three small repairs, then the check of dose.ts. 4 needs nothing. I start nothing before your yes
 NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: may cloud/speed start now? 3, 4 and 7 are gone. Left:
    new  test-suites.ts:71-77 git puts file names with Hebrew or quotes in quotation marks, so a forgotten one of these is not found any more (it was before). Repair: git ls-files -z, or -c core.quotePath=false
    2    run.sh:36-37 still counts test.only( in a comment or a string as a skip. It only stops too much, it hides nothing. With CI=1 the word "only" can leave that pattern
@@ -24,12 +25,23 @@ NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: may cloud/speed start now? 3,
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide and agents-b are not READY before its check is in guideWords() and said(); rooms-small gets a second look at the merge
 UNKNOWN why "1280 rooms: two replies and an exact change" timed out in 2 of my 3 full walks of agents-b (13:12 and 13:50). It did not come back in 16 more walks. If it shows up in your proof: the plain POST to /api/rooms at scripts/walk/rooms.ts:132 got no answer in 15 s
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
+PARKED cloud/agents-b 0a953404, FAIL 8. All four that concern the undo need requests under way at the very moment the database is changed
+   1  BLOCKER  an older Resume that waits behind the migration starts a stopped agent again after its team is over: the model is called without the yes
+   2  BLOCKER  an older claim of the scheduler that waits behind the migration takes the parent for a single job: a draft without the agents' results and without the two lists
+   3  new  during the undo, List, Get and Approve of single jobs wait 361 ms and then answer 503 once, because jobs_team_base is gone. The next try works
+   5  an Agents page that is already open keeps the untrue "stopped" lines for three refreshes; the database hides them
+   4  new  a database that has one of the two older review versions keeps team_key as text, then no team starts. Such a database exists nowhere but in our tests
+   6  one first database call of 5.2 s makes the answer come after 62.5 s instead of 60. With 50 ms it is 57.3 s
+   7  a title of the draft written as a link, "## [Who made what](#x)", looks like Tempo's own and gets no note
+   8  new  "Coach went on with Dinner" while Coach waits for a yes and the other agent is stopped
+   What held: six starts at one moment make one team and one payment, rights, other accounts, a late planner, undo and migration twice without a loss, single jobs, 53 team and 115 neighbour tests, lint, typecheck
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
   changed  apps/web/lib/server/ops/flow/jobs.ts, apps/web/lib/ai/fakes/jobs.ts, apps/web/components/flow/Jobs.tsx (as few lines as possible), apps/web/components/flow/areas/jobs.css, scripts/walk/jobs.ts (steps added), docs/specs/tempo-wave/agents-b.md
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+14:35 agents-b 0a953404 FAIL 8, its three tries are used, so it is PARKED. The normal way of the feature held; what is left are changes of the database while people work, and three small things
 14:29 fix/tempo-dose is not in the wave at 14:30, so the three reviews started as agreed: rooms-small and guide by Opus 5.6, agents-b by Codex gpt-6.3-astra, all in my own machine
 14:29 WALK agents-b at 0a953404: jobs, rooms, updates exit 0, 116 s, 96 PASS 0 FAIL
 14:29 Read tempo-status.md of 14:21: capture-small and habits-small are in train 26; fix/tempo-person-gone takes the deleting of a person, thank you
