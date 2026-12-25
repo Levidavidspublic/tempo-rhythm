@@ -705,5 +705,59 @@ steps.push(
       assert.deepEqual(await taskTitles(walk), [...before, "call the garage about the car", "buy 5 pens", "buy 6 pens"].sort());
       await fits(page);
     },
+  },
+  {
+    name: "sort keeps the words typed in an open card",
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await walk.flow("brain-dump");
+      await sortLines(walk, "Buy soap", "Buy bread");
+      const soap = card(page, "Buy soap");
+      const title = "Buy soap for the guest room";
+      const description = "Unscented, please";
+      const hold = "First save or cancel the card you are changing.";
+      const typed = async () => {
+        await act(page, "Buy soap", "Edit");
+        await type(page, soap.getByLabel("Title"), title);
+        await type(page, soap.getByLabel("Description"), description);
+      };
+      const kept = async () => {
+        await expect(soap.getByLabel("Title")).toHaveValue(title);
+        await expect(soap.getByLabel("Description")).toHaveValue(description);
+        await page.getByText(hold).waitFor();
+        await expect(button("Sort it for me")).toBeEnabled();
+        assert.equal(await soap.locator("form").evaluate((form) => form.contains(document.activeElement)), true);
+      };
+      const boxHolds = async (text: string) => {
+        await expect(page.getByLabel("What’s on your mind?")).toHaveValue(text);
+      };
+      await typed();
+      await type(page, page.getByLabel("What’s on your mind?"), "Water plants");
+      await button("Sort it for me").click();
+      await kept();
+      await boxHolds("Water plants");
+      await page.route("**/api/flow/capture", (route) => {
+        const body = route.request().postDataJSON() as { op?: string };
+        if (body.op === "split") return route.fulfill({ status: 503, json: { error: "unavailable" } });
+        return route.fallback();
+      });
+      await button("Sort it for me").click();
+      await kept();
+      await boxHolds("Water plants");
+      await page.unroute("**/api/flow/capture");
+      await soap.getByRole("button", { name: "Cancel", exact: true }).click();
+      await sortLines(walk, "Water plants");
+      const fold = page.locator("details.capture-from-before");
+      await fold.locator("summary").click();
+      await typed();
+      await type(page, page.getByLabel("What’s on your mind?"), "Buy soap");
+      await button("Sort it for me").click();
+      await kept();
+      await boxHolds("Buy soap");
+      await fits(page);
+    },
   }
 );

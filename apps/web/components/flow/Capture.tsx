@@ -57,6 +57,22 @@ export function tickedToSave(ids: string[], ticks: Record<string, boolean>) {
   return ids.filter((id) => ticks[id]);
 }
 
+const twiceLead = "You wrote this twice. ";
+const holdSort = "First save or cancel the card you are changing.";
+
+/** The list takes the first sentence off a repeated card. Accept must show the same words. */
+export function shownProposal(p: Proposal): Proposal {
+  return p.why?.startsWith(twiceLead) ? { ...p, why: p.why.slice(twiceLead.length) } : p;
+}
+
+/** An open card form whose fields no longer match what Edit first showed. */
+export function changedCardForm(root: ParentNode = document) {
+  return [...root.querySelectorAll<HTMLFormElement>(".proposal-card form")].find((form) =>
+    [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")]
+      .some((field) => field.value !== field.defaultValue)
+  );
+}
+
 /** Old unanswered cards, once a new text has been sent. */
 export function fromBeforeCards(cards: Proposal[], held: string[] | null) {
   if (!held) return [];
@@ -111,7 +127,7 @@ export function useCards(off: boolean, id: string | null = null) {
   const [cards, set] = useState<Proposal[]>([]);
   const [failed, setFailed] = useState(false);
   const add = useCallback((out: Found) => {
-    set((shown) => addCards(shown, out.proposals));
+    set((shown) => addCards(shown, out.proposals.map(shownProposal)));
     setNotes((was) => {
       const next = { ...was };
       for (const p of out.proposals) delete next[p.id];
@@ -130,7 +146,7 @@ export function useCards(off: boolean, id: string | null = null) {
         : await callFlow<Found>("capture", "proposals.list", { status: "pending", from: { area: "capture", id } });
       const undoable = await callFlow<Found>("capture", "undoable", { id });
       if (mine !== turn.current) return;
-      const found = openCards(waiting.proposals, undoable.proposals, Date.now());
+      const found = openCards(waiting.proposals, undoable.proposals, Date.now()).map(shownProposal);
       set((shown) => addCards(fresh ? shown.filter((p) => p.status !== "pending") : shown, found));
       setNotes((was) => ({ ...notesFor(waiting), ...was }));
       setFailed(false);
@@ -140,7 +156,7 @@ export function useCards(off: boolean, id: string | null = null) {
   }, [off, id, cal.timeZone]);
   useEffect(() => void load(), [load]);
   const change = (next: Proposal) =>
-    set((shown) => shown.map((p) => (p.id === next.id ? next : p)));
+    set((shown) => shown.map((p) => (p.id === next.id ? shownProposal(next) : p)));
   return { cards, add, change, load, failed, notes };
 }
 
@@ -259,10 +275,21 @@ export function Capture() {
   const [sorting, setSorting] = useState(false);
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
   const [result, setResult] = useState<string[] | null>(null);
+  const [hold, setHold] = useState(false);
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
   const { before, fresh, decided } = groupCards(cards, result);
   // Not through run(): it would say "Saved", and sorting saves nothing.
+  function trySort() {
+    const form = changedCardForm();
+    if (form) {
+      setHold(true);
+      (form.querySelector<HTMLElement>("input, textarea") ?? form).focus();
+      return;
+    }
+    setHold(false);
+    void sort();
+  }
   async function sort() {
     setResult([]);
     setSorting(true);
@@ -324,13 +351,16 @@ export function Capture() {
             </div>
           ) : (
             !mock && (
-              <Button
-                className="primary"
-                disabled={!text.trim() || tooLong || sorting || !!sorted}
-                onClick={sort}
-              >
-                {sorting ? "Sorting…" : "Sort it for me"}
-              </Button>
+              <div className="capture-sort">
+                <Button
+                  className="primary"
+                  disabled={!text.trim() || tooLong || sorting || !!sorted}
+                  onClick={trySort}
+                >
+                  {sorting ? "Sorting…" : "Sort it for me"}
+                </Button>
+                {hold && <output>{holdSort}</output>}
+              </div>
             )
           )}
           <output>
