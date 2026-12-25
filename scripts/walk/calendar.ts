@@ -1104,13 +1104,13 @@ steps.push(
 			await start();
 			await input(page, "title").fill("Retry one event");
 			const path = "**/calendar_events*";
-			let failedRead = false;
+			let checking = true;
 			const ids: string[] = [];
 			await page.route(path, async (route) => {
 				const req = route.request();
 				// A refused create keeps its ID only when verification also fails.
-				if (req.method() === "GET" && ids.length === 1 && !failedRead) {
-					failedRead = true;
+				// The SDK retries 503 reads. Hold the failure through all attempts.
+				if (req.method() === "GET" && ids.length === 1 && checking) {
 					return route.fulfill({ status: 503, body: "null" });
 				}
 				if (req.method() !== "POST") return route.fallback();
@@ -1124,6 +1124,7 @@ steps.push(
 				await button(page, "Save").click();
 				await editor(page).locator("[role=alert]").waitFor();
 				await seen(editor(page)).toContainText("Couldn’t check");
+				checking = false;
 				await page.reload();
 				await pickDay(page, day);
 				await start();
@@ -1872,7 +1873,7 @@ steps.push({
 	name: "C3 copied block can save separately",
 	async run(w) {
 		const { rows, user } = w;
-		await withDraft(w, 73, async (first, day) => {
+		await withDraft(w, 40, async (first, day) => {
 			await newBlock(first);
 			await input(first, "title").fill("First appointment");
 			const popup = first.waitForEvent("popup");
