@@ -3,10 +3,10 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 13:12  STATE building
+UPDATED 2026-12-25 13:14  STATE building
 CREDITS 40615 plan left (1877 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
-  cloud/habits-small   535a0c7b repaired, with the migration (Opus 5.6), second look by Codex gpt-6.3-astra running in the lead's machine, walk next  try 2 of 3
+  cloud/habits-small   535a0c7b second look by Codex gpt-6.3-astra FAIL 3; walk habits 36 PASS 0 FAIL; the migration passed; being repaired  try 3 of 3, the last
   cloud/capture-small  d0ef3371 READY  try 3 of 3
   cloud/guide          799ce670 second look FAIL 4 (Opus 5.6), last repair running (Codex gpt-6.3-astra)  try 3 of 3
   cloud/agents-b       294c95d6 repaired (Opus 5.6), second look by Codex gpt-6.3-astra and the walk running in the lead's machine  try 2 of 3
@@ -37,6 +37,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:14 habits-small 535a0c7b FAIL 3, none in the database: a slow answer to a tap on /habits can replace a later tap on Today (new) or a "Keep only" from another tab (new) as the habit of a small day; Undo is announced as pressed while one more Undo is left (older). The five of review 1 are fixed; 124 checks on Postgres 16 and the undo passed. Last try started
+13:14 WALK agents-b at 294c95d6 finished: 1 FAIL and 5 not run at 1280, everything at 390 PASS, the same rooms step too. It runs again alone after the rooms-small walk
 13:12 rooms-small built again at e9bd754c: rooms.ts +154 -105 instead of +299; a killed process shows "did not answer" after 55 s, two server processes save one message and one answer, a Stop counts one turn, the undo gives the old function back (the builder's own tests on Postgres 16 with a real SIGKILL)
 13:12 NOTE rooms: the page of agents (20261225120000_updates-agents.sql) reads the old time limit until the room itself is opened; the change is written in docs/specs/tempo-wave/rooms.md and is in nobody's row
 13:12 WALK agents-b at 294c95d6, first run: "1280 rooms: two replies and an exact change" timed out, the steps after it did not run; the machine was busy with two reviews. It runs again before I call it a fault
