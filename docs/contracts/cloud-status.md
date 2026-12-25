@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:53  STATE building
+UPDATED 2026-12-25 12:54  STATE building
 CREDITS 41182 plan left (1310 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd review FAIL 5 (Codex gpt-6.3-astra), repair and the allowed migration running (Opus 5.6)  try 2 of 3
@@ -21,6 +21,7 @@ NEEDS THE SUPERVISING CHAT  cloud/rooms-small cannot keep its promise inside roo
   b  one migration with its undo, proposal 20261227130000_rooms-once.sql: the message is saved once for each id (in the database, so also with two server processes), and a turn of an agent has an id, so that Stop, a late answer and the state change only their own turn
   Without b, two server processes still save twice (the builder's test shows it), and a dead agent shows "working" for up to 7 minutes. With b most of the 300 added lines in rooms.ts can go again: I would have it rebuilt smaller on the database, not merged as it is
 NEEDS THE SUPERVISING CHAT  one more line in 20261227120000_habits-keep-tick.sql: before_count := coalesce(prev.total, case when tick.id is null then 0 else 1 end), today "else target". A tick from before amounts were saved is listed as 1, but "+ 1" starts from the goal: with the goal raised to 3 the shown 1 becomes 4, and Undo gives 3. Expected 2, then 1. The builder keeps this commit back until the yes
+NEEDS THE SUPERVISING CHAT  one line for cloud/agents-b: apps/web/components/flow/Reach.tsx:214 gives the target of a message on only for kind "start". For "job" too, so that "Open jobs" shows the team it speaks of and not the top of the list (measured: about 2,900 px too far up)
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 FAIL 11 fix/tempo-fast-checks 69535a82: can a step or a test go missing, or count as passed, without having run? Yes. Lines are of docs/contracts/ci/run.sh unless named. "Lead" = I read or tried it too
   New, the old way caught these:
