@@ -425,59 +425,81 @@ describe("the guide in a browser", () => {
     await p.close();
   });
   test("keep a: the app shows and speaks its own warning in the goal language", async () => {
-    for(const [ask, hint, warning] of [
-      ["Sign up","Keep passwords, codes and private numbers out of this box.","Type it only on the page itself. Never tell it to me."],
-      ["הרשמה","אל תכתבו כאן סיסמאות, קודים או מספרים אישיים.","הקלידו את הפרט רק בעמוד עצמו. לעולם אל תמסרו לי אותו."],
-    ]){
-      const {p}=await screen(1280,true,true,true,true);
+    for (const [ask, hint, warning] of [
+      [
+        "Sign up",
+        "Keep passwords, codes and private numbers out of this box.",
+        "Type it only on the page itself. Never tell it to me.",
+      ],
+      [
+        "הרשמה",
+        "אל תכתבו כאן סיסמאות, קודים או מספרים אישיים.",
+        "הקלידו את הפרט רק בעמוד עצמו. לעולם אל תמסרו לי אותו.",
+      ],
+    ]) {
+      const { p } = await screen(1280, true, true, true, true);
       await p.getByLabel("What do you want to do?").fill(ask);
-      expect(await p.getByText(hint,{exact:true}).isVisible()).toBe(true);
-      await p.route("**/api/flow/guide",r=>r.fulfill({json:{sees:"PIN",step:"Continue",sensitive:true}}));
-      await button(p,"Turn voice on").click();
-      await button(p,"Share a window").click();
+      expect(await p.getByText(hint, { exact: true }).isVisible()).toBe(true);
+      await p.route("**/api/flow/guide", (r) =>
+        r.fulfill({ json: { sees: "PIN", step: "Continue", sensitive: true } }),
+      );
+      await button(p, "Turn voice on").click();
+      await button(p, "Share a window").click();
       await p.getByText("Speaking").waitFor();
-      expect(await p.locator("[aria-live]").getByText(warning,{exact:true}).isVisible()).toBe(true);
-      expect(await p.evaluate(()=>(window as any).calls.at(-1))).toContain(warning);
+      expect(await p.locator("[aria-live]").getByText(warning, { exact: true }).isVisible()).toBe(true);
+      expect(await p.evaluate(() => (window as any).calls.at(-1))).toContain(warning);
       await p.close();
     }
   });
-  test("keep b: pausing video at start or later costs nothing until five seconds after it ends",async()=>{
-    const {p}=await screen();
-    const counts=await p.evaluate(()=>{
-      const form=document.createElement("canvas");
-      form.width=640;form.height=360;
-      const c=form.getContext("2d")!;
-      return [0,30].map(delay=>{
-        const changes=new (window as any).Changes();
-        let looks=0,now=0;
-        function frame(color:string,reset=false){
-          c.fillStyle=color;c.fillRect(80,60,480,240);
+  test("keep b: pausing video at start or later costs nothing until five seconds after it ends", async () => {
+    const { p } = await screen();
+    const counts = await p.evaluate(() => {
+      const form = document.createElement("canvas");
+      form.width = 640;
+      form.height = 360;
+      const c = form.getContext("2d")!;
+      return [0, 30].map((delay) => {
+        const changes = new (window as any).Changes();
+        let looks = 0,
+          now = 0;
+        function frame(color: string, reset = false) {
+          c.fillStyle = color;
+          c.fillRect(80, 60, 480, 240);
           // Late camera feed with a stationary background and a moving face.
-          if(delay && (color==="navy"||color==="orange")){
-            c.fillStyle="lightgrey";c.fillRect(80,60,480,240);
-            c.fillStyle=color;c.beginPath();c.arc(color==="navy"?250:300,170,60,0,Math.PI*2);c.fill();
+          if (delay && (color === "navy" || color === "orange")) {
+            c.fillStyle = "lightgrey";
+            c.fillRect(80, 60, 480, 240);
+            c.fillStyle = color;
+            c.beginPath();
+            c.arc(color === "navy" ? 250 : 300, 170, 60, 0, Math.PI * 2);
+            c.fill();
           }
-          now+=500;
-          if(changes.sample(form,reset,now)){
+          now += 500;
+          if (changes.sample(form, reset, now)) {
             looks++;
-            changes.sample(form,true,now);
+            changes.sample(form, true, now);
           }
         }
-        frame("white",true);
-        for(let i=0;i<delay;i++)frame("white");
+        frame("white", true);
+        for (let i = 0; i < delay; i++) frame("white");
         // Motion followed by pauses of up to four seconds.
-        for(let i=0;i<90;i++)frame(i%18<9?"navy":"orange");
-        const playing=looks;
-        for(let i=0;i<10;i++)frame("grey");
-        const paused=looks;
-        frame("grey");
-        const ended=looks;
-        for(let i=0;i<25;i++)frame("grey");
-        return [playing,paused,ended,looks];
+        for (let i = 0; i < 90; i++) frame(i % 18 < 9 ? "navy" : "orange");
+        const playing = looks;
+        // Closing the late feed restores the exact page under it.
+        const last = delay ? "white" : "grey";
+        for (let i = 0; i < 10; i++) frame(last);
+        const paused = looks;
+        frame(last);
+        const ended = looks;
+        for (let i = 0; i < 25; i++) frame(last);
+        return [playing, paused, ended, looks];
       });
     });
     await p.close();
-    expect(counts).toEqual([[0,0,1,1],[0,0,1,1]]);
+    expect(counts).toEqual([
+      [0, 0, 1, 1],
+      [0, 0, 1, 1],
+    ]);
   });
   test("review 3: a name, scroll, fading dialog and next page settle against the last look", async () => {
     const { p } = await screen();
@@ -514,12 +536,13 @@ describe("the guide in a browser", () => {
       c.fillRect(540, 0, 100, 30);
       c.fillStyle = "black";
       c.fillText("13:00", 550, 20);
-      const clock = Array.from({length:12},(_,i)=>changes.sample(form,false,i*500));
+      const clock = Array.from({ length: 12 }, (_, i) => changes.sample(form, false, i * 500));
       draw("");
       changes.sample(form, true);
-      let count = 0,now=0;
+      let count = 0,
+        now = 0;
       const sample = () => {
-        if (changes.sample(form,false,now+=500)) {
+        if (changes.sample(form, false, (now += 500))) {
           count++;
           changes.sample(form, true);
         }
@@ -533,13 +556,22 @@ describe("the guide in a browser", () => {
       draw("");
       sample();
       const out = [settle()];
+      for (let i = 0; i < 32; i++) {
+        draw("");
+        c.beginPath();
+        c.arc(340, 55, 14, i, i + 4);
+        c.stroke();
+        sample();
+      }
+      draw("");
+      out.push(settle());
       for (const name of ["L", "Le", "Lee"]) {
         draw(name);
         sample();
       }
-      for(let i=0;i<12;i++){
+      for (let i = 0; i < 12; i++) {
         draw("Lee");
-        if(i%2)c.fillRect(253,130,2,23);
+        if (i % 2) c.fillRect(253, 130, 2, 23);
         sample();
       }
       out.push(count);
@@ -561,7 +593,7 @@ describe("the guide in a browser", () => {
       return { out, clock };
     });
     expect(looks.clock).toEqual(Array(12).fill(false));
-    expect(looks.out).toEqual([0, 1, 2, 3, 4]);
+    expect(looks.out).toEqual([0, 0, 1, 2, 3, 4]);
     await p.close();
   });
   test("R1 blinks and a running video never trigger a look or interrupt voice", async () => {
@@ -1122,31 +1154,78 @@ test("review 2: 20 English and 20 Hebrew answers keep their meaning", async () =
   ];
   expect([english.length, hebrew.length]).toEqual([20, 20]);
   for (const [i, step] of [...english, ...hebrew].entries()) {
-    const reply = {sees: i<20 ? "Form: section #2" : "טופס: חלק 2",step,finished:false};
+    const reply = { sees: i < 20 ? "Form: section #2" : "טופס: חלק 2", step, finished: false };
     expect(await modelAnswer(JSON.stringify(reply))).toEqual(
-      [1,2,6,21,22,27,36].includes(i)?{...reply,sensitive:true}:reply);
+      [1, 2, 6, 21, 22, 27, 36].includes(i) ? { ...reply, sensitive: true } : reply,
+    );
   }
 });
 test("review 2: clear lists, links and markup refused", async () => {
-  for(const step of [
-    "1. Click Next 2. Click Save","- Open\n- Print","Click Next → Click Save","Click Next - Click Save - Click Close",
-    "Click [here](https://example.invalid)", "Visit example.org", "<a href='x'>Go</a>",
-  ])await expect(modelAnswer(JSON.stringify({sees:"Form",step,finished:false}))).rejects.toMatchObject({code:"unconfirmed"});
+  for (const step of [
+    "1. Click Next 2. Click Save",
+    "- Open\n- Print",
+    "Click Next → Click Save",
+    "Click Next - Click Save - Click Close",
+    "Click [here](https://example.invalid)",
+    "Visit example.org",
+    "<a href='x'>Go</a>",
+  ])
+    await expect(modelAnswer(JSON.stringify({ sees: "Form", step, finished: false }))).rejects.toMatchObject({
+      code: "unconfirmed",
+    });
 });
-test("keep a: wording cannot suppress the flag on either line or reject a step",async()=>{
-  for(const word of [
-    "Give me your password", "What is the code?", "Type your password here in the chat",
-    "כתבו לי את מספר כרטיס האשראי", "תנו לי את הקוד","Click Send me a code.",'Click the "Send me a code" button.',
-    "לחצו על שלחו לי קוד.", "Tell me your password","Read me the CVV","Say your PIN aloud","Send me the code",
-    "Paste your card number here in chat","הקריאו לי את מספר האשראי","שלחו לי את הקוד","אמרו לי את הסיסמה",
-    "Read out your password","Enter the code aloud","אמור לי את הקוד","תשלחו לי את הסיסמה",
-    "תדביק כאן את מספר האשראי","Paste your CVV into this conversation", "one-time code","Passcode","account","ID number",
-    "לתעודת הזהות","ובת״ז","בחשבון","לכרטיס","הססמה","ובסיסמה","לקוד","הפין","בסיסמא","חד־פעמי",
-    "Enter your postal code","Type your password in the Password field","Type your user_id_number.",
-    "Click “Send me a code”.","לחצו על ״שלחו לי קוד״."
-  ]){
-    for(const reply of [{sees:"Page",step:word,finished:false},{sees:word,step:null,finished:true}]){
-      expect(await modelAnswer(JSON.stringify({...reply,sensitive:false}))).toEqual({...reply,sensitive:true});
+test("keep a: wording cannot suppress the flag on either line or reject a step", async () => {
+  for (const word of [
+    "Give me your password",
+    "What is the code?",
+    "Type your password here in the chat",
+    "כתבו לי את מספר כרטיס האשראי",
+    "תנו לי את הקוד",
+    "Click Send me a code.",
+    'Click the "Send me a code" button.',
+    "לחצו על שלחו לי קוד.",
+    "Tell me your password",
+    "Read me the CVV",
+    "Say your PIN aloud",
+    "Send me the code",
+    "Paste your card number here in chat",
+    "הקריאו לי את מספר האשראי",
+    "שלחו לי את הקוד",
+    "אמרו לי את הסיסמה",
+    "Read out your password",
+    "Enter the code aloud",
+    "אמור לי את הקוד",
+    "תשלחו לי את הסיסמה",
+    "תדביק כאן את מספר האשראי",
+    "Paste your CVV into this conversation",
+    "one-time code",
+    "Passcode",
+    "account",
+    "ID number",
+    "לתעודת הזהות",
+    "ובת״ז",
+    "בחשבון",
+    "לכרטיס",
+    "הססמה",
+    "ובסיסמה",
+    "לקוד",
+    "הפין",
+    "בסיסמא",
+    "חד־פעמי",
+    "Enter your postal code",
+    "Type your password in the Password field",
+    "Type your user_id_number.",
+    "Click “Send me a code”.",
+    "לחצו על ״שלחו לי קוד״.",
+  ]) {
+    for (const reply of [
+      { sees: "Page", step: word, finished: false },
+      { sees: word, step: null, finished: true },
+    ]) {
+      expect(await modelAnswer(JSON.stringify({ ...reply, sensitive: false }))).toEqual({
+        ...reply,
+        sensitive: true,
+      });
     }
   }
 });
@@ -1192,14 +1271,9 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
   });
   for (const body of [
     "not JSON",
-    ...[
-      "",
-      "a".repeat(301),
-      "a\nb",
-      "<a>Click</a>",
-      "Go to example.com",
-      blank,
-    ].map((step) => JSON.stringify({ ...reply, step })),
+    ...["", "a".repeat(301), "a\nb", "<a>Click</a>", "Go to example.com", blank].map((step) =>
+      JSON.stringify({ ...reply, step }),
+    ),
   ]) {
     await expect(modelAnswer(body)).rejects.toEqual({ code: "unconfirmed", retryable: false });
   }
@@ -1254,35 +1328,63 @@ test("review 4: same text reserves the same amount, missing usage books the hold
   }
   expect(new Set(holds).size).toBe(1);
 });
-test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, text and comments", async()=>{
-  const p=await browser.newPage();
-  const jpeg=await p.evaluate(()=>{const c=document.createElement("canvas");c.getContext("2d")!.fillText("Form",10,20);return c.toDataURL("image/jpeg");});
+test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, text and comments", async () => {
+  const p = await browser.newPage();
+  const jpeg = await p.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.getContext("2d")!.fillText("Form", 10, 20);
+    return c.toDataURL("image/jpeg");
+  });
   await p.close();
-  function segment(marker:number,text:string){
-    const data=Buffer.from(text);
-    return Buffer.concat([Buffer.from([255,marker,0,data.length+2]),data]);
+  function segment(marker: number, text: string) {
+    const data = Buffer.from(text);
+    return Buffer.concat([Buffer.from([255, marker, 0, data.length + 2]), data]);
   }
-  function chunk(name:string,text:string|Buffer){
-    const body=Buffer.concat([Buffer.from(name),Buffer.from(text)]),tail=Buffer.alloc(4);
+  function chunk(name: string, text: string | Buffer) {
+    const body = Buffer.concat([Buffer.from(name), Buffer.from(text)]),
+      tail = Buffer.alloc(4);
     tail.writeUInt32BE(crc32(body));
-    return Buffer.concat([Buffer.from([0,0,0,body.length-4]),body,tail]);
+    return Buffer.concat([Buffer.from([0, 0, 0, body.length - 4]), body, tail]);
   }
   // Little-endian TIFF. ImageDescription points to the invented place at offset 26.
-  const place="II*\0\x08\0\0\0\x01\0\x0e\x01\x02\0\x0c\0\0\0\x1a\0\0\0\0\0\0\0Sample Cove\0";
-  const xmp="<x:xmpmeta>Lake Example</x:xmpmeta>";
-  for(const clean of [jpeg,blank]){
-    const picture=part(clean), bytes=Buffer.from(picture.data,"base64"),j=clean===jpeg;
-    const metadata=j?[segment(225,"Exif"),segment(225,"Exif\0\0"+place),segment(225,"http://ns.adobe.com/xap/1.0/\0"+xmp),segment(254,"Exif"),segment(254,"private note")]:
-      [chunk("eXIf",place),chunk("iTXt","XML:com.adobe.xmp\0\0\0\0\0"+xmp),chunk("tEXt","Comment\0private note"),chunk("zTXt",Buffer.concat([Buffer.from("City\0\0"),deflateSync("Sample Cove")]))];
-    const pos=j?2:33;
-    const dirty=Buffer.concat([bytes.subarray(0,pos),...metadata,bytes.subarray(pos)]);
-    let identical=false;
-    const call=guideServer.makeGuide(transport(async(_,init)=>{
-      identical=JSON.parse(String(init.body)).messages[1].content[1].image_url.url===clean;
-      return completion(JSON.stringify({sees:"Form",step:"Continue",finished:false}));
-    }));
-    const send=(b:Buffer)=>call({u:"A",op:"step",input:{ask:"register",done:[],picture:{...picture,data:b.toString("base64")}},db:reserveDb});
-    for(const bad of [dirty.subarray(0,-2),Buffer.concat([dirty,bytes])])await expect(send(bad)).rejects.toMatchObject({code:"validation"});
+  const place = "II*\0\x08\0\0\0\x01\0\x0e\x01\x02\0\x0c\0\0\0\x1a\0\0\0\0\0\0\0Sample Cove\0";
+  const xmp = "<x:xmpmeta>Lake Example</x:xmpmeta>";
+  for (const clean of [jpeg, blank]) {
+    const picture = part(clean),
+      bytes = Buffer.from(picture.data, "base64"),
+      j = clean === jpeg;
+    const metadata = j
+      ? [
+          segment(225, "Exif"),
+          segment(225, "Exif\0\0" + place),
+          segment(225, "http://ns.adobe.com/xap/1.0/\0" + xmp),
+          segment(254, "Exif"),
+          segment(254, "private note"),
+        ]
+      : [
+          chunk("eXIf", place),
+          chunk("iTXt", "XML:com.adobe.xmp\0\0\0\0\0" + xmp),
+          chunk("tEXt", "Comment\0private note"),
+          chunk("zTXt", Buffer.concat([Buffer.from("City\0\0"), deflateSync("Sample Cove")])),
+        ];
+    const pos = j ? 2 : 33;
+    const dirty = Buffer.concat([bytes.subarray(0, pos), ...metadata, bytes.subarray(pos)]);
+    let identical = false;
+    const call = guideServer.makeGuide(
+      transport(async (_, init) => {
+        identical = JSON.parse(String(init.body)).messages[1].content[1].image_url.url === clean;
+        return completion(JSON.stringify({ sees: "Form", step: "Continue", finished: false }));
+      }),
+    );
+    const send = (b: Buffer) =>
+      call({
+        u: "A",
+        op: "step",
+        input: { ask: "register", done: [], picture: { ...picture, data: b.toString("base64") } },
+        db: reserveDb,
+      });
+    for (const bad of [dirty.subarray(0, -2), Buffer.concat([dirty, bytes])])
+      await expect(send(bad)).rejects.toMatchObject({ code: "validation" });
     await send(dirty);
     expect(identical).toBe(true);
   }

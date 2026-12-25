@@ -1,4 +1,5 @@
-// Sample locally twice a second. Per-tile history keeps playing video out of the vote.
+// Sample locally twice a second. Moving pixels never vote.
+const quietMs = 5000;
 const cols = 32;
 const rows = 18;
 const side = 20;
@@ -9,6 +10,7 @@ export class Changes {
   private base?: Uint8Array;
   private last?: Uint8Array;
   private quietAt = new Float64Array(width * height);
+  private movingSince = new Float64Array(width * height);
   private canvas = document.createElement("canvas");
 
   sample(source: HTMLVideoElement, reset = false, now = performance.now()) {
@@ -38,8 +40,14 @@ export class Changes {
       const x = i % width,
         y = Math.floor(i / width);
       const tile = Math.floor(y / side) * cols + Math.floor(x / side);
-      if (Math.abs(grey[i] - prev[i]) >= 10) this.quietAt[i] = now + 5000;
-      if (Math.abs(grey[i] - this.base[i]) < 14) continue;
+      if (Math.abs(grey[i] - prev[i]) >= 10) {
+        if (this.quietAt[i] <= now) this.movingSince[i] = now;
+        this.quietAt[i] = now + quietMs;
+      }
+      // After motion spanning a full look interval, count a closed video
+      // even if it reveals the original page. Ignore brief overlays.
+      const video = this.quietAt[i] - quietMs - this.movingSince[i] >= gap;
+      if (!video && Math.abs(grey[i] - this.base[i]) < 14) continue;
       const pixels = tiles.get(tile);
       if (pixels) pixels.push(i);
       else tiles.set(tile, [i]);
@@ -52,6 +60,7 @@ export class Changes {
       const group = new Set([start]);
       let motionLeft = width,
         motionRight = 0,
+        returned = 0,
         pixels = 0,
         darker = 0,
         left = width,
@@ -72,6 +81,10 @@ export class Changes {
             motionRight = Math.max(x, motionRight);
             continue;
           }
+          if (Math.abs(grey[i] - this.base[i]) < 14) {
+            returned++;
+            continue;
+          }
           pixels++;
           if (grey[i] < this.base[i]) darker++;
           left = Math.min(x, left);
@@ -82,8 +95,11 @@ export class Changes {
       }
       // Moving pixels never count. A blinking caret beside a settled name
       // need not delay the rest of the group.
-      if (!pixels || (motionRight - motionLeft) * scale > 4) continue;
-      if (group.size >= 7 && pixels >= 21) return true;
+      if ((motionRight - motionLeft) * scale > 4) continue;
+      // A spinner can run for a long time too. Only count a return to the
+      // original picture if a video-sized area moved.
+      if (returned >= 7 * side * side || (group.size >= 7 && pixels >= 21)) return true;
+      if (pixels < 12) continue;
       // A new name adds ink. Clock digits replace ink, a caret is narrow,
       // and a solid indicator fills the whole rectangle.
       const w = right - left + 1,
@@ -92,7 +108,6 @@ export class Changes {
       if (
         w * scale >= 22 &&
         h * scale >= 7 &&
-        pixels >= 12 &&
         density >= 0.1 &&
         density < 0.9 &&
         Math.min(darker, pixels - darker) <= pixels * 0.1
