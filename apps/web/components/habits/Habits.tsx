@@ -2,14 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { request } from "@/lib/habits/client";
-import { action, needsCheck, countLabel, goal, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
+import { recall, touch as remember } from "@/lib/habits/recent";
+import { action, canGoOn, needsCheck, countLabel, goal, isSmall, keepsDay, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
+import { tabSessionStore } from "@/lib/task-draft-session";
 import { Button, Empty, Field, Missing, Sheet, To, useFlow } from "../flow/ui";
 import { HabitAction, type RecordAction } from "./HabitAction";
 import { HabitForm } from "./HabitForm";
 import { Progress, Week } from "./History";
 import "../flow/areas/habits.css";
+
+type Touch = (id: string) => void;
 
 function HabitRow({ habit, day, record, select, selected }: {
   habit: Habit; day: string; record: RecordAction; select?: () => void; selected?: boolean;
@@ -34,7 +38,7 @@ function HabitRow({ habit, day, record, select, selected }: {
   );
 }
 
-function Removed({ item, detail }: {item: Journal["removed"][number]; detail?: boolean}) {
+function Removed({ item, detail, touch }: {item: Journal["removed"][number]; detail?: boolean; touch: Touch}) {
   const { go, run } = useFlow();
   const [expired, expire] = useState(false);
   useEffect(() => {
@@ -46,15 +50,15 @@ function Removed({ item, detail }: {item: Journal["removed"][number]; detail?: b
     <div className="line">
       <output><bdi>{item.name}</bdi> removed.</output>
       <Button aria-label={"Undo removing " + item.name}
-        onClick={() => run(() => request("restore", {id:item.id,version:item.version}),
+        onClick={() => run(() => request("restore", {id:item.id,version:item.version}).then(() => touch(item.id)),
           () => { if (detail) go("habits"); })}>Undo</Button>
       {detail && <To screen="habits">Back to habits</To>}
     </div>
   );
 }
 
-function Detail({ habit, data, record, simple }: {
-  habit: Habit; data: Journal; record: RecordAction; simple: boolean;
+function Detail({ habit, data, record, simple, touch }: {
+  habit: Habit; data: Journal; record: RecordAction; simple: boolean; touch: Touch;
 }) {
   const { go, run, remove } = useFlow();
   const [draft, setEdit] = useState<{date:string; amount:string; seen?:string}>();
@@ -62,9 +66,13 @@ function Detail({ habit, data, record, simple }: {
   const changed = draft && draft.seen !== latest?.seen;
   const edit = changed ? {...draft, amount:String(latest?.count ?? 0), seen:latest?.seen} : draft;
   const close = () => setEdit(undefined);
+  const amount = Number(edit?.amount);
+  // Done before the goal was made larger. Any other amount below today's goal is saved without the tick.
+  const reopens = !!edit?.amount && !!latest?.done && canGoOn(habit, edit.date) &&
+    !keepsDay(habit, edit.date, amount) && amount < (habit.amount ?? 1);
   return (
     <>
-      <HabitForm habit={habit} blocks={data.blocks} simple={simple} close={() => go("habits")} />
+      <HabitForm habit={habit} blocks={data.blocks} simple={simple} touch={touch} close={() => go("habits")} />
       <h2>Last six weeks</h2>
       <div className="grid7">
         {Array.from({ length: 42 }, (_, i) => shift(data.day, i - 41)).map(date => {
@@ -88,9 +96,10 @@ function Detail({ habit, data, record, simple }: {
         {changed && <p role="alert">This day changed in another tab. The latest amount is shown.</p>}
         <Field type="number" label={"Amount in " + habit.unit} min={0} max={9999}
           value={edit.amount} onChange={e => setEdit({...edit, amount:e.target.value})} />
-        <Button className="primary" disabled={!edit.amount || !Number.isInteger(Number(edit.amount)) ||
-          Number(edit.amount)<0 || Number(edit.amount)>9999}
-          onClick={() => record("history",habit,{date:edit.date, seen:edit.seen, count:Number(edit.amount)},close)}>
+        {reopens && <output>This day is done. The goal is now {habit.amount}, so another amount below that opens it again.</output>}
+        <Button className="primary" disabled={!edit.amount || !Number.isInteger(amount) || amount<0 || amount>9999}
+          onClick={() => keepsDay(habit,edit.date,amount) ? close()
+            : record("history",habit,{date:edit.date, seen:edit.seen, count:amount},close)}>
           Save amount
         </Button>
         {edit.seen && <Button aria-label={habit.name + " Undo " + edit.date}
@@ -105,27 +114,29 @@ function Detail({ habit, data, record, simple }: {
   );
 }
 
-function Overview({ data, record, simple }: { data: Journal; record: RecordAction; simple: boolean }) {
+function Overview({ data, record, simple, recent = null, touch = () => {} }: {
+  data: Journal; record: RecordAction; simple: boolean; recent?: string | null; touch?: Touch;
+}) {
   const { prefs, screen, id } = useFlow();
   const [adding, add] = useState(false);
   const [picking, pick] = useState(false);
   const [selected, select] = useState("");
   const { items, day, mood, keep } = data;
-  const list = visible(items, mood, keep);
+  const list = visible(items, mood, keep, recent);
   const current = list.find(h => h.id === selected) ?? list[0];
   const habit = items.find(h => h.id === id);
   const strip = screen === "today";
-  const small = mood === 1 || mood === 2;
+  const small = isSmall(mood);
   const removed = data.removed.find(item => item.id === id);
-  if (id && !strip && removed) return <Removed item={removed} detail />;
-  if (id && !strip) return habit ? <Detail habit={habit} data={data} record={record} simple={simple} /> : <Missing back="habits" />;
+  if (id && !strip && removed) return <Removed item={removed} detail touch={touch} />;
+  if (id && !strip) return habit ? <Detail habit={habit} data={data} record={record} simple={simple} touch={touch} /> : <Missing back="habits" />;
   if (strip) return current ? <>{list.map(h =>
     <HabitRow key={h.id} habit={h} day={day} record={record} />)}</> : <p>Add a habit to see it here.</p>;
-  const form = <HabitForm simple={simple} blocks={data.blocks} close={() => add(false)} />;
+  const form = <HabitForm simple={simple} blocks={data.blocks} touch={touch} close={() => add(false)} />;
   if (!current && simple) return form;
   return (
     <div className="habits">
-      {data.removed.map(item => <Removed key={item.id} item={item} />)}
+      {data.removed.map(item => <Removed key={item.id} item={item} touch={touch} />)}
       {!current ? <Empty action={{label:"New habit",onClick:()=>add(true)}}>Choose one small thing to do today.</Empty> : (
         <Tabs defaultValue="Today">
           <div className="habit-bar">
@@ -201,15 +212,17 @@ function Practice() {
 }
 
 function JournalScreen() {
-  const { rows, screen } = useFlow();
+  const { rows, screen, uid } = useFlow();
   const [data, set] = useState<Journal>();
+  const latest = useRef<Journal>(undefined);
+  const touch = (id: string) => { if (latest.current) remember(tabSessionStore(), uid, latest.current, id); };
   const [error, report] = useState("");
   const sequence = useRef(0);
   const refresh = useCallback(async () => {
     const n = ++sequence.current;
     try {
       const next = await request<Journal>("list");
-      if (sequence.current === n) set(next);
+      if (sequence.current === n) set(latest.current = next);
     } catch {
       if (sequence.current === n) report("Could not load habits. Try again.");
     }
@@ -230,6 +243,8 @@ function JournalScreen() {
   const pending = useRef(new Map<string, {seen?:string}>());
   const record: RecordAction = (op,h,args,after) => {
     if (!data) return;
+    if (op !== "keep" && op !== "show") touch(h.id);
+    if (op === "start") return;
     const date = String(args?.date ?? data.day);
     const payload = {id:h.id,version:h.version,request:uuid(),date,seen:h.history[date]?.seen,...args};
     const key = h.id + ":" + date;
@@ -244,6 +259,7 @@ function JournalScreen() {
         let result = await request<Reply>(op,{...payload, today:date===data.day});
         if (result.newDay) {
           await refresh();
+          touch(h.id);
           if (op === "undo") {
             report("A new day has started. The previous day is unchanged.");
             return;
@@ -266,7 +282,8 @@ function JournalScreen() {
   if (screen === "today" && !rows.habits.length) return <p>Add a habit to see it here.</p>;
   return <>
     {error && <div role="alert">{error} <Button onClick={() => { report(""); void refresh(); }}>Reload</Button></div>}
-    {data ? <Overview data={data} record={record} simple={false} /> :
+    {data ? <Overview data={data} record={record} simple={false} touch={touch}
+      recent={recall(tabSessionStore(), uid, data)} /> :
       error ? !rows.habits.length && screen==="habits" && <Practice /> :
         <Skeleton className="h-16" aria-label="Loading habits" />}
   </>;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { action, needsCheck, type Habit } from "@/lib/habits/model";
+import { action, canGoOn, needsCheck, type Habit } from "@/lib/habits/model";
 import { uuid } from "@/lib/insforge/flow/contract";
 import { elapsed, type Timer } from "../flow/Life";
 import { Button, Field, To, useFlow } from "../flow/ui";
@@ -25,6 +25,7 @@ function Minutes({ habit, record }: { habit: Habit; record: RecordAction }) {
       const next: HabitTimer = { startedAt: Date.now(), pausedAt: null, pausedMs: 0,
         taskId: null, label: habit.name, habitId: habit.id, receipt: uuid() };
       setFocus(next);
+      record("start", habit);
     }}>Start</Button>
   );
   if (!mine) return <To screen="tracking">Open timer</To>;
@@ -61,17 +62,18 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
     else row?.querySelector<HTMLButtonElement>(".habit-name button")?.focus();
     record("undo",habit);
   };
+  const open = canGoOn(habit, day);
   const confirm = needsCheck(habit, day);
   const label = confirm ? "Did it" : action(habit);
   const { focus } = useFlow();
   const timing = (focus as HabitTimer | undefined)?.habitId === habit.id;
   return (
     <div className="habit-actions">
-      {!!entry?.count && !entry.done && <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>}
-      {timing || (label === "Start" && !entry?.done) ? <Minutes habit={habit} record={record} /> :
-        <Button aria-label={habit.name + " " + (entry?.done ? "Undo" : label)}
-          aria-pressed={!!entry?.done} onClick={entry?.done ? undo : () => record("add",habit,{confirm})}>
-          {entry?.done ? "Undo" : label}
+      {!!entry?.count && open && <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>}
+      {timing || (label === "Start" && open) ? <Minutes habit={habit} record={record} /> :
+        <Button aria-label={habit.name + " " + (open ? label : "Undo")}
+          aria-pressed={!open} onClick={open ? () => record("add",habit,{confirm}) : undo}>
+          {open ? label : "Undo"}
         </Button>}
     </div>
   );
