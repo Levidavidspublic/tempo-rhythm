@@ -659,6 +659,20 @@ steps.push(
     },
   },
   {
+    name: "reload keeps the unsaved card edit until Cancel",
+    needs: ["accept keeps the edit form and every typed letter"],
+    async run(walk) {
+      const { page } = walk;
+      await walk.flow("brain-dump");
+      const soap = card(page, "Buy soap");
+      await expect(soap.getByLabel("Title")).toHaveValue("Buy soap for the guest room");
+      await expect(soap.getByLabel("Description")).toHaveValue("Unscented, please");
+      await soap.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(soap.locator("form")).toHaveCount(0);
+      await state(page, "Buy soap", "pending");
+    },
+  },
+  {
     name: "retrying a failed load keeps late cards under From before",
     async run(walk) {
       const { page, button, propose } = walk;
@@ -832,3 +846,110 @@ steps.push(
     },
   }
 );
+
+steps.push(
+  {
+    name: "prices keep their numbers on screen and in saved tasks",
+    async run(walk) {
+      const { page, button } = walk;
+      const lines = ["buy 2 €30 tickets", "buy 2€ 30 tickets", "rent March 1 $900", "rent March 1: $900"];
+      const before = await taskTitles(walk);
+      await walk.flow("brain-dump");
+      await sortLines(walk, ...lines);
+      await expect(result(page).locator("h3")).toHaveText(lines);
+      for (const index of [0, 1, 2]) await expect(boxes(page).nth(index)).toBeChecked();
+      await expect(boxes(page).nth(3)).not.toBeChecked();
+      await expect(result(page).nth(3)).toContainText("You wrote this twice");
+      await button("Accept 3").click();
+      await expect(result(page).locator('[data-status="accepted"]')).toHaveCount(3);
+      assert.deepEqual(await taskTitles(walk), [...before, ...lines.slice(0, 3)].sort());
+      await expect(page.getByLabel("What’s on your mind?")).toHaveValue(lines.join("\n"));
+      await fits(page);
+    },
+  },
+  {
+    name: "earlier days start closed and stay pending through bulk Accept and reload",
+    async run(walk) {
+      const { page, rows, user, propose } = walk;
+      const [old, other, current] = await propose(["ישן ראשון", "Later thought", "New thought"].map((title) =>
+        ({ kind: "task" as const, title, payload: { title }, confidence: 1, why: null })), { area: "capture", id: null });
+      await rows`update flow_proposals set created_at = ${Date.now() - 172800000}
+        where user_id = ${user.id} and id in (${old.id}, ${other.id})`;
+      await walk.flow("brain-dump");
+      const fold = page.locator("details.capture-from-before");
+      const summary = fold.locator("summary");
+      await expect(summary).toHaveText("From before (2)");
+      await expect(fold).not.toHaveAttribute("open", "");
+      await expect(card(page, current.title)).toBeVisible();
+      await expect(fold.locator("[data-status=pending]")).toHaveCount(2);
+      const accept = page.getByRole("button", { name: /^Accept \d+$/ });
+      await expect(accept).toHaveAccessibleDescription(/From before/);
+      await accept.click();
+      await state(page, current.title, "accepted");
+      await pending(walk, old.id);
+      await pending(walk, other.id);
+      await summary.press("Enter");
+      await act(page, old.title, "Edit");
+      const title = card(page, old.title).getByLabel("Title");
+      await type(page, title, "עברית and English");
+      await fits(page);
+      await walk.flow("brain-dump");
+      await expect(summary).toHaveText("From before (2)");
+      await expect(fold).not.toHaveAttribute("open", "");
+      await summary.press("Space");
+      await expect(title).toHaveValue("עברית and English");
+      await act(page, other.title, "Reject");
+      await expect(summary).toHaveText("From before (1)");
+      await expect(title).toHaveValue("עברית and English");
+      await act(page, old.title, "Save and accept");
+      await state(page, "עברית and English", "accepted");
+      await expect(fold).toHaveCount(0);
+      assert((await taskTitles(walk)).includes("עברית and English"));
+      await fits(page);
+    },
+  }
+);
+
+steps.push({
+  name: "a reused card follows sort order through Edit, Cancel and Save",
+  async run(walk) {
+    const { page, rows, user } = walk;
+    await walk.flow("brain-dump");
+    await sortLines(walk, "Buy soap", "Earlier errand");
+    const list = result(page);
+    const soap = await list.first().getAttribute("data-id");
+    const earlier = await list.last().getAttribute("data-id");
+    assert(soap && earlier && soap !== earlier);
+    await rows`update flow_proposals set created_at = ${Date.now() - 172800000}
+      where user_id = ${user.id} and id = ${earlier}`;
+    await walk.flow("brain-dump");
+    await expect(page.locator(`details li[data-id="${earlier}"]`)).toHaveCount(1);
+    const titles = ["Call Dana", "Pay rent", "Buy soap", "Earlier errand"];
+    await sortLines(walk, ...titles);
+    await expect(list.locator("h3")).toHaveText(titles);
+    await expect(list.nth(2)).toHaveAttribute("data-id", soap);
+    await expect(list.nth(3)).toHaveAttribute("data-id", earlier);
+    await expect(list.nth(3)).toContainText("You already have this: Earlier errand");
+    await expect(boxes(page).nth(3)).not.toBeChecked();
+    // Measure within the section so scrolling to a control cannot look like the card moved.
+    const top = () => card(page, "Call Dana").evaluate((node) =>
+      node.getBoundingClientRect().top - node.closest(".capture-cards")!.getBoundingClientRect().top);
+    const start = await top();
+    await act(page, "Call Dana", "Edit");
+    const title = card(page, "Call Dana").getByLabel("Title");
+    await title.waitFor();
+    assert.equal(await top(), start);
+    await type(page, title, "Call Dana tomorrow");
+    await expect(list.locator("h3")).toHaveText(titles);
+    assert.equal(await top(), start);
+    await act(page, "Call Dana", "Cancel");
+    await expect(list.locator("h3")).toHaveText(titles);
+    assert.equal(await top(), start);
+    await act(page, "Call Dana", "Edit");
+    await type(page, title, "Call Dana tomorrow");
+    await act(page, "Call Dana", "Save and accept");
+    await expect(list.locator("h3")).toHaveText(["Call Dana tomorrow", ...titles.slice(1)]);
+    await pending(walk, earlier);
+    await fits(page);
+  },
+});

@@ -29,7 +29,7 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(await api("access" as never, "me"), { status: 200, data: { state: "in", admin: false } });
 			for (const op of ["admin_list", "agent_visits"])
 				assert.deepEqual(await api("access" as never, op), { status: 403, data: { error: "forbidden" } });
-			assert.equal((await page.request.get(beta + "/admin/approvals")).status(), 404);
+			assert.equal((await page.request.get(beta + "/admin/approvals", { headers: { "accept-encoding": "identity" } })).status(), 404);
 		},
 	},
 ];
