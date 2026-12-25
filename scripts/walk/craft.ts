@@ -17,6 +17,156 @@ const targets = [
 
 export const steps: AreaStep[] = [
   {
+    name: "A unconfirmed save keeps the open review through Reload",
+    async run({ page, width, beta, rows, user }) {
+      // Isolate deliberate network faults from the other signed-in steps.
+      const tab = await page.context().newPage();
+      const press = (name: string) => tab.getByRole("button", { name, exact: true }).first().click();
+      try {
+        for (const screen of ["tasks", "coach"]) {
+          await tab.goto(beta + "/" + screen);
+          if (screen === "tasks") await press("Coach panel");
+          const text = tab.getByRole("textbox", { name: "Message", exact: true });
+          const first = "Check map " + width + screen;
+          const second = "Pack lunch " + width + screen;
+          const lines = first + "\n" + second;
+          const saved = () => rows`select title from tasks where user_id=${user.id}
+            and title in (${first},${second}) and deleted_at is null order by title`;
+          await press("Draft an action");
+          await expect(tab.getByText("Write something first.", { exact: true })).toHaveCount(1);
+          await text.fill(lines);
+          await press("Plan tasks");
+          const plan = "**/api/database/rpc/flow_add_plan*";
+          await tab.route(plan, (route) => route.request().method() === "POST" ? route.abort() : route.fallback());
+          await press("Accept and save");
+          await expect(tab.locator("#flow-error")).toContainText("Save unconfirmed");
+          await tab.unroute(plan);
+          expect(await saved()).toHaveLength(0);
+          const checked = tab.waitForResponse((response) =>
+            response.request().method() === "GET" && response.url().includes("/records/tasks?"));
+          const original = await text.elementHandle();
+          await press("Reload");
+          await checked;
+          await expect(tab.getByText(/No matching records found/)).toBeVisible();
+          expect(await original.evaluate((el) => el.isConnected)).toBe(true);
+          await expect(text).toHaveValue(lines);
+          const accept = tab.getByRole("button", { name: "Accept and save" });
+          await expect(accept).toBeEnabled();
+          expect(await saved()).toHaveLength(0);
+          await accept.click();
+          await expect(text).toHaveValue("");
+          expect((await saved()).map((row: { title: string }) => row.title)).toEqual([first, second]);
+
+          // A lost response can also mean the write succeeded. Reload must only read.
+          const lost = "Reply lost " + screen + width;
+          await press("Draft an action");
+          await text.fill(lost);
+          await press("Plan tasks");
+          let writes = 0;
+          await tab.route(plan, async (route) => {
+            if (route.request().method() !== "POST") return route.fallback();
+            writes++;
+            await route.fetch();
+            await route.abort();
+          });
+          await press("Accept and save");
+          await expect(tab.locator("#flow-error")).toContainText("Save unconfirmed");
+          await press("Reload");
+          await expect(tab.getByText(/Found 1 of 1 records/)).toBeVisible();
+          await expect(text).toHaveValue(lost);
+          await expect(accept).toBeEnabled();
+          expect(writes).toBe(1);
+          await tab.unroute(plan);
+          expect(await rows`select id from tasks where user_id=${user.id} and title=${lost}`).toHaveLength(1);
+          await text.fill("");
+        }
+      } finally {
+        await tab.close();
+      }
+    },
+  },
+  {
+    name: "B failed Today load keeps both coach inputs",
+    async run({ page, width, beta, rows, user }) {
+      const tab = await page.context().newPage();
+      const press = (name: string) => tab.getByRole("button", { name, exact: true }).first().click();
+      try {
+        await tab.goto(beta + "/tasks");
+        await press("Coach panel");
+        const text = tab.getByRole("textbox", { name: "Message", exact: true });
+        const obstacle = tab.getByLabel("What is in the way?", { exact: false });
+        const draft = "Keep this task " + width;
+        await text.fill(draft);
+        await press("I’m stuck");
+        await obstacle.fill("Need time");
+        if (width === 390) await press("Close coach");
+        const reads = "**/api/database/records/day_plans*";
+        await tab.route(reads, (route) => route.abort());
+        await press("Today");
+        await expect(tab.locator("#flow-error")).toBeVisible();
+        await tab.unroute(reads);
+        if (width === 390) await press("Coach panel");
+        await expect(tab.locator("#flow-error")).toBeVisible();
+        await expect(text).toHaveValue(draft);
+        await expect(text).toBeDisabled();
+        await expect(tab.getByText(/Your draft is here/)).toBeVisible();
+        await press("Reload");
+        await expect(text).toBeEnabled();
+        await expect(text).toHaveValue(draft);
+        await expect(obstacle).toHaveValue("Need time");
+        expect(await rows`select id from tasks where user_id=${user.id} and title=${draft}`).toHaveLength(0);
+      } finally {
+        await tab.close();
+      }
+    },
+  },
+  {
+    name: "reload clears covering layers before the first Back",
+    async run({ flow, page, button, width }) {
+      for (const layer of width === 390 ? ["Coach panel", "More", "Find"] : ["More", "Find"]) {
+        await flow("today");
+        await button("Tasks").click();
+        await expect(page).toHaveURL(/\/tasks$/);
+        await button(layer).click();
+        await expect(page.locator(".side-coach:visible, [role=dialog]")).toBeVisible();
+        await page.reload();
+        await page.getByLabel("Quick add").waitFor();
+        await button("Find").click();
+        await page.locator("[cmdk-input]").press("Escape");
+        await expect(page.getByRole("dialog")).toBeHidden();
+        await expect(page.locator(".side-coach")).toBeHidden();
+        await page.goBack();
+        await expect(page).toHaveURL(/\/today$/);
+      }
+    },
+  },
+  {
+    name: "a second tap on Close coach cannot activate the page underneath",
+    async run({ flow, page, button }) {
+      await flow("tasks");
+      await button("Coach panel").click();
+      const close = button("Close coach");
+      await close.waitFor();
+      const box = (await close.boundingBox())!;
+      const x = box.x + box.width - 12;
+      const y = box.y + box.height / 2;
+      await page.evaluate(() => {
+        document.querySelector(".topbar")?.addEventListener("click", () => {
+          document.body.dataset.hitBehind = "true";
+        });
+      });
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(180);
+      await page.mouse.click(x, y);
+      await expect(page.locator(".side-coach")).toBeHidden();
+      await page.waitForLoadState("networkidle");
+      await expect(page).toHaveURL(/\/tasks$/);
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(page.getByLabel("Quick add")).toBeVisible();
+      await expect(page.locator("body")).not.toHaveAttribute("data-hit-behind", "true");
+    },
+  },
+  {
     name: "coach keeps the draft beside the task list",
     async run({ page, width, flow, button }) {
       await flow("tasks");
@@ -24,7 +174,7 @@ export const steps: AreaStep[] = [
       await quick.fill("Keep the page");
       const coach = page.locator(".side-coach");
       await button("Coach panel").click();
-      const draft = coach.getByLabel("Draft an action");
+      const draft = coach.getByRole("textbox", { name: "Message", exact: true });
       await draft.fill("Keep the draft");
       if (width === 1280) await quick.fill("Still usable");
       else await expect(quick).toBeHidden();
@@ -37,12 +187,17 @@ export const steps: AreaStep[] = [
       await expect(page.getByRole("checkbox", { name: title, exact: true })).toBeVisible();
       await button("Coach panel").press("Enter");
       await expect(draft).toHaveValue("Keep the draft");
+      await coach.getByRole("button", { name: "I’m stuck", exact: true }).click();
       await coach.getByLabel("Which task?").click();
       await page.getByRole("option", { name: title, exact: true }).click();
       await expect(coach.getByLabel("Which task?")).toHaveText(title);
       await draft.press("Escape");
       await expect(coach).toBeHidden();
       await expect(button("Coach panel")).toBeFocused();
+      await button("Coach panel").click();
+      await draft.fill("");
+      await button("Close coach").click();
+      await expect(coach).toBeHidden();
       if (width === 1280) {
         await button("Fold menu").press("Enter");
         await page.reload();
@@ -66,7 +221,10 @@ export const steps: AreaStep[] = [
             const folder = process.env.TEMPO_CRAFT_PICTURES;
             if (folder) {
               await page.evaluate(() => document.fonts.ready.then(() => undefined));
-              await page.screenshot({ path: `${folder}/fix1-${part}-${width}-${theme}.png` });
+              await page.evaluate(() => Promise.all(document.getAnimations()
+                .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+                .map((a) => a.finished.catch(() => undefined))));
+              await page.screenshot({ path: `${folder}/fix2-${part}-${width}-${theme}.png` });
             }
           };
           await page.waitForLoadState("networkidle");
@@ -75,13 +233,19 @@ export const steps: AreaStep[] = [
             await button(part).click();
             const layer = page.getByRole("dialog");
             await expect(layer).toBeVisible();
+            if (part === "More" && width === 390) {
+              await expect(layer.getByRole("heading", { name: "More" })).toBeFocused();
+              const first = layer.locator(".palette-list button");
+              await expect(first.nth(0)).toHaveAccessibleName("Inbox");
+              await expect(first.nth(1)).toHaveAccessibleName("Needs your yes");
+            }
             await capture(part.toLowerCase());
             await page.goBack();
             await expect(layer).toBeHidden();
             await expect(page).toHaveURL(/\/today$/);
           }
           await button("Coach panel").click();
-          const draft = page.getByLabel("Draft an action");
+          const draft = page.getByRole("textbox", { name: "Message", exact: true });
           await expect(draft).toBeVisible();
           await expect(draft).not.toHaveCSS("border-top-width", "0px");
           await expect(draft).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -102,6 +266,7 @@ export const steps: AreaStep[] = [
           await expect(draft).toHaveValue("Keep my place");
           await button("Coach panel").click();
           await expect(draft).toBeFocused();
+          await draft.fill("");
           await expect(page.locator(".side-coach")).toBeHidden();
           await page.goBack();
           await expect(page).toHaveURL(/\/today$/);
@@ -138,6 +303,8 @@ export const steps: AreaStep[] = [
             }
             await expect(page.locator(".page-head h1")).toHaveText(name);
             await page.locator(".content > fieldset").waitFor();
+            if (key === "chat" || key === "coach")
+              await expect(page.locator("[data-component=Composer] textarea")).toHaveCount(1);
             if (key === "rooms") {
               // Wait for the room list and its links before leaving this client-side route.
               await page.locator('[data-component="RoomList"] :is([data-component="RoomRows"], .tp-empty)').waitFor();

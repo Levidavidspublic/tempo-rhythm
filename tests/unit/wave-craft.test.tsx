@@ -154,7 +154,7 @@ import type { Page, Browser } from "@playwright/test";
 let browser: Browser;
 let bundle: string;
 const web = join(import.meta.dir, "../../apps/web");
-const css = ["../../packages/ui/src/theme/tempo-flow-tokens.css", "components/flow/flow.css"]
+const css = ["../../packages/ui/src/theme/tempo-flow-tokens.css", "components/flow/areas/coach.css", "components/flow/flow.css"]
   .map((file) => readFileSync(join(web, file), "utf8").replaceAll(/@import .*;/g, ""))
   .join("\n");
 beforeAll(async () => {
@@ -192,7 +192,8 @@ for (const width of [390, 1280]) {
   scenario("coach shows a single failure, a successful retry and working Undo", width, async (page) => {
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await button("Coach panel").click();
-    await page.getByLabel("Draft an action").fill("Pack lunch");
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Pack lunch");
+    await button("Draft an action").click();
     await button("Plan tasks").click();
     await button("Accept and save").click();
     const alert = page.locator("#flow-error");
@@ -211,7 +212,7 @@ for (const width of [390, 1280]) {
 
   scenario("unfocused coach textarea has an edge and fill in both themes", width, async (page) => {
     await page.getByRole("button", { name: "Coach panel" }).click();
-    const field = page.getByLabel("Draft an action");
+    const field = page.getByRole("textbox", { name: "Message", exact: true });
     await field.waitFor();
     for (const colorScheme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme });
@@ -229,14 +230,14 @@ for (const width of [390, 1280]) {
       const layer = name === "Coach panel" ? page.locator(".side-coach") : page.getByRole("dialog");
       await open.click();
       await layer.waitFor();
-      if (name === "Coach panel") await page.getByLabel("Draft an action").fill("Keep this");
+      if (name === "Coach panel") await page.getByRole("textbox", { name: "Message", exact: true }).fill("Keep this");
       await page.goBack();
       expect(new URL(page.url()).pathname).toBe("/tasks");
       await layer.waitFor({ state: "hidden" });
       for (let i = 0; i < 5; i++) {
         await open.click();
         await layer.waitFor();
-        if (name === "Coach panel") expect(await page.getByLabel("Draft an action").inputValue()).toBe("Keep this");
+        if (name === "Coach panel") expect(await page.getByRole("textbox", { name: "Message", exact: true }).inputValue()).toBe("Keep this");
         await page.keyboard.press("Escape");
         await layer.waitFor({ state: "hidden" });
       }
@@ -245,3 +246,106 @@ for (const width of [390, 1280]) {
     });
   }
 }
+
+for (const width of [390, 1280]) {
+  scenario("first Back after reloading More leaves the page", width, async (page) => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("dialog").waitFor();
+    await page.reload();
+    await page.addStyleTag({ content: css });
+    await page.addScriptTag({ content: bundle });
+    await page.waitForFunction(() => window.reviewFixture);
+    await page.evaluate(() => window.reviewFixture.open("/tasks"));
+    await page.getByLabel("Quick add").waitFor();
+    await page.goBack();
+    await page.waitForURL("**/today");
+  });
+}
+
+scenario("a double tap on Close coach cannot reach Sign out", 390, async (page) => {
+  await page.getByRole("button", { name: "Coach panel" }).click();
+  const close = page.getByRole("button", { name: "Close coach" });
+  await close.waitFor();
+  const rect = (await close.boundingBox())!;
+  const exit = (await page.locator(".topbar .exit").boundingBox())!;
+  const x = (Math.max(rect.x, exit.x) + Math.min(rect.x + rect.width, exit.x + exit.width)) / 2;
+  const y = rect.y + rect.height / 2;
+  await page.evaluate(() => {
+    document.querySelector(".topbar")?.addEventListener("click", () => {
+      document.body.dataset.hitBehind = "true";
+    });
+  });
+  await page.mouse.click(x, y);
+  await close.waitFor({ state: "hidden" });
+  await page.waitForTimeout(180);
+  await page.mouse.click(x, y);
+  expect(await page.locator("body").getAttribute("data-hit-behind")).toBeNull();
+});
+
+test("Coach never carries a draft across accounts or sign-out", async () => {
+  const entry = join(mkdtempSync(join(tmpdir(), "tempo-coach-owner-")), "owners.tsx");
+  writeFileSync(entry, `
+    /** @jsxRuntime classic */
+    /** @jsx React.createElement */
+    import React from "${web}/node_modules/react";
+    import {createRoot} from "${web}/node_modules/react-dom/client";
+    import {LocaleProvider} from "${web}/components/providers/LocaleProvider";
+    import {ThemeProvider} from "${web}/components/providers/ThemeProvider";
+    import {Workspace} from "${web}/components/flow/App";
+    import {practice} from "${web}/lib/insforge/flow/practice";
+    const root = createRoot(document.body);
+    const accounts = [practice(), practice()];
+    const list = accounts[0].client.list;
+    accounts[0].client.list = (owner, key) => key === "notifications"
+      ? Promise.resolve([{ readAt: null }, { readAt: 123 }]) : list(owner, key);
+    const leave = () => root.render(null);
+    window.showAccount = (index) => {
+      const {client, account} = accounts[index];
+      account.profile.onboardedAt = 1;
+      root.render(<LocaleProvider><ThemeProvider>
+        <Workspace session={{client, account, status:"approved"}} mock={false}
+          path="/coach" exit={leave} invalidate={leave}/>
+      </ThemeProvider></LocaleProvider>);
+    };
+    window.showAccount(0);
+  `);
+  const built = Bun.spawnSync([process.execPath, "build", entry, "--target", "browser",
+    "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+  if (!built.success) throw Error(built.stderr.toString());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.route("**/*", (route) => route.request().isNavigationRequest()
+      ? route.fulfill({ contentType: "text/html", body: "<body></body>" })
+      : route.fulfill({ json: { items: [], chats: [], models: [] } }));
+    await page.goto("http://localhost/coach");
+    await page.addStyleTag({ content: css });
+    await page.addScriptTag({ content: built.stdout.toString() });
+    const text = page.getByRole("textbox", { name: "Message", exact: true });
+    const switchTo = async (index: number) => {
+      const old = await text.elementHandle();
+      await page.evaluate((i) => (window as Window & { showAccount(n: number): void }).showAccount(i), index);
+      await page.waitForFunction((node) => !node.isConnected, old, { timeout: 5000 });
+      expect(await text.inputValue()).toBe("");
+    };
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await more.locator(".waiting-dot").waitFor();
+    expect(await more.getAttribute("aria-description")).toContain("waiting");
+    await text.fill("Account A only");
+    await page.getByRole("button", { name: "Draft an action" }).click();
+    await page.getByRole("button", { name: "Plan tasks" }).click();
+    await switchTo(1);
+    expect(await more.locator(".waiting-dot").count()).toBe(0);
+    expect(await more.getAttribute("aria-description")).toBeNull();
+    expect(await page.getByText("Account A only").count()).toBe(0);
+    await text.fill("Account B only");
+    await switchTo(0);
+    await text.fill("Discard this on sign-out");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await text.waitFor({ state: "detached" });
+    await page.evaluate(() => (window as Window & { showAccount(n: number): void }).showAccount(0));
+    expect(await text.inputValue()).toBe("");
+  } finally {
+    await page.close();
+  }
+}, 60000);
