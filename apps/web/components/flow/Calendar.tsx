@@ -228,7 +228,16 @@ function PlanScreen() {
     </>
   );
 }
-function EventEditor({ event: e, scope, day, close, save, busy, message }: EventProps) {
+function EventEditor({
+  event: e,
+  scope,
+  day,
+  close,
+  save,
+  acknowledge,
+  busy,
+  message,
+}: EventProps) {
   const { cal, run, remove, create, update, uid, mock, client } = useFlow();
   const mounted = useRef(false);
   useEffect(() => {
@@ -351,6 +360,8 @@ function EventEditor({ event: e, scope, day, close, save, busy, message }: Event
                 );
               }
             );
+            // A length editor can reopen before the range refresh completes.
+            if (!creating) acknowledge({ ...current, id: current._id, version: current.updatedAt });
             await confirmDraft(drafts, key, writeId, element, d, async () => {
               version.current = current.updatedAt;
               // Keep the live editor's defaults stable. A reopened draft compares

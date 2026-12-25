@@ -58,6 +58,7 @@ export type EventProps = {
   scope: string;
   close: () => void;
   save: ReturnType<typeof useSchedule>["save"];
+  acknowledge: ReturnType<typeof useSchedule>["acknowledge"];
   message: string;
   busy: boolean;
 };
@@ -565,6 +566,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                   ". Save again to apply your changes to that block.";
           }
         );
+        if (d.existing) acknowledge({ ...row, id: row._id, version: row.updatedAt });
         if (!d.task) await confirmDraft(drafts, key, d.id, element, form, async () => adopt(row));
       },
       () => {
@@ -832,7 +834,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       )}
       {event !== undefined && (
         <EventEditor
-          {...{ message, busy }}
+          {...{ message, busy, acknowledge }}
           save={(write, finish) =>
             save(
               write,
