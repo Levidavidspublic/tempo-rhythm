@@ -16,6 +16,8 @@
 //
 // No test is skipped or moved: every file bun discovers under tests/unit still runs exactly once.
 
+import { existsSync } from "node:fs";
+
 const root = `${import.meta.dir}/..`;
 // Every suffix and extension bun test discovers: .test/.spec/_test/_spec with js/jsx/ts/tsx/mjs/cjs/mts/cts.
 const TEST_FILE = /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i;
@@ -66,9 +68,13 @@ const browserSuites = [
 ];
 const unitFiles = unitTestFiles.filter((path) => !BROWSER_SUITE.test(path));
 
-const forgotten = [...new Bun.Glob("{apps,packages,tests,scripts,convex,tools}/**/*.browser.{ts,tsx,js,jsx,mjs,mts}").scanSync({ cwd: root, onlyFiles: true })]
-  .map((path) => path.replaceAll("\\", "/"))
-  .filter((path) => !path.includes("node_modules/"))
+const listed = Bun.spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.browser.*"], { cwd: root });
+if (!listed.success) {
+  console.error("git cannot name the browser files of this repo");
+  process.exit(2);
+}
+const forgotten = [...new Set(listed.stdout.toString().split("\n"))]
+  .filter((path) => /\.browser\.[mc]?[jt]sx?$/.test(path) && existsSync(`${root}/${path}`))
   .filter((path) => !COMPONENT_BROWSER_SUITES.includes(`./${path}`) && !(path in NOT_RUN_BROWSER_FILES));
 if (forgotten.length > 0) {
   console.error(`browser files that no command runs:\n${forgotten.join("\n")}`);
