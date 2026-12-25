@@ -82,7 +82,7 @@ function FirstStep({ taskId, title, saved, remember }: {
   return (
     <Card className="day-start gap-3 px-4 py-3.5" aria-live="polite">
       <div className="grow">
-        <p><b>One small step:</b> <bdi>{step ? <AnswerText text={firstStep} /> : firstStep}</bdi></p>
+        <p><b>One small step:</b> <bdi><AnswerText text={firstStep} /></bdi></p>
         <small>{minutes === 1 ? "1 minute" : "2 minutes"}. That’s all for now.</small>
       </div>
       <div className="line">

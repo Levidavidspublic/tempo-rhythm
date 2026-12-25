@@ -7,6 +7,7 @@ import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { ASK_NEXT, readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
+import { stuckRoute } from "../../../ai/stuck-dose";
 import { personClock, withFreshClock, withSaveRule } from "../../../ai/now";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../../ai/retired-guard";
 import { liveProvider } from "../chat";

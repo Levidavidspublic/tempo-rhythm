@@ -221,6 +221,7 @@ describe("what a model says of a medicine goes whole, with no exception", () => 
     expect(withoutMedicine("Keep it to one thing. Not your pills. Then pick the smallest one. Do it, then stop.", { said: "What first?" })).toBe("Keep it to one thing. Do it, then stop.");
     expect(withoutMedicine("Your anchors:\n- Medication at 14:00\n\nOne task is enough.", { said: P })).toBe("One task is enough.");
     expect(withoutMedicine(`If you're unsure what to do now that nine is behind you, ${DOSE_EN}\n\nOpen the report.`, { said: P })).toBe("Open the report.");
+    expect(withoutMedicine(`${DOSE_HE} לפתוח את הדוח.`, { said: P })).toBe("לפתוח את הדוח.");
     expect(withoutMedicine("Take your medication first. That's a line I keep. Open the report.", { said: P })).toBe("Open the report.");
     expect(withoutMedicine("Take your medication at 8 a.m. with breakfast. Open the report.", { said: P })).toBe("Open the report.");
     expect(withoutMedicine("Ask Dr. Smith about your medication. Open the report.", { said: P })).toBe("Open the report.");

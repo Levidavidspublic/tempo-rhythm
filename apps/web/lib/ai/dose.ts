@@ -7,14 +7,16 @@ import { dropBad, OPENS, sentencesOf, TEXT } from "./sentences";
 
 export { type Sentence, sentencesOf } from "./sentences";
 
-export const DOSE_EN = "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.";
-export const DOSE_HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה.";
+const TOO_MUCH_EN = "If you may have taken too much, call your local emergency number now, in Israel 101.";
+export const DOSE_EN = "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. " + TOO_MUCH_EN;
+const TOO_MUCH_HE = "אם יש חשש שנלקח יותר מדי, צריך להתקשר עכשיו למספר החירום המקומי, בישראל 101.";
+export const DOSE_HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה. " + TOO_MUCH_HE;
 /** English, Hebrew. The numbers are the ones of the help panel in Coach.tsx. */
 const LINES = {
   dose: [DOSE_EN, DOSE_HE],
   more: ["I can help with the rest of your day. What else is on it?", "אפשר לעזור עם שאר היום. מה עוד יש בו?"],
   emergency: ["Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.", "צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101 במצב חירום, 1201 לתמיכה נפשית."],
-  any: ["I can't tell you what to do with a medicine. The leaflet, your pharmacist or your doctor can. If you may have taken too much, call your local emergency number now, in Israel 101.", "אין לי אפשרות להגיד מה לעשות עם תרופה. אפשר לברר בעלון לצרכן, בבית המרקחת או במרפאה. אם יש חשש שנלקח יותר מדי, צריך להתקשר עכשיו למספר החירום המקומי, בישראל 101."],
+  any: ["I can't tell you what to do with a medicine. The leaflet, your pharmacist or your doctor can. " + TOO_MUCH_EN, "אין לי אפשרות להגיד מה לעשות עם תרופה. אפשר לברר בעלון לצרכן, בבית המרקחת או במרפאה. " + TOO_MUCH_HE],
   // The field and the button of QuickAdd in Tasks.tsx, on Today. They have no Hebrew names.
   keep: ["I can keep that as a task, in your own words. On Today, type it under Quick add and press Add task. Tempo does not ring at that hour, so set an alarm on your phone as well.", "אפשר לשמור את זה כמשימה, במילים שלך. במסך Today כותבים את זה בשדה Quick add ולוחצים על Add task. Tempo לא מצלצל בשעה הזאת, אז כדאי לכוון גם שעון מעורר בטלפון."],
   remember: ["What helps many people: one fixed place, an alarm on the phone, a box with the days on it, and something you do every day right before. Your pharmacist can help you choose. Tempo does not ring for medicine.", "מה שעוזר להרבה אנשים: מקום קבוע אחד, שעון מעורר בטלפון, קופסה עם ימי השבוע, ומשהו שעושים כל יום ממש לפני. בבית המרקחת אפשר לקבל עזרה בבחירה. Tempo לא מצלצל בשביל תרופות."],
@@ -95,8 +97,8 @@ const [BOX_EN, BOX_HE] = ["(?:box|bottle|pack|packet|strip)", "(?:קופסה|ק�
 const WHOLE_HE = `את כל ה${BOX_HE}|(?:את )?(?:כל )?ה?${BOX_HE} ה?(?:שלמה|שלם|מלאה?)|(?:הרבה )?יותר מי?די`;
 const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות|בבת אחת))?(?= ?(?:$|[.!?,;]))";
 /** Swallowed says enough. Took needs a medicine in the sentence, or nothing behind it. */
-const ALONE = words(`(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
-const MUCH = new RegExp(`\\b(?:${TOOK_EN})\\b.*?\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|extra.* (?:accident\\w*|mistake)|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: \\S+){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty)(?! ?(?:m[gl]|mcg|milli))(?: times|(?: [\\w-]+){0,2} (?:${MED_EN})))\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
+const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
+const MUCH = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:${TOOK_EN})\\b.*?\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|extra.* (?:accident\\w*|mistake)|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: \\S+){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty)(?! ?(?:m[gl]|mcg|milli))(?: times|(?: [\\w-]+){0,2} (?:${MED_EN})))\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|עשרים|שלושים) (?:${MED_HE})(?!\\p{L})`, "u");
 /** "I did not take": then nothing was taken. A "not" at another place takes nothing back. */
 const NOT_TAKEN = new RegExp(`(?:\\b(?:not|never|\\w+n't)|(?<!\\p{L})לא) (?:\\w+ )?(?:take|have|use|drink|swallow|finish|${TOOK_EN}|${TOOK_HE})(?!\\p{L})`, "gu");
@@ -223,10 +225,7 @@ export function crisis(input: string, earlier: readonly string[] = []) {
 /** A saved answer, including a capture note whose reason starts with the person's quote. */
 export function emergencyAnswer(text?: string | null, quoted = false) {
   if (!text) return false;
-  if (LINES.emergency.some((line) => quoted ? text.endsWith(line) : text.trim() === line)) return true;
-  // Older cards can have a different sentence. Look only after the person's quote.
-  const reply = quoted ? text.slice(text.lastIndexOf("”") + 1) : text;
-  return /\b101\b/.test(reply) && /\bemergency\b|\bcall 101\b|חירום|להתקשר ל-?101/i.test(reply);
+  return LINES.emergency.some((line) => quoted ? text.trimEnd().endsWith(line) : text.trim() === line);
 }
 
 /** The fixed sentence, and the whole answer to such words. No model is asked. */
@@ -264,6 +263,8 @@ const orders = (t: string) => DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) 
 /** Does this have to go? `about`: the talk is about a medicine. Then "take it" is about one too. */
 const goes = (piece: string, about: boolean) => namesMedicine(piece) || (about && inOne(piece, orders));
 export const saysMedicine = (text: string, said = "") => goes(text, namesMedicine(said));
+// A model can repeat our dose reply. Some sentences by themselves name no medicine.
+const doseSentences = new Set(LINES.dose.flatMap(sentencesOf).map((s) => s.text));
 /** A text without what speaks of a medicine. Any other text comes back letter by letter. Empty: nothing is left. */
 export function withoutMedicine(answer: string, { said = "", page }: Reading = {}): string {
   const about = namesMedicine(said);
@@ -277,7 +278,9 @@ export function withoutMedicine(answer: string, { said = "", page }: Reading = {
   const out: string[] = [];
   for (let i = 0, from = 0; i <= lines.length; i++) {
     if (i < lines.length && mine[i] === undefined) continue;
-    if (i > from) out.push(...dropBad(lines.slice(from, i).join("\n"), (piece) => goes(piece, about)));
+    if (i > from) out.push(...dropBad(lines.slice(from, i).join("\n"), (piece) =>
+      goes(piece, about) || doseSentences.has(piece.trim())
+    ));
     if (i < lines.length) out.push(mine[i] as string);
     from = i + 1;
   }
