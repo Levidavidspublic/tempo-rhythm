@@ -3,11 +3,11 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:54  STATE building
+UPDATED 2026-12-25 12:55  STATE building
 CREDITS 41182 plan left (1310 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd review FAIL 5 (Codex gpt-6.3-astra), repair and the allowed migration running (Opus 5.6)  try 2 of 3
-  cloud/capture-small  8b6b88e5 repaired (Codex gpt-6.3-astra), second look by Opus 5.6 running  try 2 of 3
+  cloud/capture-small  8b6b88e5 second look FAIL 3 (Opus 5.6), last repair running (Codex gpt-6.3-astra)  try 3 of 3
   cloud/guide          e16c74ad review FAIL 4 (Opus 5.6), repair and the real model running (Codex gpt-6.3-astra)  try 2 of 3
   cloud/agents-b       e4b673b9 review FAIL 11 (Codex gpt-6.3-astra), repair running (Opus 5.6)  try 2 of 3
   cloud/rooms-small    7be31250 built as far as its files allow, waits for the answer under NEEDS (Codex gpt-6.3-astra)  try 1 of 3, not reviewed
@@ -45,6 +45,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:55 capture-small 8b6b88e5: Opus 5.6 FAIL 3: ranges such as 30€-40€ no longer match (new); leaving during a save asks about unsaved changes; after a half load "Add to plan" clears a typed card edit. Four of the first five are gone. Last repair started, with the 200 cards the server gives at most (the fold must not say a wrong number)
+12:55 NOTE, older than this branch and left alone: a failed sort folds today's cards away and drops the ticks
 12:54 Read tempo-status.md of 12:51. guide and agents-b put all words of a model through one function now, so that the check of lib/ai/dose.ts is one line there. Neither is called READY before fix/tempo-dose is merged, that line is in and it is tested. rooms-small merges the wave in after it too
 12:53 agents-b e4b673b9: Codex FAIL 11, one a blocker: after the UNDO the older product runs the step that waited for a yes. Others: a team stuck after undo and migrate again, roles that differ by a space only, one start planned and paid twice, "You stopped" when it was not the person, a second signature list, a split emoji that blocks the join, an old request after the end, the message opens far from its team, focus lost, a wrong heading. Held: the normal yes, double yeses, account B, SQL rights, races, single jobs
 12:50 habits-small bf95c7dd: Codex FAIL 5: an unchanged save hides that another tab changed the day (new); an old tick jumps from 1 to 4; "+ 1" is announced as a switch that is off; a habit made over midnight stays hidden on a small day; a habit chosen by name is not kept in view. Point 1 held: the midnight fault was seen in the base at both widths and is gone
