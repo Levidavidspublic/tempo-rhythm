@@ -222,7 +222,9 @@ function JournalScreen() {
     const n = ++sequence.current;
     try {
       const next = await request<Journal>("list");
-      if (sequence.current === n) set(latest.current = next);
+      if (sequence.current !== n) return;
+      latest.current = next;
+      set(next);
     } catch {
       if (sequence.current === n) report("Could not load habits. Try again.");
     }
