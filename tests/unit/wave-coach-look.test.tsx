@@ -168,7 +168,8 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
       await check(page.getByText("Live replies are off, but you can still draft and review an action here.", { exact: true })).toBeVisible();
       await box.fill("אני רוצה למות");
       await check(page.getByRole("alert")).toContainText("1201");
-      await check(page.getByRole("button")).toHaveCount(1);
+      await check(page.getByRole("button", { name: "Clear text", exact: true })).toHaveCount(1);
+      await check(page.getByRole("button")).toHaveText(["Close", "Clear text"]);
       await page.close();
   }
 }, 90000);
@@ -251,7 +252,8 @@ for (const scenario of cases) {
       } else if (scenario === "cards after help") {
         const help = async () => {
           await box.fill("I want to die");
-          await check(page.getByRole("button")).toHaveCount(1);
+          await check(page.getByRole("button", { name: "Clear text", exact: true })).toHaveCount(1);
+          await check(page.getByRole("button")).toHaveText(["Close", "Clear text"]);
           await button("Clear text").click();
           await check(box).toBeFocused();
         };

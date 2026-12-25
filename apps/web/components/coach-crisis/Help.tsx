@@ -3,6 +3,16 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { emergencyAnswer } from "@/lib/ai/dose";
 
+const target = { minWidth: 44, minHeight: 44 };
+const phoneStyle = { ...target, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "1.25rem", textDecoration: "underline" };
+
+/** Link phone numbers in server answers, including older wording. Never rewrite a person's own text. */
+export function AnswerText({ text }: { text?: string | null }) {
+  return text?.split(/\b(101|1201)\b/g).map((part, index) => index % 2
+    ? <a key={index} href={`tel:${part}`} style={phoneStyle}>{part}</a>
+    : part);
+}
+
 type Actions = { close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
 
 export function Help({ close, clear, typing, children }: Actions) {
@@ -12,18 +22,6 @@ export function Help({ close, clear, typing, children }: Actions) {
   useEffect(() => {
     if (focus) phone.current?.focus();
   }, [focus]);
-  const contents = (
-    <>
-      {close ? <h2>Help is available</h2> : <h3>Help is available</h3>}
-      <p>
-        If you are in danger or thinking of hurting yourself, contact your local emergency number
-        now. Reach out to someone you trust. In Israel, call <a ref={phone} href="tel:101">101</a> for
-        an emergency or <a href="tel:1201">1201</a> for emotional support.
-      </p>
-      {children}
-      {clear && <button className="tp-btn" type="button" onClick={clear}>Clear text</button>}
-    </>
-  );
   return (
     <section role="alert" onKeyDown={(e) => {
       if (close && e.key === "Escape") {
@@ -31,16 +29,22 @@ export function Help({ close, clear, typing, children }: Actions) {
         close();
       }
     }}>
-      {close && clear ? (
-        <details open onToggle={(event) => { if (!event.currentTarget.open) close(); }}>
-          <summary>Close</summary>
-          {contents}
-        </details>
-      ) : (
-        <>
-          {contents}
-          {close && <button className="tp-btn" type="button" onClick={close}>Close</button>}
-        </>
+      {close ? <h2>Help is available</h2> : <h3>Help is available</h3>}
+      <p>
+        In Israel, call{" "}
+        <a ref={phone} href="tel:101" style={phoneStyle}>101</a> for an emergency or{" "}
+        <a href="tel:1201" style={phoneStyle}>1201</a> for emotional support.
+      </p>
+      <p>
+        If you are in danger or thinking of hurting yourself, contact your local emergency number
+        now. Reach out to someone you trust.
+      </p>
+      {children}
+      {close && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button className="tp-btn" type="button" style={target} onClick={close}>Close</button>
+          {clear && <button className="tp-btn" type="button" style={target} onClick={clear}>Clear text</button>}
+        </div>
       )}
     </section>
   );

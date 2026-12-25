@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Help } from "@/components/coach-crisis/Help";
+import { AnswerText, Help } from "@/components/coach-crisis/Help";
 import { crisis, emergencyAnswer } from "@/lib/ai/dose";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
@@ -68,7 +68,7 @@ function FirstStep({ taskId, title, saved, remember }: {
   if (help || emergencyAnswer(answer)) {
     return (
       <Card className="day-start gap-3 px-4 py-3.5">
-        {!help && <p dir="auto">{answer}</p>}
+        {!help && <p dir="auto"><AnswerText text={answer} /></p>}
         <Help close={() => {
           if (!help) {
             dismiss(saved ?? undefined);
@@ -82,7 +82,7 @@ function FirstStep({ taskId, title, saved, remember }: {
   return (
     <Card className="day-start gap-3 px-4 py-3.5" aria-live="polite">
       <div className="grow">
-        <p><b>One small step:</b> <bdi>{firstStep}</bdi></p>
+        <p><b>One small step:</b> <bdi>{step ? <AnswerText text={firstStep} /> : firstStep}</bdi></p>
         <small>{minutes === 1 ? "1 minute" : "2 minutes"}. That’s all for now.</small>
       </div>
       <div className="line">

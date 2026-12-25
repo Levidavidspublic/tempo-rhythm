@@ -7,7 +7,7 @@
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { Help, ReplyHelp } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, ReplyHelp } from "@/components/coach-crisis/Help";
 import { crisis } from "@/lib/ai/dose";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -284,7 +284,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           <div key={turn.id} className="tp-msg" data-role={turn.role}>
             <p className="tp-xs tp-muted">{turn.role === "user" ? t("uc.you") : t("uc.tempo")}</p>
             <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
-              {turn.content}
+              {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
             </p>
             {turn.role === "assistant" && <ReplyHelp text={turn.content} />}
             {turn.role === "assistant" && turn.artifact ? (
@@ -688,14 +688,15 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const helping = worried && dismissed !== input
     ? <Help typing={typing} close={() => dismiss(input)} clear={() => { dismiss(undefined); setInput(""); }} />
     : help?.(input, () => setInput(""));
+  function stopForHelp() {
+    if (!worried) return false;
+    setTyping(false);
+    dismiss(undefined);
+    return true;
+  }
   const send = async () => {
     const text = input.trim();
-    if (worried) {
-      setTyping(false);
-      dismiss(undefined);
-      return;
-    }
-    if (!text || busy || helping || practice || uploading || request.current) return;
+    if (stopForHelp() || !text || busy || helping || practice || uploading || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     session?.pending(stop);
@@ -800,6 +801,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     return (
       <CoachThread
         coach={coach}
+        stopForHelp={stopForHelp}
         phase={phase}
         announcement={announcement}
         limited={limited}

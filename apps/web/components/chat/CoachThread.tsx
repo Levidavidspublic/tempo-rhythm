@@ -1,4 +1,4 @@
-import { ReplyHelp } from "@/components/coach-crisis/Help";
+import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
@@ -19,7 +19,7 @@ export type CoachTools = {
   panel: string;
   show: (panel: string) => void;
   toggle: (panel: string) => void;
-  tools: (unread: boolean) => ReactNode;
+  tools: (unread: boolean, stopForHelp: () => boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
   storageError: boolean;
   actionSaved?: boolean;
@@ -31,6 +31,7 @@ export function CoachThread({
   coach,
   history,
   inlineHelp,
+  stopForHelp,
   phase,
   announcement,
   limited,
@@ -41,6 +42,7 @@ export function CoachThread({
   coach: CoachTools;
   history: ReactNode;
   inlineHelp?: ReactNode;
+  stopForHelp: () => boolean;
   onNew: () => void;
   phase: string;
   announcement: string;
@@ -181,7 +183,7 @@ export function CoachThread({
           history
         ) : panel ? (
           <>
-            {tools(unread)}
+            {tools(unread, stopForHelp)}
             {panel === "options" && !mock && (
               <Select
                 label="Model"
@@ -227,7 +229,7 @@ export function CoachThread({
             >
               <MessageContent>
                 <p className="tp-msg__text" dir="auto">
-                  {turn.content}
+                  {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
                 </p>
                 {turn.role === "assistant" && (
                   <>

@@ -4,10 +4,10 @@ import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
 import { ASK_NAME, aboutMinutes, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
-import { fail, type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
+import { type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { crisis, doseSentence, emergencyAnswer } from "@/lib/ai/dose";
-import { Help, ReplyHelp } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, ReplyHelp } from "@/components/coach-crisis/Help";
 import { Nowledge } from "./Nowledge";
 import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
@@ -114,7 +114,7 @@ function Stuck() {
         <div className="coach-step">
           {!step.alone && <small>{done.length ? `Step ${done.length + 1}` : "First step"}</small>}
           <h2 ref={heading} tabIndex={-1} dir="auto">
-            {step.firstStep}
+            <AnswerText text={step.firstStep} />
           </h2>
           <ReplyHelp text={step.firstStep} />
           {!step.alone && (
@@ -277,7 +277,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       {waiting && <p>Wait for Coach to finish before drafting an action.</p>}
     </div>
   );
-  const tools = (unread: boolean) => panel && (
+  const tools = (unread: boolean, stopForHelp: () => boolean) => panel && (
     <div className="stack coach-tools">
       <div className="line">
         <Button className="link" onClick={() => toggle("")}>
@@ -329,10 +329,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
               <p dir="auto">{text}</p>
               <Button
                 className="primary"
-                onClick={() =>
+                onClick={() => {
+                  if (stopForHelp()) return;
                   run(
                     async () => {
-                      if (crisis(text)) return fail("validation");
                       const lines = text
                         .trim()
                         .split("\n")
@@ -360,8 +360,8 @@ function Conversation({ storageKey }: { storageKey: string }) {
                       savedAction(true);
                       show("");
                     }
-                  )
-                }
+                  );
+                }}
               >
                 Accept and save
               </Button>
