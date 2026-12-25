@@ -1,7 +1,46 @@
 # Goal 16, half B: direct two agents
 
-status: report, no product code
+status: part 1 (the report below) done; part 2 (the smallest cut) built, waits for review
 branch: cloud/agents-b, from the wave at `10852ff1`
+
+# Part 2: what was built
+
+One goal on the page Jobs goes to the Coach and the Conductor of a room, each with its role from that room. A team is three rows in `harness_runs`: the goal, and one job for each agent.
+
+| | Now | Test that failed first |
+|---|---|---|
+| B1 | One goal, two different parts, two roles. Only a room with both agents and two different roles can be chosen | "one goal makes one parent and two children with different roles" |
+| B2 | Jobs and the page of agents name each agent, its role and its part | "the map names each agent, its role and its part" |
+| B3 | A needed yes and the end reach Notifications once each. Start and the 15 minutes stay on the page of agents | "a needed yes and the end reach the inbox once, also with two ticks" |
+| B4 | The plan names the one step that waits. The yes counts for that job, version and step | "a marked step waits; an old version or another step's number does not start it" |
+| B5 | Stop one, also while it waits. The other ends its part | "one child stops with step 1 kept, the other finishes, also with a new worker" |
+| B6 | One draft. Code writes who made what and what is missing, above the text of the model | "one draft says who made what and names the stopped agent's missing steps" |
+| B7 | Each start has a key. Repeated ticks double nothing. Account B gets `missing` | "the same start twice makes one team; B gets missing; eight ticks make one draft" |
+
+## How the tests were checked
+
+- On the code of the wave 23 of 27 tests fail. Without the migration they fail because the function is not there.
+- So ten single faults were put into a scratch copy, one at a time: no parking, any step number accepted, no waiting step, no key, no lock on the parent, a yes that survives Stop, a second end after Undo, a parent that never stops, a draft for each agent, a second plan for the same start. Each made at least one test fail. The unchanged copy passed.
+- The walk found two faults on the screen, each fixed after a failing test: "waits for your yes" stayed after the yes, and again after the draft.
+
+## Where it differs from the plan below
+
+- The key is called `team_key`, not `once_key`.
+- The two lists stand above the draft, not under it. So nothing in the model's text can hide them, and its own sections with the same names are taken out.
+
+## Known limits
+
+- The plan's own first yes does not go to Notifications. The person is looking at it. The page of agents shows it.
+- A message that quiet hours hold back can arrive after the yes was given on the page.
+- Accept, then Undo of the draft: no second "finished" in Notifications.
+- After the draft a stopped agent cannot go on. That needs a new goal.
+- A child whose model call fails becomes paused, as every job does. The join waits until the person resumes or stops it.
+- The undo file stops the teams that are not over and keeps their finished steps. The older code shows their three rows as single jobs. After the migration ran again they can go on.
+- `insforge/undo/jobs_team.sql` keeps the new columns, so nothing saved is lost.
+
+UNKNOWN: how well a real model splits a goal and joins two parts (only the fake one was used), a real 15 minutes, a real push message.
+
+# Part 1: the report
 
 **The pieces work, but not on one goal.** Rooms have agents with roles, a yes for one exact change, and Stop. Jobs have saved steps, survive a closed tab, and end in one draft. Nothing connects them: two agents never share one goal in parts, and nothing joins what they made.
 
