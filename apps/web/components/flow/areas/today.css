@@ -357,6 +357,11 @@
   border-color: transparent;
   box-shadow: none;
 }
+/* The filled button of an empty day stands above the line, not on it. */
+.tf[data-tempo-flow] .today-main > form.line > button.primary {
+  align-self: center;
+  margin-block-end: 6px;
+}
 .tf[data-tempo-flow] .today-main > form.line > div.line {
   order: 3;
   flex-basis: 100%;
