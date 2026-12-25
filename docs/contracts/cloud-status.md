@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 16:05  STATE building
+UPDATED 2026-12-25 16:07  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -13,7 +13,7 @@ BRANCHES
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  4a54f2b3 repaired (Claude Opus 5.6), last look by Codex gpt-6.3-astra and my walk running; the check of dose.ts comes after its merge  try 3, allowed at 18:00 of cloudroom.md
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
-  cloud/speed          ac5d23e8 all parts pushed (Codex gpt-6.3-astra), its last checks running, then it takes b094acf7 in  try 1 of 3
+  cloud/speed          ac5d23e8 built and checked (Codex gpt-6.3-astra), takes b094acf7 in now, then the review by Claude Opus 5.6  try 1 of 3
   fix/tempo-fast-checks  b094acf7 READY
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
@@ -56,6 +56,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+16:07 speed ac5d23e8 done: reach "ended start" 20.42 to 0.63 s, the 56 editor cases 207.68 to 169.20 s, the longest of the four slices of pages 69.61 to 55.45 s (middle of three); the list of steps is the same, 311 at each width; drafts, planner-forms and reload .browser.ts run now, phone still fails (css imports); walks of reach, rooms, updates, access, pages exit 0 at both widths, basic has only the four known FAIL of OTP and diagnostics (the builder's own numbers)
+16:07 WALK agents-b-keep at 4a54f2b3: jobs exit 0, 83 s, 56 PASS 0 FAIL, with requests without compression in my scratch copy only
 16:05 agents-b-keep repaired at 4a54f2b3: at most ten notes, the tenth speaks for the rest; when the page would still pass 12,000, our own names, roles and parts are cut at 60 characters, never the draft; longest page measured 11,851; 17 lines of code, no database; 60 team tests, walk of jobs 56 PASS 0 FAIL (the builder's own numbers). Last look and my walk started
 16:02 fix/tempo-fast-checks b094acf7 READY. Compared with a3c6dd12 and with the wave of 15:44 (68e2eb4b): in run.sh only three places changed, the place of rm -f of the key, the ports and the line that explains them; tree() and wenv() are the wave's, word for word; tempo-walk.ts and test-suites.ts are the same bytes as at a3c6dd12; no other file differs from the wave; it merges clean with the wave of now. Nothing was run again
 16:02 guide-keep and agents-b-keep: the third tries started, with your rules of 18:00
