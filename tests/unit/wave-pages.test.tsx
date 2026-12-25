@@ -126,7 +126,7 @@ test("caret follows a split into a checklist even before existing text", () => {
 	}
 });
 
-import { checklistSelection, createPageEditor, pageMarkdown, pagePaste } from "../../apps/web/components/flow/editor/page-editor";
+import { checklistSelection, clipboardPaste, createPageEditor, pageMarkdown, pagePaste } from "../../apps/web/components/flow/editor/page-editor";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 
 const task = tempoFence(newTaskBlock("Call"));
@@ -508,3 +508,81 @@ test("selection starting at a child omits the unselected parent tick", async () 
 		});
 	} finally { await editor.destroy(); }
 });
+
+function pasteLines(doc: State["doc"]) {
+	const lines: string[] = [];
+	doc.descendants((node, at, parent) => {
+		if (!node.isTextblock) return;
+		const tick = parent?.attrs.checked;
+		const indent = "  ".repeat(Math.max(0, (doc.resolve(at).depth - 2) / 2));
+		const prefix = tick != null ? (tick ? "[x] " : "[ ] ") : node.type.name === "heading" ? "## " : "";
+		lines.push(indent + prefix + node.textContent);
+	});
+	return lines;
+}
+
+for (const source of ["page", "web", "plain"]) {
+	for (const action of ["copy", "cut"]) {
+		for (const [place, offset] of [
+			["child", 0], ["child", 2], ["child", 5],
+			["paragraph", 0], ["paragraph", 1], ["paragraph", 3],
+			["heading", 3], ["empty", 0], ["twice", 3],
+		] as const) {
+			test(`reload ${source} ${action} at ${place} ${offset}`, async () => {
+				const child = place === "child";
+				const target = child ? "* [x] target one\n  * [ ] sub a\n  * [x] sub b\n* [ ] after\n" :
+					place === "empty" ? "" : place === "heading" ? "## Mid\n" : "Mid\n";
+				const editor = await createPageEditor(target).enableView(false).create();
+				try {
+					editor.action(ctx => {
+						const initial = ctx.get<State>("editorState");
+						const parse = ctx.get<(s: string) => State["doc"]>("parser");
+						const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+						const text = initial.selection.constructor as { create(doc: State["doc"], from: number, to?: number): State["selection"] };
+						let start = initial.selection.from;
+						initial.doc.descendants((node, at) => {
+							if (node.isTextblock && node.textContent === "sub a") start = at + 1;
+						});
+						const dest = initial.apply(initial.tr.setSelection(text.create(initial.doc, start + offset)));
+						for (const mixed of [true, false]) {
+							const list = "- [x] oat milk\n- [ ] eggs";
+							const value = mixed ? (child ? "Shop\n\n" : "") + list + "\n\nBye" : list;
+							const doc = parse(value);
+							const from = child && mixed ? 1 : 3;
+							const to = doc.content.size - (mixed ? 1 : 3);
+							const selected = text.create(doc, from, to);
+							// HTML enters pagePaste as an open slice. Local copy closes a list.
+							const rich = source === "web" ? selected.content() : source === "page" ?
+								checklistSelection(selected.content(), selected) : null;
+							if (action === "cut") {
+								const origin = initial.tr.replaceWith(0, initial.doc.content.size, doc.content);
+								origin.setSelection(text.create(origin.doc, from, to)).deleteSelection();
+								expect(origin.doc.textContent).toBe("");
+							}
+							let state = dest;
+							const added = ["[x] oat milk", "[ ] eggs"];
+							if (mixed) {
+								if (child) added.unshift("Shop");
+								added.push("Bye");
+							}
+							const copies = place === "twice" ? 2 : 1;
+							for (let i = 0; i < copies; i++) {
+								const tr = clipboardPaste(state, value, rich, new Set(), parse);
+								expect(tr).not.toBeNull();
+								state = state.apply(tr!);
+								const insert = Array(i + 1).fill(added).flat();
+								const expected = child ? ["[x] target one", "  [ ] sub a", "  [x] sub b", "[ ] after"] :
+									place === "empty" ? [] : place === "heading" ? ["## Mid"] :
+									["Mid".slice(0, offset), "Mid".slice(offset)].filter(Boolean);
+								if (child && !mixed) expected.splice(offset ? 2 : 1, 0, ...insert.map(line => "  " + line));
+								else expected.splice(child ? 3 : offset ? 1 : 0, 0, ...insert);
+								expect(pasteLines(parse(serialize(state.doc)))).toEqual(expected);
+								expect(pasteLines(state.doc)).toEqual(expected);
+							}
+						}
+					});
+				} finally { await editor.destroy(); }
+			});
+		}
+	}
+}

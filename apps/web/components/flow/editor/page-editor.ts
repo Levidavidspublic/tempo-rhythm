@@ -169,7 +169,10 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
 
   // Mixed blocks need their own space between two lists. Keep children
   // with their parent and omit the empty item left by a replacement.
-  if (lists && inItem && (!task || pos.depth === 3)) {
+  // In a tight parent item a paragraph would reopen as part of the
+  // previous line. Lift it with the list, just like a task below.
+  const lift = task || content.content.some(node => node.type.name === "paragraph");
+  if (lists && inItem && (!lift || pos.depth === 3)) {
     const list = pos.node(-2);
     const start = pos.start(-2);
     const at = (pos.parentOffset ? pos.after(-1) : pos.before(-1)) - start;
@@ -261,6 +264,19 @@ export function checklistSelection(slice: Slice, { $from, $to }: Selection) {
   return slice;
 }
 
+// Keep the normal Markdown and HTML handlers for inline text. At the root,
+// close a list together with its neighbouring blocks so neither open end
+// can merge into the paragraph or heading at the caret.
+export function clipboardPaste(...args: Parameters<typeof pagePaste>) {
+  const handled = pagePaste(...args);
+  if (handled) return handled;
+  const [state, text, rich, , parse] = args;
+  const { $from } = state.selection;
+  if ($from.depth !== 1 || !["paragraph", "heading"].includes($from.parent.type.name)) return null;
+  const content = rich?.content ?? parse(text).content;
+  return content.content.some(isList) ? state.tr.replaceSelection(new Slice(content, 0, 0)) : null;
+}
+
 function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   let plain = false;
   let localCut: string | undefined;
@@ -311,7 +327,7 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
       }
       // Even a rapid cut and paste must undo in two separate steps.
       view.dispatch(closeHistory(view.state.tr));
-      const tr = pagePaste(view.state, text, rich, cut, parse);
+      const tr = clipboardPaste(view.state, text, rich, cut, parse);
       if (tr) {
         view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
         return true;

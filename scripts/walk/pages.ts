@@ -369,6 +369,57 @@ const template = tempoFence({ type: "template", id: newTaskBlock("template").id,
 	data: { name: "Sample", tokens: [], isDefault: false, origin: "user", forPageType: "plain", status: "live", enabled: true } });
 
 const keepSteps: AreaStep[] = [
+	...["nested item", "paragraph"].map((place): AreaStep => ({
+		name: "Reload mixed paste at " + place,
+		async run(area) {
+			const { page, flow, rows, user } = area;
+			const nested = place === "nested item";
+			const items = "- [x] oat milk\n- [ ] eggs\n\nBye\n\n";
+			const shop = "Shop\n\n" + items;
+			const family = "* [x] target one\n  * [ ] sub a\n  * [x] sub b\n";
+			const after = "* [ ] after\n";
+			const body = shop + "Mid\n\n" + family + after;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${"Mixed " + place},${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const lines = editor.locator("p");
+			const source = page.locator(".page-source textarea");
+			await editor.focus();
+			await lines.evaluateAll((ps, nested) => {
+				getSelection()!.setBaseAndExtent(ps[nested ? 0 : 1].firstChild!, 0, ps[3].firstChild!, 3);
+			}, nested);
+			expect(await page.evaluate(() => getSelection()!.getRangeAt(0).toString()))
+				.toBe((nested ? "Shop" : "") + "oat milkeggsBye");
+			await page.keyboard.press(nested ? "Control+c" : "Control+x");
+			const prefix = (nested ? shop : "Shop\n\n- [x] <br />\n\n") + "Mid\n\n";
+			const before = prefix + family + after;
+			await expect(source).toHaveValue(before);
+			const target = lines.filter({ hasText: nested ? "sub a" : "Mid" });
+			await target.click();
+			await page.keyboard.press("End");
+			await expect.poll(() => target.evaluate(p => getSelection()?.anchorNode === p.firstChild &&
+				getSelection()?.anchorOffset === p.textContent?.length)).toBe(true);
+			await page.keyboard.press("Control+v");
+			const expected = prefix + (nested ? family + "\n" + shop : items + family) + after;
+			await expect(source).not.toHaveValue(before);
+			const pasted = await source.inputValue();
+			await page.keyboard.press("Control+z");
+			await expect(source).toHaveValue(before);
+			await page.keyboard.press("Control+Shift+z");
+			await expect(source).toHaveValue(pasted);
+			await save(area);
+			await page.reload();
+			await expect(editor).toBeVisible();
+			expect((await rows`select body from notes where user_id=${user.id} and id=${note.id}`)[0].body).toBe(expected);
+			expect(await lines.evaluateAll(ps => ps.map(p => {
+				const item = p.closest("li");
+				const box = item?.querySelector<HTMLInputElement>(":scope > input");
+				const level = item?.parentElement?.closest("li") ? "  " : "";
+				return level + (box ? (box.checked ? "[x] " : "[ ] ") : "") + (p.textContent || "<br />");
+			}))).toEqual(expected.trimEnd().split("\n").filter(Boolean).map(line => line.replace(/^( *)[-*] /, "$1")));
+		},
+	})),
 	...["over a selection of items", "items with a paragraph", "a link"].map((kind): AreaStep => ({
 		name: "Paste " + kind,
 		async run(area) {
