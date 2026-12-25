@@ -1,8 +1,8 @@
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
-import { confirmDraft, ScheduleNotice } from "../calendar/useSchedule";
-import { Planner, type EventProps } from "../calendar/Planner";
+import { confirmDraft, verifyDraft, removedDraft } from "../calendar/useSchedule";
+import { Planner, DraftComparison, type EventProps } from "../calendar/Planner";
 import "./areas/calendar.css";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { words, zoneLabel } from "@/lib/time/words";
@@ -228,8 +228,8 @@ function PlanScreen() {
     </>
   );
 }
-function EventEditor({ event: original, day, close, save, busy, message }: EventProps) {
-  const { cal, run, remove, create, update, uid, mock, client, rows } = useFlow();
+function EventEditor({ event: e, scope, day, close, save, busy, message }: EventProps) {
+  const { cal, run, remove, create, update, uid, mock, client } = useFlow();
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -238,12 +238,12 @@ function EventEditor({ event: original, day, close, save, busy, message }: Event
     };
   }, []);
   const drafts = useContext(Drafts);
-  const scope = "event:" + (original?._id ?? day);
   const key = "form:" + scope;
-  const [id] = useState(() => original?._id || drafts?.pages.get(key)?.inline || uuid());
-  const [e] = useState(() => original ?? rows.calendar_events.find((row) => row._id === id));
+  const entry = drafts?.pages.get(key);
+  const [removed, setRemoved] = useState(() => !e && !!entry?.base.title);
+  const [id, setId] = useState(() => (removed ? uuid() : e?._id || entry?.inline || uuid()));
   const version = useRef(e?.updatedAt);
-  const [removed, setRemoved] = useState(false);
+  const [conflict, compare] = useState<EventRow>();
   function defaults(row?: EventProps["event"]) {
     const start = row?.startDate ?? (row?.startsAtMs != null ? cal.date(row.startsAtMs) : day);
     return {
@@ -257,7 +257,6 @@ function EventEditor({ event: original, day, close, save, busy, message }: Event
   const text = usePlannerText(scope, e?.title, "", defaults(e));
   // usePlannerText keeps live fields locally. Persist only forms with new
   // words, and retain the same create id through edits, Back and reload.
-  const entry = drafts?.pages.get(key);
   useLayoutEffect(() => {
     if (!drafts || !entry) return;
     if (!entry.title.trim() || entry.title === entry.base.title) drafts.pages.delete(key);
@@ -288,7 +287,7 @@ function EventEditor({ event: original, day, close, save, busy, message }: Event
     }
     close();
   }
-  if (text.review)
+  if (text.review && !removed)
     return (
       <Sheet close={dismiss} label="Event">
         {text.review}
@@ -299,6 +298,14 @@ function EventEditor({ event: original, day, close, save, busy, message }: Event
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
+          if (conflict) return;
+          const separate =
+            (ev.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "separate";
+          const writeId = separate ? uuid() : id;
+          if (separate) {
+            version.current = undefined;
+            setId(writeId);
+          }
           const element = ev.currentTarget;
           const d = new FormData(element);
           save(async () => {
@@ -312,46 +319,44 @@ function EventEditor({ event: original, day, close, save, busy, message }: Event
               startsAtMs: all ? null : instant(start, value(d, "startTime"), e?.startsAtMs),
               endsAtMs: !all && time ? instant(end, time, e?.endsAtMs) : null,
             };
-            const read = async () =>
-              (await client.list(uid, "calendar_events")).find((row) => row._id === id);
-            const sameTime = (row: NonNullable<EventProps["event"]>) =>
-              Object.entries(fields).every(
-                ([key, val]) => key === "title" || (row[key as keyof typeof row] ?? null) === val
-              );
             const creating = version.current === undefined;
-            try {
-              if (version.current === undefined) await create("calendar_events", fields, id);
-              else if (mock) await update("calendar_events", id, fields);
-              else await editEvent(uid, id, version.current, fields);
-            } catch (error) {
-              if (!creating && reason(error) !== "stale" && reason(error) !== "missing")
-                throw error;
-              const current = await read();
-              setRemoved(!creating && !current);
-              if (!current) throw error;
-              // A title-only edit can match even if another tab moved the event.
-              if (
-                current.title !== fields.title ||
-                (!sameTime(current) && !(e && fields.title !== e.title && sameTime(e)))
-              ) {
-                if (!creating) throw error;
-                version.current = current.updatedAt;
-                throw new ScheduleNotice(
+            const current = await verifyDraft(
+              () =>
+                version.current === undefined
+                  ? create("calendar_events", fields, writeId)
+                  : mock
+                    ? update("calendar_events", writeId, fields)
+                    : editEvent(uid, writeId, version.current, fields),
+              async () =>
+                (await client.list(uid, "calendar_events")).find((row) => row._id === writeId),
+              fields,
+              !creating,
+              () => {
+                version.current = undefined;
+                setRemoved(true);
+                setId(uuid());
+              },
+              (row) => {
+                if (!creating) {
+                  compare(row);
+                  return "This changed in another tab";
+                }
+                version.current = row.updatedAt;
+                return (
                   "Already saved as “" +
-                    current.title +
-                    "”. Save again to apply your changes to that event."
+                  row.title +
+                  "” (" +
+                  Object.values(defaults(row)).join(" · ") +
+                  "). Save again to apply your changes to that event."
                 );
               }
-            }
-            await confirmDraft(drafts, key, id, element, d, async () => {
-              const current = await read();
-              if (!current || current.title !== fields.title || !sameTime(current))
-                throw new ScheduleNotice("This changed in another tab");
+            );
+            await confirmDraft(drafts, key, writeId, element, d, async () => {
               version.current = current.updatedAt;
               // Keep the live editor's defaults stable. A reopened draft compares
               // against the version we just wrote, including after a reload.
               const newer = drafts?.pages.get(key);
-              if (drafts && newer?.inline === id) {
+              if (drafts && newer?.inline === writeId) {
                 drafts.pages.set(key, {
                   ...newer,
                   base: {
@@ -366,66 +371,87 @@ function EventEditor({ event: original, day, close, save, busy, message }: Event
           }, finish);
         }}
       >
-        {text.notice}
-        <Field label="Title" required name="title" {...text.title} />
-        <FieldLabel>
-          <Checkbox
-            checked={all}
-            onCheckedChange={() => {
-              const { start, end } = text.fields;
-              // All-day dates have an exclusive end. Preserve the same days on a toggle.
-              const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
-              text.change({
-                mode: all ? "Timed" : "All day",
-                end: nextEnd < start ? start : nextEnd,
-              });
+        {conflict ? (
+          <DraftComparison
+            saved={{ title: conflict.title, times: Object.values(defaults(conflict)).join(" · ") }}
+            title={<Field label="Title" name="title" value={text.title.value} readOnly />}
+            times={Object.values(text.fields).join(" · ")}
+            keep={() => {
+              version.current = conflict.updatedAt;
+              compare(undefined);
             }}
+            useSaved={finish}
           />
-          All day
-        </FieldLabel>
-        <div className="tiles cal-event-times" key={String(all)}>
-          <Field name="start" type="date" required label="Starts" {...text.field("start")} />
-          {!all && (
-            <Field
-              name="startTime"
-              type="time"
-              required
-              label="Start time"
-              {...text.field("startTime")}
-            />
-          )}
-          <Field
-            name="end"
-            type="date"
-            required
-            label={all ? "Ends before" : "Ends"}
-            {...text.field("end")}
-          />
-          {!all && (
-            <Field
-              name="endTime"
-              type="time"
-              label="End time (optional)"
-              {...text.field("endTime")}
-            />
-          )}
-        </div>
-        {message && <p role="alert">{message}</p>}
-        {e &&
-          message === "This changed in another tab" &&
-          (removed ? (
-            <p>This event was removed. Copy your changes before closing.</p>
-          ) : (
-            <p>
-              Close and reopen the event to compare both versions and choose “Keep my draft”. Choose
-              Cancel when asked to discard changes.
-            </p>
-          ))}
-        <Button type="submit" className="primary" disabled={busy}>
+        ) : (
+          <>
+            {text.notice}
+            <Field label="Title" required name="title" {...text.title} />
+            <FieldLabel>
+              <Checkbox
+                checked={all}
+                onCheckedChange={() => {
+                  const { start, end } = text.fields;
+                  // All-day dates have an exclusive end. Preserve the same days on a toggle.
+                  const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
+                  text.change({
+                    mode: all ? "Timed" : "All day",
+                    end: nextEnd < start ? start : nextEnd,
+                  });
+                }}
+              />
+              All day
+            </FieldLabel>
+            <div className="tiles cal-event-times" key={String(all)}>
+              <Field name="start" type="date" required label="Starts" {...text.field("start")} />
+              {!all && (
+                <Field
+                  name="startTime"
+                  type="time"
+                  required
+                  label="Start time"
+                  {...text.field("startTime")}
+                />
+              )}
+              <Field
+                name="end"
+                type="date"
+                required
+                label={all ? "Ends before" : "Ends"}
+                {...text.field("end")}
+              />
+              {!all && (
+                <Field
+                  name="endTime"
+                  type="time"
+                  label="End time (optional)"
+                  {...text.field("endTime")}
+                />
+              )}
+            </div>
+          </>
+        )}
+        {removed && (
+          <>
+            {e && <p>This changed in another tab</p>}
+            <p role="alert">{removedDraft}</p>
+          </>
+        )}
+        {message &&
+          message !== removedDraft &&
+          (conflict || message !== "This changed in another tab") && <p role="alert">{message}</p>}
+        {conflict && (
+          <p>Close and reopen the event to decide later. Choose Cancel to keep your draft.</p>
+        )}
+        <Button type="submit" className="primary" disabled={busy || !!conflict}>
           Save
         </Button>
+        {message.startsWith("Already saved as") && (
+          <Button type="submit" name="separate" disabled={busy}>
+            Save as a new one
+          </Button>
+        )}
       </form>
-      {e && (
+      {e && !removed && !conflict && (
         <Button
           className="remove"
           onClick={() => run(() => remove("calendar_events", e._id), finish)}
