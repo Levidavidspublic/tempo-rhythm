@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 17:03 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 17:29 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,18 @@ TEST LINK moving to 7dc6da7 (a trial: the wave of 16:55 with fix/tempo-dose-smal
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+17:29 the new menu and Today (wave4/tempo-today-join 5e69f20): round 2 done; the time of a dragged block comes from the ruler under it, an unchanged time stays to the millisecond, the message lies on nothing; Today loads 24 KB less than before. Astra's second look runs, next in the merge check (train 38).
+  pages (9b46cb5): NOT merged, train 36 FAIL: one step of the walk, "Day editor sync", at both widths. The lead's reading: the desktop is so fast that the editor puts two typings into one undo step (it joins what comes within half a second). The step waits 0.6 s now (e60292c, by the lead); Astra checks whether that hides a fault of the product. Train 39.
+  projects-send (c9f7a87): Opus FAIL 1: a new, rare way to a doubled task (a lost connection and a refused lookup straight after). Round 3 of 3 running.
+  bring yourself in (fix/tempo-self-last b4e3716): done, all SQL lines true in the order of the checking machine; Astra's look running. It meets the new Today in two files and goes in after it.
+  IN THE MERGE CHECK (train 37): fix/tempo-quiet-shops abf2478, Astra PASS; its trial with the real model runs.
+17:19 pages (9b46cb5): Opus last look PASS, IN THE MERGE CHECK (train 36). Four small points wait, one of them: a list pasted into a quote loses its first tick.
+  medicine safety f5a7278 on the desktop: every line true but the review (6745 tests, 658 walk PASS). With the real model on the link at 17:08: no try failed, in English and Hebrew. It still waits for round 2, because the review is right about the person's own words.
+  the coach and the shops: the quieter sentence was not enough, 2 of 2 shopping lists still said that the shops are shut. fix/tempo-quiet-shops abf2478 (one sentence, by the lead), Astra looks; then its own trial with the real model on the newest wave. Train 37.
+17:09 THREE LOOKS SAID FAIL, three repairs started at once.
+  medicine safety (f5a7278): Astra FAIL 7. The twelve older findings are gone; the simpler rule put a person's words in the wrong place (a second memory became the first, a note lost its body, one tablet case was taken for a medicine) and a room answer could be lost or land under another question. Round 2 of 3: the person's own words stay untouched wherever they stand literally in what was typed. Train 35 goes on only to learn what the whole table says; it will not merge.
+  delete my account (79961af): Astra FAIL 4: with a slow server it can say "still here" while the deletion goes through; a failed second try reads as "nothing was deleted"; imported tasks stay beside the address; one older log check sees less. Nobody could delete another person's account. Round 2 of 3.
+  Today by planned day (6ef6540): Opus FAIL 3: the morning message forgets overdue tasks that were picked; "Saved" without a save when another tab changed the day; two reads of different age are mixed. LEAD DECISION: an overdue task that is brought to today stands on Today, one moved to tomorrow leaves Today. Round 2 of 3.
 17:03 MERGED at 5b1fcb6 (train 34): cloud/speed 7b03437 (Opus PASS in Cloudroom). Every line true on the first run in 439 s: 6296 tests, 654 walk PASS, 35 fixtures. Requests of the walk ask without compression from now on; branches take it with their next merge of the wave.
   IN THE MERGE CHECK (train 35): fix/tempo-dose-small f5a7278, its last look runs beside it.
 17:00 medicine safety: fix/tempo-dose-small f5a7278 DONE in one try (Opus): the person's own line is put there by code, the time guard is gone, one function makes a text plain. Started together: Astra's last look, the trial with the real model on the link, and its place in the merge check (train 35, right behind cloud/speed). FOR THE CLOUD LEAD: the function names stayed, only isQuote is gone.
