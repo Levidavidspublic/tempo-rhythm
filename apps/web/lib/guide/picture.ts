@@ -1,10 +1,10 @@
-// The shared route accepts 512 KiB including JSON and base64.
-export const maxBytes = 340 * 1024;
-export const maxSide = 1280;
+// 512 KiB at flowRoute. Base64 of 370 KiB leaves over 18 KiB for the goal and steps.
+export const maxBytes = 370 * 1024;
+export const maxSide = 4096;
 export const prefix = "data:image/png;base64,";
-export const maxEncoded = prefix.length + 4 * Math.ceil(maxBytes / 3);
+export const maxEncoded = 4 * Math.floor(maxBytes / 3);
 
-/** Draw a new, opaque, metadata-free picture. Never create an object URL or a preview. */
+/** A fresh opaque canvas strips source metadata. Keep pixels before sacrificing resolution. */
 export function picture(source: HTMLVideoElement | ImageBitmap) {
   const width = "videoWidth" in source ? source.videoWidth : source.width;
   const height = "videoHeight" in source ? source.videoHeight : source.height;
@@ -17,10 +17,18 @@ export function picture(source: HTMLVideoElement | ImageBitmap) {
     do {
       canvas.width = Math.max(1, Math.round(width * scale));
       canvas.height = Math.max(1, Math.round(height * scale));
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-      const data = canvas.toDataURL("image/png");
-      if (data.startsWith(prefix) && data.length <= maxEncoded) return data;
-      scale *= 0.75;
+      if (scale === Math.min(1, maxSide / Math.max(width, height))) {
+        const png = canvas.toDataURL("image/png");
+        if (png.startsWith(prefix) && png.length <= prefix.length + maxEncoded) return png;
+      }
+      for (const quality of [0.92, 0.82, 0.72, 0.62, 0.52, 0.42, 0.32]) {
+        const jpeg = canvas.toDataURL("image/jpeg", quality);
+        if (jpeg.startsWith("data:image/jpeg;base64,") && jpeg.length <= 23 + maxEncoded)
+          return jpeg;
+      }
+      scale *= 0.88;
     } while (Math.max(canvas.width, canvas.height) > 256);
     throw Error();
   } finally {

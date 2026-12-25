@@ -4,18 +4,28 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Character } from "../guide/Character";
 import { Input } from "../ui/input";
 import { picture, prefix } from "../../lib/guide/picture";
+import { Changes, gap, shareLimit } from "../../lib/guide/watch";
 import { useVoice } from "../../lib/guide/voice";
 import { Button, Field, useFlow } from "./ui";
 
 type Answer = { sees: string; step: string | null; finished: boolean };
 type Session = {
   controller: AbortController;
-  checking?: boolean;
-  last?: string;
+  changes?: Changes;
+  count: number;
+  next: number;
+  pending?: boolean;
+  queued?: number;
+  paused?: boolean;
   stream?: MediaStream;
   video?: HTMLVideoElement;
 };
-const failed = "I couldn’t read that. Try another picture.";
+function release(active: Session) {
+  active.controller.abort();
+  window.clearTimeout(active.queued);
+  for (const track of active.stream?.getTracks() ?? []) track.stop();
+  if (active.video) active.video.srcObject = null;
+}
 
 async function request(body: object, signal: AbortSignal) {
   const result = await fetch("/api/flow/guide", {
@@ -24,9 +34,11 @@ async function request(body: object, signal: AbortSignal) {
     body: JSON.stringify(body),
     cache: "no-store",
     signal,
+  }).catch(() => {
+    throw Error("offline");
   });
   if (result.status === 429) throw Error("limit");
-  if (!result.ok) throw Error();
+  if (!result.ok) throw Error(result.status === 400 || result.status === 413 ? "picture" : "busy");
   return result.json();
 }
 
@@ -37,6 +49,12 @@ export function Guide() {
 
 function SessionGuide() {
   const [available, setAvailable] = useState<boolean>();
+  const [fake, setFake] = useState(false);
+  const [retry, setRetry] = useState(false);
+  const current = useRef<string | null>(null);
+  const shareButton = useRef<HTMLButtonElement>(null);
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const restore = useRef(false);
   const [desktop, setDesktop] = useState(false);
   const [goal, setGoal] = useState("");
   const [sharing, setSharing] = useState(false);
@@ -49,6 +67,7 @@ function SessionGuide() {
   const done = useRef<string[]>([]);
   const changeGoal = (text: string) => {
     done.current = [];
+    current.current = null;
     setGoal(text);
     setAnswer(undefined);
     setMessage("");
@@ -59,16 +78,26 @@ function SessionGuide() {
   const stop = useCallback(() => {
     const active = session.current;
     session.current = null;
-    if (active) done.current = [];
-    active?.controller.abort();
-    for (const track of active?.stream?.getTracks() ?? []) track.stop();
-    if (active?.video) active.video.srcObject = null;
+    if (active) release(active);
+    done.current = [];
+    current.current = null;
+    setRetry(false);
     stopVoice();
     setSharing(false);
     setBusy(false);
     setAnswer(undefined);
     setMessage("");
   }, [stopVoice]);
+
+  useEffect(() => {
+    if (sharing) {
+      restore.current = true;
+      stopButton.current?.focus();
+    } else if (restore.current && !busy) {
+      restore.current = false;
+      shareButton.current?.focus();
+    }
+  }, [sharing, busy]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -80,7 +109,10 @@ function SessionGuide() {
     );
     request({ op: "settings" }, signal).then(
       (result) => {
-        if (!signal.aborted) setAvailable(result.available === true);
+        if (!signal.aborted) {
+          setAvailable(result.available === true);
+          setFake(result.fake === true);
+        }
       },
       () => {
         if (!signal.aborted) setAvailable(false);
@@ -100,66 +132,106 @@ function SessionGuide() {
   }, [stop]);
 
   function start() {
-    stop();
-    const active: Session = { controller: new AbortController() };
+    const active: Session = { controller: new AbortController(), count: 0, next: 0 };
     session.current = active;
+    setMessage("");
     setBusy(true);
     return active;
   }
 
   function refuse(active: Session, error: unknown) {
     if (active !== session.current) return;
-    stop();
-    setMessage(
-      error instanceof Error && error.message === "limit"
-        ? "Today’s limit is reached. Try again tomorrow."
-        : failed
-    );
+    const reason = error instanceof Error ? error.message : "";
+    const limit = reason === "limit";
+    const text = limit
+      ? "Today’s limit is reached. Try again tomorrow."
+      : reason === "offline"
+        ? "The connection was lost. Try again when you’re online."
+        : reason === "busy"
+          ? "The service is busy. Try again soon."
+          : "I couldn’t read that. Try another picture.";
+    active.paused = true;
+    setBusy(false);
+    if (limit) stop();
+    else if (!active.stream) session.current = null;
+    setRetry(!!active.stream && !limit);
+    setMessage(text);
   }
 
   async function look(active: Session, data: string) {
     if (active !== session.current) return;
-    stopVoice();
-    setAnswer(undefined);
     setBusy(true);
+    setMessage("");
+    active.pending = true;
+    active.next = performance.now() + gap;
+    active.count++;
     try {
       const reply: Answer = await request(
         {
           op: "step",
           ask: goal,
           done: done.current,
-          picture: { type: "image/png", data: data.slice(prefix.length) },
+          current: current.current,
+          picture: {
+            type: data.startsWith(prefix) ? "image/png" : "image/jpeg",
+            data: data.slice(data.indexOf(",") + 1),
+          },
         },
         active.controller.signal
       );
       if (active !== session.current) return;
-      if (reply.step && done.current.at(-1) !== reply.step)
-        done.current = [...done.current, reply.step].slice(-20);
+      current.current = reply.step;
       setAnswer(reply);
       setBusy(false);
       if (!active.stream) session.current = null;
+      active.paused = false;
+      setRetry(false);
+    } catch (error) {
+      refuse(active, error);
+    } finally {
+      active.pending = false;
+      if (active === session.current && active.stream && active.count >= shareLimit) {
+        release(active);
+        session.current = null;
+        setSharing(false);
+        setRetry(false);
+        setMessage("I stopped looking after 60 pictures. Start a new share to continue.");
+      }
+    }
+  }
+
+  function frame(active: Session, manual = false) {
+    if (
+      active !== session.current ||
+      !active.video ||
+      !active.changes ||
+      active.pending ||
+      active.queued
+    )
+      return;
+    const wait = active.next - performance.now();
+    if (manual && wait > 0) {
+      setMessage("I’ll look again in a moment.");
+      active.queued = window.setTimeout(() => {
+        active.queued = undefined;
+        frame(active, true);
+      }, Math.ceil(wait));
+      return;
+    }
+    if (!manual && active.paused) return;
+    try {
+      if (!manual && (!active.changes.sample(active.video) || wait > 0)) return;
+      active.changes.sample(active.video, true);
+      void look(active, picture(active.video));
     } catch (error) {
       refuse(active, error);
     }
   }
 
-  // Keep only a digest between looks. No picture in React state, the DOM, a URL or browser storage.
-  async function frame(active: Session, force: boolean) {
-    if (active !== session.current || !active.video || active.checking) return;
-    active.checking = true;
-    try {
-      const data = picture(active.video);
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
-      if (active !== session.current) return;
-      const key = new Uint8Array(digest).join("-");
-      if (force || key !== active.last) {
-        active.last = key;
-        await look(active, data);
-      }
-    } catch (error) {
-      refuse(active, error);
-    } finally {
-      if (active === session.current) active.checking = false;
+  function confirm() {
+    if (current.current) {
+      done.current = [...done.current, current.current].slice(-20);
+      current.current = null;
     }
   }
 
@@ -180,14 +252,14 @@ function SessionGuide() {
       setSharing(true);
       const video = document.createElement("video");
       active.video = video;
+      active.changes = new Changes();
       video.muted = true;
       video.playsInline = true;
       video.srcObject = stream;
       await video.play();
       if (active !== session.current) return;
-      await frame(active, true);
-      if (active !== session.current) return;
-      const id = window.setInterval(() => void frame(active, false), 1500);
+      frame(active, true);
+      const id = window.setInterval(() => frame(active), 500);
       signal.addEventListener("abort", () => window.clearInterval(id), { once: true });
     } catch {
       if (active !== session.current) return;
@@ -196,7 +268,7 @@ function SessionGuide() {
     }
   }
 
-  async function send(image?: File) {
+  async function send(image?: File, confirmed = false) {
     if (!image || !goal.trim() || session.current) return;
     const active = start();
     try {
@@ -206,6 +278,7 @@ function SessionGuide() {
       )
         throw Error();
       const bitmap = await createImageBitmap(image);
+      if (confirmed && session.current === active) confirm();
       try {
         if (session.current === active) void look(active, picture(bitmap));
       } finally {
@@ -224,7 +297,7 @@ function SessionGuide() {
   const disabled = !goal.trim() || voice.listening || locked;
   const pose = voice.listening
     ? "Listening"
-    : busy
+    : busy && !answer
       ? "Thinking"
       : voice.speaking
         ? "Speaking"
@@ -243,12 +316,14 @@ function SessionGuide() {
           {sharing && (
             <div className="guide-share">
               <strong>Sharing a window</strong>
-              <Button onClick={stop}>Stop sharing</Button>
+              <Button ref={stopButton} onClick={stop}>
+                Stop sharing
+              </Button>
             </div>
           )}
-          <div className="guide-scene" aria-live="polite">
+          <div className="guide-scene">
             <Character pose={pose} />
-            <div>
+            <div aria-live="polite">
               {answer ? (
                 <>
                   <p dir="auto">{answer.sees}</p>
@@ -257,9 +332,10 @@ function SessionGuide() {
               ) : (
                 <h2>{busy ? "Looking now…" : "One step at a time"}</h2>
               )}
-              {message && <p>{message}</p>}
             </div>
           </div>
+          {message && <p aria-live="polite">{message}</p>}
+          {busy && answer && <p>Looking now…</p>}
           <Field
             label="What do you want to do?"
             value={goal}
@@ -271,6 +347,9 @@ function SessionGuide() {
               changeGoal(event.target.value);
             }}
           />
+          {voice.canTalk && !locked && (
+            <small>Your browser may send your voice to its maker.</small>
+          )}
           <div className="guide-row">
             {voice.canTalk && !locked && (
               <Button onClick={voice.talk}>
@@ -287,7 +366,7 @@ function SessionGuide() {
           </div>
           <p>
             {desktop
-              ? "I look when you share a window, when it changes and when you press Done, next."
+              ? "I look when sharing starts, after a change settles or when you press Done, next. Up to 60 pictures, 10 seconds apart."
               : "Window sharing isn’t available here. Send a picture from your camera or files."}
           </p>
           <p>I look once per picture you send. I can’t control your device or save pictures.</p>
@@ -297,17 +376,20 @@ function SessionGuide() {
                 className="primary"
                 disabled={busy}
                 onClick={() => {
-                  if (session.current) void frame(session.current, true);
+                  if (session.current) {
+                    if (!retry) confirm();
+                    frame(session.current, true);
+                  }
                 }}
               >
-                Done, next
+                {retry ? "Try again" : "Done, next"}
               </Button>
             ) : busy ? (
               <Button onClick={stop}>Stop</Button>
             ) : (
               <>
                 {desktop && (
-                  <Button className="primary" disabled={disabled} onClick={share}>
+                  <Button className="primary" ref={shareButton} disabled={disabled} onClick={share}>
                     Share a window
                   </Button>
                 )}
@@ -335,14 +417,14 @@ function SessionGuide() {
                     onChange={(event) => {
                       const image = event.target.files?.[0];
                       event.target.value = "";
-                      void send(image);
+                      void send(image, i === 0 && !!answer?.step);
                     }}
                   />
                 ))}
               </>
             )}
           </div>
-          <small>Test guide · I can only read the sample registration form.</small>
+          {fake && <small>Test guide · I can only read the sample registration form.</small>}
         </>
       )}
     </div>

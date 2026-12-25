@@ -282,13 +282,13 @@ describe("the guide in a browser", () => {
         .catch(() => {});
     });
     await p.goto("http://127.0.0.1/");
-    await p.evaluate((voice) => {
+    await p.evaluate(({voice,clock}) => {
       const w = window as any;
       w.calls = [];
       const canvas = document.createElement("canvas");
-      canvas.width = 2048;
-      canvas.height = 1280;
-      canvas.getContext("2d")!.fillRect(0, 0, 2048, 1280);
+      canvas.width = clock ? 640 : 4608;
+      canvas.height = clock ? 480 : 720;
+      canvas.getContext("2d")!.fillRect(0, 0, canvas.width, canvas.height);
       w.form = canvas;
       w.stream = canvas.captureStream(10);
       w.stream.addTrack(w.stream.getTracks()[0].clone());
@@ -328,7 +328,7 @@ describe("the guide in a browser", () => {
           }
         : undefined;
       w.webkitSpeechRecognition = undefined;
-    }, voice);
+    }, {voice,clock});
     if (!share) await p.evaluate(() => Reflect.deleteProperty(navigator.mediaDevices, "getDisplayMedia"));
     await p.addStyleTag({ path: join(import.meta.dir, "../../apps/web/components/flow/areas/guide.css") });
     await p.addScriptTag({ content: bundle });
@@ -426,6 +426,25 @@ describe("the guide in a browser", () => {
     expect(looks[1].done).toEqual([nameStep]);
     await p.close();
   },12000);
+  test("60 looks stop the tracks, the stop control takes focus and fits a 400% viewport",async()=>{
+    const {p,looks}=await shared();
+    expect(await button(p,"Stop sharing").evaluate(e=>e===document.activeElement)).toBe(true);
+    await p.setViewportSize({width:320,height:225});
+    await p.evaluate(()=>scrollTo(0,document.body.scrollHeight));
+    const box=await button(p,"Stop sharing").boundingBox();
+    expect(box && box.x>=0 && box.x+box.width<=320 && box.y>=0 && box.y+box.height<=225).toBe(true);
+    await p.evaluate(()=>{const c=(window as any).form;c.width=320;c.height=180;c.getContext("2d").fillRect(0,0,320,180);});
+    for(let i=1;i<60;i++){
+      await p.clock.fastForward(10100);
+      await button(p,"Done, next").click();
+      await p.waitForFunction(()=>!document.body.textContent?.includes("Looking now…"));
+    }
+    await p.getByText(/stopped looking after 60/).waitFor();
+    expect(looks.length).toBe(60);
+    expect(await p.evaluate(()=>(window as any).stream.active)).toBe(false);
+    expect(await button(p,"Share a window").evaluate(e=>e===document.activeElement)).toBe(true);
+    await p.close();
+  },30000);
   test("Not on yet appears before any sharing control", async () => {
     const { p, looks } = await screen(1280, false);
     await p.getByText("Not on yet", { exact: true }).waitFor();
@@ -495,7 +514,7 @@ describe("the guide in a browser", () => {
           },
           "data:image/png;base64," + (looks[0].picture as { data: string }).data,
         ),
-      ).toBe(1280);
+      ).toBe(4096);
       if (stop === "Stop sharing") await button(p, stop).click();
       else
         await p.evaluate((stop) => {
@@ -544,6 +563,7 @@ describe("the guide in a browser", () => {
       expect(await p.evaluate(() => document.getAnimations().length)).toBe(0);
     };
     await pose("Resting");
+    await p.getByText(/browser may send your voice/).waitFor();
     await button(p, "Push to talk").click();
     await pose("Listening");
     await p.evaluate((goal) => {

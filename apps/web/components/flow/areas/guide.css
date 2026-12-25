@@ -72,3 +72,15 @@
     transform: rotate(0);
   }
 }
+@media (max-width: 40rem), (max-height: 24rem) {
+  .tf[data-tempo-flow] .guide-share {
+    position: fixed;
+    inset: 0 0 auto;
+    flex-wrap: nowrap;
+    padding: 0.25rem 0.5rem;
+    z-index: 20;
+  }
+  .tf[data-tempo-flow] .guide-share button {
+    flex-shrink: 0;
+  }
+}
