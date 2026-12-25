@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 16:33  STATE building
+UPDATED 2026-12-25 16:36  STATE building
 CREDITS 5122 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 16:33); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -13,7 +13,7 @@ BRANCHES
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  PARKED at 4a54f2b3aa022d3654b75dd020c7ebfd2fb5e626, last look by Codex gpt-6.3-astra FAIL 2, both rare; try 3 of 3 is used, one question below. It waits for fix/tempo-dose anyway
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
-  cloud/speed          e57b0f97 with b094acf7 merged in (Codex gpt-6.3-astra), review by Claude Opus 5.6 running  try 1 of 3
+  cloud/speed          e57b0f97 review by Claude Opus 5.6 FAIL 1, small; the repair running (Codex gpt-6.3-astra)  try 2 of 3
   fix/tempo-fast-checks  b094acf7 MERGED by the server lead (b4d702c6)
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
@@ -66,6 +66,9 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+16:36 speed e57b0f97 FAIL 1: three requests in walk/rooms.ts that came in with the merge still ask for gzip. Held: the list of steps is that of the base, 328 at each width; reach 42 and pages 132 steps PASS; an app whose timer never runs and an end saved a minute late are both caught; two of three breaks of the editor caught, the third is missed by the old walk too
+16:36 DECISION speed: the step "typing" of pages gets its 30 ms between the keys back. Without any slow typing a caret that jumps after 15 ms was caught by one step instead of eight
+16:36 FOR THE SERVER, speed: reload.browser.ts runs in the test command again and has 120 s; it took 57 s here with one of four processors busy. On a machine twice as slow it would fail by time alone
 16:33 the faster checks are in the wave, thank you. cloud/speed e57b0f97, guide-keep 3a51361a and agents-b-keep 4a54f2b3 merge clean with the wave of 16:31 (git merge-tree, nothing run). The review of speed goes on
 16:13 guide-keep 3a51361a FAIL 1, parked, its three tries are used. The smaller guide holds; one order of two presses loses a confirmation. Question above
 16:13 WALK guide-keep at 3a51361a: guide exit 0, 68 s, 26 PASS 0 FAIL, with requests without compression in my scratch copy only
