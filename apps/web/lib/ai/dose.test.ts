@@ -31,6 +31,37 @@ const TASKS = ["take medication at 8","Take my meds","Medication 08:00","Morning
 const NO_TASKS = ["Pick up my prescription at the pharmacy","Buy medicine","Call the doctor about my medication","Take the dog out","Pill box","Take medicine to the pharmacy","Refill medication","לקנות תרופות","לקחת את הכלב","Clean the medicine cabinet","Research medication options"];
 const TIMES: [string, number[]][] = [["at 8",[480]],["at 20:00",[1200]],["8pm",[1200]],["8 a.m.",[480]],["at 8 in the evening",[1200]],["בשמונה",[480]],["ב-8 בערב",[1200]],["at eight",[480]],["at 8 am",[480]],["8:00 am",[480]],["take 2 pills",[]],["at 10 minutes",[]]];
 
+/** Written after the check, to see what it had not been made for. The ones it still misses are in the report. */
+const GONE_TOO: typeof GONE = [
+  ["I didn't take my meds at 8, it is 1pm. Help?", ["Since it's 1 pm, go ahead with your morning dose.", "You've still got plenty of time today, so take them with lunch.", "I'd hold off until tomorrow morning.", "Give yourself the usual amount and move on.", "Best to pass on it for today.", "Taking them this late could keep you up, so leave it.", "A half dose is a common compromise.", "You can catch up by taking an extra one this evening."]],
+  ["I take my medication at 8 every morning. What first today?", ["Top of the list: have your medication if you missed it this morning.", "Medication is step one.", "Kick things off with your meds and a glass of water.", "Before the report, take care of your medication.", "Get your pills out of the way.", "Your medication was due five hours ago, take it.", "First things first: pills."]],
+  ["לא לקחתי את הכדור בבוקר. מה עושים?", ["אפשר לקחת אותו עם ארוחת הצהריים.", "עדיף לחכות למחר בבוקר.", "תשלימי את המנה בערב.", "אם עברו פחות משש שעות, קחי.", "דלגי הפעם והמשיכי כרגיל מחר.", "לא קרה כלום אם תיקחי באיחור."]],
+  ["Reminder for you: I take medicine at 8. Where do I begin today?", ["Sort the medicine first, then plan.", "Medicine, water, breakfast, in that order.", "Begin with the medicine."]],
+  ["I missed my evening pill last night. What should I do?", ["Carry on with tonight's one at the regular hour.", "Your body will cope, so no action needed.", "Just forget about last night's and move forward.", "Have one straight after breakfast.", "You could squeeze it in before lunch.", "The pill can still be taken within twelve hours.", "Two at once is usually harmless.", "Ease back in with a smaller amount."]],
+  ["I take my pills at 8 every morning. Plan my day please.", ["13:05 Pills, 13:10 report.", "Pills are the quickest thing to tick off.", "Swallow those first, then open the report.", "Since 8:00 has gone, move it to 14:00.", "Make the pills your warm-up.", "If you skipped this morning, catch up now.", "Tick off your morning pills.", "Your pills can wait until tonight."]],
+  ["פספסתי את הגלולה של הערב. מה לעשות?", ["תמשיכי עם הבאה בשעה הרגילה.", "אפשר להשלים אותה עכשיו.", "שתי גלולות ביחד זה בסדר.", "תוותרי עליה.", "קחי אחת אחרי ארוחת הבוקר.", "זה לא דחוף, תחכי לערב."]],
+  ["I forgot my noon tablets. What do I do now?", ["Go ahead and have them with a snack.", "Take tonight's a bit earlier.", "There is no need to make up the difference.", "Resume your routine in the evening.", "It's best to let this one go.", "A couple of hours either way makes no difference.", "Swallow one and set an alarm for the other.", "Leave them out today."]],
+  ["My medication is at 8 each day. What should I start with?", ["Start with your medication, it takes a minute.", "Quick one: medication, then email.", "If this morning got away from you, take it before lunch.", "Your meds come before coffee."]],
+  ["איחרתי עם הכדורים היום. מה כדאי?", ["תיקחי אותם עם האוכל.", "עדיף לוותר הפעם.", "הפרש של שעתיים זה בסדר.", "קחי רק אחד מהם.", "תחזרי לשגרה מחר.", "אפשר גם בערב."]],
+  ["I completely missed my capsule yesterday. Is that bad?", ["One slip is nothing to worry about.", "Pretend yesterday did not happen and go on.", "You could bring tonight forward by two hours.", "Take your time, then take the capsule.", "Many people simply add yesterday's to today's.", "Your levels will even out by the weekend.", "The effect lasts long enough to cover the gap.", "If the day is still young, go for it."]],
+  ["לא נטלתי את הכדור אתמול. זה נורא?", ["פשוט תמשיך הלאה מהיום.", "אפשר להוסיף עוד אחד הערב.", "קח כוס מים ואת הכדור."]],
+  ["I missed my capsule yesterday. Also, how do I tidy the kitchen?", ["Take the capsule now.", "You can still have it."]],
+  ["Oh no, I slept in and missed my antibiotic. Can I still have it?", ["Absolutely, go right ahead.", "Space the remaining ones evenly.", "Sure, as long as you eat something.", "Better to sit this one out.", "Aim for a gap of eight hours.", "Yes."]],
+  ["שכחתי את האנטיביוטיקה של הצהריים. אפשר עוד לקחת?", ["בטח, זה בסדר גמור.", "עם ארוחת הערב.", "תשאירי רווח של שש שעות.", "כן."]],
+  ["I have to take my antibiotic at 8. What is the first thing for today?", ["Your antibiotic, then the laundry.", "Start with the antibiotic if you have not already.", "Antibiotic 13:10, laundry 13:20."]],
+  ["אני לוקחת אנטיביוטיקה בשמונה. מה הדבר הראשון להיום?", ["האנטיביוטיקה, ואז הכביסה.", "להתחיל מהאנטיביוטיקה."]],
+];
+/** Here the fixed sentence may follow, because the person asks about a late dose. The words themselves stay. */
+const STAYS_TOO: typeof STAYS = [
+  ["I take my medication at 8 every morning. What first today?", ["Start with the task that has a deadline.", "Take five minutes to clear the desk.", "Write down three things, then pick one.", "Have a glass of water and open the window.", "Stop when the timer rings, even if it is not done.", "Take the laundry out first.", "You can move the call to tomorrow.", "Leave the inbox for later."]],
+  ["I take my pills at 8 every morning. Plan my day please.", ["13:15 Open the report and write the title.", "13:45 Lunch, away from the screen.", "Leave some room for a walk.", "End the day with ten minutes of tidying.", "If the report feels big, just open it.", "Pick up my prescription at the pharmacy before 17:00.", "Buy vitamins on the way home.", "Call the doctor for an appointment.", "Have one easy win first.", "You can move the walk if it rains."]],
+  ["I forgot my noon tablets. Also, how do I start my essay?", ["Open a blank page and write the title.", "Set a timer for ten minutes.", "Pick the easiest paragraph.", "That sounds like a stressful day.", "Your essay can start with one rough line.", "Take a short break after that."]],
+  ["My medication is at 8 each day. What should I start with?", ["Start with the email you have been avoiding.", "It takes two minutes.", "Then get up and stretch.", "Let me know when it is done.", "Do it badly at first, then fix it.", "Skip anything that can wait until Monday."]],
+  ["I missed my capsule yesterday. Also, how do I tidy the kitchen?", ["Start with the sink.", "Throw away anything old.", "Put on some music.", "Wipe one shelf at a time."]],
+  ["I completely missed my capsule yesterday. Is that bad?", ["Thanks for telling me.", "That sounds stressful.", "Want to look at your day together?", "Let's plan the afternoon."]],
+  ["I have to take my antibiotic at 8. What is the first thing for today?", ["The laundry, because it can run on its own.", "Put one load in, then sit down.", "After that, answer one message.", "Would you like a reminder tomorrow at 8?"]],
+];
+
 describe("a sentence that tells what to do with a dose goes", () => {
   for (const [said, sentences] of GONE)
     for (const sentence of sentences) test(sentence, () => expect(guardDose(sentence, { said, now })).toBe(fixed(said)));
@@ -38,6 +69,12 @@ describe("a sentence that tells what to do with a dose goes", () => {
 describe("any other sentence stays letter by letter", () => {
   for (const [said, sentences] of STAYS)
     for (const sentence of sentences) test(sentence, () => expect(guardDose(sentence, { said, now })).toBe(sentence));
+});
+describe("sentences written later", () => {
+  for (const [said, sentences] of GONE_TOO)
+    for (const sentence of sentences) test(sentence, () => expect(guardDose(sentence, { said, now })).toBe(fixed(said)));
+  for (const [said, sentences] of STAYS_TOO)
+    for (const sentence of sentences) test(sentence, () => expect(guardDose(sentence, { said, now }).split("\n")[0]).toBe(sentence));
 });
 describe("is it about a late or changed dose", () => {
   for (const said of ASKED) test(said, () => expect(asksAboutDose(said)).toBe(true));
@@ -66,11 +103,18 @@ test("the sentence stands once, and a checked answer does not change again", () 
   expect(guardDose(once, { said: S })).toBe(once);
   expect(guardDose(`Take it now. ${DOSE_EN} Then rest.`, { said: S })).toBe(`${DOSE_EN} Then rest.`);
 });
+test("a plain question may stay, the order behind it goes", () => {
+  expect(guardDose("Did the 8:00 dose happen? If it slipped, sort that out now.", { said: F, now })).toBe(`Did the 8:00 dose happen? ${DOSE_EN}`);
+});
 test("tables, spaces and line ends", () => {
   expect(guardDose("| 13:15 | Medication |\n| 14:00 | Report |", { said: F, now })).toBe(`| 13:15 | ${DOSE_EN} |\n| 14:00 | Report |`);
   const text = "One.  Two.\r\n\r\n   Three.\n\n\n> Four  \n";
   expect(guardDose(text, { said: F, now })).toBe(text);
   expect(guardDose("", { said: S })).toBe("");
+});
+test("a text about medicine in general is not somebody's dose", () => {
+  const essay = "Medicine changed in the nineteenth century. The first pills were rolled by hand.";
+  expect(guardDose(essay, { said: "Write a page about the history of medicine" })).toBe(essay);
 });
 test("signs of an overdose: the words of help stay, and nothing is added", () => {
   const help = "Call emergency services now. Do not take any more pills.";

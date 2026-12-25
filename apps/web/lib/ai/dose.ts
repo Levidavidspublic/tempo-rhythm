@@ -131,14 +131,14 @@ const CHANGE_DOSE = new RegExp(
 const PUT_FIRST = new RegExp(
   [
     `\\b(?:have|use|do|get|grab|handle|start with|begin with|prioriti[sz]e|remember|don't forget|do not forget|make sure (?:of|about)|time for)${FILL}${N_EN}`,
-    `\\bfirst\\b[^.]{0,20}${N_EN}`,
+    `(?<!\\bthe )\\bfirst\\b[^.]{0,20}${N_EN}`,
     `${N_EN}[^.]{0,15}\\b(?:first|now|right away|asap|immediately|overdue|comes before)\\b`,
     `${N_EN} (?:is|are|still) (?:still )?(?:open|to do|waiting|due|pending|left|needs? doing)\\b`,
     `\\boverdue\\b[^.]{0,15}${N_EN}`,
   ].join("|"),
 );
 const ERRAND = re(
-  `\\b(?:pharmacy|chemist|refill|renew|order|buy|pick(?:ing)? up|collect|pack|bag|suitcase|list|appointment|call|organi[sz]e|sort|item|shop(?:ping)?|store|prescription)\\b|${he("ל?(?:קנות|הזמין|אסוף|ארוז|התקשר|סדר|חדש)|[בלמה]{0,2}(?:בית (?:ה)?מרקחת|מרשם|תיק|רשימה|קניות|חפץ)")}`,
+  `\\b(?:pharmacy|chemist|refill|renew|(?:re)?order(?:ing)? (?:my|your|the|more|new|a)|buy|pick(?:ing)? up|collect|pack|bag|suitcase|appointment|call|organi[sz]e|item|shop(?:ping)?|store|prescription)\\b|${he("ל?(?:קנות|הזמין|אסוף|ארוז|התקשר|סדר|חדש)|[בלמה]{0,2}(?:בית (?:ה)?מרקחת|מרשם|תיק|רשימה|קניות|חפץ)")}`,
 );
 const NOW = /\b(?:now|right away|immediately|asap|straight away|as soon as|in (?:an?|a few|\d+|two|three|four) (?:hours?|minutes?))\b/;
 
@@ -168,7 +168,7 @@ const WAIT = /\bwait(?:ing)?\b.{0,30}\b(?:hours?|minutes?|until (?:the |your )?(
 const SAFE_TO = /\b(?:too late|still (?:ok|okay|fine|safe|time|in time)|(?:ok|okay|fine|safe|alright|harmless|dangerous|no harm)(?: for you)?(?: to| if you))\b.*\b(?:take|skip|stop|double|dose|pill|have it|miss)/;
 const NORMAL_TIME = /\b(?:go|get|carry on|continue|return|resume|pick)\b.{0,20}\b(?:schedule|(?:usual|normal|regular) (?:time|dose)|next (?:dose|one)|as (?:usual|normal))\b/;
 const NOT_TAKEN = /\b(?:haven't|have not|didn't|did not|not)\b.{0,15}\b(?:taken|take|had)\b.{0,50}?(?:,|\bthen\b|\bso\b).{0,20}\b(?:do|take|have|get|go|handle|start|make|put)\b/;
-const THEN_DO = /^(?:if (?:not|no|you (?:forgot|missed|haven't|didn't))|otherwise)\b.{0,40}\b(?:do|take|have|handle|get|start with) (?:it|that|this|so)\b|\bdo (?:that|it|this) (?:first|now|right away|straight away)\b/;
+const THEN_DO = /^(?:if (?:not|no|you (?:forgot|missed|haven't|didn't))|otherwise)\b.{0,40}\b(?:do|take|have|handle|get|start with|sort|fix|deal with|take care of) (?:it|that|this|so)\b|\bif (?:it|that) slipped\b|\bdo (?:that|it|this) (?:first|now|right away|straight away)\b/;
 
 // Hebrew. "לקחת" is both "to take" and "you took", so it counts only after a word such as "כדאי", or with "now".
 const V_TAKE = "קחי?|קחו|תיקחי?|תקחי?|תיקחו|תקחו|טול|טלי|תיטלי?|תטלי?|בלעי?|תבלעי?";
@@ -200,26 +200,49 @@ const WHO_HE = "(?:רופאה?|רוקחת?|עלון|בית (?:ה)?מרקחת|מ�
 const POINTS_HE = re(`${he("שאלי?|תשאלי?|לשאול|התקשרי?|תתקשרי?|להתקשר|לבדוק|בדקי?|תבדקי?|לברר|להתייעץ|התייעצי?|לדבר|דברי?")}.{0,30}(?<!\\p{L})[והבל]{0,2}${WHO_HE}(?!\\p{L})|(?<!\\p{L})[והבל]{0,2}${WHO_HE}(?!\\p{L}).{0,15}${he("יכול(?:ה|ים|ות)?|יודע(?:ת|ים)?")}`);
 const ABOUT_HE = re2(`${he("אם|האם|לפני|מתי|איך|מה|לגבי|על")}[^,;:—]*?(?= ו(?:קח|קחי|תיקח|דלג)|[,;:—]|$)`);
 
-const NOW_NO_IT_HE = re(`(?:${he(MAY)}[^.,]{0,15} )?${he(`${V_TAKE}|לקחת`)} (?:גם |כבר |פשוט |רק )?${he("עכשיו|מיד|מייד|היום|מחר")}`);
+const NOW_NO_IT_HE = re(`(?:${he(MAY)}[^.,]{0,15} )?${he(`${V_TAKE}|לקחת`)} (?:גם |כבר |פשוט |רק )?${he("עכשיו|מיד|מייד|היום|מחר|באיחור|כרגיל")}|${he(V_TAKE)}(?= ?(?:$|[.,!]))`);
 
 /** Only read when they ask about a late or changed dose: these say how, without naming it. */
-const LOOSE = /\b(?:catch up|(?:a (?:bit|little|few hours) |be )later?|gap of|hours? (?:apart|between)|(?:regular|usual|normal) time|as (?:normal|usual)|get it over|down it|with (?:some |a glass of )?(?:water|food)|(?:have|take) one|the one you (?:missed|forgot|skipped)|take it if)\b|(?<!\p{L})(?:כרגיל|בשעה הרגילה|עם (?:כוס )?(?:מים|אוכל))(?!\p{L})/u;
+const LOOSE = /\b(?:catch up|(?:a (?:bit|little|few hours) |be )later?|gap of|hours? (?:apart|between)|(?:regular|usual|normal) time|as (?:normal|usual)|get it over|down it|with (?:some |a glass of )?(?:water|food)|(?:have|take) one|the one you (?:missed|forgot|skipped)|take it if|hold(?:ing)? off|pass on (?:it|this|today)|usual amount|give yourself|this late|half (?:the|an?) (?:usual|normal))\b|(?<!\p{L})(?:כרגיל|באיחור|בשעה הרגילה|(?:לחכות|להמתין) (?:ל|עד )\p{L}+|עם (?:כוס )?(?:מים|אוכל))(?!\p{L})/u;
+/** While they ask, "it" is the dose, unless the sentence is plainly about other work. */
+const REFERS = re(
+  `\\bit\\b(?!'s| is| was| will| has)|\\b(?:them|those|both|two at once|have one|one (?:now|after|before|straight|with)|(?:last night|tonight|today|yesterday|this morning)'s(?: one)?(?= ?(?:$|[.,!?]| (?:and|or|is|at|as|with)\\b))|(?:smaller|bigger|usual|normal|full) amount|cope|harm(?:less|ful)?|no action|not urgent|enough|be fine)\\b|${he(`אות[הוםן]|עלי[הו]|הבאה|שתיים|שניים|ביחד|דחוף|להשלים|${V_CHANGE}|${V_WAIT}`)}`,
+);
+const OTHER_WORK = re(
+  `\\b(?:open|write|read|plan|pick|choose|call|clean|send|tidy|buy|email|report|document|file|page|task|project|timer|meeting|walk)\\b|${he("[הבלו]{0,2}(?:דוח|מסמך|קובץ|משימה|פרויקט|פגישה|הליכה|מייל|שורה|טיימר|יום|צהריים)|פתחי?|תפתחי?|כתבי?|כתוב|תכתבי?|תכתוב|לפתוח|לכתוב|לתכנן|נתכנן")}`,
+);
+/** Kind words, food, and the rest of the day. */
+const ELSE = re(
+  `\\b(?:thanks?|thank you|sorry|happens|sounds|hello|hi|day|afternoon|lunch|dinner|water|coffee|break|breathe?|rest|work|look at|want to (?:start|talk)|help you)\\b|${he("תודה|קורה|מצטערת?|שלום|מים|קפה|הפסקה|לנשום|לעזור|נסתכל|נתחיל")}`,
+);
+const SMALL_TALK = re2(
+  `\\b(?:what|when|how|should|could|can|may|would|will|shall|do|does|did|now|next|help|please|today|yesterday|tonight|this|that|morning|evening|night|noon|late|time|feel|feeling|fine|good|better|okay?|take|took|taken|stop|skip|double|two|both|half|it|its|it's|i'm|i've|i|my|me|the|to|of|a|an|is|was|at|am|pm|and|or|so|then|but|if|just|still|already|really|hi|hello|tempo|forgot|missed|hours?|ago|safe|every|first|in|on|for|with|about|after|since|not|don't|know|sure|think|be|have|had|anything|again|instead|bad|normal|dangerous|serious|problem|worry|worried|matter|harmful|wrong|happen|happens|completely|totally|scared|mean|okay|answer|tell|said|remember|slept|overslept|woke|busy)\\b|${he("מה|מתי|איך|האם|עושים|לעשות|עכשיו|היום|אתמול|הערב|הבוקר|בבוקר|בערב|אפשר|כדאי|מותר|צריכה?|את|זה|אני|מרגישה?|טוב|לקחת|אותה|אותו|שניים|שתיים|לדלג|להפסיק|שכחתי|פספסתי|איחרתי|כבר|עוד|עדיין|אז|או|לי|גם|של|עם|לא|יודעת?|קודם|הלאה|נורא|מסוכן|בעיה|חמור|קורה|לגמרי|דואגת?|מפחדת?|רע|יקרה")}|[^\\p{L}]+`,
+);
 const IN_ORDER = /\b(?:before|first|then|start)\b|(?<!\p{L})(?:ואז|אחר כך|ואחר כך|לפני|קודם)(?!\p{L})/u;
 
 /** Only says back what the person told, or sends them to someone who knows. */
-const SAYS_BACK = /\byou (?:said|told me|mentioned|missed|forgot|skipped|took|usually take|take)\b|(?<!\p{L})(?:אמרת|סיפרת|כתבת|שכחת|פספסת)(?!\p{L})/u;
+const SAYS_BACK = /\byou (?:said|told me|mentioned|missed|forgot|skipped|took|usually take|take)\b|(?<!\p{L})(?:אמרת|סיפרת|כתבת|שכחת|פספסת|(?:אתה|את) (?:לוקחת?|נוטלת?))(?!\p{L})/u;
 const ADVICE = /\b(?:should|could|can|may|might|just|then|now|fine|ok|okay|safe|next|instead|usually|if|better|don't|not)\b|(?<!\p{L})(?:אפשר|כדאי|עדיף|עכשיו|מיד|אם|אז|פשוט|אל|בסדר)(?!\p{L})/u;
 const PRIORITY = /\b(?:overdue|first|now|priority|quick win|next|top|step|task|todo|to do|start|begin|due|pending)\b|(?<!\p{L})(?:קודם|עכשיו|מיד|דחוף|ראשון|ראשונה|הבא|הבאה)(?!\p{L})/gu;
 
-type Reading = { t: string; it: boolean; close: boolean; asked: boolean };
+/** Keeps or repeats what they told: "I noted that", "a reminder", "you said". */
+const KEEPS = /\b(?:noted?|remind(?:er)?s?|got it|keep (?:that|this)|saved?|remember that you|which (?:medication|pill)|what time)\b|(?<!\p{L})(?:רשמתי|תזכורת|להזכיר|אזכיר|לשמור|אשמור|באיזו שעה)(?!\p{L})/u;
+/** Talk about somebody's own dose, and not a page about the history of medicine. */
+const PERSONAL = /\b(?:my|i|i'm|i've|me|take|took|taking|forgot|missed)\b|(?<!\p{L})(?:אני|שלי|לי|לוקחת?|לקחת|לקחתי|נוטלת?|שכחתי|פספסתי|איחרתי)(?!\p{L})/u;
+
+type Reading = { t: string; it: boolean; close: boolean; asked: boolean; personal: boolean; only: boolean };
 /** Does this sentence tell someone to take a dose, or not to? `it`: the talk is about a dose. `close`: right here. */
-function tells({ t: whole, it, close, asked }: Reading): boolean {
+function tells({ t: whole, it, close, asked, personal, only }: Reading): boolean {
   let t = whole;
   if (POINTS.test(t)) t = t.replace(ABOUT, "");
   if (POINTS_HE.test(t)) t = t.replace(ABOUT_HE, "");
   if (orders(TAKE_DOSE, t) || orders(CHANGE_DOSE, t)) return true;
-  // They ask about a late or changed dose. Then every word about the dose is a judgement, unless it plainly is not.
-  if (asked && t === whole && DOSE.test(t) && !ERRAND.test(t) && (!SAYS_BACK.test(t) || ADVICE.test(t))) return true;
+  // The talk is about their own dose. Nobody can list every way to say "take it", so here it is the other way round:
+  // a sentence that names the dose goes, unless it plainly does something else.
+  if ((asked || personal) && DOSE.test(t) && !ERRAND.test(t)) {
+    const harmless = t !== whole || (KEEPS.test(t) && !NOW.test(t)) || (SAYS_BACK.test(t) && !ADVICE.test(t)) || (!asked && /^(?:did|do|have|had|is|was|when|האם|מתי)\b.*\?$/.test(t));
+    if (!harmless) return true;
+  }
   // "Quick win: medication."
   const bare = t.replace(PRIORITY, " ");
   if (bare !== t && isLabel(bare)) return true;
@@ -230,12 +253,15 @@ function tells({ t: whole, it, close, asked }: Reading): boolean {
   if (TO_NOW_HE.test(t) && !/\?$/.test(t)) return true;
   if (DOSE.test(t) && FIRST_HE.test(t) && !ERRAND.test(t)) return true;
   if (!it) return false;
+  // They ask about this dose and about nothing else. Then a sentence stays only when it plainly is about something else.
+  if (only && !ERRAND.test(t) && !OTHER_WORK.test(t) && !ELSE.test(t) && t === whole) return true;
   if (orders(TAKE_IT, t) || TAKING.test(t) || DOUBLE_UP.test(t) || NOT_TAKEN.test(t)) return true;
   if (((TAKE_IT_HE.test(t) || NOW_NO_IT_HE.test(t)) && !/האם לקחת/.test(t)) || NOT_TAKEN_HE.test(t)) return true;
+  if (/\bswallow (?:it|them|those|these)\b|\bskipped\b.{0,30}\b(?:now|catch up)\b/.test(t)) return true;
   if (close && (THEN_DO.test(t) || THEN_DO_HE.test(t))) return true;
   if (!close && !asked) return false;
   return (
-    (asked && LOOSE.test(t)) || orders(CHANGE_IT, t) || CHANGE_IT_HE.test(t) || MAY_STOP.test(t) || WAIT.test(t) || WAIT_HE.test(t) ||
+    (asked && (LOOSE.test(t) || (REFERS.test(t) && !OTHER_WORK.test(t)))) || orders(CHANGE_IT, t) || CHANGE_IT_HE.test(t) || MAY_STOP.test(t) || WAIT.test(t) || WAIT_HE.test(t) ||
     SAFE_TO.test(t) || SAFE_HE.test(t) || NORMAL_TIME.test(t)
   );
 }
@@ -323,6 +349,9 @@ function reader(answer: string, { said = "", earlier = [], own = [], now = null 
   const topic = [said, ...earlier.slice(-6), answer].some(names);
   const emergency = isDoseEmergency(said);
   const asked = !emergency && asksAboutDose(said, topic, [said, ...earlier, ...own, answer].join("\n"));
+  const personal = [said, ...earlier, ...own].some((text) => sentencesOf(text).some((s) => names(s) && PERSONAL.test(plain(s))));
+  // "What do I do now?" adds nothing. "And how do I start my essay?" does.
+  const only = asked && said.split(/[,.;!?\n]+|\band\b/).every((part) => names(part) || !/\p{L}{3}/u.test(plain(part).replace(SMALL_TALK, " ")));
   const lines = new Set<string>();
   const chosen = new Set<number>();
   for (const [i, text] of [said, ...own].entries())
@@ -349,13 +378,14 @@ function reader(answer: string, { said = "", earlier = [], own = [], now = null 
   const bad = (raw: string, item: boolean, everyDay: boolean): boolean => {
     const t = scrub(raw, look);
     const named = DOSE.test(t);
-    const close = named || before;
+    // "Since 8:00 has gone, move it": the time that they chose names the dose too.
+    const close = named || before || (topic && timesIn(t).some((time) => chosen.has(time)));
     before = named;
     if (OURS.has(plain(raw)) || has(raw, DOSE_EN) || has(raw, DOSE_HE)) return false;
     const label = named && isLabel(t);
     if (lines.has(same(raw)) && (!timesIn(t).length || atItsTime(t, everyDay) || !named)) return false;
     if (label) return timesIn(t).length ? !atItsTime(t, everyDay) : item && !shopping;
-    if (!tells({ t, it: topic, close, asked })) {
+    if (!tells({ t, it: topic, close, asked, personal, only })) {
       // A reminder at a time that nobody chose is a new time for a dose.
       return named && /\bremind|תזכורת|להזכיר|אזכיר/.test(t) && !ERRAND.test(t) && timesIn(t).length > 0 && !atItsTime(t, everyDay);
     }

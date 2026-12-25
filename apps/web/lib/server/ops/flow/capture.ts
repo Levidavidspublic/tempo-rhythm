@@ -198,11 +198,11 @@ const compact = (fields: Record<string, unknown>) =>
 const sureness = (raw: Record<string, unknown>) => (typeof raw.confidence === "number" ? raw.confidence : 0.7);
 
 /** Words about a late or changed dose are kept as a note, never as something to do. */
-function doseNote(words_: string): ProposalItem {
-  const title = words(words_, 200);
+function doseNote(quote: string): ProposalItem {
+  const title = words(quote, 200);
   return {
-    kind: "page", title, payload: { title, body: words_, pageType: "plain" }, confidence: 0.7,
-    why: `${said(words_)} ${doseSentence(words_)}`,
+    kind: "page", title, payload: { title, body: quote, pageType: "plain" }, confidence: 0.7,
+    why: `${said(quote)} ${doseSentence(quote)}`,
   };
 }
 
