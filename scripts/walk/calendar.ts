@@ -1104,9 +1104,15 @@ steps.push(
 			await start();
 			await input(page, "title").fill("Retry one event");
 			const path = "**/calendar_events*";
+			let failedRead = false;
 			const ids: string[] = [];
 			await page.route(path, async (route) => {
 				const req = route.request();
+				// A refused create keeps its ID only when verification also fails.
+				if (req.method() === "GET" && ids.length === 1 && !failedRead) {
+					failedRead = true;
+					return route.fulfill({ status: 503, body: "null" });
+				}
 				if (req.method() !== "POST") return route.fallback();
 				const payload = req.postDataJSON();
 				ids.push((Array.isArray(payload) ? payload[0] : payload).id);
@@ -1117,6 +1123,7 @@ steps.push(
 			try {
 				await button(page, "Save").click();
 				await editor(page).locator("[role=alert]").waitFor();
+				await seen(editor(page)).toContainText("Couldn’t check");
 				await page.reload();
 				await pickDay(page, day);
 				await start();
@@ -1488,6 +1495,16 @@ for (const [i, mode] of ["restore", "drag", "open"].entries())
 				await seen(editor(page)).toContainText(changed[0].title);
 				assert.deepEqual(await read(), changed);
 				if (mode === "drag") {
+					let asked = false;
+					page.once("dialog", async (dialog) => {
+						asked = /Discard your changes/.test(dialog.message());
+						await dialog.dismiss();
+					});
+					await page.keyboard.press("Escape");
+					await editor(page).waitFor({ state: "hidden" });
+					assert(asked);
+					await newBlock(page);
+					await compareDraft(page, when, title + " newer");
 					await button(page, "Use saved text").click();
 					assert.deepEqual(await read(), changed);
 					assert.deepEqual(await pageDrafts(page), []);
@@ -1699,112 +1716,225 @@ for (const block of [false, true]) {
 				const { rows, user } = w;
 				await withDraft(w, 71, async (first, day, cal) => {
 					const newer = title + " newer";
-					const read = async () => block
-						? rows`select id,title,deleted_at,starts_at_ms from time_blocks where user_id=${user.id} and title in (${title},${newer})`
-						: rows`select id,title,deleted_at,starts_at_ms from calendar_events where user_id=${user.id} and title in (${title},${newer})`;
+					const read = async () =>
+						block
+							? rows`select id,title,deleted_at,starts_at_ms from time_blocks where user_id=${user.id} and title in (${title},${newer})`
+							: rows`select id,title,deleted_at,starts_at_ms from calendar_events where user_id=${user.id} and title in (${title},${newer})`;
 					await startDraft(first, block);
 					await input(first, "title").fill(title);
 					let page = first;
 					try {
 						if (mode === "copied") {
 							const popup = first.waitForEvent("popup");
-							await first.evaluate(() => { window.open(location.href, "_blank"); });
+							await first.evaluate(() => {
+								window.open(location.href, "_blank");
+							});
 							page = await popup;
 							await pickDay(page, day);
 							await startDraft(page, block);
-							await seen(input(page,"title")).toHaveValue(title);
-							await input(page,"title").fill(newer);
-							await button(first,"Save").click();
-							await editor(first).waitFor({state:"hidden"});
+							await seen(input(page, "title")).toHaveValue(title);
+							await input(page, "title").fill(newer);
+							await button(first, "Save").click();
+							await editor(first).waitFor({ state: "hidden" });
 						} else {
-							let written = false, returned = false;
-							await page.route(path, async route => {
+							let written = false,
+								returned = false;
+							await page.route(path, async (route) => {
 								if (route.request().method() !== "POST") {
-									if (written && mode === "lost") return route.fulfill({status:503,body:"null"});
+									if (written && mode === "lost")
+										return route.fulfill({ status: 503, body: "null" });
 									return route.fallback();
 								}
 								const response = await fetchPlain(route);
 								assert(response.ok());
 								written = true;
 								if (mode === "slow") await page.waitForTimeout(4000);
-								await route.fulfill(mode === "slow" ? {response} : {status:503,body:"null"});
+								await route.fulfill(
+									mode === "slow"
+										? { response }
+										: { status: 503, body: "null" },
+								);
 								returned = true;
 							});
-							await button(page,"Save").click();
+							await button(page, "Save").click();
 							await seen.poll(() => written).toBe(true);
-							if (mode === "lost") await seen(editor(page)).toContainText("Couldn’t confirm");
-							await input(page,"title").fill(newer);
+							if (mode === "lost")
+								await seen(editor(page)).toContainText("Couldn’t confirm");
+							await input(page, "title").fill(newer);
 							if (mode === "slow") {
-								await page.evaluate(() => history.pushState(null,"","/plan"));
-								await page.locator('.tf[data-screen="plan"] input[name="aim"]').waitFor();
+								await page.evaluate(() => history.pushState(null, "", "/plan"));
+								await page
+									.locator('.tf[data-screen="plan"] input[name="aim"]')
+									.waitFor();
 								assert(!returned);
 							}
 							await seen.poll(() => returned).toBe(true);
 							await page.unroute(path);
 						}
 						const [old] = await read();
-						assert.equal(old.title,title);
-						if (block) await rows`update time_blocks set deleted_at=updated_at+1 where id=${old.id}`;
-						else await rows`update calendar_events set deleted_at=updated_at+1 where id=${old.id}`;
+						assert.equal(old.title, title);
+						if (block)
+							await rows`update time_blocks set deleted_at=updated_at+1 where id=${old.id}`;
+						else
+							await rows`update calendar_events set deleted_at=updated_at+1 where id=${old.id}`;
 						if (mode === "slow") {
 							await page.goBack();
-							await pickDay(page,day);
-							await startDraft(page,block);
+							await pickDay(page, day);
+							await startDraft(page, block);
 						}
-						await seen(input(page,"title")).toHaveValue(newer);
-						await button(page,"Save").click();
-						await seen(editor(page)).toContainText("This was removed in the meantime. Save again to add it as a new one.");
-						await seen(input(page,"title")).toHaveValue(newer);
-						assert.equal((await read()).length,1);
-						await button(page,"Save").click();
-						await editor(page).waitFor({state:"hidden"});
+						await seen(input(page, "title")).toHaveValue(newer);
+						await button(page, "Save").click();
+						await seen(editor(page)).toContainText(
+							"This was removed in the meantime. Save again to add it as a new one.",
+						);
+						await seen(input(page, "title")).toHaveValue(newer);
+						assert.equal((await read()).length, 1);
+						await button(page, "Save").click();
+						await editor(page).waitFor({ state: "hidden" });
 						const result = await read();
-						assert.equal(result.length,2);
-						assert(result.find(r=>r.id===old.id)?.deleted_at);
-						const live = result.filter(r=>!r.deleted_at);
-						assert.equal(live.length,1);
-						assert.equal(live[0].title,newer);
-						assert.equal(Number(live[0].starts_at_ms),cal.at(day,"09:00"));
-						assert.deepEqual(await pageDrafts(page),[]);
+						assert.equal(result.length, 2);
+						assert(result.find((r) => r.id === old.id)?.deleted_at);
+						const live = result.filter((r) => !r.deleted_at);
+						assert.equal(live.length, 1);
+						assert.equal(live[0].title, newer);
+						assert.equal(Number(live[0].starts_at_ms), cal.at(day, "09:00"));
+						assert.deepEqual(await pageDrafts(page), []);
 					} finally {
 						if (page !== first) await closeTab(page);
 					}
 				});
-			}
+			},
 		});
 	}
-	for (const existing of [false,true]) {
+	for (const existing of [false, true]) {
 		const title = "C2 " + (existing ? "existing " : "new ") + kind;
 		steps.push({
-			name:title,
-			async run(w){
-				const {rows,user}=w;
-				await withDraft(w,72,async page=>{
-					if(existing) await leaveNewer(page,block,title);
+			name: title,
+			async run(w) {
+				const { rows, user } = w;
+				await withDraft(w, 72, async (page, day) => {
+					if (existing) await leaveNewer(page, block, title);
 					else {
-						await startDraft(page,block);
-						await input(page,"title").fill(title);
+						await startDraft(page, block);
+						await input(page, "title").fill(title);
 					}
-					const read=async()=>block
-						? rows`select id,title,updated_at from time_blocks where user_id=${user.id} and title like ${title+"%"}`
-						: rows`select id,title,updated_at from calendar_events where user_id=${user.id} and title like ${title+"%"}`;
-					const before=await read();
-					assert.equal(before.length,Number(existing));
-					let writes=0;
-					await page.route(path,route=>{
-						if(["POST","PATCH"].includes(route.request().method())) writes++;
+					const read = async () =>
+						block
+							? rows`select id,title,updated_at from time_blocks where user_id=${user.id} and title like ${title + "%"}`
+							: rows`select id,title,updated_at from calendar_events where user_id=${user.id} and title like ${title + "%"}`;
+					const before = await read();
+					assert.equal(before.length, Number(existing));
+					let writes = 0;
+					await page.route(path, (route) => {
+						if (["POST", "PATCH"].includes(route.request().method())) writes++;
 						return route.fallback();
 					});
-					const field=input(page,block?"length":"endTime");
-					await field.fill(block?"721":"08:00");
-					await button(page,"Save").click();
+					const field = input(page, block ? "length" : "endTime");
+					await field.fill(block ? "721" : "08:00");
+					await button(page, "Save").click();
 					await seen(editor(page)).toContainText("Check the time and length.");
 					await seen(editor(page)).not.toContainText("The saved text changed");
-					await seen(input(page,"title")).toHaveValue(title+(existing?" newer":""));
-					assert.equal(writes,0);
-					assert.deepEqual(await read(),before);
+					await seen(input(page, "title")).toHaveValue(
+						title + (existing ? " newer" : ""),
+					);
+					await field.fill(block ? "30" : "10:00");
+					await input(page, block ? "date" : "end").fill(
+						block ? "" : shift(day, -1),
+					);
+					await button(page, "Save").click();
+					await seen(editor(page)).toContainText("Check the time and length.");
+					assert.equal(writes, 0);
+					if (existing) {
+						await input(page, block ? "date" : "end").fill(day);
+						await page.route(path, (route) =>
+							["POST", "PATCH"].includes(route.request().method())
+								? route.fulfill({ status: 400, body: "null" })
+								: route.fallback(),
+						);
+						const refusal = page.waitForResponse((r) => r.status() === 400);
+						await button(page, "Save").click();
+						await refusal;
+						await seen(editor(page)).toContainText(
+							"Check the time and length.",
+						);
+						await seen(editor(page)).not.toContainText(
+							"The saved text changed",
+						);
+					}
+					assert.deepEqual(await read(), before);
 				});
-			}
+			},
 		});
 	}
 }
+
+steps.push({
+	name: "C3 copied block can save separately",
+	async run(w) {
+		const { rows, user } = w;
+		await withDraft(w, 73, async (first, day) => {
+			await newBlock(first);
+			await input(first, "title").fill("First appointment");
+			const popup = first.waitForEvent("popup");
+			await first.evaluate(() => {
+				window.open(location.href, "_blank");
+			});
+			const page = await popup;
+			try {
+				await pickDay(page, day);
+				await newBlock(page);
+				await seen(input(page, "title")).toHaveValue("First appointment");
+				await input(page, "title").fill("Second appointment");
+				await button(first, "Save").click();
+				await editor(first).waitFor({ state: "hidden" });
+				const read = async () =>
+					rows`select id,title,updated_at from time_blocks where user_id=${user.id} and local_date=${day} order by title`;
+				const before = await read();
+				assert.equal(before.length, 1);
+				await button(page, "Save").click();
+				await seen(editor(page)).toContainText(
+					"Save again to apply your changes to that block",
+				);
+				await button(page, "Save as a new one").click();
+				await editor(page).waitFor({ state: "hidden" });
+				const after = await read();
+				assert.equal(after.length, 2);
+				assert.deepEqual(after[0], before[0]);
+				assert.notEqual(after[0].id, after[1].id);
+				assert.equal(after[1].title, "Second appointment");
+				assert.deepEqual(await pageDrafts(page), []);
+			} finally {
+				await closeTab(page);
+			}
+		});
+	},
+});
+
+steps.push({
+	name: "C2 new event with the wrong day and no end time",
+	async run(w) {
+		const { rows, user } = w;
+		await withDraft(w, 74, async (page, day) => {
+			await startDraft(page, false);
+			await input(page, "title").fill("Wrong end day");
+			await input(page, "end").fill(shift(day, -1));
+			let writes = 0;
+			await page.route("**/calendar_events*", (route) => {
+				if (route.request().method() === "POST") writes++;
+				return route.fallback();
+			});
+			await button(page, "Save").click();
+			await editor(page)
+				.locator("[role=alert]")
+				.or(page.getByText("Saved", { exact: true }))
+				.first()
+				.waitFor();
+			const found =
+				await rows`select id from calendar_events where user_id=${user.id} and title='Wrong end day'`;
+			assert.equal(found.length, 0);
+			assert.equal(writes, 0);
+			await seen(editor(page)).toContainText("Check the time and length.");
+			await seen(input(page, "title")).toHaveValue("Wrong end day");
+		});
+	},
+});
