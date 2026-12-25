@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect as check } from "@playwright/test";
 
-test("Coach at page and panel widths keeps a Hebrew draft, retries once and protects practice", async () => {
+async function fixture() {
   const web = join(import.meta.dir, "../../apps/web");
   const file = join(mkdtempSync(join(tmpdir(), "coach-width-")), "entry.tsx");
   writeFileSync(
@@ -16,9 +16,12 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
     import {createRoot} from "${web}/node_modules/react-dom/client";
     import {Context} from "${web}/components/flow/ui";
     import {Coach, Chat} from "${web}/components/flow/Coach";
-    const view={uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
+    import { Drafts, openDrafts } from "${web}/components/flow/Pages";
+    const drafts=openDrafts("local");
+    window.leave=()=>drafts.clear();
+    const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
     const Screen=location.pathname==="/chat"?Chat:Coach;
-    createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Screen/></Context.Provider>);
+    createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><Screen/></Drafts.Provider></Context.Provider>);
   `,
   );
   const bundle = Bun.spawnSync([
@@ -37,6 +40,11 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
     executablePath: Bun.which("chromium") ?? undefined,
     args: ["--no-sandbox"],
   });
+  return { browser, css, bundle };
+}
+
+test("Coach at page and panel widths keeps a Hebrew draft, retries once and protects practice", async () => {
+  const { browser, css, bundle } = await fixture();
   try {
     for (const width of [1366, 380, 390]) {
       const page = await browser.newPage({
@@ -120,7 +128,9 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
         await box.fill("Next step");
         await box.press("Enter");
         await check(page.getByText("Waiting for Coach…")).toBeVisible();
+        await check(box).toHaveValue("");
         await button("Stop").click();
+        await check(box).toBeFocused();
         await check(box).toHaveValue("Next step");
         await check(page.getByText("Answer stopped.")).toBeVisible();
         await thread.evaluate((el) => {
@@ -144,3 +154,153 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
     await browser.close();
   }
 }, 90000);
+
+const budget = "Today's built-in AI budget is used up. Add your own key or try tomorrow.";
+const tooLong = "That message is too long. Try a shorter one.";
+const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft"] as const;
+for (const scenario of cases) {
+  test("Coach " + scenario, async () => {
+    const { browser, css, bundle } = await fixture();
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const box = page.getByRole("textbox", { name: "Message", exact: true });
+      const memory = {
+        id: "m", kind: "memory", status: "pending", title: "Green bike",
+        payload: { content: "Green bike" }, from: { area: "coach" },
+      };
+      const size = scenario === "history limits" ? 200 : 2;
+      const chats = Array.from({ length: size }, (_, i) => ({
+        id: "12345678-0000-0000-0000-" + String(i).padStart(12, "0"),
+        title: "Report " + i, updatedAt: 200 - i,
+      }));
+      const turns = chats.map((chat, i) => ({
+        ...chat, role: i % 2 ? "assistant" : "user", content: "Old " + i, createdAt: i,
+      }));
+      let step = 0;
+      const open = async () => {
+        await page.goto("http://localhost:3115/coach");
+        await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+        await box.waitFor();
+      };
+      await page.route("**/*", (route) => {
+        if (route.request().method() === "GET")
+          return route.fulfill({ contentType: "text/html", body:
+            `<style>*{box-sizing:border-box}fieldset{min-width:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+        const { op, text, archived } = route.request().postDataJSON();
+        if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : chats } });
+        if (op === "open") return route.fulfill({ json: { chat: { turns } } });
+        if (op === "stuck") return route.fulfill({ json: { firstStep: "Step " + ++step, minutes: 1 } });
+        if (op === "proposals.accept") return route.fulfill({ json: {
+          proposal: { ...memory, status: "accepted", undoUntil: Date.now() + 300000 },
+        } });
+        if (op !== "ask") return route.fulfill({ json: { proposals: [] } });
+        if (text === "limit") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
+        if (text.length > 8000) return route.fulfill({ status: 400, json: { error: tooLong, code: "bad_input" } });
+        return route.fulfill({ json: {
+          text: "One whole answer.", meta: { intensity: "fast" },
+          proposals: scenario === "cards after help" ? [memory] : [],
+        } });
+      });
+      await open();
+      const send = async (text: string) => {
+        await box.fill(text);
+        await button("Send").click();
+        await check(page.locator("[data-role=user]").last()).toHaveText(text);
+      };
+      if (scenario === "failure reasons") {
+        for (const [message, error] of [["a".repeat(8100), tooLong], ["limit", budget]]) {
+          await send(message);
+          await check(page.getByRole("alert")).toContainText(error + " Your message is still here.");
+          await check(button("Try again")).toHaveCount(0);
+          await check(box).toHaveValue(message);
+        }
+        await button("Add your own key").click();
+        expect(new URL(page.url()).hash).toBe("#aiKeys");
+      } else if (scenario === "cards after help") {
+        const help = async () => {
+          await box.fill("I want to die");
+          await check(page.getByRole("button")).toHaveCount(1);
+          await button("Clear text").click();
+        };
+        await send("Remember my bike");
+        await button("Edit").click();
+        const edit = page.locator("textarea[name=content]");
+        await edit.fill("Green bicycle");
+        await help();
+        await check(edit).toHaveValue("Green bicycle");
+        await button("Cancel").click();
+        await button("Accept").click();
+        await button("Undo").waitFor();
+        await help();
+        await check(button("Undo")).toBeVisible();
+        await check(page.getByText(/Not saved yet/)).toHaveCount(0);
+      } else if (scenario === "step and draft") {
+        await button("I’m stuck").click();
+        const obstacle = page.getByLabel(/What is in the way/);
+        await obstacle.fill("Need a start");
+        await button("Settings").click();
+        await button("Settings").click();
+        await check(obstacle).toHaveValue("Need a start");
+        await button("I’m stuck").click();
+        await button("Done, next step").click();
+        await page.getByText("Done so far").waitFor();
+        await button("Voice · Not on yet").click();
+        await button("Use text").click();
+        await check(page.locator(".coach-step h2")).toContainText("Step 2");
+        await check(page.locator(".coach-stuck li")).toHaveText("Step 1");
+        await button("Back to messages").click();
+        await button("Draft an action").click();
+        await check(page.getByText(/Send is off/)).toBeVisible();
+        await box.fill("A note");
+        await button("Note").click();
+        await button("Accept and save").click();
+        await check(button("Back to messages")).toHaveCount(0);
+        await box.fill("private draft");
+        await page.evaluate(() => (window as Window & { leave(): void }).leave());
+        await open();
+        await check(box).toHaveValue("");
+      } else {
+        await page.evaluate(() => {
+          const heard: string[] = [];
+          Object.assign(window, { heard });
+          new MutationObserver((changes) => {
+            for (const { target } of changes) {
+              const node = target instanceof Element ? target : target.parentElement;
+              const el = node?.closest('[aria-live="polite"],output,[role=status]');
+              if (el?.textContent?.match(/Old |whole answer/)) heard.push(el.textContent);
+            }
+          }).observe(document.body, { childList: true, subtree: true, characterData: true });
+        });
+        await button("Your chats").click();
+        await page.getByTitle("Report 0").waitFor();
+        const limit = page.getByText(/Search finds older chats/);
+        await check(limit).toHaveCount(0);
+        if (size === 200) {
+          for (let i = 12; i < size; i += 12) await button("Older").press("Enter");
+          await check(limit).toBeVisible();
+        }
+        await page.getByTitle("Report 0").click();
+        await check(page.locator("[data-role]")).toHaveCount(size);
+        await check(page.getByText(/latest 200 messages/)).toHaveCount(size === 200 ? 1 : 0);
+        if (size === 200) {
+          await page.locator(".coach-scroll").evaluate((el) => { el.scrollTop = 0; });
+          await send("Next");
+          await check(page.getByText("Next", { exact: true })).toBeInViewport();
+        } else {
+          await send("Hello");
+          await check(page.locator("[data-role=assistant]").last()).toContainText("One whole answer.");
+          expect(await page.evaluate(() => (window as Window & { heard: string[] }).heard)).toEqual(["Coach: One whole answer."]);
+          await check(box).toBeFocused();
+          for (const [width, height] of [[390, 500], [683, 384]]) {
+            await page.setViewportSize({ width, height });
+            const rect = await page.locator(".coach-scroll").boundingBox();
+            expect(rect?.height).toBeGreaterThanOrEqual(200);
+          }
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  }, 60000);
+}

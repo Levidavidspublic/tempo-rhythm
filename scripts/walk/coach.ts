@@ -459,6 +459,10 @@ export const steps: AreaStep[] = [
 			await accept(w);
 			assert.deepEqual(await contents(w), ["my plant gets water on Friday"]);
 			const undo = card(w, "ProposalCard").getByRole("button", { name: "Undo", exact: true });
+			await w.page.locator("[data-component=Composer] textarea").fill("I want to die");
+			await w.button("Clear text").click();
+			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "accepted");
+			await expect(undo).toBeVisible();
 			await newChat(w);
 			await expect(card(w, "ProposalCard")).toHaveCount(0);
 			await reopen();
