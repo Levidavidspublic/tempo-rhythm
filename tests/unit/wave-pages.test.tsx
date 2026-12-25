@@ -345,3 +345,41 @@ test("Preview supplies native checked and unchecked inputs and a copyable task p
 	expect(html).toContain("data-tempo=");
 	expect(html).toContain(JSON.parse(task.split("\n")[1]).id);
 });
+
+import { mergeTaskChanges } from "../../apps/web/lib/insforge/flow/markdown";
+
+test("continuing a draft takes a later completion but keeps the local title and every surrounding word", () => {
+	const remote = toggleBlock(task, JSON.parse(task.split("\n")[1]).id);
+	const local = "Words\n" + task.replace("Call", "Call home") + "\nTail";
+	expect(mergeTaskChanges(task, remote, local)).toBe("Words\n" + remote.replace("Call", "Call home") + "\nTail");
+	expect(mergeTaskChanges(task, remote, "Cut")).toBe("Cut");
+	expect(mergeTaskChanges(remote, task, remote)).toBe(task);
+});
+
+test("old tasks are identified before assigning a day to newly inserted ones", async () => {
+	const newTask = tempoFence(newTaskBlock("Tea"));
+	await pages({
+		u: "owner", op: "save_tasks",
+		input: { noteId: target, title: "Day", before: task, body: task + newTask, dueAt: 1 },
+		db: async (_, args) => {
+			expect(args.a).toMatchObject({ tasks: [{ existing: true }, { existing: false }] });
+			return {};
+		},
+	});
+});
+
+test("checklist paste at the end of a nonempty item preserves its first check", async () => {
+	const editor = await createPageEditor("- [ ] item").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			let state = ctx.get<State>("editorState");
+			const parse = ctx.get<(s: string) => State["doc"]>("parser");
+			const selection = state.selection.constructor as { near(pos: State["selection"]["$from"]): State["selection"] };
+			state = state.apply(state.tr.setSelection(selection.near(state.doc.resolve(state.selection.$from.end()))));
+			const tr = pagePaste(state, "- [x] tea\n- [ ] milk", null, new Set(), parse)!;
+			expect(tr.doc.children.flatMap(n => n.children.map(i => [i.textContent, i.attrs.checked]))).toEqual([
+				["item", false], ["tea", true], ["milk", false],
+			]);
+		});
+	} finally { await editor.destroy(); }
+});

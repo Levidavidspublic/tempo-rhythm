@@ -368,6 +368,105 @@ const template = tempoFence({ type: "template", id: newTaskBlock("template").id,
 	data: { name: "Sample", tokens: [], isDefault: false, origin: "user", forPageType: "plain", status: "live", enabled: true } });
 
 const keepSteps: AreaStep[] = [
+	{
+		name: "Day editor sync",
+		async run(area) {
+			const { page, flow, rows, user, button, width } = area;
+			const title = "Day sync " + width;
+			await flow("daily-note");
+			await expect(button("Save page")).toBeEnabled();
+			await write(page.getByLabel("Inline task", { exact: true }), title);
+			await button("Insert").click();
+			await save(area);
+			const boxes = page.getByRole("checkbox", { name: title, exact: true });
+			await expect(boxes).toHaveCount(2);
+			const read = () => rows`select t.id,t.status,n.body from tasks t join page_tasks p on t.id=p.task_id
+				join notes n on n.id=p.note_id where t.user_id=${user.id} and t.title=${title}`;
+			const [first] = await read();
+			async function verify(checked: boolean) {
+				await expect.poll(async () => (await read()).map(t => [t.id,t.status])).toEqual([[first.id, checked ? "done" : "todo"]]);
+				await expect(boxes.first()).toBeChecked({ checked });
+				await expect(boxes.last()).toBeChecked({ checked });
+			}
+			await boxes.first().click();
+			await verify(true);
+			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			const editor = page.locator(".milkdown .ProseMirror");
+			await button("Text block").click();
+			await page.keyboard.type("keep words", {delay: 30});
+			await page.keyboard.press("ArrowLeft");
+			await boxes.first().click();
+			await verify(false);
+			await editor.focus();
+			await page.keyboard.type("X", {delay: 30});
+			await expect(editor).toContainText("keep wordXs");
+			await page.keyboard.press("Control+z");
+			await expect(editor).toContainText("keep words");
+			await save(area);
+			expect((await read())[0].body).toContain("keep words");
+			await editor.getByText("keep words").click();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" across tabs", {delay: 30});
+			const other = await page.context().newPage();
+			try {
+				await other.goto(new URL("/tasks", page.url()).href);
+				await other.getByRole("checkbox", { name: title, exact: true }).click();
+				await expect.poll(async () => (await read())[0].status).toBe("done");
+				await page.bringToFront();
+				await verify(true);
+				await expect(editor).toContainText("keep words across tabs");
+				await save(area);
+			} finally { await other.close(); }
+			await page.reload();
+			await verify(true);
+			expect((await read())[0].body).toContain("keep words across tabs");
+		},
+	},
+	...["undo", "same", "move", "copy"].map((kind): AreaStep => ({
+		name: "Row " + kind,
+		async run(area) {
+			const { flow, rows, user, page, width } = area;
+			const title = "Linked " + kind + width;
+			const block = newTaskBlock(title);
+			const body = "Here\n\nHello\n\n" + tempoFence(block) + "\nTail\n";
+			const [a,b] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${title},${body},1,1),(${user.id},'Destination','There',1,1) returning id`;
+			const read = async () => Array.from(await rows`select t.id,p.note_id,p.block_id from tasks t left join page_tasks p on p.task_id=t.id
+				where t.user_id=${user.id} and t.title=${title} order by t.created_at`);
+			await flow("notes/" + a.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.waitFor();
+			await save(area);
+			const [first] = await read();
+			expect(first.block_id).toBe(block.id);
+			await editor.getByText("Hello").click();
+			const press = (key: string) => page.keyboard.press(key);
+			await press("Home");
+			await press("Control+Shift+End");
+			await press(kind === "copy" ? "Control+c" : "Control+x");
+			if (kind !== "copy") {
+				await expect(editor.locator(".page-tempo")).toHaveCount(0);
+				await save(area);
+				expect((await read()).map(t => t.id)).toEqual([first.id]);
+			}
+			if (kind === "move" || kind === "copy") await flow("notes/" + b.id);
+			await editor.locator("p").first().click();
+			await press("End");
+			await press(kind === "undo" ? "Control+z" : "Control+v");
+			await expect(editor.locator(".page-tempo")).toHaveText(title);
+			await save(area);
+			await page.reload();
+			await expect(editor.locator(".page-tempo")).toHaveText(title);
+			const result = await read();
+			if (kind === "copy") {
+				expect(result).toHaveLength(2);
+				expect(result[0]).toEqual(first);
+				expect(result[1].block_id).not.toBe(block.id);
+				expect(result[1].note_id).toBe(b.id);
+			} else expect(result).toEqual([{...first, note_id: kind === "move" ? b.id : a.id}]);
+		},
+	})),
+
 	...["web", "Preview", "handle", "header", "different header", "drag template", "drag damaged", "drag header"].map((name): AreaStep => ({
 		name: "Keep " + name,
 		async run(area) {
@@ -502,7 +601,7 @@ const keepSteps: AreaStep[] = [
 		async run({ flow, page, rows, user, width }) {
 			const prefix = "Browse " + width;
 			await rows`insert into notes(user_id,title,body,created_at,updated_at)
-				select ${user.id}, ${prefix}::text || ' ' || i, 'Reading', i, i from generate_series(1,30) i`;
+				select ${user.id}, ${prefix}::text || ' ' || i, repeat('Reading ',500), i, i from generate_series(1,30) i`;
 			await flow("notes");
 			const filter = page.getByLabel("Search pages");
 			await write(filter, prefix);
@@ -514,7 +613,7 @@ const keepSteps: AreaStep[] = [
 				await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{x: box.x + box.width/2, y: box.y + box.height/2}] });
 				await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 			}
-			for (const mode of ["mouse", "keyboard", "touch"]) {
+			for (const mode of ["mouse", "keyboard", "touch", "back"]) {
 				await row.evaluate(el => el.scrollIntoView({block: "center"}));
 				await peek.focus();
 				const top = async () => (await row.boundingBox())!.y;
@@ -525,7 +624,11 @@ const keepSteps: AreaStep[] = [
 				const dialog = page.getByRole("dialog");
 				await expect(dialog).toContainText("Reading");
 				const close = dialog.getByRole("button", {name: "Close"});
-				if (mode === "touch") await tap(close);
+				if (mode === "back") {
+					await dialog.locator(".prose").last().evaluate(el => el.scrollIntoView({ block: "end" }));
+					await expect(close).toBeInViewport();
+					await page.goBack();
+				} else if (mode === "touch") await tap(close);
 				else if (mode === "keyboard") await page.keyboard.press("Escape");
 				else await close.click();
 				await expect(dialog).toHaveCount(0);
@@ -539,6 +642,46 @@ const keepSteps: AreaStep[] = [
 ];
 
 export const steps: AreaStep[] = [
+	{
+		name: "Checklist at item end",
+		async run(area) {
+			const { flow, rows, user, page } = area;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Checklist paste','- [ ] item',1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			await editor.getByText("item").click();
+			await page.keyboard.press("End");
+			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+			await page.evaluate(async () => {
+				const html = '<ul><li role="checkbox" aria-checked="true">tea</li><li><input type="checkbox">milk</li></ul><div><label><input type="checkbox" checked>toast</label></div>';
+				await navigator.clipboard.write([new ClipboardItem({"text/html": new Blob([html], {type: "text/html"})})]);
+			});
+			await page.keyboard.press("Control+v");
+			await expect(editor.locator("li p")).toHaveText(["item", "tea", "milk", "toast"]);
+			await save(area);
+			await page.reload();
+			await expect(editor.locator("li p")).toHaveText(["item", "tea", "milk", "toast"]);
+			for (const [i, checked] of [false,true,false,true].entries())
+				await expect(editor.locator("li input").nth(i)).toBeChecked({ checked });
+		},
+	},
+	{
+		name: "Template task",
+		async run({ flow, rows, user, page, button, width }) {
+			const title = "Fresh template " + width;
+			const body = tempoFence(newTaskBlock(title));
+			await rows`insert into templates(user_id,name,period_type,body,created_at,updated_at)
+				values(${user.id},${title},'none',${body},1,1)`;
+			await flow("notes/new");
+			await page.locator(".template-tile .tile-title").getByText(title).click();
+			await button("Create page").click();
+			await page.locator(".milkdown .page-tempo").waitFor();
+			expect(await rows`select t.id from tasks t join page_tasks p on t.id=p.task_id
+				join notes n on n.id=p.note_id where n.user_id=${user.id} and n.title=${title} and t.title=${title}`).toHaveLength(1);
+		},
+	},
+
 	...keepSteps,
 	...typingSteps,
 	{
@@ -623,9 +766,8 @@ export const steps: AreaStep[] = [
 			await page.keyboard.type("Water herbs", { delay: 30 });
 			await page.getByRole("checkbox", { name: "Water herbs" }).check();
 			await button("Move block 2").dragTo(button("Move block 1"));
-			await page
-				.getByLabel("Link a page")
-				.selectOption({ label: "Garden " + width });
+			await page.getByLabel("Link a page").click();
+			await page.getByRole("option", { name: "Garden " + width, exact: true }).click();
 			await button("Save page").click();
 			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
 			await page.reload();
@@ -715,7 +857,8 @@ export const steps: AreaStep[] = [
 				if (key === "Enter") await page.keyboard.press(key);
 				else await page.keyboard.type(key, { delay: 30 });
 			}
-			await page.getByLabel("Link a page").selectOption({ label: "Garden " + width });
+			await page.getByLabel("Link a page").click();
+			await page.getByRole("option", { name: "Garden " + width, exact: true }).click();
 			await write(page.getByLabel("Inline task", { exact: true }), "Call");
 			await button("Insert").click();
 			await expect(editor.getByRole("checkbox", { name: "Call" })).toBeVisible();
@@ -799,6 +942,26 @@ export const steps: AreaStep[] = [
 				await flow("notes/" + n.id);
 				await page.getByText("This item is unavailable.").waitFor();
 			}
+		},
+	},
+	{
+		name: "Oversize draft",
+		async run({ flow, rows, user, page, button }) {
+			const body = "a".repeat(270000) + "\n" + tempoFence(newTaskBlock("Long note"));
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Long note',${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			await page.getByText("Markdown source", { exact: true }).click();
+			const source = page.getByLabel("Edit the whole page");
+			await source.focus();
+			await page.keyboard.press("Control+Home");
+			await page.keyboard.type("Keep", { delay: 30 });
+			await button("Save page").click();
+			await expect(page.getByText(/^This page is too long to save in one go/)).toBeVisible();
+			expect(await source.inputValue()).toBe("Keep" + body);
+			expect((await rows`select body from notes where id=${note.id}`)[0].body).toBe(body);
+			await page.reload();
+			await expect(source).toHaveValue("Keep" + body);
 		},
 	},
 ];
