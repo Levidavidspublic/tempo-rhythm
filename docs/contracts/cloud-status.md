@@ -3,12 +3,12 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 14:35  STATE building
+UPDATED 2026-12-25 14:37  STATE building
 CREDITS 2805 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 READY  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
-  cloud/guide          abc458b4 built (Codex gpt-6.3-astra), walk guide 26 PASS 0 FAIL; final look by Opus 5.6 running  try 3 of 3
+  cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe after three tries: final look by Claude Opus 5.6 FAIL 3, faults and a way on below. Walk 26 PASS 0 FAIL
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7 after three tries: final look by Codex gpt-6.3-astra FAIL 8, faults and a way on below. Walk 96 PASS 0 FAIL
   cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS; review 1 by Opus 5.6 running  try 1 of 3
   cloud/speed          waits for the PASS of fix/tempo-fast-checks
@@ -16,6 +16,7 @@ BRANCHES
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 NEEDS AMIT none
+NEEDS THE SUPERVISING CHAT  cloud/guide: yes or no to one small new branch cloud/guide-keep from abc458b4 with four rules. (a) No more guessing what a step means: every step with a word for a password, code, PIN or card number, English or Hebrew, is shown with one fixed line from code, "Type it only on the page itself. Never tell it to me." Nothing is refused for it, and the box for the person's own words says the same. That ends 2 and 3 with less code. (b) A part of the picture that moved in the last 5 seconds never counts, which ends 1; the 60 looks stay the limit. (c) The server takes EXIF and XMP out of a picture instead of refusing it. (d) The check of dose.ts in guideWords(). A real iPhone has to be tried on the link
 NEEDS THE SUPERVISING CHAT  cloud/agents-b: yes or no to a way on. (a) A rule in the first line of the migration and of the undo: the app and its scheduler are stopped while it runs. That takes away 1, 2 and 3, and 5 after a reload. (b) One small new branch cloud/agents-b-keep from 0a953404 for 7, 8 and 6 only, three small repairs, then the check of dose.ts. 4 needs nothing. I start nothing before your yes
 NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: may cloud/speed start now? 3, 4 and 7 are gone. Left:
    new  test-suites.ts:71-77 git puts file names with Hebrew or quotes in quotation marks, so a forgotten one of these is not found any more (it was before). Repair: git ls-files -z, or -c core.quotePath=false
@@ -25,6 +26,12 @@ NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: may cloud/speed start now? 3,
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide and agents-b are not READY before its check is in guideWords() and said(); rooms-small gets a second look at the merge
 UNKNOWN why "1280 rooms: two replies and an exact change" timed out in 2 of my 3 full walks of agents-b (13:12 and 13:50). It did not come back in 16 more walks. If it shows up in your proof: the plain POST to /api/rooms at scripts/walk/rooms.ts:132 got no answer in 15 s
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
+PARKED cloud/guide abc458b4, FAIL 3
+   1  new since 799ce670, watch.ts: a video in the shared window costs looks, a person on camera 6 in 60 s and 4 in 45 s, a looping film 2 in 45 s (older version 1). A part that pauses for two samples counts as a change
+   2  new since 799ce670, asksForSecret in ops/flow/guide.ts: "Give me your password", "What is the code?", "Type your password here in the chat", and the same in Hebrew get through; 11 of 12 such steps
+   3  older: honest button steps are refused, "Click Send me a code.", also in Hebrew, because the exception only knows a label at the end of the step
+   UNKNOWN  Safari: it may put EXIF into a canvas picture, from the reviewer's memory. The server refuses EXIF, so an iPhone might send nothing at all. Only Chromium was tried here
+   What held: real browser pictures, 39 of 40 new good answers, one look for typing, scrolling, a dialog and a next page, none for a cursor, clocks and a spinner, one picture holds $0.0018 to $0.0050, no picture in a log, a table or an error, budget.ts unchanged, 47 and 184 tests, lint, typecheck
 PARKED cloud/agents-b 0a953404, FAIL 8. All four that concern the undo need requests under way at the very moment the database is changed
    1  BLOCKER  an older Resume that waits behind the migration starts a stopped agent again after its team is over: the model is called without the yes
    2  BLOCKER  an older claim of the scheduler that waits behind the migration takes the parent for a single job: a draft without the agents' results and without the two lists
@@ -41,6 +48,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+14:37 guide abc458b4 FAIL 3, its three tries are used, so it is PARKED. Seeing, answering, watching, cost and privacy held; the guard for secrets is a list of word patterns and will not get right by more patterns
 14:35 agents-b 0a953404 FAIL 8, its three tries are used, so it is PARKED. The normal way of the feature held; what is left are changes of the database while people work, and three small things
 14:29 fix/tempo-dose is not in the wave at 14:30, so the three reviews started as agreed: rooms-small and guide by Opus 5.6, agents-b by Codex gpt-6.3-astra, all in my own machine
 14:29 WALK agents-b at 0a953404: jobs, rooms, updates exit 0, 116 s, 96 PASS 0 FAIL
