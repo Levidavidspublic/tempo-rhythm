@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 23:20 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 23:55 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,13 @@ TEST LINK at df5ce24 since 23:17 (a trial: the wave of 18:39 with fix/tempo-dose
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+23:55 The wave is still 0bcdeed.
+  calendar: fix/tempo-calendar-last dcf8306 Opus PASS, all 156 calendar steps pass on the desktop. Joined with the new Today as fix/tempo-calendar-join 819f741 (one line by the lead, Grok PASS). READY, waits for Today.
+  Today: 3e3b95e FAIL 3 (Astra). The four old faults are gone; three small ones at 200 % text on very small screens (end time at midnight cut, a notice over Reload, a failure hidden behind the time form). Round 3 of 3 is running.
+  medicine safety: df5ce24 FAIL 14 (Astra). On the link with the real model: 90 of 96 pass, no medicine reached a model; one plan got the dose text, five misses were the checker's own. Round 3 of 3 is running. DECISION of the lead, to have less code: no page draft when the page or the request names a medicine (the page stays as written), and in Brain dump the sentences about medicine never go to a model, code makes the cards. Things next to a message (room messages, files, old chats) are read whole and stay out whole.
+  help panel: 84b91d4 built, Opus's second look is running. The builder wrote STUCK only because of the known evening fault of the walk. It takes the last Today and medicine heads after this.
+  TRAIN 59 (Today 3e3b95e, delete my account, the Coach, demo seed, calendar) runs on the desktop as an early check; it cannot merge, Today's review said FAIL. The five go again when round 3 of Today is through.
+  FOR THE CLOUD LEAD: guide-keep and agents-b-keep still wait for fix/tempo-dose-out.
 23:20 The wave is still 0bcdeed.
   TRAIN 57 (new menu and Today, delete my account, the Coach that claims nothing, demo seed): every technical check passed. Not merged, because Astra's look at Today 15a490a said FAIL 4: Escape on a touch screen, the time hidden behind the dock, the time form off the screen, names with a hyphen cut. Round 2 of 3 is running; the other three wait for it with a PASS.
   medicine safety: fix/tempo-dose-out 62ed616 FAIL 15, still leaning on lists of words. The rule is stricter now (df5ce24): a message that names a medicine never goes to a model, and every fixed text carries 101. Astra's second look is running. On the link with the real model so far: 67 PASS, no medicine reached a model. "Plan my day: pills, gym ..." got the text about doses instead of the one for plans: safe, not kind yet.
