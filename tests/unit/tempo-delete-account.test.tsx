@@ -82,12 +82,14 @@ async function ask(body: Input, headers: Record<string, string> = own) {
   const response = await POST(new NextRequest(`${origin}/sign-in/access`, { method: "POST", headers, body: JSON.stringify(body) }));
   return [response.status, await response.json()];
 }
+/** A yes from delete_me's own question, for the account of this session. */
+const mine = () => goneTicket(id, "own");
 const deletes = (seen: Seen[]) => seen.filter(({ road }) => road.startsWith("DELETE"));
 
 describe("a person deletes their own account", () => {
   test("the id is the session's, the server's key is used, and the answer comes after a look", async () => {
     const seen = site();
-    expect(await ask({ op: "delete_me" })).toEqual([200, { state: "deleted" }]);
+    expect(await ask({ op: "delete_me", ticket: mine() })).toEqual([200, { state: "deleted" }]);
     const work = seen.filter(({ road }) => road.includes("/rpc/") || road.startsWith("DELETE"));
     expect(work.map(({ road, body }) => body.op ?? road)).toEqual(["delete_me", DELETE, "person_here"]);
     expect(work[0].body).toEqual({ u: id, op: "delete_me", a: {} });
@@ -98,7 +100,7 @@ describe("a person deletes their own account", () => {
   test("a body that names anyone is refused whole", async () => {
     for (const extra of [{ id: other }, { id }, { userIds: [other] }, { u: other }, { email: "b@example.invalid" }]) {
       const seen = site();
-      expect(await ask({ op: "delete_me", ...extra })).toEqual([400, { error: "validation" }]);
+      expect(await ask({ op: "delete_me", ticket: mine(), ...extra })).toEqual([400, { error: "validation" }]);
       expect(deletes(seen)).toEqual([]);
     }
   });
@@ -118,7 +120,7 @@ describe("a person deletes their own account", () => {
     ];
     for (const [change, headers] of cases) {
       const seen = site(change);
-      expect((await ask({ op: "delete_me" }, headers))[0]).toBe(403);
+      expect((await ask({ op: "delete_me", ticket: mine() }, headers))[0]).toBe(403);
       expect(deletes(seen)).toEqual([]);
     }
   });
@@ -127,8 +129,73 @@ describe("a person deletes their own account", () => {
     for (const [error, status] of [["forbidden", 403], ["conflict", 409], ["approval", 403]] as const)
       for (const op of ["delete_ask", "delete_me"]) {
         const seen = site({ sql: { delete_me: () => ({ error }) as never } });
-        expect(await ask({ op })).toEqual([status, { error }]);
+        expect(await ask(op === "delete_ask" ? { op, id } : { op, ticket: mine() })).toEqual([status, { error }]);
         expect(deletes(seen)).toEqual([]);
+      }
+  });
+});
+
+describe("a yes belongs to one account", () => {
+  const refusedWith = async (body: Input, answer: unknown[], change: Parameters<typeof site>[0] = {}) => {
+    const seen = site(change);
+    expect(await ask(body)).toEqual(answer);
+    expect(deletes(seen)).toEqual([]);
+  };
+  const stale = [409, { error: "stale" }];
+  const invalid = [400, { error: "validation" }];
+
+  test("delete_me needs the ticket of delete_ask, for the account that is signed in now", async () => {
+    const good = mine();
+    await refusedWith({ op: "delete_me", ticket: goneTicket(other, "own") }, stale);
+    for (const ticket of [
+      undefined, null, "", "x", id, 7, [good], `${good}0`, `${good[0] === "A" ? "B" : "A"}${good.slice(1)}`,
+      // The other kinds are for looking, and for an admin.
+      goneTicket(id, "look"), goneTicket(id, "other"),
+      // Good for a look the whole day, and for a deletion ten minutes.
+      goneTicket(id, "own", Date.now() - 601_000),
+    ])
+      await refusedWith({ op: "delete_me", ticket }, invalid);
+    site();
+    expect((await ask({ op: "delete_me", ticket: goneTicket(id, "own", Date.now() - 500_000) }))[0]).toBe(200);
+  });
+
+  test("an admin's yes names the same person as the request", async () => {
+    const sql = { delete_person: () => ({ id: other, gone: false }) } as never;
+    await refusedWith({ op: "delete_person", id: other, ticket: goneTicket(id, "other") }, stale, { sql });
+    for (const ticket of [undefined, "x", goneTicket(other, "look"), goneTicket(other, "own"), goneTicket(other, "other", Date.now() - 601_000)])
+      await refusedWith({ op: "delete_person", id: other, ticket }, invalid, { sql });
+  });
+
+  test("the question names the account on the screen, and another session gets no ticket", async () => {
+    await refusedWith({ op: "delete_ask", id: other }, stale);
+    await refusedWith({ op: "delete_ask" }, invalid);
+    site();
+    const [status, { ticket }] = await ask({ op: "delete_ask", id });
+    expect(status).toBe(200);
+    expect(await ask({ op: "delete_me", ticket })).toEqual([200, { state: "deleted" }]);
+    const [, look] = await ask({ op: "gone_ticket" });
+    await refusedWith({ op: "delete_me", ticket: look.ticket }, invalid);
+  });
+
+  test("the session is read again directly before the DELETE", async () => {
+    const user = (who: string) => Response.json({ user: { id: who, email: "a@example.invalid", emailVerified: true } });
+    const gate = (who: string) => Response.json({ user_id: who, approval_status: "approved", is_active: true, deleted_at: null, legacy_convex_id: null });
+    // While the database says yes, another account signs in, or this one is signed out.
+    for (const [body, op] of [
+      [{ op: "delete_me", ticket: mine() }, "delete_me"],
+      [{ op: "delete_person", id: other, ticket: goneTicket(other, "other") }, "delete_person"],
+    ] as const)
+      for (const after of [other, null]) {
+        let who: string | null = id;
+        const seen = network(({ road, body: sent }) => {
+          if (road.endsWith("/sessions/current")) return who ? user(who) : Response.json({}, { status: 401 });
+          if (road.includes("/account_gate")) return gate(who ?? "");
+          if (sent.op === op) who = after;
+          return Response.json(sent.op === "person_here" ? { here: true } : { id, gone: false });
+        });
+        expect(await ask(body)).toEqual(stale);
+        expect(deletes(seen)).toEqual([]);
+        expect(seen.filter(({ road }) => road.endsWith("/sessions/current"))).toHaveLength(2);
       }
   });
 });
@@ -209,7 +276,7 @@ describe("a second try after a lost reply", () => {
   };
   test("ends as deleted, without a session and without deleting again", async () => {
     site();
-    const [, { ticket }] = await ask({ op: "delete_ask" });
+    const [, { ticket }] = await ask({ op: "delete_ask", id });
     const seen = site();
     expect(await look(ticket)).toEqual([200, { state: "deleted" }]);
     expect(seen.map(({ body }) => [body.op, body.a])).toEqual([["person_here", { id }]]);
@@ -220,12 +287,12 @@ describe("a second try after a lost reply", () => {
   });
   test("a ticket is for one account and one day, names nobody, and only this server writes it", async () => {
     const seen = site();
-    const ticket = goneTicket(id);
+    const ticket = goneTicket(id, "look");
     expect(ticket + Buffer.from(ticket, "base64url").toString("latin1")).not.toContain(id);
     for (const wrong of [
       "", "x", id, other, `${ticket}0`, `${ticket}.x`, ticket.slice(0, -1), `${ticket[0] === "A" ? "B" : "A"}${ticket.slice(1)}`,
-      ticket.slice(0, 30) + goneTicket(other).slice(30),
-      goneTicket(id, Date.now() - 86_400_001),
+      ticket.slice(0, 30) + goneTicket(other, "look").slice(30),
+      goneTicket(id, "look", Date.now() - 86_400_001),
     ])
       expect(await look(wrong)).toEqual([403, { error: "forbidden" }]);
     expect((await look(ticket, { "x-tempo-session": "" }))[0]).toBe(403);
@@ -238,7 +305,7 @@ describe("a second try after a lost reply", () => {
     for (const action of ["skills", "memory", "executor", "agents"]) {
       const request = new NextRequest(`${origin}/api/connect/${action}`, {
         method: "POST",
-        headers: { "x-tempo-session": "1", [GONE_HEADER]: goneTicket(id) },
+        headers: { "x-tempo-session": "1", [GONE_HEADER]: goneTicket(id, "look") },
       });
       const response = await connectPost(request, { params: Promise.resolve({ action }) });
       expect([response.status, await response.json()]).toEqual([403, {}]);
@@ -382,7 +449,7 @@ describe("a second try after a lost reply", () => {
     });
     browser({ delete_ask_person: asks, delete_person: ["lost"], look: ["lost"] });
     expect(await dialog.attempt(ask, ask, "expired", show)).toBe(false);
-    expect(shown).toEqual(["", "We couldn’t reach Tempo. Nothing was deleted."]);
+    expect(shown).toEqual(["", "We couldn’t reach Tempo. This request was not sent."]);
     shown.length = 0;
     const second = dialog.attempt(ask, () => held.then(ask), "expired", show);
     // The request is on its way, and nothing old stands beside it.
@@ -412,6 +479,42 @@ describe("a second try after a lost reply", () => {
     ]));
   });
 
+  test("another account in this browser gets a plain no, and only from a clear answer", async () => {
+    const other = Response.json({ error: "stale" }, { status: 409 });
+    const words = "You are signed in with another account now. Nothing was deleted by this.";
+    const shown: string[] = [];
+    const show = ({ text }: { text: string }) => void shown.push(text);
+    for (const answers of [{ delete_ask: [other] }, { delete_ask: ticketed, delete_me: [other] }]) {
+      browser(answers);
+      const ask = ownAccount(me());
+      expect(await dialog.attempt(ask, ask, "expired", show)).toBe(false);
+      expect(shown.at(-1)).toBe(words);
+      // The same when a request had left before.
+      browser({ ...answers, look: ["lost"] });
+      expect(await dialog.attempt(ask, ask.again, "expired", show)).toBe(false);
+      expect(shown.at(-1)).toBe(words);
+    }
+    for (const status of [500, 504, 408, 429, 403]) {
+      browser({ delete_ask: ticketed, delete_me: [Response.json({ error: "stale" }, { status })], look: ["lost"] });
+      expect(await ownAccount(me())()).toBe("unsure");
+    }
+  });
+
+  test("no sentence of a refusal can be read as: the account is there", async () => {
+    const shown: string[] = [];
+    for (const error of ["forbidden", "conflict", "session", "unavailable"]) {
+      browser({ delete_ask_person: [Response.json({ error }, { status: 403 })] });
+      const ask = someoneElse(me());
+      await dialog.attempt(ask, ask, "expired", ({ text }) => void shown.push(text));
+    }
+    expect(shown.filter(Boolean)).toHaveLength(4);
+    for (const text of shown.filter(Boolean)) expect(text).toEndWith("This request was not sent.");
+    const file = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/DeleteAccount.tsx"), "utf8");
+    expect(file.match(/Nothing was deleted(?! by this)/g)).toBeNull();
+    expect(file).toContain("We can no longer check from here. If you sign in and your things are still there, so is the account.");
+    expect(file).toContain("We can no longer check from here. Reload the list of people. The same address can also be a new account, if the person signed up again.");
+  });
+
   test("a ticket that ran out ends the looking, and says so", async () => {
     browser({ delete_ask: ticketed, delete_me: ["lost"], look: ["lost"] });
     const ask = ownAccount(me());
@@ -428,7 +531,7 @@ describe("a second try after a lost reply", () => {
       const who = me();
       browser({ delete_ask: ticketed, delete_me: ["lost"], look: ["lost"] });
       expect(await ownAccount(who)()).toBe("unsure");
-      expect([...notes.keys()].sort()).toEqual([`tempo:deleting:${who}`, `tempo:gone-ticket:${who}`]);
+      expect([...notes.keys()].sort()).toEqual([`tempo:deleting:${who}`, `tempo:gone-ticket:${who}`, "tempo:own-ticket"]);
       expect(notes.get(`tempo:deleting:${who}`)).toBe("1");
       expect([ownAccount(who).open(), ownAccount(me()).open(), someoneElse(me()).open()]).toEqual([true, false, false]);
       browser({ look: [Response.json({ state: "deleted" })] });
@@ -463,6 +566,15 @@ describe("a second try after a lost reply", () => {
       browser({ look: [Response.json({ state: "deleted" })] });
       await clearIfGone(() => [store]);
       expect(notes.size).toBe(0);
+      // Without that ticket the one of an own deletion does. One for somebody else never does.
+      for (const [make, ask, send, left] of [[ownAccount, "delete_ask", "delete_me", false], [someoneElse, "delete_ask_person", "delete_person", true]] as const) {
+        notes.set("tempo:flow:tab:v1", "Unsent words");
+        browser({ [ask]: ticketed, [send]: ["lost"], look: ["lost"] });
+        expect(await make(me())()).toBe("unsure");
+        browser({ look: [Response.json({ state: "deleted" })] });
+        await clearIfGone(() => [store]);
+        expect(notes.has("tempo:flow:tab:v1")).toBe(left);
+      }
     } finally {
       Reflect.deleteProperty(globalThis, "sessionStorage");
     }
@@ -490,10 +602,10 @@ describe("a second try after a lost reply", () => {
 
 test("an admin deletes the one the database allowed, and someone who is gone already is deleted", async () => {
   let seen = site({ sql: { delete_person: () => ({ id: other, gone: false }) } as never });
-  expect(await ask({ op: "delete_person", id: other })).toEqual([200, { state: "deleted" }]);
+  expect(await ask({ op: "delete_person", id: other, ticket: goneTicket(other, "other") })).toEqual([200, { state: "deleted" }]);
   expect(deletes(seen).map(({ body }) => body)).toEqual([{ userIds: [other] }]);
   seen = site({ sql: { delete_person: () => ({ id: other, gone: true }) } as never });
-  expect(await ask({ op: "delete_person", id: other })).toEqual([200, { state: "deleted" }]);
+  expect(await ask({ op: "delete_person", id: other, ticket: goneTicket(other, "other") })).toEqual([200, { state: "deleted" }]);
   expect(deletes(seen)).toEqual([]);
   seen = site({ sql: { delete_person: () => ({ error: "forbidden" }) } as never });
   expect((await ask({ op: "delete_person", id: other }))[0]).toBe(403);

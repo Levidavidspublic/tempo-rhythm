@@ -12,6 +12,7 @@ import { aiEnv, DAILY_USD, FAKE_MODEL, hasRealModel, KEY_NAME, proveBudget, REAL
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { POST as accessPost } from "../../apps/web/app/sign-in/access/route";
 import { signInAgentAccount } from "../../apps/web/lib/access/agent";
+import { ownAccount } from "../../apps/web/lib/access/gone";
 import { makeInsforgeOtpActions } from "../../apps/web/lib/insforge/otp";
 import { betaProxy } from "../../apps/web/proxy";
 import { addressOf, migrate, pendingMigrations, seed, startPostgres, stopPostgres } from "../../scripts/link/database";
@@ -751,13 +752,60 @@ describe("people who are new, on a real database", () => {
     // The way the app does it: the person's own session, and the link's answer read back.
     const old = leaver.token();
     expect(await leaver.access("delete_me", { id: crypto.randomUUID() })).toMatchObject({ status: 400 });
-    expect(await leaver.access("delete_me")).toEqual({ status: 200, data: { state: "deleted" } });
+    expect(await leaver.access("delete_me")).toMatchObject({ status: 400 });
+    const { data } = await leaver.access("delete_ask", { id });
+    expect(await leaver.access("delete_me", { ticket: data.ticket })).toEqual({ status: 200, data: { state: "deleted" } });
     for (const table of ["auth.users where id", "public.tasks where user_id", "link.sessions where user_id"])
       expect((await link.db.unsafe(`select 1 from ${table} = $1`, [id])).length).toBe(0);
     expect(await others()).toBe(before);
     expect((await call(link, "/api/auth/sessions/current", undefined, old, "GET")).status).toBe(401);
     // Twice is no fault.
     expect(await remove({ userIds: [id] }, service)).toBe(200);
+  }, 60_000);
+
+  test("a yes given as one person never deletes the one who signs in after", async () => {
+    const people = await Promise.all(
+      ["yes-a", "yes-b"].map(async (name) => {
+        const email = `${name}@example.invalid`;
+        const browser = visitor();
+        expect(await browser.code(link, email)).toEqual({ status: "verified" });
+        const [{ id }] = await link.db`update public.account_gate g set approval_status = 'approved' from auth.users u where u.id = g.user_id and u.email = ${email} returning u.id`;
+        return { id: id as string, browser };
+      })
+    );
+    const [a, b] = people as [(typeof people)[0], (typeof people)[0]];
+    const here = async () => (await link.db`select id from auth.users where id in (${a.id}, ${b.id})`).length;
+    // One browser. Its page still shows A, and asks as whoever is signed in at that moment.
+    let signedIn = a;
+    let switchAfter = "";
+    const outside = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        if (typeof input !== "string" || !input.startsWith("/")) return outside(input, init);
+        if (input !== "/api/flow/access") return Response.json({}, { status: 503 });
+        const { op, ...rest } = JSON.parse(String(init?.body));
+        const { status, data } = await signedIn.browser.access(op, rest);
+        if (op === switchAfter) signedIn = b;
+        return Response.json(data, { status });
+      },
+      { preconnect: realFetch.preconnect }
+    ) as typeof fetch;
+    try {
+      const confirmed = ownAccount(a.id);
+      // The answer to A's question arrives when B is signed in already.
+      switchAfter = "delete_ask";
+      expect(await confirmed()).toBe("switched");
+      expect(await here()).toBe(2);
+      // "Delete again" on A's page, as B: the new question is refused too.
+      expect(await confirmed.again()).toBe("switched");
+      expect(await here()).toBe(2);
+      signedIn = a;
+      switchAfter = "";
+      expect(await confirmed.again()).toBe("deleted");
+      expect((await link.db`select id from auth.users where id in (${a.id}, ${b.id})`).map(({ id }: { id: string }) => id)).toEqual([b.id]);
+    } finally {
+      globalThis.fetch = outside;
+    }
   }, 60_000);
 
   test("a start on data from the old link keeps every row, session and account", async () => {

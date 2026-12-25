@@ -1,6 +1,6 @@
 // The browser's side of deleting an account: asking, telling the other tabs, and leaving nothing behind here.
 import { LANG_STORAGE_KEY } from "../i18n";
-import { fail } from "../insforge/flow/contract";
+import { fail, reason } from "../insforge/flow/contract";
 import { currentPush } from "../reach/browser";
 import { TEXT_SIZE_STORAGE_KEY } from "../settings/textSize";
 import { DYSLEXIA_STORAGE_KEY, THEME_STORAGE_KEY } from "../theme-script";
@@ -10,6 +10,15 @@ import { callAccess, GONE_HEADER, type Gone } from "./client";
 const patient = Object.assign(
   (url: Parameters<typeof fetch>[0], init?: RequestInit) =>
     fetch(url, { ...init, signal: AbortSignal.timeout(60_000) }),
+  { preconnect: () => {} }
+) as typeof fetch;
+
+/** For the request that deletes: a no counts only with the status of a no. Whatever a gateway puts in its place is unclear. */
+const strict = Object.assign(
+  async (...sent: Parameters<typeof fetch>) => {
+    const answer = await patient(...sent);
+    return answer.ok || answer.status === 409 ? answer : new Response(null, { status: 503 });
+  },
   { preconnect: () => {} }
 ) as typeof fetch;
 
@@ -62,7 +71,11 @@ async function look(ticket: string): Promise<Gone> {
  * the request goes, stays through a new drawing and a reload, and only a look that finds the account gone takes it away.
  * It throws only while the bit is not set: then nothing was deleted. After that, whatever comes back, a look decides.
  */
-function deletion(id: string, ask: () => Promise<{ ticket?: string }>, send: () => Promise<{ state: Gone }>) {
+function deletion(
+  id: string,
+  ask: () => Promise<{ ticket?: string }>,
+  send: (ticket: string) => Promise<{ state: Gone }>
+) {
   const sent = `tempo:deleting:${id}`;
   const pass = `tempo:gone-ticket:${id}`;
   const open = () => notes.read(sent) !== null;
@@ -70,36 +83,46 @@ function deletion(id: string, ask: () => Promise<{ ticket?: string }>, send: () 
   async function find(): Promise<Gone> {
     const ticket = notes.read(pass);
     const state = ticket ? await look(ticket) : "expired";
-    if (state === "deleted") notes.drop(sent, pass);
+    if (state === "deleted") notes.drop(sent, pass, ...(ownTicket().id === id ? [OWN] : []));
     if (state === "expired") notes.drop(pass);
     return state;
   }
   /** Asks for it, also when it was asked for before: twice does no harm. */
   async function again(): Promise<Gone> {
+    let ticket: string;
     try {
-      const { ticket } = await ask();
-      if (!ticket) return fail("unavailable");
+      ticket = (await ask()).ticket || fail("unavailable");
       notes.write(pass, ticket);
     } catch (error) {
+      if (reason(error) === "stale") return "switched";
       if (open()) return find();
       throw error;
     }
     notes.write(sent, "1");
-    const state = await send().then((answer) => answer.state, () => null);
+    const state = await send(ticket).then(
+      (answer) => answer.state,
+      (error) => (reason(error) === "stale" ? "switched" : null)
+    );
+    if (state === "switched") return state;
     if (state !== "deleted") return find();
-    notes.drop(sent, pass);
+    notes.drop(sent, pass, ...(ownTicket().id === id ? [OWN] : []));
     return state;
   }
   return Object.assign(() => (open() ? find() : again()), { again, open, canLook });
 }
 export type Deletion = ReturnType<typeof deletion>;
 
-/** The account of whoever is signed in here. The id is for this tab's notes only: the server reads the session. */
+/** The account this screen shows. The server gives a ticket only while that is who is signed in, and deletes only with it. */
 export const ownAccount = (uid: string) =>
   deletion(
     uid,
-    () => callAccess("delete_ask", {}, patient),
-    () => callAccess("delete_me", {}, patient)
+    async () => {
+      const out = await callAccess<{ ticket?: string }>("delete_ask", { id: uid }, patient);
+      // It also does for the look on the sign-in page, when the tab has no other one.
+      if (out.ticket && ownTicket().id !== uid) notes.write(OWN, JSON.stringify({ id: uid, ticket: out.ticket, at: Date.now() }));
+      return out;
+    },
+    (ticket) => callAccess("delete_me", { ticket }, strict)
   );
 
 /** For an admin. */
@@ -107,7 +130,7 @@ export const someoneElse = (id: string) =>
   deletion(
     id,
     () => callAccess("delete_ask_person", { id }, patient),
-    () => callAccess("delete_person", { id }, patient)
+    (ticket) => callAccess("delete_person", { id, ticket }, strict)
   );
 
 /** The ticket of whoever is signed in in this tab. There is only one, so nobody is taken for the person before. */

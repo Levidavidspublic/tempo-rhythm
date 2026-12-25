@@ -15,13 +15,15 @@ import { type FailureCode, reason } from "@/lib/insforge/flow/contract";
 import { Brand, useZenTheme } from "./Zen";
 import { Button, useFlow } from "./ui";
 
-/** Refusals before a request left. Then nothing was deleted, and that is sure. */
+/** Refusals before a request left. They speak of this try only: another tab can have deleted the account already. */
 const refusals: Partial<Record<FailureCode, string>> = {
-  forbidden: "Only the admin can delete this account. Nothing was deleted.",
-  conflict: "This is the only admin account, so it can’t be deleted. Nothing was deleted.",
+  forbidden: "Only the admin can delete this account. This request was not sent.",
+  conflict: "This is the only admin account, so it can’t be deleted. This request was not sent.",
 };
 const unsure = "We could not confirm it yet. The account may be gone already.";
 const here = "The account is still here at this moment. It can take a little longer. You can look again, or delete again.";
+
+const switched = "You are signed in with another account now. Nothing was deleted by this.";
 
 /** What stands under the question. `end`: there is nothing left to try. */
 type Said = { text: string; end?: boolean };
@@ -31,12 +33,12 @@ export async function attempt(op: Deletion, how: () => Promise<Gone>, expired: s
   try {
     const state = await how();
     if (state === "deleted") return true;
-    show({ text: state === "here" ? here : state === "expired" ? expired : unsure });
+    show({ text: state === "here" ? here : state === "expired" ? expired : state === "switched" ? switched : unsure });
   } catch (error) {
     // Only a try that sent nothing throws. To be sure, the one bit has the last word.
     const refusal = refusals[reason(error)];
     if (op.open()) show({ text: unsure });
-    else show({ text: refusal ?? "We couldn’t reach Tempo. Nothing was deleted.", end: !!refusal });
+    else show({ text: refusal ?? "We couldn’t reach Tempo. This request was not sent.", end: !!refusal });
   }
   return false;
 }
@@ -137,7 +139,7 @@ export function DeleteAccount() {
         keep="Keep my account"
         go="Delete my account"
         ask={ownAccount(uid)}
-        expired="We can no longer check from here. Sign in again: if you can, the account is still there."
+        expired="We can no longer check from here. If you sign in and your things are still there, so is the account."
         done={() => announceGone(uid)}
       >
         <p>
@@ -168,7 +170,7 @@ export function DeletePerson({
       keep="Keep the account"
       go="Delete the account"
       ask={someoneElse(id)}
-      expired="We can no longer check from here. Reload the list of people: if this person is still in it, the account is still there."
+      expired="We can no longer check from here. Reload the list of people. The same address can also be a new account, if the person signed up again."
       done={() => {
         void done().then(() => document.getElementById("access-people")?.focus());
       }}
