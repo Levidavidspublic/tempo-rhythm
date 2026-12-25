@@ -85,6 +85,7 @@ export const steps: AreaStep[] = [
 			await w.button("I’m stuck").click();
 			await w.page.getByRole("combobox", { name: "Which task?" }).click();
 			await w.page.getByRole("option", { name: title(w), exact: true }).click();
+			await expect(w.page.getByLabel("Which task?")).toHaveText(title(w));
 			await w.button("I’m stuck").click();
 			assert(await step(w));
 			await fits(w);
