@@ -623,6 +623,31 @@ export const steps: AreaStep[] = [
       assert.equal(saved[0].due_at, null);
     },
   },
+  {
+    name: "Dates aligns controls with and without a deadline",
+    needs: ["quick add writes one task with its day"],
+    async run(walk) {
+      const { page, width, user, rows } = walk;
+      const title = "Retry " + width;
+      await rows`update tasks set due_at=${Date.now()} where user_id=${user.id} and title=${title}`;
+      try {
+        await openProject(walk, "Kitchen " + width);
+        await page.getByRole("tab", { name: "Dates" }).click();
+        const dated = page.locator(".projects-dates").filter({ hasText: title });
+        const plain = page.locator(".projects-dates").filter({ hasText: "Buy tape " + width });
+        await expect(dated.getByRole("button", { name: "Clear date" })).toBeVisible();
+        await expect(plain.getByRole("button", { name: "Clear date" })).toHaveCount(0);
+        for (const name of [/Tomorrow/, /Must be done by/]) {
+          const a = await dated.getByRole("button", { name }).boundingBox();
+          const b = await plain.getByRole("button", { name }).boundingBox();
+          assert.ok(a && b);
+          assert.equal(a.x, b.x);
+        }
+      } finally {
+        await rows`update tasks set due_at=null where user_id=${user.id} and title=${title}`;
+      }
+    },
+  },
   ...quickSteps(false),
   ...quickSteps(true),
   {
