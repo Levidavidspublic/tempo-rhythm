@@ -17,6 +17,23 @@ import { RoomComposer } from "./RoomComposer";
 
 export const POLL_MS = 2000;
 
+// Approval and receipt are separate system messages with the same change ID.
+export function roomReceipts(messages: RoomMessage[], now: number) {
+  const open = new Map<string, RoomMessage>();
+  for (const m of messages) {
+    const id = (m.artifact as { changeId?: string } | null)?.changeId;
+    if (m.sender_kind !== "system" || !id) continue;
+    if (m.body.startsWith("Approved · ")) open.set(id, m);
+    else open.delete(id); // Both confirmation and failure end the wait.
+  }
+  const late = new Set([...open.values()].filter((m) => now - Date.parse(m.created_at) >= 60_000));
+  const note = "\nNo confirmation yet. Check the app before trying again.";
+  return {
+    waiting: open.size > late.size,
+    messages: late.size ? messages.map((m) => late.has(m) ? { ...m, body: m.body + note } : m) : messages,
+  };
+}
+
 export type RoomInfo = {
   id: string;
   title: string;
@@ -232,13 +249,20 @@ export function RoomScreen({ id }: { id: string }) {
     };
   }, [load]);
 
-  const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
+  const { decide, busyOf, outcomeOf } = useDecisions(() => void load());
+  const deciding = data?.approvals.some((item) => busyOf(item));
+  const [now, setNow] = useState(Date.now);
+  const { waiting, messages } = roomReceipts(data?.messages ?? [], now);
   const working = data?.agents.some((a) => statusOf(a.status) === "working") ?? false;
   useEffect(() => {
-    if (!busy && !working && !anyBusy) return;
-    const timer = setInterval(() => void load(), POLL_MS);
+    if (!busy && !working && !deciding && !waiting) return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      if (waiting) setNow(Date.now());
+      void load();
+    }, POLL_MS);
     return () => clearInterval(timer);
-  }, [busy, working, anyBusy, load]);
+  }, [busy, working, deciding, waiting, load]);
 
   const pendingSend = useRef<{ room: string; body: string; requestId: string; edited: boolean } | null>(null);
   // Seeing the message clears the warning. A retry still needs the same ID.
@@ -335,7 +359,7 @@ export function RoomScreen({ id }: { id: string }) {
       onSaved={() => void load()}
       room={data.room}
       agents={data.agents}
-      messages={data.messages}
+      messages={messages}
       stopping={stopping}
       busy={busy}
       error={error}
