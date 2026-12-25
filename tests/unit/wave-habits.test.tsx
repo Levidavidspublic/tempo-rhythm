@@ -4,7 +4,10 @@ import { betaProxy } from "../../apps/web/proxy";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { Progress, Week } from "../../apps/web/components/habits/History";
-import { action, countLabel, type Habit, visible, anchor, parts } from "../../apps/web/lib/habits/model";
+import { action, countLabel, type Habit, visible, anchor, parts, canGoOn, keepsDay } from "../../apps/web/lib/habits/model";
+import { recall, touch } from "../../apps/web/lib/habits/recent";
+import { HabitAction } from "../../apps/web/components/habits/HabitAction";
+import { Context, type View } from "../../apps/web/components/flow/ui";
 import { habits } from "../../apps/web/lib/server/ops/flow/habits";
 import { shift } from "../../apps/web/lib/insforge/flow/dates";
 
@@ -109,4 +112,62 @@ test("one day and one glass are singular on the row and in spoken history", () =
   const one = {...water, history:{[day]:{count:1,done:false}}};
   expect(countLabel({...one,amount:1},day)).toBe("1 of 1 glass");
   expect(renderToStaticMarkup(h(Week,{habit:one,day,start:1}))).toContain("1 glass<");
+});
+
+const actions = (habit: Habit) => renderToStaticMarkup(h(Context.Provider, { value: {} as View },
+  h(HabitAction, { habit, day, record: () => {} })));
+const names = (html: string) => [...html.matchAll(/aria-label="([^"]+)"/g)].map(m => m[1]);
+
+test("a goal made larger on a done day can go on, keeps Undo and does not contradict itself", () => {
+  const raised = { ...water, amount: 3, history: { [day]: { count: 1, done: true } } };
+  expect(canGoOn(raised, day)).toBe(true);
+  expect(countLabel(raised, day)).toBe("Done · 1 glass · The goal is now 3");
+  expect(names(actions(raised))).toEqual(["Water Undo", "Water + 1"]);
+  expect(names(actions({ ...raised, unit: "minutes" }))).toEqual(["Water Undo", "Water Start"]);
+  const reached = { ...raised, history: { [day]: { count: 3, done: true } } };
+  expect(canGoOn(reached, day)).toBe(false);
+  expect(countLabel(reached, day)).toBe("3 of 3 glasses · Done");
+  expect(names(actions(reached))).toEqual(["Water Undo"]);
+  const single = { ...old, history: { [day]: { count: 1, done: true } } };
+  expect(countLabel(single, day)).toBe("Done");
+  expect(names(actions(single))).toEqual(["Read Undo"]);
+  expect(names(actions(water))).toEqual(["Water Undo", "Water + 1"]);
+  expect(names(actions(old))).toEqual(["Read Did it"]);
+});
+
+test("saving a past day as it stands changes nothing, except a tick it has earned by now", () => {
+  const past = "2028-02-28";
+  const at = (count: number, done: boolean): Habit => ({ ...water, amount: 3, history: { [past]: { count, done } } });
+  expect(keepsDay(at(1, true), past, 1)).toBe(true);
+  expect(keepsDay(at(1, false), past, 1)).toBe(true);
+  expect(keepsDay(at(1, true), past, 2)).toBe(false);
+  expect(keepsDay({ ...water, history: {} }, past, 0)).toBe(true);
+  // The goal was made smaller: the same amount now earns its tick.
+  expect(keepsDay(at(3, false), past, 3)).toBe(false);
+});
+
+test("a small day shows one habit: the one just made or touched, then the choice, then the first", () => {
+  const all = [old, water];
+  for (const mood of [1, 2]) {
+    expect(visible(all, mood, null, "b")).toEqual([water]);
+    expect(visible(all, mood, "a", "b")).toEqual([water]);
+    expect(visible(all, mood, "b", null)).toEqual([water]);
+    expect(visible(all, mood, null, "gone")).toEqual([old]);
+  }
+  expect(visible(all, 3, "a", "b")).toEqual([old]);
+  expect(visible(all, 4, null, "b")).toEqual(all);
+});
+
+test("what was just touched lasts for this person, this day and until another choice", () => {
+  const map = new Map<string, string>();
+  const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+  const now = { day, seen: null };
+  touch(store, "owner", now, "b");
+  expect(recall(store, "owner", now)).toBe("b");
+  expect(recall(store, "other", now)).toBeNull();
+  expect(recall(store, "owner", { ...now, day: shift(day, 1) })).toBeNull();
+  expect(recall(store, "owner", { ...now, seen: "choice" })).toBeNull();
+  map.forEach((_, k) => map.set(k, "not json"));
+  expect(recall(store, "owner", now)).toBeNull();
+  expect(recall(null, "owner", now)).toBeNull();
 });
