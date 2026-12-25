@@ -3,12 +3,12 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:42  STATE building
+UPDATED 2026-12-25 12:43  STATE building
 CREDITS 41639 plan left (853 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
   cloud/capture-small  507e4544 review FAIL 5 (Opus 5.6), repair running (Codex gpt-6.3-astra)  try 2 of 3
-  cloud/guide          e16c74ad built, fake model only (Codex gpt-6.3-astra), Opus 5.6 review running  try 1 of 3
+  cloud/guide          e16c74ad review FAIL 4 (Opus 5.6), repair and the real model running (Codex gpt-6.3-astra)  try 2 of 3
   cloud/agents-b       building the smallest cut (Opus 5.6; Codex reviews)  report 86595f9a  try 1 of 3
   cloud/rooms-small    building (Codex gpt-6.3-astra; Opus 5.6 reviews)  from ebb96428  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
@@ -16,13 +16,16 @@ BRANCHES
 READY none
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT  one migration for cloud/habits-small, no number is in its row (proposal 20261227120000_habits-keep-tick.sql with its undo): in flow_habits, done_after := coalesce(done_after, n>=target or (tick.id is not null and n>=before_count)). Without it "+ 1" on a day that was done under a smaller goal takes the tick away until the new goal is reached. The screen says so, and Undo brings it back
-UNKNOWN none
+UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
   changed  apps/web/lib/server/ops/flow/jobs.ts, apps/web/lib/ai/fakes/jobs.ts, apps/web/components/flow/Jobs.tsx (as few lines as possible), apps/web/components/flow/areas/jobs.css, scripts/walk/jobs.ts (steps added), docs/specs/tempo-wave/agents-b.md
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:43 guide e16c74ad: Opus 5.6 FAIL 4: a blinking cursor gave 11 calls in 20 s and the step vanished; a shown step was sent as done; 1920x1080 became 960x540; a lost connection ended the sharing. Privacy, rights, limits and bad pictures held. Second try started with provider.ts for pictures (section 8)
+12:43 READ the page of DeepSeek-V4.1-Flash-1214 on deepinfra.com: "takes text and images as input". budget.ts needs no change: it holds back one token for each byte before the call and books the real count after it
+12:43 DECISION guide: a picture is sent once, no retry and no second provider. A picture that a person picks on the phone counts as the person's own act, without a sharing
 12:42 habits-small built at bf95c7dd: wave-habits 9 to 13 tests, habits walk 28 PASS 0 FAIL (the builder's own numbers), nine files, all in its row. Point 1 cause proved: a size container inside a fieldset goes empty in Chromium 151, list height 436 to 0, not in 156. Codex review started
 12:42 NOTE for the lead on the server: coach.css:23 and today.css:53 use size containers too, whether they collapse is not tested. On a small day Today shows no habits at all (Today.tsx:87)
 12:37 Read section 8 of cloudroom.md (ebb96428). Started the review of fix/tempo-fast-checks and cloud/rooms-small. The picture in provider.ts goes to the guide's builder together with its review, as one second try. Six awake, the limit
