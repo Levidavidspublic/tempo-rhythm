@@ -97,17 +97,61 @@ const looks = [
   ["quiet-button", "ghost", ""],
   ["text", "ghost", "justify-start px-1.5 text-start font-normal"],
 ] as const;
-export function Button({ className, ...props }: ComponentProps<"button">) {
+function disabledHint({ children, "aria-label": label }: ComponentProps<"button">) {
+  const name = label ?? (typeof children === "string" ? children : "");
+  if (name.startsWith("Remove step")) return "Keep at least one step.";
+  if (name.startsWith("Mood ")) return "Finish editing the plan first.";
+  switch (name) {
+    case "Add a step":
+      return "This list has reached 100 steps.";
+    case "Mark all as read":
+      return "Everything is read.";
+    case "Enable":
+      return "Accept a phrase first.";
+    case "Plan tasks":
+    case "Note":
+    case "Template":
+      return "Draft an action first.";
+    case "Review tasks":
+    case "Sort it for me":
+      return "Enter text and finish any current review first.";
+    case "Forget all":
+      return "No memories to forget.";
+    default:
+      return "Unavailable in this step.";
+  }
+}
+export function Button({
+  className,
+  disabledReason,
+  ...props
+}: ComponentProps<"button"> & {
+  disabledReason?: string;
+}) {
+  const hint = useId();
+  const reason = props.disabled
+    ? (disabledReason ?? props.title ?? disabledHint(props))
+    : undefined;
   const words = className?.split(/\s+/) ?? [];
   const [, variant, more] = looks.find(([word]) => words.includes(word)) ?? ["", "outline", ""];
   return (
-    <ButtonPart
-      type="button"
-      variant={variant}
-      size="touch"
-      className={cn(more, className)}
-      {...props}
-    />
+    <>
+      <ButtonPart
+        type="button"
+        variant={variant}
+        size="touch"
+        className={cn(more, className)}
+        {...props}
+        aria-describedby={
+          [props["aria-describedby"], reason && hint].filter(Boolean).join(" ") || undefined
+        }
+      />
+      {reason && (
+        <small id={hint} className="quiet">
+          {reason}
+        </small>
+      )}
+    </>
   );
 }
 export function To({
@@ -161,9 +205,7 @@ export function Empty({
   return (
     <EmptyPart>
       <EmptyHeader>
-        <EmptyDescription>
-          {children ?? "What you add will show up here."}
-        </EmptyDescription>
+        <EmptyDescription>{children ?? "What you add will show up here."}</EmptyDescription>
       </EmptyHeader>
       {action && (
         <EmptyContent>
@@ -399,7 +441,8 @@ function wayBack() {
         return true;
       }
       // Off, and no save runs: the page asks for a reload first, and says so.
-      if (fields?.getAttribute("aria-busy") !== "false" || !fields.matches(":disabled")) return false;
+      if (fields?.getAttribute("aria-busy") !== "false" || !fields.matches(":disabled"))
+        return false;
     } else {
       const next = later
         .filter((el) => el.isConnected)

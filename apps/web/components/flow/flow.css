@@ -11,8 +11,6 @@
   --tp-font-sans: "Source Sans 3", "Assistant", system-ui, sans-serif;
   --tp-font-mono: var(--font-ibm-mono), "Assistant", monospace;
   --tp-danger: var(--tp-ink);
-  --tp-shadow-card: 0 1px 2px rgb(27 25 22 / 5%), 0 4px 10px -8px rgb(27 25 22 / 16%);
-  --tp-shadow-lift: 0 2px 4px rgb(27 25 22 / 6%), 0 12px 28px -14px rgb(27 25 22 / 24%);
   --light: radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 55%), transparent 60%);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --gap: 16px;
@@ -35,8 +33,8 @@
   --tp-sunken: rgb(14 18 24);
   --tp-hover: rgb(35 43 55);
   --tp-ink: rgb(242 236 226);
-  --tp-ink-muted: rgb(181 172 159);
-  --tp-ink-subtle: rgb(158 149 136);
+  --tp-ink-muted: rgb(196 188 176);
+  --tp-ink-subtle: rgb(192 183 170);
   --tp-line: rgb(56 51 45);
   --tp-line-strong: rgb(92 85 76);
   --tp-line-control: rgb(127 118 105);
@@ -60,7 +58,7 @@
 }
 .tf {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 222px minmax(0, 1fr);
   align-items: start;
   min-height: 100dvh;
   background: var(--tp-ground);
@@ -462,61 +460,47 @@
 .tf .mascot[data-pose="leaning"] {
   background-image: url("./art/mascot-leaning.svg");
 }
-.tf .rail {
-  display: flex;
-  flex-direction: column;
-  position: sticky;
-  top: 0;
+ .tf .rail {
   height: 100dvh;
   overflow: auto;
-  gap: 16px;
-  border-inline-end: 1px solid var(--tp-line);
-  padding: 16px;
-  background: color-mix(in srgb, var(--tp-ground) 55%, transparent);
+  padding: 16px 14px;
 }
-.tf .rail .brand {
-  min-height: 32px;
+.tf .rail [data-slot="sidebar-wrapper"] {
+  min-height: 100%;
 }
-.tf .rail .jump {
-  font-size: 0.88em;
-  justify-content: flex-start;
-  font-weight: 400;
-  color: var(--tp-ink-muted);
-  background: var(--tp-paper);
-  border-color: var(--tp-line);
-  padding-inline: 10px;
-  flex: none;
+.tf .rail [data-slot="sidebar"] {
+  width: 100%;
+  height: auto;
+  gap: 20px;
+  background: transparent;
+  color: var(--tp-ink);
 }
-.tf kbd {
-  margin-inline-start: auto;
-  font-size: 0.87em;
-  white-space: nowrap;
-}
-.tf .rail nav {
-  gap: 8px;
-}
-.tf .rail nav:last-child {
-  margin-block-start: auto;
-  border-top: 1px solid var(--tp-line);
-  padding-block-start: 12px;
-}
-.tf .rail nav button {
-  font-size: 0.88em;
-  justify-content: flex-start;
+.tf .rail .line { justify-content: space-between; gap: 0; }
+.tf .rail button { min-height: 36px; padding: 5px 12px; }
+.tf .rail .fold { padding: 5px; min-width: 32px; }
+.tf .rail nav { gap: 2px; }
+.tf .rail nav:last-child { margin-top: auto; }
+.tf .rail :is(nav button, .jump) {
+  font-size: 1rem;
+  justify-content: start;
+  gap: 11px;
   font-weight: 400;
   color: var(--tp-ink-muted);
   border: 0;
-  border-radius: 6px;
-  padding-inline: 12px;
+  border-radius: 7px;
   text-align: start;
 }
+.tf .rail button.jump { gap: 7px; padding-inline: 8px; }
+.tf .rail kbd { font-size: .9375rem; margin-inline-start: auto; white-space: nowrap; }
 .tf .rail nav button[aria-current="page"] {
   font-weight: 600;
-  color: var(--tp-accent);
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  box-shadow: var(--tp-shadow-card);
 }
-.tf .rail .eyebrow {
-  padding-inline: 12px;
-}
+.tf .rail[data-folded="true"] :is(button span, .brand, kbd) { display: none; }
+.tf .rail[data-folded="true"] :is(button, .line) { justify-content: center; }
+.tf .phone-find { display: none; }
 .tf .topbar,
 .tf .dock {
   position: sticky;
@@ -863,12 +847,12 @@
     grid-template-rows: minmax(0, 1fr) auto;
     align-items: stretch;
   }
-  .tf:not(.auth) > main {
+  .tf:not(.auth) main {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }
-  .tf:not(.auth) > main > .content {
+  .tf:not(.auth) main > .content {
     min-height: 0;
     overflow-y: auto;
     scroll-padding-block: 12px;
@@ -1508,4 +1492,133 @@
   align-items: center;
   min-height: 44px;
   white-space: nowrap;
+}
+
+/* The desk stays still. Each sheet has its own reading position. */
+.tf:not(.auth) {
+  height: 100dvh;
+  box-shadow: var(--tp-shadow-desk);
+}
+.tf:not(.auth)::after { background: var(--light); }
+.tf:not(.auth)::before { background: url("./art/paper.svg"); }
+.tf:not(.auth) main {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+}
+.tf:not(.auth) .topbar {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  min-height: 56px;
+  padding-block: 4px;
+}
+.tf:not(.auth) :is(.content, .side-coach) {
+  height: auto;
+  min-height: 0;
+  overflow: auto;
+  scroll-padding: 14px;
+  width: auto;
+  max-width: none;
+  margin: 0 18px 18px 4px;
+  padding: clamp(20px, 3vw, 42px);
+  border-radius: 18px;
+  border: 1px solid var(--tp-line);
+  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+  background: var(--tp-paper);
+  box-shadow: var(--tp-shadow-sheet);
+}
+.tf .side-coach {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.tf:not(.auth) .side-coach {
+  height: calc(100% - 74px);
+  margin-top: 56px;
+  padding: 18px;
+}
+.tf .side-coach .coach-layout { grid-template-columns: minmax(0, 1fr); }
+.tf .side-coach .coach-turn p { background: transparent; padding: 0; }
+.tf .side-coach .coach-panel { position: static; }
+.tf .workspace-panes { min-width: 0; min-height: 0; }
+.tf .workspace-panes > [data-panel] > div { height: 100%; }
+.tf .workspace-panes > [data-slot="resizable-handle"] {
+  background: var(--tp-line-strong);
+  margin: 80px 8px 40px 0;
+}
+.tf:not([data-panel="open"]) :is(#workspace-coach, [data-slot="resizable-handle"]) { display: none; }
+.tf:not([data-panel="open"]) #workspace-page { flex: 1 1 100% !important; }
+.tf:not(.auth) :is(section:not([aria-live]), .paper, .proposal-card, .composer, .coach-panel) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--tp-line);
+  padding: 18px 0 0;
+  box-shadow: none;
+}
+.tf:not(.auth) fieldset > section:first-child { padding-top: 0; border-top: 0; }
+.tf :is([data-slot="card"]:not(.proposal-card), .set-card) {
+  background: var(--tp-card);
+  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+  box-shadow: var(--tp-shadow-card);
+}
+.tf [data-slot="card"] [data-slot="card"] {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+.tf [data-slot]:is([role="dialog"], [role="listbox"]:not([cmdk-list]), [role="menu"]) {
+  background: var(--tp-floating);
+  color: var(--tp-ink);
+  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+  box-shadow: var(--tp-shadow-lift);
+}
+.tf [cmdk-root] { background: transparent; color: inherit; }
+.tf [cmdk-item] { min-height: 44px; font-size: 1rem; }
+.tf [cmdk-item][aria-selected="true"] { background: var(--tp-accent-wash); color: var(--tp-accent); }
+.tf :where(.content, .side-coach) [data-slot="button"][data-variant="outline"]:not([aria-current], [aria-pressed], :disabled, :hover) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tp-accent);
+}
+.tf button.primary:enabled { box-shadow: var(--tp-shadow-card); }
+.tf fieldset :has(.primary) ~ :is(.primary, :has(.primary)) .primary:enabled,
+.tf fieldset :has(.primary) ~ .primary:enabled,
+.tf fieldset .primary ~ .primary:enabled,
+.tf fieldset .primary ~ * .primary:enabled {
+  background: transparent;
+  color: var(--tp-accent);
+  box-shadow: none;
+}
+.tf :focus-visible { outline: 2px solid var(--tp-accent); outline-offset: 2px; }
+@media (min-width: 921px) {
+  .tf:has(.rail[data-folded="true"]) { grid-template-columns: 76px minmax(0, 1fr); }
+  .tf:not(.auth) .topbar .brand { display: none; }
+  .tf .topbar .status { margin-inline-start: auto; }
+}
+@media (max-width: 920px) {
+  .tf .phone-find { display: inline-flex; }
+  .tf:not(.auth) .status { display: none; }
+  .tf:not(.auth) :is(.content, .side-coach) {
+    margin: 4px 10px 0;
+    padding: 20px 16px 28px;
+  }
+  .tf:not(.auth) .side-coach { height: calc(100% - 4px); }
+  .tf[data-panel="open"] :is(#workspace-page, [data-slot="resizable-handle"]) { display: none; }
+  .tf[data-panel="open"] #workspace-coach { flex: 1 1 100% !important; }
+  .tf .dock { grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--tp-paper); }
+  .tf .dock button:nth-child(3) {
+    place-self: center;
+    width: 48px;
+    min-height: 48px;
+    border-radius: 14px;
+    background: var(--tp-accent);
+    color: var(--tp-on-accent);
+    box-shadow: var(--tp-shadow-card);
+  }
+  .tf .dock button[data-selected="true"] { font-weight: 700; }
 }
