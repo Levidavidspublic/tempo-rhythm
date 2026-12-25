@@ -154,8 +154,11 @@ export function liveStore(uid: string, mock: boolean): Live {
       // A receipt lookup includes soft-deleted tasks. The list still filters them out.
       const { data, error, status } = await db.from("tasks").select(columns).eq("id", id).eq("user_id", uid);
       if (status === 401 || status === 403) fail("session");
+      if (status === 429) fail("rate-limit");
       if (error || !Array.isArray(data)) fail("unavailable");
-      return data.length ? taskRow(data[0]) : null;
+      if (!data.length) return null;
+      if (data[0]?.id !== id) fail("unconfirmed");
+      return taskRow(data[0]);
     },
     async notes() {
       const { data, error } = await db

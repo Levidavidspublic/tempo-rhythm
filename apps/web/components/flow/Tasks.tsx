@@ -181,9 +181,9 @@ export function QuickAdd({ project, primary = !project, reload }: {
         look: (key) => readTask(liveStore(uid, mock), key),
         create: (input) => addTask({ ...input, projectName: input.projectName || null, mock, uid, create }),
       });
-      if (!active.current || result.kind === "unknown") return;
-      if (result.kind === "refused") {
-        text.change({ id: "", projectName: "", doOn: planned });
+      if (!active.current) return;
+      if (result.kind !== "saved") {
+        if (result.kind === "refused") text.change({ id: "", projectName: "", doOn: planned });
         setMessage(result.message);
         return;
       }
@@ -198,7 +198,11 @@ export function QuickAdd({ project, primary = !project, reload }: {
   }
 
   const check = useEffectEvent(() => {
-    if (id && !document.hidden) void submit();
+    if (document.hidden) return;
+    if (text.fields.expired) {
+      setMessage(`We could not confirm that ${text.title.value} was saved. Look in your list before you add it again.`);
+      text.change({ expired: "" });
+    } else if (id) void submit();
   });
   useEffect(() => {
     active.current = true;
@@ -237,7 +241,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
       )}
       {!locked && text.notice}
       {message && <output>{message}</output>}
-      {id && !busy && <output>I can't tell yet if this was saved.</output>}
+      {id && !busy && !message && <output>I can't tell yet if this was saved.</output>}
       <Button className={primary ? "primary" : undefined} type="submit" disabled={busy}>
         {id && !busy ? "Check" : "Add task"}
       </Button>
