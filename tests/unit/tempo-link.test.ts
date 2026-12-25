@@ -730,6 +730,32 @@ describe("people who are new, on a real database", () => {
     connect(link);
   }, 60_000);
 
+  test("the server key deletes an account and everything in it, and nobody else can", async () => {
+    const email = "leaves@example.invalid";
+    const leaver = visitor();
+    expect(await leaver.code(link, email)).toEqual({ status: "verified" });
+    const [{ id }] = await link.db`select id from auth.users where email = ${email}`;
+    await link.db`update public.account_gate set approval_status = 'approved' where user_id = ${id}`;
+    await link.db`insert into public.tasks(user_id,title,status,priority,created_at,updated_at) values(${id},'Mine','todo','low',1,1)`;
+    const others = async () => (await link.db`select count(*)::int as n from auth.users where id <> ${id}`)[0].n;
+    const before = await others();
+    const remove = (body: unknown, token?: string) => call(link, "/api/auth/users", body, token, "DELETE").then(({ status }) => status);
+    for (const token of [undefined, "local-test", leaver.token(), admin.token(), service + "x"]) expect(await remove({ userIds: [id] }, token)).toBeGreaterThan(400);
+    for (const wrong of [{}, { userIds: [] }, { userIds: id }, { userIds: ["no"] }, { userIds: [id, 7] }]) expect(await remove(wrong, service)).toBe(400);
+    expect((await link.db`select 1 from auth.users where id = ${id}`).length).toBe(1);
+
+    // The way the app does it: the person's own session, and the link's answer read back.
+    const old = leaver.token();
+    expect(await leaver.access("delete_me", { id: crypto.randomUUID() })).toMatchObject({ status: 400 });
+    expect(await leaver.access("delete_me")).toEqual({ status: 200, data: { state: "deleted" } });
+    for (const table of ["auth.users where id", "public.tasks where user_id", "link.sessions where user_id"])
+      expect((await link.db.unsafe(`select 1 from ${table} = $1`, [id])).length).toBe(0);
+    expect(await others()).toBe(before);
+    expect((await call(link, "/api/auth/sessions/current", undefined, old, "GET")).status).toBe(401);
+    // Twice is no fault.
+    expect(await remove({ userIds: [id] }, service)).toBe(200);
+  }, 60_000);
+
   test("a start on data from the old link keeps every row, session and account", async () => {
     const dir = fresh();
     // The old link: every migration before the access area's, and the four accounts.
