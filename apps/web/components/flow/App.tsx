@@ -207,13 +207,12 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       if (!active.current) return;
       const code = reason(err);
       if (["session", "approval", "forbidden"].includes(code)) {
-        drafts.clear();
         invalidateRef.current();
         return;
       }
       setFailure(code);
     },
-    [drafts]
+    []
   );
   const load = useCallback(async () => {
     const seq = ++gen.current;

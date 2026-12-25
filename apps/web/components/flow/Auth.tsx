@@ -3,8 +3,7 @@
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
 import { useEffect, useRef, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
-import { SESSION_REQUEST_HEADER } from "@/lib/insforge/session-header";
-import { reason, type Session } from "@/lib/insforge/flow/contract";
+import type { Session } from "@/lib/insforge/flow/contract";
 import { Workspace } from "./App";
 import { openDrafts } from "./Pages";
 import { Button, Field, Form, useFlow } from "./ui";
@@ -37,22 +36,27 @@ export function Onboarding() {
 
 type Approved = Extract<Session, { status: "approved" }>;
 
-// The session reader throws the same error for a proxy refusal and a 5xx.
-// Confirm only for draft cleanup. This probe can never grant access.
-async function refused(error: unknown) {
-  if (["session", "approval", "forbidden"].includes(reason(error))) return true;
+const signOutChannel = "tempo:flow:sign-out";
+const signOutKey = (id: string) => signOutChannel + ":" + id;
+
+function channel() {
   try {
-    const response = await fetch("/api/auth/insforge/refresh", {
-      method: "POST",
-      headers: { [SESSION_REQUEST_HEADER]: "1" },
-      mode: "same-origin",
-      redirect: "error",
-      signal: AbortSignal.timeout(3000),
-    });
-    return response.status === 401 || response.status === 403;
+    return new BroadcastChannel(signOutChannel);
   } catch {
-    return false;
+    return null;
   }
+}
+
+function announceSignOut(id: string) {
+  // A suspended tab may miss the message. Keep only the account ID and time.
+  try {
+    localStorage.setItem(signOutKey(id), String(Date.now()));
+  } catch {
+    // The channel still works when storage is blocked.
+  }
+  const sender = channel();
+  sender?.postMessage(id);
+  sender?.close();
 }
 
 export function LiveFlow({ path }: { path: string }) {
@@ -67,6 +71,17 @@ export function LiveFlow({ path }: { path: string }) {
   useEffect(() => {
     if (leaving) return;
     let epoch = 0;
+    // A discarded tab can wake with storage but no mounted workspace. Use its
+    // owner only for cleanup, never to authorize access or display the draft.
+    if (!owner.current) {
+      try {
+        const saved = sessionStorage.getItem("tempo:flow:tab:v1");
+        const id = saved && JSON.parse(saved)?.owner;
+        if (typeof id === "string" && id) owner.current = id;
+      } catch {
+        // Storage is optional.
+      }
+    }
     function forgetCoach() {
       const id = owner.current;
       if (!id) return;
@@ -74,7 +89,27 @@ export function LiveFlow({ path }: { path: string }) {
       if (drafts.pages.delete(`tempo:coach:live:${id}`)) drafts.flush();
       owner.current = null;
     }
+    function signedOut(id: unknown) {
+      if (!owner.current || id !== owner.current) return;
+      epoch++;
+      forgetCoach();
+      setSession(undefined);
+      setChecking(false);
+      setFailed(true);
+    }
+    function storage(event: StorageEvent) {
+      if (owner.current && event.key === signOutKey(owner.current) && event.newValue)
+        signedOut(owner.current);
+    }
     async function check() {
+      const id = owner.current;
+      if (id) {
+        try {
+          if (localStorage.getItem(signOutKey(id))) signedOut(id);
+        } catch {
+          // A storage failure says nothing about access.
+        }
+      }
       const token = ++epoch;
       setChecking(true);
       setFailed(false);
@@ -84,23 +119,29 @@ export function LiveFlow({ path }: { path: string }) {
         if (next.status === "approved") {
           // openDrafts also rejects a different owner on the next mount.
           owner.current = next.account.user.id;
+          try {
+            localStorage.removeItem(signOutKey(next.account.user.id));
+          } catch {
+            // Access has already been checked independently.
+          }
           setSession(next);
         } else {
           forgetCoach();
           setSession(undefined);
           location.replace("/sign-in");
         }
-      } catch (error) {
+      } catch {
         if (token !== epoch) return;
-        const denied = owner.current && await refused(error);
-        if (token !== epoch) return;
-        if (denied) forgetCoach();
+        // A proxy 403 can also mean the upstream check failed. Keep the draft.
         setSession(undefined);
         setFailed(true);
       } finally {
         if (token === epoch) setChecking(false);
       }
     }
+    const messages = channel();
+    if (messages) messages.onmessage = (event) => signedOut(event.data);
+    else window.addEventListener("storage", storage);
     void check();
     const off = live.subscribe(check);
     function foreground() {
@@ -109,6 +150,8 @@ export function LiveFlow({ path }: { path: string }) {
     document.addEventListener("visibilitychange", foreground);
     return () => {
       epoch++;
+      messages?.close();
+      window.removeEventListener("storage", storage);
       off?.();
       document.removeEventListener("visibilitychange", foreground);
     };
@@ -118,8 +161,12 @@ export function LiveFlow({ path }: { path: string }) {
     setLeaving(true);
     setSession(undefined);
     setFailed(false);
+    const id = owner.current;
     void live.signOut().then(
-      () => location.replace("/sign-in"),
+      () => {
+        if (id) announceSignOut(id);
+        location.replace("/sign-in");
+      },
       () => setFailed(true)
     );
   }
