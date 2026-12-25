@@ -1,9 +1,29 @@
 import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
-import { fail } from "../../../insforge/flow/contract";
+import { parseTempoBlocks } from "@tempo/utils";
+import { fail, validId } from "../../../insforge/flow/contract";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {
+  if (op === "save_tasks" || op === "from_template") {
+    const { noteId, body, title, dueAt, before } = input;
+    if ((op === "save_tasks" && (typeof noteId !== "string" || !validId(noteId))) || typeof body !== "string" ||
+        typeof before !== "string" || typeof title !== "string" || !title.trim() ||
+        title.length > 500 || !Number.isSafeInteger(dueAt)) return fail("validation");
+    const previous = new Set(parseTempoBlocks(before).flatMap(p =>
+      p.kind === "valid" && p.block.type === "task" ? [p.block.id] : []
+    ));
+    // Postgres counts characters, while the codec indexes UTF-16 units.
+    let cursor = 0, start = 1;
+    const tasks = parseTempoBlocks(body).flatMap(part => {
+      if (part.kind !== "valid" || part.block.type !== "task") return [];
+      start += Array.from(body.slice(cursor, part.start)).length;
+      cursor = part.start;
+      return [{ source: part.source, block: part.block, existing: previous.has(part.block.id), start }];
+    });
+    return flowSql((name, args) => db(name, { ...args, previous_body: before }),
+      "flow_pages", u, op, { noteId, title, body, tasks, dueAt });
+  }
   const context = await flowSql(db, "flow_pages", u, op, input);
   if (op !== "draft") return context;
   const note = context.note as { id: string; title: string; body: string } | null;
