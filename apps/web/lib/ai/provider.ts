@@ -54,6 +54,8 @@ export type Endpoint = {
   baseUrl: string;
   apiKey: string;
   byok: boolean;
+  /** How to reach it, when a plain fetch is not safe enough (byok.ts, a custom address). Only used with byok. */
+  send?: (url: string, init: RequestInit) => Promise<Response>;
 };
 
 /** Built-in providers, by env name only. The key value never leaves the server. */
@@ -174,7 +176,9 @@ async function postOnce(
   const onStop = () => ctrl.abort();
   signal?.addEventListener("abort", onStop, { once: true });
   try {
-    const res = await deps.fetch(`${ep.baseUrl}${path}`, {
+    // Tempo's own keys always go through deps.fetch, where the budget guard counts them.
+    const send = (ep.byok && ep.send) || deps.fetch;
+    const res = await send(`${ep.baseUrl}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${ep.apiKey}` },
       body: JSON.stringify(body),
