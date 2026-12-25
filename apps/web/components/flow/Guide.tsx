@@ -298,12 +298,9 @@ function SessionGuide() {
   const warning = answer?.sensitive ? guideCopy[lang].warning : "";
   const say = voice.say;
   useEffect(() => {
-    if (answer)
-      say(
-        [answer.step ? answer.sees + "." : answer.sees, answer.step, warning]
-          .filter(Boolean)
-          .join(" ")
-      );
+    if (!answer) return;
+    const line = answer.step ? `${answer.sees}. ${answer.step}` : answer.sees;
+    say(warning ? `${line} ${warning}` : line);
   }, [answer, say, warning]);
   const locked = sharing || busy;
   const disabled = !goal.trim() || voice.listening || locked;
