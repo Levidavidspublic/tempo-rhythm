@@ -15,7 +15,7 @@ import { type Browser, chromium, expect as strict, type Locator, type Page } fro
 import { SQL, serve } from "bun";
 import { betaScreens, routes } from "../../apps/web/components/flow/routes";
 import { flowAreas } from "../../apps/web/lib/insforge/flow/contract";
-import { deletePeople, idsIn, toSql } from "../link/insforge";
+import { deletePerson, idIn, toSql } from "../link/insforge";
 import type { AreaStep } from "../tempo-walk";
 
 // A busy machine draws a screen later than five seconds.
@@ -142,17 +142,17 @@ async function main() {
 						return json({ user: await add(body.email), accessToken: null });
 					}
 					if (road === "DELETE /api/auth/users") {
-						const ids = token === service ? idsIn(body) : null;
-						if (!ids) return json({}, 403);
+						const id = token === service ? idIn(body) : null;
+						if (!id) return json({}, 403);
 						// The server never follows this, so for it there is no answer.
-						if (ids.some((id) => silent.has(id))) return new Response(null, { status: 307, headers: { location: "/" } });
-						// The real rows, as on the test link.
-						const gone = await deletePeople(db, ids);
-						for (const email of gone) {
-							users.delete(email);
-							passwords.delete(email);
+						if (silent.has(id)) return new Response(null, { status: 307, headers: { location: "/" } });
+						// The real row, as on the test link.
+						const gone = await deletePerson(db, id);
+						if (gone) {
+							users.delete(gone);
+							passwords.delete(gone);
 						}
-						return json({ message: "Users deleted successfully", deletedCount: gone.length });
+						return json({ message: "Users deleted successfully", deletedCount: gone ? 1 : 0 });
 					}
 					if (road === "POST /api/auth/sessions") {
 						const right =
@@ -737,6 +737,14 @@ async function main() {
 		await db`update account_gate set approval_status='approved' where user_id=${gone.id}`;
 		const beside = local.users.get(mail("stranger"))!.id;
 		const composer = (page: Page) => page.locator("[data-component=Composer] textarea");
+		const words = (page: Page) => page.evaluate(() => JSON.stringify(sessionStorage).includes("Nobody else may read this"));
+		/** Unsent words, in a tab that also has its ticket. */
+		async function drafts(page: Page) {
+			await page.goto(beta + "/coach");
+			await types(page, composer(page), "Nobody else may read this");
+			await page.waitForFunction(() => sessionStorage.getItem("tempo:own-ticket"));
+			assert(await words(page));
+		}
 		const question = leaver.getByRole("alertdialog", { name: "Delete your account?" });
 		const kept = question.getByRole("button", { name: "Keep my account" });
 		const opener = leaver.getByRole("button", { name: "Delete my account", exact: true });
@@ -749,13 +757,10 @@ async function main() {
 			const found = await rowsOf(gone.id);
 			assert.deepEqual(parts.filter((name) => !found[name]), []);
 			// Words that were never sent, in two tabs, and a second device.
-			for (const page of [leaver, twin]) {
-				await page.goto(beta + "/coach");
-				await types(page, composer(page), "Nobody else may read this");
-				assert(await page.evaluate(() => JSON.stringify(sessionStorage).includes("Nobody else may read this")));
-			}
+			for (const page of [leaver, twin]) await drafts(page);
 			await code(device, gone.email, "/sign-in");
 			await device.locator(".tf[data-screen=today]").waitFor();
+			await drafts(device);
 			const menu = leaver.getByRole("navigation", { name: width === 390 ? "Main" : "More" }).filter({ visible: true }).first();
 			await menu.getByRole("button", { name: width === 390 ? "More" : "Settings", exact: true }).click();
 			// A tile on Settings has its arrow in its name.
@@ -824,30 +829,28 @@ async function main() {
 		});
 		await step("no clear answer is not called deleted", leaver, async () => {
 			local.silent.add(gone.id);
+			// InsForge gives no answer, and the first look gets lost too.
+			await leaver.route("**/api/connect/tokens", (route) => route.abort());
 			await opener.click();
 			await question.getByRole("button", { name: "Delete my account" }).click();
 			await expect(question).toContainText("We could not confirm it yet");
 			await shot(leaver, "unsure");
+			await leaver.unroute("**/api/connect/tokens");
 			const again = question.getByRole("button", { name: "Look again" });
 			await again.click();
-			await expect(again).toHaveText("Look again");
-			await expect(question).toContainText("We could not confirm it yet");
-			// A screen that is drawn anew goes on where it was.
+			await expect(question).toContainText("The account is still here at this moment");
+			await expect(question.getByRole("button", { name: "Delete again" })).toBeVisible();
+			await shot(leaver, "still-here");
+			assert.equal(await leaver.evaluate((key) => sessionStorage.getItem(key), `tempo:deleting:${gone.id}`), "1");
+			// A screen that is drawn anew goes on where it was, and a refusal changes nothing about it.
 			await leaver.reload();
 			await opener.click();
 			await expect(question).toContainText("We could not confirm it yet");
+			await leaver.route("**/api/flow/access", (route) => route.fulfill({ status: 403, json: { error: "session" } }));
+			await question.getByRole("button", { name: "Delete again" }).click();
+			await expect(question).toContainText("The account is still here at this moment");
 			await expect(question).not.toContainText("Nothing was deleted");
-			// A minute later nothing can be on its way any more. The note is made older instead of waiting.
-			const noted = await leaver.evaluate(() => {
-				const key = Object.keys(sessionStorage).find((one) => one.startsWith("tempo:deleting:"))!;
-				const note = JSON.parse(sessionStorage.getItem(key)!);
-				sessionStorage.setItem(key, JSON.stringify({ ...note, at: note.at - 61_000 }));
-				return key + JSON.stringify(note);
-			});
-			assert(!noted.includes(gone.id) && !noted.includes(gone.email));
-			await again.click();
-			await expect(question).toContainText("The account is still here, and no deletion is running");
-			await shot(leaver, "still-here");
+			await leaver.unroute("**/api/flow/access");
 			assert.equal(await gate(gone.email), "approved");
 			local.silent.delete(gone.id);
 		});
@@ -855,7 +858,7 @@ async function main() {
 		await step("try again deletes it, and nothing of them is left", leaver, async () => {
 			token = (await tokenOf(device))!;
 			assert((await reads(token)).length > 0);
-			await question.getByRole("button", { name: "Delete my account" }).click();
+			await question.getByRole("button", { name: "Delete again" }).click();
 			const title = leaver.getByRole("heading", { name: "Your account is deleted." });
 			await expect(title).toBeFocused();
 			assert.deepEqual(await rowsOf(gone.id), {});
@@ -876,10 +879,13 @@ async function main() {
 			assert.equal(await deleteOf(device), 403);
 			// The token still counts for InsForge here. The data gives it nothing.
 			for (const [table, column] of [["tasks", "id"], ["notes", "id"], ["profiles", "user_id"]]) assert.deepEqual(await reads(token, table, column), []);
+			assert(await words(device));
 			for (const page of [device, twin]) {
 				await page.goto(beta + "/tasks");
 				await page.locator("#sign-in-email").waitFor();
 			}
+			// It was sent straight to the sign-in page, and the words of who is gone go there too.
+			await device.waitForFunction(() => sessionStorage.length === 0);
 			await leaver.getByRole("link", { name: "Back to the start" }).click();
 			await leaver.locator("#sign-in-email").waitFor();
 			assert.deepEqual(await rowsOf(gone.id), {});
@@ -897,6 +903,15 @@ async function main() {
 			await db`update account_gate set approval_status='approved' where user_id=${user.id}`;
 			await code(lost, user.email, "/sign-in");
 			await named(lost, "Lost");
+			// A session that only ended keeps its draft for the next sign-in.
+			await drafts(lost);
+			await lost.context().clearCookies();
+			const looked = lost.waitForResponse("**/api/connect/tokens");
+			await lost.goto(beta + "/tasks");
+			assert.deepEqual(await (await looked).json(), { state: "here" });
+			await lost.locator("#sign-in-email").waitFor();
+			assert(await words(lost));
+			await code(lost, user.email, "/sign-in");
 			await lost.goto(beta + "/settings/privacy");
 			await lost.route("**/api/flow/access", async (route) => {
 				if (route.request().postDataJSON()?.op !== "delete_me") return route.fallback();
@@ -920,9 +935,7 @@ async function main() {
 			await named(removed, "Removed");
 			const { id } = local.users.get(email)!;
 			await fill(id);
-			await removed.goto(beta + "/coach");
-			await types(removed, composer(removed), "Nobody else may read this");
-			await removed.waitForFunction(() => Object.keys(sessionStorage).some((key) => key.startsWith("tempo:own-ticket:")));
+			await drafts(removed);
 			await refused(removed, "/api/flow/access", "delete_person", { id: boss.id });
 			await refused(admin, "/api/flow/access", "delete_person", { id: boss.id });
 			await approvals();
