@@ -171,7 +171,7 @@ export function ChatHistory(props: ChatHistoryProps) {
   useLayoutEffect(() => {
     lastList.current?.querySelector<HTMLButtonElement>("[data-chat-id]:last-child button[title]")?.focus();
     lastList.current = null;
-  }, [count, old]);
+  });
   const searching = query.trim().length > 0;
   function rows(list: readonly ChatThreadSummary[], count: number, archive: boolean) {
     const chats = list.slice(0, count).map((chat) => ({ ...chat, createdAt: chat.updatedAt }));
