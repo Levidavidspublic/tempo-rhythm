@@ -174,6 +174,8 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, 
     return lines;
   };
   const dates = words(cal.timeZone);
+  // The empty space under the words of a card, 5 pixels in today.css, may be used up. One more is for rounding.
+  const spare = 6;
   // Measured once for each size of the page and each kind of letters.
   const cache = useRef(new WeakMap<typeof size, Map<string, { name: number; range: number; high: number }>>());
   const known = cache.current.get(size) ?? new Map();
@@ -218,7 +220,7 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, 
     if (time.range <= size.inner && beside >= (isLong(item.title) ? Math.min(one.name, size.letter * 6) : one.name)) {
       // A high card writes everything. It must hold it, else it is written shorter.
       const all = height < 72 ? undefined : copy(item.title, [range, state, source].filter(Boolean).join(" · "), "whole");
-      if (!all || all.high <= height * size.unit + 2) return;
+      if (!all || all.high <= height * size.unit + spare) return;
     }
     return stacked.high / size.unit;
   }
@@ -237,7 +239,7 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, 
       const short = state ?? dates.time(item.start);
       if (width(short, size.small) > size.room) return false;
       const real = copy(title, height < 90 ? short : state ? `${range} · ${state}` : range, "half");
-      if (real && real.high > height * size.unit + 2) return false;
+      if (real && real.high > height * size.unit + spare) return false;
     }
     if (line) return pen.measureText(title.trim()).width <= size.whole;
     const blank = pen.measureText(" ").width;
