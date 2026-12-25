@@ -25,7 +25,6 @@ import {
   type MemoryAnswer,
   memoryMessage,
   parseCoachContext,
-  inOwnWords,
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
@@ -400,12 +399,7 @@ export async function chatOp(
     }
     // Before anything is shown or saved: nothing the AI wrote speaks of a medicine (lib/ai/dose.ts).
     const said = [...theirs, text].join("\n");
-    memory = splitMemory(
-      out.text,
-      known.memories,
-      cards ? text : "",
-      (contents) => inOwnWords(contents, text, said)
-    );
+    memory = splitMemory(out.text, known.memories, cards ? text : "", said);
     const came = withoutOpenCard(memory.text);
     memory.text = withoutMedicine(came, { said });
     if (!hasWords(came)) memory = { text: "", items: [], forget: [] };

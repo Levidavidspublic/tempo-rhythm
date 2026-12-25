@@ -4,7 +4,7 @@
 // becomes a proposal, and forgetting becomes a question. The person decides on both.
 import type { ProposalItem } from "../insforge/flow/contract";
 import { cleanHitText } from "../sources/search";
-import { areOwn, ownSentences, saysMedicine } from "./dose";
+import { namesMedicine, saysMedicine, sentencesOf } from "./dose";
 import { type Retired, tellsRetired, wordingsAgainst } from "./retired-guard";
 
 export type Fact = { id: string; content: string };
@@ -96,27 +96,6 @@ export function closestFact<T extends { content: string }>(text: string, facts: 
   return best;
 }
 
-/**
- * What a model wants to keep, in the person's words (lib/ai/dose.ts). A fact that names no medicine, or that stands in the
- * text as it is, stays. Another one becomes the person's sentence that shares the most words with it, each sentence once
- * while one is free, or nothing.
- */
-export function inOwnWords(facts: string[], text: string, said: string): (string | undefined)[] {
-  const all = ownSentences(text).map((s) => s.text);
-  const stays = facts.map((fact) => !saysMedicine(fact, said) || areOwn(fact, text));
-  const has = (whole: string, part: string) => key(whole).includes(key(part));
-  const free = all.filter((s) => !facts.some((fact, i) => stays[i] && (has(fact, s) || has(s, fact))));
-  return facts.map((fact, i) => {
-    if (stays[i]) return fact;
-    // Every word counts here, also a short one: "at 8" and "at 10" differ in nothing else.
-    const words = new Set(key(fact).split(" "));
-    const shared = (s: string) => key(s).split(" ").filter((word) => words.has(word)).length;
-    const own = [...(free.length ? free : all)].sort((a, b) => shared(b) - shared(a))[0];
-    if (free.length) free.splice(free.indexOf(own), 1);
-    return own && (askedToRemember(own) ?? own).slice(0, MAX_FACT);
-  });
-}
-
 /** "Remember to call" is something to do, not a fact. */
 export const askedToRemember = (text: string) =>
   /^\s*(?:please\s+)?remember(?:\s+that|:)?\s+(?!to\b)(\S[\s\S]*)$/i.exec(text)?.[1].trim() ?? null;
@@ -124,16 +103,17 @@ export const askedToForget = (text: string) => /^\s*(?:please\s+)?forget\s+(\S[\
 
 export type MemoryAnswer = { text: string; items: ProposalItem[]; forget: Fact[] };
 
+/** What a message says of a medicine: all its sentences that name one, as typed, without the "remember that" in front. */
+function ownMedicine(said: string): string {
+  const own = sentencesOf(said).filter((s) => namesMedicine(s.text)).map((s) => s.text).join(" ");
+  return (askedToRemember(own) ?? own).slice(0, MAX_FACT);
+}
+
 /**
- * Takes the block out of an answer and checks it against the facts that were in the prompt. `own` gives the words to
- * keep for the AI's: the same, the person's own, or none.
+ * Takes the block out of an answer and checks it against the facts that were in the prompt. A fact about a medicine is
+ * kept once, in the person's own words of this message, or not at all. `talk`: all the person's words so far.
  */
-export function splitMemory(
-  answer: string,
-  memories: readonly Fact[],
-  said: string,
-  own: (contents: string[]) => (string | undefined)[] = (contents) => contents
-): MemoryAnswer {
+export function splitMemory(answer: string, memories: readonly Fact[], said: string, talk = said): MemoryAnswer {
   let raw: Record<string, unknown> = {};
   const text = answer
     // An answer that was cut off has no closing fence. The rest of it is not for the person either.
@@ -165,14 +145,18 @@ export function splitMemory(
       why: replaces ? `This replaces: “${replaces.content.slice(0, 400)}”` : "You said this in our chat.",
     });
   };
-  const rows = (Array.isArray(raw.remember) ? raw.remember : []).filter((row) => row && typeof row.content === "string");
-  const contents = own(rows.map((row) => row.content));
-  for (const [i, row] of rows.entries()) keep((contents[i] ?? "").replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
+  let medicine = false;
+  for (const row of Array.isArray(raw.remember) ? raw.remember : []) {
+    if (!row || typeof row.content !== "string") continue;
+    const about = saysMedicine(row.content, talk);
+    if (!about || !medicine) keep(about ? ownMedicine(said) : row.content.replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
+    medicine ||= about;
+  }
   const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined));
 
   // A plain request always gets its card, also from a model that forgot the block.
   const wanted = askedToRemember(said);
-  if (wanted && !items.length && !/\?\s*$/.test(wanted)) keep(wanted, undefined, 0.9);
+  if (wanted && !items.length && !/\?\s*$/.test(wanted)) keep(namesMedicine(wanted) ? ownMedicine(said) : wanted, undefined, 0.9);
   const unwanted = askedToForget(said);
   if (unwanted && !forget.size) {
     const fact = closestFact(unwanted, memories);

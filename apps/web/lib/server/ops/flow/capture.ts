@@ -5,7 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { areOwn, doseSentence, doseTalk, isMedicineTask, namesMedicine, ownSentences, saysMedicine } from "../../../ai/dose";
+import { doseSentence, doseTalk, isMedicineTask, namesMedicine, saysMedicine, sentencesOf } from "../../../ai/dose";
 import { ProviderError } from "../../../ai/provider";
 import {
   fail,
@@ -129,19 +129,6 @@ function locate(text: string, quote: unknown): Span[] {
   return [whole(text, same), whole(text, any), same].find((spans) => spans.length) ?? any;
 }
 
-const BULLET = /^\s*(?:(?:[-*•]|\d{1,3}[.)]|\[[ xX]?\])\s+)*/;
-/** The text in lines and sentences, without bullets. Each keeps its place in the text. */
-function pieces(text: string): (Span & { text: string })[] {
-  const out: (Span & { text: string })[] = [];
-  for (const hit of text.matchAll(/[^\r\n]+?(?:[.!?](?=\s)|(?=[\r\n])|$)/g)) {
-    const bullet = BULLET.exec(hit[0])?.[0].length ?? 0;
-    const piece = hit[0].slice(bullet).trim();
-    if (/[\p{L}\p{N}]/u.test(piece))
-      out.push({ text: piece, start: hit.index + bullet, end: hit.index + hit[0].length });
-  }
-  return out;
-}
-
 /** An unsure part without the saved words at its start and end. What a card saves in the middle stays in it. */
 function unsaved(text: string, part: Span, saved: Span[]): Span {
   let { start, end } = part;
@@ -167,7 +154,7 @@ function leftOver(text: string, covered: Span[], loose: Span[], projects: Span[]
   const meets = (part: Span) => (span: Span) => span.start < part.end && span.end > part.start;
   const count = (words: string) => words.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
   const unsure = whole(text, loose).map((s) => unsaved(text, s, saved));
-  return pieces(text).flatMap((line) => {
+  return sentencesOf(text).flatMap((line) => {
     if (!covered.some(meets(line))) return [line.text];
     const back = unsure.filter(meets(line));
     for (const hit of text.slice(line.start, line.end).matchAll(/(?:[^,;]|[,;](?!\s))+/g)) {
@@ -204,7 +191,7 @@ type DoseNote = Span & { item: ProposalItem };
  * the AI, so the note is there also when it leaves them out or is not sure. Sentence by sentence, else the whole line.
  */
 function doseNotes(text: string): DoseNote[] {
-  const parts = pieces(text);
+  const parts = sentencesOf(text);
   const inside = (line: Span) => parts.some((p) => p.start >= line.start && p.end <= line.end && doseTalk(p.text));
   const whole = [...text.matchAll(/[^\r\n]+/g)].map((hit) => ({ text: hit[0].trim(), start: hit.index, end: hit.index + hit[0].length }));
   return [...parts, ...whole.filter((line) => !inside(line))].flatMap(({ text: quote, start, end }) => {
@@ -216,6 +203,9 @@ function doseNotes(text: string): DoseNote[] {
   });
 }
 
+/** A sentence as the title of a card. One about a medicine is never shortened below the length of the field. */
+const titleOf = (sentence: string) => (namesMedicine(sentence) ? clean(sentence.slice(0, 500)).trim() : words(sentence, 200));
+
 const HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)";
 const HOUR_HE = "(?:אחת|שתיים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר|שתים)";
 /** A clock time or a word for one: any digit, noon, midnight, or an hour beside "at", "half" or "quarter". */
@@ -225,16 +215,13 @@ const CLOCK = new RegExp(
 );
 
 /** One checked item. An event without a day it can happen on becomes a task, so it is never dropped. */
-function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext, own?: string, around?: string): ProposalItem {
+function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext, title: string): ProposalItem {
   const { cal, today, projects } = ctx;
-  // `own`: the person's whole sentence, for a title about a medicine that is not in their words.
-  const title = words(own, 500) || words(raw.title, 200) || words(quote, 200);
   const confidence = Math.min(1, sureness(raw));
   const base = { title, confidence, why: said(quote) };
   const day = readDay(raw.day, today);
   // A time for a medicine only when the person wrote one. They see the card before anything is saved.
-  const sentence = around ?? quote;
-  const timed = !isMedicineTask(sentence) || CLOCK.test(sentence);
+  const timed = !isMedicineTask(quote) || CLOCK.test(quote);
   if (raw.kind === "note")
     // The page holds the person's own words, not the AI's version of them.
     return { ...base, kind: "page", payload: { title, body: quote, pageType: "plain" } };
@@ -291,7 +278,8 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
   const saved: Span[] = [];
   const seen = new Map<string, Span[]>();
   let about = Array.isArray(list) && !list.length;
-  const sentences = ownSentences(text);
+  /** The sentences that name a medicine. Each one is on one card, or in what is left. */
+  const medicine = sentencesOf(text).filter((s) => namesMedicine(s.text));
   const notes = doseNotes(text).slice(0, MAX_CARDS);
   const noted = ({ start, end }: Span) => notes.some((n) => start < n.end && end > n.start);
   for (const { item, start, end } of notes) {
@@ -305,21 +293,28 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     const spans = raw ? locate(text, raw.quote) : [];
     if (!raw || !spans.length) continue;
     about = true;
-    // The note has these words. Something else in the same line can still be a task.
     const quote = text.slice(spans[0].start, spans[0].end);
-    if (noted(spans[0]) && (namesMedicine(quote) || doseTalk(quote))) continue;
+    // The note has these words.
+    if (noted(spans[0]) && doseTalk(quote)) continue;
     if (sureness(raw) < SURE) {
       loose.push(...spans);
       continue;
     }
-    // A title about a medicine that is not in the person's words becomes the sentence where the quote stands, and the
-    // card then covers that place. A note keeps its quote. What the person typed as it is stays as it is.
-    const at = sentences.find((o) => o.start < spans[0].end && o.end > spans[0].start);
-    const around = at?.text.replace(BULLET, "");
-    const strange = saysMedicine(String(raw.title), quote) && !areOwn(String(raw.title), text);
-    const own = strange ? ((raw.kind !== "note" && around) || quote) : undefined;
-    if (at && own && own === around) spans.splice(0, 1, { start: at.end - own.length, end: at.end });
-    const item = toItem(raw, quote, text, ctx, own, around);
+    // Does the place of the quote touch a sentence about a medicine? Then the card is that whole sentence as typed, and
+    // nothing else that was quoted. The AI's own title is not read. A second row for it is the same card.
+    const touched = raw.kind === "note" ? [] : spans.flatMap((s) => medicine.find((m) => m.start < s.end && m.end > s.start) ?? []);
+    if (touched.length) {
+      const own = touched.find((m) => !noted(m) && !covered.includes(m));
+      if (!own || items.length === MAX_CARDS) continue;
+      items.push(toItem(raw, own.text, text, ctx, titleOf(own.text)));
+      covered.push(own);
+      saved.push(own);
+      continue;
+    }
+    // Here the words of the quote name no medicine, or it is a note. A title of the AI's that names one goes.
+    const given = words(raw.title, 200);
+    const strange = saysMedicine(given, quote) && !(raw.kind === "note" && whole(text, anywhere(text, given)).length);
+    const item = toItem(raw, quote, text, ctx, strange || !given ? words(quote, 200) : given);
     const key = saves(item);
     const twin = seen.get(key);
     // Two quotes of the same words at one location are one suggestion. Two whole
@@ -351,11 +346,11 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     }
   }
   if (!about) {
-    const lines = pieces(text).filter((line) => !noted(line));
+    const lines = sentencesOf(text).filter((line) => !noted(line));
     const room = MAX_CARDS - items.length;
     return {
       items: items.concat(lines.slice(0, room).map((line): ProposalItem => {
-        const title = words(line.text, 200);
+        const title = titleOf(line.text);
         return { kind: "task", title, payload: { title }, confidence: SURE, why: said(line.text) };
       })),
       later: lines.slice(room).map((line) => line.text),

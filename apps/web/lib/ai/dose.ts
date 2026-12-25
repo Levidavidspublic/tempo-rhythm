@@ -200,21 +200,28 @@ export type Reading = { said?: string; page?: string };
 const goes = (piece: string, about: boolean) => readings(piece).some((t) => named(t) || (about && DO_IT.test(t)));
 /** One title, step, reason or memory. */
 export const saysMedicine = (text: string, said = "") => goes(text, namesMedicine(said));
+export type Sentence = { text: string; start: number; end: number };
+const BULLET = /^\s*(?:(?:[-*•]|\d{1,3}[.)]|\[[ xX]?\])\s+)*/;
 /**
- * The person's sentences about a medicine, and where they stand. A sentence ends at . ! ? before a space, and at the end
- * of a line, but not after a.m., p.m., Dr. and the like.
+ * The sentences of what a person typed, without bullets, and where they stand. A sentence ends with its line, and at
+ * . ! ? before a space. Not after "Dr." and the like, and after "p.m." only when the next word has no small Latin letter.
  */
-export const ownSentences = (text: string) =>
-  [...text.matchAll(/\S(?:[^.!?\n]|(?<=\b(?:[DM]rs?|Ms|St)|(?<!\p{L})[ap]\.?m)\.|[.!?](?!\s|$))*[.!?]*/gu)]
-    .map((hit) => ({ text: hit[0].trim(), start: hit.index, end: hit.index + hit[0].trimEnd().length }))
-    .filter((s) => namesMedicine(s.text));
-/** Do these words stand in the text as they are, up to the end of a sentence? Then they are the person's, with nothing lost. */
-export function areOwn(words: string, text: string): boolean {
-  const parts = words.trim().replace(/[.!?]+$/, "").split(/\s+/).map((word) => word.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
-  if (!parts[0]) return false;
-  const ends = new Set(ownSentences(text).map((s) => s.end));
-  return [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${parts.join("\\s+")}[.!?]*`, "giu"))].some((hit) => ends.has(hit.index + hit[0].length));
+export function sentencesOf(text: string): Sentence[] {
+  const out: Sentence[] = [];
+  for (const { 0: line, index } of text.matchAll(/[^\r\n]+/g)) {
+    let from = BULLET.exec(line)?.[0].length ?? 0;
+    for (const { 0: mark, index: at } of line.matchAll(/(?<![.!?])[.!?]+(?=\s)|$/g)) {
+      const before = line.slice(Math.max(from, at - 6), at);
+      if (mark === "." && (/\b(?:[DM]rs?|Ms|St)$/i.test(before) || (/(?<!\p{L})[ap]\.?m$/iu.test(before) && /^\s+[a-z]/.test(line.slice(at + 1, at + 40))))) continue;
+      const part = line.slice(from, at + mark.length);
+      const start = index + from + part.search(/\S|$/);
+      if (/[\p{L}\p{N}]/u.test(part)) out.push({ text: part.trim(), start, end: start + part.trim().length });
+      from = at + mark.length;
+    }
+  }
+  return out;
 }
+
 /** A card is read as one text: "Medication" and "Now, with water" are one order. */
 const CARD = /```openui[ \t]*\r?\n[\s\S]*?(?:```|$)/gi;
 const MARK = /^\s*(?:>|[-*+•]\s|\d{1,3}[.)]\s|\|)/;

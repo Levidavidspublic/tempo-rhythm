@@ -437,9 +437,10 @@ function newTurn(key: string): string {
 function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?: string): string[][] | null {
   const { messages, agents } = snap;
   const turn = turnId?.toLowerCase();
-  const asked =
-    messages.find((m) => turn?.slice(24) === turnMark(turn?.slice(0, 24) ?? "", m.request_id ?? m.id)) ??
-    messages.find((m) => m.id === messageId);
+  // A named turn is found or it is not. No message beside it takes its place.
+  const asked = messages.find((m) =>
+    turn === undefined ? m.id === messageId : turn.slice(24) === turnMark(turn.slice(0, 24), m.request_id ?? m.id)
+  );
   if (asked) return [talkUpTo(messages, asked)];
   if (turnId !== undefined || messageId !== undefined) return null;
   const person = { kind: "human", handle: HUMAN } as const;

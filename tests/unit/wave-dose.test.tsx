@@ -235,7 +235,7 @@ describe.serial("the other places", () => {
     expect(out.proposals[0].title).toBe(quote);
     expect(JSON.stringify(out.proposals[0].payload)).not.toContain("startsAtMs");
     const own = await split("take medication at 20:00", [{ kind: "task", title: "Take medication at 20:00", quote: "take medication at 20:00", day: "today", confidence: 0.9 }]);
-    expect(own.proposals[0]).toMatchObject({ kind: "task", title: "Take medication at 20:00", payload: { doOn: "2026-12-24" } });
+    expect(own.proposals[0]).toMatchObject({ kind: "task", title: "take medication at 20:00", payload: { doOn: "2026-12-24" } });
   });
   test("a page draft keeps the person's own lines and drops the new order", async () => {
     const body = "# Morning\n- Take medication now\n- Shower";
@@ -587,7 +587,7 @@ describe.serial("what the review of round 2 found", () => {
       expect(out.later).toEqual([]);
     }
     const both = await split(`${line}, buy bread`, [bread]);
-    expect(both.proposals.map((p) => p.kind)).toEqual(["page", "task"]);
+    expect(both.proposals.map((p) => [p.kind, p.payload.body])).toEqual([["page", `${line}, buy bread`]]);
     expect((await split(`${line}\nbuy bread`, '{"items":[{"quote":"not there"}]}')).proposals.map((p) => p.kind)).toEqual(["page", "task"]);
     expect((await split("My pill was at 8. I forgot.", [])).proposals.map((p) => p.payload.body)).toEqual(["My pill was at 8. I forgot."]);
   });
@@ -817,8 +817,9 @@ describe.serial("what the look at the small branch found", () => {
 
   test("1: a second fact stays the second fact", async () => {
     const said = "Remember that I take my medication at 8. I take my pill at 10.";
-    expect(await kept(said, "I take my pill at 10.")).toEqual(["I take my pill at 10."]);
-    expect(await kept(said, "I take my medication at 8.", "I take my pill at 10.")).toEqual(["I take my medication at 8.", "I take my pill at 10."]);
+    const both = "I take my medication at 8. I take my pill at 10.";
+    expect(await kept(said, "I take my pill at 10.")).toEqual([both]);
+    expect(await kept(said, "I take my medication at 8.", "I take my pill at 10.")).toEqual([both]);
   });
   test("2: a sentence that is too long is cut at the length of the field", async () => {
     const full = `I take my medication at 8 ${"a".repeat(1974)}`;
@@ -831,7 +832,7 @@ describe.serial("what the look at the small branch found", () => {
     const one = await split(text, [{ kind: "event", title: quote, quote, day: "tomorrow", start: "01:00" }]);
     expect(one).toMatchObject({ proposals: [{ payload: { title: quote, startsAtMs: 1798153200000 } }], later: ["Take medication at 10."] });
     const two = await split(text, ["Take medication at 10", quote].map((q) => ({ kind: "task", title: q, quote: q })));
-    expect([two.proposals.map((p) => p.payload.title), two.later]).toEqual([["Take medication at 10", quote], []]);
+    expect([two.proposals.map((p) => p.payload.title), two.later]).toEqual([["Take medication at 10.", quote], []]);
   });
   test("4: a note keeps all of its quote", async () => {
     const text = "- Take medication at 8.\n- Call home.";
@@ -862,6 +863,54 @@ describe.serial("what the look at the small branch found", () => {
   });
 });
 
+describe.serial("what the last look found", () => {
+  const FENCE = "```";
+  const kept = async (said: string, ...facts: string[]) =>
+    (await ask(said, `Done.\n${FENCE}tempo-memory\n${JSON.stringify({ remember: facts.map((content) => ({ content })) })}\n${FENCE}`, { cards: true })).proposals?.map((p) => p.payload.content);
+  const split = async (text: string, ...rows: { title: string; quote?: string }[]) => {
+    const items = rows.map((row) => ({ kind: "task", quote: text, confidence: 0.95, ...row }));
+    const out = (await withModel(JSON.stringify({ items }), () =>
+      capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }),
+    )) as { proposals: { payload: { title: string } }[]; later: string[] };
+    return [out.proposals.map((p) => p.payload.title), out.later];
+  };
+  test("1: the title of the model is not read when the quote is about a medicine", async () => {
+    for (const title of ["Take 5 mg at 9 instead", "Take 5 mg of Zorphenidate at 9"]) expect(await split("Take Zorphenidate at 8.", { title })).toEqual([["Take Zorphenidate at 8."], []]);
+    expect(await split("Take medication at 8.", { title: "Morning routine" })).toEqual([["Take medication at 8."], []]);
+  });
+  test("2: no warning is lost, and no amount changes", async () => {
+    expect(await split("Do not take Zorphenidate at 8.", { title: "Take Zorphenidate at 8" })).toEqual([["Do not take Zorphenidate at 8."], []]);
+    expect(await split("Take 0.5 mg of Zorphenidate at 8.", { title: "5 mg of Zorphenidate at 8" })).toEqual([["Take 0.5 mg of Zorphenidate at 8."], []]);
+    expect(await kept("Remember that I take 0.5 mg of Zorphenidate at 8.", "5 mg of Zorphenidate at 8.")).toEqual(["I take 0.5 mg of Zorphenidate at 8."]);
+  });
+  test("3: a title from another sentence takes nothing's place", async () => {
+    expect(await split("Take medication at 8. Take medication at 10.", { quote: "Take medication at 10.", title: "Take medication at 8" })).toEqual([["Take medication at 10."], ["Take medication at 8."]]);
+    expect(await split("Take medication at 8. Buy bread.", { quote: "Buy bread.", title: "Take medication at 8" })).toEqual([["Buy bread."], ["Take medication at 8."]]);
+  });
+  test("4: an exact title hides nothing", async () => {
+    for (const title of ["Take medication at 8", "Take medication"]) expect(await split("Take medication at 8. Call home.", { title })).toEqual([["Take medication at 8."], ["Call home."]]);
+  });
+  test("5: every medicine sentence of the message is kept, in one row", async () => {
+    expect(await kept("Remember that I take my pill at 10. I take my pill at 1. I take my medication at noon.", "I take my pill at 1.", "Takes my pill at 10.")).toEqual(["I take my pill at 10. I take my pill at 1. I take my medication at noon."]);
+    expect(await kept("Remember that I like tea. I take my pill at 10.", "I like tea", "Takes a pill", "One pill")).toEqual(["I like tea", "I take my pill at 10."]);
+  });
+  test("6: a call after p.m. is its own card, once", async () => {
+    const [pill, call] = ["Take medication at 8 p.m.", "Call Dana."];
+    expect(await split(`${pill} ${call}`, { title: pill, quote: pill }, { title: call, quote: call })).toEqual([[pill, call], []]);
+    expect(await split(`${pill} ${call}`, { title: pill, quote: pill })).toEqual([[pill], [call]]);
+    expect(await kept("Remember that I take my pill at 8 p.m. Call Dana.", "I take my pill at 8 p.m.", "Call Dana.")).toEqual(["I take my pill at 8 p.m.", "Call Dana."]);
+  });
+  test("8: a long sentence keeps its time", async () => {
+    const text = `Take medication ${"a".repeat(190)} at 8`;
+    expect(text).toHaveLength(211);
+    expect(await split(text, { title: text })).toEqual([[text], []]);
+    const long = `Take medication at 8 ${"a".repeat(600)}`;
+    expect(await split(long, { title: "x" })).toEqual([[long.slice(0, 500)], []]);
+    const full = `I take my medication at 8 ${"a".repeat(1975)}`;
+    expect(await kept(`Remember that ${full}`, full)).toEqual([full.slice(0, 2000)]);
+  });
+});
+
 describe.serial("several open turns of one agent", () => {
   const fixed = `${EN}\n${MORE_EN}`;
   /** A room that keeps its messages, and an outside agent that says "I am on it" and answers later. */
@@ -880,8 +929,8 @@ describe.serial("several open turns of one agent", () => {
     const adapter = { kind: "webhook", send: async (env: { turnId?: string }) => (turns.push(String(env.turnId)), { kind: "progress", text: "on it" }) };
     const ask = (body: string, requestId?: string) =>
       postMessage(A, { room: TASK, sender: { kind: "human", handle: "human" }, body, ...(requestId && { requestId }) }, { db, adapters: { webhook: adapter as never } });
-    const answer = async (turnId: string, text: string, kind = "final") => {
-      const raw = JSON.stringify({ room: TASK, from: "helper", turnId, kind, text });
+    const answer = async (turnId: string, text: string, kind = "final", messageId?: string) => {
+      const raw = JSON.stringify({ room: TASK, from: "helper", turnId, messageId, kind, text });
       const request = new Request("https://tempo.test/x", { method: "POST", headers: { [SIGNATURE_HEADER]: await signBody("s", raw) }, body: raw });
       const { status } = await agentReplyRoute(request as never, db, async () => ({ u: A, secret: "s" }));
       return [status, messages.at(-1)?.body];
@@ -906,6 +955,17 @@ describe.serial("several open turns of one agent", () => {
     await room.ask("I missed my pill");
     expect(await room.answer(room.turns[0], "Meeting at 3.")).toEqual([503, "I missed my pill"]);
     expect(await room.answer(room.turns[1], "Yes, that is fine.")).toEqual([200, fixed]);
+  });
+  test("7 of the last look: no message ID takes the place of a turn that is not found", async () => {
+    for (const requestId of [crypto.randomUUID(), undefined]) {
+      const room = waiting();
+      await room.ask("Show my calendar.", requestId);
+      room.messages.shift();
+      await room.ask("I missed my pill");
+      const messageId = String(room.messages[0].id);
+      expect(await room.answer(room.turns[0], "Meeting at 3.", "final", messageId)).toEqual([503, "I missed my pill"]);
+      expect(room.messages).toHaveLength(1);
+    }
   });
   test("the error text of an agent that names a dose does not reach the room, at once or later", async () => {
     const room = waiting();
