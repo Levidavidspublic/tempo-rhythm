@@ -4,7 +4,7 @@ import { expect, type Page } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep } from "../tempo-walk";
 
-const folder = "/home/user/w/reports/calendar";
+const folder = process.env.TEMPO_CALENDAR_PICTURES || "/tmp/tempo-calendar";
 const seen = expect.configure({ timeout: 15000 });
 const button = (page: Page, name: string) =>
 	page.getByRole("button", { name, exact: true });
@@ -102,7 +102,7 @@ export const steps: AreaStep[] = [
 					await page.screenshot({
 						path:
 							folder +
-							"/" +
+							"/fix1-" +
 							mode.replace(" ", "-") +
 							"-" +
 							width +
@@ -192,3 +192,153 @@ export const steps: AreaStep[] = [
 		},
 	},
 ];
+
+const openDay = async (w: import("../tempo-walk").AreaWalk, offset: number) => {
+ const {page, rows, user, flow}=w;
+ const [pref]=await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
+ const cal=calendar(pref?.time_zone ?? await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone));
+ const day=shift(cal.date(),offset);
+ const open=async(date=day)=>{
+  await flow("calendar");
+  await button(page,"Day").click();
+  await dateField(page).fill(date);
+  await page.locator('.cal-column[data-drop="'+date+'"]').waitFor();
+ };
+ const seed=async(title:string,time="10:00",length=60)=>{
+  const at=cal.at(day,time);
+  await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+  values(${user.id},${title},${day},${Number(time.slice(0,2))*60},${length},${at},${at+length*60000},'focus','planned','user',1,1)`;
+  return at;
+ };
+ const saved=async(title:string)=>(await rows`select starts_at_ms from time_blocks where user_id=${user.id} and title=${title}`).map(r=>Number(r.starts_at_ms));
+ return {day,cal,open,seed,saved};
+};
+steps.push({
+ name:"M1 fresh event and versioned edit",
+ async run(w){
+  const {page,rows,user}=w;
+  const {day,cal,open}=await openDay(w,41);
+  const at=cal.at(day,"10:00");
+  const [event]=await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Dentist',${at},${at+3600000},1,1) returning id`;
+  await open();
+  await drag(page,"Edit Dentist",96);
+  await seen(move(page,"Dentist").locator("..")).toContainText(/11:00/);
+  await button(page,"Edit Dentist").click();
+  const shown=await input(page,"startTime").inputValue();
+  await input(page,"title").fill("Visit");
+  await input(page,"title").press("Enter");
+  await editor(page).waitFor({state:"hidden"});
+  const [first]=await rows`select title,starts_at_ms from calendar_events where id=${event.id}`;
+  assert.deepEqual([shown,first.title,Number(first.starts_at_ms)],["11:00","Visit",at+3600000]);
+  await move(page,"Visit").click();
+  await button(page,"Edit event").click();
+  await rows`update calendar_events set starts_at_ms=starts_at_ms+900000,updated_at=updated_at+1 where id=${event.id}`;
+  await input(page,"title").fill("Stale");
+  await input(page,"title").press("Enter");
+  await page.getByText("This changed in another tab",{exact:true}).waitFor();
+  const [last]=await rows`select title,starts_at_ms from calendar_events where id=${event.id}`;
+  assert.deepEqual([last.title,Number(last.starts_at_ms)],["Visit",at+4500000]);
+ }
+},{
+ name:"M2 plan zone never changes a proposed instant",
+ async run(w){
+  const {page,rows,user,width}=w;
+  const [old]=await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
+  await rows`update user_preferences set time_zone='America/New_York' where user_id=${user.id} and deleted_at is null`;
+  try{
+   const {day,open,saved,cal}=await openDay(w,44);
+   await rows`insert into day_plans(user_id,local_date,timezone,status,created_at,updated_at) values(${user.id},${day},'Asia/Tokyo','draft',1,1)`;
+   await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at) values(${user.id},'Travel notes','todo','medium',1,1)`;
+   await open();
+   if(width===390) await button(page,"Not planned yet").click();
+   await page.getByRole("button",{name:/Travel notes/}).click();
+   await input(page,"time").fill("14:00");
+   await button(page,"Yes, schedule it").click();
+   await page.locator('dialog :text("Asia/Tokyo"), [role=dialog] :text("Asia/Tokyo"), .cal output').first().waitFor();
+   assert.deepEqual(await saved("Travel notes"),[]);
+   await seen(editor(page)).toContainText("Asia/Tokyo");
+   await input(page,"time").fill("08:00");
+   await button(page,"Yes, schedule it").click();
+   await move(page,"Travel notes").waitFor();
+   assert.deepEqual(await saved("Travel notes"),[cal.at(day,"08:00")]);
+  } finally {await rows`update user_preferences set time_zone=${old.time_zone} where user_id=${user.id} and deleted_at is null`;}
+ }
+},{
+ name:"M3 both halves of a midnight crossing",
+ async run(w){
+  const {page}=w;
+  const {day,open,seed,saved}=await openDay(w,46);
+  const at=await seed("Night train","23:00",180);
+  for(const [i,date] of [day,shift(day,1)].entries()){
+   await open(date);
+   await drag(page,"Open Night train in Plan",24);
+   await seen(page.locator(".cal output")).toHaveText("Saved");
+   assert.deepEqual(await saved("Night train"),[at+(i+1)*900000]);
+  }
+ }
+},{
+ name:"M4 thumb scrolling leaves every view unchanged",
+ async run(w){
+  const {page,width}=w;
+  const {open,seed,saved}=await openDay(w,49);
+  const at=await seed("Scroll here","15:00");
+  await open();
+  const cdp=await page.context().newCDPSession(page);
+  try{
+   for(const mode of width===390?["Day","3 days","List","Month"]:["Day","3 days","Week","List","Month"]){
+    await button(page,mode).click();
+    const title=button(page,"Open Scroll here in Plan");
+    await title.evaluate(e=>e.scrollIntoView({block:"center"}));
+    const box=await title.boundingBox();
+    assert(box);
+    const x=box.x+box.width/2,y=box.y+box.height/2;
+    for(let i=0;i<7;i++) await cdp.send("Input.dispatchTouchEvent",{type:i?"touchMove":"touchStart",touchPoints:[{x,y:y-i*20}]});
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await page.waitForTimeout(500);
+    assert.deepEqual(await saved("Scroll here"),[at],mode);
+   }
+  }finally{await cdp.detach();}
+ }
+},{
+ name:"M5 failed refresh keeps a working retry and draft",
+ async run(w){
+  const {page}=w;
+  const {open,seed,saved}=await openDay(w,52);
+  const at=await seed("Refresh me");
+  await open();
+  await page.route("**/api/flow/today",async r=>r.request().postDataJSON().op==="range"?r.fulfill({status:503,body:"{}"}):r.continue());
+  try{
+   await drag(page,"Open Refresh me in Plan",24);
+   await button(page,"Try again").waitFor();
+   assert.deepEqual(await saved("Refresh me"),[at+900000]);
+   await page.locator(".cal-tools .primary").click();
+   await input(page,"title").fill("Keep this");
+   await seen(editor(page).getByRole("button",{name:"Try again"})).toBeVisible({timeout:2000});
+  }finally{await page.unroute("**/api/flow/today");}
+  await button(page,"Try again").click();
+  await seen(button(page,"Try again")).toHaveCount(0);
+  await seen(input(page,"title")).toHaveValue("Keep this");
+  await seen(button(page,"Save")).toBeEnabled();
+ }
+},{
+ name:"M6 lost answer and repeated save create one row",
+ async run(w){
+  const {page}=w;
+  const {open,saved,day,cal}=await openDay(w,54);
+  await open();
+  await page.locator(".cal-tools .primary").click();
+  await input(page,"title").fill("Lost answer");
+  await page.route("**/rpc/flow_write_time_block*",async r=>{
+   await r.fetch();
+   await r.fulfill({status:502,body:"{}"});
+  },{times:1});
+  await input(page,"title").press("Enter");
+  await editor(page).locator('[role=alert]').waitFor();
+  const message=await editor(page).innerText();
+  await input(page,"title").press("Enter");
+  await editor(page).waitFor({state:"hidden"});
+  assert.deepEqual(await saved("Lost answer"),[cal.at(day,"09:00")]);
+  assert.match(message,/confirm/i);
+  assert.doesNotMatch(message,/unchanged/i);
+ }
+});
