@@ -100,6 +100,7 @@ export const steps: AreaStep[] = [
     async run({ signedInTab, user, other, rows, width, beta }) {
       const tab = await signedInTab();
       const second = await tab.context().newPage();
+      const unsent = await tab.context().newPage();
       const words = "Private trail question " + width;
       const task = "Private trail plan " + width;
       const text = (p: typeof tab) => p.getByRole("textbox", { name: "Message", exact: true });
@@ -107,6 +108,9 @@ export const steps: AreaStep[] = [
       const ask = await holdReply(second, false);
       const save = await holdReply(tab, true);
       try {
+        await unsent.goto(beta + "/coach");
+        await text(unsent).fill("Unsent thought");
+        expect(await unsent.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toContain("Unsent thought");
         await second.goto(beta + "/coach");
         await text(second).fill(words);
         await tab.goto(beta + "/coach");
@@ -120,6 +124,10 @@ export const steps: AreaStep[] = [
           (select conversation_id from messages where user_id=${user.id} and content=${words})`).length).toBe(2);
         await press("Sign out");
         await tab.locator("#sign-in-email").waitFor();
+        await unsent.bringToFront();
+        await unsent.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(unsent.locator(".tf")).toHaveCount(0);
+        expect(await unsent.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
         await second.bringToFront();
         await second.evaluate(() => window.dispatchEvent(new Event("focus")));
         // The beta proxy refuses refresh with 403 after logout. Check the
