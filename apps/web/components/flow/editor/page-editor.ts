@@ -112,13 +112,20 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
     return state.tr.insertText(text);
 
   const nested = $from.depth > 1;
-  const atItemEnd = nested && $from.node(-1).type.name === "list_item" &&
-    $from.parentOffset > 0 && $from.parentOffset === $from.parent.content.size;
-  if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text)) && !atItemEnd) return null;
+  const item = nested && $from.node(-1).type.name === "list_item" ? $from.node(-1) : null;
+  if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text)) && !item) return null;
   const content = rich?.content ?? parse(text).content;
-  const firstItem = content.firstChild?.firstChild;
-  const checklist = atItemEnd && firstItem?.type.name === "list_item" && typeof firstItem.attrs.checked === "boolean";
-  if (!checklist && !hasTask(content) && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
+  const task = hasTask(content);
+  if (item && !task && content.childCount && content.content.every(isList)) {
+    // Replace only an empty leaf. Inserting at the item's boundaries keeps
+    // both its text and any child list intact, even inside a nested list.
+    const empty = item.childCount === 1 && !$from.parent.content.size;
+    const at = $from.parentOffset ? $from.after(-1) : $from.before(-1);
+    const items = Fragment.from(content.content.flatMap(list => list.children));
+    const tr = state.tr.replaceWith(at, empty ? $from.after(-1) : at, items);
+    return tr.setSelection(Selection.near(tr.doc.resolve(at + items.size), -1));
+  }
+  if (!task && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
 
   const taken = new Set<string>();
   state.doc.descendants(node => {
@@ -193,17 +200,22 @@ export function checklistHTML(html: string) {
   return template.innerHTML;
 }
 
-// Only the source selection tells a whole item from a word that ProseMirror
-// wrapped in the same list. Keep the inline marks but leave its box behind.
+function isList(node: Node) {
+  return node.type.name === "bullet_list" || node.type.name === "ordered_list";
+}
+
 export function checklistSelection(slice: Slice, { $from, $to }: Selection) {
-  if ($from.depth < 2 || typeof $from.node(-1).attrs.checked !== "boolean") return slice;
-  if ($from.sameParent($to) && ($from.parentOffset || $to.parentOffset !== $to.parent.content.size)) {
-    const inline = $from.parent.slice($from.parentOffset, $to.parentOffset);
-    if (!inline.content.content.some(node => node.type.name === "hardbreak")) return inline;
+  // A text selection never owns its containing item, even from Home to End.
+  if ($from.sameParent($to) && $from.parent.type.name === "paragraph") {
+    const inline = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
+    return new Slice(Fragment.from(inline.content.map(node => node.mark([]))), 0, 0);
   }
-  if ($from.depth === 3 && $to.depth === 3 && $from.node(1) === $to.node(1) &&
-      !$from.parentOffset && $to.parentOffset === $to.parent.content.size)
-    return new Slice(slice.content, 0, 0);
+  // Start at the shared list so copying nested siblings omits their ancestors.
+  const list = $from.node($from.sharedDepth($to.pos));
+  if (isList(list)) {
+    const items = $from.doc.slice($from.pos, $to.pos).content;
+    return new Slice(Fragment.from(list.copy(items)), 0, 0);
+  }
   return slice;
 }
 

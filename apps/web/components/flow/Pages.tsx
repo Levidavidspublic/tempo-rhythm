@@ -649,9 +649,17 @@ export function Pages() {
   }, [peek]);
   useEffect(() => {
     if (!peek) return;
-    const close = () => preview(undefined);
+    let timer: number | undefined;
+    const close = () => {
+      // Keep Close above the rows for the second tap of a double click.
+      if (closing.current) timer = window.setTimeout(() => preview(undefined), 300);
+      else preview(undefined);
+    };
     window.addEventListener("popstate", close);
-    return () => window.removeEventListener("popstate", close);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", close);
+    };
   }, [peek]);
   const reflection = usePlannerText("new-reflection");
   if (screen === "daily" || screen === "weekly") return <PeriodPage period={screen} />;

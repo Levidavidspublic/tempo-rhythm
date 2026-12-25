@@ -369,6 +369,65 @@ const template = tempoFence({ type: "template", id: newTaskBlock("template").id,
 	data: { name: "Sample", tokens: [], isDefault: false, origin: "user", forPageType: "plain", status: "live", enabled: true } });
 
 const keepSteps: AreaStep[] = [
+	...["whole", "solo", "pair", "parts", "nested", "empty"].map((kind): AreaStep => ({
+		name: "Paste lines " + kind,
+		async run(area) {
+			const { page, flow, rows, user } = area;
+			const pair = "- [x] oat milk\n- [ ] item\n";
+			const target = "- [ ] last one\n  - [x] child\n";
+			const nested = "- [x] parent\n  - [ ] last one\n";
+			const solo = "- [ ] solo\n";
+			const body = pair + (kind === "empty" ? "- [ ] <br />\n" : kind === "nested" ? nested : target) + solo;
+			const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},${"Paste lines " + kind},${body},1,1) returning id`;
+			await flow("notes/" + note.id);
+			const editor = page.locator(".milkdown .ProseMirror");
+			const lines = editor.locator("p");
+			const press = (key: string) => page.keyboard.press(key);
+			if (kind === "solo") {
+				await lines.last().dblclick({ position: { x: 8, y: 8 } });
+				expect(await page.evaluate(() => getSelection()?.toString())).toBe("solo");
+			} else {
+				await lines.first().click();
+				await lines.evaluateAll((items, kind) => {
+					const range = document.createRange();
+					range.setStart(items[0].firstChild!, kind === "parts" ? 4 : 0);
+					range.setEnd(items[kind === "whole" ? 0 : 1].firstChild!, kind === "whole" ? 8 : kind === "parts" ? 2 : 4);
+					getSelection()!.removeAllRanges();
+					getSelection()!.addRange(range);
+				}, kind);
+				expect(await page.evaluate(() => getSelection()?.getRangeAt(0).toString())).toBe(
+					kind === "whole" ? "oat milk" : kind === "parts" ? "milkit" : "oat milkitem"
+				);
+			}
+			await press(kind === "solo" || kind === "parts" ? "Control+x" : "Control+c");
+			const dest = kind === "empty" ? lines.nth(2) : lines.filter({ hasText: "last one" });
+			await dest.click();
+			await press("Home");
+			if (kind === "solo" || kind === "parts")
+				for (let i = 0; i < 4; i++) await press("ArrowRight");
+			if (kind === "nested") await press("End");
+			await press("Control+v");
+			const expected = {
+				whole: pair + target.replace("last", "oat milklast") + solo,
+				solo: pair + target.replace("last", "lastsolo") + "- [ ] <br />\n",
+				pair: pair + pair + target + solo,
+				parts: "- [x] oat em\n" + target + "- [x] milk\n- [ ] it\n" + solo,
+				nested: pair + nested + "  - [x] oat milk\n  - [ ] item\n" + solo,
+				empty: pair + pair + solo,
+			}[kind]!;
+			await save(area);
+			await page.reload();
+			await expect(editor).toBeVisible();
+			expect((await rows`select body from notes where user_id=${user.id} and id=${note.id}`)[0].body).toBe(expected);
+			await expect(editor.locator(":scope > ul")).toHaveCount(1);
+			expect(await editor.locator("li").evaluateAll(items => items.map(item => {
+				const tick = item.querySelector<HTMLInputElement>(":scope > input")!.checked;
+				const words = item.querySelector(":scope > p")!.textContent || "<br />";
+				return (item.parentElement!.closest("li") ? "  " : "") + (tick ? "- [x] " : "- [ ] ") + words + "\n";
+			}).join(""))).toBe(expected);
+		},
+	})),
 	{
 		name: "Checkbox boundaries",
 		async run(area) {
@@ -474,8 +533,13 @@ const keepSteps: AreaStep[] = [
 				await source.click();
 				await press("End");
 				await press("Control+v");
-				await expect(lines.nth(1)).toHaveText(expected[1]);
-				if (count === 2) await expect(lines.nth(2)).toHaveText(expected[2]);
+				if (count === 2) {
+					await expect(lines.nth(1)).toHaveText(expected[1]);
+					await expect(lines.nth(2)).toHaveText(expected[2]);
+				} else {
+					await expect(source).toHaveText((action === "copy" ? "ooaat milk" : "toa ") + expected[1]);
+					await expect(lines.nth(1)).toHaveText(action === "copy" ? expected[1] : "");
+				}
 				const snapshot = await lines.allTextContents();
 				const ticks = () => editor.locator("li input").evaluateAll(nodes => nodes.map(n => (n as HTMLInputElement).checked));
 				const checks = await ticks();
@@ -775,7 +839,7 @@ const keepSteps: AreaStep[] = [
 				await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{x: box.x + box.width/2, y: box.y + box.height/2}] });
 				await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 			}
-			for (const mode of ["mouse", "keyboard", "touch", "back", "double"]) {
+			for (const mode of ["mouse", "keyboard", "touch", "back", "double", 0, 80, 150]) {
 				await row.evaluate(el => el.scrollIntoView({block: "center"}));
 				await peek.focus();
 				const top = async () => (await row.boundingBox())!.y;
@@ -795,7 +859,13 @@ const keepSteps: AreaStep[] = [
 				} else if (mode === "touch") await tap(close);
 				else if (mode === "keyboard") await page.keyboard.press("Escape");
 				else if (mode === "double") await close.dblclick();
-				else await close.click();
+				else if (typeof mode === "number") {
+					const box = (await close.boundingBox())!;
+					const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+					await click();
+					if (mode) await page.waitForTimeout(mode);
+					await click();
+				} else await close.click();
 				await expect(dialog).toHaveCount(0);
 				await expect(peek).toBeFocused();
 				await expect(filter).toHaveValue(prefix);

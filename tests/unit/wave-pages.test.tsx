@@ -403,3 +403,37 @@ test("an open slice of one checklist line pastes inline", async () => {
 		});
 	} finally { await editor.destroy(); }
 });
+
+test("the entire text of an item is still an inline selection", async () => {
+	const editor = await createPageEditor("- [x] solo").enableView(false).create();
+	try {
+		editor.action(ctx => {
+			const { selection, doc } = ctx.get<State>("editorState");
+			const text = selection.constructor as { create(doc: State["doc"], from: number, to: number): State["selection"] };
+			const line = text.create(doc, selection.$from.start(), selection.$from.end());
+			const copied = checklistSelection(line.content(), line);
+			expect(copied.content.firstChild?.isText).toBe(true);
+			expect(copied.content.firstChild?.textContent).toBe("solo");
+		});
+	} finally { await editor.destroy(); }
+});
+
+for (const offset of [0, 4, 8]) {
+	test("checklist siblings preserve the whole target at offset " + offset, async () => {
+		const editor = await createPageEditor("- [ ] last one\n  - [x] child\n- [ ] solo\n").enableView(false).create();
+		try {
+			editor.action(ctx => {
+				let state = ctx.get<State>("editorState");
+				const parse = ctx.get<(s: string) => State["doc"]>("parser");
+				const serialize = ctx.get<(doc: State["doc"]) => string>("serializer");
+				const text = state.selection.constructor as { near(pos: State["selection"]["$from"]): State["selection"] };
+				state = state.apply(state.tr.setSelection(text.near(state.doc.resolve(state.selection.from + offset))));
+				const pasted = "- [x] oat milk\n- [ ] item\n";
+				const tr = pagePaste(state, pasted, null, new Set(), parse)!;
+				const target = "- [ ] last one\n  - [x] child\n";
+				expect(tr.doc.childCount).toBe(1);
+				expect(serialize(tr.doc)).toBe((offset ? target + pasted : pasted + target) + "- [ ] solo\n");
+			});
+		} finally { await editor.destroy(); }
+	});
+}
