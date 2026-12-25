@@ -14,12 +14,9 @@ export type TaskSave = {
   completedAt?: number | null;
 };
 
-// A failed receipt lookup cannot tell us whether the original insert committed.
-export class UnconfirmedReceipt extends Error {
-  readonly code = "unconfirmed";
-  constructor(readonly lookupError?: unknown) {
-    super("Task receipt unconfirmed");
-  }
+function checkTaskResponse(status: number) {
+  if (status === 429) fail("rate-limit");
+  if (status === 401 || status === 403) fail("session");
 }
 
 export type TaskCreate = {
@@ -162,8 +159,7 @@ export function liveStore(uid: string, mock: boolean): Live {
     async task(id: string) {
       // A receipt lookup includes soft-deleted tasks. The list still filters them out.
       const { data, error, status } = await db.from("tasks").select(columns).eq("id", id).eq("user_id", uid);
-      if (status === 401 || status === 403) fail("session");
-      if (status === 429) fail("rate-limit");
+      checkTaskResponse(status);
       if (status !== 200 || error || !Array.isArray(data)) fail("unavailable");
       if (!data.length) return null;
       if (data[0]?.id !== id) fail("unconfirmed");
@@ -202,19 +198,11 @@ export function liveStore(uid: string, mock: boolean): Live {
           updated_at: stamp,
         })
         .select(columns);
-      if (!error && Array.isArray(data) && data[0]?.id === input.id) return taskRow(data[0]);
-      if (status === 401 || status === 403) fail("session");
-      if (status === 429) fail("rate-limit");
-      // After a possible duplicate, only a matching receipt can settle the send.
-      if (status === 409 || status === 400 || error?.code === "23505") {
-        const existing = await this.task(input.id).catch((lookupError: unknown) => {
-          throw new UnconfirmedReceipt(lookupError);
-        });
-        if (!existing) throw new UnconfirmedReceipt();
-        return existing;
-      }
-      if (status === 422 || error?.code === "23514" || error?.code === "23503") fail("validation");
-      fail("unconfirmed");
+      if (status >= 200 && status < 300 && !error && Array.isArray(data) && data[0]?.id === input.id)
+        return taskRow(data[0]);
+      // Another delivery may have committed. Only a receipt can settle this ID.
+      checkTaskResponse(status);
+      return (await this.task(input.id)) ?? fail("unconfirmed");
     },
     async saveTask(id: string, version: number, patch: TaskSave) {
       const stamp = Math.max(Date.now(), version + 1);

@@ -1,7 +1,6 @@
 import { reason, validId } from "@/lib/insforge/flow/contract";
 import { validDay } from "@/lib/insforge/flow/dates";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
-import { UnconfirmedReceipt } from "./store";
 
 export type OpenSend = Readonly<{
   id: string;
@@ -11,8 +10,11 @@ export type OpenSend = Readonly<{
   projectName?: string;
 }>;
 
+export const unconfirmedMessage = "I can't tell yet if this was saved.";
+
 // An existing ID is the receipt, even if the task has since changed or been removed.
-export async function settleQuickAdd({ send, check, look, create }: {
+export async function settleQuickAdd({ send, check, look, create, refreshAccount }: {
+  refreshAccount?: () => Promise<void>;
   send: OpenSend;
   check: boolean;
   look: (id: string) => Promise<boolean>;
@@ -22,19 +24,15 @@ export async function settleQuickAdd({ send, check, look, create }: {
     if (!check || !(await look(send.id))) await create(send);
     return { kind: "saved" } as const;
   } catch (error) {
-    const code = reason(error);
-    // The workspace clears drafts when access is revoked.
-    if (code === "session" || code === "approval" || code === "forbidden") throw error;
-    // A refusal of a retry says nothing about an earlier POST still in flight.
-    if (!check && code === "validation")
-      return { kind: "refused", message: "Check the task title and day." } as const;
-    if (!check && code === "rate-limit")
-      return { kind: "refused", message: "Please wait before trying again." } as const;
+    const denied = (e: unknown) => ["session", "approval", "forbidden"].includes(reason(e));
+    if (denied(error)) await refreshAccount?.().catch((accountError) => {
+      if (denied(accountError)) throw accountError;
+    });
     return {
       kind: "unknown",
-      message: code === "rate-limit" || (error instanceof UnconfirmedReceipt && reason(error.lookupError) === "rate-limit")
+      message: reason(error) === "rate-limit"
         ? "I couldn't check yet. Try Check again in a moment."
-        : "",
+        : unconfirmedMessage,
     } as const;
   }
 }

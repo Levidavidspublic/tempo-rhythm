@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Agents } from "./Agents";
-import { type Level, type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
+import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
+import { validDay } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { DatePicker } from "@/components/ui/date-picker";
-import { settleQuickAdd } from "@/lib/projects/send";
+import { settleQuickAdd, unconfirmedMessage } from "@/lib/projects/send";
 import { addTask, liveStore, readTask } from "@/lib/projects/store";
 import { matches } from "@/lib/projects/match";
 import { ProjectsArea } from "../projects/Projects";
@@ -153,9 +154,8 @@ export function QuickAdd({ project, primary = !project, reload }: {
   const { create, day, uid, mock, run, refreshAccount } = useFlow();
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
-  const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: "", projectName: "" });
-  const { id, doOn, projectName } = text.fields;
-  const planned = doOn || day;
+  const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: day, projectName: "" });
+  const { id, doOn: planned, projectName } = text.fields;
   const [restoredTitle] = useState(text.title.value);
   const expired = text.fields.expired === "yes";
   const clearWarning = useEffectEvent(() => text.change({ expired: "" }));
@@ -172,6 +172,8 @@ export function QuickAdd({ project, primary = !project, reload }: {
     if (pending.current) return;
     const title = text.title.value.trim();
     if (!title) return setMessage("Enter a task title.");
+    if (text.title.value.length > 500 || title.includes("\0") || !validDay(planned) || planned.startsWith("0000-"))
+      return setMessage("Check the task title and day.");
     pending.current = true;
     setBusy(true);
     setMessage("");
@@ -179,32 +181,21 @@ export function QuickAdd({ project, primary = !project, reload }: {
       id: id || uuid(), title, doOn: planned, projectId,
       projectName: id ? projectName : project?.title ?? "",
     };
-    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName, expired: "" });
+    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName });
     try {
       const result = await settleQuickAdd({
         send,
         check: !!id,
+        refreshAccount,
         look: (key) => readTask(liveStore(uid, mock), key),
         create: (input) => addTask({ ...input, projectName: input.projectName || null, mock, uid, create }),
       });
       if (!active.current) return;
-      if (result.kind !== "saved") {
-        if (result.kind === "refused") text.change({ id: "", projectName: "", doOn: planned });
-        setMessage(result.message);
-        return;
-      }
+      if (result.kind === "unknown") return setMessage(result.message);
       text.clear();
       run(async () => { await reload?.(); });
     } catch (error) {
-      // A single denied request can be transient. Only the same approved account may keep the send.
-      if (active.current && reason(error) === "session") {
-        try {
-          await refreshAccount();
-          return;
-        } catch {
-          // The workspace guard clears drafts if access cannot be confirmed.
-        }
-      }
+      // Only a denial from the account check reaches the workspace discard guard.
       if (active.current) run(async () => { throw error; });
     } finally {
       pending.current = false;
@@ -250,17 +241,22 @@ export function QuickAdd({ project, primary = !project, reload }: {
         <Field name="do" type="date" label="Day to work on it" value={planned} disabled={locked}
           onChange={(event) => changeDay(event.target.value)} />
       )}
-      {!locked && (expired ? (
+      {expired ? (
         <div className="line">
           <output>We could not confirm that {text.title.value} was saved. Look in your list before you add it again.</output>
-          <Button onClick={text.clear}>Discard draft</Button>
+          {!locked && <Button onClick={text.clear}>Discard draft</Button>}
         </div>
-      ) : text.notice)}
-      {message && <output>{message}</output>}
-      {id && !busy && !message && <output>I can't tell yet if this was saved.</output>}
+      ) : !locked && text.notice}
+      {!busy && (id || message) && <output>{message || unconfirmedMessage}</output>}
       <Button className={primary ? "primary" : undefined} type="submit" disabled={busy}>
         {id && !busy ? "Check" : "Add task"}
       </Button>
+      {id && !busy && (
+        <div className="line">
+          <Button onClick={() => { text.clear(); setMessage(""); }}>Discard</Button>
+          <span>The task may have been saved.</span>
+        </div>
+      )}
     </form>
   );
 }

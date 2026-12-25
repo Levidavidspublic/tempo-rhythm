@@ -599,6 +599,20 @@ describe("quick add and the shown version", () => {
       });
     }
   }
+  test("a denied task request followed by a failed account check keeps the send", async () => {
+    const send = { id: crypto.randomUUID(), title: "Keep it", doOn: TODAY, projectId: null };
+    for (const code of ["rate-limit", "unavailable", "validation"]) {
+      let verified = false;
+      const result = await settleQuickAdd({
+        send, check: true,
+        look: async () => { throw { code: "session" }; },
+        create: async () => { throw new Error("unexpected write"); },
+        refreshAccount: async () => { verified = true; throw { code }; },
+      });
+      expect(verified).toBe(true);
+      expect(result.kind).toBe("unknown");
+    }
+  });
   for (const code of failureCodes) {
     for (const phase of ["lookup", "retry"]) {
       test(`check keeps the original send or reports lost access on ${phase} error ${code}`, async () => {
@@ -606,8 +620,10 @@ describe("quick add and the shown version", () => {
         const error = { code };
         const reads: string[] = [];
         const writes: OpenSend[] = [];
+        let verified = false;
         const result = settleQuickAdd({
           send, check: true,
+          refreshAccount: async () => { verified = true; throw error; },
           look: async (id) => {
             reads.push(id);
             if (phase === "lookup") throw error;
@@ -620,6 +636,7 @@ describe("quick add and the shown version", () => {
         });
         if (["session", "approval", "forbidden"].includes(code)) {
           await expect(result).rejects.toBe(error);
+          expect(verified).toBe(true);
         } else {
           const answer = await result;
           expect(answer.kind).toBe("unknown");
