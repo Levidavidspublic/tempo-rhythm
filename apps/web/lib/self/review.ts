@@ -269,7 +269,8 @@ export const toSave = (list: readonly Candidate[]) => list.filter((c) => c.selec
 /**
  * The requests of one import. Each line goes with what the list said about it (`seen`). The words come first: when they are full, nothing else has been saved. When they need more than
  * one request, the ones that make the list shorter go first (`words` is what is saved now). So a list that fits in the end
- * also fits in between.
+ * also fits in between. The last request says that it is the last. Then the import is closed, and no copy of a request that
+ * comes later can save anything.
  */
 export function importCalls(id: string, list: readonly Candidate[], words: readonly Kept[] = []): Record<string, unknown>[] {
   let kept = toSave(list);
@@ -279,5 +280,11 @@ export function importCalls(id: string, list: readonly Candidate[], words: reado
     const grows = (c: Candidate) => (c.word ? wordSize(c.word) - (old.get(c.key) ?? 0) : 0);
     kept = [...kept].sort((a, b) => grows(a) - grows(b));
   }
-  return requests(kept).map(({ box, items, seen }) => ({ id, source, [box]: items, seen: { [box]: seen } }));
+  return requests(kept).map(({ box, items, seen }, at, all) => ({ id, source, [box]: items, seen: { [box]: seen }, ...(at === all.length - 1 ? { last: true } : {}) }));
 }
+
+/** The server answers about this many imports at once. */
+export const MOST_PRESSES = 100;
+/** The imports of a list after one more press of Save. A list with too many of them starts again as a new one (`anew`). */
+export const pressed = (ids: readonly string[], id: string): { ids: string[]; anew: boolean } =>
+  ids.length < MOST_PRESSES ? { ids: [...ids, id], anew: false } : { ids: [id], anew: true };

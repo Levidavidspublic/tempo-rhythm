@@ -1,6 +1,6 @@
 // Tests of the self area (goal 16, half A): bring yourself in, my words, and "Plan my day with me".
 // The SQL runs for real in scripts/walk/self.ts, on a throwaway Postgres. The person here is invented.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
@@ -30,12 +30,13 @@ import {
   wordList,
   zip,
 } from "../../apps/web/lib/self/invented-person.fixture";
-import { atRisk, keepTyped, NOTHING, readTyped } from "../../apps/web/lib/self/draft";
+import { atRisk, keepFiles, keepTyped, NO_FILES, NOTHING, readFiles, readTyped } from "../../apps/web/lib/self/draft";
+import { importTimes } from "../../apps/web/lib/self/times";
 import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
 import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
 import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
-import { type Candidate, checked, checkedAgain, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, tickAll, wordsAfter } from "../../apps/web/lib/self/review";
+import { type Candidate, checked, checkedAgain, firstLines, importCalls, MOST_PRESSES, pressed, reviewMemories, reviewSkills, reviewWords, tick, tickAll, wordsAfter } from "../../apps/web/lib/self/review";
 import { LOCALES, onPostgres, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
 import { readSkill, type Skill, splitFacts, splitWords, type Word } from "../../apps/web/lib/self/split";
 import { FileError, readFile, unzip } from "../../apps/web/lib/self/zip";
@@ -252,7 +253,7 @@ describe("the list before saving", () => {
   test("each line is saved with what the list said about it, and a line that is saved is out of reach", async () => {
     const text = "- Reply stone\n- Reply paper\n- Likes figs\n- Likes pears\n- Likes plums";
     const list = tick(await judged(reviewMemories(text, "other"), { memories: ["Likes figs"] }), "none");
-    expect(importCalls(A, list)).toEqual([{ id: A, source: "other", memories: text.split("\n").map((line) => ({ content: line.slice(2) })), seen: { memories: ["new", "new", "live", "new", "new"] } }]);
+    expect(importCalls(A, list)).toEqual([{ id: A, source: "other", memories: text.split("\n").map((line) => ({ content: line.slice(2) })), seen: { memories: ["new", "new", "live", "new", "new"] }, last: true }]);
     const off = tick(list, list[4].id);
     // One arrived. Another tab forgot the figs and saved the pears.
     const again = await checkedAgain(off, [A], said({ saved: ["Reply stone"], memories: ["Reply stone", "Likes pears"], gone: ["Likes figs"] }));
@@ -266,7 +267,8 @@ describe("the list before saving", () => {
     ]);
     expect(tick(again, again[0].id)[0].selected).toBe(true);
     // Only what is ticked and not saved goes out, with what the person sees now.
-    expect(importCalls(A, tick(again, again[2].id))).toEqual([{ id: A, source: "other", memories: [{ content: "Reply paper" }, { content: "Likes figs" }], seen: { memories: ["new", "gone"] } }]);
+    expect(importCalls(A, tick(again, again[2].id))).toEqual([{ id: A, source: "other", memories: [{ content: "Reply paper" }, { content: "Likes figs" }], seen: { memories: ["new", "gone"] }, last: true }]);
+    expect(importCalls(A, await judged(reviewMemories(clay(401).join("\n"), "other"))).map((one) => one.last)).toEqual([undefined, undefined, true]);
     // Two skills with one name: when one is saved, a tick on the other takes its place, and both lines say so.
     const pair = await judged(reviewSkills(["# Clay\nFirst", "# CLAY\nSecond"].map((one) => ({ name: "", text: one })), "other"));
     const locked = pair.map((c, i) => ({ ...c, saved: i === 0 }));
@@ -343,7 +345,7 @@ describe("the list before saving", () => {
   });
   test("the real SQL, on a database that folds only A to Z and on one that folds every letter: the list says what the save does, and what an undo may do", async () => {
     const counts = await Promise.all(LOCALES.map((locale) => onPostgres(locale, (one, two) => undoCases([one, two] as never))));
-    expect(counts.every((n) => n >= 36)).toBe(true);
+    expect(counts.every((n) => n >= 39)).toBe(true);
   }, { timeout: 240_000 });
   test("lines between two rules are not taken for the top part of a file", () => {
     expect(facts("---\n- Likes figs\n---\n- Likes pears")).toEqual(["Likes figs", "Likes pears"]);
@@ -787,6 +789,33 @@ describe("typed words", () => {
       keepTyped(mine, typed);
       keepTyped(mine, NOTHING);
       expect([kept.size, atRisk(mine)]).toEqual([0, false]);
+      // Two hours after their own last change they are gone, whatever else was typed since.
+      const now = Date.now();
+      const clock = spyOn(Date, "now");
+      const at = (minutes: number) => void clock.mockReturnValue(now + minutes * 60_000);
+      try {
+        at(0);
+        keepTyped(mine, typed);
+        at(110);
+        mine.pages.set("tempo:coach:other", { title: "", body: "Call the framer", inline: "", base: { title: "", body: "" } });
+        mine.flush();
+        at(119);
+        expect(readTyped(openDrafts(A))).toEqual(typed);
+        at(120);
+        const later = openDrafts(A);
+        expect(readTyped(later)).toBe(NOTHING);
+        expect([...kept.values()].join()).not.toContain("Oak");
+        expect(later.pages.has("tempo:coach:other")).toBe(true);
+        mine.pages.delete("tempo:coach:other");
+        keepTyped(mine, typed);
+        keepTyped(mine, NOTHING);
+      } finally {
+        clock.mockRestore();
+      }
+      // A chosen file is not kept by the browser, so it is asked about. The next session does not have it.
+      keepFiles(mine, { ...NO_FILES, memories: [{ name: "a.md", text: "- Oak" }] });
+      expect([atRisk(mine), readFiles(mine).memories.length, readFiles(openDrafts(A)).memories.length]).toEqual([true, 1, 0]);
+      keepFiles(mine, NO_FILES);
       // Signing out.
       keepTyped(mine, { ...typed, words: "oak = newer" });
       expect(kept.size).toBe(1);
@@ -796,6 +825,22 @@ describe("typed words", () => {
       if (real) Object.defineProperty(globalThis, "window", real);
       else Reflect.deleteProperty(globalThis, "window");
     }
+  });
+});
+
+describe("many presses and many imports", () => {
+  test("the press after the hundredth begins a new list, and says so", () => {
+    let list = { ids: [] as string[], anew: false };
+    for (let i = 1; i <= MOST_PRESSES; i++) list = pressed(list.ids, uid(i));
+    expect([list.ids.length, list.anew, list.ids[0]]).toEqual([100, false, uid(1)]);
+    expect(pressed(list.ids, uid(101))).toEqual({ ids: [uid(101)], anew: true });
+  });
+  test("imports of the same minute, and of the same second, can be told apart", () => {
+    const at = Date.parse("2026-12-01T10:15:20Z");
+    const times = importTimes([at + 21_000, at + 5000, at + 5000, at - 3_600_000], "UTC");
+    expect(new Set(times).size).toBe(4);
+    expect(times.map((text) => /:\d\d:\d\d/.test(text))).toEqual([true, true, true, false]);
+    expect(times.slice(1, 3).map((text) => text.slice(-3))).toEqual(["(2)", "(1)"]);
   });
 });
 

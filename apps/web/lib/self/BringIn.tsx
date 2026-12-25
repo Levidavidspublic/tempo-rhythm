@@ -5,10 +5,11 @@ import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
 import { reason, uuid } from "../insforge/flow/contract";
 import { words as dateWords } from "../time/words";
 import { callSelf, type Import, type Mine, until } from "./client";
-import { keepTyped, NOTHING, readTyped, type Typed, watchTyped } from "./draft";
-import { type Box, type Candidate, checked, checkedAgain, firstLines, importCalls, MAX_LINES, reviewMemories, reviewSkills, reviewWords, type Source, tick, tickAll, toSave, wordsAfter } from "./review";
+import { type Files, keepFiles, keepTyped, NO_FILES, NOTHING, readFiles, readTyped, type Typed, watchTyped } from "./draft";
+import { importTimes } from "./times";
+import { type Box, type Candidate, checked, checkedAgain, firstLines, importCalls, MAX_LINES, MOST_PRESSES, pressed, reviewMemories, reviewSkills, reviewWords, type Source, tick, tickAll, toSave, wordsAfter } from "./review";
 import { MAX_WORDS_TOTAL } from "./split";
-import { type Doc, FileError, readFile } from "./zip";
+import { FileError, readFile } from "./zip";
 
 const BOXES: { box: Box; title: string; hint: string; label: string; example: string }[] = [
   { box: "memories", title: "Memories", hint: "Facts about you. An export from another assistant works too.", label: "Paste your memories", example: "- I have no calls before 11:00" },
@@ -77,17 +78,20 @@ const PATIENCE = 30_000;
 /** A save of one part that takes longer than this counts as "no answer". */
 const SAVE_PATIENCE = 60_000;
 /**
- * The list on the screen, once Save was pressed. It outlives this screen, so this does too.
+ * What belongs to the list on the screen. The list outlives this screen (it is in the Workspace), so this does too.
+ * more: the text holds more than this list shows, so the text stays after a save.
  * ids: its imports, one for each press of Save, the oldest first.
  * unclear: the last one went out and its answer is not known, so nobody can say yet which lines are saved.
+ * anew: it had so many presses of Save that it began again as a new list.
  */
-let current: { ids: string[]; unclear: boolean } | undefined;
+let current: { more: boolean; ids: string[]; unclear: boolean; anew: boolean } | undefined;
 /** What the imports of one list left behind, as it is now. ids: the ones that can be taken back, the oldest first. */
 type Done = Pick<Import, "memories" | "words" | "skills"> & { replaced: number; ids: string[]; yours: number };
 async function tally(ids: string[], yours = 0): Promise<Done> {
   const now = await callSelf<Omit<Done, "yours">>("live", { ids }, until(AbortSignal.timeout(PATIENCE)));
   return { ...now, ids: ids.filter((id) => now.ids.includes(id)), yours };
 }
+const ANEW = `You pressed Save more than ${MOST_PRESSES} times for this list, so it goes on as a new list. What you saved before stays, and is not in the number or in “Undo all”.`;
 type Saving = { full?: boolean; changed: number; yours: number };
 const lines = (n: number) => `${number(n)} ${n === 1 ? "line" : "lines"}`;
 
@@ -156,27 +160,19 @@ export function BringIn() {
     keepTyped(drafts, all);
   };
   useEffect(() => watchTyped(drafts), [drafts]);
-  const [files, setFiles] = useState<Record<Box, Doc[]>>({ memories: [], words: [], skills: [] });
-  const chosenFiles = BOXES.some(({ box }) => files[box].length > 0);
-  useEffect(() => {
-    if (!chosenFiles) return;
-    // Files are not kept in the tab, so a reload would lose the choice.
-    const ask = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = true;
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [chosenFiles]);
+  const [files, setFiles] = useState<Files>(() => readFiles(drafts));
+  useEffect(() => keepFiles(drafts, files), [drafts, files]);
   const [problem, warn] = useState("");
   /** The list is being made. The words, the files and the source stay as they are until it is there. */
   const [busy, setBusy] = useState(false);
   const asking = useRef<AbortController>(undefined);
   const [reading, setReading] = useState(0);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(() => review.length > 0 && !!current?.more);
   const [saving, setSaving] = useState(false);
   const [unclear, setUnclear] = useState(() => review.length > 0 && !!current?.unclear);
   const [done, finish] = useState<Done>();
+  /** The imports of a list of which nobody can say what is there, because "Undo all" stopped and no answer came. */
+  const [unknown, setUnknown] = useState<string[]>([]);
   const shown = useRef(true);
   const submit = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -226,6 +222,7 @@ export function BringIn() {
     warn("");
     setBusy(true);
     finish(undefined);
+    setUnknown([]);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
       clearTimeout(timer);
@@ -247,9 +244,8 @@ export function BringIn() {
       if (asking.current !== ask) return;
       const { list, more: rest } = firstLines(answered);
       if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
-      else if (rest) warn(`Only the first ${number(MAX_LINES)} new lines are shown. Save them, then press “Show me the list” again for the rest.`);
       setMore(rest > 0);
-      current = undefined;
+      current = { more: rest > 0, ids: [], unclear: false, anew: false };
       setUnclear(false);
       show(list);
     } catch {
@@ -275,7 +271,7 @@ export function BringIn() {
     show([]);
     if (!keep) {
       write(NOTHING);
-      setFiles({ memories: [], words: [], skills: [] });
+      setFiles(NO_FILES);
     }
     setMore(false);
     current = undefined;
@@ -285,7 +281,7 @@ export function BringIn() {
   async function close(keep: boolean) {
     warn("");
     let made: Done | undefined;
-    if (current) {
+    if (current?.ids.length) {
       setSaving(true);
       try {
         made = await tally(current.ids);
@@ -299,6 +295,7 @@ export function BringIn() {
     finish(made && (made.ids.length || made.replaced) ? made : undefined);
   }
   const kept = toSave(review);
+  const times = importTimes(mine.imports.map((one) => one.createdAt), cal.timeZone);
   const arrived = review.filter((c) => c.saved).length;
   const size = wordsAfter(mine.words, review);
   const full = size > mine.limit;
@@ -306,11 +303,11 @@ export function BringIn() {
   /** Asks the database what of this list is there, and locks it. The other lines show what is there now. */
   async function lookAgain(why: "no answer" | "stopped" | "changed" | "full") {
     const at = current;
-    if (!at) return setUnclear(false);
+    if (!at?.ids.length) return setUnclear(false);
     try {
       const patience = () => until(AbortSignal.timeout(PATIENCE));
-      // First: nothing that is still on its way can be saved after this answer.
-      if (why === "no answer" || why === "stopped") await callSelf("settle", { id: at.ids.at(-1) }, patience());
+      // First: nothing that is still on its way can be saved after this answer. A press that got through has closed itself.
+      if (why !== "changed") await callSelf("settle", { id: at.ids.at(-1) }, patience());
       const [list] = await Promise.all([checkedAgain(review, at.ids, (input) => callSelf("check", input, patience())), refresh(patience())]);
       if (!shown.current) return;
       const saved = list.filter((c) => c.saved).length;
@@ -362,8 +359,9 @@ export function BringIn() {
     warn("");
     // One press is one import. Its parts share the id, and the next press gets a new one.
     const id = uuid();
-    current = { ids: [...(current?.ids ?? []), id].slice(-100), unclear: true };
-    const at = current;
+    const next = pressed(current?.ids ?? [], id);
+    const at = { more, unclear: true, ids: next.ids, anew: next.anew || !!current?.anew };
+    current = at;
     let full = false;
     let changed = 0;
     let yours = 0;
@@ -381,7 +379,7 @@ export function BringIn() {
       if (!shown.current) return;
       at.unclear = false;
       if (!made) return await lookAgain(full ? "full" : "changed");
-      if (more) warn("That was the first part. Press “Show me the list” again for the rest.");
+      warn([more && "That was the first part. Press “Show me the list” again for the rest.", at.anew && ANEW].filter(Boolean).join(" "));
       clear(more);
       finish(made);
       run(async () => {});
@@ -393,29 +391,72 @@ export function BringIn() {
       if (shown.current) setSaving(false);
     }
   }
-  /** Takes these imports back, the newest first, so each one puts back what was there before it. */
-  async function undo(ids: string[]) {
-    let left = [...ids];
+  /** What of these imports is there now, from the server. When it can't say, no number stays on the page. */
+  async function whatIsLeft(ids: string[]) {
+    setSaving(true);
+    finish(undefined);
     try {
-      for (const id of [...ids].reverse()) {
-        const { over } = await callSelf<{ over?: number }>("undo", { id });
-        // Not a failure of the screen: this one did not change, and this one line says what helps.
-        if (over) {
-          warn(tooMany(over));
-          break;
-        }
-        left = left.filter((one) => one !== id);
-      }
-      if (left.length === ids.length) return;
-      if (!left.length) warn("");
-      const rest = done?.ids.filter((id) => !ids.includes(id) || left.includes(id)) ?? [];
-      finish(rest.length ? await tally(rest) : undefined);
+      const left = await tally(ids);
+      if (!shown.current) return;
+      setUnknown([]);
+      warn(left.ids.length ? "Not everything was taken back. This is what is there now." : "Everything of this list was taken back.");
+      finish(left.ids.length ? left : undefined);
       run(async () => {});
     } catch (error) {
-      run(async () => {
-        throw error;
-      });
+      if (!shown.current) return;
+      warn("");
+      if (!locked(error)) setUnknown(ids);
+    } finally {
+      if (shown.current) setSaving(false);
     }
+  }
+  /** Takes these imports back, the newest first, so each one puts back what was there before it. */
+  async function undo(ids: string[]) {
+    if (saving) return;
+    setSaving(true);
+    // The imports that the sentence on the page is about.
+    const told = done?.ids ?? unknown;
+    let left = [...ids];
+    let over = 0;
+    try {
+      for (const id of [...ids].reverse()) {
+        over = (await callSelf<{ over?: number }>("undo", { id }, until(AbortSignal.timeout(SAVE_PATIENCE)))).over ?? 0;
+        // Not a failure of the screen: this one did not change, and this one line says what helps.
+        if (over) break;
+        left = left.filter((one) => one !== id);
+      }
+    } catch (error) {
+      if (!shown.current) return;
+      setSaving(false);
+      if (!locked(error)) {
+        if (told.length) return await whatIsLeft(told);
+        run(async () => {
+          throw error;
+        });
+      }
+      return;
+    }
+    if (!shown.current) return;
+    setSaving(false);
+    warn(over ? tooMany(over) : "");
+    if (left.length === ids.length) return;
+    const rest = told.filter((id) => !ids.includes(id) || left.includes(id));
+    if (!rest.length) {
+      finish(undefined);
+      setUnknown([]);
+    } else {
+      await tally(rest).then(
+        (now) => {
+          setUnknown([]);
+          finish(now.ids.length ? now : undefined);
+        },
+        () => {
+          finish(undefined);
+          setUnknown(rest);
+        }
+      );
+    }
+    run(async () => {});
   }
 
   return (
@@ -432,10 +473,18 @@ export function BringIn() {
           </output>
           <div className="line">
             <To screen="today" className="primary">Plan my day</To>
-            {done.ids.length > 0 && <Button onClick={() => undo(done.ids)}>{done.ids.length === 1 ? "Undo this import" : `Undo all ${done.ids.length} imports of this list`}</Button>}
+            {done.ids.length > 0 && <Button disabled={saving} onClick={() => undo(done.ids)}>{done.ids.length === 1 ? "Undo this import" : `Undo all ${done.ids.length} imports of this list`}</Button>}
           </div>
           {done.ids.length > 1 && <small>Each press of Save was an import of its own. This takes back all of them, the newest first. Under “Earlier imports” you can take back one.</small>}
           <small>{OLD_CHATS}</small>
+        </section>
+      )}
+      {unknown.length > 0 && (
+        <section className="self-done">
+          <output>I don’t know what of this list is still saved, because no answer came.</output>
+          <Button className="primary" disabled={saving} onClick={() => void whatIsLeft(unknown)}>
+            {saving ? "Looking…" : "Check again"}
+          </Button>
         </section>
       )}
       {!reviewing ? (
@@ -504,6 +553,8 @@ export function BringIn() {
           <h2 ref={heading} tabIndex={-1}>
             Keep what is right
           </h2>
+          {more && <p>Only the first {number(MAX_LINES)} new lines are shown. Save them, then press “Show me the list” again for the rest.</p>}
+          {current?.anew && <p>{ANEW}</p>}
           <p className="quiet">
             {unclear
               ? "I don’t know yet which of these lines are saved."
@@ -587,10 +638,10 @@ export function BringIn() {
           <summary>Earlier imports</summary>
           <p className="quiet">Undo takes back only what that import brought. Lines you changed since then stay. {OLD_CHATS}</p>
           <ul>
-            {mine.imports.map((item) => (
+            {mine.imports.map((item, at) => (
               <li key={item.id}>
                 <span>
-                  {dateWords(cal.timeZone).when(item.createdAt)}: {inside(item)}
+                  {times[at]}: {inside(item)}
                 </span>
                 <Button onClick={() => undo([item.id])}>Undo</Button>
               </li>

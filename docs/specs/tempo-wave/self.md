@@ -288,7 +288,17 @@ After the review FAIL 4 at 1745718. The builder does not mark this as passed.
 After the review FAIL 3 at e57594c.
 
 - **Each press of Save is an import with an id of its own**, also after a lost answer. The calls of one press share the id, and the same call again changes nothing. So `before` is what was live at that press, and Undo puts exactly that back. After several presses the button says "Undo all 2 imports of this list": the newest first. "Earlier imports" has each one with its own Undo.
-- **The words in the boxes outlive a reload of the tab** (`lib/self/draft.ts`). They are in the Workspace's own drafts: sessionStorage, tied to the account, gone after a save, when emptied, after signing out, and after two hours, which is the rule for every draft there. Files are not kept: a reload asks first while some are chosen. It also asks when the browser did not keep the words.
+- **The words in the boxes outlive a reload of the tab** (`lib/self/draft.ts`). They are in the Workspace's own drafts: sessionStorage, tied to the account, gone after a save, when emptied, after signing out, and two hours after the person last changed them (round 3). Files are not kept: a reload asks first while some are chosen. It also asks when the browser did not keep the words.
 - **The sentence at the end comes from the new operation `live`**: the rows of all imports of this list that are there now, each once. What was changed or replaced since is named apart.
 - **A line with the name of a saved one says that it replaces it**, and with a tick the saved line says so too.
 - **An import of which every line was refused, or was the person's own already, leaves no row.**
+
+## Round 3: a press that has ended is closed
+
+After the review FAIL 4 at 971a24c.
+
+- **The last request of a press says `last: true`**, and `self_save` closes the import in the same transaction (`settled_at`). Every later copy of any of its requests is refused as `stale` and writes nothing. While the press still runs, a line that this import had brought is not brought again after it was changed or removed. When no line was saved, the row only keeps the id shut and is no import of the person.
+- **"There is more than this list holds" belongs to the list**, not to the screen. It is shown for as long as the list is, and the text stays after the save. Chosen files stay in memory for the signed-in session, so leaving the screen does not lose the rest of a long one. Discard still empties the boxes: that is what it says.
+- **When "Undo all" stops half way** the old number goes away, and the page asks `live` what is there. When it can't ask, it says so and offers "Check again". A retry takes back only what is left.
+- **The kept words carry the time of their own last change** (`changedAt`), so an edit of another draft does not make them last longer.
+- Earlier imports of the same minute show their seconds. The press after the hundredth begins a new list and says so.

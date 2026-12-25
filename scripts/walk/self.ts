@@ -333,7 +333,7 @@ export const steps: AreaStep[] = [
       await takeBack();
       assert.deepEqual(await live(), ["Late dock"]);
       await fits(w);
-      assert((await undoCases(w.rows as unknown as Db)) >= 36);
+      assert((await undoCases(w.rows as unknown as Db)) >= 39);
     },
   },
   {
@@ -942,6 +942,189 @@ export const steps: AreaStep[] = [
       await page.locator(".self-done").waitFor({ state: "detached" });
       await page.locator(ready).waitFor();
       assert.deepEqual(await lake(), [["Lake corrected", true], ["Lake first", false], ["Lake second", false]]);
+    },
+  },
+  {
+    name: "a copy of a request brings nothing back",
+    async run(w) {
+      const { page, user } = w;
+      const bridges = async () => (await w.rows`select content, deleted_at is null as live from memories where user_id = ${user.id} and content like '% bridge' order by created_at, id`).map((r: { content: string; live: boolean }) => [r.content, r.live]);
+      const fact = async (content: string) => (await w.rows`select id from memories where user_id = ${user.id} and content = ${content} and deleted_at is null`)[0].id;
+      await area(w, "coach", "remember", { content: "Copper bridge" });
+      await area(w, "coach", "remember", { content: "Iron bridge", replaces: await fact("Copper bridge") });
+      await open(w);
+      await page.getByLabel("Paste your memories").fill("- Copper bridge");
+      await w.button("Show me the list").click();
+      await expect(page.getByLabel("Copper bridge")).not.toBeChecked();
+      await page.getByLabel("Copper bridge").check();
+      const sent = page.waitForRequest((r) => !!r.postData()?.includes('"op":"import"'));
+      await w.button("Save 1").click();
+      const body = JSON.parse((await sent).postData() ?? "");
+      await page.getByText("Saved 1 memory.").waitFor();
+      await page.locator(ready).waitFor();
+      await area(w, "coach", "remember", { content: "Glass bridge", replaces: await fact("Copper bridge") });
+      const right = [["Copper bridge", false], ["Iron bridge", true], ["Copper bridge", false], ["Glass bridge", true]];
+      assert.deepEqual(await bridges(), right);
+      await post(w, "/api/chat?area=self", body);
+      assert.deepEqual(await bridges(), right);
+      await w.button("Undo this import").click();
+      await page.locator(".self-done").waitFor({ state: "detached" });
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await bridges(), right);
+    },
+  },
+  {
+    name: "the rest of a long list stays in the box",
+    async run(w) {
+      const { page, user } = w;
+      const opals = async () => (await w.rows`select count(*) as n, count(*) filter (where content = 'Opal note 2001') as last from memories where user_id = ${user.id} and deleted_at is null and content like 'Opal %'`).map((r: { n: string; last: string }) => [Number(r.n), Number(r.last)])[0];
+      const box = page.getByLabel("Paste your memories");
+      const text = Array.from({ length: 2001 }, (_, i) => `- Opal note ${i + 1}`).join("\n");
+      const sentence = page.getByText("Only the first 2,000 new lines are shown.");
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: w.beta });
+      await open(w);
+      await page.evaluate((all) => navigator.clipboard.writeText(all), text);
+      await box.focus();
+      await page.keyboard.press("Control+V");
+      await expect.poll(() => box.evaluate((el: HTMLTextAreaElement) => el.value.length)).toBe(text.length);
+      await w.button("Show me the list").click();
+      await sentence.waitFor();
+      // Away and back, on the page itself, without a reload.
+      await w.button("Memory").click();
+      await page.getByLabel("New memory").waitFor();
+      await w.button("Bring in memories, words and skills").click();
+      await w.button("Save 2,000").waitFor();
+      await expect(sentence).toBeVisible();
+      await fits(w);
+      // How each request of the save went, so a stop half way can be explained.
+      const went: string[] = [];
+      const note = async (r: { postData(): string | null; timing(): { responseEnd: number }; response(): Promise<{ status(): number } | null>; failure(): { errorText: string } | null }) => {
+        if (r.postData()?.includes('"op":"import"')) went.push(`${(await r.response().catch(() => null))?.status() ?? r.failure()?.errorText} ${Math.round(r.timing().responseEnd)} ms`);
+      };
+      page.on("requestfinished", note);
+      page.on("requestfailed", note);
+      try {
+        await w.button("Save 2,000").click();
+        await page.getByText("Saved 2,000 memories.").waitFor({ timeout: 90000 });
+      } finally {
+        page.off("requestfinished", note);
+        page.off("requestfailed", note);
+        console.log(`INFO ${w.width} 2,000 lines saved in ${went.length} requests: ${went.join(", ")}`);
+      }
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await opals(), [2000, 0]);
+      await expect(box).toHaveValue(text);
+      // Between the two parts: a reload, and the list made again.
+      await page.reload();
+      await expect(box).toHaveValue(text);
+      await w.button("Show me the list").click();
+      await page.getByText("You already have 2,000 of these lines.").waitFor();
+      await expect(sentence).toHaveCount(0);
+      await expect(page.getByLabel("Opal note 2001")).toBeChecked();
+      await w.button("Save 2,001").click();
+      await page.getByText("Saved 2,001 memories.").waitFor({ timeout: 90000 });
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await opals(), [2001, 1]);
+      await expect(box).toHaveValue("");
+      await fits(w);
+      const standing = async () => Number((await w.rows`select count(*) as n from self_imports where user_id = ${user.id} and undone_at is null`)[0].n);
+      await summary(w, "Earlier imports").click();
+      for (let left = 2; left > 0; left--) {
+        const before = await standing();
+        await page.locator(".self-imports li button").first().click();
+        await expect.poll(standing, { timeout: 60000 }).toBe(before - 1);
+        await page.locator(ready).waitFor();
+      }
+      await expect.poll(async () => (await opals())[0], { timeout: 60000 }).toBe(0);
+    },
+  },
+  {
+    name: "undo all that stops half way tells the truth",
+    async run(w) {
+      const { page, user } = w;
+      const iris = async () => (await w.rows`select content from memories where user_id = ${user.id} and deleted_at is null and content like 'Iris %' order by content`).map((r: { content: string }) => r.content);
+      const twice = async () => {
+        await open(w);
+        await page.getByLabel("Paste your memories").fill("- Iris blue\n- Iris white");
+        await w.button("Show me the list").click();
+        await page.getByLabel("Iris white").uncheck();
+        await hook(w, "import", "lose");
+        await w.button("Save 1").click();
+        await page.getByText("1 line is saved.", { exact: false }).first().waitFor();
+        await page.locator(ready).waitFor();
+        await page.getByLabel("Iris white").check();
+        await w.button("Save 1").click();
+        await page.getByText("Saved 2 memories.").waitFor();
+        await page.locator(ready).waitFor();
+        assert.deepEqual(await iris(), ["Iris blue", "Iris white"]);
+      };
+      await twice();
+      await hook(w, "undo", "drop second");
+      await w.button("Undo all 2 imports of this list").click();
+      await expect(page.getByText("Saved 2 memories.")).toHaveCount(0);
+      await page.getByText("Not everything was taken back. This is what is there now.").waitFor();
+      await page.getByText("Saved 1 memory.").waitFor();
+      assert.deepEqual(await iris(), ["Iris blue"]);
+      await fits(w);
+      await page.locator(ready).waitFor();
+      await hook(w, "release");
+      await w.button("Undo this import").click();
+      await page.locator(".self-done").waitFor({ state: "detached" });
+      assert.deepEqual(await iris(), []);
+      await page.locator(ready).waitFor();
+      // The page can't ask either: no number, one sentence, and a way to check.
+      await twice();
+      await hook(w, "undo", "drop second", "live");
+      await w.button("Undo all 2 imports of this list").click();
+      await page.getByText("I don’t know what of this list is still saved, because no answer came.").waitFor();
+      await expect(page.getByText(/^Saved \d/)).toHaveCount(0);
+      await fits(w);
+      await hook(w, "release");
+      await w.button("Check again").click();
+      await page.getByText("Saved 1 memory.").waitFor();
+      await page.locator(ready).waitFor();
+      await w.button("Undo this import").click();
+      await page.locator(".self-done").waitFor({ state: "detached" });
+      assert.deepEqual(await iris(), []);
+    },
+  },
+  {
+    name: "typed words have their own two hours",
+    async run(w) {
+      const { page } = w;
+      const box = page.getByLabel("Paste your memories");
+      /** As if this many minutes went by: every time in the kept drafts moves back. */
+      const age = (minutes: number) =>
+        page.evaluate((ms) => {
+          const all = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1") ?? "");
+          all.savedAt -= ms;
+          const data = JSON.parse(all.data);
+          for (const [, one] of data.pages) if (one.fields?.changedAt) one.fields.changedAt = String(Number(one.fields.changedAt) - ms);
+          all.data = JSON.stringify(data);
+          sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify(all));
+        }, minutes * 60_000);
+      await open(w);
+      await box.fill("- Jet clock");
+      await age(110);
+      await w.flow("coach");
+      await w.button("Draft an action").click();
+      const other = page.locator(".tf .content textarea").first();
+      await other.fill("Call the framer");
+      await page.waitForTimeout(300);
+      await age(9);
+      await open(w);
+      await expect(box).toHaveValue("- Jet clock");
+      await age(6);
+      await page.reload();
+      await box.waitFor();
+      await page.waitForTimeout(300);
+      await expect(box).toHaveValue("");
+      assert.equal(await page.evaluate(() => (sessionStorage.getItem("tempo:flow:tab:v1") ?? "").includes("Jet clock")), false);
+      // The other draft has its own time and is still there.
+      assert.equal(await page.evaluate(() => (sessionStorage.getItem("tempo:flow:tab:v1") ?? "").includes("Call the framer")), true);
+      await w.flow("coach");
+      await w.button("Draft an action").click();
+      await other.fill("");
     },
   },
   {

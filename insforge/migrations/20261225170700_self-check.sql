@@ -34,7 +34,7 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
   select i,m,s from rows from(jsonb_array_elements(coalesce(a->f,'[]')),jsonb_array_elements_text(coalesce(a->'seen'->f,'[]')),
     jsonb_array_elements(now_is->f)) with ordinality x(i,m,s,n) order by n
 $$;
--- When the page asked what of an import arrived. A request of that import that comes later saves nothing ('settle').
+-- When an import was closed: with its last call, or because the page asked what arrived ('settle'). A later call saves nothing.
 alter table public.self_imports add column settled_at bigint;
 
 -- flow_self 'check': {ids, memories, words, skills}, the same lists and the same limits as one call of 'import'. It only reads.
@@ -156,8 +156,11 @@ begin
     from it);
 end $$;
 
--- One press of Save is one import, and a big one comes in several calls with the same id. The same call again changes nothing.
--- flow_self 'import': {id, source, memories, words, skills, seen: {memories, words, skills}}. seen has the mark of each
+-- One press of Save is one import, and a big one comes in several calls with the same id. The last call says so (last: true),
+-- and closes the import in the same transaction. After that every call with this id is refused as stale. Before that the same
+-- call again changes nothing: a line that this import brought is not brought a second time, also when it was changed,
+-- removed or forgotten since.
+-- flow_self 'import': {id, last, source, memories, words, skills, seen: {memories, words, skills}}. seen has the mark of each
 -- line as 'check' gave it. A line that has another mark now is not saved, and the others are.
 --   {id, memories, words, skills}  how many are in this import now
 --   changed                        how many of this call were not saved, because something else is there now
@@ -182,7 +185,8 @@ declare
   yours integer := 0;
   fresh boolean;
 begin
-  if k is null or a - array['id','source','memories','words','skills','seen'] <> '{}'
+  if k is null or a - array['id','last','source','memories','words','skills','seen'] <> '{}'
+    or coalesce(jsonb_typeof(a->'last'),'boolean') <> 'boolean'
     or coalesce(a->>'source','other') not in ('chatgpt','claude','grok','other')
     or exists(select from unnest(array['memories','words','skills']) f
       where coalesce(jsonb_typeof(a->f),'array') <> 'array' or jsonb_array_length(coalesce(a->f,'[]')) > 200)
@@ -206,11 +210,11 @@ begin
   perform from public.self_words where user_id=u and deleted_at is null order by id for update;
   perform from public.connect_skills c where c.user_id=u and c.deleted_at is null
     and public.self_name(c.name) = any(array(select public.self_name(x->>'name') from jsonb_array_elements(coalesce(a->'skills','[]')) x)) order by c.id for update;
-  now_is := public.self_check(u,(a - array['id','source','seen'])||jsonb_build_object('ids',jsonb_build_array(k)));
+  now_is := public.self_check(u,(a - array['id','last','source','seen'])||jsonb_build_object('ids',jsonb_build_array(k)));
 
   for item,mark,said in select * from public.self_marked(a,now_is,'memories') loop
     continue when (said->>'saved')::boolean;
-    if said->>'seen' <> mark then changed := changed+1; continue; end if;
+    if said->>'seen' <> mark or said->>'was' is not null then changed := changed+1; continue; end if;
     made := public.coach_ops(u,'remember',jsonb_build_object('content',item->'content'));
     if made ? 'error' then raise invalid_parameter_value; end if;
     if said->>'is' = 'live' then
@@ -230,7 +234,7 @@ begin
 
   for item,mark,said in select * from public.self_marked(a,now_is,'words') loop
     continue when (said->>'saved')::boolean;
-    if said->>'seen' <> mark then changed := changed+1; continue; end if;
+    if said->>'seen' <> mark or said->>'was' is not null then changed := changed+1; continue; end if;
     w := null;
     w.id := gen_random_uuid();
     w.word := btrim(public.flow_proposal_text(item,'word',60));
@@ -253,7 +257,7 @@ begin
 
   for item,mark,said in select * from public.self_marked(a,now_is,'skills') loop
     continue when (said->>'saved')::boolean;
-    if said->>'seen' <> mark then changed := changed+1; continue; end if;
+    if said->>'seen' <> mark or said->>'was' is not null then changed := changed+1; continue; end if;
     s := null;
     select * into s from public.connect_skills where user_id=u and public.self_name(name)=public.self_name(item->>'name') and deleted_at is null for update;
     was := case when s.id is not null then jsonb_build_object('description',s.description,'body',s.body) end;
@@ -270,8 +274,14 @@ begin
     insert into public.self_items(import_id,user_id,kind,ref,before,after)
       values(k,u,'skill',s.id,was,jsonb_build_object('description',s.description,'body',s.body));
   end loop;
-  -- Nothing was saved, so there was no import. The row is from this very call, and nobody has seen it.
-  if fresh and not exists(select from public.self_items where import_id=k) then delete from public.self_imports where id=k and user_id=u; end if;
+  if (a->>'last')::boolean then
+    -- With nothing saved it is no import of the person. Then the row only keeps the id shut, as in 'settle'.
+    update public.self_imports set settled_at=stamp,undone_at=case when not exists(select from public.self_items where import_id=k) then stamp end
+      where id=k and user_id=u;
+  elsif fresh and not exists(select from public.self_items where import_id=k) then
+    -- Nothing was saved so far. The row is from this very call, and nobody has seen it.
+    delete from public.self_imports where id=k and user_id=u;
+  end if;
   return jsonb_build_object('id',k,'changed',changed,'yours',yours,
     'memories',(select count(*) from public.self_items where import_id=k and kind='memory'),
     'skills',(select count(*) from public.self_items where import_id=k and kind='skill'),

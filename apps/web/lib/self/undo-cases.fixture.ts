@@ -587,15 +587,16 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
     const now = await me.again(list, [id]);
     assert.deepEqual([now.filter((c) => c.saved).length, now[200].saved, now[200].selected], [200, false, true]);
     assert.equal(tick(now, now[0].id)[0].selected, true); // locked
-    // The rest is a new import. The same request twice makes one.
+    // The rest is a new import. The same request twice makes one: the first closed it.
     const next = crypto.randomUUID();
     const [rest, ...more] = importCalls(next, now);
     assert.deepEqual([(rest.memories as unknown[]).length, more.length], [1, 0]);
-    for (let i = 0; i < 2; i++) assert.equal((await me.call("flow_self", "import", rest)).memories, 1);
+    assert.equal((await me.call("flow_self", "import", rest)).memories, 1);
+    assert.deepEqual(await me.call("flow_self", "import", rest), { error: "stale" });
     assert.deepEqual([(await me.facts()).length, await me.standing(), (await me.call("flow_self", "live", { ids: [id, next] })).memories], [201, 2, 201]);
     // The parts of one press share their id, and the first one again is harmless.
     const parted = importCalls(crypto.randomUUID(), (await me.look({ memories: bullets(Array.from({ length: 201 }, (_, i) => `Slate ${i + 1}`)) })).list);
-    for (const part of [parted[0], parted[1], parted[0]]) assert.equal((await me.call("flow_self", "import", part)).changed, 0);
+    for (const part of [parted[0], parted[0], parted[1]]) assert.equal((await me.call("flow_self", "import", part)).changed, 0);
     assert.deepEqual([(await me.facts()).length, await me.standing()], [402, 3]);
     // Nothing had arrived: that id is shut, and it is no import of the person.
     const lost = crypto.randomUUID();
@@ -673,6 +674,71 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
     const other = await me.fresh();
     assert.deepEqual(await other.call("flow_self", "live", { ids: list.ids }), { ids: [], memories: 0, words: 0, skills: 0, replaced: 0 });
     for (const op of ["live", "check"]) for (const ids of ["x", ["x"], Array(101).fill(list.ids[0])]) assert.deepEqual(await me.call("flow_self", op, { ids }), { error: "validation" });
+  },
+  // -- from the review at 971a24c
+  "a request that is delivered again brings nothing back that was changed since": async (me) => {
+    const send = async (calls: Record<string, unknown>[]) => {
+      const out = [];
+      for (const one of calls) out.push(await me.call("flow_self", "import", one));
+      return out;
+    };
+    // Blue was corrected to red, and the person brought blue back with a tick.
+    await me.type("River blue");
+    await me.type("River red", "River blue");
+    const { list } = await me.look({ memories: "- River blue", words: "sun = gold", skills: ["# Arrow\nStart with a map"] });
+    const id = crypto.randomUUID();
+    const calls = importCalls(id, tick(list, list[2].id));
+    assert.equal(calls.length, 3);
+    await send(calls);
+    assert.deepEqual(await me.facts(), ["River blue", "River red"]);
+    await me.type("River purple", "River blue");
+    const { words } = (await me.call("flow_self", "mine", {})) as unknown as { words: OwnWord[] };
+    await me.call("flow_self", "remove_word", { id: words[0].id });
+    await me.bring({ skills: [["Arrow", "Start with a list"]] });
+    const before = await me.everything();
+    await send(calls);
+    assert.equal(await me.everything(), before);
+    assert.deepEqual([await me.facts(), await me.words(), await me.skills()], [["River purple", "River red"], [], ["Arrow: Start with a list"]]);
+    // Undo works as before, and never touches what took their place. After it a copy brings nothing either.
+    await me.undo({ id });
+    await send(calls);
+    assert.deepEqual([await me.facts(), await me.words(), await me.skills()], [["River purple", "River red"], [], ["Arrow: Start with a list"]]);
+  },
+  "also while the press still runs, a part that comes twice brings nothing back": async (me) => {
+    const { list } = await me.look({ memories: bullets(Array.from({ length: 401 }, (_, i) => `Copper ${i + 1}`)) });
+    const [first, second, third] = importCalls(crypto.randomUUID(), list);
+    await me.call("flow_self", "import", first);
+    await me.type("Iron bridge", "Copper 7");
+    await me.call("flow_self", "import", first);
+    await me.call("flow_self", "import", second);
+    await me.call("flow_self", "import", third);
+    await me.call("flow_self", "import", first);
+    const facts = await me.facts();
+    assert.deepEqual([facts.length, facts.includes("Copper 7"), facts.includes("Iron bridge")], [401, false, true]);
+  },
+  // -- until here
+  "the last request closes its import, and says so with its answer": async (me) => {
+    const calls = async (memories: string) => importCalls(crypto.randomUUID(), (await me.look({ memories })).list);
+    const parts = await calls(bullets(Array.from({ length: 201 }, (_, i) => `Slate ${i + 1}`)));
+    assert.deepEqual(parts.map((one) => one.last), [undefined, true]);
+    assert.equal((await me.call("flow_self", "import", parts[0])).changed, 0);
+    assert.equal((await me.call("flow_self", "import", parts[0])).changed, 0);
+    assert.equal((await me.call("flow_self", "import", parts[1])).memories, 201);
+    for (const one of parts) assert.deepEqual(await me.call("flow_self", "import", one), { error: "stale" });
+    // Every line was refused: it is no import of the person, and its id is shut too.
+    const [stale] = await calls("- Pine first");
+    await me.type("Pine first");
+    assert.equal((await me.call("flow_self", "import", stale)).changed, 1);
+    await me.forget("Pine first");
+    const standing = await me.standing();
+    assert.deepEqual(await me.call("flow_self", "import", stale), { error: "stale" });
+    assert.deepEqual([await me.standing(), (await me.facts()).length], [standing, 201]);
+    // Words that don't fit take the whole call back. Then the page shuts the id itself.
+    const [full] = importCalls(crypto.randomUUID(), (await me.look({ words: ["a", "b", "c", "d", "e"].map((c) => c.repeat(900)).join("\n") })).list);
+    assert.deepEqual(await me.call("flow_self", "import", full), { full: true });
+    assert.deepEqual(await me.call("flow_self", "settle", { id: full.id }), {});
+    assert.deepEqual([await me.standing(), await me.call("flow_self", "import", full)], [standing, { error: "stale" }]);
+    assert.deepEqual(await me.call("flow_self", "import", { ...full, id: crypto.randomUUID(), last: "yes" }), { error: "validation" });
   },
   "a line that was forgotten before is saved only from a list that said so": async (me) => {
     await me.type("Red apron");

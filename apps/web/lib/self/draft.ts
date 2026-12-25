@@ -1,8 +1,12 @@
 // What stands in the three boxes of "Bring yourself in", so a reload of this tab does not lose it. It goes into the drafts of
 // the Workspace (components/flow/Pages.tsx, openDrafts): sessionStorage of this tab only, tied to the signed-in account, gone
-// after signing out or two hours. Only the words and the source. No import, no list and no file.
+// after signing out. Only the words and the source. No import, no list and no file.
+// The Workspace has one time for all its drafts, and any edit moves it. So these words carry their own: two hours after the
+// person last changed them they are gone, whatever else was typed since.
 import type { SessionDrafts } from "@/components/flow/Pages";
+import { TASK_DRAFT_TTL_MS } from "../task-draft-session";
 import type { Box, Source } from "./review";
+import type { Doc } from "./zip";
 
 export type Typed = Record<Box, string> & { source: Source };
 /** The coach's prefix: the Workspace asks nothing at a reload for these, because the words come back. See `atRisk`. */
@@ -13,20 +17,36 @@ const SOURCES: readonly string[] = ["chatgpt", "claude", "grok", "other"];
 
 export function readTyped(drafts: SessionDrafts | null): Typed {
   const kept = drafts?.pages.get(KEY)?.fields;
-  if (!kept) return NOTHING;
+  if (!drafts || !kept) return NOTHING;
+  const age = Date.now() - Number(kept.changedAt ?? Number.NaN);
+  if (!(age >= 0 && age < TASK_DRAFT_TTL_MS)) {
+    drafts.pages.delete(KEY);
+    drafts.flush();
+    return NOTHING;
+  }
   const { memories = "", words = "", skills = "", source = "" } = kept;
   return { memories, words, skills, source: SOURCES.includes(source) ? (source as Source) : "other" };
 }
 
 export function keepTyped(drafts: SessionDrafts | null, typed: Typed) {
   if (!drafts) return;
-  if (typed.memories || typed.words || typed.skills) drafts.pages.set(KEY, { title: "", body: "", inline: "", base: { title: "", body: "" }, fields: { ...typed } });
+  if (typed.memories || typed.words || typed.skills) drafts.pages.set(KEY, { title: "", body: "", inline: "", base: { title: "", body: "" }, fields: { ...typed, changedAt: String(Date.now()) } });
   else drafts.pages.delete(KEY);
   drafts.flush();
 }
 
-/** Are there words here that a reload would lose, because the browser did not keep them (blocked, or full)? */
+export type Files = Record<Box, Doc[]>;
+export const NO_FILES: Files = { memories: [], words: [], skills: [] };
+/** The chosen files stay in memory only, for this signed-in session: so leaving the screen does not lose the rest of a long one. */
+const chosen = new WeakMap<SessionDrafts, Files>();
+export const readFiles = (drafts: SessionDrafts | null): Files => (drafts && chosen.get(drafts)) || NO_FILES;
+export function keepFiles(drafts: SessionDrafts | null, files: Files) {
+  if (drafts) chosen.set(drafts, files);
+}
+
+/** Is there something here that a reload would lose: a chosen file, or words that the browser did not keep (blocked, or full)? */
 export function atRisk(drafts: SessionDrafts | null): boolean {
+  if (Object.values(readFiles(drafts)).some((docs) => docs.length)) return true;
   const typed = readTyped(drafts);
   if (typed === NOTHING) return false;
   try {

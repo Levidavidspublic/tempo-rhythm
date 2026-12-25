@@ -121,8 +121,8 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
       return { ...out, left: wordings ? sortWords(out.words, wordings).left : null };
     }
     case "import": {
-      const { source, memories, words, skills, seen } = input;
-      return run(op, { id: id(input), source, memories, words, skills, seen });
+      const { last, source, memories, words, skills, seen } = input;
+      return run(op, { id: id(input), last, source, memories, words, skills, seen });
     }
     case "settle":
     case "undo":
