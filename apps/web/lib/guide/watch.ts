@@ -2,7 +2,7 @@
 // tiles is worth a request. Per-tile history keeps a playing video out of the vote.
 const cols = 32;
 const rows = 18;
-const side = 5;
+const side = 20;
 const width = cols * side;
 const height = rows * side;
 
@@ -10,7 +10,6 @@ export class Changes {
   private base?: Uint8Array;
   private last?: Uint8Array;
   private still = new Uint8Array(cols * rows);
-  private moving = new Uint8Array(cols * rows);
   private canvas = document.createElement("canvas");
 
   sample(source: HTMLVideoElement, reset = false) {
@@ -29,39 +28,75 @@ export class Changes {
     const prev = this.last;
     this.last = grey;
     if (!prev || !this.base || reset) {
-      this.base = grey.slice();
-      this.still.fill(4);
+      this.base = grey;
+      this.still.fill(0);
       return false;
     }
-    const votes = new Uint8Array(cols * rows);
-    for (let tile = 0; tile < votes.length; tile++) {
-      const origin = (tile % cols) * side + Math.floor(tile / cols) * side * width;
-      let changed = 0,
+    // Motion is relative to the previous sample. A change is always relative
+    // to the last picture sent, even after typing, scrolling or a transition.
+    const votes = new Map<
+      number,
+      { left: number; right: number; top: number; bottom: number; pixels: number }
+    >();
+    for (let tile = 0; tile < this.still.length; tile++) {
+      const x0 = (tile % cols) * side;
+      const y0 = Math.floor(tile / cols) * side;
+      let left = width,
+        right = 0,
+        top = height,
+        bottom = 0,
+        pixels = 0,
         motion = 0;
-      for (let j = 0; j < side * side; j++) {
-        const i = origin + Math.floor(j / side) * width + (j % side);
-        if (Math.abs(grey[i] - prev[i]) >= 10) motion++;
-        if (Math.abs(grey[i] - this.base[i]) >= 14) changed++;
+      for (let y = y0; y < y0 + side; y++) {
+        for (let x = x0; x < x0 + side; x++) {
+          const i = y * width + x;
+          if (Math.abs(grey[i] - prev[i]) >= 10) motion++;
+          if (Math.abs(grey[i] - this.base[i]) < 14) continue;
+          pixels++;
+          left = Math.min(x, left);
+          right = Math.max(x, right);
+          top = Math.min(y, top);
+          bottom = y;
+        }
       }
-      if (motion >= 2) {
-        if (this.still[tile] < 4) this.moving[tile] = 1;
-        this.still[tile] = 0;
-      } else if (this.still[tile] < 4) this.still[tile]++;
-      if (this.still[tile] < 4) continue;
-      if (this.moving[tile]) {
-        // Rebase just the part that was animated once it stops.
-        for (let y = origin; y < origin + side * width; y += width)
-          this.base.set(grey.subarray(y, y + side), y);
-        this.moving[tile] = 0;
-      } else if (changed >= 3) votes[tile] = 1;
+      this.still[tile] = motion >= 2 ? 0 : Math.min(2, this.still[tile] + 1);
+      if (this.still[tile] === 2 && pixels >= 3)
+        votes.set(tile, { left, right, top, bottom, pixels });
     }
-    // Require a cluster, so separate clocks, cursors and spinners cannot add up.
+    if (!votes.size) return false;
+    // A name can be smaller than one tile. Measure nearby ink in source
+    // pixels so a thin caret, a clock digit or a solid indicator won't count.
+    const scale = (source.videoWidth || source.width) / width;
     for (let y = 0; y <= rows - 4; y++)
       for (let x = 0; x <= cols - 5; x++) {
-        let total = 0;
+        let total = 0,
+          left = width,
+          right = 0,
+          top = height,
+          bottom = 0,
+          pixels = 0;
         for (let j = 0; j < 4; j++)
-          for (let i = 0; i < 5; i++) total += votes[(y + j) * cols + x + i];
+          for (let i = 0; i < 5; i++) {
+            const vote = votes.get((y + j) * cols + x + i);
+            if (!vote) continue;
+            total++;
+            left = Math.min(vote.left, left);
+            right = Math.max(vote.right, right);
+            top = Math.min(vote.top, top);
+            bottom = Math.max(vote.bottom, bottom);
+            pixels += vote.pixels;
+          }
         if (total >= 7) return true;
+        const w = right - left + 1,
+          h = bottom - top + 1;
+        if (
+          w * scale >= 22 &&
+          h * scale >= 7 &&
+          pixels >= 12 &&
+          pixels < w * h * 0.9 &&
+          pixels >= w * h * 0.1
+        )
+          return true;
       }
     return false;
   }
