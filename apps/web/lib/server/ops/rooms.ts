@@ -197,82 +197,6 @@ export const runningIn = (roomId: string, handle?: string) => {
   return n;
 };
 
-// room(get) and set_status both return the database timestamp. Keep its full
-// precision. A handle alone can be reused by a replacement agent.
-type StoredAgent = RoomAgent & { updated_at?: string };
-type Turn = { agentId: string; started: string };
-type TurnInfo = { turn?: Turn; stops?: Turn[] };
-
-function turnOf(agent?: StoredAgent): Turn | undefined {
-  if (agent?.updated_at) return { agentId: agent.id, started: agent.updated_at };
-}
-
-function stoppedBy(message: RoomMessage, turn: Turn) {
-  if (message.sender_kind !== "system") return false;
-  const stops = (message.artifact as TurnInfo | null)?.stops;
-  return (
-    Array.isArray(stops) &&
-    stops.some((stop) => stop.agentId === turn.agentId && stop.started >= turn.started)
-  );
-}
-
-const interrupted = (handle: string) => `@${handle} did not answer. You can ask again.`;
-
-// Same grace as updates_agents. Webhooks can legitimately answer later.
-// Project the expired state on read. An unconditional set_status from a poll
-// could overwrite a newer turn, and concurrent polls would post twice.
-function roomView(u: string, out: Input): Input {
-  if (!out.room) return out;
-  const room = (out.room as RoomSnapshot["room"]).id;
-  const messages = [...((out.messages as RoomMessage[]) ?? [])];
-  const agents = ((out.agents as StoredAgent[]) ?? []).map((agent) => {
-    const turn = turnOf(agent);
-    if (agent.status !== "working" || !turn) return agent;
-    if (messages.some((m) => stoppedBy(m, turn))) return { ...agent, status: "idle" };
-    if (
-      agent.kind === "webhook" ||
-      !(Date.now() - Date.parse(turn.started) > (agent.timeout_s + 300) * 1000) ||
-      [...(inFlight.get(room) ?? [])].some((r) => r.u === u && r.handle === agent.handle)
-    )
-      return agent;
-    // A process can also exit between saving a reply and clearing its status.
-    if (
-      messages.some((m) => {
-        const saved = (m.artifact as TurnInfo | null)?.turn;
-        return saved?.agentId === turn.agentId && saved.started === turn.started;
-      })
-    )
-      return { ...agent, status: "idle" };
-    messages.push({
-      id: `interrupted-${agent.id}-${turn.started}`,
-      room_id: room,
-      sender_kind: "system",
-      sender_handle: null,
-      verb: "report",
-      body: interrupted(agent.handle),
-      mentions: [],
-      hop: 0,
-      task_id: null,
-      artifact: null,
-      created_at: turn.started,
-    });
-    return { ...agent, status: "offline" };
-  });
-  return { ...out, agents, messages };
-}
-
-// A stop can land between checking the turn and inserting its answer. Keep
-// that answer out of both the screen and subsequent model history.
-async function readRoom(u: string, input: Input, db: Rpc) {
-  const out = await roomCall(u, "get", input, db);
-  if (!Array.isArray(out.messages)) return out;
-  const messages = (out.messages as RoomMessage[]).filter((m, index, all) => {
-    const turn = (m.artifact as TurnInfo | null)?.turn;
-    return !turn || !all.some((entry, i) => i < index && stoppedBy(entry, turn));
-  });
-  return { ...out, messages };
-}
-
 // ---------- the engine ----------
 
 export type EngineDeps = {
@@ -316,7 +240,7 @@ export type PostResult =
     };
 
 async function snapshot(u: string, room: string, db: Rpc): Promise<RoomSnapshot | null> {
-  const out = await readRoom(u, { room }, db);
+  const out = await roomCall(u, "get", { room }, db);
   if (!out.room) return null;
   return {
     room: out.room as RoomSnapshot["room"],
@@ -342,16 +266,6 @@ export async function postMessage(
   const snap = await snapshot(u, input.room, deps.db);
   if (!snap) return { ok: false, error: "no_room" };
   if (snap.room.archived_at) return { ok: false, error: "archived" };
-  return saveAndDispatch(u, input, deps, snap);
-}
-
-async function saveAndDispatch(
-  u: string,
-  input: PostInput,
-  deps: EngineDeps,
-  snap: RoomSnapshot,
-  requestId?: string
-): Promise<PostResult> {
   const hop = input.sender.kind === "agent" ? (input.parentHop ?? 0) + 1 : 0;
   const { known, unknown } = parseMentions(input.body, snap.agents);
   // 1. Save the message.
@@ -367,7 +281,6 @@ async function saveAndDispatch(
       mentions: known,
       hop: Math.min(hop, 100),
       task_id: input.taskId ?? null,
-      ...(requestId ? { artifact: { requestId } } : {}),
     },
     deps.db
   );
@@ -457,28 +370,9 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
     return { handle, outcome: "failed", text };
   }
   // 6. Working; call with the brief and the last 20 messages.
-  const working = await setStatus(handle, "working");
-  if (working.ok === false) return removed();
-  const turn = turnOf(working.agent as StoredAgent);
-  const stopped: TargetOutcome = { handle, outcome: "stopped", text: "Stopped." };
+  await setStatus(handle, "working");
   const control = new AbortController();
   const untrack = track(u, room, control, handle);
-  // When two different questions overlap, both deserve answers. Only the
-  // latest turn should clear the agent's working status.
-  let latest = true;
-  const cancelled = async () => {
-    if (control.signal.aborted && !timedOut) return true;
-    if (!turn) return false;
-    const current = await snapshot(u, room, db);
-    const live = current?.agents.find((a) => a.id === turn.agentId);
-    latest = turnOf(live)?.started === turn.started;
-    return (
-      !live ||
-      !current ||
-      (control.signal.aborted && !timedOut) ||
-      current.messages.some((m) => stoppedBy(m, turn))
-    );
-  };
   const limit = deps.timeoutMs ? deps.timeoutMs(agent) : agent.timeout_s * 1000;
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -506,12 +400,10 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
       adapter.send(env, { signal: control.signal, agent }),
       aborted,
     ]);
-    if (!reply.call || reply.kind !== "final") clearTimeout(timer);
-    if (await cancelled()) return stopped;
-    if (timedOut) throw control.signal.reason;
+    clearTimeout(timer);
     // 7. Save the reply.
     if (reply.kind === "needs_you") {
-      if (latest) await setStatus(handle, "waiting");
+      await setStatus(handle, "waiting");
       const reason = asReason(reply.approval?.reason, "send");
       const approvalId = await approval(
         reason,
@@ -529,7 +421,7 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
       return { handle, outcome: "reply", message: null, reply };
     }
     if (reply.kind === "error") {
-      if (latest) await setStatus(handle, "failed");
+      await setStatus(handle, "failed");
       const text = (reply.text || `@${handle} hit a problem.`).slice(0, 2000);
       await system(text);
       return { handle, outcome: "failed", text };
@@ -537,33 +429,19 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
     let body = (reply.text || "(empty reply)").slice(0, 20000);
     if (reply.call) {
       try {
-        const note = await Promise.race([
-          aborted,
-          appCall(
-            { u, db, tools: deps.tools ?? [] },
-            {
-              roomId: room,
-              handle,
-              version: agent.version,
-              messageId: message.id,
-              apps: agent.apps,
-            },
-            reply.call
-          ),
-        ]);
-        clearTimeout(timer);
-        body = `${body.slice(0, 10000)}\n${note}`;
-      } catch (error) {
-        clearTimeout(timer);
-        if (timedOut) throw error;
-        if (await cancelled()) return stopped;
-        if (latest && (await setStatus(handle, "failed")).ok === false) return removed();
+        const note = await appCall(
+          { u, db, tools: deps.tools ?? [] },
+          { roomId: room, handle, version: agent.version, messageId: message.id, apps: agent.apps },
+          reply.call
+        );
+        body = body.slice(0, 10000) + "\n" + note;
+      } catch {
+        if ((await setStatus(handle, "failed")).ok === false) return removed();
         const text = `@${handle} could not use that app. Check its access and connection.`;
         await system(text);
         return { handle, outcome: "failed", text };
       }
     }
-    if (reply.call && (await cancelled())) return stopped;
     const onward = parseMentions(reply.text, snap.agents).known.filter((h) => h !== handle);
     const posted = await roomCall(
       u,
@@ -575,31 +453,31 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
         verb: "report",
         body,
         mentions: onward,
-        ...(turn ? { artifact: { turn } } : {}),
         hop: Math.min(hop + 1, 100),
         task_id: message.task_id,
       },
       db
     );
     if (posted.error === "unknown_sender") return removed();
-    if (await cancelled()) return stopped;
-    if (latest) await setStatus(handle, "idle");
+    await setStatus(handle, "idle");
     return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply };
   } catch {
     clearTimeout(timer);
-    if (await cancelled()) return stopped;
     if (timedOut) {
-      if (latest) await setStatus(handle, "offline");
+      await setStatus(handle, "offline");
       const text = noReplyText(handle, agent.timeout_s);
       await system(text);
       return { handle, outcome: "offline", text };
     }
-    if (latest) await setStatus(handle, "failed");
+    if (control.signal.aborted) {
+      await setStatus(handle, "idle");
+      return { handle, outcome: "stopped", text: "Stopped." };
+    }
+    await setStatus(handle, "failed");
     const text = `@${handle} hit a problem and stopped. Try again.`;
     await system(text);
     return { handle, outcome: "failed", text };
   } finally {
-    clearTimeout(timer);
     untrack();
   }
 }
@@ -665,9 +543,6 @@ async function passOn(
   return followUps;
 }
 
-// Serialize competing Stops in this worker, including room-wide vs individual.
-const stopping = new Map<string, Promise<{ stopped: number }>>();
-
 /** Stop: aborts every running agent call in the room and asks each adapter to stop.
  *  With `handle` (P14's Stop button per agent), only that agent's calls stop; the others keep going. */
 export async function stopRoom(
@@ -676,72 +551,27 @@ export async function stopRoom(
   deps: Pick<EngineDeps, "db" | "adapters">,
   handle?: string
 ): Promise<{ stopped: number }> {
-  const key = `${u}/${room.toLowerCase()}`;
-  const prior = stopping.get(key);
-  const pending = (async () => {
-    await prior?.catch(() => undefined);
-    return stopTurns(u, room, deps, handle);
-  })();
-  stopping.set(key, pending);
-  try {
-    return await pending;
-  } finally {
-    if (stopping.get(key) === pending) stopping.delete(key);
-  }
-}
-
-async function stopTurns(
-  u: string,
-  room: string,
-  deps: Pick<EngineDeps, "db" | "adapters">,
-  handle?: string
-) {
-  const snap = await snapshot(u, room, deps.db);
-  if (!snap || snap.room.archived_at) return { stopped: 0 };
-  room = snap.room.id;
   const running = [...(inFlight.get(room) ?? [])].filter(
-    (r) => r.u === u && !r.control.signal.aborted && (!handle || r.handle === handle)
+    (r) => r.u === u && (!handle || r.handle === handle)
   );
-  const working = snap.agents.filter((a) => {
-    if (a.status !== "working" || (handle && a.handle !== handle)) return false;
-    const turn = turnOf(a);
-    return !turn || !snap.messages.some((m) => stoppedBy(m, turn));
-  });
-  const remote = working.filter((a) => !running.some((r) => r.handle === a.handle));
-  const stopped = running.length + remote.length;
-  if (!stopped) return { stopped: 0 };
-
-  const stops = working.flatMap((a) => turnOf(a) ?? []);
-  const lines = remote.map((a) => interrupted(a.handle));
-  if (running.length) lines.unshift(handle ? `Stopped @${handle}.` : "Stopped.");
-  const saved = await roomCall(
-    u,
-    "post",
-    {
-      room,
-      sender_kind: "system",
-      verb: "report",
-      body: lines.join("\n"),
-      artifact: { stops },
-    },
-    deps.db
-  );
-  if (!saved.message) return { stopped: 0 };
   for (const r of running) r.control.abort(new DOMException("Stopped", "AbortError"));
-  // A new question may already have reached that handle during the write.
-  const current = await snapshot(u, room, deps.db);
-  await Promise.all(
-    working.map(async (a) => {
-      const live = current?.agents.find((g) => g.id === a.id);
-      if (live?.status === "working" && turnOf(live)?.started === turnOf(a)?.started)
-        await roomCall(u, "set_status", { room, handle: a.handle, status: "idle" }, deps.db);
-    })
-  );
-  if (!handle && running.length)
+  if (!handle)
     await Promise.all(
       Object.values(deps.adapters).map((a) => a?.stop?.(room).catch(() => undefined))
     );
-  return { stopped };
+  if (running.length > 0)
+    await roomCall(
+      u,
+      "post",
+      {
+        room,
+        sender_kind: "system",
+        verb: "report",
+        body: handle ? `Stopped @${handle}.` : "Stopped.",
+      },
+      deps.db
+    );
+  return { stopped: running.length };
 }
 
 // ---------- Needs you: approve or decline a card (contract P15) ----------
@@ -843,13 +673,8 @@ export async function decideApproval(
       await system("This Executor job is no longer waiting. Check Executor before trying again.");
       return done();
     }
-    const working = agent ? await setStatus(agent.handle, "working") : null;
-    const turn = turnOf(working?.agent as StoredAgent);
+    if (agent) await setStatus(agent.handle, "working");
     const after = await jobs.run(u, job).catch(() => null);
-    if (turn) {
-      const current = await snapshot(u, ap.room_id, deps.db);
-      if (!current || current.messages.some((m) => stoppedBy(m, turn))) return done();
-    }
     const who = agent?.handle ?? null;
     if (after?.state === "done") {
       if (who)
@@ -860,7 +685,6 @@ export async function decideApproval(
             room: ap.room_id,
             sender_kind: "agent",
             sender_handle: who,
-            ...(turn ? { artifact: { turn } } : {}),
             verb: "report",
             body: (after.result ?? "Done.").slice(0, 20000),
             hop: Math.min(message.hop + 1, 100),
@@ -1036,6 +860,7 @@ export function roomOptions(env: Record<string, string | undefined> = process.en
 const PASS_THROUGH = new Set([
   "create",
   "list",
+  "get",
   "add_agent",
   "remove_agent",
   "rule_add",
@@ -1099,61 +924,6 @@ export function liveDeps(
   };
 }
 
-// A keyed send returns a stable receipt. Replies and the brief are read
-// through get. Never infer a retry from text or time. The existing RPC only
-// exposes 200 messages and cannot make the lookup + insert atomic across workers.
-const posting = new Map<string, Promise<Input>>();
-
-async function submitPost(
-  u: string,
-  input: PostInput,
-  deps: EngineDeps,
-  requestId?: string
-): Promise<Input> {
-  const snap = await snapshot(u, input.room, deps.db);
-  if (!snap) return { ok: false, error: "no_room" };
-  if (snap.room.archived_at) return { ok: false, error: "archived" };
-  if (requestId) {
-    const prior = snap.messages.find(
-      (m) => m.sender_kind === "human" && (m.artifact as Input | null)?.requestId === requestId
-    );
-    if (prior) return { ok: true, message: prior };
-  }
-  const out = await saveAndDispatch(u, input, deps, snap, requestId);
-  if (!out.ok) return out;
-  const patched =
-    deps.briefChat &&
-    (await autoPatchBrief(u, input.room, roundMessages(out), {
-      db: deps.db,
-      chat: deps.briefChat,
-    }));
-  if (requestId) return { ok: true, message: out.message };
-  return patched ? { ...out, brief: patched.brief } : out;
-}
-
-async function keyedPost(
-  u: string,
-  input: PostInput,
-  deps: EngineDeps,
-  requestId: string
-): Promise<Input> {
-  const key = `${u}/${input.room.toLowerCase()}/${requestId}`;
-  const pending = posting.get(key) ?? submitPost(u, input, deps, requestId);
-  posting.set(key, pending);
-  try {
-    const result = await pending;
-    const saved = result.message as RoomMessage | undefined;
-    if (
-      saved &&
-      (saved.body !== input.body || saved.verb !== input.verb || saved.task_id !== input.taskId)
-    )
-      return { ok: false, error: "request_conflict" };
-    return result;
-  } finally {
-    if (posting.get(key) === pending) posting.delete(key);
-  }
-}
-
 /** One op for the signed-in person. `post` runs the engine; `stop` aborts running agents;
  *  `needs_you`, `decide` and `decide_job` are the Needs-you cards (P15). */
 export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<Input> {
@@ -1162,25 +932,32 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   if (["u", "user", "user_id", "userId", "owner"].some((k) => k in a))
     throw new RoomInputError("owner_in_input");
   const { op: _op, ...rest } = a;
-  if (op === "get") return roomView(u, await readRoom(u, rest, deps.db));
   if (PASS_THROUGH.has(op)) return roomCall(u, op as Parameters<typeof roomCall>[1], rest, deps.db);
   if (op === "post") {
     if (typeof a.room !== "string" || typeof a.body !== "string" || !a.body.trim())
       throw new RoomInputError("bad_body");
     const verb = a.verb ?? "chat";
     if (!(ROOM_VERBS as readonly unknown[]).includes(verb)) throw new RoomInputError("bad_verb");
-    const input: PostInput = {
-      room: a.room,
-      sender: { kind: "human", handle: HUMAN },
-      verb: verb as RoomVerb,
-      body: a.body,
-      taskId: typeof a.task === "string" ? a.task.toLowerCase() : null,
-    };
-    if (a.requestId === undefined) return submitPost(u, input, deps);
-    if (!isUuid(a.requestId)) throw new RoomInputError("bad_request_id");
-    if (!isUuid(a.room)) throw new RoomInputError("bad_room");
-    if (a.body.length > 20000) throw new RoomInputError("bad_body");
-    return keyedPost(u, input, deps, a.requestId.toLowerCase());
+    const out = await postMessage(
+      u,
+      {
+        room: a.room,
+        sender: { kind: "human", handle: HUMAN },
+        verb: verb as RoomVerb,
+        body: a.body,
+        taskId: typeof a.task === "string" ? a.task : null,
+      },
+      deps
+    );
+    // P16: after the round, one Fast call patches the room brief. It never blocks a failed post.
+    if (out.ok && deps.briefChat) {
+      const patched = await autoPatchBrief(u, a.room, roundMessages(out), {
+        db: deps.db,
+        chat: deps.briefChat,
+      });
+      return { ...out, brief: patched.brief } as unknown as Input;
+    }
+    return out as unknown as Input;
   }
   if (op === "brief_save") {
     if (!isUuid(a.room)) throw new RoomInputError("bad_room");
@@ -1270,24 +1047,6 @@ export async function agentReplyRoute(
     const reply = parseReply(raw);
     if (!reply) return json({}, 400);
     if (reply.kind === "progress") return json({ ok: true });
-    const snap = await snapshot(found.u, room, db);
-    const agent = snap?.agents.find((a) => a.handle === from);
-    if (!agent || !snap) return json({}, 404);
-    const turn = turnOf(agent);
-    // A signed callback has no request ID. Once stopped, require a new working
-    // turn before accepting another reply from this membership.
-    if (
-      snap.messages.some((m) => {
-        if (agent.status === "working") return turn && stoppedBy(m, turn);
-        const stops = (m.artifact as TurnInfo | null)?.stops;
-        return (
-          m.sender_kind === "system" &&
-          Array.isArray(stops) &&
-          stops.some((s) => s.agentId === agent.id)
-        );
-      })
-    )
-      return json({ ok: true });
     await roomCall(
       found.u,
       "post",
@@ -1302,7 +1061,6 @@ export async function agentReplyRoute(
             room,
             sender_kind: "agent",
             sender_handle: from,
-            ...(turn ? { artifact: { turn } } : {}),
             verb: "report",
             body: reply.text || "(empty reply)",
           },
