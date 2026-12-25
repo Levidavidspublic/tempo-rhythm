@@ -32,6 +32,12 @@ SQL
   sql <<'SQL'
 do $$
 begin
+  if exists (select from pg_constraint where conname='tempo_person_owner_fk')
+     or (select count(*) from pg_constraint where confdeltype='a' and conname in
+       ('sources_conversation_id_fkey','source_links_conversation_id_fkey',
+        'source_links_source_id_fkey','source_chunks_source_id_fkey')) <> 4 then
+    raise exception 'Undo did not restore original foreign keys';
+  end if;
   if has_table_privilege('project_admin','public.coach_settings','delete')
      or exists (select from pg_trigger where tgname in
        ('tempo_require_person_gone','tempo_proposal_delete_begin','tempo_proposal_delete_end')) then
@@ -39,11 +45,19 @@ begin
   end if;
 end $$;
 SQL
+  # Legacy orphans survive both applications, but new orphans must fail.
+  sql -c "insert into public.rooms(user_id,title) values(gen_random_uuid(),'Legacy')"
   migrate "$fix"
   migrate "$fix"
   sql <<'SQL'
 do $$
 begin
+  if (select count(*) from public.rooms where title='Legacy') <> 1 then raise exception 'Lost legacy room'; end if;
+  begin
+    insert into public.rooms(user_id,title) values(gen_random_uuid(),'New');
+    raise exception 'Allowed new orphan';
+  exception when foreign_key_violation then null;
+  end;
   if (select count(*) from public.coach_settings) <> 1 then raise exception 'Lost existing settings'; end if;
 end $$;
 set role project_admin;

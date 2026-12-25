@@ -57,3 +57,41 @@ begin
     end if;
   end loop;
 end $$;
+
+-- Normal requests archive chats and uploads. Only physical removal
+-- follows these links, including chunks and links attached to a source.
+alter table public.sources
+  drop constraint sources_conversation_id_fkey,
+  add constraint sources_conversation_id_fkey foreign key (conversation_id)
+    references public.conversations(id) on delete cascade;
+alter table public.source_links
+  drop constraint source_links_conversation_id_fkey,
+  add constraint source_links_conversation_id_fkey foreign key (conversation_id)
+    references public.conversations(id) on delete cascade;
+alter table public.source_links
+  drop constraint source_links_source_id_fkey,
+  add constraint source_links_source_id_fkey foreign key (source_id)
+    references public.sources(id) on delete cascade;
+alter table public.source_chunks
+  drop constraint source_chunks_source_id_fkey,
+  add constraint source_chunks_source_id_fkey foreign key (source_id)
+    references public.sources(id) on delete cascade;
+
+-- A source or link may have no chat. Source IDs alone do not enforce
+-- user ownership. Room child references also lack delete actions.
+-- NOT VALID preserves preexisting orphans while enforcing new writes.
+do $$
+declare
+  child text;
+begin
+  foreach child in array array[
+    'sources','source_chunks','source_links','rooms','room_agents',
+    'room_messages','room_rules','room_briefs','room_approvals'
+  ] loop
+    if not exists (select from pg_constraint where conname='tempo_person_owner_fk'
+                   and conrelid=format('public.%I',child)::regclass) then
+      execute format('alter table public.%I add constraint tempo_person_owner_fk
+        foreign key (user_id) references auth.users(id) on delete cascade not valid',child);
+    end if;
+  end loop;
+end $$;
