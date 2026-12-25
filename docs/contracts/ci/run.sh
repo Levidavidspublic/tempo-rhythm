@@ -92,10 +92,11 @@ test_run() { # every process of the list, then: did each end with 0, and did eac
   if [ "$bad" != 0 ] || [ "$(ls "$O"/t-*.rc 2>/dev/null | wc -l)" != "$n" ] || [ "$(ls "$O"/t-*.xml 2>/dev/null | wc -l)" != "$n" ]; then echo 1 > "$O/test.rc"; return; fi
   u=$(untested 2> "$O/test-reports.err") || u="unreadable or cut off reports: $(grep -m1 -o 'cut off.*' "$O/test-reports.err")"; echo "$u" | grep -v '^$' > "$O/test.none"
   if [ -s "$O/test.none" ]; then echo "(fail) no test ran in $(head -5 "$O/test.none" | tr '\n' ' ')" >> "$O/$1.log"; echo 1 > "$O/test.rc"; else echo 0 > "$O/test.rc"; fi; }
+suites_passed() { awk '/^\$ bun test /{k=$0;ok[k]=0} /^ *[0-9]+ pass$/{ok[k]=($1>0)} END{for(i in ok)s+=ok[i];print s+0}' "$1"; } # each suite counts once, by its last pass line: some print the line of a test inside them as well
 whole_test() { # the whole command as it is; each browser suite and the unit run must have passed something
   # Accepted for this old way only: a unit file without a test, and a repeat that ran other tests of the same number.
   CI=1 bun run test > "$O/$1.log" 2>&1; local rc=$? n; n=$(grep -c '^B ' "$O/test.list" 2>/dev/null)
-  if [ $rc = 0 ] && [ "${n:-0}" -gt 0 ] && [ "$(grep -cE '^ *[1-9][0-9]* pass$' "$O/$1.log")" != $((n+1)) ]; then rc=1; echo "(fail) a suite of the whole command passed no test" >> "$O/$1.log"; fi; echo $rc > "$O/test.rc"; }
+  if [ $rc = 0 ] && [ "${n:-0}" -gt 0 ] && [ "$(suites_passed "$O/$1.log")" != $((n+1)) ]; then rc=1; echo "(fail) a suite of the whole command passed no test" >> "$O/$1.log"; fi; echo $rc > "$O/test.rc"; }
 lane_test() { # the same files as "bun run test", in separate processes beside each other. The list comes from the commit itself.
   tree test || { line "test tree installs" false ""; return; }
   local s L=no; s=$(date +%s)
