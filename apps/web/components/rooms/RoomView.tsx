@@ -240,15 +240,42 @@ export function RoomScreen({ id }: { id: string }) {
     return () => clearInterval(timer);
   }, [busy, working, anyBusy, load]);
 
+  const pendingSend = useRef<{ room: string; body: string; requestId: string; edited: boolean } | null>(null);
+  // Seeing the message clears the warning. A retry still needs the same ID.
+  useEffect(() => {
+    const draft = pendingSend.current;
+    if (!draft) return;
+    if (draft.room !== id) {
+      pendingSend.current = null;
+      setError(null);
+    } else if (error && data?.messages.some((m) => "request_id" in m && m.request_id === draft.requestId)) {
+      setError(null);
+    }
+  }, [data, error, id]);
+
   const send = async (text: string) => {
     setBusy(true);
     setError(null);
     try {
-      const pending = roomsApi({ op: "post", room: id, body: text });
+      const field = document.querySelector<HTMLTextAreaElement>(
+        `[data-room-id="${CSS.escape(id)}"] [data-component="RoomComposer"] textarea`
+      );
+      if (pendingSend.current?.room !== id || pendingSend.current.body !== text) {
+        const draft = { room: id, body: text, requestId: crypto.randomUUID(), edited: false };
+        pendingSend.current = draft;
+        // The first edit ends this retry, even if the same words come back.
+        field?.addEventListener("input", () => {
+          draft.edited = true;
+          if (pendingSend.current === draft) pendingSend.current = null;
+        }, { once: true });
+      }
+      const sending = pendingSend.current;
+      const pending = roomsApi({ op: "post", room: id, body: text, requestId: sending.requestId });
       setTimeout(() => void load(), 300);
       const out = await pending;
-      if (out.ok === false) throw new Error(String(out.error ?? "not_sent"));
-      return true;
+      if (out.ok !== true) throw new Error(String(out.error ?? "not_sent"));
+      if (pendingSend.current === sending) pendingSend.current = null;
+      return !sending.edited && field?.value.trim() === text;
     } catch {
       setError(t("rooms.sendError"));
       return false;

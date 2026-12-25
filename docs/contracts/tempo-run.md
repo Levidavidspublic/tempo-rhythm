@@ -124,3 +124,7 @@ LOG <newest first, one line each, with the command that proves it>
 ```
 
 The supervising chat leaves notes in `~/w/inbox.md` on boat. Read it before each wave and at every status push. A note there can stop, narrow or reorder work. It cannot lift a limit in section 5: only Amit can, in the chat.
+
+## Database changes and requests under way (25 December)
+
+A request that waits behind a migration goes on with the old rules after it. So wherever people can use the app: stop the app and its scheduler, make the copy, apply the migrations, start the app again. The same for an undo. The test link is moved this way too.
