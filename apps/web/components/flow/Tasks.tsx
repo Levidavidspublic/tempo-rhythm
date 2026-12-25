@@ -1,3 +1,4 @@
+import { isPractice } from "@/lib/insforge/flow/practice";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
@@ -155,7 +156,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
   reload?: () => Promise<void>;
 }) {
   const { create, day, uid, mock: preview, client, screen, run } = useFlow();
-  const mock = preview || !!client.practice;
+  const mock = preview || isPractice(client);
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
   const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: "", projectName: "" });

@@ -1,3 +1,4 @@
+import { isPractice } from "@/lib/insforge/flow/practice";
 import { fail, type Backend, type Row } from "@/lib/insforge/flow/contract";
 import getInsforgeClient from "@/lib/insforge/client";
 import type { Extra } from "./board";
@@ -363,13 +364,13 @@ export type { Note };
 /** The shared facade does not select do_on. Join the owner-scoped Project rows
  * before rendering so a task planned for later never flashes on Today. */
 export async function plannedTasks(client: Backend, uid: string, mock: boolean) {
-  const [rows, extras] = await Promise.all([client.list(uid, "tasks"), liveStore(uid, mock || !!client.practice).tasks()]);
+  const [rows, extras] = await Promise.all([client.list(uid, "tasks"), liveStore(uid, mock || isPractice(client)).tasks()]);
   const days = new Map(extras.map((row) => [row.id, row.doOn]));
   return rows.map((row) => days.has(row._id) ? { ...row, doOn: days.get(row._id) } : row);
 }
 
 export async function planTask(client: Backend, uid: string, mock: boolean, task: Task, doOn: string | null) {
-  if (mock || client.practice) {
+  if (mock || isPractice(client)) {
     await client.update(uid, "tasks", task._id, { doOn });
     memoryStore.task(task._id, { userId: uid, doOn });
     return;
