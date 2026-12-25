@@ -1,4 +1,5 @@
 "use client";
+import { Checkbox } from "@/components/ui/checkbox";
 // OpenUI component library for chat answers (contract P11; universal chat spec §4).
 // Three plain components: Checklist, Card and Table. They only show text; none of them links out
 // or changes anything on the server. Ticks on a checklist live on this screen only.
@@ -44,19 +45,20 @@ function ChecklistView({ title, items }: { title: string; items: readonly string
         {list.map((item, i) => (
           <li key={`${i}-${item}`} style={{ marginTop: 4 }}>
             <label
+              htmlFor={`${titleId}-item-${i}`}
               style={{
                 display: "flex",
                 gap: 8,
                 alignItems: "flex-start",
-                minHeight: 32,
+                minHeight: 44,
                 cursor: "pointer",
               }}
             >
-              <input
-                type="checkbox"
+              <Checkbox
+                id={`${titleId}-item-${i}`}
                 checked={done[i] ?? false}
-                onChange={(e) => {
-                  const on = e.currentTarget.checked;
+                onCheckedChange={(checked) => {
+                  const on = checked === true;
                   setDone((all) => all.map((v, j) => (j === i ? on : v)));
                 }}
                 style={{ marginTop: 4, flex: "none" }}
