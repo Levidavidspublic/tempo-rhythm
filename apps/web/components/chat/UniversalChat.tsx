@@ -6,7 +6,7 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -30,7 +30,7 @@ import type { Proposal } from "@/lib/insforge/flow/contract";
 import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { parseChips, type SourceChip } from "@/lib/sources/search";
-import { ChatArtifactView } from "./ChatArtifact";
+import { LazyArtifact } from "./LazyArtifact";
 import { CoachThread, type CoachTools } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
 import {
@@ -285,7 +285,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               {turn.content}
             </p>
             {turn.role === "assistant" && turn.artifact ? (
-              <ChatArtifactView artifact={turn.artifact} />
+              <LazyArtifact artifact={turn.artifact} />
             ) : null}
             {turn.role === "assistant" && turn.sources?.length ? (
               <SourceChips sources={turn.sources} />
@@ -441,6 +441,12 @@ export function toTurns(raw: unknown): Turn[] {
   });
 }
 
+// The workspace outlives Activity's effect cleanup when the panel is hidden.
+export const CoachSession = createContext<{
+  pending: (stop: (() => void) | null) => void;
+  completed: (success: boolean) => boolean;
+} | null>(null);
+
 export type UniversalChatProps = {
   coach?: CoachTools;
   embedded?: boolean;
@@ -469,13 +475,17 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [failureCode, setFailureCode] = useState("");
   const [limited, setLimited] = useState(false);
   const [phase, setPhase] = useState("");
+  const session = useContext(CoachSession);
+  const managed = !!session;
   const request = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
-      request.current?.abort();
-      request.current = null;
+      if (!managed) {
+        request.current?.abort();
+        request.current = null;
+      }
     },
-    []
+    [managed]
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -673,6 +683,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     if (!text || busy || blocked || practice || uploading || request.current) return;
     const controller = new AbortController();
     request.current = controller;
+    session?.pending(stop);
     show?.("");
     announce("");
     setFailureCode("");
@@ -729,11 +740,13 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
               forget: Array.isArray(out.forget) ? (out.forget as Fact[]) : [],
             },
           ]);
-        maybeAutoRead(readAloud, answerId, String(out.text), speechLang);
+        if (!session || session.completed(true))
+          maybeAutoRead(readAloud, answerId, String(out.text), speechLang);
         if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         void loadChats(query);
       } else {
+        session?.completed(false);
         setPhase("Answer failed.");
         const reason = typeof out.error === "string" ? out.error : "";
         setFailureCode(typeof out.code === "string" ? out.code : "");
@@ -749,11 +762,13 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       }
     } catch {
       if (request.current !== controller) return;
+      session?.completed(false);
       setPhase("Answer failed.");
       setError("Your message is still here.");
     } finally {
       if (request.current === controller) {
         request.current = null;
+        session?.pending(null);
         setBusy(false);
       }
     }
@@ -761,6 +776,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const stop = () => {
     request.current?.abort();
     request.current = null;
+    session?.pending(null);
     setBusy(false);
     setPhase("Answer stopped.");
     setError("Your message is still here.");
