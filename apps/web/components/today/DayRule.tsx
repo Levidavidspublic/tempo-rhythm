@@ -96,7 +96,8 @@ function useFits(rule: RefObject<HTMLDivElement | null>) {
     }
     // Under the name there is one line for the time, or two on a tall card.
     const time = (height < 90 ? 1 : 2) * size.letter * 1.26;
-    return lines * size.letter * 1.25 + time + 14 <= height * size.unit + 1;
+    // 8 is the space above the name. The space under the time may be used up.
+    return lines * size.letter * 1.25 + time + 8 <= height * size.unit;
   };
 }
 

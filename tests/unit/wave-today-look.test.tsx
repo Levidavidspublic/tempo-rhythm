@@ -806,6 +806,29 @@ describe("Today on the screen", () => {
       }));
     }, 90000);
 
+  test("two short names stand side by side, each with its time", async () => {
+    await Promise.all([1280, 390].map(async (width) => {
+      const { page, close } = await show({ more: [["Tea", "16:00", 60], ["Run", "16:00", 60]] }, width);
+      const [tea, run] = [card(page, "Tea"), card(page, "Run")];
+      await seen(tea).toBeVisible();
+      const [a, b] = [(await tea.boundingBox())!, (await run.boundingBox())!];
+      expect(a.y).toBeCloseTo(b.y, 0);
+      expect(Math.abs(a.x - b.x)).toBeGreaterThan(a.width);
+      for (const one of [tea, run]) {
+        const parts = await one.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return [el.querySelector("bdi")!, el.querySelector("small > [aria-hidden]")!].map((part) => {
+            const r = part.getBoundingClientRect();
+            return [part.textContent, r.width > 10 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom];
+          });
+        });
+        expect(parts.map((p) => p[1])).toEqual([true, true]);
+        expect(parts[1][0]).toBe("16:00");
+      }
+      await close();
+    }));
+  }, 60000);
+
   test("on the phone the day comes soon after the three things, and adding is one writing line", async () => {
     for (const theme of ["light", "dark"]) {
       const { page, button, ready, close } = await show({ theme }, 390);
