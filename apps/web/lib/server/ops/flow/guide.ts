@@ -14,16 +14,21 @@ import { maxBytes, maxEncoded, maxSide } from "../../../guide/picture";
 import { fail, reason } from "../../../insforge/flow/contract";
 import { type AreaHandler, flowSql } from "./proposals";
 
-// Only the single-scan baseline JPEG produced by our canvas. Skip entropy bytes,
-// never decode them. No comments, thumbnails, EXIF, ICC or extra streams.
+// Inspect canvas JPEG markers without decoding entropy data. The only application
+// segments allowed are a thumbnail-free JFIF header and a bounded colour profile.
 function checkJpeg(bytes: Buffer) {
   if (bytes.readUInt16BE(0) !== 0xffd8) throw Error();
-  let frame = false,
+  let components = 0,
+    progressive = false,
+    scanned = false,
+    profile = false,
     quant = false,
     huffman = false;
   for (let i = 2; i < bytes.length; ) {
     if (bytes[i] !== 255) throw Error();
+    while (bytes[i + 1] === 255) i++;
     const marker = bytes[i + 1];
+    if (marker === 0xd9 && scanned && i + 2 === bytes.length) return;
     const length = bytes.readUInt16BE(i + 2);
     const start = i + 4,
       end = i + 2 + length;
@@ -37,6 +42,24 @@ function checkJpeg(bytes: Buffer) {
         bytes[end - 2]
       )
         throw Error();
+    } else if (marker === 0xe2) {
+      // Canvas sRGB fits in one ICC segment. Reject chunks, other APP2 formats and padding.
+      const header = start + 14;
+      if (
+        profile ||
+        scanned ||
+        length < 148 ||
+        length > 32 * 1024 ||
+        bytes.toString("latin1", start, start + 12) !== "ICC_PROFILE\0" ||
+        bytes[start + 12] !== 1 ||
+        bytes[start + 13] !== 1 ||
+        bytes.readUInt32BE(header) !== end - header ||
+        bytes.toString("latin1", header + 36, header + 40) !== "acsp"
+      )
+        throw Error();
+      profile = true;
+    } else if (marker === 0xdd) {
+      if (length !== 4) throw Error();
     } else if (marker === 0xdb) {
       if ((length - 2) % 65 || length < 67 || length > 262) throw Error();
       for (let j = start; j < end; j += 65) if (bytes[j] > 3) throw Error();
@@ -51,42 +74,49 @@ function checkJpeg(bytes: Buffer) {
         j += 17 + size;
       }
       huffman = true;
-    } else if (marker === 0xc0) {
+    } else if (marker === 0xc0 || marker === 0xc2) {
       const h = bytes.readUInt16BE(start + 1),
         w = bytes.readUInt16BE(start + 3);
       if (
-        frame ||
-        length !== 17 ||
+        components ||
+        ![1, 3].includes(bytes[start + 5]) ||
+        length !== 8 + 3 * bytes[start + 5] ||
         bytes[start] !== 8 ||
-        bytes[start + 5] !== 3 ||
         !h ||
         !w ||
         Math.max(h, w) > maxSide
       )
         throw Error();
-      frame = true;
+      components = bytes[start + 5];
+      progressive = marker === 0xc2;
     } else if (marker === 0xda) {
+      const count = bytes[start];
+      const first = bytes[end - 3],
+        last = bytes[end - 2];
       if (
-        !frame ||
         !quant ||
         !huffman ||
-        length !== 12 ||
-        bytes[start] !== 3 ||
-        bytes[end - 3] !== 0 ||
-        bytes[end - 2] !== 63 ||
-        bytes[end - 1] !== 0
+        !count ||
+        count > components ||
+        length !== 6 + 2 * count ||
+        (progressive
+          ? first > last || last > 63 || (first === 0 ? last !== 0 : count !== 1)
+          : first !== 0 || last !== 63 || bytes[end - 1] !== 0)
       )
         throw Error();
-      for (let j = end; j < bytes.length; j++) {
-        if (bytes[j] !== 255) continue;
-        if (bytes[j + 1] === 0) {
-          j++;
+      i = end;
+      while (i < bytes.length) {
+        if (bytes[i] !== 255) {
+          i++;
           continue;
         }
-        if (j > end && j + 2 === bytes.length && bytes[j + 1] === 217) return;
-        throw Error();
+        const next = bytes[i + 1];
+        if (next !== 0 && !(next >= 0xd0 && next <= 0xd7)) break;
+        i += 2;
       }
-      throw Error();
+      if (i === end) throw Error();
+      scanned = true;
+      continue;
     } else throw Error();
     i = end;
   }
