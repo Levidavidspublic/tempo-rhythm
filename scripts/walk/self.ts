@@ -955,6 +955,7 @@ export const steps: AreaStep[] = [
       await open(w);
       await page.getByLabel("Paste your memories").fill("- Copper bridge");
       await w.button("Show me the list").click();
+      await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
       await expect(page.getByLabel("Copper bridge")).not.toBeChecked();
       await page.getByLabel("Copper bridge").check();
       const sent = page.waitForRequest((r) => !!r.postData()?.includes('"op":"import"'));
@@ -1047,6 +1048,7 @@ export const steps: AreaStep[] = [
         await open(w);
         await page.getByLabel("Paste your memories").fill("- Iris blue\n- Iris white");
         await w.button("Show me the list").click();
+        await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
         await page.getByLabel("Iris white").uncheck();
         await hook(w, "import", "lose");
         await w.button("Save 1").click();
