@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -14,12 +14,15 @@ import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { shift } from "@/lib/insforge/flow/dates";
 import {
   boardColumn,
+  cardHasFocus,
   COLUMNS,
   dateWords,
+  dragEnded,
   nextStep,
   progressWords,
   readView,
   rememberView,
+  samePointer,
   VIEWS,
   weekGroups,
   weekLabel,
@@ -27,7 +30,8 @@ import {
   type ViewName,
 } from "@/lib/projects/board";
 import { matches } from "@/lib/projects/match";
-import { liveStore, loadExtras, mockSnapshot, saveNote, saveTask } from "@/lib/projects/store";
+import { addTask, liveStore, loadExtras, mockSnapshot, saveNote, saveTask, shownVersion } from "@/lib/projects/store";
+import { uuid } from "@/lib/insforge/flow/contract";
 import { MarkdownEditor, usePlannerText } from "../flow/Pages";
 import { askForStep } from "../flow/Today";
 import { TaskRow, open } from "../flow/Tasks";
@@ -103,16 +107,21 @@ function ProjectList({
   };
   return (
     <>
-      <div className="line">
-        <Button className="primary" onClick={openNew}>
-          + New
-        </Button>
-      </div>
+      {projects.length > 0 && (
+        <div className="line">
+          <Button className="primary" onClick={openNew}>
+            + New
+          </Button>
+        </div>
+      )}
       {adding && <NewProject />}
       {!projects.length && (
-        <Empty action={{ label: "+ New", onClick: openNew }}>
-          A project holds the next small step. Add one when you are ready.
-        </Empty>
+        <>
+          <Empty>A project holds the next small step. Add one when you are ready.</Empty>
+          <Button className="primary" onClick={openNew}>
+            + New
+          </Button>
+        </>
       )}
       <div className="collection">
         {awake.map((p) => (
@@ -152,9 +161,12 @@ function ProjectTile({
       <bdi className="tile-title">{project.title}</bdi>
       {resting ? <small>Resting</small> : <small>{next ? next.title : "No next step yet"}</small>}
       <span className="projects-wood">
-        <Progress value={done} max={linked.length || 1} aria-label={progressWords(done, linked.length)} />
+        <span className="projects-wood-bar">
+          <Progress value={done} max={linked.length || 1} aria-label={progressWords(done, linked.length)} />
+          <i className="projects-wood-mark" style={{ left: `${linked.length ? (done / linked.length) * 100 : 0}%` }} />
+        </span>
+        <small>{progressWords(done, linked.length)}</small>
       </span>
-      <small>{progressWords(done, linked.length)}</small>
     </To>
   );
 }
@@ -188,7 +200,7 @@ function OneProject({
   const next = nextStep(tasks, hold.extras);
   const done = tasks.filter((t) => t.status === "done").length;
   const resting = !!hold.resting[project._id];
-  const versionOf = (id: string, fallback: number) => hold.versions[id] ?? fallback;
+  const versionOf = (task: Task) => shownVersion(task.updatedAt, hold.versions[task._id]);
 
   const move = (task: Task, column: Column, waitingFor?: string | null) => {
     const patch =
@@ -201,7 +213,7 @@ function OneProject({
             : { status: "todo" as const, waitingFor: null };
     run(async () => {
       try {
-        await saveTask(hold.live, task._id, versionOf(task._id, task.updatedAt), patch);
+        await saveTask(hold.live, task._id, versionOf(task), patch);
         await hold.reload();
       } catch (error) {
         const stale = error && typeof error === "object" && "code" in error && error.code === "stale";
@@ -218,9 +230,11 @@ function OneProject({
 
   return (
     <>
-      <div className="line">
+      <p className="eyebrow">Project</p>
+      <div className="line projects-head">
         <h1>{project.title}</h1>
         <Button
+          className="quiet-button"
           onClick={() =>
             run(async () => {
               await saveNote(hold.live, project._id, hold.noteVersions[project._id] ?? project.updatedAt, {
@@ -235,7 +249,10 @@ function OneProject({
       </div>
       {resting && <p>This project is resting. Nothing is lost.</p>}
       <div className="projects-wood">
-        <Progress value={done} max={tasks.length || 1} aria-label={progressWords(done, tasks.length)} />
+        <span className="projects-wood-bar">
+          <Progress value={done} max={tasks.length || 1} aria-label={progressWords(done, tasks.length)} />
+          <i className="projects-wood-mark" style={{ left: `${tasks.length ? (done / tasks.length) * 100 : 0}%` }} />
+        </span>
         <p>{progressWords(done, tasks.length)}</p>
       </div>
       {next && (
@@ -249,7 +266,7 @@ function OneProject({
               className="primary"
               onClick={() =>
                 run(async () => {
-                  await saveTask(hold.live, next._id, versionOf(next._id, next.updatedAt), {
+                  await saveTask(hold.live, next._id, versionOf(next), {
                     status: "in_progress",
                     waitingFor: null,
                   });
@@ -322,6 +339,11 @@ function OneProject({
           <MarkdownEditor note={project} />
         </TabsContent>
         <TabsContent value="board">
+          {!tasks.filter((task) => task.status !== "cancelled").length && (
+            <Empty action={{ label: "Add a task", onClick: addTask }}>
+              Add one small task, and it will sit on this board.
+            </Empty>
+          )}
           <Board tasks={tasks} extras={hold.extras} move={move} />
         </TabsContent>
         <TabsContent value="dates">
@@ -353,10 +375,29 @@ function Board({
 }) {
   const shown = tasks.filter((task) => task.status !== "cancelled");
   const [dragId, setDragId] = useState<string | null>(null);
+  const session = useRef<{ id: string; pointerId: number; started: boolean; timer: number | null } | null>(null);
+  const clearDrag = () => {
+    if (session.current?.timer) window.clearTimeout(session.current.timer);
+    session.current = null;
+    setDragId(null);
+  };
+  const clearRef = useRef(clearDrag);
+  clearRef.current = clearDrag;
   const drop = (column: Column, id: string | null) => {
     const task = tasks.find((row) => row._id === id);
     if (task && boardColumn(task, extras[task._id]) !== column) move(task, column);
   };
+  useEffect(() => {
+    const stop = () => {
+      if (session.current) clearRef.current();
+    };
+    window.addEventListener("scroll", stop, true);
+    window.addEventListener("pointercancel", stop);
+    return () => {
+      window.removeEventListener("scroll", stop, true);
+      window.removeEventListener("pointercancel", stop);
+    };
+  }, []);
   return (
     <div className="projects-board">
       {(Object.keys(COLUMNS) as Column[]).map((column) => (
@@ -367,11 +408,16 @@ function Board({
           onDrop={(e) => {
             e.preventDefault();
             drop(column, e.dataTransfer.getData("application/tempo-task") || dragId);
-            setDragId(null);
+            clearDrag();
           }}
-          onPointerUp={() => {
-            drop(column, dragId);
-            setDragId(null);
+          onPointerUp={(e) => {
+            const active = session.current;
+            if (!active || !samePointer(active.pointerId, e.pointerId) || !active.started) {
+              clearDrag();
+              return;
+            }
+            drop(column, active.id);
+            clearDrag();
           }}
         >
           <h2>{COLUMNS[column]}</h2>
@@ -387,11 +433,37 @@ function Board({
                   setDragId(task._id);
                   e.dataTransfer.setData("application/tempo-task", task._id);
                 }}
+                onDragEnd={() => clearDrag()}
                 onPointerDown={(e) => {
-                  if ((e.target as HTMLElement).closest("button, input, textarea, a")) return;
-                  setDragId(task._id);
+                  if ((e.target as HTMLElement).closest("button:not(.projects-drag), input, textarea, a")) return;
+                  const touch = e.pointerType === "touch";
+                  const fromHandle = !!(e.target as HTMLElement).closest(".projects-drag");
+                  session.current = { id: task._id, pointerId: e.pointerId, started: !touch || fromHandle, timer: null };
+                  if (touch && !fromHandle) {
+                    session.current.timer = window.setTimeout(() => {
+                      if (session.current && samePointer(session.current.pointerId, e.pointerId)) {
+                        session.current.started = true;
+                        setDragId(task._id);
+                      }
+                    }, 400);
+                  } else if (!touch) {
+                    setDragId(task._id);
+                  } else {
+                    setDragId(task._id);
+                  }
                 }}
+                onPointerUp={(e) => {
+                  const active = session.current;
+                  const over = (e.target as HTMLElement).closest("section[aria-label]");
+                  if (!active || !samePointer(active.pointerId, e.pointerId)) return;
+                  if (!active.started || dragEnded({ type: "pointerup", overColumn: !!over })) {
+                    clearDrag();
+                    return;
+                  }
+                }}
+                onPointerCancel={() => clearDrag()}
                 onKeyDown={(e) => {
+                  if (!cardHasFocus(e.target, e.currentTarget)) return;
                   const order: Column[] = ["todo", "doing", "waiting", "done"];
                   const at = order.indexOf(column);
                   if (e.key === "ArrowRight" && at < 3) {
@@ -406,18 +478,23 @@ function Board({
               >
                 <bdi>{task.title}</bdi>
                 {column === "waiting" && extras[task._id]?.waitingFor && <small>Waiting for {extras[task._id]?.waitingFor}</small>}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button>Move</Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent>
-                    {(Object.keys(COLUMNS) as Column[]).map((to) => (
-                      <DropdownMenuItem key={to} onSelect={() => move(task, to)}>
-                        {COLUMNS[to]}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <div className="projects-card-actions">
+                  <Button className="quiet-button projects-drag" aria-label={`Drag ${task.title}`}>
+                    Drag
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button className="quiet-button projects-move">Move</Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      {(Object.keys(COLUMNS) as Column[]).map((to) => (
+                        <DropdownMenuItem key={to} onSelect={() => move(task, to)}>
+                          {COLUMNS[to]}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
                 {column === "waiting" && (
                   <Field
                     name={`wait-${task._id}`}
@@ -473,13 +550,13 @@ function Dates({
           {group.ids.map((id) => {
             const row = rows.find((item) => item.id === id)!;
             return (
-              <div key={id} className="line projects-dates">
+              <div key={id} className="projects-dates">
                 <bdi>{row.task.title}</bdi>
                 <small>{dateWords({ doOn: row.doOn, dueAt: row.dueAt, today: day, cal, open: open(row.task) }) || "No day yet"}</small>
                 <Button
                   onClick={() =>
                     run(async () => {
-                      await saveTask(hold.live, id, hold.versions[id] ?? row.task.updatedAt, { doOn: shift(day, 1) });
+                      await saveTask(hold.live, id, shownVersion(row.task.updatedAt, hold.versions[id]), { doOn: shift(day, 1) });
                       await hold.reload();
                     })
                   }
@@ -493,7 +570,7 @@ function Dates({
                   value={row.dueAt == null ? "" : cal.date(row.dueAt)}
                   onValueChange={(due) =>
                     run(async () => {
-                      await saveTask(hold.live, id, hold.versions[id] ?? row.task.updatedAt, {
+                      await saveTask(hold.live, id, shownVersion(row.task.updatedAt, hold.versions[id]), {
                         dueAt: due ? cal.at(due) : null,
                       });
                       await hold.reload();
@@ -504,7 +581,7 @@ function Dates({
                   <Button
                     onClick={() =>
                       run(async () => {
-                        await saveTask(hold.live, id, hold.versions[id] ?? row.task.updatedAt, { dueAt: null });
+                        await saveTask(hold.live, id, shownVersion(row.task.updatedAt, hold.versions[id]), { dueAt: null });
                         await hold.reload();
                       })
                     }
@@ -552,9 +629,11 @@ function ProjectAdd({ project, hold }: { project: Note; hold: ReturnType<typeof 
   const { create, day, uid, mock } = useFlow();
   const text = usePlannerText("add:" + project._id);
   const [planned, setPlanned] = useState(day);
+  const pending = useRef<string | null>(null);
   return (
     <Form
       after={() => {
+        pending.current = null;
         text.clear();
         setPlanned(day);
         void hold.reload();
@@ -564,22 +643,18 @@ function ProjectAdd({ project, hold }: { project: Note; hold: ReturnType<typeof 
       className="line"
       label="Add task"
       submit={async (data) => {
-        const id = await create("tasks", {
+        const id = pending.current ?? uuid();
+        pending.current = id;
+        return addTask({
+          mock,
+          uid,
+          id,
           title: value(data, "task"),
-          status: "todo",
-          priority: "medium",
+          doOn: planned || day,
           projectId: project._id,
           projectName: project.title,
+          create,
         });
-        if (mock) {
-          const { memoryStore } = await import("@/lib/projects/store");
-          memoryStore.task(id, { userId: uid, updatedAt: 1, status: "todo" });
-        }
-        const live = liveStore(uid, mock);
-        const rows = await live.tasks();
-        const seen = rows.find((row) => row.id === id)?.updatedAt ?? Date.now();
-        await saveTask(live, id, seen, { doOn: planned || day });
-        return id;
       }}
     >
       <Field label="Quick add" required maxLength={500} name="task" {...text.title} placeholder="A small thing to do" />

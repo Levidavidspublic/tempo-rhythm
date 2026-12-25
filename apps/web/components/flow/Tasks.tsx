@@ -145,28 +145,32 @@ export function TaskRow({
 export function QuickAdd({ project, primary = !project }: { project?: Note; primary?: boolean }) {
   const { create, day, uid, mock } = useFlow();
   const text = usePlannerText("add:" + (project?._id ?? "inbox"));
+  const pending = useRef<string | null>(null);
   return (
     <Form
-      after={text.clear}
+      after={() => {
+        pending.current = null;
+        text.clear();
+      }}
       clear
       primary={primary}
       className="line"
       label="Add task"
       submit={async (data) => {
         const planned = value(data, "do") || day;
-        const id = await create("tasks", {
+        const id = pending.current ?? uuid();
+        pending.current = id;
+        const { addTask } = await import("@/lib/projects/store");
+        return addTask({
+          mock,
+          uid,
+          id,
           title: value(data, "task"),
-          status: "todo",
-          priority: "medium",
-          ...(project && { projectId: project._id, projectName: project.title }),
+          doOn: planned,
+          projectId: project?._id,
+          projectName: project?.title,
+          create,
         });
-        const { liveStore, memoryStore, saveTask } = await import("@/lib/projects/store");
-        if (mock) memoryStore.task(id, { userId: uid, updatedAt: 1, status: "todo" });
-        const live = liveStore(uid, mock);
-        const rows = await live.tasks();
-        const seen = rows.find((row) => row.id === id)?.updatedAt ?? Date.now();
-        await saveTask(live, id, seen, { doOn: planned });
-        return id;
       }}
     >
       <Field

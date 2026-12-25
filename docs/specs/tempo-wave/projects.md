@@ -12,11 +12,11 @@ Each project shows its next step and progress in words ("5 of 12 steps") on the 
 
 The last view is remembered on this device. Next step, List, Board and Dates all keep the next small step at the top.
 
-List is the tasks, then Quick add, then the project notes so an old page still opens. Quick add with a day sets `do_on`.
+List is the tasks, then Quick add, then the project notes so an old page still opens. Quick add with a day sets `do_on` in the same write as the task. A retry uses the same id.
 
 Board columns: To do, Doing now, Waiting for, Done. A card moves by drag, by its Move menu, or by the arrow keys. A save uses the version it saw. Another tab gets a clear message, and a failed save puts the card back. Waiting for can name who or what.
 
-Dates say planned and due in different words, by week, with weekdays ("Friday"). Tomorrow sets `do_on` and never `due_at`. Must be done by uses the shared day picker and sets `due_at`. An old planned day reads "was planned for …" and "left over". Only a passed deadline is said as past: "the date was Friday".
+Dates say planned and due in different words, by week, with weekdays ("Friday"). A task with no day sits under "No day yet". Tomorrow sets `do_on` and never `due_at`. Must be done by uses the shared day picker and sets `due_at`. An old planned day reads "was planned for …" and "left over". Only a passed deadline is said as past: "the date was Friday".
 
 ## Data
 

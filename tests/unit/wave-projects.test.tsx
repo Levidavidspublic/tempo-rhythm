@@ -22,9 +22,11 @@ import {
   readView,
   rememberView,
   weekGroups,
+  weekLabel,
 } from "../../apps/web/lib/projects/board";
 import { matches } from "../../apps/web/lib/projects/match";
-import { memoryStore, saveNote, saveTask } from "../../apps/web/lib/projects/store";
+import { cardHasFocus, dragEnded, samePointer } from "../../apps/web/lib/projects/board";
+import { createTask, memoryStore, saveNote, saveTask, shownVersion } from "../../apps/web/lib/projects/store";
 
 const ROOT = join(import.meta.dir, "../..");
 const A = "00000000-0000-4000-8000-00000000000a";
@@ -123,6 +125,10 @@ describe("the words and the next step", () => {
       1
     );
     expect(groups.map((g) => g.week)).toEqual(["2026-12-14", "2026-12-21", "2026-12-28"]);
+    const undated = weekGroups([{ id: "4", doOn: null, dueAt: null }], TODAY, 1);
+    expect(undated).toEqual([{ week: "none", ids: ["4"] }]);
+    expect(weekLabel("none", TODAY)).toBe("No day yet");
+    expect(weekLabel(undated[0].week, TODAY)).not.toBe("This week");
     expect(leftover({ status: "todo", doOn: LAST_FRIDAY, dueAt: null }, TODAY, cal)).toBe(true);
     expect(leftover({ status: "todo", doOn: null, dueAt: cal.at(LAST_FRIDAY) }, TODAY, cal)).toBe(false);
     expect(leftover({ status: "done", doOn: LAST_FRIDAY, dueAt: null }, TODAY, cal)).toBe(false);
@@ -138,6 +144,21 @@ describe("the words and the next step", () => {
     rememberView(PROJECT, "nope" as "board", store);
     expect(readView(PROJECT, store)).toBe("board");
     expect(readView("other", store)).toBe("next");
+  });
+  test("column keys work only when the card itself has the focus", () => {
+    const card = { id: "card" };
+    const field = { id: "field" };
+    expect(cardHasFocus(card, card)).toBe(true);
+    expect(cardHasFocus(field, card)).toBe(false);
+  });
+  test("a drag ends on cancel, scroll, or a lift outside, and a later pointer is not the same drag", () => {
+    expect(dragEnded({ type: "pointercancel" })).toBe(true);
+    expect(dragEnded({ type: "scroll" })).toBe(true);
+    expect(dragEnded({ type: "pointerup", overColumn: false })).toBe(true);
+    expect(dragEnded({ type: "pointerup", overColumn: true })).toBe(false);
+    expect(samePointer(7, 7)).toBe(true);
+    expect(samePointer(7, 8)).toBe(false);
+    expect(samePointer(7, null)).toBe(false);
   });
   test("a task still belongs to an old project by id, slug or name", () => {
     const project = note({ _id: PROJECT, title: "Kitchen Repaint" });
@@ -193,6 +214,7 @@ describe("the screens", () => {
     const html = draw({ rows: emptyRows, screen: "projects" });
     expect(html).toMatch(/project/i);
     expect(html).toContain("+ New");
+    expect(html.split("+ New").length - 1).toBe(1);
     expect(html).not.toMatch(/overdue|lazy|you failed|behind/i);
   });
   test("the list shows the next step, and Resting for a project on hold", () => {
@@ -236,6 +258,21 @@ describe("the screens", () => {
     expect(html).toContain('data-slot="progress"');
     expect(html).not.toMatch(/<progress[\s>]/);
     expect(html).toContain("Buy tape");
+    expect(html).toContain("Kitchen");
+    expect(html.indexOf("Project")).toBeLessThan(html.indexOf("Kitchen"));
+  });
+  test("an empty board offers Add a task", () => {
+    memoryStore.reset();
+    const html = draw({
+      screen: "board",
+      id: PROJECT,
+      rows: {
+        ...emptyRows,
+        notes: [note({ _id: PROJECT, title: "Kitchen" })],
+        tasks: [],
+      } as unknown as Tables,
+    });
+    expect(html).toContain("Add a task");
   });
   test("List shows the tasks, and Dates uses the shared day picker", () => {
     const source = readFileSync(join(ROOT, "apps/web/components/projects/Projects.tsx"), "utf8");
@@ -244,6 +281,15 @@ describe("the screens", () => {
     expect(source).toMatch(/TabsContent value="list"[\s\S]*TaskRow/);
     expect(source).not.toMatch(/type="date"/);
     expect(source).toContain("+ New");
+    expect(source).toMatch(/cardHasFocus|e\.target === e\.currentTarget/);
+    expect(source).toMatch(/addTask|createTask/);
+    expect(source).not.toMatch(/hold\.versions\[id\] \?\?/);
+    const tasks = readFileSync(join(ROOT, "apps/web/components/flow/Tasks.tsx"), "utf8");
+    expect(tasks).toMatch(/addTask|createTask/);
+    expect(tasks).not.toMatch(/await saveTask\(live, id, seen, \{ doOn: planned \}\)/);
+    const store = readFileSync(join(ROOT, "apps/web/lib/projects/store.ts"), "utf8");
+    expect(store).toMatch(/createTask/);
+    expect(store).toMatch(/do_on/);
   });
   test("the board has four columns, a menu and a keyboard way, and Waiting for can name who", () => {
     memoryStore.reset();
@@ -288,6 +334,24 @@ describe("the screens", () => {
     expect(html).toContain("Dates");
     expect(html).not.toMatch(/overdue|#[0-9a-f]{3,8}|text-destructive|\blate\b/i);
   });
+  test("Dates puts a task with no day in No day yet, not in This week", () => {
+    memoryStore.reset();
+    const loose = task({ title: "Find the cloth" });
+    memoryStore.task(loose._id, { doOn: null, dueAt: null });
+    const html = draw({
+      screen: "project",
+      id: PROJECT,
+      rows: {
+        ...emptyRows,
+        notes: [note({ _id: PROJECT, title: "Kitchen" })],
+        tasks: [loose],
+      } as unknown as Tables,
+    });
+    expect(html).toContain("Dates");
+    const source = readFileSync(join(ROOT, "apps/web/lib/projects/board.ts"), "utf8");
+    expect(source).toContain("No day yet");
+    expect(weekLabel("none", TODAY)).toBe("No day yet");
+  });
   test("an old project and a cancelled task still show, and nothing is lost when a project rests", () => {
     memoryStore.reset();
     memoryStore.note(PROJECT, { restingAt: 5 });
@@ -325,6 +389,37 @@ describe("the screens", () => {
       expect(source, file).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|<button|<textarea|<progress/);
       expect(source, file).not.toMatch(/overdue|lazy|you failed|you forgot|behind/i);
     }
+  });
+});
+
+describe("quick add and the shown version", () => {
+  test("quick add writes the task and its day together, and a retry keeps the same id", async () => {
+    memoryStore.reset();
+    const id = "00000000-0000-4000-8000-0000000000aa";
+    const first = await createTask(memoryStore.live(A), {
+      id,
+      title: "Retry",
+      doOn: FRIDAY,
+      projectId: PROJECT,
+      projectName: "Kitchen",
+    });
+    expect(first).toMatchObject({ id, doOn: FRIDAY });
+    const again = await createTask(memoryStore.live(A), {
+      id,
+      title: "Retry",
+      doOn: FRIDAY,
+      projectId: PROJECT,
+      projectName: "Kitchen",
+    });
+    expect(again.id).toBe(id);
+    const rows = (await memoryStore.live(A).tasks()).filter((row) => row.id === id);
+    expect(rows).toHaveLength(1);
+    expect(memoryStore.task(id)).toMatchObject({ doOn: FRIDAY, dueAt: null });
+  });
+  test("the version sent is the one on the task as shown, not an older cache", () => {
+    expect(shownVersion(20, 10)).toBe(20);
+    expect(shownVersion(20, undefined)).toBe(20);
+    expect(shownVersion(10, 20)).toBe(10);
   });
 });
 

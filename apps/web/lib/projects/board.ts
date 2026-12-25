@@ -90,12 +90,30 @@ export function weekGroups(
   cal?: Cal
 ) {
   const stamp = (row: (typeof rows)[number]) =>
-    row.doOn ?? (row.dueAt != null && cal ? cal.date(row.dueAt) : row.dueAt != null ? new Date(row.dueAt).toISOString().slice(0, 10) : today);
-  const weeks = [...new Set(rows.map((row) => week(stamp(row), start)))].sort();
-  return weeks.map((key) => ({
+    row.doOn ?? (row.dueAt != null && cal ? cal.date(row.dueAt) : row.dueAt != null ? new Date(row.dueAt).toISOString().slice(0, 10) : null);
+  const dated = rows.filter((row) => stamp(row));
+  const weeks = [...new Set(dated.map((row) => week(stamp(row)!, start)))].sort();
+  const groups = weeks.map((key) => ({
     week: key,
-    ids: rows.filter((row) => week(stamp(row), start) === key).map((row) => row.id),
+    ids: dated.filter((row) => week(stamp(row)!, start) === key).map((row) => row.id),
   }));
+  const loose = rows.filter((row) => !stamp(row)).map((row) => row.id);
+  return loose.length ? [...groups, { week: "none", ids: loose }] : groups;
+}
+
+/** Column keys move a card only when the card itself has the focus. */
+export function cardHasFocus(target: unknown, card: unknown) {
+  return target === card;
+}
+
+export function samePointer(started: number | null, now: number | null) {
+  return started != null && now != null && started === now;
+}
+
+export function dragEnded(event: { type: string; overColumn?: boolean }) {
+  if (event.type === "pointercancel" || event.type === "scroll") return true;
+  if (event.type === "pointerup") return !event.overColumn;
+  return false;
 }
 
 export function readView(id: string, store: Pick<Storage, "getItem"> | null = typeof localStorage === "undefined" ? null : localStorage): ViewName {
@@ -113,6 +131,7 @@ export function rememberView(
 }
 
 export function weekLabel(monday: string, today: string) {
+  if (monday === "none") return "No day yet";
   if (monday === week(today)) return "This week";
   if (monday === week(shift(today, -7))) return "Last week";
   if (monday === week(shift(today, 7))) return "Next week";

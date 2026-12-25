@@ -12,6 +12,18 @@ export type TaskSave = {
   waitingFor?: string | null;
   completedAt?: number | null;
 };
+export type TaskCreate = {
+  id: string;
+  title: string;
+  doOn?: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
+};
+
+/** The version that belongs to the task as it is shown. */
+export function shownVersion(shown: number, _cached?: number) {
+  return shown;
+}
 export type NoteSave = { restingAt?: number | null };
 
 type TaskHold = Extra & {
@@ -54,6 +66,23 @@ function memoryLive(uid: string) {
       return [...notes.entries()]
         .filter(([, row]) => !row.userId || row.userId === uid)
         .map(([id, row]) => ({ id, ...row }));
+    },
+    async createTask(input: TaskCreate) {
+      const existing = tasks.get(input.id);
+      if (existing) {
+        if (existing.userId !== uid) fail("missing");
+        return { id: input.id, ...existing };
+      }
+      const row = {
+        status: "todo" as const,
+        dueAt: null,
+        updatedAt: 1,
+        userId: uid,
+        doOn: input.doOn ?? null,
+        waitingFor: null,
+      };
+      tasks.set(input.id, row);
+      return { id: input.id, ...row };
     },
     async saveTask(id: string, version: number, patch: TaskSave) {
       const row = tasks.get(id);
@@ -122,6 +151,55 @@ export function liveStore(uid: string, mock: boolean): Live {
         userId: uid,
       }));
     },
+    async createTask(input: TaskCreate) {
+      const stamp = Date.now();
+      const { data, error } = await db
+        .from("tasks")
+        .insert({
+          id: input.id,
+          user_id: uid,
+          title: input.title,
+          status: "todo",
+          priority: "medium",
+          do_on: input.doOn ?? null,
+          due_at: null,
+          project_id: input.projectId ?? null,
+          project_name: input.projectName ?? null,
+          created_at: stamp,
+          updated_at: stamp,
+        })
+        .select("id,status,due_at,do_on,waiting_for,updated_at");
+      if (error || !(data as unknown[] | null)?.length) {
+        const again = await db
+          .from("tasks")
+          .select("id,status,due_at,do_on,waiting_for,updated_at,title")
+          .eq("id", input.id)
+          .eq("user_id", uid)
+          .is("deleted_at", null);
+        const row = ((again.data ?? []) as Record<string, unknown>[])[0];
+        if (row && String(row.title) === input.title)
+          return {
+            id: input.id,
+            status: row.status as Task["status"],
+            dueAt: (row.due_at as number | null) ?? null,
+            doOn: (row.do_on as string | null) ?? null,
+            waitingFor: (row.waiting_for as string | null) ?? null,
+            updatedAt: Number(row.updated_at),
+            userId: uid,
+          };
+        fail("unavailable");
+      }
+      const row = (data as Record<string, unknown>[])[0];
+      return {
+        id: input.id,
+        status: row.status as Task["status"],
+        dueAt: (row.due_at as number | null) ?? null,
+        doOn: (row.do_on as string | null) ?? null,
+        waitingFor: (row.waiting_for as string | null) ?? null,
+        updatedAt: Number(row.updated_at),
+        userId: uid,
+      };
+    },
     async saveTask(id: string, version: number, patch: TaskSave) {
       const stamp = Math.max(Date.now(), version + 1);
       const body: Record<string, unknown> = { updated_at: stamp };
@@ -184,6 +262,49 @@ export function liveStore(uid: string, mock: boolean): Live {
 
 export async function saveTask(live: Live, id: string, version: number, patch: TaskSave) {
   return live.saveTask(id, version, patch);
+}
+export async function createTask(live: Live, input: TaskCreate) {
+  return live.createTask(input);
+}
+
+/** One write for the task and its day. A retry uses the same id. */
+export async function addTask(opts: {
+  mock: boolean;
+  uid: string;
+  id: string;
+  title: string;
+  doOn: string;
+  projectId?: string | null;
+  projectName?: string | null;
+  create: (key: "tasks", fields: { title: string; status: "todo"; priority: "medium"; projectId?: string; projectName?: string }, id?: string) => Promise<string>;
+}) {
+  if (opts.mock) {
+    try {
+      await opts.create(
+        "tasks",
+        {
+          title: opts.title,
+          status: "todo",
+          priority: "medium",
+          ...(opts.projectId ? { projectId: opts.projectId, projectName: opts.projectName ?? undefined } : {}),
+        },
+        opts.id
+      );
+    } catch (error) {
+      if (!(error && typeof error === "object" && "code" in error && (error.code === "conflict" || error.code === "unconfirmed")))
+        throw error;
+    }
+    memoryStore.task(opts.id, { userId: opts.uid, updatedAt: 1, status: "todo", doOn: opts.doOn, dueAt: null });
+    return opts.id;
+  }
+  await createTask(liveStore(opts.uid, false), {
+    id: opts.id,
+    title: opts.title,
+    doOn: opts.doOn,
+    projectId: opts.projectId,
+    projectName: opts.projectName,
+  });
+  return opts.id;
 }
 export async function saveNote(live: Live, id: string, version: number, patch: NoteSave) {
   return live.saveNote(id, version, patch);
