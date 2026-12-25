@@ -549,6 +549,23 @@ describe("the guide in a browser", () => {
     expect(looks[1].current).toBeNull();
     await p.close();
   }, 12000);
+  test("a request for a clearer picture can be retried without confirming the step", async () => {
+    const { p, looks } = await shared();
+    const unclear = JSON.parse(guideReplies["tool:guide-unknown"]);
+    await p.route("**/api/flow/guide", (r) => r.fulfill({ json: unclear }), { times: 1 });
+    await p.clock.fastForward(11000);
+    await button(p, "Done, next").click();
+    await p.getByText(unclear.step).waitFor();
+    await button(p, "Look again").click();
+    await p.getByText(/again in a moment/).waitFor();
+    expect(looks.length).toBe(1);
+    await p.clock.runFor(11000);
+    await p.getByText(nameStep).waitFor();
+    expect(looks.length).toBe(2);
+    expect(looks[1].done).toEqual([nameStep]);
+    expect(looks[1].current).toBe(unclear.step);
+    await p.close();
+  });
   test("R3 busy screen keeps native text size using JPEG within the route cap", async () => {
     const { p } = await screen();
     const result = await p.evaluate(async () => {
@@ -708,6 +725,9 @@ describe("the guide in a browser", () => {
     await p.getByText(nameStep).waitFor();
     expect(looks).toHaveLength(1);
     expect(await p.evaluate(() => (window as any).calls)).toEqual([]);
+    expect(await p.locator("[aria-live] h2 + *").textContent()).toBe(
+      "Type it only on the page itself. Never tell it to me.",
+    );
     await p.locator("input[capture]").setInputFiles({
       name: "next.png",
       mimeType: "image/png",

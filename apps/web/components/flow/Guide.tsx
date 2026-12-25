@@ -4,20 +4,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Character } from "../guide/Character";
 import { Input } from "../ui/input";
 import { picture, prefix } from "../../lib/guide/picture";
-import { Changes, gap, shareLimit } from "../../lib/guide/watch";
 import { guideCopy } from "../../lib/i18n";
 import { useVoice } from "../../lib/guide/voice";
 import { Button, Field, useFlow } from "./ui";
 
-type Answer = { sees: string; step: string | null; finished: boolean; sensitive?: boolean };
+const gap = 10_000;
+const shareLimit = 60;
+
+type Answer = { sees: string; step: string | null; finished: boolean };
 type Session = {
   controller: AbortController;
-  changes?: Changes;
   count: number;
   next: number;
   pending?: boolean;
   queued?: number;
-  paused?: boolean;
   stream?: MediaStream;
   video?: HTMLVideoElement;
 };
@@ -68,9 +68,11 @@ function SessionGuide() {
   const file = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const done = useRef<string[]>([]);
+  const warned = useRef(false);
   const changeGoal = (text: string) => {
     done.current = [];
     current.current = null;
+    warned.current = false;
     setGoal(text);
     setAnswer(undefined);
     setMessage("");
@@ -84,6 +86,7 @@ function SessionGuide() {
     if (active) release(active);
     done.current = [];
     current.current = null;
+    warned.current = false;
     setRetry(false);
     stopVoice();
     setSharing(false);
@@ -155,7 +158,6 @@ function SessionGuide() {
           : reason === "unclear"
             ? "I got no clear step. Try again."
             : "I couldn’t read that. Try another picture.";
-    active.paused = true;
     setBusy(false);
     if (limit) stop();
     else if (!active.stream) session.current = null;
@@ -189,7 +191,6 @@ function SessionGuide() {
       setAnswer(reply);
       setBusy(false);
       if (!active.stream) session.current = null;
-      active.paused = false;
       setRetry(false);
     } catch (error) {
       refuse(active, error);
@@ -205,28 +206,19 @@ function SessionGuide() {
     }
   }
 
-  function frame(active: Session, manual = false) {
-    if (
-      active !== session.current ||
-      !active.video ||
-      !active.changes ||
-      active.pending ||
-      active.queued
-    )
-      return;
+  function frame(active: Session | null, confirmed = false) {
+    if (!active?.video || active !== session.current || active.pending || active.queued) return;
+    if (confirmed) confirm();
     const wait = active.next - performance.now();
-    if (manual && wait > 0) {
+    if (wait > 0) {
       setMessage("I’ll look again in a moment.");
       active.queued = window.setTimeout(() => {
         active.queued = undefined;
-        frame(active, true);
+        frame(active);
       }, Math.ceil(wait));
       return;
     }
-    if (!manual && active.paused) return;
     try {
-      if (!manual && (!active.changes.sample(active.video) || wait > 0)) return;
-      active.changes.sample(active.video, true);
       void look(active, picture(active.video));
     } catch (error) {
       refuse(active, error);
@@ -257,15 +249,13 @@ function SessionGuide() {
       setSharing(true);
       const video = document.createElement("video");
       active.video = video;
-      active.changes = new Changes();
       video.muted = true;
       video.playsInline = true;
       video.srcObject = stream;
       await video.play();
       if (active !== session.current) return;
-      frame(active, true);
-      const id = window.setInterval(() => frame(active), 500);
-      signal.addEventListener("abort", () => window.clearInterval(id), { once: true });
+      warned.current = false;
+      frame(active);
     } catch {
       if (active !== session.current) return;
       stop();
@@ -295,13 +285,15 @@ function SessionGuide() {
   }
 
   const lang = /^[^\p{L}]*[\u0590-\u05ff]/u.test(goal) ? "he" : "en";
-  const warning = answer?.sensitive ? guideCopy[lang].warning : "";
+  const warning = answer?.step ? guideCopy[lang].warning : "";
   const say = voice.say;
   useEffect(() => {
-    if (!answer) return;
+    if (!answer || !voice.enabled) return;
     const line = answer.step ? `${answer.sees}. ${answer.step}` : answer.sees;
-    say(warning ? `${line} ${warning}` : line);
-  }, [answer, say, warning]);
+    const remind = warning && !warned.current;
+    if (remind) warned.current = true;
+    say(remind ? `${line} ${warning}` : line);
+  }, [answer, say, voice.enabled, warning]);
   const locked = sharing || busy;
   const disabled = !goal.trim() || voice.listening || locked;
   const pose = voice.listening
@@ -384,24 +376,26 @@ function SessionGuide() {
           </div>
           <p>
             {desktop
-              ? "I look when sharing starts, after a change settles or when you press Done, next. Up to 60 pictures, 10 seconds apart."
+              ? "I look when sharing starts and when you press Done, next. To show me a new page without confirming a step, press Look again. Up to 60 pictures, 10 seconds apart."
               : "Window sharing isn’t available here. Send a picture from your camera or files."}
           </p>
           <p>I look once per picture you send. I can’t control your device or save pictures.</p>
           <div className="guide-row">
             {sharing ? (
-              <Button
-                className="primary"
-                disabled={busy}
-                onClick={() => {
-                  if (session.current) {
-                    if (!retry) confirm();
-                    frame(session.current, true);
-                  }
-                }}
-              >
-                {retry ? "Try again" : "Done, next"}
-              </Button>
+              <>
+                <Button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => frame(session.current, !retry)}
+                >
+                  {retry ? "Try again" : "Done, next"}
+                </Button>
+                {!retry && answer?.step && (
+                  <Button disabled={busy} onClick={() => frame(session.current)}>
+                    Look again
+                  </Button>
+                )}
+              </>
             ) : busy ? (
               <Button onClick={stop}>Stop</Button>
             ) : (
