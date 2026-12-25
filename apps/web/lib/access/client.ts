@@ -38,8 +38,8 @@ export type Visit = {
 };
 
 /**
- * Was an account deleted? `deleted`: it was read back, and it is gone. `here`: it is there, and no deletion is on its way.
- * `expired`: this browser may not ask any more. `unsure`: nobody can say yet.
+ * Was an account deleted? `deleted`: it was read back, and it is gone. `here`: it is there at this moment, and more
+ * nobody can know. `expired`: this browser may not ask any more. `unsure`: the look itself gave no answer.
  */
 export type Gone = "deleted" | "here" | "expired" | "unsure";
 /** Carries the ticket of someone who asks that about their own account. */
@@ -51,3 +51,7 @@ export const callAccess = <T = Record<string, unknown>>(
   input: Record<string, unknown> = {},
   send?: typeof fetch
 ) => callFlow<T>("access" as FlowArea, op, input, send);
+
+// The sign-in page loads this file. A tab that is sent there after its account is gone clears up like the others.
+if (typeof window !== "undefined" && window.location?.pathname === "/sign-in")
+  void import("./gone").then(({ clearIfGone }) => clearIfGone()).catch(() => {});

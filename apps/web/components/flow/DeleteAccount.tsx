@@ -9,19 +9,37 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button as ButtonPart } from "@/components/ui/button";
+import type { Gone } from "@/lib/access/client";
 import { announceGone, type Deletion, forgetPerson, ownAccount, someoneElse, stopMessages } from "@/lib/access/gone";
 import { type FailureCode, reason } from "@/lib/insforge/flow/contract";
 import { Brand, useZenTheme } from "./Zen";
 import { Button, useFlow } from "./ui";
 
-/** Refusals of the first request. Here nothing was deleted, and that is sure. */
+/** Refusals before a request left. Then nothing was deleted, and that is sure. */
 const refusals: Partial<Record<FailureCode, string>> = {
   forbidden: "Only the admin can delete this account. Nothing was deleted.",
   conflict: "This is the only admin account, so it can’t be deleted. Nothing was deleted.",
 };
-type Step = { text: string; next?: "look" | "again" };
-const unsure: Step = { text: "We could not confirm it yet. The account may be gone already.", next: "look" };
-const here: Step = { text: "We looked again. The account is still here, and no deletion is running.", next: "again" };
+const unsure = "We could not confirm it yet. The account may be gone already.";
+const here = "The account is still here at this moment. It can take a little longer. You can look again, or delete again.";
+
+/** What stands under the question. `end`: there is nothing left to try. */
+type Said = { text: string; end?: boolean };
+/** One try, to delete or to look. It takes the older sentence away first. True when the account is gone. */
+export async function attempt(op: Deletion, how: () => Promise<Gone>, expired: string, show: (said: Said) => void) {
+  show({ text: "" });
+  try {
+    const state = await how();
+    if (state === "deleted") return true;
+    show({ text: state === "here" ? here : state === "expired" ? expired : unsure });
+  } catch (error) {
+    // Only a try that sent nothing throws. To be sure, the one bit has the last word.
+    const refusal = refusals[reason(error)];
+    if (op.open()) show({ text: unsure });
+    else show({ text: refusal ?? "We couldn’t reach Tempo. Nothing was deleted.", end: !!refusal });
+  }
+  return false;
+}
 
 /** One question with two answers. The first one, that changes nothing, has the focus. */
 function Question({
@@ -45,22 +63,17 @@ function Question({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState<Step>();
-  async function run() {
+  const [busy, setBusy] = useState<"look" | "send">();
+  const [said, say] = useState<Said>({ text: "" });
+  const sent = open && ask.open();
+  async function run(what: "look" | "send") {
     if (busy) return;
-    setBusy(true);
-    try {
-      const state = await ask();
-      if (state === "deleted") {
-        setOpen(false);
-        done();
-      } else setStep(state === "expired" ? { text: expired } : state === "here" ? here : unsure);
-    } catch (error) {
-      const refusal = refusals[reason(error)];
-      setStep(refusal ? { text: refusal } : { text: "We couldn’t reach Tempo. Nothing was deleted.", next: "again" });
-    }
-    setBusy(false);
+    setBusy(what);
+    const gone = await attempt(ask, what === "look" ? ask : ask.again, expired, say);
+    setBusy(undefined);
+    if (!gone) return;
+    setOpen(false);
+    done();
   }
   return (
     <AlertDialog
@@ -68,8 +81,8 @@ function Question({
       onOpenChange={(next) => {
         // While it runs there is nothing to change your mind about.
         if (busy) return;
-        // A deletion that nobody could confirm stays open, also on a screen that was drawn anew.
-        setStep(ask.open() ? unsure : undefined);
+        // A request that left goes on here, also on a screen that was drawn anew.
+        say({ text: ask.open() ? (ask.canLook() ? unsure : expired) : "" });
         setOpen(next);
       }}
     >
@@ -81,21 +94,27 @@ function Question({
             <div>{children}</div>
           </AlertDialogDescription>
         </div>
-        <div aria-live="assertive">{step && <p className="alert">{step.text}</p>}</div>
+        <div aria-live="assertive">{said.text && <p className="alert">{said.text}</p>}</div>
         <AlertDialogFooter className="flex-col sm:flex-row sm:flex-wrap">
-          <AlertDialogCancel size="touch" aria-disabled={busy}>
-            {step && step.next !== "again" ? "Close" : keep}
+          <AlertDialogCancel size="touch" aria-disabled={!!busy}>
+            {sent || said.end ? "Close" : keep}
           </AlertDialogCancel>
-          {(!step || step.next) && (
-            // It stays reachable while it runs, so the focus is never lost.
+          {/* They stay reachable while one runs, so the focus is never lost. */}
+          {sent && busy !== "send" && (busy || ask.canLook()) && (
+            <ButtonPart type="button" size="touch" aria-disabled={!!busy} onClick={() => run("look")}>
+              {busy ? "Looking…" : "Look again"}
+            </ButtonPart>
+          )}
+          {!said.end && (
             <ButtonPart
+              key="send"
               type="button"
-              variant={step?.next === "look" ? "default" : "destructive"}
+              variant="destructive"
               size="touch"
-              aria-disabled={busy}
-              onClick={run}
+              aria-disabled={!!busy}
+              onClick={() => run("send")}
             >
-              {step?.next === "look" ? (busy ? "Looking…" : "Look again") : busy ? "Deleting…" : go}
+              {busy === "send" ? "Deleting…" : sent ? "Delete again" : go}
             </ButtonPart>
           )}
         </AlertDialogFooter>
@@ -118,7 +137,7 @@ export function DeleteAccount() {
         keep="Keep my account"
         go="Delete my account"
         ask={ownAccount(uid)}
-        expired="We can no longer check from here. Sign in again: if your things are still there, the account was not deleted."
+        expired="We can no longer check from here. Sign in again: if you can, the account is still there."
         done={() => announceGone(uid)}
       >
         <p>
@@ -149,7 +168,7 @@ export function DeletePerson({
       keep="Keep the account"
       go="Delete the account"
       ask={someoneElse(id)}
-      expired="We can no longer check from here. Load this screen again: if this line still has Delete, the account is still there."
+      expired="We can no longer check from here. Reload the list of people: if this person is still in it, the account is still there."
       done={() => {
         void done().then(() => document.getElementById("access-people")?.focus());
       }}

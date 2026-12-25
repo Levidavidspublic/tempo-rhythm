@@ -7,12 +7,12 @@ import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { POST as connectPost } from "../../apps/web/app/api/connect/[action]/route";
 import { POST } from "../../apps/web/app/sign-in/access/route";
-import { DeleteAccount } from "../../apps/web/components/flow/DeleteAccount";
+import * as dialog from "../../apps/web/components/flow/DeleteAccount";
 import { routes } from "../../apps/web/components/flow/routes";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { GONE_HEADER } from "../../apps/web/lib/access/client";
 import { goneTicket, removeUser } from "../../apps/web/lib/access/delete";
-import { forgetPerson, isGone, keepTicket, ownAccount, someoneElse } from "../../apps/web/lib/access/gone";
+import { clearIfGone, forgetPerson, isGone, keepTicket, ownAccount, someoneElse } from "../../apps/web/lib/access/gone";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
 import { betaProxy } from "../../apps/web/proxy";
@@ -275,8 +275,8 @@ describe("a second try after a lost reply", () => {
 
     // The proxy refuses a session that ended for another reason. That is no proof of anything.
     browser({ delete_ask: ticketed, delete_me: [forbidden], look: [Response.json({ state: "here" })] });
-    expect(await ownAccount(me())()).toBe("unsure");
-    browser({ delete_ask: ticketed, delete_me: [Response.json({ state: "unsure" })], look: [Response.json({ state: "here" })] });
+    expect(await ownAccount(me())()).toBe("here");
+    browser({ delete_ask: ticketed, delete_me: [Response.json({ state: "unsure" })], look: ["lost"] });
     expect(await ownAccount(me())()).toBe("unsure");
   });
   test("nothing is asked for before the server gave a ticket", async () => {
@@ -296,8 +296,9 @@ describe("a second try after a lost reply", () => {
     const no = [Response.json({ error: "forbidden" }, { status: 403 })];
     browser({ delete_ask_person: no });
     await expect(someoneElse(me())()).rejects.toMatchObject({ code: "forbidden" });
-    browser({ delete_ask_person: ticketed, delete_person: no });
-    await expect(someoneElse(me())()).rejects.toMatchObject({ code: "forbidden" });
+    // Once the request itself has left, a no is not one any more. Only a look counts.
+    browser({ delete_ask_person: ticketed, delete_person: no, look: [Response.json({ state: "here" })] });
+    expect(await someoneElse(me())()).toBe("here");
   });
 
   test("after a lost reply no refusal makes it 'not deleted', also on a screen that is drawn anew", async () => {
@@ -308,7 +309,7 @@ describe("a second try after a lost reply", () => {
       const first = make(who);
       expect(await first()).toBe("unsure");
       const seen = browser({ [ask]: no, [send]: no, look: [Response.json({ state: "here" })] });
-      for (const again of [first, make(who)]) expect(await again()).toBe("unsure");
+      for (const again of [first, make(who)]) expect(await again()).toBe("here");
       // It only looked. Nothing was sent a second time.
       expect(new Set(asked(seen))).toEqual(new Set(["look"]));
       browser({ look: [Response.json({ state: "deleted" })] });
@@ -316,26 +317,99 @@ describe("a second try after a lost reply", () => {
     }
   });
 
-  test("still here is said only when nothing can be on its way any more, and then it can be asked for again", async () => {
+  test("an unclear status after the request left is unclear, whatever error code stands in it", async () => {
+    for (const [make, ask, send] of [[ownAccount, "delete_ask", "delete_me"], [someoneElse, "delete_ask_person", "delete_person"]] as const)
+      for (const status of [500, 502, 503, 504, 408, 429, 400, 401, 403, 404, 409])
+        for (const error of ["session", "forbidden", "conflict"]) {
+          const answers = { [ask]: ticketed, [send]: [Response.json({ error }, { status })] };
+          let seen = browser({ ...answers, look: [Response.json({ state: "deleted" })] });
+          expect(await make(me())()).toBe("deleted");
+          expect(asked(seen)).toEqual([ask, send, "look"]);
+          seen = browser({ ...answers, look: ["lost"] });
+          expect(await make(me())()).toBe("unsure");
+        }
+  });
+
+  test("a row that is there says only that, however long ago the request was, and it can be deleted again", async () => {
     const who = me();
-    const answers = { delete_ask: ticketed, delete_me: ["lost" as const], look: [Response.json({ state: "here" })] };
-    let seen = browser(answers);
+    const there = Response.json({ state: "here" });
+    browser({ delete_ask: ticketed, delete_me: ["lost"], look: [there] });
     const ask = ownAccount(who);
-    expect(await ask()).toBe("unsure");
-    const now = Date.now();
-    setSystemTime(now + 61_000);
+    // The deletion may still wait in the database. No clock and no second look can rule that out.
+    expect(await ask()).toBe("here");
+    expect(ask.open()).toBe(true);
+    setSystemTime(Date.now() + 3_600_000);
     try {
-      // The database says that a deletion holds the row right now.
-      browser({ look: [Response.json({ state: "busy" })] });
-      expect(await ask()).toBe("unsure");
-      browser({ look: [Response.json({ state: "here" })] });
       expect(await ask()).toBe("here");
-      seen = browser({ ...answers, delete_me: [Response.json({ state: "deleted" })] });
-      expect(await ask()).toBe("deleted");
-      expect(asked(seen)).toEqual(["delete_ask", "delete_me"]);
+      expect(ask.open()).toBe(true);
     } finally {
       setSystemTime();
     }
+    // Again, with a no on the way: still only what a look says.
+    browser({ delete_ask: [Response.json({ error: "session" }, { status: 403 })], look: [there] });
+    expect(await ask.again()).toBe("here");
+    const seen = browser({ delete_ask: ticketed, delete_me: [Response.json({ state: "deleted" })] });
+    expect(await ask.again()).toBe("deleted");
+    expect(asked(seen)).toEqual(["delete_ask", "delete_me"]);
+    expect(ask.open()).toBe(false);
+  });
+
+  test("a refused look does not make anybody forget that the request was sent", async () => {
+    const no = [Response.json({ error: "session" }, { status: 403 })];
+    for (const [make, ask, send] of [[ownAccount, "delete_ask", "delete_me"], [someoneElse, "delete_ask_person", "delete_person"]] as const) {
+      const who = me();
+      browser({ [ask]: ticketed, [send]: ["lost"], look: ["lost"] });
+      expect(await make(who)()).toBe("unsure");
+      browser({ look: [Response.json({ error: "forbidden" }, { status: 403 })] });
+      expect(await make(who)()).toBe("expired");
+      // Closed, drawn anew, and refused before anything could be sent again.
+      browser({ [ask]: no });
+      expect(make(who).open()).toBe(true);
+      expect(await make(who)()).toBe("expired");
+      expect(await make(who).again()).toBe("expired");
+      expect(make(who).open()).toBe(true);
+    }
+  });
+
+  test("a new attempt takes the older sentence away before it asks for anything", async () => {
+    const asks = [Response.json({ error: "session" }, { status: 403 }), ...ticketed];
+    const ask = someoneElse(me());
+    const shown: string[] = [];
+    const show = ({ text }: { text: string }) => void shown.push(text);
+    let release = () => {};
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    browser({ delete_ask_person: asks, delete_person: ["lost"], look: ["lost"] });
+    expect(await dialog.attempt(ask, ask, "expired", show)).toBe(false);
+    expect(shown).toEqual(["", "We couldn’t reach Tempo. Nothing was deleted."]);
+    shown.length = 0;
+    const second = dialog.attempt(ask, () => held.then(ask), "expired", show);
+    // The request is on its way, and nothing old stands beside it.
+    expect(shown).toEqual([""]);
+    release();
+    expect(await second).toBe(false);
+    expect(shown.at(-1)).toBe("We could not confirm it yet. The account may be gone already.");
+  });
+
+  test("after the request left, no sentence says that nothing was deleted or that nothing is running", async () => {
+    const no = Response.json({ error: "forbidden" }, { status: 403 });
+    const shown: string[] = [];
+    const show = ({ text }: { text: string }) => void shown.push(text);
+    const ask = ownAccount(me());
+    browser({ delete_ask: ticketed, delete_me: [no], look: ["lost"] });
+    await dialog.attempt(ask, ask, "We can no longer check from here.", show);
+    for (const look of ["lost" as const, Response.json({ state: "here" }), Response.json({}, { status: 500 }), no, "lost" as const]) {
+      browser({ delete_ask: [no], look: [look] });
+      await dialog.attempt(ask, ask, "We can no longer check from here.", show);
+      await dialog.attempt(ask, ask.again, "We can no longer check from here.", show);
+    }
+    expect(new Set(shown)).toEqual(new Set([
+      "",
+      "We could not confirm it yet. The account may be gone already.",
+      "The account is still here at this moment. It can take a little longer. You can look again, or delete again.",
+      "We can no longer check from here.",
+    ]));
   });
 
   test("a ticket that ran out ends the looking, and says so", async () => {
@@ -346,7 +420,7 @@ describe("a second try after a lost reply", () => {
     expect(await ask()).toBe("expired");
   });
 
-  test("the browser's note of an open deletion names nobody, and another person never sees it", async () => {
+  test("the browser notes only that this account's request left, and another person never sees it", async () => {
     const notes = new Map<string, string>();
     const store = { getItem: (k: string) => notes.get(k) ?? null, setItem: (k: string, v: string) => void notes.set(k, v), removeItem: (k: string) => void notes.delete(k) };
     Object.assign(globalThis, { sessionStorage: store });
@@ -354,11 +428,40 @@ describe("a second try after a lost reply", () => {
       const who = me();
       browser({ delete_ask: ticketed, delete_me: ["lost"], look: ["lost"] });
       expect(await ownAccount(who)()).toBe("unsure");
-      expect(notes.size).toBe(1);
-      expect(JSON.stringify([...notes])).not.toContain(who);
-      expect([ownAccount(who).open(), ownAccount(me()).open(), someoneElse(who).open()]).toEqual([true, false, false]);
+      expect([...notes.keys()].sort()).toEqual([`tempo:deleting:${who}`, `tempo:gone-ticket:${who}`]);
+      expect(notes.get(`tempo:deleting:${who}`)).toBe("1");
+      expect([ownAccount(who).open(), ownAccount(me()).open(), someoneElse(me()).open()]).toEqual([true, false, false]);
       browser({ look: [Response.json({ state: "deleted" })] });
       expect(await ownAccount(who)()).toBe("deleted");
+      expect(notes.size).toBe(0);
+    } finally {
+      Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+  });
+
+  test("a tab that lands on the sign-in page clears up only when its own account is gone", async () => {
+    const notes = new Map<string, string>();
+    const store = {
+      get length() { return notes.size; },
+      key: (i: number) => [...notes.keys()][i] ?? null,
+      getItem: (k: string) => notes.get(k) ?? null,
+      setItem: (k: string, v: string) => void notes.set(k, v),
+      removeItem: (k: string) => void notes.delete(k),
+    };
+    Object.assign(globalThis, { sessionStorage: store });
+    try {
+      const seen = browser({ gone_ticket: ticketed });
+      notes.set("tempo:flow:tab:v1", "Unsent words");
+      await clearIfGone(() => [store]);
+      expect(seen).toEqual([]);
+      await keepTicket(me());
+      for (const answer of [Response.json({ state: "here" }), "lost" as const, forbidden]) {
+        browser({ look: [answer] });
+        await clearIfGone(() => [store]);
+        expect(notes.get("tempo:flow:tab:v1")).toBe("Unsent words");
+      }
+      browser({ look: [Response.json({ state: "deleted" })] });
+      await clearIfGone(() => [store]);
       expect(notes.size).toBe(0);
     } finally {
       Reflect.deleteProperty(globalThis, "sessionStorage");
@@ -444,7 +547,7 @@ describe("a job whose person goes in the middle", () => {
 
 test("the button is where the privacy page says it is, and practice has none", () => {
   const draw = (mock: boolean) =>
-    renderToStaticMarkup(createElement(Context.Provider, { value: { mock, uid: id } as View }, createElement(DeleteAccount)));
+    renderToStaticMarkup(createElement(Context.Provider, { value: { mock, uid: id } as View }, createElement(dialog.DeleteAccount)));
   expect(draw(true)).toBe("");
   expect(draw(false)).toMatch(/<button[^>]*>Delete my account<\/button>/);
   const page = readFileSync(join(import.meta.dir, "../../apps/web/app/privacy/page.tsx"), "utf8");

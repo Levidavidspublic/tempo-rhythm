@@ -11,11 +11,11 @@ import { GONE_HEADER } from "./client";
 const TICKET_MS = 86_400_000;
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-/** `busy`: someone holds the row right now, as a deletion does until it is through. Throws without a clear answer. */
-async function lookFor(id: string, db: Rpc): Promise<"deleted" | "here" | "busy"> {
-  const { here, busy } = await serverWork(db, "person_here", { id });
+/** Throws when the database gives no clear yes or no. */
+async function isHere(id: string, db: Rpc): Promise<boolean> {
+  const { here } = await serverWork(db, "person_here", { id });
   if (typeof here !== "boolean") throw Error("Unavailable");
-  return here ? (busy === true ? "busy" : "here") : "deleted";
+  return here;
 }
 
 /**
@@ -27,7 +27,7 @@ export async function removeUser(id: string, db: Rpc = accessRpc, wait = sleep):
   await insforge("/api/auth/users", process.env.INSFORGE_API_KEY, { userIds: [id] }, "DELETE").catch(() => null);
   for (const ms of [0, 500, 1500]) {
     if (ms) await wait(ms);
-    if ((await lookFor(id, db).catch(() => null)) === "deleted") {
+    if ((await isHere(id, db).catch(() => null)) === false) {
       await dropSession(id);
       return "deleted";
     }
@@ -83,9 +83,9 @@ export async function goneRoute(request: Request, db: Rpc = accessRpc) {
   try {
     const id = readTicket(request.headers.get(GONE_HEADER));
     if (!id) return reply({ error: "forbidden" }, 403);
-    const state = await lookFor(id, db);
-    if (state === "deleted") await dropSession(id);
-    return reply({ state });
+    if (await isHere(id, db)) return reply({ state: "here" });
+    await dropSession(id);
+    return reply({ state: "deleted" });
   } catch {
     return reply({ error: "unavailable" }, 503);
   }
