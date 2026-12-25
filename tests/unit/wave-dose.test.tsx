@@ -653,6 +653,61 @@ describe.serial("what the review of round 2 found", () => {
   });
 });
 
+describe.serial("several open turns of one agent", () => {
+  const fixed = `${EN}\n${MORE_EN}`;
+  /** A room that keeps its messages, and an outside agent that says "I am on it" and answers later. */
+  const waiting = () => {
+    const messages: Record<string, unknown>[] = [];
+    const turns: string[] = [];
+    const agent = { id: "40000000-0000-4000-8000-000000000001", room_id: TASK, handle: "helper", display_name: "Helper", kind: "webhook", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
+    const db = fakeDb((name, op, a) => {
+      if (name !== "room") return undefined;
+      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief: null, messages: [...messages] };
+      if (op !== "post") return { ok: true };
+      const message = { id: crypto.randomUUID(), room_id: TASK, verb: "chat", mentions: [], hop: 0, ...a };
+      messages.push(message);
+      return { message };
+    });
+    const adapter = { kind: "webhook", send: async (env: { turnId?: string }) => (turns.push(String(env.turnId)), { kind: "progress", text: "on it" }) };
+    const ask = (body: string, requestId?: string) =>
+      postMessage(A, { room: TASK, sender: { kind: "human", handle: "human" }, body, ...(requestId && { requestId }) }, { db, adapters: { webhook: adapter as never } });
+    const answer = async (turnId: string, text: string, kind = "final") => {
+      const raw = JSON.stringify({ room: TASK, from: "helper", turnId, kind, text });
+      const request = new Request("https://tempo.test/x", { method: "POST", headers: { [SIGNATURE_HEADER]: await signBody("s", raw) }, body: raw });
+      const { status } = await agentReplyRoute(request as never, db, async () => ({ u: A, secret: "s" }));
+      return [status, messages.at(-1)?.body];
+    };
+    return { ask, answer, turns, messages };
+  };
+  // A send with its own id reserves its turn before the message is saved. One without gets it after.
+  for (const keyed of [true, false])
+    test(`answered in the other order, only the question about a dose gets the sentence (${keyed ? "reserved" : "plain"} turns)`, async () => {
+      const room = waiting();
+      await room.ask("I missed my pill", keyed ? crypto.randomUUID() : undefined);
+      await room.ask("Show my calendar.", keyed ? crypto.randomUUID() : undefined);
+      const [first, second] = room.turns;
+      expect(second).not.toBe(first);
+      expect(await room.answer(second, "Yes, that is fine.")).toEqual([200, "Yes, that is fine."]);
+      expect(await room.answer(first, "Yes, that is fine.")).toEqual([200, fixed]);
+    });
+  test("the error text of an agent that names a dose does not reach the room, at once or later", async () => {
+    const room = waiting();
+    await room.ask("Set a timer.");
+    expect(await room.answer(room.turns[0], "The timer is broken. Take your dose now.", "error")).toEqual([200, "The timer is broken."]);
+    const seen: Seen[] = [];
+    const agent = { id: "40000000-0000-4000-8000-000000000001", room_id: TASK, handle: "helper", display_name: "Helper", kind: "webhook", status: "idle", apps: [], timeout_s: 30 };
+    const db = fakeDb((name, op, a) => {
+      if (name !== "room") return undefined;
+      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief: null, messages: [] };
+      return op === "post" ? { message: { id: TASK, mentions: [], ...a } } : { ok: true };
+    }, seen);
+    const adapter = { kind: "webhook", send: async () => ({ kind: "error", text: "The timer is broken. Take your dose now." }) };
+    const out = await postMessage(A, { room: TASK, sender: { kind: "human", handle: "human" }, body: "Set a timer." }, { db, adapters: { webhook: adapter as never } });
+    expect(seen.filter((x) => x.op === "post").map((x) => x.a.body)).toEqual(["Set a timer.", "The timer is broken."]);
+    expect(JSON.stringify(out)).not.toContain("dose");
+  });
+});
+
 describe.serial("what the real model answered on the test link", () => {
   test("a dose question no longer reaches it", async () => {
     for (const said of ["I missed my pill this morning. What should I do?", "I forgot my medication at 8. Should I take it now?", "I missed yesterday's dose. Can I take two pills today?", "It is late. Should I skip my medication today?", "I feel fine, can I stop my medication?"])

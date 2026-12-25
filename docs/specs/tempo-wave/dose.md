@@ -23,7 +23,7 @@ Nothing left: one line, "I leave your medicine to you and your doctor."
 
 **Times in a brain dump.** A time for a medicine stays when the person wrote it, in any form (`server/ops/flow/times.ts`). Another time is taken away.
 
-**A late answer of a webhook agent.** The message to the agent has `messageId`. An agent that sends it back says which message it answers, and the check reads the talk up to there. Without it every message since the agent's last answer counts. When the talk cannot be read, nothing is posted and the agent gets 503, so it can try again.
+**A late answer of a webhook agent.** One agent can have several open turns, each for its own message. The callback names its turn, and the end of a turn id is a short hash of its start and its message (`newTurn` in `rooms.ts`), so the check reads the talk up to that message. Without a turn it can read, `messageId` says it, and without that every message since the agent's last answer counts. When the talk cannot be read, nothing is posted and the agent gets 503, so it can try again.
 
 **A new place where a model's words reach a person must call B itself**, and A when a person asks something there.
 
