@@ -1272,6 +1272,7 @@ export const steps: AreaStep[] = [
       const receipt = page.locator(".self-done");
       await expect(receipt).toHaveCount(left.length);
       await expect(receipt.locator("output")).toHaveText("Saved 1 memory. The coach can use them now.");
+      await expect(receipt.locator("output")).toBeVisible();
       await fits(w);
       await receipt.getByRole("button", { name: "Undo this import" }).click();
       await expect(receipt).toHaveCount(0);

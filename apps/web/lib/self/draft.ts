@@ -29,15 +29,31 @@ export function readTyped(drafts: SessionDrafts | null): Typed {
   return { memories, words, skills, source: SOURCES.includes(source) ? (source as Source) : "other" };
 }
 
+/** Takes these words out of the stored drafts, also when the whole map is too big to write. The other drafts stay as stored. */
+function forgetStored() {
+  try {
+    const all = JSON.parse(window.sessionStorage.getItem(STORED) ?? "");
+    const data = JSON.parse(all.data);
+    const pages = data.pages.filter(([key]: [string]) => key !== KEY);
+    if (pages.length === data.pages.length) return;
+    if (pages.length || data.focus || data.capture) window.sessionStorage.setItem(STORED, JSON.stringify({ ...all, data: JSON.stringify({ ...data, pages }) }));
+    else window.sessionStorage.removeItem(STORED);
+  } catch {
+    // Nothing stored, or the browser refuses. Then the rest stays as it is.
+  }
+}
+
 /** Only an edit of the text gives the words a new time. Another source changes a draft that is still there, and makes none. */
 export function keepTyped(drafts: SessionDrafts | null, typed: Typed, edited: "text" | "source" = "text") {
   if (!drafts || (edited === "source" && readTyped(drafts) === NOTHING)) return;
   const before = drafts.pages.get(KEY)?.fields;
   const sameWords = before && (["memories", "words", "skills"] as const).every((box) => before[box] === typed[box]);
   const changedAt = (sameWords && before.changedAt) || String(Date.now());
-  if (typed.memories || typed.words || typed.skills) drafts.pages.set(KEY, { title: "", body: "", inline: "", base: { title: "", body: "" }, fields: { ...typed, changedAt } });
+  const empty = !typed.memories && !typed.words && !typed.skills;
+  if (!empty) drafts.pages.set(KEY, { title: "", body: "", inline: "", base: { title: "", body: "" }, fields: { ...typed, changedAt } });
   else drafts.pages.delete(KEY);
   drafts.flush();
+  if (empty) forgetStored();
 }
 
 export type Files = Record<Box, Doc[]>;

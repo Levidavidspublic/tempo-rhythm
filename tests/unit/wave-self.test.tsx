@@ -831,6 +831,46 @@ describe("typed words", () => {
   });
 });
 
+test("cleared words do not come back when another draft is too big to write", () => {
+  const map = "tempo:flow:tab:v1";
+  for (const otherStored of [true, false]) {
+    const kept = new Map<string, string>();
+    // Room for 1,000 characters.
+    const storage = {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => { if (value.length > 1000) throw new Error("full"); kept.set(key, value); },
+      removeItem: (key: string) => void kept.delete(key),
+    };
+    const real = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { sessionStorage: storage } });
+    try {
+      const drafts = openDrafts(A);
+      const other = (body: string) => {
+        drafts.pages.set("tempo:coach:other", { title: "", body, inline: "", base: { title: "", body: "" } });
+        drafts.flush();
+      };
+      if (otherStored) other("Call the framer");
+      keepTyped(drafts, { ...NOTHING, memories: "- Archive pine" });
+      const since = JSON.parse(kept.get(map) ?? "").savedAt;
+      other("x".repeat(2000));
+      expect(kept.get(map)).toContain("Archive pine");
+      keepTyped(drafts, NOTHING);
+      const next = openDrafts(A);
+      expect(readTyped(next)).toBe(NOTHING);
+      expect([...kept.values()].join()).not.toContain("Archive pine");
+      // The other draft keeps its older stored copy and its time. With nothing else stored, nothing stays.
+      expect(next.pages.get("tempo:coach:other")?.body).toBe(otherStored ? "Call the framer" : undefined);
+      if (otherStored) expect(JSON.parse(kept.get(map) ?? "").savedAt).toBe(since);
+      else expect(kept.size).toBe(0);
+      // And the big one is still in this tab.
+      expect(drafts.pages.get("tempo:coach:other")?.body.length).toBe(2000);
+    } finally {
+      if (real) Object.defineProperty(globalThis, "window", real);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  }
+});
+
 describe("the time of the typed words", () => {
   /** This tab's storage, and a clock that stands at so many minutes from now. */
   function inTab(run: (kept: Map<string, string>, at: (minutes: number) => void) => void) {
