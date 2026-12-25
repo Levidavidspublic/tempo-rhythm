@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
-import { connect, fieldFor, type Note, Provider, removed, submission, why } from "../../apps/web/components/flow/AiKeys";
+import { connect, fieldFor, KeyButtons, type Note, Provider, removed, submission, why } from "../../apps/web/components/flow/AiKeys";
 import { errorKey, PROVIDER_IDS } from "../../apps/web/components/settings/AiKeys";
 import { chatWithBudget, type UsageRow } from "../../apps/web/lib/ai/budget";
 import { ByokError, checkAddress, checkBaseUrl, PRESETS, userEndpointResolver } from "../../apps/web/lib/ai/byok";
@@ -62,7 +62,7 @@ function store() {
           known.turn = Math.max(Number(known.turn ?? 0), Number(a.turn ?? 0)) || undefined;
           return { id: a.id };
         }
-        if (!own || !(Number(a.turn) > Number(known.turn))) return { changed: true };
+        if (!own || known.provider !== a.provider || !(Number(a.turn) > Number(known.turn))) return { changed: true };
         Object.assign(known, a, { version: Number(known.version) + 1 });
         return { id: a.id, replaced: true };
       }
@@ -241,11 +241,11 @@ describe("a save whose answer was lost", () => {
     const holds = async (model: string) => (await userEndpointResolver(s.db, ENV, outside)(A, model))?.apiKey;
     return { s, lose, call, live, holds };
   }
-  async function lost(before = false) {
+  async function lost(before = false, sent: Input = form) {
     const w = wire();
     Object.assign(w.lose, { op: "add", before });
     const mine = submission();
-    await expect(connect(mine, form, w.call)).rejects.toThrow();
+    await expect(connect(mine, sent, w.call)).rejects.toThrow();
     expect(w.live()).toHaveLength(before ? 0 : 1);
     return { ...w, mine };
   }
@@ -253,23 +253,39 @@ describe("a save whose answer was lost", () => {
     const { call, mine, live, holds } = await lost();
     const out = await connect(mine, form, call);
     expect(out.said).toEqual({ text: "Connected. The key works." });
-    expect(out.next.id).not.toBe(mine.id);
+    // The number belongs to the open form. The page ends that form, and the next one has its own.
+    expect(out.next.id).toBe(mine.id);
     expect(live()).toMatchObject([{ version: 1 }]);
     expect(await holds("m1")).toBe(RIGHT);
   });
+  const own = { ...form, provider: "custom", baseUrl: "https://first.example.com/v1" };
   test.each([
-    ["key", { key: RIGHT2 }],
-    ["model list", { models: "m1, second" }],
-    ["provider", { provider: "kimi" }],
-    ["address", { provider: "custom", baseUrl: "https://llm.example.com/v1" }],
-  ])("with another %s, the new form takes its place, and the page says so", async (_name, more) => {
-    const { call, mine, live, holds } = await lost();
-    const now = { ...form, ...more };
+    ["key", form, { key: RIGHT2 }],
+    ["model list", form, { models: "m1, second" }],
+    ["address", own, { baseUrl: "https://llm.example.com/v1" }],
+  ])("with another %s, the new form takes its place, and the page says so", async (_name, was, more) => {
+    const { call, mine, live, holds } = await lost(false, was);
+    const now = { ...was, ...more };
     const out = await connect(mine, now, call);
     expect(out.said?.text).toBe("Connected. What you sent before was saved too, and this took its place. The key works.");
     expect(live()).toHaveLength(1);
     expect(live()[0]).toMatchObject({ provider: now.provider, models: now.models.split(", "), hint: now.key.slice(-4), version: 2 });
+    if ("baseUrl" in now) expect(live()[0].base_url).toBe(now.baseUrl);
     expect(await holds("m1")).toBe(now.key);
+  });
+  test.each([
+    ["provider", { provider: "kimi" }],
+    ["provider, at an address", { provider: "custom", baseUrl: "https://llm.example.com/v1" }],
+  ])("with another %s, nothing is written, however often it is sent", async (_name, more) => {
+    const { s, call, mine, holds } = await lost();
+    const was = structuredClone(s.rows);
+    for (let i = 0; i < 2; i++) {
+      const out = await connect(mine, { ...form, ...more, key: RIGHT2 }, call);
+      expect(out).toMatchObject({ stays: true, said: { wrong: true }, next: { id: mine.id, spent: true } });
+      expect(out.said?.text).toContain("Nothing was saved now.");
+      expect(s.rows).toEqual(was);
+    }
+    expect(await holds("m1")).toBe(RIGHT);
   });
   test("when it was never saved, the new form is a new save", async () => {
     const { call, mine, live, holds } = await lost(true);
@@ -770,7 +786,7 @@ describe("the providers", () => {
 
 describe("the page", () => {
   const nothing = () => {};
-  const act = { toggle: nothing, add: async () => true, test: nothing, replace: async () => true, remove: nothing };
+  const act = { toggle: nothing, read: nothing, add: async () => ({}), test: nothing, replace: async () => true, remove: nothing };
   const draw = (row: Partial<ProviderRow>, more = {}) =>
     renderToStaticMarkup(
       createElement(Provider, {
@@ -799,7 +815,12 @@ describe("the page", () => {
   test("a failure is tied to its field, and the Models field keeps its help", () => {
     const field = (html: string, name: string) => new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)?.[0] ?? "";
     const invalid = (html: string, name: string) => /\saria-invalid="([^"]*)"/.exec(field(html, name))?.[1];
-    const marked = (html: string) => [...html.matchAll(/<input\b[^>]*>/g)].filter((m) => /\saria-invalid=/.test(m[0]));
+    // The names of the attributes themselves, on every element. Their values are left out: a class name may hold the word.
+    const names = (tag: string) => [...tag.replaceAll(/="[^"]*"/g, "=").matchAll(/\s([\w:-]+)(?==|\s|\/|>)/g)].map((m) => m[1]);
+    const marked = (html: string) => [...html.matchAll(/<[a-z][^>]*>/gi)].filter((m) => names(m[0]).includes("aria-invalid"));
+    const aria = (html: string, name: string) => names(field(html, name)).filter((n) => n.startsWith("aria-"));
+    expect(marked('<p class="aria-invalid:x"><b aria-invalid="true">')).toHaveLength(1);
+    expect(aria('<input class="aria-invalid:x" name="key" aria-errormessage="x">', "key")).toEqual(["aria-errormessage"]);
     const note = (more: Partial<Note>): Note => ({ row: "xai", text: "Words.", wrong: true, ...more });
     const clean = draw({});
     expect(marked(clean)).toEqual([]);
@@ -810,7 +831,8 @@ describe("the page", () => {
     expect(invalid(model, "models")).toBe("true");
     expect(field(model, "models")).toContain('aria-describedby="keys-models-help keys-note-xai"');
     expect(invalid(model, "key")).toBeUndefined();
-    expect(/\saria-describedby=/.test(field(model, "key"))).toBe(false);
+    expect(aria(model, "key")).toEqual([]);
+    expect(marked(model)).toHaveLength(1);
     expect(model).toMatch(/<output id="keys-note-xai"[^>]*>Words\./);
     const wrong = draw({}, { note: note({ field: "key" }) });
     expect(invalid(wrong, "key")).toBe("true");
@@ -823,6 +845,7 @@ describe("the page", () => {
     for (const more of [{ wrong: false, field: "key" as const }, {}, { field: "key" as const, item: A }]) {
       const html = draw({}, { note: note(more) });
       expect(marked(html)).toEqual([]);
+      expect(aria(html, "key")).toEqual([]);
       expect(invalid(html, "key")).toBeUndefined();
       expect(invalid(html, "models")).toBeUndefined();
     }
@@ -842,7 +865,10 @@ describe("the page", () => {
   });
   test("after somebody else's change the form offers a new key by itself, and only then", () => {
     expect(draw({})).not.toContain("Save it as a new key");
-    const html = draw({}, { apart: true });
+    const buttons = (apart: boolean) => renderToStaticMarkup(createElement(KeyButtons, { busy: false, apart }));
+    expect(buttons(false)).not.toContain("Save it as a new key");
+    const html = buttons(true);
+    expect(html).toContain("Save it as a new key");
     expect(html.indexOf("Try it and connect")).toBeLessThan(html.indexOf("Save it as a new key"));
   });
   test("the replace form says that only the key changes, and which models stay", () => {

@@ -169,6 +169,13 @@ The seven older providers keep their addresses. I did not read their documents a
 **How the walks got there.** The area walk failed twice and then passed. First it looked for a button by the wrong name. Then it found a real fault: after a slow replace the focus was lost, because the button was not drawn yet. In the same run the 390 walk counted a row that the 1280 walk had planted. The stand-in walk failed three times on the same causes and on a focus ring that browsers do not draw after a mouse click. After both had passed, a picture showed that on a phone the reason could be behind the bottom bar. I fixed that and added a check for it to the walk. In the next area run one step of 14 timed out inside the shared request helper (`post` in `tempo-walk.ts:656`), and everything else passed. I sent the calls of my steps through the page instead, and used the one rerun that a timeout gets. The results above are that run, on the code commit named at the top.
 
 
+## Later: one form, one number
+
+- An open form holds its own number, how often it was sent and whether it was answered (`KeyForm` in `AiKeys.tsx`). Closing it, opening another provider or a finished save ends that form. A late answer may read the list again, and says nothing in the form that is open then.
+- The number changes when a new form opens, and once when the person leaves a conflict with "Save it as a new key". The same button again after a lost answer keeps that number.
+- `add` never changes a row's provider: a known number with another provider answers `changed`, and nothing is written (`20261225130100_keys-provider.sql`). In the first table above, "a changed form" means a form of the same provider.
+- After the person removes a row whose form is still open, that form says "removed somewhere else" when it is sent, and offers "Save it as a new key". Nothing is written until then.
+
 ## Unknowns
 
 - Whether each real provider accepts Tempo's own request (`max_tokens`, 1 token). No real key or call was allowed. Some newer OpenAI models want another field name; the test then says that the key can't use that model, and Chat would fail in the same way.

@@ -12,7 +12,7 @@ type Answer = Record<string, unknown> & { code?: string; ok?: boolean; reason?: 
 type FieldName = "key" | "models" | "address";
 /** One line about what just happened, on the row it happened to. `item` is the saved key it is about, if there is one. */
 export type Note = { row: string; text: string; wrong?: boolean; field?: FieldName; item?: string };
-type Said = Omit<Note, "row"> & { unread?: boolean };
+type Said = Omit<Note, "row">;
 
 /** Every request that carries a key goes to this address. An answer in our own words comes back with a code. */
 async function callKeys(op: string, input: Record<string, unknown> = {}): Promise<Answer> {
@@ -92,8 +92,8 @@ const PRACTICE = "This copy of Tempo answers with a practice model, so the key w
 
 type Call = (op: string, input?: Record<string, unknown>) => Promise<Answer>;
 /**
- * The number of the form that is being sent, how often it was sent, and whether an answer to it was lost on the way.
- * `spent`: somebody changed or removed what it made, so it never writes again.
+ * The number of one open form, how often it was sent, and whether an answer to it was lost on the way.
+ * `spent`: somebody changed or removed what it made, so it never writes again. Only its own KeyForm holds it.
  */
 export type Submission = { id: string; turn: number; lost: boolean; spent?: boolean };
 export const submission = (): Submission => ({ id: crypto.randomUUID(), turn: 0, lost: false });
@@ -107,8 +107,8 @@ async function refused(call: Call, input: Record<string, unknown>) {
 }
 
 /**
- * Tries a new key, then saves it. The number stays the same until a save is answered, also when the person changes the
- * form. The database makes one row for a number, and decides alone, in the statement that writes:
+ * Tries a new key, then saves it. The number stays the same, also when the person changes the form: only KeyForm takes
+ * a new one. The database makes one row for a number, and decides alone, in the statement that writes:
  * the same form again is the key that is there; a changed form takes the place of what this same form made (`replaced`);
  * and when somebody else changed or removed that row, nothing is written (`changed`), however often the form is sent.
  * `code` is set when the server did not make the change.
@@ -140,50 +140,125 @@ export async function connect(
   }
   if (code) return { next: { ...form, lost: false }, code };
   if (replaced)
-    return { next: submission(), said: { text: `Connected. What you sent before was saved too, and this took its place. ${working}` } };
-  return { next: submission(), said: { text: practice ? `Saved. ${working}` : `Connected. ${working}` } };
+    return { next: form, said: { text: `Connected. What you sent before was saved too, and this took its place. ${working}` } };
+  return { next: form, said: { text: practice ? `Saved. ${working}` : `Connected. ${working}` } };
 }
 
 const firstModel = (models: string) => models.split(/[,\n]/).map((m) => m.trim()).find(Boolean) ?? "";
 
-/** Works on a phone and with a screen reader: the words say the state, never only a colour. */
+type Typed = { label?: string; key: string; models: string; baseUrl?: string };
+/** What a form gives with a send. */
+type Sender = {
+  /** The number to send with. Called when the send really starts. */
+  begin: () => Submission;
+  /** False once the form was closed or another one opened. A late answer then says nothing in the form that is there now. */
+  open: () => boolean;
+};
+/** `saved`: it is in, and the list shows it. `unread`: it is in, and the list could not be read. */
+type Sent = { next?: Submission; end?: "saved" | "unread" };
+
+export function KeyButtons({ busy, apart }: { busy: boolean; apart: boolean }) {
+  return (
+    <>
+      <Button type="submit" className="primary" aria-disabled={busy || undefined}>
+        {busy ? "Trying the key…" : "Try it and connect"}
+      </Button>
+      {apart && (
+        <Button type="submit" data-new="" aria-disabled={busy || undefined}>
+          Save it as a new key
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * One open form, and all that is known about sending it. Closing it, opening another provider or a finished save ends
+ * this instance, and its number with it.
+ * Works on a phone and with a screen reader: the words say the state, never only a colour.
+ */
 function KeyForm({
   name,
   custom,
   another,
-  apart,
   busy,
   note,
+  saved,
+  replaced,
   send,
+  done,
 }: {
   name: string;
   custom: boolean;
   another: boolean;
-  apart: boolean;
   busy: boolean;
   note?: Note;
-  send: (form: { label: string; key: string; models: string; baseUrl?: string }, asNew: boolean) => Promise<boolean>;
+  saved: Map<string, Saved>;
+  /** The saved key whose Replace just worked on this row. */
+  replaced?: { id: string };
+  send: (typed: Typed, from: Sender) => Promise<Sent>;
+  done: () => void;
 }) {
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const asNew = (event.nativeEvent as SubmitEvent).submitter?.dataset.new !== undefined;
-    const sent = await send(
-      {
-        label: value(data, "label") || name,
-        key: value(data, "key"),
-        models: value(data, "models"),
-        ...(custom && { baseUrl: value(data, "address") }),
-      },
-      asNew
-    );
-    if (sent) form.reset();
-  }
+  const [first] = useState(submission);
+  const mine = useRef(first);
+  const here = useRef(false);
+  const element = useRef<HTMLFormElement>(null);
+  /** The save worked, and the list could not be read after it. */
+  const unread = useRef(false);
+  /** Somebody else changed what this form made. It can still be saved as a key of its own, when the person says so. */
+  const [apart, setApart] = useState(false);
   // As it was when the form opened, so no new field appears under someone's hands.
   const [lead] = useState(custom || another);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  function typed(): Typed {
+    const data = new FormData(element.current!);
+    return {
+      ...(lead && { label: value(data, "label") }),
+      key: value(data, "key"),
+      models: value(data, "models"),
+      ...(custom && { baseUrl: value(data, "address") }),
+    };
+  }
+  // The list was read after all, and the key that this form made is in it.
+  useEffect(() => {
+    if (!unread.current || !saved.has(mine.current.id)) return;
+    unread.current = false;
+    done();
+  });
+  // The person replaced the key that this form made. Does the form, as it is now, still ask for more than that?
+  const compared = useRef(replaced);
+  useEffect(() => {
+    if (!replaced || compared.current === replaced) return;
+    compared.current = replaced;
+    const row = replaced.id === mine.current.id && saved.get(replaced.id);
+    if (!row) return;
+    mine.current = { ...mine.current, spent: true };
+    setApart(beyondKey({ label: row.label, ...typed() }, row));
+  });
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const asNew = (event.nativeEvent as SubmitEvent).submitter?.dataset.new !== undefined;
+    const { next, end } = await send(typed(), {
+      begin() {
+        // The only place where an open form takes a new number: once, when the person leaves a conflict.
+        if (asNew && mine.current.spent) mine.current = submission();
+        unread.current = false;
+        return mine.current;
+      },
+      open: () => here.current,
+    });
+    if (next) mine.current = next;
+    if (next?.spent) setApart(true);
+    unread.current = end === "unread";
+    if (end === "saved") done();
+  }
   return (
-    <form className="keys-form" onSubmit={submit}>
+    <form className="keys-form" onSubmit={submit} ref={element}>
       {custom && (
         <Field label="Address" name="address" type="url" dir="ltr" placeholder="https://" maxLength={300} autoComplete="off" required {...tied("address", note)} />
       )}
@@ -195,14 +270,7 @@ function KeyForm({
           The model’s name, as the provider writes it. More than one: put a comma between them.
         </span>
       </div>
-      <Button type="submit" className="primary" aria-disabled={busy || undefined}>
-        {busy ? "Trying the key…" : "Try it and connect"}
-      </Button>
-      {apart && (
-        <Button type="submit" data-new="" aria-disabled={busy || undefined}>
-          Save it as a new key
-        </Button>
-      )}
+      <KeyButtons busy={busy} apart={apart} />
     </form>
   );
 }
@@ -316,37 +384,81 @@ export const removed = (name: string, rows: Pick<ProviderRow, "connected">[]) =>
 
 type RowActions = {
   toggle: (id: string) => void;
-  add: (row: ProviderRow, form: Record<string, unknown>, asNew: boolean) => Promise<boolean>;
+  add: (row: ProviderRow, typed: Typed, from: Sender) => Promise<Sent>;
   test: (row: ProviderRow, key: ProviderKey) => void;
   replace: (row: ProviderRow, key: ProviderKey, secret: string) => Promise<boolean>;
   remove: (row: ProviderRow, key: ProviderKey) => void;
   read: (id: string) => void;
 };
 
+type PanelProps = { row: ProviderRow; busy: boolean; note?: Note; saved: Map<string, Saved>; act: RowActions };
+
+/** What an open line holds. It starts anew each time the line opens. */
+function Panel({ row, busy, note, saved, act }: PanelProps) {
+  const custom = row.id === "custom";
+  // `n` is one opened form. It stays on the page until its key is in, also when the row turns out to be connected already.
+  const [form, setForm] = useState({ n: 0, open: !row.connected });
+  if (!row.connected && !form.open) setForm({ ...form, open: true });
+  const [replaced, setReplaced] = useState<{ id: string }>();
+  const ways = row.ways.includes("key");
+  return (
+    <>
+      {row.connected && (
+        <ul className="keys-list">
+          {row.keys.map((item) => (
+            <SavedKey
+              key={item.id}
+              item={item}
+              address={custom ? saved.get(item.id)?.base_url : undefined}
+              busy={busy}
+              note={note?.item === item.id ? note : undefined}
+              test={() => act.test(row, item)}
+              replace={async (secret) => {
+                const right = await act.replace(row, item, secret);
+                if (right) setReplaced({ id: item.id });
+                return right;
+              }}
+              remove={() => act.remove(row, item)}
+            />
+          ))}
+        </ul>
+      )}
+      {!row.connected && !row.ways.length && <p>{WORDS.no_server_key}</p>}
+      {custom && ways && form.open && <p>For any provider that works like OpenAI’s chat address. It has to be public.</p>}
+      {ways && form.open && (
+        <KeyForm
+          key={form.n}
+          name={row.name}
+          custom={custom}
+          another={row.connected}
+          busy={busy}
+          note={note?.item ? undefined : note}
+          saved={saved}
+          replaced={replaced}
+          send={(typed, from) => act.add(row, typed, from)}
+          done={() => setForm({ n: form.n + 1, open: false })}
+        />
+      )}
+      {ways && !form.open && (
+        <Button className="link" onClick={() => setForm({ ...form, open: true })}>
+          Add another key
+        </Button>
+      )}
+    </>
+  );
+}
+
 /** One provider: a line that opens. */
 export function Provider({
   row,
   open,
-  apart = false,
   busy,
   note,
   saved,
   unread,
   act,
-}: {
-  row: ProviderRow;
-  open: boolean;
-  /** Somebody else changed what this row's form made. It can still be saved as a key of its own, when the person says so. */
-  apart?: boolean;
-  busy: boolean;
-  note?: Note;
-  saved: Map<string, Saved>;
-  unread?: boolean;
-  act: RowActions;
-}) {
-  const [more, setMore] = useState(false);
+}: PanelProps & { open: boolean; unread?: boolean }) {
   const custom = row.id === "custom";
-  const form = row.ways.includes("key") && (!row.connected || more);
   return (
     <li className="keys-row" data-provider={row.id} data-connected={row.connected}>
       <button
@@ -363,50 +475,7 @@ export function Provider({
         <span className="keys-state">{row.connected ? "Connected" : "Not on yet"}</span>
       </button>
       <div id={`keys-${row.id}`} className="keys-panel" hidden={!open}>
-        {open && (
-          <>
-            {row.connected && (
-              <ul className="keys-list">
-                {row.keys.map((item) => (
-                  <SavedKey
-                    key={item.id}
-                    item={item}
-                    address={custom ? saved.get(item.id)?.base_url : undefined}
-                    busy={busy}
-                    note={note?.item === item.id ? note : undefined}
-                    test={() => act.test(row, item)}
-                    replace={async (secret) => act.replace(row, item, secret)}
-                    remove={() => act.remove(row, item)}
-                  />
-                ))}
-              </ul>
-            )}
-            {!row.connected && !row.ways.length && <p>{WORDS.no_server_key}</p>}
-            {custom && form && <p>For any provider that works like OpenAI’s chat address. It has to be public.</p>}
-            {form && (
-              <KeyForm
-                name={row.name}
-                custom={custom}
-                another={row.connected}
-                apart={apart}
-                busy={busy}
-                note={note?.item ? undefined : note}
-                send={async (input, asNew) => {
-                  // The form stays until a key is in, also when the row turns out to be connected already.
-                  setMore(true);
-                  const right = await act.add(row, input, asNew);
-                  if (right) setMore(false);
-                  return right;
-                }}
-              />
-            )}
-            {row.connected && row.ways.includes("key") && !more && (
-              <Button className="link" onClick={() => setMore(true)}>
-                Add another key
-              </Button>
-            )}
-          </>
-        )}
+        {open && <Panel row={row} busy={busy} note={note} saved={saved} act={act} />}
         {/* Always in the page, so a screen reader hears the words when they come. */}
         <output id={`keys-note-${row.id}`} className="keys-note" data-wrong={note?.wrong || undefined}>
           {note?.text}
@@ -431,16 +500,8 @@ function Providers() {
   const [busy, setBusy] = useState(false);
   /** State is one draw late for the second of two quick taps. This is not. */
   const working = useRef(false);
-  /** The row whose form came after somebody else's change. */
-  const [apart, setApart] = useState<string>();
   /** The row whose save worked, and whose list could not be read after it. */
   const [unread, setUnread] = useState<string>();
-  /** Non-secret fields of the open draft. The key is never kept. */
-  const draft = useRef<Record<string, unknown> | undefined>(undefined);
-  /** The provider whose open form owns `sending`. */
-  const draftOf = useRef<string | undefined>(undefined);
-  /** The number of the form that is being sent. */
-  const sending = useRef(submission());
   const list = useRef<HTMLUListElement>(null);
   /** The row to take the person to after the next draw: it may have moved. */
   const follow = useRef<string>(undefined);
@@ -453,7 +514,8 @@ function Providers() {
     setSaved(kept);
     setRows(providers);
     setLost(false);
-    return { providers, saved: kept };
+    setUnread(undefined);
+    return providers;
   }, []);
   /** A session that ended goes to the shell, as everywhere. */
   const problem = useCallback(
@@ -481,8 +543,11 @@ function Providers() {
     row?.querySelector(".keys-note")?.scrollIntoView({ block: "nearest" });
   }, [note]);
 
-  /** One thing at a time. `work` returns the words for the row, and whether it went well. */
-  async function change(row: string, work: () => Promise<Said>, focus = false) {
+  /**
+   * One thing at a time. `work` returns the words for the row, and whether it went well. When `here` says that the form
+   * they are about is not open any more, nobody hears them and the focus stays where the person is.
+   */
+  async function change(row: string, work: () => Promise<Said>, focus = false, here = () => true) {
     if (working.current) return false;
     working.current = true;
     setBusy(true);
@@ -494,40 +559,16 @@ function Providers() {
       said = { text: LATER, wrong: true };
       problem(error);
     }
-    if (focus && !said.wrong) follow.current = row;
-    setNote({ row, ...said });
+    if (here()) {
+      if (focus && !said.wrong) follow.current = row;
+      setNote({ row, ...said });
+    }
     working.current = false;
     setBusy(false);
-    return !said.wrong && !said.unread;
+    return !said.wrong;
   }
   /** The version that the person sees. A key without one was added after the list was read: 0 is always `stale`. */
   const version = (id: string) => saved.get(id)?.version ?? 0;
-  /** A new id, for a draft that is not the one that owns the current id. */
-  function fresh() {
-    sending.current = submission();
-    draftOf.current = undefined;
-    draft.current = undefined;
-  }
-  /** The open add form as it is now. The key field is not read. */
-  function typedNow(rowId: string) {
-    const root = list.current?.querySelector(`#keys-${rowId}`);
-    const models = root?.querySelector<HTMLInputElement>('form.keys-form input[name="models"]');
-    if (!root || !models) return undefined;
-    const label = root.querySelector<HTMLInputElement>('input[name="label"]');
-    const address = root.querySelector<HTMLInputElement>('input[name="address"]');
-    return {
-      models: models.value,
-      ...(label ? { label: label.value } : {}),
-      ...(address ? { baseUrl: address.value } : {}),
-      provider: rowId,
-    };
-  }
-  /** The person changed this saved key on purpose, so a form that is sent again is not about it any more. */
-  function settled(id: string) {
-    if (sending.current.id !== id) return;
-    sending.current = submission();
-    setApart(undefined);
-  }
   /** A change that the server did not make. The list is loaded again, because it may be old. */
   async function notMade(code: string): Promise<Said> {
     if (code === "missing" || code === "stale") await load();
@@ -537,56 +578,40 @@ function Providers() {
   const act: RowActions = {
     toggle(id) {
       setNote(undefined);
-      // A closed form, or another provider, is a new draft.
-      fresh();
-      setApart(undefined);
       setOpen(open === id ? undefined : id);
     },
-    add: (row, form, asNew) =>
-      change(
+    async add(row, typed, from) {
+      const out: Sent = {};
+      await change(
         row.id,
         async () => {
-          draft.current = {
-            label: form.label,
-            models: form.models,
-            provider: row.id,
-            ...(typeof form.baseUrl === "string" ? { baseUrl: form.baseUrl } : {}),
-          };
-          const held = saved.get(sending.current.id);
-          const otherRow = rows?.some((r) => r.id !== row.id && r.keys.some((k) => k.id === sending.current.id));
-          // One id belongs to one draft. Another provider, or "Save it as a new key", starts a new one.
-          if (asNew || (draftOf.current && draftOf.current !== row.id) || (held && held.provider !== row.id) || otherRow)
-            sending.current = submission();
-          draftOf.current = row.id;
-          const kept = sending.current;
-          const { next, code, said, stays } = await connect(kept, { ...form, provider: row.id });
+          const input = { ...typed, label: typed.label || row.name, provider: row.id };
+          const { next, code, said, stays } = await connect(from.begin(), input);
+          out.next = next;
           if (code || !said) {
-            sending.current = next;
             const has: FieldName[] = row.id === "custom" ? ["key", "models", "address"] : ["key", "models"];
             return { ...(await notMade(String(code))), field: fieldFor(code, has) };
           }
-          if (next.spent) setApart(row.id);
-          if (stays || !said.wrong) {
-            try {
-              await load();
-              setUnread(undefined);
-            } catch (error) {
-              problem(error);
-              if (!said.wrong) {
-                sending.current = kept;
-                setUnread(row.id);
-                return { text: UNREAD, unread: true };
-              }
-              sending.current = next;
-              throw error;
-            }
+          if (said.wrong) {
+            if (stays) await load();
+            return said;
           }
-          sending.current = next;
-          if (!said.wrong && !code) setApart(undefined);
-          return said;
+          try {
+            await load();
+            out.end = "saved";
+            return said;
+          } catch (error) {
+            problem(error);
+            setUnread(row.id);
+            out.end = "unread";
+            return { text: UNREAD };
+          }
         },
-        true
-      ),
+        true,
+        from.open
+      );
+      return out;
+    },
     test: (row, key) =>
       void change(row.id, async () => {
         const { ok, reason: because, code } = await callKeys("test", { id: key.id });
@@ -602,37 +627,12 @@ function Providers() {
         if (wrong) return { text: `${why(wrong, key.models[0])} The old key stays.`, wrong: true, field: fieldFor(wrong, ["key"]), item };
         const { code } = await callKeys("replace", { id: item, key: secret, version: version(item) });
         if (code) return { ...(await notMade(code)), field: fieldFor(code, ["key"]), item };
-        const { providers, saved: listed } = await load();
-        const now = providers.find((p) => p.id === row.id)?.keys.find((k) => k.id === item);
-        const typed = typedNow(row.id);
-        draft.current = typed;
-        const seen = listed.get(item);
-        const waits =
-          Boolean(typed) &&
-          Boolean(now) &&
-          beyondKey(
-            { ...typed!, label: typed!.label ?? now!.label },
-            {
-              id: item,
-              base_url: seen?.base_url ?? "",
-              version: 0,
-              as_sent: false,
-              models: now!.models,
-              label: now!.label,
-              provider: row.id,
-            },
-          );
-        if (waits) setApart(row.id);
-        else settled(item);
+        await load();
         return { text: practice ? `Replaced. ${PRACTICE}` : "Replaced. The new key works." };
       }),
     read: (id) =>
       void change(id, async () => {
         await load();
-        setUnread(undefined);
-        // The save was acknowledged and the list was read, so the next send is a new draft.
-        sending.current = submission();
-        draftOf.current = undefined;
         return { text: "Connected. The key works." };
       }),
     remove: (row, key) =>
@@ -641,8 +641,7 @@ function Providers() {
         async () => {
           const { code } = await callKeys("remove", { id: key.id, version: version(key.id) });
           if (code) return notMade(code);
-          settled(key.id);
-          return { text: removed(row.id === "custom" ? key.label : row.name, (await load()).providers) };
+          return { text: removed(row.id === "custom" ? key.label : row.name, await load()) };
         },
         true
       ),
@@ -673,7 +672,6 @@ function Providers() {
                 key={row.id}
                 row={row}
                 open={open === row.id}
-                apart={apart === row.id}
                 busy={busy}
                 note={note?.row === row.id ? note : undefined}
                 saved={saved}

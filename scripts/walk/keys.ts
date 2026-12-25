@@ -94,6 +94,25 @@ const loseNextSave = (page: Page) =>
 			throw new TypeError("Failed to fetch");
 		}) as typeof fetch;
 	});
+/** The next reading of the list waits until `letListGo`, and then works or fails. */
+const holdNextList = (page: Page) =>
+	page.evaluate(() => {
+		const real = window.fetch;
+		window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (!String(init?.body).includes('"op":"list"')) return real(input, init);
+			window.fetch = real;
+			const works = await new Promise<boolean>((go) => Object.assign(window, { letListGo: go }));
+			if (!works) throw new TypeError("Failed to fetch");
+			return real(input, init);
+		}) as typeof fetch;
+	});
+const listIsHeld = (page: Page) => page.waitForFunction(() => "letListGo" in window);
+const letListGo = (page: Page, works: boolean) =>
+	page.evaluate((works) => {
+		const held = window as unknown as { letListGo?: (works: boolean) => void };
+		held.letListGo?.(works);
+		delete held.letListGo;
+	}, works);
 const kimi = ({ rows, user }: AreaWalk) =>
 	rows`select id, provider, model_list, secret_ciphertext, secret_hint, version, deleted_at from ai_keys
 		where user_id=${user.id} and provider='kimi' order by created_at`;
@@ -615,6 +634,7 @@ export const steps: AreaStep[] = [
 				assert(kimi && zai && kimi.id === kimiId && zai.id !== kimiId);
 				assert.deepEqual(kimi.model_list, ["first"]);
 				assert.deepEqual(zai.model_list, ["second"]);
+				assert(kimi.version === 1 && zai.version === 1);
 				await reload(page);
 				await expect(row(page, "kimi").locator(".keys-state")).toHaveText("Connected");
 				await expect(row(page, "zai").locator(".keys-state")).toHaveText("Connected");
@@ -622,10 +642,8 @@ export const steps: AreaStep[] = [
 				await expect(row(page, "kimi")).toContainText("Answers for first");
 				await opener(page, "zai").click();
 				await expect(row(page, "zai")).toContainText("Answers for second");
-				const after = await live();
-				assert.equal(after.length, 2);
-				assert.equal(after.find((r: { provider: string }) => r.provider === "kimi")?.id, kimiId);
-				assert.notEqual(after.find((r: { provider: string }) => r.provider === "zai")?.id, kimiId);
+				// Both rows, each with its own id, version and models, are what they were before the reload.
+				assert.deepEqual((await live()).map((r: object) => ({ ...r })), now.map((r: object) => ({ ...r })));
 			};
 			try {
 				for (const read of [true, false]) {
@@ -658,6 +676,114 @@ export const steps: AreaStep[] = [
 				}
 			} finally {
 				await rows`delete from ai_keys where user_id=${user.id} and provider in ('kimi','zai')`;
+			}
+		},
+	},
+	{
+		name: "a second form opened while the list is still being read",
+		needs: ["another provider after a saved key whose list could not be read"],
+		async run(walk) {
+			const { page, rows, user, flow } = walk;
+			const clean = () => rows`delete from ai_keys where user_id=${user.id} and provider in ('kimi','zai')`;
+			const live = async () =>
+				(
+					await rows`select id, provider, model_list, secret_ciphertext, secret_hint, version from ai_keys
+						where user_id=${user.id} and provider in ('kimi','zai') and deleted_at is null order by created_at`
+				).map((r: object) => ({ ...r }));
+			try {
+				// Another provider, and the same one closed and opened again. The reading fails, or comes late.
+				for (const [second, works] of [["zai", false], ["kimi", false], ["zai", true], ["kimi", true]] as const) {
+					await clean();
+					await flow("settings/ai-keys");
+					await opener(page, "kimi").click();
+					await types(page, row(page, "kimi").getByLabel("Your key"), RIGHT);
+					await types(page, row(page, "kimi").getByLabel("Models"), "first");
+					await holdNextList(page);
+					await page.keyboard.press("Enter");
+					await listIsHeld(page);
+					const [first, ...none] = await live();
+					assert(none.length === 0 && first.version === 1 && first.secret_hint === "aa11");
+					await opener(page, second).click();
+					if (second === "kimi") await opener(page, second).click();
+					const [key, models] = [row(page, second).getByLabel("Your key"), row(page, second).getByLabel("Models")];
+					await expect(key).toHaveValue("");
+					await types(page, key, RIGHT2);
+					await types(page, models, "second");
+					await letListGo(page, works);
+					// The first request is over when the button has its own words again.
+					await expect(row(page, second).getByRole("button", { name: "Try it and connect" })).toBeVisible();
+					const [said, marks, there] = [await note(page, second).innerText(), await page.locator(".keys [aria-invalid]").count(), await models.evaluate((el) => el === document.activeElement)];
+					await models.press("Enter");
+					await expect(note(page, second)).toHaveText(/^Connected\./);
+					const both = await live();
+					assert.equal(both.length, 2);
+					assert.deepEqual(both[0], first);
+					await expect(note(page, second)).toHaveText("Connected. The key works.");
+					const { id, provider, model_list, secret_hint, version } = both[1];
+					assert.notEqual(id, first.id);
+					assert.deepEqual({ provider, model_list, secret_hint, version }, { provider: second, model_list: ["second"], secret_hint: "bb22", version: 1 });
+					// The late answer said nothing in the second form, marked nothing, and left the person in their field.
+					assert.deepEqual([said, marks, there], ["", 0, true]);
+					await sound(page);
+					await reload(page);
+					for (const [id, words] of [["kimi", "first"], [second, "second"]] as const) {
+						if ((await opener(page, id).getAttribute("aria-expanded")) === "false") await opener(page, id).click();
+						await expect(row(page, id)).toContainText(`Answers for ${words}`);
+					}
+					assert.deepEqual(await live(), both);
+				}
+			} finally {
+				await clean();
+			}
+		},
+	},
+	{
+		name: "save it as a new key, and again after a lost answer",
+		needs: ["two tabs: replaced elsewhere after a lost answer"],
+		async run(walk) {
+			const { page } = walk;
+			try {
+				for (const lose of ["the save", "the list"]) {
+					const first = await lostSave(walk);
+					const tab = await secondTab(walk);
+					await startReplace(tab, RIGHT2);
+					await press(tab, "Try it and replace");
+					await expect(note(tab, "kimi")).toHaveText("Replaced. The new key works.");
+					await tab.close();
+					await types(page, row(page, "kimi").getByLabel("Models"), "second");
+					await press(page, "Try it and connect");
+					await expect(note(page, "kimi")).toContainText("Save it as a new key");
+					await startReplace(page, RIGHT);
+					await press(page, "Try it and replace");
+					await expect(note(page, "kimi")).toHaveText("Replaced. The new key works.");
+					await stillTyped(page, "second");
+					if (lose === "the save") await loseNextSave(page);
+					else {
+						await holdNextList(page);
+						void listIsHeld(page).then(() => letListGo(page, false), () => {});
+					}
+					await press(page, "Save it as a new key");
+					await expect(note(page, "kimi")).toContainText(lose === "the save" ? "Try again in a moment" : "The list could not be read");
+					const once = await kimi(walk);
+					assert.equal(once.length, 2);
+					await stillTyped(page, "second");
+					// The very same button, with nothing changed.
+					await press(page, "Save it as a new key");
+					await expect(note(page, "kimi")).toHaveText("Connected. The key works.");
+					assert.deepEqual(await kimi(walk), once);
+					await reload(page);
+					await opener(page, "kimi").click();
+					await expect(row(page, "kimi").locator(".keys-saved")).toHaveCount(2);
+					const after = await kimi(walk);
+					assert.deepEqual(after, once);
+					const [old, added] = after;
+					assert(old.id === first.id && old.version === 3 && added.id !== first.id && added.version === 1);
+					assert.deepEqual([old.model_list, added.model_list], [["first"], ["second"]]);
+					await sound(page);
+					await cleanKimi(walk);
+				}
+			} finally {
+				await cleanKimi(walk);
 			}
 		},
 	},

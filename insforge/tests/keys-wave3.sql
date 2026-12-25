@@ -90,14 +90,14 @@ begin
   perform pg_temp.ok(pg_temp.k('a','add',x||'{"turn":2,"sealed":"again"}') = the_id, 'the very same form');
   select * into r from public.ai_keys where id=(x->>'id')::uuid;
   perform pg_temp.ok(r.version=1 and r.secret_ciphertext='sealed-42' and r.form_turn=2, 'no second write of the key');
-  y := x||jsonb_build_object('provider','kimi','label','Second','base_url','https://second.example.com/v1','models',jsonb_build_array('second'),
+  y := x||jsonb_build_object('label','Second','base_url','https://second.example.com/v1','models',jsonb_build_array('second'),
     'sealed','sealed-second','hint','2222','mark',repeat('c',64));
   perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":2}') = '{"changed":true}', 'the same turn with something else in it');
   perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":1}') = '{"changed":true}', 'an older send arrives late');
   perform pg_temp.ok(pg_temp.k('a','add',y-'turn') = '{"changed":true}', 'no turn');
   perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":3}') = the_id||'{"replaced":true}', 'its own row takes the new form');
   select * into r from public.ai_keys where id=(x->>'id')::uuid;
-  perform pg_temp.ok(r.provider='kimi' and r.label='Second' and r.base_url='https://second.example.com/v1' and r.model_list='["second"]'
+  perform pg_temp.ok(r.provider='xai' and r.label='Second' and r.base_url='https://second.example.com/v1' and r.model_list='["second"]'
     and r.secret_ciphertext='sealed-second' and r.secret_hint='2222' and r.version=2 and r.form_turn=3 and r.form_mark=repeat('c',64), 'all of it, once');
   perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":4}') = the_id, 'that answer was lost too');
   perform pg_temp.ok(pg_temp.k('a','add',x||'{"turn":5}') = the_id||'{"replaced":true}', 'and back to the first form');
@@ -114,6 +114,22 @@ begin
     select * into r from public.ai_keys where id=(x->>'id')::uuid;
     perform pg_temp.ok(r = was, 'nothing was written after: '||other);
   end loop;
+end $$;
+
+-- A row never moves to another provider through add, however high the turn is.
+do $$
+declare x jsonb := pg_temp.new(43,'kimi','first')||'{"turn":1}'; y jsonb; was public.ai_keys; r public.ai_keys;
+begin
+  perform pg_temp.k('a','add',x);
+  select * into was from public.ai_keys where id=(x->>'id')::uuid;
+  y := x||jsonb_build_object('provider','zai','models',jsonb_build_array('second'),'sealed','sealed-other','hint','3333','mark',repeat('d',64));
+  perform pg_temp.ok(pg_temp.k('a','add',y||'{"turn":2}') = '{"changed":true}', 'another provider with a known id');
+  perform pg_temp.ok(pg_temp.k('a','add',x||'{"provider":"zai","turn":3}') = '{"changed":true}', 'only the provider is another one');
+  select * into r from public.ai_keys where id=(x->>'id')::uuid;
+  perform pg_temp.ok(r = was, 'another provider writes nothing');
+  -- Its own provider still takes a later send.
+  perform pg_temp.ok(pg_temp.k('a','add',y||'{"provider":"kimi","turn":2}')->>'replaced' = 'true', 'the same provider, a later send');
+  perform pg_temp.k('a','remove',jsonb_build_object('id',x->>'id'));
 end $$;
 
 -- Replace changes the sealed key and its hint, and nothing else.
