@@ -13,7 +13,8 @@ export const NO_PLAN = "I couldnâ€™t plan with you just now. Nothing changed. â€
 export function UsedLine({ used }: { used: Used }) {
   const [opened, open] = useState("");
   const [body, setBody] = useState("");
-  const all = [...used.memories.map((m) => ({ ...m, kind: "memory" })), ...used.skills.map((s) => ({ ...s, kind: "skill" }))];
+  // An answer without these lists says nothing here. It never takes Today with it.
+  const all = [...(used.memories ?? []).map((m) => ({ ...m, kind: "memory" })), ...(used.skills ?? []).map((s) => ({ ...s, kind: "skill" }))];
   const shown = all.find((one) => one.id === opened);
   const skill = shown?.kind === "skill" ? shown.id : "";
   useEffect(() => {

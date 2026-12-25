@@ -705,6 +705,8 @@ describe("imported text is advice, never permission", () => {
     const html = renderToStaticMarkup(createElement(UsedLine, { used: { memories: [{ id: uid(1), text: "<script>x</script>" }], skills: [] } }));
     expect(html).not.toContain("<script>");
     expect(html).toContain("This plan used:");
+    // An answer without the lists shows nothing, and does not break the screen it stands on.
+    expect(renderToStaticMarkup(createElement(UsedLine, { used: {} as never }))).toBe("");
   });
 });
 

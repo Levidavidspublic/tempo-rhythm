@@ -360,7 +360,7 @@ export function Today() {
       </section>
       <div className="today-rest">
         <Safe what="the messages"><Reminders /></Safe>
-        {!mock && <PlanWithMe day={day} />}
+        {!mock && <Safe what="planning with you"><PlanWithMe day={day} /></Safe>}
         {proposals}
         <section>
           <h2>Habits</h2>
