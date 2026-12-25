@@ -241,12 +241,17 @@ export function RoomScreen({ id }: { id: string }) {
   }, [busy, working, anyBusy, load]);
 
   const pendingSend = useRef<{ room: string; body: string; requestId: string; edited: boolean } | null>(null);
-  // A poll can acknowledge a send even when its HTTP response was lost.
+  // Seeing the message clears the warning. A retry still needs the same ID.
   useEffect(() => {
     const draft = pendingSend.current;
-    if (draft && data?.messages.some((m) => "request_id" in m && m.request_id === draft.requestId))
+    if (!draft) return;
+    if (draft.room !== id) {
       pendingSend.current = null;
-  }, [data]);
+      setError(null);
+    } else if (error && data?.messages.some((m) => "request_id" in m && m.request_id === draft.requestId)) {
+      setError(null);
+    }
+  }, [data, error, id]);
 
   const send = async (text: string) => {
     setBusy(true);

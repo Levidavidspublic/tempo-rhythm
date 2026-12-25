@@ -537,11 +537,11 @@ error: script "lint" exited with code 1
  88 files changed, 11846 insertions(+), 317 deletions(-)
 ```
 
-## Room restart and retry · cloud/rooms-small · try 1
+## Room restart and retry · cloud/rooms-small · try 3
 
 ### What happens
 
-- Send reuses the UUID only for a retry of the unchanged, unseen draft. Seeing the message in the room, receiving a successful response or editing the box ends that retry. Text typed during a send stays in the box. A client without an ID keeps its previous response and sends a new message every time.
+- An unchanged draft keeps its UUID until Send gets a successful response, the person edits the box or they leave the room. Seeing the saved message clears the error. Pressing Send again with the same draft retrieves the original receipt and clears the box, even while the agent is working. Text typed during a send stays in the box. A client without an ID keeps its previous response and sends a new message every time.
 - The database locks the owner’s agents in ID order before the room, matching the agent-first order of `flow_rooms`. It saves the question and reserves the agents' turns in one transaction. A unique index scopes the request ID to that owner and room. A retry returns the same `{ ok: true, message }` immediately, including while the first request is still answering. The screen reloads and polls working agents every two seconds. Only the original caller dispatches agents and updates the brief. A reused ID with different words, verb or task returns `request_conflict`.
 - Each agent can answer several questions at once. The `turns` column maps open turn IDs to deadlines. An answer, approval, failure or expiry retires just its own turn. The agent stays working until the last turn ends. Stop takes a snapshot before waiting for locks and ends only the turns from that snapshot that are still open. Late replies are discarded. Removing a working agent posts one notice immediately.
 - Approving an Executor job claims its card once. If the job ran, its result stays in the room. A stopped, expired or removed turn leaves a system receipt without changing another turn's status.
@@ -552,7 +552,7 @@ error: script "lint" exited with code 1
 
 - Before the database fix, two HTTP workers synchronized just before insertion saved two messages. After SIGKILL the other worker still read “working” after one minute. The old browser also doubled a lost receipt at 390 and 1280.
 - `AI_PROVIDER=fake bun tests/rooms-once.ts` starts a private Postgres 16 cluster and two Bun processes serving the room route with test identities and a controlled fake adapter. It checks simultaneous duplicate delivery, the early receipt, a real SIGKILL alongside a live slow answer, replay on a replacement server, competing Stops, no late answer row, and a client without IDs. It runs the new SQL tests, existing room and Updates SQL tests, undo and reapplication with messages and a working turn present. Undo restores the original function and preserves message rows, dropping the new request and turn metadata.
-- `insforge/tests/rooms-once.sql` checks replay after 201 newer messages, conflicts, account isolation, role privileges, overlapping and stopped turns, missed renewals, approval races and webhooks. `scripts/walk/rooms.ts` adds reload, API retry and lost browser receipt steps.
+- `insforge/tests/rooms-once.sql` checks replay after 201 newer messages, conflicts, account isolation, role privileges, overlapping and stopped turns, missed renewals, approval races and webhooks. `scripts/walk/rooms.ts` checks retries before and after the saved message appears, including while a slow agent is still answering.
 - Test expectations changed where the contract changed. A valid Stop with no local call now makes one owner-scoped Stop operation instead of a get. A bad handle still makes no call. Explicit Stop says “Stopped @coach.” on either worker. Expiry gives the retry notice. Two completed identical sends still have two replies. The earlier test expected the first overlapping send to stop. Both questions now require replies. The two-process test also checks removal, an approved job alongside another question and after Stop, and ten seconds of concurrent room and app writes.
 
 ### Updates handoff
