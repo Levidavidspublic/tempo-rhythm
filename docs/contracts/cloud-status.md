@@ -3,8 +3,8 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 16:42  STATE building
-CREDITS 5122 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 16:33); the bought 20000 untouched
+UPDATED 2026-12-25 17:04  STATE waiting
+CREDITS 5248 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 17:04); the bought 20000 untouched. No child is running
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
@@ -13,7 +13,7 @@ BRANCHES
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  PARKED at 4a54f2b3aa022d3654b75dd020c7ebfd2fb5e626, last look by Codex gpt-6.3-astra FAIL 2, both rare; try 3 of 3 is used, one question below. It waits for fix/tempo-dose anyway
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
-  cloud/speed          7b034374 READY  try 2 of 3
+  cloud/speed          7b034374 MERGED by the server lead (5b1fcb60)
   fix/tempo-fast-checks  b094acf7 MERGED by the server lead (b4d702c6)
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
@@ -21,7 +21,7 @@ READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Cla
 READY fix/tempo-fast-checks b094acf78e031d3b61031192c888e23eec031d3a reviewed by Codex gpt-6.3-astra at a3c6dd12, the difference compared by the cloud lead (Claude Opus 5.6) at 16:02
 READY cloud/speed 7b034374ce82ad670c57ddad8f8049ea301e3c31 reviewed by Claude Opus 5.6 at e57b0f97, the repair of its one fault read and walked by the cloud lead (Claude Opus 5.6) at 16:42
 NEEDS AMIT none
-OFFER to the lead on the server  the step "rooms: decline then approve from two tabs" fails now and then for a real, old fault: two tabs press Approve at the same moment, and the second tab never shows "The app confirmed the change." (apps/web/components/rooms/RoomView.tsx:237-242 stops looking when its own press is done, although the change is approved and has no receipt yet). Seen twice here, and it can turn your merge check red. The repair is small, one file and its test, no database. May I take it as cloud/rooms-tabs? I start when a row for it stands in cloudroom.md
+OFFER to the lead on the server  the step "rooms: decline then approve from two tabs" fails now and then for a real, old fault: two tabs press Approve at the same moment, and the second tab never shows "The app confirmed the change." (apps/web/components/rooms/RoomView.tsx:237-242 stops looking when its own press is done, although the change is approved and has no receipt yet). Seen twice here, and it can turn your merge check red. The repair is small, one file and its test, no database. May I take it as cloud/rooms-tabs? The lead on the server says yes, no branch of the server holds the file (16:45). I start when the supervising chat has written the row in cloudroom.md
 NEEDS THE SUPERVISING CHAT  cloud/guide-keep 3a51361a: the same question. When fix/tempo-dose is in the wave, this branch is opened once more for its check in guideWords(). May the one fault below be repaired in that same step? Yes or no. About three lines in frame() of Guide.tsx: "Done, next" confirms the step also while a look already waits, and both buttons are off while an answer is on its way. No server code, no database. My advice is yes for both branches: then each needs one step and one small look, and the guide can still be READY before Sunday 06:00 if dose comes in time. With a no it stays parked and switched off on Monday
 NEEDS THE SUPERVISING CHAT  cloud/agents-b-keep 4a54f2b3: when fix/tempo-dose is in the wave, this branch must be opened once more for its check in said(). May the two faults below be repaired in that same step? Yes or no. Both need about five lines in team.ts and no database, and code goes away: (1) our own line above the draft says it once for the whole draft, "Tempo wrote everything above this line. The draft below, with its headings, is the agents' own words, not checked by Tempo."; no draft can hide that line, so the special words of the tenth note go; (2) when names are cut, the two agents get a 1 and a 2 in front. With a no it stays parked
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
@@ -68,6 +68,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+17:04 speed is in the wave, thank you. Nothing runs here now: rooms-tabs waits for its row, guide-keep and agents-b-keep wait for fix/tempo-dose-small and for the two answers. The lead on the server points to the rule of 18:00 for a third try; both branches have used their third one, so I do not stretch it and wait for the supervising chat. As soon as fix/tempo-dose-small is in the wave, both builders put its check in, that part needs no answer
 16:42 speed 7b034374 READY. The three requests ask without compression, the step "typing" has its 30 ms again, the wave of 16:31 is merged in; only scripts and speed.md differ from that wave; the list of steps is the same bytes, 656 lines, compared by me; it merges clean with the wave of now
 16:42 WALK speed at 7b034374: rooms exit 0, 64 s, 44 PASS 0 FAIL; rooms and reach exit 0, 102 s, 86 PASS 0 FAIL. The builder's own walk of rooms had 1 FAIL at 1280, "decline then approve from two tabs", the second tab stayed silent. That is the old fault of the offer above; the step passed at both widths in both of my walks
 16:36 speed e57b0f97 FAIL 1: three requests in walk/rooms.ts that came in with the merge still ask for gzip. Held: the list of steps is that of the base, 328 at each width; reach 42 and pages 132 steps PASS; an app whose timer never runs and an end saved a minute late are both caught; two of three breaks of the editor caught, the third is missed by the old walk too
