@@ -738,12 +738,16 @@ describe("people who are new, on a real database", () => {
     await link.db`update public.account_gate set approval_status = 'approved' where user_id = ${id}`;
     await link.db`insert into public.tasks(user_id,title,status,priority,created_at,updated_at) values(${id},'Mine','todo','low',1,1)`;
     const others = async () => (await link.db`select count(*)::int as n from auth.users where id <> ${id}`)[0].n;
-    const before = await others();
     const remove = (body: unknown, token?: string) => call(link, "/api/auth/users", body, token, "DELETE").then(({ status }) => status);
     for (const token of [undefined, "local-test", leaver.token(), admin.token(), service + "x"]) expect(await remove({ userIds: [id] }, token)).toBeGreaterThan(400);
     for (const wrong of [{}, { userIds: [] }, { userIds: id }, { userIds: ["no"] }, { userIds: [id, 7] }]) expect(await remove(wrong, service)).toBe(400);
     expect((await link.db`select 1 from auth.users where id = ${id}`).length).toBe(1);
+    // One person for each request, also when both ids are real.
+    const [{ id: second }] = await link.db`insert into auth.users(email, email_verified) values('second-leaver@example.invalid', true) returning id`;
+    expect(await remove({ userIds: [id, second] }, service)).toBe(400);
+    expect((await link.db`select 1 from auth.users where id in (${id}, ${second})`).length).toBe(2);
 
+    const before = await others();
     // The way the app does it: the person's own session, and the link's answer read back.
     const old = leaver.token();
     expect(await leaver.access("delete_me", { id: crypto.randomUUID() })).toMatchObject({ status: 400 });

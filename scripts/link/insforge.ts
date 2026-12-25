@@ -116,20 +116,19 @@ export function toSql(url: URL, method: string, body: Record<string, unknown>) {
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-/** The ids of DELETE /api/auth/users, or null when the body is not a list of them. */
-export const idsIn = (body: Record<string, unknown>): string[] | null =>
-	Array.isArray(body.userIds) && body.userIds.length > 0 && body.userIds.every((id) => typeof id === "string" && UUID.test(id)) ? body.userIds : null;
+/** The one id of DELETE /api/auth/users, or null. The app deletes one person at a time, so more is a mistake. */
+export const idIn = ({ userIds }: Record<string, unknown>): string | null =>
+	Array.isArray(userIds) && userIds.length === 1 && typeof userIds[0] === "string" && UUID.test(userIds[0]) ? userIds[0] : null;
 
 /**
- * Deletes people as InsForge does: the real rows of auth.users. It uses the role that owns Tempo's tables and nothing
- * stronger, so the cascade is really tried. The access walk uses it too. Gives the addresses that were there.
+ * Deletes a person as InsForge does: the real row of auth.users. It uses the role that owns Tempo's tables and nothing
+ * stronger, so the cascade is really tried. The access walk uses it too. Gives the address, if there was one.
  */
-export async function deletePeople(db: SQL, ids: string[]): Promise<string[]> {
+export async function deletePerson(db: SQL, id: string): Promise<string | undefined> {
 	return db.begin(async (tx) => {
 		await tx`set local role project_admin`;
-		const gone: string[] = [];
-		for (const id of ids) for (const { email } of await tx`delete from auth.users where id = ${id} returning email`) gone.push(email);
-		return gone;
+		const [gone] = await tx`delete from auth.users where id = ${id} returning email`;
+		return gone?.email;
 	});
 }
 
@@ -204,11 +203,11 @@ export async function makeInsforge(db: SQL, inbox: Inbox, service: string, log: 
 			}
 			if (route === "DELETE /api/auth/users") {
 				if (token !== service) return json({}, 403);
-				const ids = idsIn(body);
-				if (!ids) return json({}, 400);
-				const gone = await deletePeople(db, ids);
-				for (const id of ids) await db`delete from link.sessions where user_id = ${id} and not exists (select 1 from auth.users where id = ${id})`;
-				return json({ message: "Users deleted successfully", deletedCount: gone.length });
+				const id = idIn(body);
+				if (!id) return json({}, 400);
+				const gone = await deletePerson(db, id);
+				await db`delete from link.sessions where user_id = ${id} and not exists (select 1 from auth.users where id = ${id})`;
+				return json({ message: "Users deleted successfully", deletedCount: gone ? 1 : 0 });
 			}
 			if (route === "POST /api/auth/sessions") {
 				const email = addressIn(body.email);
