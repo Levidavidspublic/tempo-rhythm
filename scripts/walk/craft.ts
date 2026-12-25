@@ -49,7 +49,7 @@ export const steps: AreaStep[] = [
         if (fault === "offline") await tab.context().setOffline(true);
         else await tab.route(refresh, (route) => route.fulfill({ status: 503 }));
         await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await expect(tab.getByRole("alert")).toHaveText("We couldn’t verify access.");
+        await expect(tab.locator(".tp-auth").getByRole("alert")).toHaveText("We couldn’t verify access.");
         await expect(tab.locator(".tf")).toHaveCount(0);
         const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
         await tab.context().setOffline(false);
