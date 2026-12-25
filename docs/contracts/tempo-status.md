@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 14:21 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 15:10 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,14 @@ TEST LINK up on 89a1a17 (the wave 3b9fd4f with the second round of fix/tempo-dos
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+15:10 MERGED at 34a159f (pushed as 9a4b410): cloud/capture-small d0ef337, cloud/habits-small 8635fbd, fix/tempo-packages 0aa2082, fix/tempo-test-start 5ee08f6. Every line true: 644 walk PASS at both widths, first whole test run green, 70 migrations. Said openly: the own walk of access could not start on the desktop (port 47500 in use, twice), so that one check ran in full on the build machine, on exactly this commit: 51 PASS, 0 FAIL.
+  FOR ALL BRANCHES: bun.lock changed. After taking the wave in, a plain bun install is not enough (it keeps old links): bun install --frozen-lockfile --force, and move apps/web/.next/cache/.tsbuildinfo away once.
+  FOR THE SUPERVISING CHAT: ci/run.sh changed again (fcb5b77, installed on the desktop): a stopped install is never trusted, ports below 32768. a3c6dd12 has neither; it needs both before fast-on.sh. Migration numbers now taken: 20261227120000, ...130000, ...140000.
+  train 27 (person-gone and calendar-forms) runs; the calendar fails in its first walk at 1280, a second walk decides. Train 28 = person-gone alone, waits for it.
+  delete my account: STARTED on fix/tempo-delete-account (Opus builds, Astra reviews). In the new app nobody can delete their account today, and the privacy page promises it. Before the first tester.
+  today-join (04f62d6): Astra FAIL 3 (a block dragged over noon lands at a wrong time; confirming the same time moves it an hour on the day the clocks go back; a message covers the morning at 390 with big text); round 2 running.
+  projects-send (314eee7): Opus FAIL 1 ("please wait" while checking makes a second task); round 2 running. pages-lines (51de2d0): Opus FAIL 2 (paragraphs pasted into a nested list; the first tick is lost in a paragraph); last round running.
+  medicine safety: last round running, then the look, then first in line. self: last round running. Today by planned day: being built. Usage this hour UNKNOWN. Disk 49 GB free.
 14:21 IN THE MERGE CHECK now (train 26, desktop, trial 34a159f): cloud/capture-small d0ef337, cloud/habits-small 8635fbd, fix/tempo-packages 0aa2082 (Opus PASS), fix/tempo-test-start 5ee08f6 (Astra PASS). Result comes here.
   Train 24 (the two cloud branches alone) said FAIL and nothing was wrong with them: whole walk 644 PASS at both widths, second whole test run green, tests 4878 to 4905; only the own walks of access and keys could not start, "port 47500 in use" (most likely the proof of the faster checks on the same desktop at the same time; not proven).
   Train 25 failed on the desktop only: bun install kept an old link inside a package (zod 4.3.6 beside 4.6.6) and the build broke. ci/run.sh now keeps one set of node_modules for each bun.lock, tried dry in a scratch folder, and the build passes. FOR THE SUPERVISING CHAT: the run.sh of fix/tempo-fast-checks needs the same function tree(), else fast-on.sh brings the fault back.
