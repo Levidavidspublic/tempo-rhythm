@@ -464,3 +464,52 @@ Needs me · Combined walk remains red at the route's three-run limit. Independen
 UNKNOWN · One uninterrupted green combined run, whole suite and whole walk, physical device behavior and the cause of the browser stalls.
 
 STUCK wave4/tempo-calendar-forms combined walk did not finish green in three runs on the forms round
+
+## Round 3
+
+WALK · Goal 17, Calendar forms. The branch started at d9a76d3. I merged proto/tempo-wave-20261223 (5233f52c) by name first. The two conflicts were in the allowed apps/web/package.json and bun.lock. Merge 7a05361 kept the wave's @convex-dev/auth 0.0.99 and Calendar's @fullcalendar/react 7.2.0. The dependency diff against the wave contains only the Calendar additions. The requested fresh install finished with 2588 packages and moved two build info files. No new dependency or migration.
+
+### What changed
+
+- M1 and S2. A create ID stays with its form. Repeated synchronous submits from the same editor share a single pending operation. A refused create checks that ID in the signed-in user's list. A matching title and interval count as success. Different content shows the saved title and leaves Save available for a versioned edit. The original lost-answer block assertion still checks that the first conflicting retry leaves the saved title alone. A later edit uses the version of the row. A real stale event edit retains its existing recovery path.
+- S1. Compare the sent fields with the live form, including dates, times and length, before closing. A newer title or time leaves the sheet open. The next Save uses the version read back from the confirmed row. Time-only fields stay local to the open form. Matching submissions still clear their tab drafts after Back.
+- W1. The ordinary navigation check waits for the Plan Intention input before Back. A second trip goes Back as soon as the URL changes, then requires the same words in the open or reopened form. Open in Plan also waits for Intention. The held saves wait for the Today content fieldset on return.
+- W2. The delayed move intercept starts after the range is ready and handles one request. Unrelated requests fall through to the walk's existing route handler. Intercepted fetches request identity encoding. Page and popup closes have a 15 second bound that fails the step on expiry. The test timeouts and all existing checks remain.
+- W3. The second-Save cases hold the acknowledgement for four seconds. They compare SQL before and after the second Save for a new event, a new block, an event edit, a changed start and a changed length. They require a single row with the original ID, the new content, a Saved message and an empty draft store. Two tabs submit the copied event twice each and both must report Saved with no earlier error. The original Escape-after-newer-words step still runs separately.
+
+B1–B7 retain the evidence in the earlier Calendar report. These changes affect editing and placement in B3 and B4. No other branch, remote or shared walk registration changed.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. Sequential through /home/user/w/heavy. The walk uses web 3113, PostgreSQL 16 on 55513, InsForge 47213 and stub 47214. No whole test or whole walk here.
+
+| Command | Exit | Evidence |
+| --- | --- | --- |
+| bash /home/user/w/fresh-install.sh /home/user/w/wave4-tempo-calendar | 0 | Frozen install |
+| bun run lint | 0 | Five tasks |
+| bun run typecheck | 0 | Five tasks |
+| bun run scan:forbidden-tech | 0 | No forbidden dependencies or imports |
+| bun run scan:ram-only-audit | 0 | 6 against baseline 10 |
+| bun run scan:design-tokens | 0 | 2/18 arbitrary and 2/2 raw |
+| bun run check:notices | 0 | 84 documented |
+| env -u CLAUDECODE bun test tests/unit/wave-calendar.test.tsx | 0 | 8 passed, 50 assertions |
+| env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts | 0 | 10 passed, 21 assertions |
+| TEMPO_WALK_AREAS=calendar bun scripts/tempo-walk.ts | 0 | Run 1 of at most 2. 88/88 PASS in results.json, including 35 Calendar checks at 1280 and the same 35 at 390. No second run. |
+
+The expected duplicate inserts produced local Postgres errors during the retry cases. Both widths verified one row and the user-facing result. No unhandled route error or page close timeout occurred. The browser probes were written before the product change. The independent review of d9a76d3 supplied the failing examples. I did not spend a walk on a baseline replay.
+
+Code and walk commit `da2e98c4b5718182bc5b828293d11d77199291da`. Diff against the wave merge, excluding unrelated changes from the wave
+
+```text
+ apps/web/components/calendar/Planner.tsx    | 130 ++++++++++++----
+ apps/web/components/calendar/useSchedule.ts |  47 +++++-
+ apps/web/components/flow/Calendar.tsx       | 103 ++++++++-----
+ scripts/walk/calendar.ts                    | 228 +++++++++++++++++++++++++---
+ 4 files changed, 412 insertions(+), 96 deletions(-)
+```
+
+Done · WALK. All builder paths match the forms allow file. No pictures committed. Earlier timeouts are recorded in the previous round. The Calendar-only run completed without retry this round.
+Needs me · None for this scope. Independent review and the full checks remain with the lead.
+UNKNOWN · Whole test and whole walk on the checking machine, real phone and real network. Browser responses were held locally. The copied-draft concurrency case exercises events. Blocks have separate lost-reply and second-Save coverage.
+
+DONE wave4/tempo-calendar-forms da2e98c4b5718182bc5b828293d11d77199291da
