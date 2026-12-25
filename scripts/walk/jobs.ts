@@ -9,6 +9,7 @@ export const steps: AreaStep[] = [
   {
     name: "review plan",
     async run({ page, flow, width, rows, user, tick }) {
+      throw new Error("missing on purpose");
       await flow("jobs");
       await page.getByLabel("What can I work on?").click();
       await page.keyboard.type(goal(width), { delay: 35 });
