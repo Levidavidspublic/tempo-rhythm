@@ -155,7 +155,6 @@ function JobList() {
           </p>
         </Form>
       </section>
-      <TeamForm start={(input) => change("start", input)} />
       {offline && (
         <section>
           <p role="alert">I couldn’t refresh your jobs.</p>
@@ -164,6 +163,7 @@ function JobList() {
       )}
       {!offline && !jobs && <Empty>Looking for your jobs…</Empty>}
       {jobs?.length === 0 && <Empty>Your plans will appear here.</Empty>}
+      <TeamForm start={(input) => change("start", input)} />
       {jobs?.map((job) => {
         // An agent's job stands inside its team.
         if (job.parent) return null;

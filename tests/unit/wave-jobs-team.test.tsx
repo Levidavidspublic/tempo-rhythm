@@ -667,6 +667,17 @@ test("the plan shows before the first yes which step will wait and who does it",
   const asking = draw("running", [two[0], child("2", "Coach", "Checker", 2, { status: "paused", asking: true, completed: 1 })]);
   expect(asking).toContain("Yes, do this step");
   expect(asking).toContain("Stop Coach");
+  // After the yes nothing waits any more. After a stop it waits again.
+  const allowed = draw("running", [two[0], child("2", "Coach", "Checker", 2, { status: "running", completed: 1 })]);
+  expect(allowed).toContain("You said yes to step 2: Write a draft message for you to review");
+  expect(allowed).not.toContain("waits for your yes");
+  const early = draw("running", [two[0], child("2", "Coach", "Checker", 2, { status: "running", completed: 0 })]);
+  expect(early).toContain("Coach waits for your yes before step 2");
+  const back = draw("running", [two[0], child("2", "Coach", "Checker", 2, { status: "stopped", completed: 1 })]);
+  expect(back).toContain("Coach waits for your yes before step 2");
+  // With the draft there, nothing can be answered any more.
+  const ended = draw("done", [two[0], child("2", "Coach", "Checker", 2, { status: "stopped", completed: 1 })]);
+  expect(ended).not.toContain("your yes before");
   const over = draw("stopped", two.map((x) => ({ ...x, status: "stopped" as never })), { pauseReason: "Both agents are stopped, so there is no draft." });
   expect(over).toContain("Both agents are stopped, so there is no draft.");
 });

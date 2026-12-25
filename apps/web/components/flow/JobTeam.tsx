@@ -153,6 +153,8 @@ export function JobTeam({
           const { agent, plan, completed, asks, asking } = part;
           const name = agent?.name ?? "Agent";
           const detail = part.limitation?.replace(capabilities, "").trim();
+          // Its turn has come and it works on: only a yes lets it.
+          const said = part.status === "running" && asks === completed + 1;
           const open = !over && status !== "waiting" && !job.deferred;
           return (
             <li key={part.id} aria-label={name}>
@@ -172,9 +174,9 @@ export function JobTeam({
                   </li>
                 ))}
               </ol>
-              {asks && completed < asks && (
+              {!over && asks && completed < asks && (
                 <p className="team-asks">
-                  {`${name} ${asking ? "needs your yes for" : "waits for your yes before"} step ${asks}: ${words(plan[asks - 1])}`}
+                  {`${said ? "You said yes to" : `${name} ${asking ? "needs your yes for" : "waits for your yes before"}`} step ${asks}: ${words(plan[asks - 1])}`}
                 </p>
               )}
               {part.status === "paused" && part.pauseReason && (

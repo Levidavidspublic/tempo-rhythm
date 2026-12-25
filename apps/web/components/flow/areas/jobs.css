@@ -42,6 +42,10 @@
 .tf[data-tempo-flow] .job .team p {
   margin: 0;
 }
+/* A name is no finished step. */
+.tf[data-tempo-flow] .job .team > li > p strong {
+  color: inherit;
+}
 .tf[data-tempo-flow] .job .team ol {
   width: 100%;
 }

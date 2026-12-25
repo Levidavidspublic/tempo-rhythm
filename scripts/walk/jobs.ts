@@ -1,10 +1,24 @@
 import { expect } from "@playwright/test";
 import { presentZone } from "../../apps/web/lib/ai/now";
-import type { AreaStep } from "../tempo-walk";
+import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const goal = (width: number) => `Draft a garden checklist ${width}`;
 const fixed = "I can use your Tempo chats and sources, draw on what I know, and write drafts for you to review. I can’t go online, use other apps, pay, send messages or open files you haven’t shared.";
 const clock = 1800000000000;
+// The draft of a team carries the goal's name too, and stands inside the team. So the team is the first one.
+/** One goal for two agents: a Hebrew goal on the small screen, an English one on the large one. */
+const shared = (width: number) => (width < 600 ? `לתכנן שוק קטן ביום ראשון ${width}` : `Plan a small street market ${width}`);
+const team = ({ page, width }: AreaWalk) => page.getByRole("region", { name: shared(width) }).first();
+/** The team as it is saved: its own job first, then the agents' jobs. */
+const saved = async ({ rows, user, width }: AreaWalk) => [
+  ...(await rows`select r.id, r.status, r.completed, r.version, r.parent, r.agent->>'name' as name,
+      (select array_agg(s.result is not null order by s.position) from harness_steps s where s.run_id=r.id) as finished
+    from harness_runs r left join harness_runs p on p.id=r.parent
+    where r.user_id=${user.id} and coalesce(p.goal,r.goal)=${shared(width)} order by r.agent->>'n' nulls first`),
+];
+const fits = async ({ page }: AreaWalk) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
 export const steps: AreaStep[] = [
   {
     name: "review plan",
@@ -234,6 +248,166 @@ export const steps: AreaStep[] = [
       expect(JSON.stringify(saved[0].plan)).not.toMatch(/web|online|listings/i);
       const [foreign] = await rows`select flow_jobs(${other.id},'get',jsonb_build_object('id',${saved[0].id}::text)) as answer`;
       expect(foreign.answer.error).toBe("missing");
+    },
+  },
+  {
+    name: "a room for two agents",
+    async run({ page, button, flow, width, rows, user }) {
+      await flow("rooms");
+      await button("New room").click();
+      await page.getByLabel("Room name").fill(`Market ${width}`);
+      for (const name of ["Coach", "Conductor"]) await page.getByRole("checkbox", { name: new RegExp(name) }).check();
+      await button("Create room").click();
+      await expect(page).toHaveURL(/\/rooms\/[0-9a-f-]{36}$/);
+      for (const [handle, role] of [["conductor", "Planner"], ["coach", "Checker"]]) {
+        await button("Set up @" + handle).click();
+        await page.getByLabel("Role", { exact: true }).fill(role);
+        await page.getByLabel("Instructions", { exact: true }).fill("Keep it short.");
+        await button("Save agent").click();
+        await page.locator(".room-member").getByText(role, { exact: true }).waitFor();
+      }
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      expect([...(await rows`select handle, role from room_agents where user_id=${user.id} and room_id=${id} order by handle`)]).toEqual([
+        { handle: "coach", role: "Checker" },
+        { handle: "conductor", role: "Planner" },
+      ]);
+    },
+  },
+  {
+    name: "one goal for two agents",
+    needs: ["a room for two agents"],
+    async run(walk) {
+      const { page, flow, width, tick } = walk;
+      await flow("jobs");
+      await page.getByLabel("What should they work on?").click();
+      await page.keyboard.type(shared(width), { delay: 15 });
+      await expect(page.getByLabel("Which room?")).toContainText(`Market ${width}: Conductor, Planner and Coach, Checker`);
+      // The keyboard is enough: from the goal over the room to the button.
+      await page.keyboard.press("Tab");
+      await expect(page.getByLabel("Which room?")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Plan it for two" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      const region = team(walk);
+      const yes = region.getByRole("button", { name: "Approve plan" });
+      await yes.waitFor();
+      const [conductor, coach] = ["Conductor", "Coach"].map((name) => region.getByRole("listitem", { name, exact: true }));
+      await expect(conductor).toContainText("Conductor, Planner · Not started");
+      await expect(conductor).toContainText("Put the stalls and the times in order");
+      await expect(coach).toContainText("Coach, Checker · Not started");
+      // Before the first yes: which step waits, and whose it is.
+      const waits = coach.getByText("Coach waits for your yes before step 2: Write a draft message for you to review");
+      await expect(waits).toBeVisible();
+      await expect(region.getByText(/waits for your yes before/)).toHaveCount(1);
+      expect((await waits.boundingBox())!.y).toBeLessThan((await yes.boundingBox())!.y);
+      await fits(walk);
+      await region.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      expect((await tick(clock + 480000)).status).toBe(200);
+      expect((await saved(walk)).map((r) => [r.name, r.status, r.completed])).toEqual([
+        [null, "waiting", 0],
+        ["Conductor", "waiting", 0],
+        ["Coach", "waiting", 0],
+      ]);
+    },
+  },
+  {
+    name: "both work with the tab closed, and one asks",
+    needs: ["one goal for two agents"],
+    async run(walk) {
+      const { page, beta, flow, tick, width, rows, user, api } = walk;
+      await flow("today");
+      const tab = await page.context().newPage();
+      await tab.goto(beta + "/jobs");
+      const there = tab.getByRole("region", { name: shared(width) });
+      await there.getByRole("button", { name: "Approve plan" }).click();
+      await there.getByRole("button", { name: "Stop Coach" }).waitFor();
+      await tab.close();
+      for (const minute of [9, 9, 10]) expect((await tick(clock + minute * 60000)).status).toBe(200);
+      const [mine, conductor, coach] = await saved(walk);
+      expect([mine.status, conductor.status, coach.status, coach.completed]).toEqual(["running", "done", "paused", 1]);
+      const told = await rows`select who_id, kind, body from agent_updates where user_id=${user.id}
+        and who_id in (${mine.id}, ${conductor.id}, ${coach.id}) and kind<>'working' order by seq`;
+      expect(told.filter((t) => t.who_id === coach.id && t.kind === "needs_yes")).toHaveLength(1);
+      expect(await rows`select id from coach_outreach where user_id=${user.id} and kind='job' and target_id=${coach.id}`).toHaveLength(1);
+      // Going on is not the yes, and a yes for another step or an older version is none.
+      expect((await api("jobs", "resume", { id: coach.id, version: coach.version })).data.error).toBe("conflict");
+      expect((await api("jobs", "resume", { id: coach.id, version: coach.version, step: 1 })).data.error).toBe("stale");
+      expect((await api("jobs", "resume", { id: coach.id, version: coach.version - 1, step: 2 })).data.error).toBe("stale");
+      await flow("agents");
+      const row = page.locator(".updates-row").filter({ hasText: "Coach, Checker" }).first();
+      await expect(row).toContainText("needs your yes for step 2 of 2");
+      await fits(walk);
+      await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    },
+  },
+  {
+    name: "yes to one step",
+    needs: ["both work with the tab closed, and one asks"],
+    async run(walk) {
+      const { page, flow } = walk;
+      await flow("jobs");
+      const coach = team(walk).getByRole("listitem", { name: "Coach", exact: true });
+      await expect(coach).toContainText("Coach needs your yes for step 2: Write a draft message for you to review");
+      const yes = coach.getByRole("button", { name: "Yes, do this step" });
+      await yes.focus();
+      await page.keyboard.press("Enter");
+      await expect(coach).toContainText("Working");
+      await expect(yes).toHaveCount(0);
+      await expect(coach).toContainText("You said yes to step 2: Write a draft message for you to review");
+      const [, , row] = await saved(walk);
+      expect([row.status, row.finished]).toEqual(["running", [true, false]]);
+      await fits(walk);
+      await coach.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    },
+  },
+  {
+    name: "stop one, and one joined draft",
+    needs: ["yes to one step"],
+    async run(walk) {
+      const { flow, tick, rows, user } = walk;
+      const region = team(walk);
+      await region.getByRole("button", { name: "Stop Coach" }).click();
+      const coach = region.getByRole("listitem", { name: "Coach", exact: true });
+      await expect(coach).toContainText("Coach, Checker · Stopped");
+      await expect(coach.getByText("· Finished")).toHaveCount(1);
+      const [mine] = await saved(walk);
+      for (const minute of [11, 11]) expect((await tick(clock + minute * 60000)).status).toBe(200);
+      expect((await saved(walk)).map((r) => [r.status, r.finished])).toEqual([
+        ["done", [true]],
+        ["done", [true, true]],
+        ["stopped", [true, false]],
+      ]);
+      const drafts = await rows`select payload->>'body' as body from flow_proposals where user_id=${user.id} and from_id=${mine.id}`;
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0].body).toContain("You stopped Coach after 1 of 2 steps. Not done: Write a draft message for you to review.");
+      await flow("jobs");
+      await region.getByRole("button", { name: "Accept", exact: true }).waitFor();
+      await expect(coach).not.toContainText("your yes");
+      await expect(region).toContainText("Who made what");
+      await expect(region).toContainText("What is missing");
+      await expect(region.getByRole("button", { name: /^(Stop|Resume)/ })).toHaveCount(0);
+      await fits(walk);
+      await region.getByRole("button", { name: "Accept", exact: true }).evaluate((el) => el.scrollIntoView({ block: "end" }));
+    },
+  },
+  {
+    name: "a team of another account",
+    needs: ["stop one, and one joined draft"],
+    async run(walk) {
+      const { api, other, page, rows, user, width } = walk;
+      for (const { id, version } of await saved(walk))
+        for (const op of ["get", "approve", "stop", "resume"]) {
+          const [{ answer }] = await rows`select flow_jobs(${other.id}, ${op}, jsonb_build_object('id',${id}::text,'version',${version}::int)) as answer`;
+          expect(answer).toEqual({ error: "missing" });
+        }
+      const [room] = await rows`select id from rooms where user_id=${user.id} and title=${`Market ${width}`}`;
+      const [{ answer }] = await rows`select flow_jobs(${other.id}, '_team', jsonb_build_object('room',${room.id}::text,'key','x')) as answer`;
+      expect(answer).toEqual({ error: "missing" });
+      // The private operations are closed to every browser, also to the owner's.
+      for (const op of ["_team", "_team_start"])
+        expect((await api("jobs", op, { room: room.id, key: "x" })).data.error).toBe("validation");
+      await page.reload();
+      await team(walk).waitFor();
     },
   },
 ];
