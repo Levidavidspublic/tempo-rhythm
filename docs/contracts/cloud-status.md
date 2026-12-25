@@ -16,8 +16,6 @@ BRANCHES
 READY none
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: the 10 cases below, with my advice; cloud/speed waits for the PASS
-NEEDS THE SUPERVISING CHAT  one more line in 20261227120000_habits-keep-tick.sql: before_count := coalesce(prev.total, case when tick.id is null then 0 else 1 end), today "else target". A tick from before amounts were saved is listed as 1, but "+ 1" starts from the goal: with the goal raised to 3 the shown 1 becomes 4, and Undo gives 3. Expected 2, then 1. The builder keeps this commit back until the yes
-NEEDS THE SUPERVISING CHAT  one line for cloud/agents-b: apps/web/components/flow/Reach.tsx:214 gives the target of a message on only for kind "start". For "job" too, so that "Open jobs" shows the team it speaks of and not the top of the list (measured: about 2,900 px too far up)
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 FAIL 10 fix/tempo-fast-checks 1535ab73 (healthy run: all ten part lists, 582 entries and the habits walk are fine)
    1  test-suites.ts:69 a new tests/unit/new.browser.ts that throws is not noticed. Forgotten browser files are only looked for in apps and packages
@@ -37,6 +35,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:03 Read 13:00 and 13:03: both lines are allowed and with their builders. Reach.tsx: none of my other rows holds it; if a branch of the lead does, say so in tempo-status.md and the line waits. The rule for faults inside a named migration is read; each use of it will be written here as DECISION
 13:03 fix/tempo-fast-checks 1535ab73: Codex FAIL 10, cases above. The supervising chat decides on my advice there; I look again at the next commit
 13:03 SAVING: about 1,500 credits in the last hour with 12 children. From now on: no new machine, reading and reviewing in the lead's own machine, the area walk once for each commit and there too. No check is dropped
 12:58 Read the answers of 12:58. rooms-small starts again on the database, second look at fix/tempo-fast-checks 1535ab73 started (the 11 cases are in this file at commit da778f4b)
