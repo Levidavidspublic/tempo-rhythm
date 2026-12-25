@@ -528,10 +528,12 @@
 }
 .tf[data-tempo-flow] .rule {
   position: relative;
+  /* Room for "10:00" in any font. It grows with the letters: 50 pixels at the usual size. DayRule.tsx counts it too. */
+  --gutter: calc(2.65em + 5px);
 }
 .tf[data-tempo-flow] .rule-wood {
   position: absolute;
-  inset: -8px auto -8px 50px;
+  inset: -8px auto -8px var(--gutter);
   width: 12px;
   border-radius: 6px;
   background: linear-gradient(90deg, var(--tp-wood-dark), var(--tp-wood) 45%, var(--tp-wood-dark));
@@ -540,7 +542,7 @@
 }
 .tf[data-tempo-flow] .rule-mark {
   position: absolute;
-  inset-inline-start: 51px;
+  inset-inline-start: calc(var(--gutter) + 1px);
   width: 10px;
 }
 .tf[data-tempo-flow] .rule-mark::before {
@@ -568,17 +570,17 @@
 /* The real time of a block, let into the wood. */
 .tf[data-tempo-flow] .rule-inlay {
   position: absolute;
-  inset-inline-start: 63px;
+  inset-inline-start: calc(var(--gutter) + 13px);
   width: 3px;
   border-radius: 2px;
   background: var(--tp-accent);
 }
 /* Things at the same time have their lengths beside each other. */
 .tf[data-tempo-flow] .rule-inlay[data-strip="1"] {
-  inset-inline-start: 67px;
+  inset-inline-start: calc(var(--gutter) + 17px);
 }
 .tf[data-tempo-flow] .rule-inlay[data-strip="2"] {
-  inset-inline-start: 71px;
+  inset-inline-start: calc(var(--gutter) + 21px);
   width: 2px;
 }
 .tf[data-tempo-flow] .rule-item {
@@ -590,10 +592,10 @@
   box-shadow: var(--tp-shadow-card);
 }
 .tf[data-tempo-flow] .rule :is(.rule-item, .rule-more) {
-  --free: calc(100% - 74px);
+  --free: calc(100% - var(--gutter) - 24px);
   position: absolute;
   z-index: 1;
-  inset-inline-start: calc(74px + var(--free) * var(--lane) / var(--lanes));
+  inset-inline-start: calc(var(--gutter) + 24px + var(--free) * var(--lane) / var(--lanes));
   width: calc(var(--free) / var(--lanes) - 4px);
 }
 .tf[data-tempo-flow] .rule-more {
@@ -702,7 +704,7 @@
 }
 .tf[data-tempo-flow] .rule .rule-free {
   position: absolute;
-  inset-inline: 74px 4px;
+  inset-inline: calc(var(--gutter) + 24px) 4px;
 }
 .tf[data-tempo-flow] .rule-empty {
   padding-block: 10px;
@@ -711,7 +713,7 @@
 .tf[data-tempo-flow] .rule-now {
   position: absolute;
   z-index: 3;
-  inset-inline-start: 43px;
+  inset-inline-start: calc(var(--gutter) - 7px);
   width: 31px;
   border-block-start: 2px solid var(--tp-seal);
   pointer-events: none;

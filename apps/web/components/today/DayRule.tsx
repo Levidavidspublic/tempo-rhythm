@@ -72,9 +72,10 @@ function useFits(rule: RefObject<HTMLDivElement | null>) {
       const words = getComputedStyle(el.querySelector(".rule-open") ?? el);
       const handle = el.querySelector<HTMLElement>(".rule-handle")?.offsetWidth ?? 0;
       const letter = Number.parseFloat(words.fontSize);
+      const gutter = Number.parseFloat(all.fontSize) * 2.65 + 29;
       const next = {
-        whole: Math.floor(el.clientWidth - 74 - 4 - 2 - 16 - 8 - handle - letter * 4.2),
-        room: Math.floor((el.clientWidth - 74) / 2 - 4 - 2 - 16 - handle),
+        whole: Math.floor(el.clientWidth - gutter - 4 - 2 - 16 - 8 - handle - letter * 4.2),
+        room: Math.floor((el.clientWidth - gutter) / 2 - 4 - 2 - 16 - handle),
         unit: Number.parseFloat(all.fontSize) / 17,
         letter,
         font: `${words.fontWeight} ${words.fontSize} ${words.fontFamily}`,

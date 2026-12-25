@@ -1200,6 +1200,27 @@ describe("the rule at its edges", () => {
       }));
     }, 60000);
 
+  for (const letters of families)
+    test(`the hours are whole at 200 percent text in ${letters ?? "the page's letters"}`, async () => {
+      await Promise.all([320, 360, 390, 1280].map(async (width) => {
+        const { page, close } = await show({ twice: true, letters }, width);
+        await page.locator(".rule-mark b").first().waitFor();
+        const found = await page.evaluate(() => {
+          const day = [document.querySelector(".rule-day")!, document.querySelector(".content")!].map((el) => el.getBoundingClientRect());
+          const left = Math.max(0, ...day.map((b) => b.left));
+          return [...document.querySelectorAll(".rule-mark b")].map((el) => {
+            const words = document.createRange(); words.selectNodeContents(el);
+            const b = words.getBoundingClientRect();
+            const wood = el.closest(".rule")!.querySelector(".rule-wood")!.getBoundingClientRect();
+            return [el.textContent, b.left >= left, b.right <= wood.left];
+          });
+        });
+        expect(found.length).toBeGreaterThan(3);
+        expect([width, found.filter((f) => !f[1] || !f[2])]).toEqual([width, []]);
+        await close();
+      }));
+    }, 60000);
+
   test("at 390 with 200 percent text the profile, the way out and Add task can be reached", async () => {
     await Promise.all([{}, { empty: true }].map(async (options) => {
       const { page, button, close } = await show({ ...options, twice: true }, 390);
@@ -1319,6 +1340,43 @@ describe("Today and the menu are one page", () => {
     await seen(page.locator(".habit-row").first()).toBeVisible();
     await close();
   }, 60000);
+
+  for (const path of ["/habits", "/today"])
+    test(`a block without a real title is refused on ${path}, and Reload brings the good answer`, async () => {
+      await Promise.all(["missing", "object", "number id", "removed", "item"].map(async (how) => {
+        const { page, button, close } = await show({ path }, 390);
+        const walk = page.locator(".habit-row").filter({ hasText: "Walk" });
+        await seen(walk).toHaveCount(1);
+        await page.evaluate((how) => {
+          const ask = window.fetch;
+          (window as Win).good = () => { window.fetch = ask; };
+          window.fetch = (async (u: string, i: RequestInit) => {
+            const answer = await ask(u, i);
+            if (!String(u).endsWith("/habits")) return answer;
+            const all = await answer.json();
+            if (how === "missing") return Response.json({ ...all, items: [], blocks: [{ id: "b" }] });
+            if (how === "object") return Response.json({ ...all, blocks: [{ id: "b", title: {} }] });
+            if (how === "number id") return Response.json({ ...all, blocks: [{ id: 7, title: "Lunch" }] });
+            if (how === "removed") return Response.json({ ...all, removed: [{ id: {}, name: "Read", version: 1, remaining: 1000 }] });
+            return Response.json({ ...all, items: [{ ...all.items[0], id: 7 }] });
+          }) as typeof fetch;
+          window.dispatchEvent(new Event("focus"));
+        }, how);
+        const word = page.getByRole("alert").filter({ hasText: "Could not load habits." });
+        await seen(word, how).toBeVisible();
+        await seen(walk).toHaveCount(1);
+        if (path === "/habits") {
+          await button("+ New").click();
+          await seen(page.getByRole("dialog", { name: "New habit" })).toBeVisible();
+          await page.keyboard.press("Escape");
+        }
+        await page.evaluate(() => (window as Win).good());
+        await word.getByRole("button", { name: "Reload" }).click();
+        await seen(word).toHaveCount(0);
+        await seen(walk).toHaveCount(1);
+        await close();
+      }));
+    }, 60000);
 
   test("a broken answer about habits or messages takes nothing else away", async () => {
     await Promise.all([{ habits: {} }, { habits: { items: [{ id: "h", name: "Walk" }], removed: [], day: "x" } }, { habits: [] }, { habits: { items: [], removed: [null], blocks: [], day: "2026-12-27" } }, { reach: [null] }].map(async (broken) => {
