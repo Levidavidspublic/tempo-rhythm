@@ -696,6 +696,8 @@ const keepSteps: AreaStep[] = [
 			await expect(editor).toBeFocused();
 			await verify(false);
 			await editor.focus();
+			// The editor puts typing within half a second into one undo step: X must be a step of its own, also on a fast machine.
+			await page.waitForTimeout(600);
 			await page.keyboard.type("X", {delay: 30});
 			await expect(editor).toContainText("keep wordXs");
 			await expect(editor).toBeFocused();
