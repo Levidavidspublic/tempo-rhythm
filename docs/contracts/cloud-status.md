@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:19  STATE building
+UPDATED 2026-12-25 15:20  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -13,13 +13,13 @@ BRANCHES
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  0ec4d994 review by Codex gpt-6.3-astra FAIL 4, all small; the last repair running (Claude Opus 5.6)  try 2 of 2
   cloud/rooms-small    b39c2d3f READY  try 3 of 3
-  cloud/speed          started from a3c6dd12 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 3
+  cloud/speed          9d4e0f8c first two parts pushed (Codex gpt-6.3-astra), goes on with the page editor  try 1 of 3
   fix/tempo-fast-checks  a3c6dd12 FAIL 1, that one line is repaired in the wave (fcb5b778); the branch itself still needs it
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  bring rm -f of the key (fcb5b778) into fix/tempo-fast-checks too, or say that run.sh of the wave counts. Then that branch is READY for me
+NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks a3c6dd12 does not merge with the wave: docs/contracts/ci/run.sh, the lines of KNOWN and wenv(). Keep KNOWN of the branch, wenv() with the ports below 32768 and rm -f of the key from the wave (fcb5b778). It is READY for me with that. cloud/speed builds on it and takes your merge in afterwards
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said(); rooms-small is READY without it; fix/tempo-dose changes rooms.ts too, so whichever comes second gets a small look at the merge
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
@@ -45,6 +45,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+15:20 speed 9d4e0f8c: the reach step "ended start" takes 0.63 s instead of 20.42 s (middle of three), and it still fails when the end is saved a minute late; requests of Playwright without compression, 0 hangs in 43,854 instead of 2 in 30,968; the list of steps is the same, 311 at each width. fsync tried and dropped, 0.6 s (the builder's own numbers)
 15:19 agents-b-keep 0ec4d994 FAIL 4: a waiting start took 60.65 s; a broken draft of 9,000 characters stops the server for 1.28 s; two honest headings get a note; the Agents page and a saved update can say different things about one agent. Held: all 16 pairs of states, deleting a person, undo and migration with the app stopped, 170 tests, SQL
 15:19 DECISION agents-b-keep: links in a draft are not read any more, a short line that begins with one of our titles gets the note, one too many is harmless; a saved update of a team names no agent, who works and who waits stands only in the live line
 15:18 WALK guide-keep at 17394d8f: guide exit 0, 79 s, 26 PASS 0 FAIL
