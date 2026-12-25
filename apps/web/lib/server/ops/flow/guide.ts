@@ -202,7 +202,13 @@ function readAnswer(text: string, ask: string) {
     )
   )
     throw Error();
-  return { sees: a.sees as string, step: a.step as string | null, finished: a.finished as boolean };
+  return guideWords(a.sees, a.step);
+}
+
+// All model words, including Hebrew and the fake, pass here before display or speech.
+// Apply the shared dose.ts check to both lines here when it lands.
+function guideWords(sees: string, step: string | null) {
+  return { sees: sees.trim(), step: step?.trim() ?? null, finished: step === null };
 }
 
 export function makeGuide(deps?: ProviderDeps): AreaHandler {
@@ -298,11 +304,10 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
         ledger.reserve = (id, usd, site) => reserve(id, Math.max(floor, usd), site);
       }
       const result = await chatWithBudget(call, { ledger, deps });
-      if (fake) return readAnswer(result.text, ask);
       try {
         return readAnswer(result.text, ask);
       } catch {
-        return fail("validation");
+        return fail(fake ? "unavailable" : "validation");
       }
     } catch (error) {
       if (error instanceof BudgetError) return fail("rate-limit");
