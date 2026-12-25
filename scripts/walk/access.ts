@@ -818,10 +818,18 @@ async function main() {
 			await kept.click();
 		});
 		const deleteOf = async (page: Page, input: Record<string, unknown> = {}) => (await access(page, "delete_me", input)).status;
+		/** Both requests of a deletion, as the page sends them. */
+		async function deleted(page: Page, id: string, admin = false) {
+			const { data } = await access(page, admin ? "delete_ask_person" : "delete_ask", { id });
+			return access(page, admin ? "delete_person" : "delete_me", { ticket: data.ticket, ...(admin && { id }) });
+		}
 		await step("another id in the body deletes nobody", leaver, async () => {
 			theirs = await rowsOf(beside);
 			assert.equal(await deleteOf(leaver, { id: beside }), 400);
 			assert.equal(await deleteOf(leaver, { userIds: [beside] }), 400);
+			// A yes that was given for somebody else, and none at all.
+			assert.equal((await access(leaver, "delete_ask", { id: beside })).status, 409);
+			assert.equal(await deleteOf(leaver), 400);
 			await refused(leaver, "/api/flow/access", "delete_person", { id: beside });
 			assert.equal(await deleteOf(await person()), 403);
 			assert(local.users.has(gone.email) && local.users.has(mail("stranger")));
@@ -840,6 +848,13 @@ async function main() {
 			await again.click();
 			await expect(question).toContainText("The account is still here at this moment");
 			await expect(question.getByRole("button", { name: "Delete again" })).toBeVisible();
+			// The other way out stands there too, and works.
+			await expect(again).toBeVisible();
+			const looked = leaver.waitForResponse("**/api/connect/tokens");
+			await again.click();
+			assert.deepEqual(await (await looked).json(), { state: "here" });
+			await expect(question).toContainText("The account is still here at this moment");
+			await expect(again).toBeVisible();
 			await shot(leaver, "still-here");
 			assert.equal(await leaver.evaluate((key) => sessionStorage.getItem(key), `tempo:deleting:${gone.id}`), "1");
 			// A screen that is drawn anew goes on where it was, and a refusal changes nothing about it.
@@ -916,7 +931,7 @@ async function main() {
 			await lost.route("**/api/flow/access", async (route) => {
 				if (route.request().postDataJSON()?.op !== "delete_me") return route.fallback();
 				// The server does its work, and this browser never hears of it.
-				assert.deepEqual(await access(lost, "delete_me"), { status: 200, data: { state: "deleted" } });
+				assert.deepEqual(await deleted(lost, user.id), { status: 200, data: { state: "deleted" } });
 				await route.abort();
 			});
 			await button(lost, "Delete my account").click();
@@ -951,7 +966,7 @@ async function main() {
 			assert.deepEqual(await rowsOf(beside), theirs);
 			// A yes for the address is kept, and the line says so.
 			await expect(line(email)).toContainText("Gets in at sign-up");
-			assert.deepEqual(await access(admin, "delete_person", { id }), { status: 200, data: { state: "deleted" } });
+			assert.deepEqual(await deleted(admin, id, true), { status: 200, data: { state: "deleted" } });
 			// Their open tab was told nothing. It finds out when they come back to it, and keeps none of their words.
 			assert(await removed.evaluate(() => JSON.stringify(sessionStorage).includes("Nobody else may read this")));
 			await removed.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
