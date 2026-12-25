@@ -1584,6 +1584,7 @@ for (const [i, kind] of [
 					await page.reload();
 					await pickDay(page, day);
 					await startDraft(page, block);
+					await seen(input(page, "title")).toHaveValue(title + " newer");
 				}
 				const notice =
 					"This was removed in the meantime. Save again to add it as a new one.";
