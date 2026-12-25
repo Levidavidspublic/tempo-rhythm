@@ -1,0 +1,218 @@
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { capabilities, type PlanStep } from "@/lib/harness/planner";
+import type { Proposal } from "@/lib/insforge/flow/contract";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { ProposalCard } from "./ProposalCard";
+import { Area, Button, Form, Select, To } from "./ui";
+
+/** What a team adds to a job. The team's own job has `team`, an agent's job has the rest. */
+export type TeamJob = {
+  team?: boolean;
+  parent?: string;
+  agent?: { n: number; handle: string; name: string; role: string };
+  /** The number of the one step that waits for a yes, and whether it waits now. */
+  asks?: number | null;
+  asking?: boolean;
+};
+type Job = TeamJob & {
+  id: string;
+  goal: string;
+  status: "waiting" | "running" | "stopped" | "paused" | "done";
+  version: number;
+  plan: PlanStep[];
+  completed: number;
+  limitation?: string | null;
+  pauseReason?: string | null;
+  deferred?: boolean;
+};
+type Room = { id: string; title: string; ready: boolean; agents: { name: string; role: string }[] };
+
+const teamWords = {
+  waiting: "Waiting for your yes",
+  running: "Two agents are working",
+  stopped: "Stopped",
+  paused: "Paused",
+  done: "Draft complete",
+};
+const agentWords = { waiting: "Not started", running: "Working", stopped: "Stopped", paused: "Paused", done: "Finished" };
+const words = (step?: PlanStep) => (typeof step === "string" ? step : step?.text);
+
+/** One goal for the two agents of a room. Every goal gets a key, so sending it again never makes a second team. */
+export function TeamForm({ start }: { start: (input: Record<string, unknown>) => Promise<unknown> }) {
+  const [rooms, setRooms] = useState<Room[]>();
+  const key = useRef("");
+  useEffect(() => {
+    let here = true;
+    callFlow<{ rooms: Room[] }>("jobs", "team_rooms").then(
+      (out) => here && setRooms(out.rooms),
+      () => {}
+    );
+    return () => {
+      here = false;
+    };
+  }, []);
+  if (!rooms) return null;
+  const ready = rooms.filter((room) => room.ready);
+  return (
+    <section className="team-form">
+      <h2>One goal, two agents</h2>
+      {ready.length === 0 ? (
+        <>
+          <p className="quiet">
+            Make a room with the Coach and the Conductor, and give each a different role. Then they can share a goal.
+          </p>
+          <To screen="rooms" />
+        </>
+      ) : (
+        <Form
+          clear
+          label="Plan it for two"
+          submit={(data) => {
+            key.current ||= crypto.randomUUID();
+            return start({
+              goal: data.get("teamGoal"),
+              room: data.get("room"),
+              key: key.current,
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            });
+          }}
+          after={() => {
+            key.current = "";
+          }}
+        >
+          <Area
+            label="What should they work on?"
+            rows={2}
+            name="teamGoal"
+            required
+            maxLength={500}
+            onChange={() => {
+              key.current = "";
+            }}
+          />
+          <Select
+            label="Which room?"
+            name="room"
+            items={Object.fromEntries(
+              ready.map(({ id, title, agents }) => [id, `${title}: ${agents.map((a) => `${a.name}, ${a.role}`).join(" and ")}`])
+            )}
+            onChange={() => {
+              key.current = "";
+            }}
+          />
+          <p className="quiet">Each agent gets its own part. Check the plan first: nothing starts before your yes.</p>
+        </Form>
+      )}
+    </section>
+  );
+}
+
+/** One team: who does what, the step that waits, and the draft of both. */
+export function JobTeam({
+  job,
+  jobs,
+  cards = [],
+  chosen,
+  target,
+  act,
+  refresh = () => {},
+}: {
+  job: Job;
+  /** Every job of the person. The two agents of this team are among them. */
+  jobs: Job[];
+  cards?: Proposal[];
+  /** The job another screen opened. An agent of this team opens the team. */
+  chosen?: string;
+  target?: RefObject<HTMLElement | null>;
+  act: (op: string, job: Job, more?: Record<string, unknown>) => void;
+  refresh?: () => void;
+}) {
+  const { status } = job;
+  const over = status === "done";
+  const parts = jobs
+    .filter((part) => part.parent === job.id)
+    .sort((a, b) => (a.agent?.n ?? 0) - (b.agent?.n ?? 0));
+  const here = !!chosen && [job, ...parts].some(({ id }) => id === chosen);
+  return (
+    <section className="job" aria-label={job.goal} ref={here ? target : undefined} tabIndex={here ? -1 : undefined}>
+      <div>
+        <output className="job-state">{teamWords[status]}</output>
+        <h2 dir="auto">{job.goal}</h2>
+        {status === "paused" && (
+          <p>
+            <bdi>{job.pauseReason || "I couldn’t put both parts together yet."}</bdi>
+          </p>
+        )}
+        {status === "stopped" && !job.deferred && (
+          <p>{job.pauseReason || "Both agents are stopped, so there is no draft."} Resume one to go on.</p>
+        )}
+      </div>
+      {status === "waiting" && <p>{capabilities}</p>}
+      <ul className="team">
+        {parts.map((part) => {
+          const { agent, plan, completed, asks, asking } = part;
+          const name = agent?.name ?? "Agent";
+          const detail = part.limitation?.replace(capabilities, "").trim();
+          const open = !over && status !== "waiting" && !job.deferred;
+          return (
+            <li key={part.id} aria-label={name}>
+              <p>
+                <strong>
+                  <bdi>{name}</bdi>, <bdi>{agent?.role}</bdi>
+                </strong>
+                <span className="quiet"> · {asking ? "Needs your yes" : agentWords[part.status]}</span>
+              </p>
+              <p dir="auto">{part.goal}</p>
+              {detail && <p className="quiet">{detail}</p>}
+              <ol>
+                {plan.map((step, i) => (
+                  <li key={i}>
+                    <bdi>{words(step)}</bdi>
+                    {i < completed && <strong> · Finished</strong>}
+                  </li>
+                ))}
+              </ol>
+              {asks && completed < asks && (
+                <p className="team-asks">
+                  {`${name} ${asking ? "needs your yes for" : "waits for your yes before"} step ${asks}: ${words(plan[asks - 1])}`}
+                </p>
+              )}
+              {part.status === "paused" && part.pauseReason && (
+                <p>
+                  <bdi>{part.pauseReason}</bdi>
+                </p>
+              )}
+              {open && asking && (
+                <Button className="primary" onClick={() => act("resume", part, { step: asks })}>
+                  Yes, do this step
+                </Button>
+              )}
+              {open && !asking && ["stopped", "paused"].includes(part.status) && (
+                <Button onClick={() => act("resume", part)}>{`Resume ${name}`}</Button>
+              )}
+              {open && ["running", "paused"].includes(part.status) && (
+                <Button onClick={() => act("stop", part)}>{`Stop ${name}`}</Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {status === "waiting" && (
+        <>
+          <Button className="primary" onClick={() => act("approve", job)}>
+            Approve plan
+          </Button>
+          <Button onClick={() => act("stop", job)}>Not now</Button>
+        </>
+      )}
+      {(status === "paused" || (status === "stopped" && job.deferred)) && (
+        <Button onClick={() => act("resume", job)}>{job.deferred ? "Review plan" : "Try again"}</Button>
+      )}
+      {cards
+        .filter((card) => card.from.id === job.id)
+        .map((card) => (
+          <ProposalCard key={card.id} proposal={card} area="jobs" onChange={refresh} />
+        ))}
+    </section>
+  );
+}

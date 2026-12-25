@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { JobTeam, TeamForm, type TeamJob } from "./JobTeam";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Empty, Field, Form, useFlow } from "./ui";
 
@@ -12,7 +13,7 @@ const labels = {
   paused: "Paused",
   done: "Draft complete",
 };
-type Job = {
+type Job = TeamJob & {
   id: string;
   goal: string;
   doneWhen: string | null;
@@ -154,6 +155,7 @@ function JobList() {
           </p>
         </Form>
       </section>
+      <TeamForm start={(input) => change("start", input)} />
       {offline && (
         <section>
           <p role="alert">I couldn’t refresh your jobs.</p>
@@ -163,6 +165,23 @@ function JobList() {
       {!offline && !jobs && <Empty>Looking for your jobs…</Empty>}
       {jobs?.length === 0 && <Empty>Your plans will appear here.</Empty>}
       {jobs?.map((job) => {
+        // An agent's job stands inside its team.
+        if (job.parent) return null;
+        if (job.team)
+          return (
+            <JobTeam
+              key={job.id}
+              job={job}
+              jobs={jobs}
+              cards={cards}
+              chosen={chosen}
+              target={target}
+              refresh={() => void refresh()}
+              act={(op, { id, version, status }, more) =>
+                run(() => change(op, { id, version, ...more }, status))
+              }
+            />
+          );
         const { id, version, status, plan, completed } = job;
         // Older plans only saved the specific warning.
         const detail = job.limitation?.startsWith(capabilities)
