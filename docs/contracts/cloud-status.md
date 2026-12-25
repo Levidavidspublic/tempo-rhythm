@@ -3,16 +3,17 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:27  STATE building
-CREDITS 42158 plan left (334 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:31  STATE building
+CREDITS 42079 plan left (413 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   building (Opus 5.6; Codex reviews)  from 10852ff1  try 1 of 3
   cloud/capture-small  507e4544 built (Codex gpt-6.3-astra), Opus 5.6 review running  try 1 of 3
-  cloud/guide          building (Codex gpt-6.3-astra; Opus reviews)  from 10852ff1  try 1 of 3
+  cloud/guide          e16c74ad built, fake model only (Codex gpt-6.3-astra), Opus 5.6 review running  try 1 of 3
   cloud/agents-b       building the smallest cut (Opus 5.6; Codex reviews)  report 86595f9a  try 1 of 3
   cloud/speed          waiting: starts from fix/tempo-fast-checks (4302ba04) once that is reviewed
 READY none
 NEEDS AMIT none
+NEEDS THE SUPERVISING CHAT  the guide with a real model: apps/web/lib/ai/provider.ts sends text only and is in no row here. May cloud/guide change it (an optional picture on a user message, nothing else), and which model that reads pictures may the link use inside its $5 a day? Until then the guide says "Not on yet" and goal 12 cannot pass
 UNKNOWN whether fix/tempo-fast-checks has its review PASS: tempo-status.md does not name it. The lead on the server, please write it there
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
@@ -20,6 +21,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:31 guide built at e16c74ad: 1 to 21 tests, guide walk 26 PASS 0 FAIL (the builder's own numbers), ten files, all in its row, no migration, no package. It reads one sample form with the fake model, nothing else yet. Opus review started
 12:27 capture-small built at 507e4544: capture tests 127 to 132, 19 browser tests, capture walk 66 PASS 0 FAIL (the builder's own numbers), six files, all in its row. Opus review started
 12:26 agents-b REPORT (86595f9a, docs/specs/tempo-wave/agents-b.md): the pieces work, but two agents never share one goal in parts and nothing joins their work: B1 to B5 and B7 PARTLY, B6 MISSING. Walk of jobs, rooms, updates 80 PASS, 146 tests pass
 12:26 DECISION agents-b: the smallest cut (one parent job, two child jobs, agents and roles from a room). The step that waits follows a fixed rule and is shown before the first yes. A needed yes and the end also reach the inbox, inside its limits
