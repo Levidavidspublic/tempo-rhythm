@@ -510,6 +510,50 @@
 .tf[data-tempo-flow] .rule-say[data-told="true"] > .rule-hint {
   visibility: hidden;
 }
+/* Over the visible page, in its own row between the header and the dock. So it is always whole and never behind a bar. */
+.tf[data-tempo-flow] .rule-float {
+  position: absolute;
+  z-index: 6;
+  grid-row: 2;
+  grid-column: 1;
+  inset: auto 18px 26px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.tf[data-tempo-flow] .rule-float[data-top="true"] {
+  inset-block: 12px auto;
+}
+.tf[data-tempo-flow] :is(.rule-pill, .rule-refused > p) {
+  max-width: 100%;
+  padding: 6px 16px;
+  border: 1px solid var(--tp-line-strong);
+  border-radius: 18px;
+  background: var(--tp-floating);
+  color: var(--tp-ink);
+  box-shadow: var(--tp-shadow-lift);
+  font: 600 1em / 1.4 var(--tp-font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+/* The day has its own pane here, 372 pixels wide and 18 from the edge. */
+@container today-page (min-width: 940px) {
+  .tf[data-tempo-flow] .rule-float {
+    inset-inline: auto 26px;
+    width: 356px;
+  }
+}
+.tf[data-tempo-flow] .rule-form {
+  display: grid;
+  gap: 8px;
+  max-width: calc(100vw - 36px);
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tf[data-tempo-flow] .rule-form h3 {
+  overflow-wrap: anywhere;
+}
 .tf[data-tempo-flow] .rule-told {
   font-size: 0.9em;
 }
