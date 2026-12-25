@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { coachWord } from "@/components/today/coach-word";
-import { DayRule, useOneColumn } from "@/components/today/DayRule";
+import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
 import { AboutDay } from "@/components/today/MoodPick";
 import type { RuleItem } from "@/components/today/rule";
 import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
@@ -90,7 +90,7 @@ const added = 10 * 60000;
 let shownFull = "";
 
 export function Today() {
-  const { rows, day, cal, run, mock, focus, uid, go, answers, update } = useFlow();
+  const { rows, day, cal, run, mock, focus, uid, go, update } = useFlow();
   const dates = words(cal.timeZone);
   const [opened] = useState(Date.now);
   const [hint, remember] = useState<{ day: string; taskId: string; text: string }>();
@@ -104,6 +104,7 @@ export function Today() {
   const [extra, showExtra] = useState(false);
   const [gone, letGo] = useState(false);
   const column = useOneColumn();
+  const phone = usePhone();
 
   const active = rows.tasks.slice().sort(ordered).filter(open);
   const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
@@ -157,9 +158,11 @@ export function Today() {
         task.checklist?.find((s) => !s.completed)?.text} />
   );
   const isNext = full || !small ? next : (target ?? undefined);
+  const timed = focus && !focus.stopped ? rows.tasks.find((t) => t._id === focus.taskId) : undefined;
+  const running = focus && !focus.stopped && (!timed || open(timed)) ? (timed?.title ?? focus.label ?? undefined) : undefined;
   const word = coachWord({
-    now: Date.now(), time: dates.time, small: !!small && !full, mood: state?.plan.mood ?? null,
-    done: three.length > 0 && !three.some(open) ? finished.length : 0, focused: !!focus && !focus.stopped && focus.taskId === isNext?._id,
+    short: phone, running, now: Date.now(), time: dates.time, small: !!small && !full, mood: state?.plan.mood ?? null,
+    done: three.length > 0 && !three.some(open) ? finished.length : 0,
     next: isNext && {
       id: isNext._id, title: isNext.title, priority: isNext.priority, status: isNext.status,
       picked: top.includes(isNext._id), dueAt: isNext.dueAt, minutes: isNext.timeEstimate,
@@ -198,9 +201,11 @@ export function Today() {
 
   // On a small day, what came in is said in words. The rest of the day waits behind one press.
   const quiet = !mock && !!small && !full;
-  const fromCoach = useMessage(quiet);
-  const nags = rows.nags.filter((n) =>
-    n.enabled && n.phrases?.some((p) => p.status === "accepted") && (answers[n._id]?.until ?? 0) <= Date.now()).length;
+  const waiting = useMessage();
+  const opens = waiting.coach || waiting.reminder;
+  useEffect(() => {
+    if (!opens) showMessage(false);
+  }, [opens]);
   const arrived = current.filter((t) => t.createdAt > opened - added && t._id !== first?.id);
 
   if (loading)
@@ -216,11 +221,11 @@ export function Today() {
         {mood}
         <CoachSays resting={!first}>{word}</CoachSays>
         {steps(first && step(target ?? { _id: first.id }))}
-        {(fromCoach || nags > 0 || arrived.length > 0) && (
+        {(opens || arrived.length > 0) && (
           <div className="line today-waiting">
-            {(fromCoach || nags > 0) && (
+            {opens && (
               <Button className="link" aria-expanded={message} onClick={() => showMessage(!message)}>
-                {fromCoach ? "The coach left you a message" : "A reminder is waiting"}
+                {waiting.coach ? "The coach left you a message" : "A reminder is waiting"}
               </Button>
             )}
             {arrived.length > 0 && (
@@ -230,7 +235,7 @@ export function Today() {
             )}
           </div>
         )}
-        {message && <Reminders />}
+        <div ref={waiting.ref} className="today-message" hidden={!message || !opens}><Reminders /></div>
         {extra && <ul className="today-list">{arrived.map((t) => <TaskLine key={t._id} task={t} />)}</ul>}
         <p className="quiet today-whole">
           Everything else is still here.{" "}

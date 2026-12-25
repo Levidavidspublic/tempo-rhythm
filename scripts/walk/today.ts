@@ -50,6 +50,24 @@ async function drag(page: Page, title: string, halves = 1, out = false) {
   await page.mouse.up();
 }
 
+/** A finger that takes the handle of a block, goes down the rule, and lets go somewhere else. */
+async function fingerDrag(page: Page, title: string, to: { x?: number; y: number }) {
+  const handle = page.getByRole("button", { name: "Move " + title, exact: true });
+  await page.locator(ready).waitFor();
+  await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const box = await handle.boundingBox();
+  assert(box);
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: { x: number; y: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await touch("touchStart", { x, y });
+  await touch("touchMove", { x, y: y + 12 });
+  await touch("touchMove", { x: to.x ?? x, y: to.y });
+  await touch("touchEnd");
+  await cdp.detach();
+}
+
 const feeling = (page: Page) => page.getByRole("button", { name: /^(Feeling .*|How are you feeling\?)$/ });
 /** Opens "How are you feeling?" and presses one of its five words. */
 async function feel(page: Page, word: string) {
@@ -1043,6 +1061,33 @@ export const steps: AreaStep[] = [
       await expect(page.getByText("Not moved. You let go outside the day.", { exact: true })).toBeVisible();
       assert.deepEqual({ ...(await saved(lunch)) }, { ...before });
       await honest(lunch, at, 35);
+      // The rule goes on behind the bar and below the window. What cannot be seen there moves nothing.
+      const moves: string[] = [];
+      const count = (r: { url(): string; postData(): string | null }) => {
+        if (r.url().endsWith("/api/flow/today") && r.postData()?.includes('"move"')) moves.push(r.url());
+      };
+      page.on("request", count);
+      const view = page.viewportSize()!;
+      const places: { x?: number; y: number }[] = [{ y: view.height + 8 }];
+      if (width === 390) {
+        const bar = await page.getByRole("button", { name: "More", exact: true }).last().boundingBox();
+        assert(bar);
+        places.push({ x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 });
+        // The coach's word is at most two lines, so the day begins on the first screen.
+        const lines = await page.locator(".coach-says p").evaluate((el) => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight));
+        assert(lines < 2.1, "coach's word has " + lines + " lines");
+      }
+      for (const place of places) {
+        await page.reload();
+        await row.waitFor();
+        await fingerDrag(page, "Lunch" + width, place);
+        await expect(page.getByText("Not moved. You let go outside the day.", { exact: true })).toBeVisible();
+        await page.locator(ready).waitFor();
+        assert.deepEqual({ ...(await saved(lunch)) }, { ...before });
+        await honest(lunch, at, 35);
+      }
+      page.off("request", count);
+      assert.deepEqual(moves, []);
       // Three things at one moment: two with a name, one behind "+1 more" with the same actions.
       const more = page.getByRole("button", { name: "+1 more at this time", exact: true });
       const hidden = (await more.getAttribute("data-more"))!;
@@ -1114,7 +1159,20 @@ export const steps: AreaStep[] = [
       await rows`update time_blocks set ends_at_ms=${now + 1800000} where id=${block.id}`;
       await reload();
       await line.click();
-      await expect(page.locator(".reach-card").getByText(body, { exact: true })).toBeVisible();
+      const card = page.locator(".reach-card").getByText(body, { exact: true });
+      await expect(card).toBeVisible();
+      // Answered somewhere else while this page stays open: the line opens the message or is gone, never an empty place.
+      assert.equal((await api("reach", "answer", { id: message.id, action: "skip" })).status, 200);
+      assert.equal((await rows`select state from coach_outreach where id=${message.id}`)[0].state, "skipped");
+      await line.click();
+      await expect(card).toBeHidden();
+      await line.click();
+      await expect(card).toBeVisible();
+      const look = inbox();
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      assert.equal((await look).status(), 200);
+      await expect(line).toHaveCount(0);
+      await expect(page.locator(".today-message")).toBeHidden();
       await feel(page, "Good");
       await page.locator(ready).waitFor();
       await rows`update coach_outreach set state='opened' where id=${message.id}`;

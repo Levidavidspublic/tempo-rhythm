@@ -1,45 +1,38 @@
 import { useEffect, useState } from "react";
-import { callFlow } from "@/lib/insforge/flow/operations";
-import type { ReachItem } from "@/lib/reach/types";
-import { reachFocus } from "../flow/Reach";
-import { useFlow } from "../flow/ui";
+
+const HOUR = 3600000;
+const nothing = { coach: false, reminder: false, until: 0 };
 
 /**
- * Whether the coach left a message that opens when it is asked for. Only looks, and only when `on`.
- * `reachFocus` picks the message on the card too, so the line never promises one that is not there.
+ * What waits in the message card of a small day. The card is always on the page, folded away, and the line above
+ * it is made from the card itself. So there is one list, and the line cannot promise what the card does not have.
+ * `Reminders` reads its list again every minute and when the time of a block is over.
  */
-export function useMessage(on: boolean) {
-  const { rows } = useFlow();
-  const [items, set] = useState<ReachItem[]>([]);
+export function useMessage() {
+  const [card, ref] = useState<HTMLElement | null>(null);
+  const [seen, set] = useState(nothing);
   const [, again] = useState(0);
-  const { waiting } = reachFocus(on ? items : [], Date.now());
-  // A call to begin something is over when that thing is over.
-  const ends = waiting?.kind === "start" ? (waiting as { endsAtMs?: number }).endsAtMs : undefined;
   useEffect(() => {
-    if (typeof ends !== "number") return;
-    const timer = setTimeout(() => again((n) => n + 1), Math.max(0, ends - Date.now()) + 20);
-    return () => clearTimeout(timer);
-  }, [ends]);
-  useEffect(() => {
-    // Every write makes new rows, so an answer is seen at once.
-    if (!on || !rows.tasks) return;
-    let active = true;
+    if (!card) return set(nothing);
     const look = () => {
-      if (document.visibilityState !== "visible") return;
-      callFlow<{ items: ReachItem[] }>("reach", "inbox")
-        .then(({ items }) => {
-          if (active) set(items);
-        })
-        .catch(() => {});
+      const sent = card.querySelector(".reach-said") && card.querySelector("time")?.dateTime;
+      const next = {
+        coach: !!sent,
+        reminder: !!card.querySelector(":scope > section"),
+        until: sent ? Date.parse(sent) + 18 * HOUR : 0,
+      };
+      set((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     };
     look();
-    const timer = setInterval(look, 60000);
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      active = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", look);
-    };
-  }, [on, rows.tasks]);
-  return !!waiting;
+    const watch = new MutationObserver(look);
+    watch.observe(card, { childList: true, subtree: true, attributeFilter: ["datetime"] });
+    return () => watch.disconnect();
+  }, [card]);
+  useEffect(() => {
+    if (!seen.until) return;
+    // After 18 hours a message is only in Notifications. Drawing the page again takes it off the card.
+    const timer = setTimeout(() => again((n) => n + 1), Math.max(0, seen.until - Date.now()) + 20);
+    return () => clearTimeout(timer);
+  }, [seen.until]);
+  return { ref, coach: seen.coach, reminder: seen.reminder };
 }

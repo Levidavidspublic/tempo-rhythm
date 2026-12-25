@@ -10,7 +10,7 @@ import { type Part, ruleDay, type RuleItem } from "./rule";
 
 type Cal = ReturnType<typeof calendar>;
 type Move = (item: RuleItem, startsAtMs: number) => Promise<unknown>;
-type Told = "moved" | "stale" | "back" | null;
+type Told = "moved" | "stale" | "back" | "kept" | null;
 
 const MINUTE = 60000;
 /** A length of the rule. It grows with the text. */
@@ -33,15 +33,19 @@ function useClock() {
   return now;
 }
 
-const narrow = "(max-width: 1179px)";
-const watch = (change: () => void) => {
-  const media = matchMedia(narrow);
-  media.addEventListener("change", change);
-  return () => media.removeEventListener("change", change);
+/** Follows the width of the window. */
+const under = (width: string) => {
+  const media = `(max-width: ${width})`;
+  const watch = (change: () => void) => {
+    const list = matchMedia(media);
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  };
+  return () => useSyncExternalStore(watch, () => matchMedia(media).matches, () => false);
 };
 /** One column: a phone, a tablet, or a small window. */
-export const useOneColumn = () =>
-  useSyncExternalStore(watch, () => matchMedia(narrow).matches, () => false);
+export const useOneColumn = under("1179px");
+export const usePhone = under("640px");
 
 /**
  * Whether a name can be read on a card of half the width: each word whole, and all lines on the card.
@@ -130,23 +134,31 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
 }) {
   const { run } = useFlow();
   const handle = useRef<HTMLButtonElement>(null);
-  const origin = useRef<number | null>(null);
+  /** The pointer that drags, and how far under the top of its rule it took hold. */
+  const drag = useRef<{ id: number; grip: number; stop: () => void } | null>(null);
+  useEffect(() => () => drag.current?.stop(), []);
   const [editing, edit] = useState(false);
   function minutesOf(y: number) {
     const part = handle.current?.closest<HTMLElement>("[data-rule]");
-    if (origin.current === null) return 0;
-    if (!part) return 0;
+    if (!drag.current || !part) return 0;
     const hour = (part.offsetHeight / Number(part.dataset.long)) * Number(part.dataset.hour);
-    return Math.round(((y - origin.current) / hour) * 4) * 15;
+    return Math.round(((y - part.getBoundingClientRect().top - drag.current.grip) / hour) * 4) * 15;
   }
-  /** Only a hand on the rule itself moves something. */
+  /** Only where the rule can be seen under the hand something moves: not behind a bar, a sheet or a notice, not past the window. */
   function outside(x: number, y: number) {
-    const day = handle.current?.closest(".rule-day");
-    const places = [day, handle.current?.closest(".rule-parts")];
-    return places.some((place) => {
-      const box = place?.getBoundingClientRect();
-      return box && (x < box.left || x > box.right || y < box.top || y > box.bottom);
-    });
+    const inside = (box: { left: number; right: number; top: number; bottom: number }) =>
+      x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+    const rule = handle.current?.closest(".rule-parts");
+    if (!rule || !inside(rule.getBoundingClientRect())) return true;
+    // What the screen shows is less than the window while it is zoomed or a keyboard is open.
+    const view = window.visualViewport;
+    if (view && !inside({
+      left: view.offsetLeft, right: view.offsetLeft + view.width, top: view.offsetTop, bottom: view.offsetTop + view.height,
+    })) return true;
+    // This looks at the place itself, so it does not matter that the handle holds the pointer.
+    if (!rule.contains(document.elementFromPoint(x, y))) return true;
+    // A notice lets presses through, so the look above does not find it.
+    return [...document.querySelectorAll(".tf .saved, [data-sonner-toast]")].some((el) => inside(el.getBoundingClientRect()));
   }
   const send = (start: number) =>
     move(item, start).catch((error) => {
@@ -158,9 +170,26 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
     edit(false);
     report("moved");
   }
+  function release() {
+    drag.current?.stop();
+    drag.current = null;
+  }
+  /** The drag was broken off: by Escape, a second finger, a call, another window. Nothing is written. */
   function cancel() {
-    origin.current = null;
+    if (!drag.current) return;
+    release();
     lift(0);
+    report("kept");
+  }
+  function hold(id: number, y: number) {
+    release();
+    const listen = new AbortController();
+    const options = { capture: true, signal: listen.signal };
+    window.addEventListener("pointerdown", (e) => e.pointerId !== id && cancel(), options);
+    window.addEventListener("blur", (e) => e.target === window && cancel(), options);
+    document.addEventListener("visibilitychange", cancel, options);
+    const top = handle.current?.closest("[data-rule]")?.getBoundingClientRect().top ?? 0;
+    drag.current = { id, grip: y - top, stop: () => listen.abort() };
   }
   return (
     <Popover open={editing} onOpenChange={edit}>
@@ -173,20 +202,21 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
           onPointerDown={(e) => {
             if (listed || !e.isPrimary || e.button !== 0) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            origin.current = e.clientY;
+            hold(e.pointerId, e.clientY);
           }}
           onPointerMove={(e) => {
-            if (origin.current !== null && e.isPrimary) lift(outside(e.clientX, e.clientY) ? 0 : minutesOf(e.clientY));
+            if (drag.current?.id === e.pointerId) lift(outside(e.clientX, e.clientY) ? 0 : minutesOf(e.clientY));
           }}
           onPointerCancel={cancel}
+          onLostPointerCapture={cancel}
           onKeyDown={(e) => {
-            if (e.key === "Escape" && origin.current !== null) cancel();
+            if (e.key === "Escape") cancel();
           }}
           onPointerUp={(e) => {
-            if (origin.current === null || !e.isPrimary) return;
+            if (drag.current?.id !== e.pointerId) return;
             const out = outside(e.clientX, e.clientY);
             const minutes = out ? 0 : minutesOf(e.clientY);
-            origin.current = null;
+            release();
             if (minutes) {
               let sent = false;
               run(() => {
@@ -194,12 +224,16 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
                 return send(item.start + minutes * MINUTE);
               }, finish);
               // Something else is being saved, so this did not go out.
-              if (!sent) lift(0);
+              if (!sent) {
+                lift(0);
+                report("kept");
+              }
             } else if (out) {
               lift(0);
               report("back");
             } else {
               lift(0);
+              report(null);
               edit(!editing);
             }
           }}
@@ -297,10 +331,8 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
           item={item}
           cal={cal}
           move={move}
-          lift={(m) => {
-            if (m) report(null);
-            lift({ rows, minutes: m });
-          }}
+          // The last sentence above the rule stays until the hand lets go, so the rule stands still under it.
+          lift={(m) => lift({ rows, minutes: m })}
           report={report}
           listed={listed}
         />
@@ -456,6 +488,7 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
       )}
       {told === "moved" && !failure && <output>Time moved.</output>}
       {told === "back" && <output>Not moved. You let go outside the day.</output>}
+      {told === "kept" && <output>Not moved.</output>}
       {!split && before}
       <div className="rule-parts" ref={places}>
         {parts.map((part) => (

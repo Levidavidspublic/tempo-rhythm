@@ -302,6 +302,10 @@
   flex: 1 0 100%;
   min-width: 0;
 }
+.tf[data-tempo-flow] .today-message:not([hidden]) {
+  display: grid;
+  gap: var(--tp-space-4);
+}
 /* Quick add is one line to write on. Its label is above the edge of the line: heard, not seen. */
 .tf[data-tempo-flow] .today-main > form.line {
   align-items: center;

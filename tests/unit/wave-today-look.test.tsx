@@ -200,7 +200,7 @@ describe("the coach's word", () => {
     ["one done", { done: 1, next: undefined }, /^You did it\. .*because/],
     ["two done", { done: 2, next: undefined }, /^You finished two things\. .*because/],
     ["many done", { done: 9, next: undefined }, /^You finished 9 things\. .*because/],
-    ["the timer", { focused: true }, /are on “Send Maya the invoice” now/],
+    ["the timer", { running: "Send Maya the invoice" }, /are on “Send Maya the invoice” now/],
     ["nothing", { next: undefined }, /What’s one small step\?/],
   ];
   for (const [name, more, expected] of scenes)
@@ -210,6 +210,38 @@ describe("the coach's word", () => {
       expect(word.split(/(?<=[.?!])\s+/).length).toBeLessThanOrEqual(2);
       expect(word).not.toMatch(/overdue|\blate\b|behind|fail|should have|must/i);
     });
+  test("on a phone every sentence is at most two lines long", () => {
+    const long = "A very long name of a thing that nobody can read at one glance";
+    for (const title of ["Tea", "Send Maya the invoice", long])
+      for (const [name, more] of scenes) {
+        const next = more.next === undefined && "next" in more ? undefined : { ...base.next!, ...more.next, title };
+        for (const extra of [{}, { status: "in_progress" }, { timed: true, dueAt: at("14:00") }, { priority: "high" }]) {
+          const word = say({
+            ...more, short: true, next: next && { ...next, ...extra }, ...(more.running && { running: title }),
+            time: () => "12:45 PM", items: (more.items ?? []).map((i) => ({ ...i, title })),
+          });
+          expect([name, word, word.length <= 62]).toEqual([name, word, true]);
+          expect(word.split(/(?<=[.?!])\s+/).length).toBeLessThanOrEqual(2);
+        }
+      }
+  });
+  test("what already runs is named, and nothing is started beside it", () => {
+    const other = { items: [item("Lunch", "10:00", "10:30")] };
+    for (const short of [false, true]) {
+      const cases: [Partial<WordInput>, string][] = [
+        [{ running: "Water the plants" }, "Water the plants"], [{ running: "Water the plants", ...other }, "Water the plants"],
+        [{ running: "Water the plants", small: true, mood: 1 }, "Water the plants"], [other, "Lunch"],
+        [{ ...other, idea: { title: "Tape", start: at("14:00"), why: null }, next: undefined }, "Lunch"],
+        [{ next: { ...base.next!, status: "in_progress" } }, "Send Maya the invoice"],
+        [{ next: { ...base.next!, status: "in_progress" }, small: true, mood: 1 }, "Send Maya the invoice"],
+      ];
+      for (const [more, name] of cases) {
+        const word = say({ ...more, short });
+        expect(word).toContain(name);
+        expect(word).not.toMatch(/\bstart\b|\bbegin\b/i);
+      }
+    }
+  });
   test("each reason comes from what is known, and a long title is cut at a whole sign", () => {
     const why = (next: object) => say({ next: { ...base.next!, ...next } });
     expect(why({ status: "in_progress" })).toContain("because you already began it");
@@ -307,7 +339,8 @@ const fixture = `
         }
       }
       if (u.endsWith("/coach")) return J({ firstStep: "Find the envelope.", minutes: 1 });
-      if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach ? reach.map((r, i) => ({ id: "r" + i, state: "sent", dueAt: r.sentAt, targetId: null, ...r })) : window.state.message ? [{ id: "r", kind: "morning", body: "Good morning.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: null }] : [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
+      if (u.endsWith("/habits")) return J({ day, items: empty ? [] : [{ id: "h", version: 1, name: "Walk", cadence: "daily", amount: null, unit: null, part: null, days: null, after: null, history: {} }], removed: [], keep: null, seen: null, mood: null, blocks: [] });
+      if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach ? (window.state.reach ?? reach).map((r, i) => ({ id: "r" + i, state: "sent", dueAt: r.sentAt, targetId: null, ...r })) : window.state.message ? [{ id: "r", kind: "morning", body: "Good morning.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: null }] : [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
       return J({});
     };
     // What is saved, on the person's clock.
@@ -743,6 +776,129 @@ describe("Today on the screen", () => {
       await close();
     }, 60000);
   }
+
+  for (const width of [1280, 390])
+    test(`the line and the card go together while the page stays open at ${width}`, async () => {
+      const now = Date.parse("2026-12-27T10:12:00+02:00");
+      const morning = { kind: "morning", body: "Good morning, Dana.", sentAt: now - 60000 };
+      const running = { ...morning, kind: "start", startsAtMs: now, startDueMs: now, endsAtMs: now + 20000 };
+      const old = { ...morning, sentAt: now - 18 * 3600000 + 20000 };
+      await Promise.all([[morning, "elsewhere"], [running, "over"], [old, "old"]].flatMap(([one, how]) => [true, false].map(async (opened) => {
+        const { page, button, close } = await show({ mood: 1, reach: [one] }, width);
+        const line = button("The coach left you a message");
+        const card = page.locator(".reach-said");
+        await line.click();
+        await seen(card).toBeVisible();
+        if (!opened) await line.click();
+        if (how === "elsewhere") {
+          // A second client answers. Until the next look the line still opens the message, never an empty place.
+          await page.evaluate(() => { (window as Win).state.reach = []; });
+          if (!opened) {
+            await line.click();
+            await seen(card).toBeVisible();
+            await line.click();
+          }
+          await page.clock.runFor(61000);
+        } else await page.clock.runFor(20100);
+        await seen(line).toHaveCount(0);
+        await seen(card).toHaveCount(0);
+        // A new message later comes closed: the open state went with the old one.
+        await page.evaluate((next) => { (window as Win).state.reach = [next]; }, { ...morning, body: "One more thing.", sentAt: now });
+        await page.clock.runFor(61000);
+        await seen(line).toHaveAttribute("aria-expanded", "false");
+        await seen(card).toBeHidden();
+        await line.click();
+        await seen(page.getByText("One more thing.")).toBeVisible();
+        await close();
+      })));
+    }, 90000);
+
+  test("a finger that lets go where the rule cannot be seen moves nothing at 390", async () => {
+    const places = ["More", "below the window", "the coach button", "a sheet", "a notice", "left"] as const;
+    const breaks = ["a call", "a second finger", "another window"] as const;
+    await Promise.all([...places, ...breaks].map(async (how) => {
+      // A long day, so the rule goes on behind the bar and below the window.
+      const { page, ready, close } = await show({ more: [["Dinner", "18:30", 60], ["Late", "22:45", 45]] }, 390);
+      await card(page, "Lunch").waitFor();
+      const before = await honest(page, "Lunch", "12:30-13:30");
+      const handle = page.getByRole("button", { name: "Move Lunch", exact: true });
+      const middle = async () => {
+        await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        const box = (await handle.boundingBox())!;
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const { x, y } = await middle();
+      const more = (await page.getByRole("button", { name: "More", exact: true }).last().boundingBox())!;
+      const cover = async (tag: string, style: string) => page.evaluate(([tag, style]) => {
+        const el = document.createElement(tag); el.className = tag === "output" ? "saved" : ""; el.textContent = "Coach"; el.style.cssText = style;
+        document.querySelector(".tf")!.append(el);
+      }, [tag, style]);
+      let to = { x, y: y + 60 };
+      if (how === "More") to = { x: more.x + more.width / 2, y: more.y + more.height / 2 };
+      if (how === "below the window") to = { x, y: 852 };
+      if (how === "the coach button") to = { x, y: y + 98 };
+      if (how === "left") to = { x: 3, y: y + 60 };
+      if (how === "the coach button") await cover("button", `position:fixed;z-index:9;left:${x - 28}px;top:${y + 70}px;width:56px;height:56px`);
+      if (how === "a sheet") await cover("div", "position:fixed;z-index:9;inset:50% 0 0 0;background:#fff");
+      if (how === "a notice") await cover("output", `position:fixed;translate:none;inset:${y + 40}px auto auto ${x - 60}px;width:90px;height:44px`);
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: string, ...touchPoints: { x: number; y: number; id: number }[]) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints });
+      await touch("touchStart", { x, y, id: 1 });
+      await touch("touchMove", { x, y: y + 12, id: 1 });
+      await touch("touchMove", { x, y: y + 30, id: 1 });
+      if (how !== "a sheet") await seen(card(page, "Lunch"), how).toHaveAttribute("data-lifted", "true");
+      if (how === "a second finger") {
+        await touch("touchStart", { x, y: y + 30, id: 1 }, { x: 150, y: 300, id: 2 });
+        await touch("touchEnd", { x, y: y + 30, id: 1 });
+      }
+      if (how === "another window") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      if (how === "a call") await touch("touchCancel");
+      else {
+        await touch("touchMove", { ...to, id: 1 });
+        await touch("touchEnd");
+      }
+      const said = (breaks as readonly string[]).includes(how) ? "Not moved." : "Not moved. You let go outside the day.";
+      await seen(page.locator(".rule-day output")).toHaveText(said);
+      await ready();
+      expect([how, await page.evaluate(() => (window as Win).moves)]).toEqual([how, undefined]);
+      expect(await honest(page, "Lunch", "12:30-13:30")).toBeCloseTo(before, 0);
+      // The same finger, let go on the rule: that is still a move.
+      if (how === "More") {
+        const { x: fx, y: fy } = await middle();
+        await touch("touchStart", { x: fx, y: fy, id: 1 });
+        await touch("touchMove", { x: fx, y: fy + 20, id: 1 });
+        await touch("touchMove", { x: fx, y: fy + 36, id: 1 });
+        await touch("touchEnd");
+        await seen(page.getByText("Time moved.", { exact: true })).toBeVisible();
+        await honest(page, "Lunch", "13:00-14:00");
+      }
+      await close();
+    }));
+  }, 90000);
+
+  for (const width of [1280, 390])
+    test(`the rule stands still while something is dragged at ${width}`, async () => {
+      const { page, ready, close } = await show({}, width);
+      await card(page, "Lunch").waitFor();
+      const first = await hold(page, "Lunch");
+      await page.mouse.move(4, first.y + 20, { steps: 3 });
+      await page.mouse.up();
+      await seen(page.getByText(/^Not moved/)).toBeVisible();
+      const top = async () => (await page.locator(".rule-parts").boundingBox())!.y;
+      const { x, y, hour } = await hold(page, "Lunch");
+      const before = await top();
+      await page.mouse.move(x, y + hour / 2, { steps: 5 });
+      await seen(card(page, "Lunch")).toHaveAttribute("data-lifted", "true");
+      expect(await top()).toBe(before);
+      await seen(page.getByText(/^Not moved/)).toBeVisible();
+      // Just above the rule is still outside.
+      await page.mouse.move(x, before - 4, { steps: 5 });
+      await page.mouse.up();
+      await ready();
+      expect(await page.evaluate(() => (window as Win).moves)).toBeUndefined();
+      await honest(page, "Lunch", "12:30-13:30");
+      await close();
+    }, 60000);
 
   for (const width of [1280, 390, 320])
     test(`things at the same time keep a name that can be read at ${width}`, async () => {
