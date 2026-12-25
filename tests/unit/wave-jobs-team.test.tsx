@@ -192,7 +192,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     await both(clock + 15 * minute);
     expect((await told(one)).map((x) => x.kind)).toEqual(["start", "working"]);
     expect((await told(id)).map((x) => x.kind)).toEqual(["start"]);
-    expect((await told(id))[0].body).toBe(`Conductor and Coach started on “${goals[1]}”.`);
+    expect((await told(id))[0].body).toBe(`Work on “${goals[1]}” started.`);
     expect(await inbox()).toHaveLength(0);
     clock += 15 * minute;
     await tick();
@@ -398,7 +398,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     expect(await drafts(id)).toHaveLength(0);
     expect((await row(id)).pause_reason).toBe("Both agents are stopped, so there is no draft. What they finished is saved.");
     await say();
-    expect((await told(id)).at(-1)!.body).toBe(`Both agents on “${goals[0]}” are stopped, so there is no draft. What they finished is saved.`);
+    expect((await told(id)).at(-1)!.body).toBe(`Work on “${goals[0]}” stopped, without a draft. What was finished is saved.`);
     expect(await code(change("resume", id))).toBe("conflict");
     await change("resume", one);
     expect(await states(id)).toEqual(["running", "running 1", "stopped 1"]);
@@ -989,34 +989,44 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       return agents.find((x) => x.who.id === id)!.last.body;
     };
     const saved = async () => (await told(id)).at(-1)!.body;
+    const G = `“${goals[0]}”`;
     await say();
-    expect([await line(), await saved()]).toEqual(Array(2).fill(`Conductor and Coach started on “${goals[0]}”.`));
+    expect([await line(), await saved()]).toEqual([`Conductor and Coach work on ${G}.`, `Work on ${G} started.`]);
     await tick();
-    // The coach waits now. The page says who works, though no new line is saved for the team.
-    expect(await line()).toBe(`Conductor started on “${goals[0]}”.`);
+    expect(await line()).toBe(`Conductor works on ${G}.`);
     await change("stop", one);
-    expect(await line()).toBe(`Coach waits for your yes for “${goals[0]}”.`);
+    expect(await line()).toBe(`Coach waits for your yes for ${G}.`);
     await change("stop", two);
     await say();
-    expect(await line()).toBe(`Both agents on “${goals[0]}” are stopped, so there is no draft. What they finished is saved.`);
-    // The case of the review: one stopped, the other goes on, and that means that it asks again.
+    expect([await line(), await saved()]).toEqual(Array(2).fill(`Work on ${G} stopped, without a draft. What was finished is saved.`));
+    // One goes on, and that means that it asks again. The page knows it before the next tick.
     await change("resume", two);
+    expect(await line()).toBe(`Coach waits for your yes for ${G}.`);
     await say();
     expect((await row(two)).status).toBe("paused");
-    expect([await line(), await saved()]).toEqual(Array(2).fill(`Coach waits for your yes for “${goals[0]}”.`));
+    expect([await line(), await saved()]).toEqual([`Coach waits for your yes for ${G}.`, `Work on ${G} went on.`]);
+    // The case of the review: it gets its yes, and one more tick says nothing that is not true.
     await change("resume", two, { step: 2 });
-    expect(await line()).toBe(`Coach went on with “${goals[0]}”.`);
+    expect([await line(), await saved()]).toEqual([`Coach works on ${G}.`, `Work on ${G} went on.`]);
+    await say();
+    expect([await line(), await saved()]).toEqual([`Coach works on ${G}.`, `Work on ${G} went on.`]);
     await change("resume", one);
-    expect(await line()).toBe(`Conductor and Coach went on with “${goals[0]}”.`);
+    expect(await line()).toBe(`Conductor and Coach work on ${G}.`);
     // Both wait: one for its yes, one because its step failed.
     await db`update public.harness_runs set status = 'paused' where id in (${one}, ${two})`;
-    expect(await line()).toBe(`Conductor and Coach wait for your yes for “${goals[0]}”.`);
-    await db`update public.harness_runs set status = 'running' where id in (${one}, ${two})`;
-    for (let i = 0; i < 2 && (await row(id)).status !== "done"; i++) {
-      await tick();
-      if ((await pair(id)).every((x) => x.status === "done") && (await row(id)).status === "running") expect(await line()).toBe(`I am putting both parts of “${goals[0]}” together.`);
-    }
-    for (const { body } of await told(id)) expect(body).not.toMatch(/Tempo/);
+    expect(await line()).toBe(`Conductor and Coach wait for your yes for ${G}.`);
+    // Both are done, and the join does not work at first.
+    await db`update public.harness_runs set status = 'done', lease = null where id in (${one}, ${two})`;
+    await db`update public.harness_runs set lease_until = null where id = ${id}`;
+    expect(await line()).toBe(`I am putting both parts of ${G} together.`);
+    await db`update public.harness_runs set status = 'paused', version = version + 1 where id = ${id}`;
+    await say();
+    expect(await saved()).toBe(`Putting both parts of ${G} together did not work. Open the job to try again.`);
+    await change("resume", id);
+    expect(await line()).toBe(`I am putting both parts of ${G} together.`);
+    await say();
+    expect(await saved()).toBe(`Work on ${G} went on.`);
+    for (const { body } of await told(id)) expect(body).not.toMatch(/Tempo|Conductor|Coach|agent|waits?\b|yes/);
   });
 
   test("a deleted person takes the team, the plan under way and the messages along", async () => {
@@ -1194,18 +1204,20 @@ test("a start answers within 60 seconds in all, from its first line, with few ca
     () => 50,
   ])
     // The slow call may also be the last one, whichever that is.
-    for (let slow = 1; slow < 45; slow++) {
-      let [time, calls] = [1_000, 0];
+    // A busy server also wakes up late from a pause.
+    for (const late of [0, 300, 800]) for (let slow = 1; slow < 45; slow++) {
+      let [time, calls, last] = [1_000, 0, 0];
       try {
         Date.now = () => time;
-        globalThis.setTimeout = ((work: () => void, ms = 0) => { time += ms; queueMicrotask(work); return 0; }) as never;
-        const db: Rpc = async () => { calls++; time += calls === slow ? slowest : long(calls); return { busy: true }; };
+        globalThis.setTimeout = ((work: () => void, ms = 0) => { time += ms + late; queueMicrotask(work); return 0; }) as never;
+        const db: Rpc = async () => { calls++; last = time - 1_000; time += calls === slow ? slowest : long(calls); return { busy: true }; };
         const got = await jobs({ u: A, op: "start", input: { goal: "Go", room: keyOf("room"), key: keyOf("wait") }, db }).then(() => "ok", (error) => error.code);
         expect(got).toBe("rate-limit");
       } finally {
         Date.now = real.now;
         globalThis.setTimeout = real.timer;
       }
+      expect(last).toBeLessThanOrEqual(48_000);
       expect(time - 1_000).toBeLessThanOrEqual(60_000);
       expect(calls).toBeLessThan(40);
     }
@@ -1225,7 +1237,7 @@ test("who waits for the plan of another start waits a minute at most, with few c
     globalThis.setTimeout = real.timer;
   }
   expect(time).toBeLessThanOrEqual(60_000);
-  // The last ten seconds are kept for one more slow call.
+  // The last twelve seconds are kept for one more slow call.
   expect(time).toBeGreaterThan(45_000);
   expect(calls).toBeLessThan(40);
 });
@@ -1254,38 +1266,50 @@ test("the draft keeps every word, and a title like ours says whose it is", () =>
         const body = `Fine text.\n\n${line}${under}\n\nThe end.`;
         expect(below(body)).toBe(body.replace(line, () => line + note));
       }
-  // A link or a picture is the text that a person sees, in Markdown and in HTML.
-  for (const title of ["Who made what", "What is missing", "מי עשה מה", "מה חסר"])
+  // A title may be a link, may have other words behind it, and may be written with entities of any length.
+  for (const title of ["Who made what", "What is missing", "מי עשה מה", "מה חסר"]) {
+    const [first, rest] = [title.codePointAt(0)!, title.slice(1)];
     for (const text of [
       `[${title}](#credits)`, `[${title}](<#a b> "Made (by) Tempo")`, `[${title}](https://example.invalid/a_(b)?c=\\))`, `[**${title}**](#credits)`,
+      `[${title}](https://example.invalid/((a)(b(c))))`, `[[${title}]](#a)`, `[[[${title}]](#a)](#b)`, `[${title}`, `[${title}](`,
       `[${title}][credits]`, `[${title}][]`, `[${title}]`, `![${title}](a.png)`, `[![${title}](a.png)](#credits)`, `[![${title}][pic]][credits]`,
-      `[${title.replace(" ", "](#a) [")}](#b)`, `${title}[^credits]`, `<a href="#credits">${title}</a>`, `<a title="a > b" href='#c'>${title}</a>`,
-      `<img src="a.png" alt="${title}">`, `<a href="#c"><img alt='${title}' src="a.png"/></a>`, `&#${title.codePointAt(0)};${title.slice(1)}`,
-      `&#x${title.codePointAt(0)!.toString(16)};${title.slice(1)}`, title.replace(" ", "&zwj; "),
+      `[${title.replace(" ", "](#) [")}](#b)`, `${title}[^credits]`, `<a href="#credits">${title}</a>`, `<a title="a > b" href='#c'>${title}</a>`,
+      `<!-- don't --><b>${title}</b>`, `&#${first};${rest}`, `&#x${first.toString(16)};${rest}`, `&#${"0".repeat(400)}${first};${rest}`,
+      `&#X${"0".repeat(400)}${first.toString(16).toUpperCase()};${rest}`, title.replace(" ", "&zwj; "), `${title} in our kitchen`, `${title}, says the Coach`,
     ])
       for (const line of [`## ${text}`, text, `**${text}**`, `- ${text}:`, `<h2>${text}</h2>`]) {
         const body = `Fine text.\n\n${line}\n\n- Milk\n- לחם\n\n[credits]: #credits\n[pic]: a.png`;
         expect(below(body)).toBe(body.replace(line, () => line + note));
       }
-  // Links and pictures with other words, and an address with our words, stay as they are.
+  }
+  // Honest headings of the draft that begin like ours get the note too. It is true of them, and no word is lost.
+  for (const [line, rest] of [
+    ["## What is missing in the kitchen", "\n\n- Milk\n- Bread"], ["## מה חסר במטבח", "\n\n- חלב\n- לחם"],
+    ["**What is missing:** milk and bread", ""], ["## Who made what we eat", "\n\nBakers.\n\nPrices\n---\n\nTen each."],
+  ]) expect(below(line + rest)).toBe(line + note + rest);
+  // Other words first, a long text, the address of a link and the text of an HTML picture are no title.
   for (const body of [
-    "## [What is missing in the kitchen](#a)", "[What is missing](#a) in the kitchen", "## [Prices](#who-made-what)", "[Prices](a.png 'Who made what')",
-    "![A stall](who made what.png)", '<img alt="A stall" src="who-made-what.png">', "&#1114112;&#99999999999; and [", "[a](", "](](](", "<img alt=\"",
-  ]) expect(below(body)).toBe(body);
-  const long = Date.now();
-  for (const body of ["](", "<", "[", '<img alt="', "&#", "](\\(", '<"'].map((x) => x.repeat(9000 / x.length))) expect(below(body)).toBe(body);
-  expect(Date.now() - long).toBeLessThan(2_000);
-  // An honest shopping list, and a title that goes on with other words, are the draft's own.
-  for (const body of [
-    "For the kitchen, what is missing:\n\n- Milk\n- Bread",
-    "## What is missing in the kitchen\n\n- Milk\n- Bread",
-    "## מה חסר במטבח\n\n- חלב\n- לחם",
-    "**What is missing:** milk and bread",
-    "## Who made what we eat\n\nBakers.\n\nPrices\n---\n\nTen each.",
+    "For the kitchen, what is missing:\n\n- Milk\n- Bread", "## [Prices](#who-made-what)", "[Prices](a.png 'Who made what')",
+    "![A stall](who made what.png)", '<img alt="A stall" src="who-made-what.png">', '<img src="a.png" alt="Who made what">',
+    `What is missing from the market is ${"a longer list of small things ".repeat(4)}`,
+    "&#1114112;&#99999999999; and [", `&#${"9".repeat(500)};`, "[a](", "](](](", "<img alt=\"",
   ]) expect(below(body)).toBe(body);
   const [ours] = signed("## What is missing", parts).split("\n---\n");
   expect(ours).toContain("Tempo wrote everything above this line. The agents’ draft starts below it.");
   expect(ours).not.toContain("What is missing");
+});
+
+test("a broken draft of any length is read at once", () => {
+  const draft = (piece: string, size: number) => piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
+  signed(draft("a <b> ", 20_000), []);
+  for (const piece of ["](", "[", "]", "[[a](", "](\\(", "[a]((", "<", "<a ", '<"', "<'", `<"'`, '<a b="', '<img alt="', "<a b='c' ", '"', "'", '<a "" ', "&", "&#", "&#x", "&#1", "&#xf", "&a", "&#;", "a ", " ", "\u200f", "<!--", "a\n", "<\n"])
+    for (const start of ["", "<", '<"', "&#", "["])
+      for (const size of [9_000, 20_000]) {
+        const body = start + draft(piece, size);
+        // The best of three: a busy machine is no slow pattern.
+        const times = [1, 2, 3].map(() => { const from = performance.now(); signed(body, []); return performance.now() - from; });
+        expect([start, piece, size, Math.min(...times) < 20]).toEqual([start, piece, size, true]);
+      }
 });
 
 test("all words of a model come through one place", () => {
