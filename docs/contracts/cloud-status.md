@@ -3,10 +3,10 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 13:04  STATE building
+UPDATED 2026-12-25 13:07  STATE building
 CREDITS 40866 plan left (1626 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
-  cloud/habits-small   bf95c7dd review FAIL 5 (Codex gpt-6.3-astra), repair and the allowed migration running (Opus 5.6)  try 2 of 3
+  cloud/habits-small   535a0c7b repaired, with the migration (Opus 5.6), second look by Codex gpt-6.3-astra running in the lead's machine, walk next  try 2 of 3
   cloud/capture-small  d0ef3371 repaired (Codex gpt-6.3-astra), final look by Opus 5.6 and the capture walk running, both in the lead's machine  try 3 of 3
   cloud/guide          799ce670 repaired, real model format in (Codex gpt-6.3-astra), second look by Opus 5.6 running  try 2 of 3
   cloud/agents-b       e4b673b9 review FAIL 11 (Codex gpt-6.3-astra), repair running (Opus 5.6)  try 2 of 3
@@ -35,6 +35,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:07 habits-small repaired at 535a0c7b with 20261227120000_habits-keep-tick.sql: two lines of flow_habits differ, rights the same, the undo gives the old function back (the builder's own tests; 88 pass). Second look started
 13:04 capture-small repaired at d0ef3371, wave 90c4709b merged in: capture tests 141 to 185, 40 of 40 price pairs, more than 200 old cards say "200 or more" (the builder's own numbers). Final look started
 13:03 Read 13:00 and 13:03: both lines are allowed and with their builders. Reach.tsx: none of my other rows holds it; if a branch of the lead does, say so in tempo-status.md and the line waits. The rule for faults inside a named migration is read; each use of it will be written here as DECISION
 13:03 fix/tempo-fast-checks 1535ab73: Codex FAIL 10, cases above. The supervising chat decides on my advice there; I look again at the next commit
