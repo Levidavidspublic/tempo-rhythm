@@ -159,7 +159,8 @@ scenario(
 scenario("a deleted task cannot strand a stopped session", "/tracking", async (page) => {
   const started = Date.now();
   await page.clock.setFixedTime(started);
-  await page.getByLabel("Link task").selectOption({ label: "One" });
+  await page.getByLabel("Link task").click();
+  await page.getByRole("option", { name: "One", exact: true }).click();
   await page.getByLabel("Focus on").fill("Reading");
   await page.getByText("Start focus").click();
   await page.clock.setFixedTime(started + 75432);

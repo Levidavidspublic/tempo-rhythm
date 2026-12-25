@@ -82,7 +82,9 @@ export const steps: AreaStep[] = [
 			await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
 				values(${w.user.id},${title(w)},'todo','medium',1,1)`;
 			await w.navigate("coach");
-			await w.page.getByLabel("Which task?").selectOption({ label: title(w) });
+			await w.page.getByLabel("Which task?").click();
+			await w.page.getByRole("option", { name: title(w), exact: true }).click();
+			await expect(w.page.getByLabel("Which task?")).toHaveText(title(w));
 			await w.button("I’m stuck").click();
 			assert(await step(w));
 			await fits(w);
