@@ -536,3 +536,27 @@ error: script "lint" exited with code 1
  tests/unit/wave-rooms.test.tsx                     |  537 ++++++
  88 files changed, 11846 insertions(+), 317 deletions(-)
 ```
+
+## Rooms after a restart and a repeated send · cloud/rooms-small
+
+Base `ebb96428ad909d4fb9e83069d12a3fccccc9d072`. Local fake provider only. Scope blocked for complete browser and multi-worker guarantees.
+
+### Evidence
+
+- Before the fixes, both new walk steps failed at 1280 and 390. Reload never showed the no-answer message. The two identical API posts returned different messages. The walk sets the state left in local Postgres by an interrupted request. It does not kill a server.
+- In `tempo-room-engine.test.ts`, the original engine reported working for the expired agent, counted zero on Stop, returned a late reply and called the adapter twice for one request ID. The tests use fresh module instances with separate controller maps and one shared database double.
+- The invalid handle test still forbids all database calls for a bad handle. For a valid Stop with no local call it previously required zero reads. It now requires exactly one owner-scoped get and zero writes for a missing room, still returning zero.
+- The repeated-post walk uses the signed-in HTTP API directly to supply a request ID. It counts both kinds of saved messages and checks the Hebrew and English text. The original Send button still sends no ID.
+
+### Behaviour within this branch
+
+- A read uses the same cutoff as `updates_agents`, the saved working timestamp plus the agent timeout and five minutes of grace. It leaves local calls and asynchronous webhooks alone. A built-in with the default timeout can therefore take seven minutes to show offline after a crash. The notice is derived on read so concurrent reloads cannot overwrite new work or append duplicate messages. It lasts until the status changes. The raw row can still say working until Stop or another turn.
+- Stop counts aborted local calls plus working memberships without a local controller. It records the stopped agent IDs and timestamps in the system message, then clears matching working statuses. Another process can discard the result but cannot abort the original network call. Room reads and model history filter a reply that races the stop marker. An external effect already in progress cannot be recalled.
+- An optional UUID `requestId` on post identifies one send. Keyed calls return the same `{ ok: true, message }` receipt. Read the answers and brief with get. Unkeyed calls retain the full result. Reusing an ID with changed content, verb or task returns `request_conflict`. A request in progress is shared only within one worker, owner and room. The ID is saved on the human message in `artifact`. Lookup after restart works while that message remains in the newest 200. No content or timing heuristic merges deliberate sends.
+- The existing room RPC generates message IDs, cannot update a saved artifact, and has no conditional status write or atomic claim. Concurrent workers can both insert before seeing each other. Once a marker leaves the 200-message window, lookup and late-reply filtering cannot rely on it. Two workers can both count the same Stop. A signed webhook callback has no turn ID to distinguish it from a subsequent turn. The live webhook lookup is disabled.
+
+### Smallest follow-up for the lead
+
+1. `apps/web/components/rooms/RoomView.tsx` in send should generate one UUID per send, keep it with the pending draft for a retry after a lost response, and retire it after acknowledgment or a different draft. The API helper already forwards fields.
+2. One new `insforge/migrations/<lead-number>_rooms-turns.sql` and matching `insforge/undo/rooms_turns.sql` can use a partial unique index on user, room and the human message's artifact request ID. Extend the room post function to atomically insert or return the existing owner-scoped message and a replay flag, including outside the read window. No new column is required for receipts. For full result replay, persist the completed result separately from the size-limited message artifact. For strict Stop ordering, record individual turns and make Stop, reply insertion and status transitions conditional on the same active turn inside SQL.
+3. `apps/web/lib/server/ops/rooms.ts` should consume the atomic result, dispatch only on insertion and use those conditional operations. The current room tests and walk should cover separate workers, retries outside 200 messages and a dropped browser response. A future asynchronous webhook needs to echo the turn ID before that adapter can guarantee correlation.
