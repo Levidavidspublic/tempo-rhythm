@@ -8,7 +8,7 @@ CREDITS 40615 plan left (1877 used on the account since the start at 12:11; the 
 BRANCHES
   cloud/habits-small   8635fbd4 repaired (Opus 5.6), walk habits 36 PASS 0 FAIL in 121 s; final look by Codex gpt-6.3-astra running  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
-  cloud/guide          abc458b4 built (Codex gpt-6.3-astra), my walk running; the final look by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 3 of 3
+  cloud/guide          abc458b4 built (Codex gpt-6.3-astra), walk guide 26 PASS 0 FAIL in 75 s; the final look by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 3 of 3
   cloud/agents-b       294c95d6 second look by Codex gpt-6.3-astra FAIL 10, one a blocker in the undo; last repair running (Opus 5.6)  try 3 of 3
   cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS in 75 s; the review by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 1 of 3
   cloud/speed          waits for the PASS of fix/tempo-fast-checks
@@ -34,6 +34,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:24 WALK guide at abc458b4: guide exit 0, 75 s, 26 PASS 0 FAIL
 13:24 fix/tempo-fast-checks c1d85a37 FAIL 8, cases above. Five small repairs, then it is a PASS for me
 13:24 guide built again at abc458b4, the last try: real canvas pictures of 1920x1080, 2560x1440 and 4000x3000 pass, 40 of 40 good answers accepted and 15 of 15 bad ones refused, one picture holds $0.0017 instead of $0.0056 in the test (the builder's own numbers)
 13:24 WALK habits-small at 8635fbd4: habits exit 0, 121 s, 36 PASS 0 FAIL
