@@ -83,17 +83,15 @@ export function holdPlaces(
   cards: Proposal[],
   pins: Record<string, CardPlace>
 ) {
-  const ids = Object.keys(pins);
-  if (!ids.length) return grouped;
-  const pinned = new Set(ids);
-  const inPlace = (list: Proposal[], place: CardPlace) => {
-    const members = new Set(list.map((p) => p.id));
-    return cards.filter((p) => pins[p.id] === place || (!pinned.has(p.id) && members.has(p.id)));
-  };
+  if (!Object.keys(pins).length) return grouped;
+  // The result is in sort order, which can differ from the database's creation order.
+  const fresh = grouped.fresh.filter((p) => pins[p.id] !== "before");
+  const visible = new Set(fresh.map((p) => p.id));
+  const folded = new Set(grouped.before.map((p) => p.id));
   return {
-    fresh: inPlace(grouped.fresh, "fresh"),
-    before: inPlace(grouped.before, "before"),
-    decided: grouped.decided.filter((p) => !pinned.has(p.id)),
+    fresh: [...fresh, ...cards.filter((p) => pins[p.id] === "fresh" && !visible.has(p.id))],
+    before: cards.filter((p) => pins[p.id] === "before" || (!pins[p.id] && folded.has(p.id))),
+    decided: grouped.decided.filter((p) => !pins[p.id]),
   };
 }
 
@@ -148,12 +146,15 @@ export function newResultCards(cards: Proposal[], held: string[] | null) {
   return cards.filter((p) => p.status !== "pending" || !held.includes(p.id));
 }
 
-/** On entry show today's cards. After a sort, narrow that list to its result, in result order. */
+/** The entry day groups waiting cards only until a sort gives an explicit result, in its own order. */
 export function groupCards(cards: Proposal[], result: string[] | null, startOfDay?: number) {
-  const current = startOfDay === undefined ? cards : cards.filter((p) => p.createdAt >= startOfDay);
-  if (!result && current.length === cards.length) return { fresh: cards, before: [], decided: [] };
-  const byId = new Map(current.map((p) => [p.id, p]));
-  const fresh = result ? result.flatMap((id) => byId.get(id) ?? []) : current;
+  let fresh = cards;
+  if (result) {
+    const byId = new Map(cards.map((p) => [p.id, p]));
+    fresh = result.flatMap((id) => byId.get(id) ?? []);
+  } else if (startOfDay !== undefined) {
+    fresh = cards.filter((p) => p.createdAt >= startOfDay);
+  }
   const visible = new Set(fresh.map((p) => p.id));
   const outside = cards.filter((p) => !visible.has(p.id));
   return {
@@ -192,11 +193,14 @@ export function useCards(off: boolean, id: string | null = null) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [cards, set] = useState<Proposal[]>([]);
   const [failed, setFailed] = useState(false);
-  const add = useCallback((out: Found) => {
+  const add = useCallback((out: Found, entryStart?: number) => {
     set((shown) => addCards(shown, out.proposals.map(shownProposal)));
     setNotes((was) => {
       const next = { ...was };
-      for (const p of out.proposals) delete next[p.id];
+      for (const p of out.proposals) {
+        if (entryStart !== undefined && p.createdAt < entryStart) next[p.id] = alreadyNote(p.title);
+        else delete next[p.id];
+      }
       return { ...next, ...notesFor(out) };
     });
   }, []);
@@ -258,9 +262,6 @@ function Cards({
       {hasBefore && pending.length > 0 && (
         <p id="capture-bulk-scope" className="quiet">Cards under “From before” stay there.</p>
       )}
-      {!!editing.length && (
-        <output>{editing.length === 1 ? "One card is still being edited." : `${editing.length} cards are still being edited.`}</output>
-      )}
       <ul>
         {cards.map((p) => (
           <li key={p.id} data-id={p.id}>
@@ -283,6 +284,9 @@ function Cards({
           </li>
         ))}
       </ul>
+      {!!editing.length && (
+        <output>{editing.length === 1 ? "One card is still being edited." : `${editing.length} cards are still being edited.`}</output>
+      )}
       {cards.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
     </section>
   );
@@ -344,7 +348,8 @@ export function Capture() {
   cardsRef.current = cards;
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
-  const grouped = groupCards(cards, result, cal.startOfDay(day));
+  const [entryStart] = useState(() => cal.startOfDay(day));
+  const grouped = groupCards(cards, result, entryStart);
   const { before, fresh, decided } = holdPlaces(grouped, cards, pins);
   useLayoutEffect(() => {
     const restore = new Map(Object.entries(initial?.edits ?? {}));
@@ -435,7 +440,7 @@ export function Capture() {
         const was = cardsRef.current.find((p) => p.id === next.id);
         if (was && held[next.id] && cardMovedOn(was, shownProposal(next))) staleIds.current.add(next.id);
       }
-      add(out);
+      add(out, entryStart);
       const ids = out.proposals.map((p) => p.id);
       setResult(ids);
       setSorted({ ids, later: out.later });
