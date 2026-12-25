@@ -101,7 +101,7 @@ export function dailyCapUsd(env: Record<string, string | undefined>): number {
   return Number.isFinite(n) && n >= 0 ? n : DEFAULT_DAILY_BUDGET_USD;
 }
 
-/** What is really sent: every call has the medicine rule (dose.ts), also when only its price is asked. */
+/** What is really sent. Every call to a model goes through chatWithBudget, so every one has the medicine rule (dose.ts). */
 const withRule = (input: ChatInput): ChatInput => ({ ...input, messages: stampDose(input.messages) });
 /** The prompt in tokens, at most: one for each byte of everything that is sent. A token is never less than a byte. */
 const promptTokens = (input: ChatInput, model: string) =>
@@ -177,9 +177,7 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
   return { state, send };
 }
 
-export async function chatWithBudget(asked: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
-  // Every call to a model goes through here, so the rule is in every body.
-  const input = withRule(asked);
+export async function chatWithBudget(input: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
@@ -192,7 +190,7 @@ export async function chatWithBudget(asked: ChatInput, options: BudgetOptions): 
       { estimate: estimateUsd(input, "practice") }
     );
     if (recorded && !recorded.ok) throw new BudgetError();
-    return chat(input, deps);
+    return chat(withRule(input), deps);
   }
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
   const most = estimateUsd(input, model);
@@ -200,7 +198,7 @@ export async function chatWithBudget(asked: ChatInput, options: BudgetOptions): 
   let out: ChatOutput;
   try {
     // The own key is resolved once, so the guard and the call agree on it.
-    out = await chat(input, { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
+    out = await chat(withRule(input), { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
   } catch (error) {
     if (paid?.state.refused) throw paid.state.refused;
     throw error;
