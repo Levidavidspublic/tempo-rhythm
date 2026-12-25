@@ -1,7 +1,9 @@
 "use client";
 // Room screens (contract P14): the agents in a room. Each shows a dot and a word for its status
 // (the word carries the meaning; the dot is extra). Stop shows only while that agent works.
-import { useId } from "react";
+import { useId, useState } from "react";
+import { Button } from "@/components/flow/ui";
+import { AddAgent, AgentEditor } from "./AgentSetup";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { RoomAgent } from "@/lib/server/ops/rooms-db";
 import { STATUS_DOT, STATUS_WORD, statusOf } from "./mention";
@@ -23,15 +25,18 @@ export function AgentStatusBadge({ status }: { status: RoomAgent["status"] }) {
 }
 
 export type AgentStripProps = {
+  roomId?: string;
+  onSaved?: () => void;
   agents: readonly RoomAgent[];
   /** Handles whose Stop request is on its way (the button waits). */
   stopping?: readonly string[];
   onStop: (handle: string) => void;
 };
 
-export function AgentStrip({ agents, stopping = [], onStop }: AgentStripProps) {
+export function AgentStrip({ roomId, agents, stopping = [], onStop, onSaved }: AgentStripProps) {
   const { t } = useLocale();
   const id = useId();
+  const [editing, setEditing] = useState("");
   return (
     <section aria-labelledby={`${id}-agents`} data-component="AgentStrip" style={{ minWidth: 0 }}>
       <h2 id={`${id}-agents`} className="tp-small" style={{ margin: "0 0 var(--tp-space-2, 8px)" }}>
@@ -56,7 +61,7 @@ export function AgentStrip({ agents, stopping = [], onStop }: AgentStripProps) {
             <li
               key={a.handle}
               data-handle={a.handle}
-              className="tp-card"
+              className="room-member"
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -75,6 +80,7 @@ export function AgentStrip({ agents, stopping = [], onStop }: AgentStripProps) {
                   @{a.handle}
                 </span>
               </span>
+              <span>{a.role || "No role yet"}</span>
               <AgentStatusBadge status={a.status} />
               {statusOf(a.status) === "working" ? (
                 <button
@@ -88,9 +94,38 @@ export function AgentStrip({ agents, stopping = [], onStop }: AgentStripProps) {
                   {t("rooms.stop")}
                 </button>
               ) : null}
+              {onSaved && (
+                <Button
+                  aria-expanded={editing === a.handle}
+                  aria-label={`Set up @${a.handle}`}
+                  onClick={() => setEditing(editing === a.handle ? "" : a.handle)}
+                >
+                  Set up
+                </Button>
+              )}
+              {editing === a.handle && (
+                <AgentEditor
+                  roomId={a.room_id}
+                  handle={a.handle}
+                  onClose={(saved) => {
+                    setEditing("");
+                    if (saved) onSaved?.();
+                  }}
+                />
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {roomId && onSaved && (
+        <AddAgent
+          roomId={roomId}
+          handles={agents.map((a) => a.handle)}
+          onAdded={(handle) => {
+            setEditing(handle);
+            onSaved();
+          }}
+        />
       )}
     </section>
   );
