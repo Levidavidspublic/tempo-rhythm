@@ -1,10 +1,12 @@
 "use client";
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
+import { watchGone } from "@/lib/access/gone";
 import { Workspace } from "./App";
+import { AccountDeleted } from "./DeleteAccount";
 import { Button, Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
@@ -42,9 +44,14 @@ export function LiveFlow({ path }: { path: string }) {
   const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [gone, setGone] = useState(false);
+  // Whose tab this is, also while a check runs.
+  const owner = useRef<string>(undefined);
+  if (session) owner.current = session.account.user.id;
+  useEffect(() => watchGone((id) => id === owner.current && setGone(true)), []);
 
   useEffect(() => {
-    if (leaving) return;
+    if (leaving || gone) return;
     let epoch = 0;
     async function check() {
       const token = ++epoch;
@@ -77,7 +84,7 @@ export function LiveFlow({ path }: { path: string }) {
       off?.();
       document.removeEventListener("visibilitychange", foreground);
     };
-  }, [live, leaving]);
+  }, [live, leaving, gone]);
 
   function leave() {
     setLeaving(true);
@@ -89,6 +96,8 @@ export function LiveFlow({ path }: { path: string }) {
     );
   }
 
+  // Before everything else: a check that fails in the meantime fails because the account is gone.
+  if (gone) return <AccountDeleted />;
   if (failed)
     return (
       <main className="tp-auth">
