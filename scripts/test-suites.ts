@@ -66,7 +66,7 @@ const browserSuites = [
 ];
 const unitFiles = unitTestFiles.filter((path) => !BROWSER_SUITE.test(path));
 
-const forgotten = [...new Bun.Glob("{apps,packages}/**/*.browser.{ts,tsx}").scanSync({ cwd: root, onlyFiles: true })]
+const forgotten = [...new Bun.Glob("{apps,packages,tests,scripts,convex,tools}/**/*.browser.{ts,tsx,js,jsx,mjs,mts}").scanSync({ cwd: root, onlyFiles: true })]
   .map((path) => path.replaceAll("\\", "/"))
   .filter((path) => !path.includes("node_modules/"))
   .filter((path) => !COMPONENT_BROWSER_SUITES.includes(`./${path}`) && !(path in NOT_RUN_BROWSER_FILES));

@@ -34,7 +34,8 @@ lane_quick() {
   local a b; a=$(cnt "$BASE" '^\s*(test|it)(\.serial)?\('); b=$(cnt "$SHA" '^\s*(test|it)(\.serial)?\(')
   [ "$b" -ge "$a" ] && line "test count not lower" true "$a -> $b" || line "test count not lower" false "$a -> $b"
   a=$(cnt "$BASE" '\.(skip|todo|only)\('); b=$(cnt "$SHA" '\.(skip|todo|only)\(')
-  [ "$b" -le "$a" ] && line "skips not higher" true "$a -> $b" || line "skips not higher" false "$a -> $b"
+  local only; only=$(cnt "$SHA" '(^|[^A-Za-z.])(test|it|describe)(\.[a-z]+)*\.only(\.[a-z]+)*\(')   # one test.only silences the rest of its file: never allowed
+  [ "$b" -le "$a" ] && [ "$only" = 0 ] && line "skips not higher" true "$a -> $b" || line "skips not higher" false "$a -> $b, test.only $only"
 }
 
 lane_sql() {
@@ -69,19 +70,29 @@ test_cmds() { # one line for each process: its name, then the command. Every nam
   for g in 0 1 2; do printf 't-unit%s bun test' $g; sed -n 's/^U //p' "$O/test.list" | awk -v g=$g 'NR%3==g' | while IFS= read -r f; do printf ' %q' "$f"; done; echo " $(X t-unit$g)"; done
   i=0; sed -n 's/^B //p' "$O/test.list" | awk '{k=($0 ~ /kb-(59|61|64|74)|habit-goal/) ? 0 : 1; print k, $0}' | sort -s -n -k1,1 | cut -d' ' -f2- | while IFS= read -r f; do
     i=$((i+1)); d=t-b$i-$(basename "$f" | sed 's/\..*//; s/[^A-Za-z0-9_-]/_/g'); printf '%s bun test %q --max-concurrency=1 %s\n' "$d" "$f" "$(X "$d")"; done; }
-untested() { # test files of the list of which no test ran, read from the reports of the processes. A skipped test did not run.
-  bun -e 'const [list, ...xml] = process.argv.slice(1); const ran = new Map(); for (const x of xml) for (const [, tag] of (await Bun.file(x).text()).matchAll(/<testsuite ([^>]*)>/g)) { const at = (n) => new RegExp(`(?:^| )${n}="([^"]*)"`).exec(tag)?.[1] ?? ""; const f = at("file").replaceAll("&amp;", "&").replace(/^\.\//, ""); if (f) ran.set(f, Math.max(ran.get(f) ?? 0, Number(at("tests")) - Number(at("skipped")))); } const want = (await Bun.file(list).text()).split("\n").filter((l) => /^[BFU] /.test(l)).map((l) => l.slice(2).replace(/^\.\//, "")); console.log(want.filter((f) => !(ran.get(f) > 0)).join("\n"))' "$O/test.list" "$O"/t-*.xml; }
+reports() { # reports none <list> <xml...>: test files of the list of which no test ran (a skipped test did not run). reports lost <folder> <folder>: tests of the first run that the second one does not have.
+  bun -e 'const [what, one, ...rest] = process.argv.slice(1); const plain = (s) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (_, d, h, n) => (n ? { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "\u0027" }[n] : String.fromCodePoint(d ? Number(d) : parseInt(h, 16))));
+    const at = (tag, n) => plain(new RegExp(`(?:^| )${n}="([^"]*)"`).exec(tag)?.[1] ?? "");
+    const read = async (x) => { const t = await Bun.file(x).text(); const cases = [...t.matchAll(/<testcase ([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => ({ file: at(m[1], "file").replace(/^\.\//, ""), name: at(m[1], "classname") + " > " + at(m[1], "name"), ran: !/<skipped/.test(m[2] ?? "") })); if (!/<\/testsuites>\s*$/.test(t) || cases.length !== Number(at(/<testsuites ([^>]*)>/.exec(t)?.[1] ?? "", "tests") || -1)) throw Error("cut off: " + x); return cases; };
+    const all = async (xs) => (await Promise.all(xs.map(read))).flat().filter((c) => c.ran);
+    if (what === "none") { const ran = new Set((await all(rest)).map((c) => c.file)); const want = (await Bun.file(one).text()).split("\n").filter((l) => /^[BFU] /.test(l)).map((l) => l.slice(2).replace(/^\.\//, "")); console.log(want.filter((f) => !ran.has(f)).join("\n")); }
+    else { const xml = (d) => [...new Bun.Glob("t-*.xml").scanSync({ cwd: d, absolute: true })]; const key = (c) => c.file + ": " + c.name; const second = new Set((await all(xml(rest[0]))).map(key)); const first = []; for (const x of xml(one)) first.push(...(await read(x).catch(() => [])).filter((c) => c.ran)); console.log([...new Set(first.map(key))].filter((k) => !second.has(k)).join("\n")); }' "$@"; }
+untested() { reports none "$O/test.list" "$O"/t-*.xml; }
 test_run() { # every process of the list, then: did each end with 0, and did each file run at least one test? Answer in test.rc
   rm -f "$O"/t-*.rc "$O"/t-*.xml "$O"/t-*.log; pool < "$O/test.cmds"
   cat "$O"/t-*.log > "$O/$1.log"; local n bad u; n=$(wc -l < "$O/test.cmds"); bad=$(grep -Lx 0 "$O"/t-*.rc 2>/dev/null | wc -l)
   if [ "$bad" != 0 ] || [ "$(ls "$O"/t-*.rc 2>/dev/null | wc -l)" != "$n" ] || [ "$(ls "$O"/t-*.xml 2>/dev/null | wc -l)" != "$n" ]; then echo 1 > "$O/test.rc"; return; fi
-  u=$(untested) || u="the reports are unreadable"; echo "$u" | grep -v '^$' > "$O/test.none"
+  u=$(untested 2> "$O/test-reports.err") || u="unreadable or cut off reports: $(grep -m1 -o 'cut off.*' "$O/test-reports.err")"; echo "$u" | grep -v '^$' > "$O/test.none"
   if [ -s "$O/test.none" ]; then echo "(fail) no test ran in $(head -5 "$O/test.none" | tr '\n' ' ')" >> "$O/$1.log"; echo 1 > "$O/test.rc"; else echo 0 > "$O/test.rc"; fi; }
+whole_test() { # the whole command as it is; each browser suite and the unit run must have passed something
+  bun run test > "$O/$1.log" 2>&1; local rc=$? n; n=$(grep -c '^B ' "$O/test.list" 2>/dev/null)
+  if [ $rc = 0 ] && [ "${n:-0}" -gt 0 ] && [ "$(grep -cE '^ *[1-9][0-9]* pass$' "$O/$1.log")" != $((n+1)) ]; then rc=1; echo "(fail) a suite of the whole command passed no test" >> "$O/$1.log"; fi; echo $rc > "$O/test.rc"; }
 lane_test() { # the same files as "bun run test", in separate processes beside each other. The list comes from the commit itself.
   tree test || { line "test tree installs" false ""; return; }
-  local s; s=$(date +%s)
-  if [ -z "${CI_WHOLE:-}" ] && bun scripts/test-suites.ts list > "$O/test.list" 2> "$O/test-list.err" && [ "$(cut -c1-2 "$O/test.list" | sort -u | tr -d ' \n')" = BDFU ]; then test_cmds > "$O/test.cmds"; test_run test
-  else rm -f "$O/test.list"; bun run test > "$O/test.log" 2>&1; echo $? > "$O/test.rc"; fi   # an older commit, or a list that stops: the whole command decides
+  local s L=no; s=$(date +%s)
+  bun scripts/test-suites.ts list > "$O/test.list" 2> "$O/test-list.err" && [ "$(cut -c1-2 "$O/test.list" | sort -u | tr -d ' \n')" = BDFU ] && L=yes
+  if [ $L = yes ] && [ -z "${CI_WHOLE:-}" ]; then test_cmds > "$O/test.cmds"; test_run test
+  else whole_test test; fi   # an older commit, or a list that stops: the whole command decides
   took test "$s"
 }
 
@@ -114,13 +125,15 @@ names() { env ${1:-CI_NONE=1} TEMPO_WALK_LIST=1 bun scripts/tempo-walk.ts > "$2.
 listed() { # the list of the whole walk, one for each part, and what no part has
   local p e; names "" "$O/walk.list" || { echo "the list of all steps is unreadable"; return; }
   while IFS='|' read -r p e; do names "$e" "$O/list-$p" || echo "the list of $p is unreadable"; done < "$O/walk.parts"
-  for p in "$O"/list-*; do case $p in *.raw) ;; *) uniq -c "$p";; esac; done | awk 'NR==FNR {n=$1; $1=""; if (n>m[$0]) m[$0]=n; next} {n=$1; $1=""; if (n>m[$0]+0) print "in no part:" $0}' - <(uniq -c "$O/walk.list"); }
+  for p in "$O"/list-*; do case $p in *.raw) ;; *) uniq -c "$p";; esac; done | awk '{n=$1; sub(/^ *[0-9]+ /, "")} NR==FNR {if (n>m[$0]) m[$0]=n; next} n>m[$0]+0 {print "in no part: " $0}' - <(uniq -c "$O/walk.list"); }
 judge() { # judge <name> <walk|again>   what is wrong with this part; empty = nothing. Only the report counts, not what a step prints.
-  local R=$O/$2-$1 rc; rc=$(cat "$R.rc" 2>/dev/null)
-  [ "$(tail -1 "$R.rep" 2>/dev/null)" = "END $rc" ] && [[ "$rc" = [01] ]] || echo "$1 was stopped (exit ${rc:-unknown})"
+  # It must hold exactly the steps of the list of this part, each as often as there. The two known steps may fail, but they must have run.
+  # Not caught, and accepted: a step that writes into the report itself. That needs somebody who wants to cheat; the review of the code sees it.
+  local R=$O/$2-$1 rc want; rc=$(cat "$R.rc" 2>/dev/null); want=0; grep -q '^FAIL ' "$R.rep" && want=1
+  [ "$(tail -n 1 "$R.rep" 2>/dev/null)" = "END $want" ] && [ "$rc" = $want ] || echo "$1 was stopped (exit ${rc:-unknown})"
   grep -E '^(FAIL|NOT RUN) ' "$R.rep" | grep -vxE "FAIL $KNOWN"
   [ -s "$O/list-$1" ] || echo "$1 has no list"
-  LC_ALL=C comm -13 <(sed -n 's/^PASS //p' "$R.rep" | LC_ALL=C sort) "$O/list-$1" | grep -vxE "$KNOWN" | sed 's/^/without a PASS: /'; }
+  LC_ALL=C comm -3 <(grep -E "^(PASS (1280|390) |FAIL $KNOWN\$)" "$R.rep" | sed -E 's/^(PASS|FAIL) //' | LC_ALL=C sort) "$O/list-$1" | sed -E "s/^\t/without a PASS: /; t; s/^/more often than in the list: /"; }
 lane_walk() {
   tree walk1 || { line "walk tree installs" false ""; return; }
   local s p e; s=$(date +%s)
@@ -141,9 +154,9 @@ lane_walk 8>&- & lane_own 8>&- & wait
 
 if [ "$(cat "$O/test.rc" 2>/dev/null)" = 0 ]; then line "test exits 0" true "first whole run, $(ran "$O/test.log") tests"
 elif [ -f "$O/test.rc" ]; then
-  # Again the whole command and nothing beside it: the same files, one process after another. It must run at least as many tests as the first time.
+  # Again the whole command and nothing beside it: the same files, one process after another. Every test that ran the first time must run again, by its name.
   cd "$C/trees/test"; s=$(date +%s); N1=$(ran "$O/test.log")
-  if [ -s "$O/test.cmds" ]; then mkdir -p "$O/test-first"; mv "$O"/t-*.rc "$O"/t-*.xml "$O"/t-*.log "$O/test-first/" 2>/dev/null; CI_SLOTS=1 test_run test-again; rc=$(cat "$O/test.rc"); else bun run test > "$O/test-again.log" 2>&1; rc=$?; fi; took test-again "$s"; N2=$(ran "$O/test-again.log")
+  if [ -s "$O/test.cmds" ]; then mkdir -p "$O/test-first"; mv "$O"/t-*.rc "$O"/t-*.xml "$O"/t-*.log "$O/test-first/" 2>/dev/null; CI_SLOTS=1 test_run test-again; rc=$(cat "$O/test.rc"); if [ $rc = 0 ]; then LOST=$(reports lost "$O/test-first" "$O") || LOST="the reports cannot be compared"; [ -z "$LOST" ] || { rc=1; echo "(fail) not run the second time: $(echo "$LOST" | head -3 | tr '\n' ';')" >> "$O/test-again.log"; }; fi; else whole_test test-again; rc=$(cat "$O/test.rc"); fi; took test-again "$s"; N2=$(ran "$O/test-again.log")
   [ $rc != 0 ] || [ "$N2" -ge "$N1" ] || { rc=1; echo "(fail) $N2 tests ran, $N1 the first time" >> "$O/test-again.log"; }
   [ $rc = 0 ] && line "test exits 0" true "second whole run, alone, $N2 tests; the first run failed: $(fails "$O/test.log")" || line "test exits 0" false "both whole runs failed. first: $(fails "$O/test.log") second: $(fails "$O/test-again.log")"
 fi
