@@ -4,8 +4,8 @@ import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { coach } from "../../apps/web/lib/server/ops/flow/coach";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
-import { nowLine, pickZone } from "../../apps/web/lib/ai/now";
-import { startStillOpen } from "../../apps/web/components/flow/Reach";
+import { nowLine, pickZone, validZone } from "../../apps/web/lib/ai/now";
+import { reachFocus, startStillOpen } from "../../apps/web/components/flow/Reach";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
 import type { ReachItem } from "../../apps/web/lib/reach/types";
 
@@ -27,6 +27,13 @@ const AFTER_MIDNIGHT =
   "Now for this person: Friday, 25 December 2026, 00:30 (Asia/Jerusalem). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
 const SUMMER =
   "Now for this person: Wednesday, 15 July 2026, 20:25 (Asia/Jerusalem). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+
+type ZoneRow = {
+  saved?: boolean;
+  timeZone?: string;
+  chosen?: boolean;
+  seenTimeZone?: string;
+};
 
 async function withClock<T>(ms: number, run: () => Promise<T> | T): Promise<T> {
   const real = Date.now;
@@ -57,9 +64,9 @@ function spyProvider(got: { sent: string }): ProviderDeps {
   };
 }
 
-function chatDb(zone: { saved?: boolean; timeZone?: string } | ((u: string) => { saved?: boolean; timeZone?: string })): Rpc {
+function chatDb(zone: ZoneRow | ((u: string) => ZoneRow)): Rpc {
   return async (name, args) => {
-    if (name === "flow_reach" && args.op === "zone") {
+    if (name === "flow_reach" && (args.op === "zone" || args.op === "seen")) {
       const row = typeof zone === "function" ? zone(String(args.u)) : zone;
       return row;
     }
@@ -76,7 +83,7 @@ function chatDb(zone: { saved?: boolean; timeZone?: string } | ((u: string) => {
 async function askChat(
   text: string,
   extra: Input = {},
-  zone: { saved?: boolean; timeZone?: string } = { saved: true, timeZone: "Asia/Jerusalem" },
+  zone: ZoneRow = { saved: true, timeZone: "Asia/Jerusalem" },
   u = A,
 ) {
   const got = { sent: "" };
@@ -111,9 +118,9 @@ async function withJobsEnv<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-function jobsDb(got: { sent: string }, zone: { saved?: boolean; timeZone?: string } = { saved: true, timeZone: "Asia/Jerusalem" }): Rpc {
+function jobsDb(got: { sent: string }, zone: ZoneRow = { saved: true, timeZone: "Asia/Jerusalem" }): Rpc {
   return async (name, args) => {
-    if (name === "flow_reach" && args.op === "zone") return zone;
+    if (name === "flow_reach" && (args.op === "zone" || args.op === "seen")) return zone;
     if (name === "ai_budget" && args.op === "reserve") return { ok: true, hold: "h" };
     if (name === "ai_budget") return { ok: true };
     if (name === "source_context") return { hits: [] };
@@ -152,6 +159,31 @@ describe("the clock line", () => {
       known: true,
     });
     expect(pickZone({ saved: true, timeZone: "UTC" }, null)).toEqual({ zone: "UTC", known: false });
+  });
+  test("a chosen UTC wins over a browser in another zone", () => {
+    expect(pickZone({ saved: true, timeZone: "UTC", chosen: true }, "Asia/Kathmandu")).toEqual({
+      zone: "UTC",
+      known: true,
+    });
+    expect(nowLine(NOW, "UTC", true)).toContain("(UTC)");
+    expect(nowLine(NOW, "UTC", true)).not.toContain("not known");
+  });
+  test("the last browser zone is used when nothing was chosen", () => {
+    expect(
+      pickZone({ saved: true, timeZone: "UTC", chosen: false, seenTimeZone: "Asia/Kathmandu" }, null),
+    ).toEqual({ zone: "Asia/Kathmandu", known: true });
+  });
+  test("a fixed offset is not a zone", () => {
+    expect(validZone("+04:30")).toBe(false);
+    expect(validZone("UTC+04:30")).toBe(false);
+    expect(pickZone({ saved: false }, "+04:30")).toEqual({ zone: "UTC", known: false });
+  });
+  test("when a clock hour comes twice the line says which one", () => {
+    const first = nowLine(Date.parse("2026-11-01T05:30:00.000Z"), "America/New_York");
+    const second = nowLine(Date.parse("2026-11-01T06:30:00.000Z"), "America/New_York");
+    expect(first).toContain("01:30, UTC-4");
+    expect(second).toContain("01:30, UTC-5");
+    expect(first).not.toBe(second);
   });
 });
 
@@ -340,5 +372,338 @@ describe("the start card", () => {
       targetId: TASK,
     };
     expect(startStillOpen(bare, NOW)).toBe(true);
+  });
+  test("both lists use one now, so an ended start is history without Start", () => {
+    const item = start({ endsAtMs: NOW - 1 });
+    const { waiting, earlier } = reachFocus([item], NOW);
+    expect(waiting).toBeUndefined();
+    expect(earlier).toEqual([item]);
+    expect(startStillOpen(item, NOW)).toBe(false);
+  });
+});
+
+const PREFIX = "Now for this person:";
+const KATHMANDU_2359 =
+  "Now for this person: Thursday, 24 December 2026, 23:59 (Asia/Kathmandu). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+const KATHMANDU_0000 =
+  "Now for this person: Friday, 25 December 2026, 00:00 (Asia/Kathmandu). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+const NY_FIRST =
+  "Now for this person: Sunday, 1 November 2026, 01:30, UTC-4 (America/New_York). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+const NY_SECOND =
+  "Now for this person: Sunday, 1 November 2026, 01:30, UTC-5 (America/New_York). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+const CHOSEN_UTC =
+  "Now for this person: Thursday, 24 December 2026, 18:25 (UTC). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+
+function clockOf(messages: ChatMessage[]) {
+  return messages.filter((m) => m.role === "system" && m.content.startsWith(PREFIX));
+}
+
+function captureProvider(
+  attempts: ChatMessage[][],
+  reply: (n: number, messages: ChatMessage[]) => { status?: number; content: string },
+): ProviderDeps {
+  return {
+    env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+    sleep: async () => {},
+    resolveUserEndpoint: async () => null,
+    fetch: async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
+      attempts.push(messages);
+      const out = reply(attempts.length, messages);
+      if (out.status && out.status !== 200) return new Response("no", { status: out.status });
+      return Response.json({ choices: [{ message: { content: out.content } }], usage: {} });
+    },
+  };
+}
+
+function zoneDb(zone: ZoneRow | ((u: string) => ZoneRow), extra?: (name: string, args: Record<string, unknown>) => unknown): Rpc {
+  return async (name, args) => {
+    if (name === "flow_reach" && (args.op === "zone" || args.op === "seen")) {
+      const row = typeof zone === "function" ? zone(String(args.u)) : zone;
+      return row;
+    }
+    const more = extra?.(name, args);
+    if (more !== undefined) return more as Record<string, unknown>;
+    if (name === "flow_coach" && args.op === "retired") return NONE;
+    if (name === "flow_coach" && args.op === "context") return { memories: [], tasks: [], notes: [], dial: 5 };
+    if (name === "flow_coach" && args.op === "stuck") return { task: { title: "Report" }, dial: 5 };
+    if (name === "flow_coach" && args.op === "clean") return { keep: [] };
+    if (name === "chat_thread" && args.op === "save") return { id: "20000000-0000-4000-8000-000000000001" };
+    if (name === "source_context") return { hits: [] };
+    if (name === "ai_budget" && args.op === "reserve") return { ok: true, hold: "h" };
+    if (name === "ai_budget") return { ok: true };
+    return {};
+  };
+}
+
+async function withProdEnv<T>(run: () => Promise<T>): Promise<T> {
+  const env = { ...process.env };
+  const set = {
+    AI_PROVIDER: "deepinfra",
+    DEEPINFRA_API_KEY: "not-a-key",
+    TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6",
+    NODE_ENV: "production",
+  };
+  Object.assign(process.env, set);
+  try {
+    return await run();
+  } finally {
+    for (const key of Object.keys(set))
+      if (env[key] === undefined) delete process.env[key];
+      else Object.assign(process.env, { [key]: env[key] });
+  }
+}
+
+describe.serial("each attempt sends one fresh clock", () => {
+  test("plain chat reads the clock after lookups, as one system message", async () => {
+    const attempts: ChatMessage[][] = [];
+    let ms = NOW;
+    const real = Date.now;
+    Date.now = () => ms;
+    try {
+      await chatOp(
+        A,
+        { op: "ask", text: "hello", timeZone: "Asia/Jerusalem" },
+        {
+          db: zoneDb({ saved: true, timeZone: "Asia/Jerusalem", chosen: true }, (name) => {
+            if (name === "source_context") {
+              ms = Date.parse("2026-12-24T22:30:00.000Z");
+              return { hits: [] };
+            }
+          }),
+          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+          provider: captureProvider(attempts, () => ({ content: "Okay." })),
+          ledger: { spentToday: async () => 0, record: async () => {} },
+        },
+      );
+    } finally {
+      Date.now = real;
+    }
+    expect(attempts).toHaveLength(1);
+    expect(clockOf(attempts[0])).toEqual([{ role: "system", content: AFTER_MIDNIGHT }]);
+  });
+
+  test("chat stuck midnight between two attempts refreshes the line", async () => {
+    const attempts: ChatMessage[][] = [];
+    let ms = Date.parse("2026-12-24T18:14:59.000Z");
+    const real = Date.now;
+    Date.now = () => ms;
+    try {
+      await chatOp(
+        A,
+        { op: "ask", text: "I'm stuck on the report", timeZone: "Asia/Kathmandu" },
+        {
+          db: zoneDb({ saved: true, timeZone: "Asia/Kathmandu", chosen: true }),
+          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+          provider: captureProvider(attempts, (n) => {
+            if (n === 1) {
+              ms = Date.parse("2026-12-24T18:15:02.000Z");
+              return { content: "{}" };
+            }
+            return { content: '{"step":"Open it.","minutes":1}' };
+          }),
+          ledger: { spentToday: async () => 0, record: async () => {} },
+        },
+      );
+    } finally {
+      Date.now = real;
+    }
+    expect(attempts.length).toBeGreaterThanOrEqual(2);
+    expect(clockOf(attempts[0])).toEqual([{ role: "system", content: KATHMANDU_2359 }]);
+    expect(clockOf(attempts[1])).toEqual([{ role: "system", content: KATHMANDU_0000 }]);
+  });
+
+  test("the stuck operation midnight between two attempts refreshes the line", async () => {
+    const attempts: ChatMessage[][] = [];
+    const realFetch = globalThis.fetch;
+    let ms = Date.parse("2026-12-24T18:14:59.000Z");
+    const real = Date.now;
+    Date.now = () => ms;
+    await withProdEnv(async () => {
+      globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
+        attempts.push(messages);
+        if (attempts.length === 1) {
+          ms = Date.parse("2026-12-24T18:15:02.000Z");
+          return Response.json({ choices: [{ message: { content: "{}" } }], usage: {} });
+        }
+        return Response.json({ choices: [{ message: { content: '{"step":"Open it.","minutes":1}' } }], usage: {} });
+      }) as unknown as typeof fetch;
+      try {
+        await coach({
+          u: A,
+          op: "stuck",
+          input: { text: "the report", timeZone: "Asia/Kathmandu" },
+          db: zoneDb({ saved: true, timeZone: "Asia/Kathmandu", chosen: true }),
+        });
+      } finally {
+        globalThis.fetch = realFetch;
+        Date.now = real;
+      }
+    });
+    expect(attempts.length).toBeGreaterThanOrEqual(2);
+    expect(clockOf(attempts[0])).toEqual([{ role: "system", content: KATHMANDU_2359 }]);
+    expect(clockOf(attempts[1])).toEqual([{ role: "system", content: KATHMANDU_0000 }]);
+  });
+
+  test("the jobs planner refreshes the clock on its second round", async () => {
+    const attempts: ChatMessage[][] = [];
+    let ms = Date.parse("2026-12-24T18:14:59.000Z");
+    const real = Date.now;
+    Date.now = () => ms;
+    await withJobsEnv(async () => {
+      globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
+        attempts.push(messages);
+        if (attempts.length === 1) {
+          ms = Date.parse("2026-12-24T18:15:02.000Z");
+          return Response.json({
+            choices: [{ message: { content: '{"steps":["Send the draft by email"]}' } }],
+            usage: {},
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: '{"steps":["Draft two small actions"]}' } }],
+          usage: {},
+        });
+      }) as unknown as typeof fetch;
+      await planJob(zoneDb({ saved: true, timeZone: "Asia/Kathmandu", chosen: true }), A, {
+        goal: "Water the plants",
+        timeZone: "Asia/Kathmandu",
+      });
+    });
+    Date.now = real;
+    expect(attempts.length).toBeGreaterThanOrEqual(2);
+    expect(clockOf(attempts[0])).toEqual([{ role: "system", content: KATHMANDU_2359 }]);
+    expect(clockOf(attempts[1])).toEqual([{ role: "system", content: KATHMANDU_0000 }]);
+  });
+
+  test("a jobs step and a merge each send one system clock, including a summer change", async () => {
+    const stepAttempts: ChatMessage[][] = [];
+    const mergeAttempts: ChatMessage[][] = [];
+    await withJobsEnv(async () => {
+      globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
+        const merge = sentOf(messages).includes("jobs-merge");
+        (merge ? mergeAttempts : stepAttempts).push(messages);
+        return Response.json({
+          choices: [{ message: { content: merge ? '{"complete":true,"body":"Done."}' : '{"result":"Water if dry."}' } }],
+          usage: {},
+        });
+      }) as unknown as typeof fetch;
+      await withClock(Date.parse("2026-11-01T05:30:00.000Z"), () =>
+        workStep(zoneDb({ saved: true, timeZone: "America/New_York", chosen: true }), {
+          owner: A,
+          id: "run",
+          goal: "Water",
+          plan: ["Draft two small actions"],
+          results: [],
+          lease: "l",
+          timeZone: "America/New_York",
+          zoneKnown: true,
+        }),
+      );
+      await withClock(Date.parse("2026-11-01T06:30:00.000Z"), () =>
+        mergeJob(zoneDb({ saved: true, timeZone: "America/New_York", chosen: true }), {
+          owner: A,
+          id: "run",
+          goal: "Water",
+          plan: ["Draft two small actions"],
+          results: ["Water if dry."],
+          lease: "l",
+          timeZone: "America/New_York",
+          zoneKnown: true,
+        }),
+      );
+    });
+    expect(clockOf(stepAttempts[0])).toEqual([{ role: "system", content: NY_FIRST }]);
+    expect(clockOf(mergeAttempts[0])).toEqual([{ role: "system", content: NY_SECOND }]);
+  });
+
+  test("a 429 retry sends one fresh clock line", async () => {
+    const attempts: ChatMessage[][] = [];
+    let ms = NOW;
+    const real = Date.now;
+    Date.now = () => ms;
+    try {
+      await chatOp(
+        A,
+        { op: "ask", text: "hello", timeZone: "Asia/Jerusalem" },
+        {
+          db: zoneDb({ saved: true, timeZone: "Asia/Jerusalem", chosen: true }),
+          env: { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" },
+          provider: captureProvider(attempts, (n) => {
+            if (n === 1) {
+              ms = Date.parse("2026-12-24T22:30:00.000Z");
+              return { status: 429, content: "" };
+            }
+            return { content: "Okay." };
+          }),
+          ledger: { spentToday: async () => 0, record: async () => {} },
+        },
+      );
+    } finally {
+      Date.now = real;
+    }
+    expect(attempts.length).toBeGreaterThanOrEqual(2);
+    expect(clockOf(attempts[0])).toHaveLength(1);
+    expect(clockOf(attempts[1])).toEqual([{ role: "system", content: AFTER_MIDNIGHT }]);
+  });
+});
+
+describe.serial("one person, one clock", () => {
+  test("chosen UTC with a browser elsewhere stays UTC on chat", async () => {
+    const sent = await askChat(
+      "What is my time now?",
+      { timeZone: "Asia/Kathmandu" },
+      { saved: true, timeZone: "UTC", chosen: true },
+    );
+    expect(sent).toContain(CHOSEN_UTC);
+    expect(sent).not.toContain("Asia/Kathmandu");
+    expect(sent).not.toContain("not known");
+  });
+
+  test("Chat, Coach and Jobs of one person give the same day and hour", async () => {
+    const zone = { saved: true, timeZone: "UTC", chosen: false, seenTimeZone: "Asia/Kathmandu" };
+    const chat = await askChat("hello", { timeZone: "Asia/Kathmandu" }, zone);
+    const coachAttempts: ChatMessage[][] = [];
+    const planAttempts: ChatMessage[][] = [];
+    const realFetch = globalThis.fetch;
+    await withProdEnv(async () => {
+      globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
+        const plan = sentOf(messages).includes("jobs-plan");
+        (plan ? planAttempts : coachAttempts).push(messages);
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: plan ? '{"steps":["Draft two small actions"]}' : '{"step":"Open it.","minutes":1}',
+              },
+            },
+          ],
+          usage: {},
+        });
+      }) as unknown as typeof fetch;
+      try {
+        await withClock(NOW, () =>
+          coach({
+            u: A,
+            op: "stuck",
+            input: { text: "the report", timeZone: "Asia/Kathmandu" },
+            db: zoneDb(zone),
+          }),
+        );
+        await withClock(NOW, () =>
+          planJob(zoneDb(zone), A, { goal: "Water the plants", timeZone: "Asia/Kathmandu" }),
+        );
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+    const hour = "Friday, 25 December 2026, 00:10 (Asia/Kathmandu)";
+    expect(chat).toContain(hour);
+    expect(clockOf(coachAttempts[0])[0]?.content).toContain(hour);
+    expect(clockOf(planAttempts[0])[0]?.content).toContain(hour);
   });
 });

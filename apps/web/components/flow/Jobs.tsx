@@ -97,6 +97,7 @@ function JobList() {
             change("start", {
               goal: data.get("goal"),
               doneWhen: data.get("doneWhen") || undefined,
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             })
           }
         >

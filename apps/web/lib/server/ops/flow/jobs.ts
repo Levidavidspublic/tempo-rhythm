@@ -1,4 +1,5 @@
 import "../../../ai/fakes/jobs";
+import { validZone } from "../../../ai/now";
 import { mergeJob, planJob, type Work, workStep } from "../../../harness/coach";
 import { fail, reason } from "../../../insforge/flow/contract";
 import { type Rpc, rpc } from "../connect";
@@ -7,6 +8,13 @@ import { type AreaHandler, flowSql } from "./proposals";
 export const jobs: AreaHandler = async ({ u, op, input, db }) => {
   // Underscore operations are private to the authenticated scheduler.
   if (op.startsWith("_")) return fail("validation");
+  if (op === "start" && validZone(input.timeZone)) {
+    try {
+      await db("flow_reach", { u, op: "seen", a: { timeZone: input.timeZone } });
+    } catch {
+      // Planning still uses the saved zone.
+    }
+  }
   const args = op === "start" ? await planJob(db, u, input) : input;
   return flowSql(db, "flow_jobs", u, op, args);
 };

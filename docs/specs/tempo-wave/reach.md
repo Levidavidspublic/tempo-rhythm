@@ -4,6 +4,10 @@
 
 Morning and evening texts are fixed SQL sentences. They call no model, so they get no clock line. A "Time to start" card leaves Today once its block has ended, or was moved, done, skipped or deleted. On Notifications it stays as history, without a Start button. The inbox read adds the block's end, start, status and whether it is gone. The card also leaves while Today stays open, when the block's end arrives.
 
+## Fix round 1 (attempt 2 of 3)
+
+When a start card expires while Notifications stays open, it moves at once from the top to “From the coach” as history, without Start. Both lists come from one calculation with one now. The walk’s ended-card step starts the block in the past and then changes only the end, so the moved check cannot hide the card.
+
 
 status: done. Fix round 1 is below; the sections after it are the first report, corrected where fix round 1 changed them. Waiting for review
 branch: wave1/tempo-reach  head: 82a79ae41d46aa800f04f36400d2499873378d49 (code; the commit that updates this file follows it)

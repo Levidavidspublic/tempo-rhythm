@@ -119,19 +119,21 @@ function prompt(task: StuckTask | null, dial: number, { text, done, tooBig }: St
 
 /** One step, always. It asks the AI at most twice, and a failed AI never leaves the person without a step. */
 export async function stuckStep(
-  { task, dial, now, ...state }: StuckState & { task: StuckTask | null; dial: number; now?: string },
+  { task, dial, now, ...state }: StuckState & { task: StuckTask | null; dial: number; now?: string | (() => string | Promise<string>) },
   ask: (messages: ChatMessage[]) => Promise<string>
 ): Promise<StuckStep> {
   if (!task && !subject(state.text))
     return { firstStep: "Write down the one thing you are stuck on. A few words are enough.", minutes: 1, askNext: ASK_NAME };
   const used = [...state.done, ...state.tooBig];
-  const messages = prompt(task, dial, state, now);
+  const line = async () => (typeof now === "function" ? await now() : now);
+  const extra: ChatMessage[] = [];
   try {
     for (let i = 0; i < 2; i++) {
+      const messages = [...prompt(task, dial, state, await line()), ...extra];
       const answer = await ask(messages);
       const found = parseStep(answer, used);
       if (found) return { firstStep: found.step, minutes: found.minutes, askNext: ASK_NEXT };
-      messages.push(
+      extra.push(
         { role: "assistant", content: answer.slice(0, 1000) || "(empty)" },
         { role: "user", content: "That is too long, not in the words and the order I gave you, already used, or not the JSON I asked for. Give one new, smaller step." }
       );

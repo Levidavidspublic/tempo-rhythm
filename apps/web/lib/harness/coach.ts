@@ -1,6 +1,6 @@
 import { chatWithBudget, rpcLedger } from "../ai/budget";
 import { userEndpointResolver } from "../ai/byok";
-import { readClock, workClock } from "../ai/now";
+import { readClock, withFreshClock, workClock } from "../ai/now";
 import { fail } from "../insforge/flow/contract";
 import type { Input, Rpc } from "../server/ops/connect";
 
@@ -16,6 +16,7 @@ export type Work = {
   lease: string;
   limitation?: string;
   timeZone?: string;
+  zoneKnown?: boolean;
 };
 
 function answer(value: unknown, limit: number) {
@@ -29,7 +30,16 @@ export function parsePlan({ steps }: Input) {
   return steps.map((step) => answer(step, 300));
 }
 
-async function ask(db: Rpc, userId: string, stage: string, instruction: string, data: Input, now: string) {
+async function ask(
+  db: Rpc,
+  userId: string,
+  stage: string,
+  instruction: string,
+  data: Input,
+  now: string | (() => string | Promise<string>),
+) {
+  const clockNow = async () => (typeof now === "function" ? await now() : now);
+  const line = await clockNow();
   const response = await chatWithBudget(
     {
       userId,
@@ -38,7 +48,7 @@ async function ask(db: Rpc, userId: string, stage: string, instruction: string, 
       // Allow the full 12,000-character page plus the JSON envelope.
       maxTokens: stage === "merge" ? 16384 : undefined,
       messages: [
-        { role: "system", content: now },
+        { role: "system", content: line },
         {
           role: "system",
           content: `[[tool:jobs-${stage}]] Work only on the person's goal.
@@ -51,12 +61,15 @@ async function ask(db: Rpc, userId: string, stage: string, instruction: string, 
     },
     {
       ledger: rpcLedger(db),
-      deps: {
-        env: process.env,
-        fetch: (url, init) => fetch(url, init),
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        resolveUserEndpoint: userEndpointResolver(db, process.env),
-      },
+      deps: withFreshClock(
+        {
+          env: process.env,
+          fetch: (url, init) => fetch(url, init),
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          resolveUserEndpoint: userEndpointResolver(db, process.env),
+        },
+        clockNow,
+      ),
     }
   );
   const parsed: unknown = JSON.parse(response.text);
@@ -75,9 +88,9 @@ export async function planJob(db: Rpc, owner: string, input: Input) {
     return fail("validation");
   const request = { goal: goal.trim(), doneWhen: doneWhen?.trim() || undefined };
   const limits = planLimits();
-  const now = await readClock(db, owner, null);
+  const clockNow = () => readClock(db, owner, input.timeZone);
   const attempt = async (instruction: string) => {
-    const { steps, missing } = await ask(db, owner, "plan", instruction, request, now);
+    const { steps, missing } = await ask(db, owner, "plan", instruction, request, clockNow);
     return limits.check(steps, missing);
   };
   let result = await attempt(planningInstructions);
@@ -99,7 +112,7 @@ export async function workStep(db: Rpc, work: Work) {
     "step",
     'Complete the current step only. Return {"result":"your work"}. Flag gaps instead of inventing facts.',
     { goal, doneWhen, limitation: work.limitation, plan, results, current: plan[results.length], sources: context.hits },
-    workClock(work.timeZone)
+    () => workClock(work.timeZone, work.zoneKnown)
   );
   return answer(step.result, 6000);
 }
@@ -112,7 +125,7 @@ export async function mergeJob(db: Rpc, work: Work) {
     "merge",
     'Check the work against the goal and completion criteria. Correct gaps and merge into one Markdown page of at most 12,000 characters. Return {"complete":true,"body":"..."} or {"complete":false,"reason":"one short sentence explaining what is missing"} if you cannot finish.',
     { goal, doneWhen, limitation: work.limitation, plan, results },
-    workClock(work.timeZone)
+    () => workClock(work.timeZone, work.zoneKnown)
   );
   if (review.complete === false) {
     const reason = typeof review.reason === "string" ? review.reason.trim() : "";

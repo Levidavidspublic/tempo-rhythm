@@ -158,11 +158,28 @@ const newest = (reach?: Reach) =>
     (i) => i.state === "sent" && i.sentAt > Date.now() - 18 * 3600_000 && startStillOpen(i, Date.now()),
   );
 
+/** Both lists from one now: the waiting card, and everything else as history. */
+export function reachFocus(items: ReachItem[], now: number) {
+  const waiting = items.find(
+    (i) => i.state === "sent" && i.sentAt > now - 18 * 3600_000 && startStillOpen(i, now),
+  );
+  return { waiting, earlier: items.filter((i) => i !== waiting) };
+}
+
 /** One message at a time, so it stays calm. */
-function Newest({ reach, load }: { reach?: Reach; load: () => void }) {
+function Newest({
+  reach,
+  load,
+  now: given,
+}: {
+  reach?: Reach;
+  load: () => void;
+  now?: number;
+}) {
   const { run, go } = useFlow();
   const [, setTick] = useState(0);
-  const item = newest(reach);
+  const now = given ?? Date.now();
+  const item = reach ? reachFocus(reach.items, now).waiting : undefined;
   const ends = item?.kind === "start" ? (item as ClockItem).endsAtMs : undefined;
   useEffect(() => {
     if (typeof ends !== "number") return;
@@ -174,7 +191,7 @@ function Newest({ reach, load }: { reach?: Reach; load: () => void }) {
     const timer = setTimeout(() => setTick((n) => n + 1), wait + 20);
     return () => clearTimeout(timer);
   }, [ends]);
-  const paused = (reach?.settings.pausedUntil ?? 0) > Date.now();
+  const paused = (reach?.settings.pausedUntil ?? 0) > now;
   return (
     // The box is always there, so a screen reader hears a message that arrives later.
     <div className="reach" aria-live="polite" data-loaded={reach ? "" : undefined}>
@@ -427,12 +444,19 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
 export function Notifications() {
   const { rows, run, uid, client, mock, cal, day } = useFlow();
   const { reach, lost, load, here } = useReach();
-  const waiting = newest(reach);
-  const earlier = reach?.items.filter((i) => i !== waiting) ?? [];
+  const [now, setNow] = useState(() => Date.now());
+  const { waiting, earlier } = reachFocus(reach?.items ?? [], now);
+  const ends = waiting?.kind === "start" ? (waiting as ClockItem).endsAtMs : undefined;
+  useEffect(() => {
+    if (typeof ends !== "number") return;
+    const wait = ends - Date.now();
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(wait, 0) + 20);
+    return () => clearTimeout(timer);
+  }, [ends]);
   const when = (ms: number) => (cal.date(ms) === day ? "" : `${cal.date(ms)} `) + cal.time(ms);
   return (
     <>
-      <Newest reach={reach} load={load} />
+      <Newest reach={reach} load={load} now={now} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
       {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}
       {lost && !reach && (

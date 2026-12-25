@@ -299,18 +299,58 @@ export const steps: AreaStep[] = [
 		needs: ["zone"],
 		run: async (walk) => {
 			const title = `Ended block ${walk.width}`;
-			await blocks(walk, 8, [{ title, time: "10:00" }]);
-			const sent = (await twice(walk, 8, "10:00")).filter((r: { kind: string }) => r.kind === "start");
-			assert.equal(sent.length, 1);
-			await sees(walk, sent[0].body);
+			// Start already passed, so only the end can move and ends_at_ms stays after starts_at_ms.
+			const start = Date.now() - 60_000;
+			const end = Date.now() + 20 * 60_000;
+			const { today, at } = await clock(walk);
+			// Later walk ticks leave messages dated days ahead. This one must be the newest.
+			const sentAt = at(9, "12:00");
+			// A morning just before it, so after this start ends the next card is not another Start.
+			await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
+				values (${walk.user.id}, 'morning', ${at(9, "11:00")}, ${at(9, "11:00")}, ${"Good morning. Ended block " + walk.width + "."}, 'sent', ${"morning:" + shift(today, 9)}, 1, 1)`;
+			const [block] = await walk.rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+				values (${walk.user.id}, ${title}, ${today}, 600, 30, ${start}, ${end}, 'task', 'planned', 'user', 1, 1) returning id`;
+			assert.ok(block?.id);
+			const body = `Time to start: ${title}`;
+			const [row] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, target_id, state, once_key, created_at, updated_at)
+				values (${walk.user.id}, 'start', ${start}, ${sentAt}, ${body}, ${block.id}, 'sent', ${"start:" + block.id + ":" + start}, 1, 1) returning id`;
+			assert.ok(row?.id);
+			await sees(walk, body);
 			const ended = Date.now();
-			await walk.rows`update time_blocks set starts_at_ms = ${ended - 60_000}, ends_at_ms = ${ended - 1} where user_id = ${walk.user.id} and title = ${title}`;
+			await walk.rows`update time_blocks set ends_at_ms = ${ended - 1} where id = ${block.id}`;
 			await opens(walk, "today");
-			await expect(card(walk).locator(".reach-said").filter({ hasText: sent[0].body })).toHaveCount(0);
+			await expect(card(walk).locator(".reach-said").filter({ hasText: body })).toHaveCount(0);
 			await opens(walk, "notifications");
-			await walk.page.getByText(sent[0].body).waitFor();
+			await walk.page.getByText(body).waitFor();
 			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
-			await walk.rows`update coach_outreach set state = 'opened' where id = ${sent[0].id}`;
+			await walk.rows`update coach_outreach set state = 'opened' where user_id = ${walk.user.id} and once_key = ${"morning:" + shift(today, 9)}`;
+			await walk.rows`update coach_outreach set state = 'opened' where id = ${row.id}`;
+		},
+	},
+	{
+		name: "ended start moves to history while Notifications stays open",
+		needs: ["zone"],
+		run: async (walk) => {
+			const title = `Live end ${walk.width}`;
+			const start = Date.now() - 60_000;
+			const end = Date.now() + 6_500;
+			const { today, at } = await clock(walk);
+			const sentAt = at(9, "12:01");
+			await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
+				values (${walk.user.id}, 'morning', ${at(9, "11:30")}, ${at(9, "11:30")}, ${"Good morning. Live end " + walk.width + "."}, 'sent', ${"morning:live:" + walk.width}, 1, 1)`;
+			const [block] = await walk.rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+				values (${walk.user.id}, ${title}, ${today}, 600, 30, ${start}, ${end}, 'task', 'planned', 'user', 1, 1) returning id`;
+			assert.ok(block?.id);
+			const body = `Time to start: ${title}`;
+			const [row] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, target_id, state, once_key, created_at, updated_at)
+				values (${walk.user.id}, 'start', ${start}, ${sentAt}, ${body}, ${block.id}, 'sent', ${"start:" + block.id + ":" + start}, 1, 1) returning id`;
+			assert.ok(row?.id);
+			await opens(walk, "notifications");
+			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(1);
+			await expect(walk.page.locator(".reach-list .reach-said").filter({ hasText: body })).toHaveCount(1, { timeout: 12_000 });
+			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+			await walk.rows`update coach_outreach set state = 'opened' where user_id = ${walk.user.id} and once_key = ${"morning:live:" + walk.width}`;
+			await walk.rows`update coach_outreach set state = 'opened' where id = ${row.id}`;
 		},
 	},
 	{

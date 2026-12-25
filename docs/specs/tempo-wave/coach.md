@@ -2,7 +2,11 @@
 
 ## Clock (fix/tempo-coach-clock)
 
-Every coach call that speaks to the person gets one system line from `apps/web/lib/ai/now.ts`: the weekday, date, local time and zone, read from the server clock at the moment of the call. The chat (plain answer and stuck), the stuck operation, and the jobs planner, steps and merge all send it. The stuck step rules stay the same; the line is only added knowledge. The saved zone is read with `flow_reach` `zone`, for that owner only. The browser sends its IANA zone with a chat message. A saved zone that is not the table default UTC wins. A row that only holds UTC is not a choice when the browser says otherwise. With neither, the line uses UTC and asks before naming a clock time.
+Every coach call that speaks to the person gets one system line from `apps/web/lib/ai/now.ts`: the weekday, date, local time and zone, read from the server clock at the moment of the call. The chat (plain answer and stuck), the stuck operation, and the jobs planner, steps and merge all send it. The stuck step rules stay the same; the line is only added knowledge. The saved zone is read with `flow_reach` `zone`, for that owner only.
+
+## Fix round 1 (attempt 2 of 3)
+
+The zone order, for every call: the zone chosen in Settings, UTC included; else the last real IANA name the browser sent; else UTC with the sentence that the zone is not known. Two accounts never share either. `user_preferences.zone_chosen` is set when Settings saves the time zone, also UTC over the default UTC. Preferences always sends `time_zone`, so an update of that column is the Settings save. Reach only writes `in_app_notifications` and does not mark a choice. Old rows: a saved zone other than UTC counts as chosen; UTC does not. The browser sends its zone with a chat message, Coach “I’m stuck”, and Jobs “Plan this job”. The server refuses a fixed offset such as `+04:30` and saves a real IANA name as `seen_time_zone`. Job steps, checks and the tick read the same order from the database. The clock line is made when each attempt is sent. When a clock hour comes twice, the line names which one with the offset from UTC.
 
 status: done, waiting for review
 branch: wave1/tempo-coach  head: f80e1503ba3cf273228d1efbb501807a9a1b931e (code; the commit that adds this file follows it)
