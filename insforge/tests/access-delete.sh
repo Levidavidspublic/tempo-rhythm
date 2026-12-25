@@ -59,6 +59,22 @@ case "$said" in *"The last admin cannot be deleted"*) ;; *) echo "both admins we
 [ "$(sql -c "select count(*) from account_gate where role='admin'")" = 1 ]
 echo "ok two admins at one moment: one stays"
 
+# While a deletion holds the row, the server's look says so, and it does not wait for it.
+sql -c "insert into auth.users(email,email_verified) values('looked@example.invalid',true)"
+id=$(sql -c "select id from auth.users where email='looked@example.invalid'")
+look() { sql -c "set role project_admin" -c "select concat_ws(' ', r->>'here', r->>'busy') from flow_access('00000000-0000-0000-0000-000000000000','person_here','{\"id\":\"$id\"}') r"; }
+[ "$(look)" = true ]
+mkfifo "$PGHOST/hold"
+sql <"$PGHOST/hold" >"$PGHOST/first" 2>&1 & first=$!
+exec 7>"$PGHOST/hold"
+echo "set role project_admin; begin; delete from auth.users where id='$id'; select 'open';" >&7
+until grep -q open "$PGHOST/first"; do sleep 0.05; done
+said=$(look)
+echo "commit;" >&7; exec 7>&-; wait $first; rm "$PGHOST/hold"
+[ "$said" = "true true" ] || { echo "a look beside a deletion said: $said"; exit 1; }
+[ "$(look)" = false ]
+echo "ok a look beside a deletion says that it is on its way, and afterwards that it is gone"
+
 # The same tick without this migration, to show that the first check can fail.
 migrate insforge/undo/access_delete.sql
 sql -c "insert into auth.users(email,email_verified) values('goes@example.invalid',true)" -c "update account_gate set approval_status='approved',is_active=true" \
