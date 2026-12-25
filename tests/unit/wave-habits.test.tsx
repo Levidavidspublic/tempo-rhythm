@@ -1,0 +1,65 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Progress, Week } from "../../apps/web/components/habits/History";
+import { action, type Habit, visible, anchor, parts } from "../../apps/web/lib/habits/model";
+import { habits } from "../../apps/web/lib/server/ops/flow/habits";
+import { shift } from "../../apps/web/lib/insforge/flow/dates";
+
+const day = "2028-03-01";
+const old: Habit = {
+  id: "a", version: 1, name: "Read", cadence: "weekly", amount: null, unit: null,
+  part: null, days: null, after: null, history: { "2028-02-29": { count: 1, done: true } }
+};
+const water: Habit = { ...old, id: "b", name: "Water", amount: 4, unit: "glasses", days: 3,
+  part: "morning", history: { [day]: { count: 2, done: false } } };
+
+test("Progress counts distinct days with a check, omitting partial and older days", () => {
+  const habit = { ...water, history: { ...water.history, ...Object.fromEntries(
+    [...Array.from({ length: 23 }, (_, i) => i+1),32].map(n => [shift(day,-n), { count:4, done:true }])
+  ) } };
+  const html = renderToStaticMarkup(<Progress habit={habit} day={day} />);
+  expect(html).toContain("23 of the last 32 days");
+  expect(html).not.toMatch(/missed|streak|overdue/i);
+  expect(renderToStaticMarkup(<Progress habit={water} day={day} />)).toContain("0 of the last 32 days");
+});
+test("Week includes leap day and uses the person's week start", () => {
+  const html = renderToStaticMarkup(<Week habit={old} day={day} start={1} />);
+  expect(html).toContain("1 of 1 day");
+  expect(html).toContain("Feb 29");
+  expect(html).not.toContain("Feb 25");
+  expect(renderToStaticMarkup(<Week habit={old} day={day} start={0} />)).toContain("Feb 25");
+});
+test("small days show just one, a choice wins, removed choices do not hide everything", () => {
+  const all = [old,water];
+  for (const mood of [1,2]) {
+    expect(visible(all,mood,null)).toHaveLength(1);
+    expect(visible(all,mood,"b")).toEqual([water]);
+  }
+  expect(visible(all,3,"a")).toEqual([old]);
+  expect(visible(all,4,"gone")).toEqual(all);
+  expect(visible([],2,null)).toEqual([]);
+  expect(visible(all,null,null)).toEqual(all);
+});
+test("a block supplies a label, never another person's unlisted block", () => {
+  const blocks = [{id:"x",title:"Lunch"}];
+  expect(anchor("x","",blocks)).toBe("Lunch");
+  expect(anchor(""," breakfast ",blocks)).toBe("breakfast");
+  expect(anchor("gone","Breakfast",blocks)).toBeNull();
+});
+test("legacy checks, minutes and custom units have their own actions", () => {
+  expect(Object.values(parts)).toEqual(["Morning","Afternoon","Evening","Any time"]);
+  expect(action(old)).toBe("Did it");
+  expect(action(water)).toBe("+ 1");
+  expect(action({...water,unit:"pages"})).toBe("+ 1");
+  expect(action({...water,unit:"minutes"})).toBe("Start");
+  expect(renderToStaticMarkup(<Progress habit={old} day={day}/>)).toContain("1 of the last 32 days");
+});
+test("session owner wins, the same request id reaches SQL unchanged, stale is refused", async () => {
+  const calls: unknown[]=[];
+  const input={u:"b",userId:"b",request:"same",browserZone:"ignored"};
+  for (let i=0;i<2;i++) await habits({u:"a",op:"add",input,db:async(name,args)=>{
+    calls.push([name,args]);return {};
+  }});
+  expect(calls).toEqual(Array(2).fill(["flow_habits",{u:"a",op:"add",a:{request:"same"}}]));
+  await expect(habits({u:"b",op:"undo",input,db:async()=>({error:"stale"})})).rejects.toBeDefined();
+});
