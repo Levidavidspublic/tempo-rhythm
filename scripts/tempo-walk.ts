@@ -16,7 +16,7 @@ import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../a
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "habits" as FlowArea])];
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -1105,7 +1105,8 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"archive",
 		async () => {
 			await button("Archive: Cobalt outline").click();
-			await page.locator("summary").filter({ hasText: "Archived (1)" }).click();
+			await button("Archived (1)").click();
+			await expect(button("Archived (1)")).toHaveAttribute("aria-expanded", "true");
 			await page.locator("[data-list=archived]").getByText("Cobalt outline").waitFor();
 		},
 		"history reopen",
