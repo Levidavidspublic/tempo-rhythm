@@ -36,6 +36,7 @@ import {
   readSteps,
   sameCaptureThing,
 } from "../../apps/web/lib/server/ops/flow/capture";
+import { launchChrome } from "./launch-chrome";
 
 const ROOT = join(import.meta.dir, "../..");
 const TASK = "00000000-0000-4000-8000-0000000000aa";
@@ -889,7 +890,7 @@ beforeAll(async () => {
   if (!built.success) throw new AggregateError(built.logs);
   captureBundle = await built.outputs[0].text();
   const executablePath = [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync);
-  captureBrowser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });
+  captureBrowser = await launchChrome({ executablePath, args: ["--no-sandbox"] });
 }, 60000);
 
 afterAll(async () => {
