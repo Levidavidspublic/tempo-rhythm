@@ -66,7 +66,7 @@ lane_test() {
 KNOWN='^FAIL (390|1280) (OTP alone|diagnostics)'   # the same two known steps as merge-proof.sh, no more
 wenv() { echo "TEMPO_WALK_WEB_PORT=$((3300+$1*20)) TEMPO_WALK_PG_PORT=$((55700+$1*20)) TEMPO_WALK_INSFORGE_PORT=$((47400+$1*20)) TEMPO_WALK_CONVEX_PORT=$((47401+$1*20))"; }
 areas() { # the areas the main walk knows, read from the commit itself (run inside a tree)
-  bun -e 'const d = process.cwd() + "/apps/web/lib/"; const { flowAreas } = await import(d + "insforge/flow/contract.ts"); const { wave3Areas = [] } = await import(d + "surface.ts"); console.log([...new Set([...flowAreas, ...wave3Areas])].join("\n"))' ; }
+  bun -e 'const d = process.cwd() + "/apps/web/lib/"; const { flowAreas } = await import(d + "insforge/flow/contract.ts"); const { wave3Areas = [] } = await import(d + "surface.ts"); const own = [...(await Bun.file("scripts/tempo-walk.ts").text()).matchAll(/"([a-z-]+)" as FlowArea/g)].map((m) => m[1]); console.log([...new Set([...flowAreas, ...wave3Areas, ...own])].join("\n"))' ; }
 own() { grep -l 'import.meta.main' scripts/walk/*.ts | xargs -rn1 basename | sed 's/\.ts$//'; }   # areas with a walk of their own (sign-up and waiting list)
 lane_own() {
   tree own || { line "own walks tree installs" false ""; return; }

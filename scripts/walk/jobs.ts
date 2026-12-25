@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { presentZone } from "../../apps/web/lib/ai/now";
 import type { AreaStep } from "../tempo-walk";
 
 const goal = (width: number) => `Draft a garden checklist ${width}`;
@@ -26,6 +27,15 @@ export const steps: AreaStep[] = [
       expect(row.status).toBe("waiting");
       expect(row.plan).toHaveLength(2);
       expect(row.completed).toBe(0);
+    },
+  },
+  {
+    name: "the browser's zone is kept for later work",
+    needs: ["review plan"],
+    async run({ page, rows, user }) {
+      const zone = presentZone(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+      const [row] = await rows`select flow_reach(${user.id}, 'zone', '{}') as answer`;
+      expect(row.answer.seenTimeZone).toBe(zone);
     },
   },
   {
