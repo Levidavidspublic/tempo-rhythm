@@ -475,6 +475,7 @@ begin
 
   -- A room agent: its own status, or the card that waits or was answered.
   perform pg_temp.room('add_agent', jsonb_build_object('room', home, 'handle', 'scout', 'display_name', 'Scout', 'kind', 'webhook'));
+  perform pg_temp.ok(pg_temp.tick(m+0.5) = 0, 'answers before this agent joined say nothing');
   update public.room_agents set updated_at = to_timestamp(5) where room_id = home and deleted_at is null;
   perform pg_temp.ok(pg_temp.row(home)->'since' = '5000', 'rests since');
   perform pg_temp.set('idle');
