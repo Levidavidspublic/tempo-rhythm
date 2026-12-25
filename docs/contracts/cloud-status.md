@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 19:56  STATE building
+UPDATED 2026-12-25 20:05  STATE building
 CREDITS 5274 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 19:08); the bought 20000 untouched.
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -14,7 +14,7 @@ BRANCHES
   cloud/agents-b-keep  PARKED at 4a54f2b3 until the medicine check is in the wave; then one step (check and the two named faults) and one look, allowed at 21:40 of cloudroom.md
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
   cloud/speed          7b034374 MERGED by the server lead (5b1fcb60)
-  cloud/rooms-tabs     193b3f56 review by Claude Opus 5.6 FAIL 2; the repair running (Codex gpt-6.3-astra)  try 2 of 3
+  cloud/rooms-tabs     d4cfbf76 repaired (Codex gpt-6.3-astra), second look by Claude Opus 5.6 and my walk running  try 2 of 3
   cloud/updates-small  fa5fadca points 1, 3 and 4 built (Codex gpt-6.3-astra), review by Claude Opus 5.6 and my walk running; 2 and 5 after agents-b-keep  try 1 of 3
   fix/tempo-fast-checks  b094acf7 MERGED by the server lead (b4d702c6)
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
@@ -68,6 +68,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+20:05 rooms-tabs repaired at d4cfbf76: each approval has its own minute from when the tab saw it, whatever the clock says; a second agent's turn is followed as before; coming back to the tab takes a late warning away; 34 lines in, 5 out against the wave, 161 tests, walk of rooms 52 PASS 0 FAIL (the builder's own numbers). Second look and my walk started
+20:05 WALK updates-small at fa5fadca: updates exit 0, 76 s, 42 PASS 0 FAIL
 19:56 rooms-tabs 193b3f56 FAIL 2: with a browser clock a minute or more ahead the second tab gives up at once and says "No confirmation yet" while the app is still working; and one kind of looking went away, so a second agent's turn can stay unseen (2 of 24 timings, 0 before). Held with a right clock: receipt after 0.1, 3 and 30 s, an error, two changes, each sent once; it stops after a minute; 161 tests
 19:56 DECISION rooms-tabs: the minute counts from when the tab saw the approval; a tab in the background goes on looking as before
 19:53 updates-small built at fa5fadca, points 1, 3 and 4: point 1 was repaired already (without the wait of the step 20 of 20 tries were out of order, with it none); a rest status written again keeps its first time; an answer before the first tick gives one "done" update, once. 20261227140000_updates-small.sql with its undo, one trigger and one function, no row changed; 247 tests, SQL 109, walk of updates and rooms 68 PASS 0 FAIL (the builder's own numbers). Six old expectations in updates-wave3.sql changed with point 4, the reviewer looks at each
