@@ -2,7 +2,7 @@
 // No app build or network here. `bun scripts/tempo-link.ts --check` covers the real screens.
 // "People who are new" runs the app's own server code on a throwaway Postgres 16 (PG_BIN says where it is).
 // The last group uses a real browser, for what a private forwarder does to the page's own calls.
-import { type Browser, chromium } from "@playwright/test";
+import type { Browser } from "@playwright/test";
 import type { SQL } from "bun";
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -18,6 +18,7 @@ import { addressOf, migrate, pendingMigrations, seed, startPostgres, stopPostgre
 import { type FrontOptions, isInsforgeCall, makeFront, openDoor, toSameOrigin } from "../../scripts/link/front";
 import { makeInbox, makeInsforge, toSql } from "../../scripts/link/insforge";
 import { readState } from "../../scripts/link/state";
+import { clearOldPipes, launchChrome } from "./launch-chrome";
 
 const tree = resolve(import.meta.dir, "../..");
 const ADDRESS = "https://127.0.0.1:47300";
@@ -606,6 +607,7 @@ describe("people who are new, on a real database", () => {
 
   beforeAll(async () => {
     Object.assign(process.env, names);
+    clearOldPipes(); // Before the pool opens: afterwards it could cost the pool two connections.
     link = await start(fresh());
     connect(link);
   }, 120_000);
@@ -990,11 +992,7 @@ describe("behind a private forwarder", () => {
     const [text, problem, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
     if (code !== 0) throw Error(problem);
     bundle = text;
-    browser = await chromium.launch({
-      executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync),
-      args: ["--no-sandbox"],
-      timeout: 30_000,
-    });
+    browser = await launchChrome({ args: ["--no-sandbox"], timeout: 30_000 });
   }, 60_000);
   afterAll(() => browser?.close(), 15_000);
 
@@ -1164,11 +1162,7 @@ describe("the personal link page on a phone", () => {
   let browser: Browser;
 
   beforeAll(async () => {
-    browser = await chromium.launch({
-      executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync),
-      args: ["--no-sandbox"],
-      timeout: 30_000,
-    });
+    browser = await launchChrome({ args: ["--no-sandbox"], timeout: 30_000 });
   }, 60_000);
   afterAll(() => browser?.close(), 15_000);
 
