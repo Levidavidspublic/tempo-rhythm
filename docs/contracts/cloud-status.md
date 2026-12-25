@@ -3,20 +3,23 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:45  STATE building
-CREDITS 41454 plan left (1038 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:47  STATE building
+CREDITS 41396 plan left (1096 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
   cloud/capture-small  8b6b88e5 repaired (Codex gpt-6.3-astra), second look by Opus 5.6 running  try 2 of 3
   cloud/guide          e16c74ad review FAIL 4 (Opus 5.6), repair and the real model running (Codex gpt-6.3-astra)  try 2 of 3
   cloud/agents-b       e4b673b9 built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
-  cloud/rooms-small    building (Codex gpt-6.3-astra; Opus 5.6 reviews)  from ebb96428  try 1 of 3
+  cloud/rooms-small    7be31250 built as far as its files allow, waits for the answer under NEEDS (Codex gpt-6.3-astra)  try 1 of 3, not reviewed
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
   fix/tempo-fast-checks  69535a82 review FAIL 11 (Codex gpt-6.3-astra): the supervising chat repairs it, the cases are below. I review the next commit at once
 READY none
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT  the repair of fix/tempo-fast-checks (cases below); cloud/speed waits for it
-NEEDS THE SUPERVISING CHAT  one migration for cloud/habits-small, no number is in its row (proposal 20261227120000_habits-keep-tick.sql with its undo): in flow_habits, done_after := coalesce(done_after, n>=target or (tick.id is not null and n>=before_count)). Without it "+ 1" on a day that was done under a smaller goal takes the tick away until the new goal is reached. The screen says so, and Undo brings it back
+NEEDS THE SUPERVISING CHAT  cloud/rooms-small cannot keep its promise inside rooms.ts. Asked for:
+  a  apps/web/components/rooms/RoomView.tsx, only send(): one id for each thing the person sends, kept for a retry. Today the browser sends none, so the server cannot tell a retry from the same words sent twice
+  b  one migration with its undo, proposal 20261227130000_rooms-once.sql: the message is saved once for each id (in the database, so also with two server processes), and a turn of an agent has an id, so that Stop, a late answer and the state change only their own turn
+  Without b, two server processes still save twice (the builder's test shows it), and a dead agent shows "working" for up to 7 minutes. With b most of the 300 added lines in rooms.ts can go again: I would have it rebuilt smaller on the database, not merged as it is
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 FAIL 11 fix/tempo-fast-checks 69535a82: can a step or a test go missing, or count as passed, without having run? Yes. Lines are of docs/contracts/ci/run.sh unless named. "Lead" = I read or tried it too
   New, the old way caught these:
@@ -40,6 +43,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:47 rooms-small 7be31250: BLOCKED at two files outside its row, see NEEDS. Inside its row: 128 to 137 tests, rooms walk 38 PASS 0 FAIL (the builder's own numbers)
+12:47 Read the yes for 20261227120000_habits-keep-tick.sql with its four conditions. The builder gets it together with the review that is running, as one round
 12:45 capture-small repaired at 8b6b88e5: each of the five faults has tests that failed at 507e4544 and pass now; 132 to 141 tests, capture walk 68 PASS 0 FAIL (the builder's own numbers). Second look started
 12:45 fix/tempo-fast-checks 69535a82: Codex says FAIL 11, cases above. Nothing in it is slow or wrong in a normal run: these are ways in which a gap would not be seen
 12:44 agents-b built at e4b673b9, wave merged in: B1 to B7 each with a test that failed first, 27 new tests, walk of jobs, rooms, updates 94 PASS 0 FAIL (80 before), the builder's own numbers; the 13 agreed files. About 800 lines of product instead of 400. Codex review started
