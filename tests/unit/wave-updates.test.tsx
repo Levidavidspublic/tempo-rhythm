@@ -18,7 +18,7 @@ test("updates sends its operations to its own SQL function, for the owner it was
   for (const key of Object.keys(updatesReplies)) expect(key).toStartWith("tool:updates-");
 });
 
-import { afterAll, beforeAll, describe } from "bun:test";
+import { afterAll, beforeAll, describe, spyOn } from "bun:test";
 import { SQL } from "bun";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,9 +30,49 @@ import { AgentMap, AgentRows, listed, opens, Said, together } from "../../apps/w
 import { withChosen } from "../../apps/web/components/flow/Jobs";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+import * as operations from "../../apps/web/lib/insforge/flow/operations";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
 import { updatesTick } from "../../apps/web/lib/server/ops/flow/updates";
+
+/** Bun's built-in HTMLRewriter: it matches CSS selectors against the rendered markup. */
+// biome-ignore lint/correctness/noUndeclaredVariables: a Bun global (bun-types), unknown to Biome.
+const Rewriter = HTMLRewriter;
+
+/** Text inside an element with the hidden attribute, and text that is not. */
+function splitHidden(html: string) {
+  let hiddenDepth = 0;
+  let visible = "";
+  let hidden = "";
+  new Rewriter()
+    .on("*", {
+      element(el) {
+        if (!el.hasAttribute("hidden")) return;
+        hiddenDepth++;
+        el.onEndTag(() => {
+          hiddenDepth--;
+        });
+      },
+      text(chunk) {
+        if (hiddenDepth) hidden += chunk.text;
+        else visible += chunk.text;
+      },
+    })
+    .transform(html);
+  return { visible, hidden };
+}
+
+function tags(html: string, selector: string) {
+  let n = 0;
+  new Rewriter()
+    .on(selector, {
+      element() {
+        n++;
+      },
+    })
+    .transform(html);
+  return n;
+}
 import type { AgentNow, Update } from "../../apps/web/lib/updates/types";
 import { everyWords, since, when } from "../../apps/web/lib/updates/words";
 
@@ -152,11 +192,26 @@ describe("the screen", () => {
   });
   test("does not say that nobody works before it knows", () => {
     const html = draw(createElement(AgentMap));
-    expect(html).toContain("Looking for who is working…");
-    expect(html).toMatch(/<div hidden=""><p class="quiet">No agents are working, and [^.]+\.<\/p><\/div>/);
+    const { visible, hidden } = splitHidden(html);
+    expect(visible).toContain("Looking for who is working…");
+    expect(hidden).not.toContain("Looking for who is working…");
+    const nobody = /No agents are working, and [^.]+\./g;
+    expect(hidden.match(nobody)).toHaveLength(1);
+    expect(visible).not.toMatch(/No agents are working, and [^.]+\./);
+    expect(html.match(/No agents are working, and [^.]+\./g)).toHaveLength(1);
   });
   test("practice never calls the server", () => {
-    expect(draw(createElement(AgentMap), { mock: true })).toBe('<p class="quiet">Agents do not work in practice.</p>');
+    const call = spyOn(operations, "callFlow");
+    try {
+      const html = draw(createElement(AgentMap), { mock: true });
+      const { visible, hidden } = splitHidden(html);
+      expect(visible.trim()).toBe("Agents do not work in practice.");
+      expect(hidden).toBe("");
+      expect(tags(html, "button, ul, ol, li")).toBe(0);
+      expect(call).not.toHaveBeenCalled();
+    } finally {
+      call.mockRestore();
+    }
   });
   test("a refresh keeps the older updates that someone reads, and never leaves a gap", () => {
     const list = (...ids: number[]) => ids.map((id) => ({ ...last, id: String(id) }));
