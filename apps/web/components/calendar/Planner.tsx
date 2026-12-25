@@ -36,6 +36,7 @@ import { Timeline } from "./Timeline";
 import { useDrag } from "./useDrag";
 import {
   verifyDraft,
+  invalidTime,
   removedDraft,
   checkFailed,
   changedDuringSave,
@@ -58,6 +59,7 @@ export type EventProps = {
   scope: string;
   close: () => void;
   save: ReturnType<typeof useSchedule>["save"];
+  tell: (message: string) => void;
   acknowledge: ReturnType<typeof useSchedule>["acknowledge"];
   message: string;
   busy: boolean;
@@ -316,7 +318,12 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   function close() {
     if (!draft) return;
     changeEditor();
-    if (!draft.item && !draft.task) {
+    const keep =
+      draft.compare &&
+      !window.confirm(
+        "Discard your changes? Cancel keeps a draft for the next time you open this block."
+      );
+    if (!keep && !draft.item && !draft.task) {
       drafts?.pages.delete(draft.key);
       drafts?.flush();
     }
@@ -439,16 +446,26 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     offer(undefined);
     begin({ id: uuid(), at, length: 30 });
   }
-  function submit(element: HTMLFormElement, d: Draft) {
+  function submit(element: HTMLFormElement, draft: Draft & { key: string }, separate: boolean) {
+    let d = draft;
     const form = new FormData(element);
     const date = value(form, "date"),
       time = value(form, "time"),
       length = Number(value(form, "length"));
+    if (
+      !validDay(date) ||
+      !Number.isInteger(length) ||
+      (asEvent(d.item) ? length < 1 : length < 5 || length > 720) ||
+      (!d.item && !d.task && !value(form, "title"))
+    ) {
+      tell(invalidTime);
+      return;
+    }
     let at = d.at;
     try {
       if (cal.date(at) !== date || cal.time(at) !== time) at = cal.at(date, time);
     } catch {
-      tell("That time does not exist on this day. Choose another time.");
+      tell(invalidTime);
       return;
     }
     function checkTime(item: Item) {
@@ -459,6 +476,17 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     if (d.item) {
       move(d.item, at, length, false, false, checkTime);
       return;
+    }
+    if (separate) {
+      const next = { ...d, existing: undefined, id: uuid() };
+      const saved = drafts?.pages.get(d.key);
+      if (saved && drafts) {
+        saved.inline = next.id;
+        saved.base = blockBase();
+        drafts.flush();
+      }
+      edit(next);
+      d = next;
     }
     save(
       async () => {
@@ -553,7 +581,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           },
           read,
           { ...details, localDate: local.date },
-          !!d.existing,
+          d.existing?.updatedAt,
           () => adopt(undefined, uuid()),
           (current) => {
             adopt(current, d.id, !!d.existing);
@@ -834,7 +862,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       )}
       {event !== undefined && (
         <EventEditor
-          {...{ message, busy, acknowledge }}
+          {...{ message, busy, acknowledge, tell }}
           save={(write, finish) =>
             save(
               write,
@@ -875,6 +903,12 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             />
           ) : (
             <form
+              onInvalid={(ev) => {
+                if ((ev.target as HTMLInputElement).name !== "title") {
+                  ev.preventDefault();
+                  tell(invalidTime);
+                }
+              }}
               onChange={(e) => {
                 const fields = new FormData(e.currentTarget);
                 // Keep edits across workspace navigation, using the account's existing tab store.
@@ -903,7 +937,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               }}
               onSubmit={(e) => {
                 e.preventDefault();
-                submit(e.currentTarget, draft);
+                submit(
+                  e.currentTarget,
+                  draft,
+                  (e.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "separate"
+                );
               }}
             >
               {draft.restored && !draft.existing && !message && (
@@ -944,6 +982,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
               <Button disabled={busy} type="submit" className="primary">
                 {draft.task ? "Yes, schedule it" : "Save"}
               </Button>
+              {message.startsWith("The block was already saved") && (
+                <Button type="submit" name="separate" disabled={busy}>
+                  Save as a new one
+                </Button>
+              )}
               {draft.item?.localDate && (
                 <Button onClick={() => go("plan", draft.item?.localDate)}>Open in Plan</Button>
               )}

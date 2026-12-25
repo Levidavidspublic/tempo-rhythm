@@ -112,7 +112,7 @@ export function useSchedule(from: string, to: string) {
         } else if (error instanceof ScheduleNotice) {
           problem(error.message);
         } else if (reason(error) === "validation") {
-          problem("Check the time and length.");
+          problem(invalidTime);
           return;
         } else {
           problem("Couldn’t confirm the save. Checking the calendar again.");
@@ -167,6 +167,7 @@ export function useSchedule(from: string, to: string) {
 
 export class ScheduleNotice extends Error {}
 
+export const invalidTime = "Check the time and length.";
 export const removedDraft = "This was removed in the meantime. Save again to add it as a new one.";
 export const checkFailed = "Couldn’t check the saved row. Your draft is still here. Try again.";
 
@@ -176,7 +177,7 @@ export async function verifyDraft<T extends { updatedAt: number }>(
   write: () => Promise<unknown>,
   read: () => Promise<T | undefined>,
   expected: Partial<T>,
-  editing: boolean,
+  version: number | undefined,
   removed: () => void,
   conflict: (row: T) => string
 ) {
@@ -192,10 +193,11 @@ export async function verifyDraft<T extends { updatedAt: number }>(
   });
   if (!row) {
     if (!refusal) throw new ScheduleNotice(checkFailed);
-    if (!editing) throw refusal;
     removed();
     throw new ScheduleNotice(removedDraft);
   }
+  if (reason(refusal) === "validation" && row.updatedAt === version)
+    throw new ScheduleNotice(invalidTime);
   if (Object.entries(expected).some(([field, value]) => (row[field as keyof T] ?? null) !== value))
     throw new ScheduleNotice(conflict(row));
   return row;

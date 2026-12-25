@@ -17,7 +17,7 @@ export async function editEvent(
     (fields.startsAtMs != null && fields.endsAtMs != null && fields.endsAtMs <= fields.startsAtMs)
   )
     return fail("validation");
-  const { data, error } = await sdk.database
+  const { data, error, status } = await sdk.database
     .from("calendar_events")
     .update({
       title: fields.title,
@@ -32,6 +32,7 @@ export async function editEvent(
     .eq("updated_at", version)
     .is("deleted_at", null)
     .select("id,user_id");
+  if (status === 400 || status === 422) return fail("validation");
   if (error || !data) return fail("unconfirmed");
   if (!data.length) return fail("stale");
   if (data.length !== 1 || data[0].id !== id || data[0].user_id !== uid) return fail("unconfirmed");

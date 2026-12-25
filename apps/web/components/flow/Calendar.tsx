@@ -1,14 +1,14 @@
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
-import { confirmDraft, verifyDraft, removedDraft } from "../calendar/useSchedule";
+import { confirmDraft, verifyDraft, invalidTime, removedDraft } from "../calendar/useSchedule";
 import { Planner, DraftComparison, type EventProps } from "../calendar/Planner";
 import "./areas/calendar.css";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { words, zoneLabel } from "@/lib/time/words";
 import { Drafts, usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
-import { reason, uuid, type Row } from "@/lib/insforge/flow/contract";
+import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
@@ -235,6 +235,7 @@ function EventEditor({
   close,
   save,
   acknowledge,
+  tell,
   busy,
   message,
 }: EventProps) {
@@ -305,16 +306,18 @@ function EventEditor({
   return (
     <Sheet close={dismiss} label="Event">
       <form
+        onInvalid={(ev) => {
+          if ((ev.target as HTMLInputElement).name !== "title") {
+            ev.preventDefault();
+            tell(invalidTime);
+          }
+        }}
         onSubmit={(ev) => {
           ev.preventDefault();
           if (conflict) return;
           const separate =
             (ev.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "separate";
           const writeId = separate ? uuid() : id;
-          if (separate) {
-            version.current = undefined;
-            setId(writeId);
-          }
           const element = ev.currentTarget;
           const d = new FormData(element);
           save(async () => {
@@ -328,6 +331,21 @@ function EventEditor({
               startsAtMs: all ? null : instant(start, value(d, "startTime"), e?.startsAtMs),
               endsAtMs: !all && time ? instant(end, time, e?.endsAtMs) : null,
             };
+            if (
+              !fields.title ||
+              !validDay(start) ||
+              !validDay(end) ||
+              (all
+                ? end <= start
+                : fields.endsAtMs == null
+                  ? end !== start
+                  : fields.endsAtMs <= fields.startsAtMs!)
+            )
+              return fail("validation");
+            if (separate) {
+              version.current = undefined;
+              setId(writeId);
+            }
             const creating = version.current === undefined;
             const current = await verifyDraft(
               () =>
@@ -339,7 +357,7 @@ function EventEditor({
               async () =>
                 (await client.list(uid, "calendar_events")).find((row) => row._id === writeId),
               fields,
-              !creating,
+              version.current,
               () => {
                 version.current = undefined;
                 setRemoved(true);
