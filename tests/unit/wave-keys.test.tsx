@@ -312,16 +312,20 @@ describe("a save whose answer was lost", () => {
     expect(await holds("third")).toBe(RIGHT2);
   });
   const edits: [string, Input][] = [["unchanged", {}], ["with another key", { key: RIGHT2 }], ["with other models", { models: "m1, second" }], ["with another provider", { provider: "kimi" }]];
-  describe.each(edits)("somebody else was there after it, and the form comes again %s", (_name, more) => {
+  const KEY_ONLY = "The key you sent before was changed somewhere else. Nothing was saved now. To use what you typed, press Replace on that key.";
+  const MORE_THAN_KEY =
+    "The key you sent before was changed somewhere else. Nothing was saved now. Replace on that key changes only the key; its models stay: m1. To use what you typed, press “Save it as a new key”.";
+  describe.each(edits)("somebody else was there after it, and the form comes again %s", (name, more) => {
     test("replaced elsewhere: nothing is written, however often it is sent", async () => {
       const { s, call, mine, live } = await lost();
       await aiKeys(A, { op: "replace", id: mine.id, key: "their-key-ee55", version: 1 }, { db: s.db, env: ENV });
       const was = structuredClone(s.rows);
       let next = mine;
+      const words = name === "unchanged" || name === "with another key" ? KEY_ONLY : MORE_THAN_KEY;
       for (let i = 0; i < 3; i++) {
         const out = await connect(next, { ...form, ...more }, call);
         expect(out).toMatchObject({ stays: true, said: { wrong: true }, next: { id: mine.id, spent: true } });
-        expect(out.said?.text).toBe("The key you sent before was changed somewhere else. Nothing was saved now. To use what you typed, press Replace on that key.");
+        expect(out.said?.text).toBe(words);
         next = out.next;
       }
       expect(s.rows).toEqual(was);
@@ -347,6 +351,20 @@ describe("a save whose answer was lost", () => {
     expect(out.said?.text).toContain("The key you sent before was changed somewhere else. Nothing was saved now.");
     expect(out.said?.text).not.toContain("until a new try works");
     expect(out.stays).toBe(true);
+  });
+  test("a save whose list cannot be read keeps the form id, so a second press makes no second row", async () => {
+    const { call, live } = wire();
+    const mine = submission();
+    const first = await connect(mine, form, call);
+    expect(first.said?.text).toBe("Connected. The key works.");
+    expect(live()).toHaveLength(1);
+    // The page keeps this id until the list was read. Sending the same form again is still one row.
+    const again = await connect(mine, form, call);
+    expect(again.said?.wrong).toBeUndefined();
+    expect(live()).toHaveLength(1);
+    const page = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/AiKeys.tsx"), "utf8");
+    expect(page).toContain("Connected. The list could not be read. Read it again");
+    expect(page).toContain("Read it again");
   });
   test("an older send that arrives last changes nothing, also after a send that was not needed", async () => {
     const { s, call, mine, live, holds } = await lost();
@@ -814,6 +832,10 @@ describe("the page", () => {
     expect(draw({})).not.toContain("Save it as a new key");
     const html = draw({}, { apart: true });
     expect(html.indexOf("Try it and connect")).toBeLessThan(html.indexOf("Save it as a new key"));
+  });
+  test("the replace form says that only the key changes, and which models stay", () => {
+    const page = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/AiKeys.tsx"), "utf8");
+    expect(page).toContain("Only the key changes. Models:");
   });
   test("the older shell sends the version it showed too", () => {
     const page = readFileSync(join(import.meta.dir, "../../apps/web/components/settings/AiKeys.tsx"), "utf8");
