@@ -1,14 +1,13 @@
 // Proof of the coach clock: the line that is sent to the model, and the start card on Today.
 import { describe, expect, test } from "bun:test";
 import { liveAdapters } from "../../apps/web/lib/server/ops/rooms";
-import * as clock from "../../apps/web/lib/ai/now";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { coach } from "../../apps/web/lib/server/ops/flow/coach";
 import { jobs, jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
 import { reach } from "../../apps/web/lib/server/ops/flow/reach";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
-import { nowLine, pickZone, presentZone, validZone, workClock } from "../../apps/web/lib/ai/now";
+import { SAVE_RULE, nowLine, pickZone, presentZone, validZone, workClock } from "../../apps/web/lib/ai/now";
 import { zoneNote, zonePatch } from "../../apps/web/components/flow/Settings";
 import { reachFocus, startStillOpen } from "../../apps/web/components/flow/Reach";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
@@ -51,10 +50,10 @@ async function withClock<T>(ms: number, run: () => Promise<T> | T): Promise<T> {
 }
 
 function checkSaveRule(messages: ChatMessage[]) {
-  expect(clock.SAVE_RULE).toContain("Accept and save");
-  expect(clock.SAVE_RULE).toContain("phone alarm");
-  expect(clock.SAVE_RULE.split("\n").length).toBeLessThanOrEqual(6);
-  expect(messages.filter(m => m.content === clock.SAVE_RULE)).toEqual([{ role: "system", content: clock.SAVE_RULE }]);
+  expect(SAVE_RULE).toContain("Accept and save");
+  expect(SAVE_RULE).toContain("phone alarm");
+  expect(SAVE_RULE.split("\n").length).toBeLessThanOrEqual(6);
+  expect(messages.filter(m => m.content === SAVE_RULE)).toEqual([{ role: "system", content: SAVE_RULE }]);
 }
 
 function sentOf(messages: ChatMessage[]) {

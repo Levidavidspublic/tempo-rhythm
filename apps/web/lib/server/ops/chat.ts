@@ -28,7 +28,7 @@ import {
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
-import { personClock, withFreshClock } from "../../ai/now";
+import { personClock, withFreshClock, withSaveRule } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -320,7 +320,13 @@ export async function chatOp(
 
   const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
     chatWithBudget(
-      { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, ...input },
+      {
+        userId: u,
+        model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id,
+        intensity,
+        ...input,
+        messages: withSaveRule(input.messages),
+      },
       {
         ledger: deps.ledger ?? rpcLedger(deps.db),
         deps: provider,
