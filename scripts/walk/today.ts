@@ -1249,7 +1249,7 @@ export const steps: AreaStep[] = [
       await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       const ids: string[] = [];
-      for (const [title, time, long] of [["Morning", "11:15", 15], ["Lunch", "12:00", 35], ["Walk", "14:00", 60]] as const) {
+      for (const [title, time, long] of [["Morning", "11:15", 15], ["Tea", "11:45", 15], ["Lunch", "12:00", 35], ["Walk", "14:00", 60]] as const) {
         const from = cal.at(date, time);
         const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
           values(${user.id},${title + width},${date},${minutes(time)},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
