@@ -988,8 +988,8 @@ export const steps: AreaStep[] = [
       await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
       await rows`update day_plans set timezone=${zone} where user_id=${user.id} and local_date=${date}`;
       // Only this step's own things stand on the rule. The others come back at the end.
-      const blocks = await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null returning id`;
-      const events = await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null returning id`;
+      await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
+      await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
       const at = calendar(plan).at(date, start) - 15 * 60000;
       const add = async (title: string, from: number, long: number) => {
         const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
@@ -1065,9 +1065,9 @@ export const steps: AreaStep[] = [
       await honest(lunch, at, 35);
       await honest(hidden, at + 45 * 60000, 15);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await rows`update time_blocks set deleted_at=1 where id=any(${[lunch, ...trio]}::uuid[])`;
-      await rows`update time_blocks set deleted_at=null where id=any(${blocks.map((b) => b.id)}::uuid[])`;
-      await rows`update calendar_events set deleted_at=null where id=any(${events.map((e) => e.id)}::uuid[])`;
+      for (const id of [lunch, ...trio]) await rows`update time_blocks set deleted_at=1 where id=${id}`;
+      await rows`update time_blocks set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+      await rows`update calendar_events set deleted_at=null where user_id=${user.id} and deleted_at=7`;
       console.log(width, "rule and row agree", zone, lunch);
     },
   },
@@ -1077,7 +1077,8 @@ export const steps: AreaStep[] = [
     async run({ page, width, user, rows, flow, button }) {
       const { preference: zone, date } = suggestionClocks.get(page)!;
       await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
-      const open = await rows`update coach_outreach set state='opened' where user_id=${user.id} and state='sent' returning id`;
+      const open = await rows`select id from coach_outreach where user_id=${user.id} and state='sent'`;
+      await rows`update coach_outreach set state='opened' where user_id=${user.id} and state='sent'`;
       const now = Date.now();
       const from = now - 3600000;
       const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
@@ -1110,7 +1111,7 @@ export const steps: AreaStep[] = [
       await feel(page, "Good");
       await page.locator(ready).waitFor();
       await rows`update coach_outreach set state='opened' where id=${message.id}`;
-      await rows`update coach_outreach set state='sent' where id=any(${open.map((o) => o.id)}::uuid[])`;
+      for (const { id } of open) await rows`update coach_outreach set state='sent' where id=${id}`;
       await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
     },
   },
