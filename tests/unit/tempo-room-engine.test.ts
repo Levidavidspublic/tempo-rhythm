@@ -38,6 +38,8 @@ type Row = Record<string, unknown>;
 
 function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; max_hops?: number; rules?: RoomRule[] } = {}) {
   let n = 100;
+  let last = Date.now();
+  const timestamp = () => new Date(++last).toISOString();
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const room = { id: ROOM, title: "Test", answer_rule: opts.answer_rule ?? "conductor", max_hops: opts.max_hops ?? 6, archived_at: null };
   const agents: RoomAgent[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
@@ -49,6 +51,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     connection_ref: null,
     model_label: null,
     status: "idle",
+    updated_at: timestamp(),
     timeout_s: 120,
   }));
   const messages: Row[] = [];
@@ -71,7 +74,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
       case "set_status": {
         statuses.push({ handle: a.handle as string, status: a.status as string });
         const g = agents.find((x) => x.handle === a.handle);
-        if (g) Object.assign(g, { status: a.status, updated_at: new Date().toISOString() });
+        if (g) Object.assign(g, { status: a.status, updated_at: timestamp() });
         return { ok: !!g, agent: g ?? null };
       }
       case "approval_add": {
@@ -373,6 +376,10 @@ describe("P13 adapters", () => {
     const goodRes = await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
     expect(goodRes.status).toBe(200);
     expect(w.messages.at(-1)).toMatchObject({ sender_kind: "agent", sender_handle: "hook", body: "late answer" });
+    await w.db("room", { u: U, op: "set_status", a: { handle: "hook", status: "working" } });
+    expect(await stopRoom(U, ROOM, { db: w.db, adapters: {} }, "hook")).toEqual({ stopped: 1 });
+    await agentReplyRoute(req(await signBody(secret, body)) as never, w.db, lookup);
+    expect(w.messages.map((m) => m.sender_kind)).toEqual(["agent", "system"]);
   });
 
   test("/api/rooms: needs the session header and a signed-in person; post runs the engine", async () => {
@@ -470,4 +477,54 @@ describe("room recovery", () => {
     expect(again.message).not.toEqual(first.message);
     expect(fake.calls).toHaveLength(2);
   });
+});
+
+test("Stop during the final insert hides the late answer on reload and from history", async () => {
+  const w = world({ handles: ["coach"] });
+  const remote = await freshEngine();
+  let intercepted = false;
+  const db = async (name: string, args: Input) => {
+    if (!intercepted && args.op === "post" && (args.a as Input).sender_kind === "agent") {
+      intercepted = true;
+      await remote.stopRoom(U, ROOM, { db: w.db, adapters: {} }, "coach");
+    }
+    return w.db(name, args);
+  };
+  const fake = fakeAdapter({ replies: { coach: "late answer" } });
+  const deps = { db, adapters: { builtin: fake } };
+  const out = await postMessage(U, { room: ROOM, sender: human, body: "@coach hi" }, deps);
+  expect(out.ok && out.results[0].outcome).toBe("stopped");
+  const read = await remote.roomsOp(U, { op: "get", room: ROOM }, deps);
+  expect((read.messages as Row[]).map((m) => m.sender_kind)).toEqual(["human", "system"]);
+  const next = await postMessage(U, { room: ROOM, sender: human, body: "@coach next" }, deps);
+  expect(next.ok && next.results[0].outcome).toBe("reply");
+  expect(fake.calls[1].env.history.map((m) => m.text)).not.toContain("late answer");
+});
+
+test("two Stop requests cannot count the same interrupted turn twice", async () => {
+  const w = world({ handles: ["coach"] });
+  Object.assign(w.agents[0], { status: "working", updated_at: new Date().toISOString() });
+  const stop = () => stopRoom(U, ROOM, { db: w.db, adapters: {} }, "coach");
+  const results = await Promise.all([stop(), stop()]);
+  expect(results.map((r) => r.stopped).sort()).toEqual([0, 1]);
+  expect(w.messages).toHaveLength(1);
+});
+
+test("the room deadline also bounds waiting for an app after a fast reply", async () => {
+  const w = world({ handles: ["coach"] });
+  const path = "tools.paper.find";
+  Object.assign(w.agents[0], { version: 1, apps: [{ path, read: true, write: true }] });
+  const fake = fakeAdapter({ replies: { coach: { kind: "final", text: "late", call: { path, value: "rose" } } } });
+  const out = await postMessage(U, { room: ROOM, sender: human, body: "@coach hi" }, {
+    db: async (name, args) => {
+      if (name === "room") return w.db(name, args);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      return { change: {} };
+    },
+    tools: [{ path, field: "query", read: false }],
+    adapters: { builtin: fake },
+    timeoutMs: () => 30,
+  });
+  expect(out.ok && out.results[0].outcome).toBe("offline");
+  expect(w.messages.some((m) => m.sender_kind === "agent")).toBe(false);
 });
