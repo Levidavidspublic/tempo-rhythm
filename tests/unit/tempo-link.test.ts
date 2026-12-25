@@ -749,7 +749,7 @@ describe("people who are new, on a real database", () => {
     const token = `e30.${Buffer.from(JSON.stringify({ sub: person!.id, exp: 4_000_000_000 })).toString("base64url")}.old`;
     await first.db`insert into link.sessions values(${token}, 'access', ${crypto.randomUUID()}, ${person!.id}, ${new Date(4_000_000_000_000)})`;
     const all = async (db: SQL) => {
-      const out: Record<string, unknown> = {};
+      const out: Record<string, Record<string, unknown>[]> = {};
       const tables = await db`select table_schema as s, table_name as t from information_schema.tables where table_type = 'BASE TABLE' and (table_schema in ('public', 'auth') or table_name = 'sessions') order by 1, 2`;
       for (const { s, t } of tables) out[`${s}.${t}`] = (await db.unsafe(`select coalesce(json_agg(to_json(x)::jsonb order by to_json(x)::text), '[]') as rows from "${s}"."${t}" x`))[0].rows;
       return out;
@@ -761,7 +761,11 @@ describe("people who are new, on a real database", () => {
     expect(second.added).toBe(files.length - before.length);
     expect(second.accounts).toEqual(first.accounts);
     const now = await all(second.db);
-    for (const [table, rows] of Object.entries(kept)) expect({ table, rows: now[table] }).toEqual({ table, rows });
+    for (const [table, rows] of Object.entries(kept)) {
+      // The migration adds just this nullable column to previously saved notes.
+      const expected = table === "public.notes" ? rows.map((row) => ({ ...row, resting_at: null })) : rows;
+      expect({ table, rows: now[table] }).toStrictEqual({ table, rows: expected });
+    }
     connect(second);
     try {
       const notes = await call(second, "/api/database/records/notes?select=title,body", undefined, token, "GET");
