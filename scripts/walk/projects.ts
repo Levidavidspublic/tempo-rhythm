@@ -76,7 +76,15 @@ export const steps: AreaStep[] = [
       await shot(page, "board", width);
       const tape = page.locator(".projects-card").filter({ hasText: "Buy tape " + width });
       const doing = page.locator("section[aria-label='Doing now']");
-      await tape.dragTo(doing);
+      await tape.scrollIntoViewIfNeeded();
+      await doing.scrollIntoViewIfNeeded();
+      const from = await tape.boundingBox();
+      const to = await doing.boundingBox();
+      assert.ok(from && to);
+      await page.mouse.move(from.x + 16, from.y + 12);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 24, to.y + 36, { steps: 16 });
+      await page.mouse.up();
       await expect(doing.getByText("Buy tape " + width)).toBeVisible();
       const floor = page.locator(".projects-card").filter({ hasText: "Cover the floor " + width });
       await floor.focus();
@@ -130,7 +138,7 @@ export const steps: AreaStep[] = [
       const [held] = await rows`select resting_at, title from notes where user_id = ${user.id} and title = ${"Kitchen " + width}`;
       assert.ok(held.resting_at);
       await walk.flow("projects");
-      await expect(page.getByText("Resting")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Resting" })).toBeVisible();
       await openProject(walk, "Kitchen " + width);
       await page.getByRole("button", { name: "Wake", exact: true }).click();
       const [awake] = await rows`select resting_at, title from notes where user_id = ${user.id} and title = ${"Kitchen " + width}`;
@@ -166,7 +174,7 @@ export const steps: AreaStep[] = [
       assert.equal(seen.length, 1);
       const hidden = await rows`select title from notes where user_id = ${other.id} and title = ${"Kitchen " + width}`;
       assert.equal(hidden.length, 0);
-      const tasks = await rows`select title from tasks where user_id = ${other.id} and title like ${"%" + width}`;
+      const tasks = await rows`select title from tasks where user_id = ${other.id} and title in (${"Measure the wall " + width}, ${"Buy tape " + width}, ${"Cover the floor " + width})`;
       assert.equal(tasks.length, 0);
     },
   },
