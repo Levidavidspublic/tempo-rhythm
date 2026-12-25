@@ -154,10 +154,10 @@ export function BringIn() {
   // The words and the source come back after a reload of this tab.
   const [typed, setTyped] = useState<Typed>(() => readTyped(drafts));
   const { source, ...text } = typed;
-  const write = (next: Partial<Typed>) => {
+  const write = (next: Partial<Typed>, edited?: "source") => {
     const all = { ...typed, ...next };
     setTyped(all);
-    keepTyped(drafts, all);
+    keepTyped(drafts, all, edited);
   };
   useEffect(() => watchTyped(drafts), [drafts]);
   const [files, setFiles] = useState<Files>(() => readFiles(drafts));
@@ -540,7 +540,7 @@ export function BringIn() {
             name="source"
             value={source}
             disabled={busy}
-            onChange={(e) => !asking.current && write({ source: e.target.value as Source })}
+            onChange={(e) => !asking.current && write({ source: e.target.value as Source }, "source")}
             items={{ other: "Other", chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" }}
           />
           <div className="line">

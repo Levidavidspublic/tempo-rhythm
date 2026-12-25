@@ -885,6 +885,54 @@ describe("the time of the typed words", () => {
       expect([...kept.values()].join()).not.toContain("pine");
       expect(late.pages.has("tempo:coach:other")).toBe(true);
     }));
+  /** The time of the whole collection, which is the time of every other draft in it. */
+  const together = (kept: Map<string, string>) => JSON.parse(kept.get("tempo:flow:tab:v1") ?? "{}").savedAt;
+  test("the time they lay there with is taken once, also when the next reload is on another screen", () => {
+    for (const quickAdd of [false, true])
+      inTab((kept, at) => {
+        older();
+        const since = together(kept);
+        at(1);
+        expect(readTyped(openDrafts(A))).toEqual(pine);
+        // Reading gives nothing else a newer time.
+        expect(together(kept)).toBe(since);
+        at(110);
+        const tasks = openDrafts(A);
+        if (quickAdd) unrelated(tasks, "Call the framer");
+        at(119);
+        expect(readTyped(openDrafts(A))).toEqual(pine);
+        at(125);
+        expect(readTyped(openDrafts(A)), `quick add ${quickAdd}`).toBe(NOTHING);
+      });
+  });
+  test("another source brings no words back that are over, also when they still stand on the screen", () => {
+    for (const source of [false, true])
+      inTab((kept, at) => {
+        const drafts = openDrafts(A);
+        unrelated(drafts, "Read a book");
+        const typed = { ...NOTHING, memories: "- Quill clock" };
+        keepTyped(drafts, typed);
+        at(125);
+        // The page asks whether to reload, and the person stays.
+        expect(atRisk(drafts)).toBe(false);
+        expect([...kept.values()].join()).not.toContain("Quill");
+        if (source) keepTyped(drafts, { ...typed, source: "chatgpt" }, "source");
+        at(126);
+        expect(readTyped(openDrafts(A)), `source ${source}`).toBe(NOTHING);
+        // Over, and nobody looked: the same.
+        at(130);
+        keepTyped(drafts, typed);
+        at(250);
+        keepTyped(drafts, { ...typed, source: "claude" }, "source");
+        expect(readTyped(openDrafts(A))).toBe(NOTHING);
+        // Typing makes a new draft, with the source of now.
+        keepTyped(drafts, { ...typed, memories: "- Quill clocks", source: "claude" });
+        at(369);
+        expect(readTyped(openDrafts(A))).toEqual({ ...typed, memories: "- Quill clocks", source: "claude" });
+        at(370);
+        expect(readTyped(openDrafts(A))).toBe(NOTHING);
+      });
+  });
   test("another source is kept, and gives the words no more time", () =>
     inTab((_kept, at) => {
       const drafts = openDrafts(A);

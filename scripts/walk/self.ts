@@ -42,7 +42,7 @@ async function bring(w: AreaWalk, id: string, lists: Record<string, unknown[]>) 
 const area = (w: AreaWalk, name: string, op: string, input: Record<string, unknown> = {}) => post(w, `/api/flow/${name}`, { ...input, op });
 /**
  * What can go wrong between the page and the server, inside the page itself. "hold": the answer waits for "release", and
- * with "hold first" only the first one does.
+ * with "hold first" only the first one does (`held` reads what it said).
  * "lose": the server gets the request, and the page does not get the answer. "drop second": the second request never leaves.
  * `also`: every request of that operation fails too. "release" puts everything right again.
  */
@@ -68,6 +68,7 @@ const hook = (w: AreaWalk, op: string, how = "", also = "") =>
         if (how === "drop second" && n === 2) throw new TypeError("lost");
         const answer = it.realFetch(url, init);
         if (how === "hold" || (how === "hold first" && n === 1)) {
+          it.held = await (await answer).clone().json();
           const stop = new Promise<never>((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal?.reason)));
           await Promise.race([free, stop]);
         }
@@ -80,6 +81,11 @@ const hook = (w: AreaWalk, op: string, how = "", also = "") =>
     },
     [op, how, also] as const
   );
+/** The answer that "hold" or "hold first" keeps back, once the server has given it. */
+async function held(w: AreaWalk) {
+  await w.page.waitForFunction(() => (window as any).held);
+  return w.page.evaluate(() => (window as any).held);
+}
 const count = async (w: AreaWalk, table: string, who = w.user.id) =>
   Number((await w.rows`select count(*) as n from ${w.rows(table)} where user_id = ${who} and deleted_at is null`)[0].n);
 async function fits({ page }: AreaWalk) {
@@ -155,7 +161,7 @@ function boxesOf({ page }: AreaWalk) {
   const fill = async () => {
     for (const [i, box] of boxes.entries()) await box.fill(texts[i]);
   };
-  return { texts, stand, change, fill };
+  return { boxes, texts, stand, change, fill };
 }
 
 export const steps: AreaStep[] = [
@@ -1197,6 +1203,54 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "nothing but typing gives the words a newer time",
+    async run(w) {
+      const { page } = w;
+      const { boxes, texts, stand, change, fill } = boxesOf(w);
+      // An unsaved quick add makes the page ask before it goes. The person says yes, except where this step says it.
+      const yes = (dialog: { accept(): Promise<void> }) => void dialog.accept();
+      page.on("dialog", yes);
+      try {
+        // From the version before: read on this screen, then a reload on Tasks and a draft there.
+        await open(w);
+        await fill();
+        await change(0, true);
+        await stand(texts);
+        await change(110);
+        await w.flow("tasks");
+        const quick = page.getByLabel("Quick add");
+        await quick.fill("Call the framer");
+        await expect.poll(() => page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1") ?? "")).toContain("Call the framer");
+        await change(15);
+        await open(w);
+        for (const box of boxes) await expect(box).toHaveValue("");
+        // The words are over while they stand on the screen, the person stays at the question, and picks another source.
+        await boxes[0].fill("- Quill clock");
+        const words = () => page.evaluate(() => (sessionStorage.getItem("tempo:flow:tab:v1") ?? "").includes("Quill clock"));
+        assert.equal(await words(), true);
+        await page.evaluate(() => {
+          const real = Date.now;
+          Date.now = () => real() + 125 * 60_000;
+          window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+        });
+        assert.equal(await words(), false);
+        await expect(boxes[0]).toHaveValue("- Quill clock");
+        await page.getByLabel("Where are the memories from?").click();
+        await page.getByRole("option", { name: "ChatGPT" }).click();
+        await expect(page.getByLabel("Where are the memories from?")).toContainText("ChatGPT");
+        assert.equal(await words(), false);
+        // One more letter is a new draft.
+        await boxes[0].fill("- Quill clocks");
+        assert.equal(await words(), true);
+        await boxes[0].fill("");
+        await w.flow("tasks");
+        await quick.fill("");
+      } finally {
+        page.off("dialog", yes);
+      }
+    },
+  },
+  {
     name: "a late count never stands over a newer undo",
     async run(w) {
       const { page, user } = w;
@@ -1220,24 +1274,16 @@ export const steps: AreaStep[] = [
       await hook(w, "live", "hold first");
       await undo.nth(0).click();
       await expect.poll(talon).toEqual(["Talon blue"]);
-      // The person presses the other one too, when the page lets them.
-      const second = await undo.nth(1).click({ timeout: 2500 }).then(() => true, () => false);
-      if (second) {
-        await expect.poll(talon).toEqual([]);
-        await page.locator(".self-done").waitFor({ state: "detached" });
-      }
+      // It has read one. Until the page has it too, nothing else can be taken back.
+      assert.equal((await held(w)).memories, 1);
+      await expect(undo.nth(1)).toBeDisabled();
       await hook(w, "release");
-      await page.waitForTimeout(500);
+      await page.getByText("Saved 1 memory.").waitFor();
       await page.locator(ready).waitFor();
-      // The sentence says what is there.
-      const left = await talon();
-      await expect(page.locator(".self-done")).toHaveCount(left.length);
-      if (left.length) {
-        await page.getByText("Saved 1 memory.").waitFor();
-        await fits(w);
-        await w.button("Undo this import").click();
-        await page.locator(".self-done").waitFor({ state: "detached" });
-      }
+      await expect(undo.first()).toBeEnabled();
+      await fits(w);
+      await w.button("Undo this import").click();
+      await page.locator(".self-done").waitFor({ state: "detached" });
       assert.deepEqual(await talon(), []);
       await page.locator(ready).waitFor();
     },
