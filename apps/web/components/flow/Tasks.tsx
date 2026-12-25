@@ -20,7 +20,6 @@ import {
   Select,
   Sheet,
   statuses,
-  To,
   useFlow,
   value,
 } from "./ui";
@@ -105,7 +104,7 @@ export function TaskRow({
   select?: (id: string) => void;
   bring?: boolean;
 }) {
-  const { run, tick, remove, update, cal, day } = useFlow();
+  const { run, tick, remove, day, uid, mock } = useFlow();
   return (
     <div className="row" data-task={task._id}>
       <label className="check">
@@ -125,7 +124,17 @@ export function TaskRow({
       </Button>
       {task.flexibility === "fixed" && <small>Fixed</small>}
       {bring && (
-        <Button onClick={() => run(() => update("tasks", task._id, { dueAt: cal.at(day) }))}>
+        <Button
+          onClick={() =>
+            run(async () => {
+              const { liveStore, saveTask } = await import("@/lib/projects/store");
+              const { memoryStore } = await import("@/lib/projects/store");
+              if (mock) memoryStore.task(task._id, { userId: uid, updatedAt: task.updatedAt, status: task.status });
+              const live = liveStore(uid, mock);
+              await saveTask(live, task._id, task.updatedAt, { doOn: day });
+            })
+          }
+        >
           Bring to today
         </Button>
       )}
@@ -134,7 +143,7 @@ export function TaskRow({
   );
 }
 export function QuickAdd({ project, primary = !project }: { project?: Note; primary?: boolean }) {
-  const { create, day, cal } = useFlow();
+  const { create, day, uid, mock } = useFlow();
   const text = usePlannerText("add:" + (project?._id ?? "inbox"));
   return (
     <Form
@@ -143,15 +152,22 @@ export function QuickAdd({ project, primary = !project }: { project?: Note; prim
       primary={primary}
       className="line"
       label="Add task"
-      submit={(data) =>
-        create("tasks", {
+      submit={async (data) => {
+        const planned = value(data, "do") || day;
+        const id = await create("tasks", {
           title: value(data, "task"),
           status: "todo",
           priority: "medium",
-          dueAt: cal.at(day),
           ...(project && { projectId: project._id, projectName: project.title }),
-        })
-      }
+        });
+        const { liveStore, memoryStore, saveTask } = await import("@/lib/projects/store");
+        if (mock) memoryStore.task(id, { userId: uid, updatedAt: 1, status: "todo" });
+        const live = liveStore(uid, mock);
+        const rows = await live.tasks();
+        const seen = rows.find((row) => row.id === id)?.updatedAt ?? Date.now();
+        await saveTask(live, id, seen, { doOn: planned });
+        return id;
+      }}
     >
       <Field
         label="Quick add"
@@ -161,6 +177,7 @@ export function QuickAdd({ project, primary = !project }: { project?: Note; prim
         {...text.title}
         placeholder="A small thing to do"
       />
+      <Field name="do" type="date" label="Day to work on it" defaultValue={day} />
       {text.notice}
     </Form>
   );
@@ -242,7 +259,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           <Field
             name="due"
             type="date"
-            label="Due day"
+            label="Must be done by"
             {...text.field("due")}
           />
           <Field
