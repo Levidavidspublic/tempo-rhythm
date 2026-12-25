@@ -3,40 +3,33 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 13:14  STATE building
+UPDATED 2026-12-25 13:19  STATE building
 CREDITS 40615 plan left (1877 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
-  cloud/habits-small   535a0c7b second look by Codex gpt-6.3-astra FAIL 3; walk habits 36 PASS 0 FAIL; the migration passed; being repaired  try 3 of 3, the last
+  cloud/habits-small   8635fbd4 repaired (Opus 5.6), final look by Codex gpt-6.3-astra and my walk running  try 3 of 3
   cloud/capture-small  d0ef3371 READY  try 3 of 3
   cloud/guide          799ce670 second look FAIL 4 (Opus 5.6), last repair running (Codex gpt-6.3-astra)  try 3 of 3
-  cloud/agents-b       294c95d6 repaired (Opus 5.6), second look by Codex gpt-6.3-astra and the walk running in the lead's machine  try 2 of 3
-  cloud/rooms-small    e9bd754c built on the database (Codex gpt-6.3-astra), its walk running; the review by Opus 5.6 waits for fix/tempo-dose, your condition 5  try 1 of 3
+  cloud/agents-b       294c95d6 second look by Codex gpt-6.3-astra FAIL 10, one a blocker in the undo; last repair running (Opus 5.6)  try 3 of 3
+  cloud/rooms-small    e9bd754c built (Codex gpt-6.3-astra), walk rooms PASS in 75 s; the review by Opus 5.6 waits for fix/tempo-dose, at the latest until 14:30  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
-  fix/tempo-fast-checks  1535ab73 second look FAIL 10 (Codex gpt-6.3-astra), cases below; 9 of the first 11 are caught now, 10 and 11 partly
+  fix/tempo-fast-checks  c1d85a37 third look running (Codex gpt-6.3-astra)
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  fix/tempo-fast-checks: the 10 cases below, with my advice; cloud/speed waits for the PASS
-NEEDS THE SUPERVISING CHAT  cloud/agents-b: one small new table in its own 20261227110000_jobs-team.sql. jobs_team_plans (person, start key, lease, until), closed for public, anon and authenticated, so that one start is planned and paid for once. It is new, so your rule of 13:00 does not cover it. Yes or no
-WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. rooms-small is reviewed after it, and guide and agents-b are not READY before it. If it takes longer than today, say so: then I review now and look at the merge again later
+NEEDS THE SUPERVISING CHAT  none
+WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. Not there at 14:30: then I review rooms-small, guide and agents-b, and look again only at the merge
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
-FAIL 10 fix/tempo-fast-checks 1535ab73 (healthy run: all ten part lists, 582 entries and the habits walk are fine)
-   1  test-suites.ts:69 a new tests/unit/new.browser.ts that throws is not noticed. Forgotten browser files are only looked for in apps and packages
-   2  run.sh:33,73 test.only beside a test that throws passes
-   3  run.sh:145-148 in the rerun another passing test may stand in the place of the failing one. Compare the names, not the count
-   4  run.sh:73 a report cut off after its first line passes without one test in it
-   5  run.sh:73 too strict: healthy files with a quote or < > in their name FAIL (XML escaping)
-   6  run.sh:84 the whole-mode way back accepts a browser suite with 0 tests
-   7  run.sh:118-123, tempo-walk.ts:629 a step that writes into the report itself is believed; a report played twice passes
-   8  run.sh:120-123 all PASS, then END 1 and exit 1, passes without a rerun
-   9  run.sh:123 the two known failures may be missing altogether. Known to fail must still mean: has run
-  10  run.sh:117 two step names that differ by one more space count as one (awk)
-  My advice: 1, 2, 3, 4, 6, 8 and 9 before a PASS, they can happen by accident. 5 and 10 are one line each. 7 needs somebody who wants to cheat: accept it and write it down
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
   changed  apps/web/lib/server/ops/flow/jobs.ts, apps/web/lib/ai/fakes/jobs.ts, apps/web/components/flow/Jobs.tsx (as few lines as possible), apps/web/components/flow/areas/jobs.css, scripts/walk/jobs.ts (steps added), docs/specs/tempo-wave/agents-b.md
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:19 Read cloudroom.md of 13:16: the table jobs_team_plans is allowed, the faster checks are repaired, the reviews wait for fix/tempo-dose until 14:30 at the latest
+13:19 fix/tempo-fast-checks: third look by Codex at c1d85a37, the commit after 2c115692. The 10 cases of 1535ab73 are in the older versions of this file; number 7 is accepted
+13:19 habits-small repaired at 8635fbd4: one order of taps for the whole tab, a choice for the day wins over a tap from before it was seen. No migration changed. Builder's own numbers: 49 tests pass, walk 36 PASS 0 FAIL
+13:19 agents-b 294c95d6 FAIL 10. Blocker: a team started while the undo waits is still picked up by the older worker, which calls the model. Others: a late planner wins over its replacement; the 60 seconds were 72; honest shopping lists erased from a draft; wrong words after undo and migrate again; a flag cut in half; an agent renamed during the planning has two names; roles that differ by an invisible character only
+13:19 DECISION agents-b: nothing of a draft is erased any more. A title in the draft that looks like ours only gets "the draft's own words, not checked by Tempo" behind it. The key of a start must be a UUID, so that the new table holds no words of a person
+13:19 WALK rooms-small at e9bd754c: rooms exit 0, 75 s, 0 FAIL
 13:14 habits-small 535a0c7b FAIL 3, none in the database: a slow answer to a tap on /habits can replace a later tap on Today (new) or a "Keep only" from another tab (new) as the habit of a small day; Undo is announced as pressed while one more Undo is left (older). The five of review 1 are fixed; 124 checks on Postgres 16 and the undo passed. Last try started
 13:14 WALK agents-b at 294c95d6 finished: 1 FAIL and 5 not run at 1280, everything at 390 PASS, the same rooms step too. It runs again alone after the rooms-small walk
 13:12 rooms-small built again at e9bd754c: rooms.ts +154 -105 instead of +299; a killed process shows "did not answer" after 55 s, two server processes save one message and one answer, a Stop counts one turn, the undo gives the old function back (the builder's own tests on Postgres 16 with a real SIGKILL)
