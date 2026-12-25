@@ -463,7 +463,7 @@ function quickSteps(project: boolean): AreaStep[] {
       await f.done(words);
       await f.read(words);
     }),
-    scenario("an expired unconfirmed send returns the words and warns once", async (walk) => {
+    scenario("an expired send keeps the warning and chosen day with the words", async (walk) => {
       const { page, rows, user } = walk;
       const f = await form(walk);
       const words = f.title("Expired");
@@ -498,10 +498,26 @@ function quickSteps(project: boolean): AreaStep[] {
       await expect(f.check).toHaveCount(0);
       await page.reload();
       await expect(f.field).toHaveValue(words);
-      await expect(warning).toHaveCount(0);
+      await expect(warning).toBeVisible();
+      await expect(f.date).toHaveValue(f.day);
+      if (project) {
+        await page.getByRole("tab", { name: "Board" }).click();
+        await page.getByRole("tab", { name: "List" }).click();
+      } else await walk.flow("today");
+      await expect(warning).toBeVisible();
+      await expect(f.field).toHaveValue(words);
+      await expect(f.date).toHaveValue(f.day);
       assert.equal((await rows`select id from tasks where user_id=${user.id} and title=${words}`).length, 0);
+      if (!project) {
+        await f.field.fill(words + " edited");
+        await expect(warning).toHaveCount(0);
+        await f.open();
+        await expect(f.field).toHaveValue(words + " edited");
+        await expect(page.getByText(/We could not confirm that/)).toHaveCount(0);
+      }
       await walk.button("Discard draft").click();
       await expect(f.field).toHaveValue("");
+      await expect(warning).toHaveCount(0);
     }),
     scenario("reopens the original draft after a refusal", async (walk) => {
       const { page } = walk;

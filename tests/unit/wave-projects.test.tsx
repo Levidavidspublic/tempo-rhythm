@@ -234,6 +234,17 @@ describe("the screens", () => {
     expect(screen(A)).not.toContain("Waiting");
     expect(screen(A)).toContain(TODAY);
   });
+  test("an expired send renders its warning beside the restored words and day", () => {
+    const drafts = openDrafts(null);
+    drafts.pages.set("form:add:inbox", {
+      title: "Waiting", body: "", inline: "", base: { title: "", body: "" },
+      fields: { expired: "yes", doOn: "2026-12-28" },
+    });
+    const form = draw({ screen: "tasks", rows: emptyRows }, drafts);
+    expect(form).toContain("We could not confirm that Waiting was saved. Look in your list before you add it again.");
+    expect(form).toContain("2026-12-28");
+    expect(form).toContain("Discard draft");
+  });
   test("an empty list says one useful sentence and offers one button", () => {
     const html = draw({ rows: emptyRows, screen: "projects" });
     expect(html).toMatch(/project/i);
@@ -502,35 +513,44 @@ describe("quick add and the shown version", () => {
     }
   });
   for (const status of [409, 400]) {
-    test(`first POST ${status} then receipt lookup 429 keeps the send unconfirmed`, async () => {
-      const send = { id: crypto.randomUUID(), title: "Twice delivered", doOn: TODAY, projectId: null };
-      const calls: string[] = [];
-      const database = {
-        from() {
-          return {
-            insert() {
-              calls.push("insert");
-              return { select: async () => ({ status, error: { code: "23505" } }) };
-            },
-            select() {
-              calls.push("lookup");
-              return { eq: () => ({ eq: async () => ({ status: 429, error: {} }) }) };
-            },
-          };
-        },
-      };
-      const getter = spyOn(insforge, "default").mockReturnValue({ database } as ReturnType<typeof insforge.default>);
-      try {
-        const live = liveStore(A, false);
-        const result = await settleQuickAdd({
-          send, check: false, look: (id) => readTask(live, id), create: (input) => createTask(live, input),
-        });
-        expect(calls).toEqual(["insert", "lookup"]);
-        expect(result).toMatchObject({
-          kind: "unknown", message: "I couldn't check yet. Try Check again in a moment.",
-        });
-      } finally { getter.mockRestore(); }
-    });
+    for (const response of [429, 400, 401, 403, 404, 409, 422, 500, 502, 503, 504, "timeout", "unreadable", "wrong ID", "empty"]) {
+      test(`first POST ${status} then receipt lookup ${response} keeps the send unconfirmed`, async () => {
+        const send = { id: crypto.randomUUID(), title: "Twice delivered", doOn: TODAY, projectId: null };
+        const calls: string[] = [];
+        const database = {
+          from() {
+            return {
+              insert() {
+                calls.push("insert");
+                return { select: async () => ({ status, error: { code: "23505" } }) };
+              },
+              select() {
+                calls.push("lookup");
+                return { eq: () => ({ eq: async () => {
+                  if (response === "timeout") throw new Error("timeout");
+                  if (response === "unreadable") return { status: 200, data: "<html>" };
+                  if (response === "wrong ID") return { status: 200, data: [{ id: crypto.randomUUID() }] };
+                  if (response === "empty") return { status: 200, data: [] };
+                  return { status: response, error: {} };
+                } }) };
+              },
+            };
+          },
+        };
+        const getter = spyOn(insforge, "default").mockReturnValue({ database } as ReturnType<typeof insforge.default>);
+        try {
+          const live = liveStore(A, false);
+          const result = await settleQuickAdd({
+            send, check: false, look: (id) => readTask(live, id), create: (input) => createTask(live, input),
+          });
+          expect(calls).toEqual(["insert", "lookup"]);
+          expect(result.kind).toBe("unknown");
+          if (response === 429) expect(result).toMatchObject({
+            kind: "unknown", message: "I couldn't check yet. Try Check again in a moment.",
+          });
+        } finally { getter.mockRestore(); }
+      });
+    }
   }
   for (const code of failureCodes) {
     for (const phase of ["lookup", "retry"]) {
