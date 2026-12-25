@@ -6,7 +6,7 @@
 set -u
 C=$(cd "$(dirname "$0")" && pwd); cd "$C" || exit 2
 SHA=$(git -C hub.git rev-parse "$1^{commit}") || exit 2; BASE=$(git -C hub.git rev-parse "$2^{commit}") || exit 2
-export PATH=$C/bun139/bin:$C/bin-shell:/usr/lib/postgresql/16/bin:$PATH PG_BIN=/usr/lib/postgresql/16/bin
+export PG_BIN=${CI_PG_BIN:-/usr/lib/postgresql/16/bin}; export PATH=$C/bun139/bin:$C/bin-shell:$PG_BIN:$PATH
 # bin-shell/chromium = the headless shell that belongs to the repo's own Playwright. The desktop Chrome spends a whole core for each walk on drawing without a graphics card.
 unset CLAUDECODE OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY GITHUB_TOKEN GH_TOKEN
 exec 8>>"$C/run.lock"; flock 8          # one commit at a time; the next one waits its turn
