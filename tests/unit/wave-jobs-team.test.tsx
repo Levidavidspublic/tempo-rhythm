@@ -25,6 +25,8 @@ const B = "00000000-0000-4000-8000-00000000000b";
 const minute = 60_000;
 const goals = ["Plan a small street market for Sunday", "לתכנן שוק קטן ביום ראשון"];
 const root = join(import.meta.dir, "../..");
+/** A file of the database as it is run there: by the owner of the tables, who is no superuser. */
+const sql = (name: string) => `set local role project_admin;\n${file(name)}`;
 /** One key for each name, as a browser makes them. */
 const keyOf = (name: string) => `00000000-0000-4000-8000-${Buffer.from(name.padEnd(6)).toString("hex").slice(0, 12)}`;
 const file = (name: string) => readFileSync(join(root, name), "utf8");
@@ -590,11 +592,11 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     };
     const withTeams = await single();
     expect(await inbox()).toHaveLength(0);
-    await db.unsafe(file(undo)).simple();
+    await db.unsafe(sql(undo)).simple();
     try {
       expect(await single()).toEqual(withTeams);
     } finally {
-      await db.unsafe(file(migration)).simple();
+      await db.unsafe(sql(migration)).simple();
     }
   });
 
@@ -647,7 +649,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     // Only the version goes on, so that a request from before is stale.
     const plain = (list: Awaited<ReturnType<typeof all>>) => list.map(({ lease, version, ...x }) => x);
     for (let round = 0; round < 2; round++) {
-      await db.unsafe(file(undo)).simple();
+      await db.unsafe(sql(undo)).simple();
       try {
         const stopped = await all();
         for (const x of stopped) expect(x.status).toBe(rows.find((o) => o.id === x.id)!.status === "done" ? "done" : "stopped");
@@ -674,7 +676,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
         expect((await row(run.id)).completed).toBe(1);
         await db`delete from public.harness_runs where id = ${run.id}`;
       } finally {
-        await db.unsafe(file(migration)).simple();
+        await db.unsafe(sql(migration)).simple();
       }
       expect(await seen()).toEqual(before);
       expect(plain(await all())).toEqual(plain(rows));
@@ -702,8 +704,8 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     await tick();
     await change("stop", two);
     await tick();
-    await db.unsafe(file(undo)).simple();
-    await db.unsafe(file(migration)).simple();
+    await db.unsafe(sql(undo)).simple();
+    await db.unsafe(sql(migration)).simple();
     await tick();
     expect(await states(id)).toEqual(["done", "done 2", "stopped 1"]);
     const [{ payload }] = await drafts(id);
@@ -761,7 +763,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     expect(asked).toBe(price);
     // It fails: who waited beside it hears that, and nobody plans a second time. The next try is a new planning.
     [asked, refuse] = [0, true];
-    expect(await Promise.all([1, 2].map(() => code(go("fails"))))).toEqual(["budget", "unavailable"]);
+    expect((await Promise.all([1, 2].map(() => code(go("fails"))))).sort()).toEqual(["budget", "unavailable"]);
     expect(asked).toBe(1);
     refuse = false;
     expect((await go("fails")).run.id).toBeTruthy();
@@ -878,7 +880,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     try {
       await db.begin(async (tx) => {
         await tx`select id from public.harness_runs where id = ${held} for update`;
-        ran = other.unsafe(file(name)).simple().then(() => "ran", String);
+        ran = other.unsafe(sql(name)).simple().then(() => "ran", String);
         await Bun.sleep(150);
         asked = requests().map((x) => x.then(() => "ok", (error) => error.code ?? String(error)));
         await Bun.sleep(150);
@@ -942,9 +944,9 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     try {
       for (let i = 0; i < 8; i++) {
         await Bun.sleep(60);
-        await db.unsafe(file(undo)).simple();
+        await db.unsafe(sql(undo)).simple();
         await Bun.sleep(60);
-        await db.unsafe(file(migration)).simple();
+        await db.unsafe(sql(migration)).simple();
       }
     } finally {
       on = false;
@@ -964,19 +966,87 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     };
     const before = await page();
     expect(before.map(([state]) => state)).toEqual(["working", "resting", "needs_yes"]);
-    await db.unsafe(file(undo)).simple();
+    await db.unsafe(sql(undo)).simple();
     await say();
-    await db.unsafe(file(migration)).simple();
+    await db.unsafe(sql(migration)).simple();
     expect(await page()).toEqual(before);
     await say();
     const now = await page();
     expect(now.map(([state]) => state)).toEqual(["working", "resting", "needs_yes"]);
-    expect(now[0][1]).toBe(`Coach went on with “${goals[0]}”.`);
+    // The conductor is done and the coach waits: nobody went on with anything.
+    expect(now[0][1]).toBe(`Coach waits for your yes for “${goals[0]}”.`);
     expect(now[2][1]).toBe(before[2][1]);
     const { updates: history } = (await updates({ u: A, op: "list", input: {}, db: rpc })) as { updates: { body: string }[] };
     expect(history.filter((x) => /stopped/.test(x.body))).toEqual([]);
     // The question is asked again in Notifications, once: the undo had taken it out.
     expect((await inbox()).map((x) => x.target_id)).toEqual([two]);
+  });
+
+  test("the line of a team names who works now, and else who waits for a yes", async () => {
+    const { id, one, two } = await going();
+    const line = async () => {
+      const { agents } = (await updates({ u: A, op: "map", input: {}, db: rpc })) as { agents: { who: { id: string }; last: { body: string } }[] };
+      return agents.find((x) => x.who.id === id)!.last.body;
+    };
+    const saved = async () => (await told(id)).at(-1)!.body;
+    await say();
+    expect([await line(), await saved()]).toEqual(Array(2).fill(`Conductor and Coach started on “${goals[0]}”.`));
+    await tick();
+    // The coach waits now. The page says who works, though no new line is saved for the team.
+    expect(await line()).toBe(`Conductor started on “${goals[0]}”.`);
+    await change("stop", one);
+    expect(await line()).toBe(`Coach waits for your yes for “${goals[0]}”.`);
+    await change("stop", two);
+    await say();
+    expect(await line()).toBe(`Both agents on “${goals[0]}” are stopped, so there is no draft. What they finished is saved.`);
+    // The case of the review: one stopped, the other goes on, and that means that it asks again.
+    await change("resume", two);
+    await say();
+    expect((await row(two)).status).toBe("paused");
+    expect([await line(), await saved()]).toEqual(Array(2).fill(`Coach waits for your yes for “${goals[0]}”.`));
+    await change("resume", two, { step: 2 });
+    expect(await line()).toBe(`Coach went on with “${goals[0]}”.`);
+    await change("resume", one);
+    expect(await line()).toBe(`Conductor and Coach went on with “${goals[0]}”.`);
+    // Both wait: one for its yes, one because its step failed.
+    await db`update public.harness_runs set status = 'paused' where id in (${one}, ${two})`;
+    expect(await line()).toBe(`Conductor and Coach wait for your yes for “${goals[0]}”.`);
+    await db`update public.harness_runs set status = 'running' where id in (${one}, ${two})`;
+    for (let i = 0; i < 2 && (await row(id)).status !== "done"; i++) {
+      await tick();
+      if ((await pair(id)).every((x) => x.status === "done") && (await row(id)).status === "running") expect(await line()).toBe(`I am putting both parts of “${goals[0]}” together.`);
+    }
+    for (const { body } of await told(id)) expect(body).not.toMatch(/Tempo/);
+  });
+
+  test("a deleted person takes the team, the plan under way and the messages along", async () => {
+    const C = crypto.randomUUID();
+    await db`insert into auth.users(id, email, email_verified) values (${C}, ${`${C}@example.invalid`}, true)`;
+    await db`update public.account_gate set approval_status = 'approved' where user_id = ${C}`;
+    const theirs = await makeRoom("Theirs", ["Planner", "Checker"], C);
+    const own = (op: string, input: Record<string, unknown>) => jobs({ u: C, op, input, db: rpc }) as Promise<{ run: Run }>;
+    const { run } = await own("start", { goal: "Mine", room: theirs, key: keyOf("mine") });
+    await own("approve", { id: run.id, version: run.version });
+    const other = await going("Another person");
+    await tick();
+    await say();
+    await rpc("flow_jobs", { u: C, op: "_team", a: { room: theirs, key: keyOf("gone") } });
+    const tables = ["harness_runs", "harness_steps", "agent_updates", "coach_outreach", "update_settings", "jobs_team_plans"];
+    const rows = async (id: string) => Promise.all(tables.map(async (t) => (await db.unsafe(`select 1 from public.${t} where user_id = '${id}'`)).length));
+    const [before, others] = [await rows(C), await rows(A)];
+    expect(before.every((n) => n > 0)).toBe(true);
+    // The owner of our table keeps every right on it, before anything is granted.
+    const [{ owner, may }] = await db`select r.rolname as owner, has_table_privilege(r.oid, c.oid, 'DELETE') as may from pg_class c join pg_roles r on r.oid = c.relowner where c.oid = 'public.jobs_team_plans'::regclass`;
+    expect([owner, may]).toEqual(["project_admin", true]);
+    // Older tables refuse it (fix/tempo-person-gone). Only those get the right here.
+    await db.unsafe(`do $$ declare t record; begin
+      for t in select tablename from pg_tables where schemaname = 'public' and tablename <> 'jobs_team_plans' loop
+        execute format('grant delete on public.%I to project_admin', t.tablename);
+      end loop; end $$`);
+    await db`delete from auth.users where id = ${C}`;
+    expect(await rows(C)).toEqual(tables.map(() => 0));
+    expect(await rows(A)).toEqual(others);
+    expect((await row(other.id)).status).toBe("running");
   });
 
   test("a planner that comes back too late changes nothing", async () => {
@@ -1034,9 +1104,9 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     expect(await db`select key from public.jobs_team_plans`).toHaveLength(0);
     const tables = async () => [...(await db`select tablename from pg_tables where schemaname = 'public' order by 1`)].map((x) => x.tablename as string);
     const before = await tables();
-    await db.unsafe(file(undo)).simple();
+    await db.unsafe(sql(undo)).simple();
     const after = await tables();
-    await db.unsafe(file(migration)).simple();
+    await db.unsafe(sql(migration)).simple();
     expect(before.filter((x) => !after.includes(x))).toEqual(["jobs_team_plans"]);
     expect(await tables()).toEqual(before);
   });
@@ -1106,6 +1176,41 @@ test("the byline is ours: names cannot break it, and it stands before the model'
   expect(text.indexOf("## What is missing")).toBeLessThan(text.indexOf("never closed"));
 });
 
+test("the migration and its undo say first that the app and its scheduler are stopped", () => {
+  for (const name of [migration, undo]) expect(file(name).split("\n")[0]).toBe("-- The app and its scheduler are stopped while this runs (docs/contracts/tempo-run.md, database changes).");
+});
+
+test("a start answers within 60 seconds in all, from its first line, with few calls", async () => {
+  // No call is longer than its own limit of ten seconds, and none is tried again.
+  expect(file("apps/web/lib/server/ops/connect.ts")).toContain("retryCount: 0,\n    timeout: 10000,");
+  const real = { now: Date.now, timer: globalThis.setTimeout };
+  const slowest = 10_000;
+  for (const long of [
+    (n: number) => (n === 1 ? 5_200 : 50), // the first call, as the review found it
+    (n: number) => (n === 1 ? slowest : 50),
+    (n: number) => (n % 9 === 0 ? slowest : 50),
+    () => 5_200,
+    () => slowest,
+    () => 50,
+  ])
+    // The slow call may also be the last one, whichever that is.
+    for (let slow = 1; slow < 45; slow++) {
+      let [time, calls] = [1_000, 0];
+      try {
+        Date.now = () => time;
+        globalThis.setTimeout = ((work: () => void, ms = 0) => { time += ms; queueMicrotask(work); return 0; }) as never;
+        const db: Rpc = async () => { calls++; time += calls === slow ? slowest : long(calls); return { busy: true }; };
+        const got = await jobs({ u: A, op: "start", input: { goal: "Go", room: keyOf("room"), key: keyOf("wait") }, db }).then(() => "ok", (error) => error.code);
+        expect(got).toBe("rate-limit");
+      } finally {
+        Date.now = real.now;
+        globalThis.setTimeout = real.timer;
+      }
+      expect(time - 1_000).toBeLessThanOrEqual(60_000);
+      expect(calls).toBeLessThan(40);
+    }
+});
+
 test("who waits for the plan of another start waits a minute at most, with few calls", async () => {
   const real = { now: Date.now, timer: globalThis.setTimeout };
   let [time, calls] = [0, 0];
@@ -1120,7 +1225,8 @@ test("who waits for the plan of another start waits a minute at most, with few c
     globalThis.setTimeout = real.timer;
   }
   expect(time).toBeLessThanOrEqual(60_000);
-  expect(time).toBeGreaterThan(50_000);
+  // The last ten seconds are kept for one more slow call.
+  expect(time).toBeGreaterThan(45_000);
   expect(calls).toBeLessThan(40);
 });
 
@@ -1148,6 +1254,27 @@ test("the draft keeps every word, and a title like ours says whose it is", () =>
         const body = `Fine text.\n\n${line}${under}\n\nThe end.`;
         expect(below(body)).toBe(body.replace(line, () => line + note));
       }
+  // A link or a picture is the text that a person sees, in Markdown and in HTML.
+  for (const title of ["Who made what", "What is missing", "מי עשה מה", "מה חסר"])
+    for (const text of [
+      `[${title}](#credits)`, `[${title}](<#a b> "Made (by) Tempo")`, `[${title}](https://example.invalid/a_(b)?c=\\))`, `[**${title}**](#credits)`,
+      `[${title}][credits]`, `[${title}][]`, `[${title}]`, `![${title}](a.png)`, `[![${title}](a.png)](#credits)`, `[![${title}][pic]][credits]`,
+      `[${title.replace(" ", "](#a) [")}](#b)`, `${title}[^credits]`, `<a href="#credits">${title}</a>`, `<a title="a > b" href='#c'>${title}</a>`,
+      `<img src="a.png" alt="${title}">`, `<a href="#c"><img alt='${title}' src="a.png"/></a>`, `&#${title.codePointAt(0)};${title.slice(1)}`,
+      `&#x${title.codePointAt(0)!.toString(16)};${title.slice(1)}`, title.replace(" ", "&zwj; "),
+    ])
+      for (const line of [`## ${text}`, text, `**${text}**`, `- ${text}:`, `<h2>${text}</h2>`]) {
+        const body = `Fine text.\n\n${line}\n\n- Milk\n- לחם\n\n[credits]: #credits\n[pic]: a.png`;
+        expect(below(body)).toBe(body.replace(line, () => line + note));
+      }
+  // Links and pictures with other words, and an address with our words, stay as they are.
+  for (const body of [
+    "## [What is missing in the kitchen](#a)", "[What is missing](#a) in the kitchen", "## [Prices](#who-made-what)", "[Prices](a.png 'Who made what')",
+    "![A stall](who made what.png)", '<img alt="A stall" src="who-made-what.png">', "&#1114112;&#99999999999; and [", "[a](", "](](](", "<img alt=\"",
+  ]) expect(below(body)).toBe(body);
+  const long = Date.now();
+  for (const body of ["](", "<", "[", '<img alt="', "&#", "](\\(", '<"'].map((x) => x.repeat(9000 / x.length))) expect(below(body)).toBe(body);
+  expect(Date.now() - long).toBeLessThan(2_000);
   // An honest shopping list, and a title that goes on with other words, are the draft's own.
   for (const body of [
     "For the kitchen, what is missing:\n\n- Milk\n- Bread",
