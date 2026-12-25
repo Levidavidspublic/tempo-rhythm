@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:18  STATE building
+UPDATED 2026-12-25 15:19  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -11,7 +11,7 @@ BRANCHES
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
   cloud/guide-keep     17394d8f review by Claude Opus 5.6 FAIL 2; the last repair running (Codex gpt-6.3-astra)  try 2 of 2
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
-  cloud/agents-b-keep  0ec4d994 built (Claude Opus 5.6), review by Codex gpt-6.3-astra and my walk running; the check of dose.ts comes after its merge  try 1 of 2
+  cloud/agents-b-keep  0ec4d994 review by Codex gpt-6.3-astra FAIL 4, all small; the last repair running (Claude Opus 5.6)  try 2 of 2
   cloud/rooms-small    b39c2d3f READY  try 3 of 3
   cloud/speed          started from a3c6dd12 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 3
   fix/tempo-fast-checks  a3c6dd12 FAIL 1, that one line is repaired in the wave (fcb5b778); the branch itself still needs it
@@ -45,6 +45,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+15:19 agents-b-keep 0ec4d994 FAIL 4: a waiting start took 60.65 s; a broken draft of 9,000 characters stops the server for 1.28 s; two honest headings get a note; the Agents page and a saved update can say different things about one agent. Held: all 16 pairs of states, deleting a person, undo and migration with the app stopped, 170 tests, SQL
+15:19 DECISION agents-b-keep: links in a draft are not read any more, a short line that begins with one of our titles gets the note, one too many is harmless; a saved update of a team names no agent, who works and who waits stands only in the live line
 15:18 WALK guide-keep at 17394d8f: guide exit 0, 79 s, 26 PASS 0 FAIL
 15:18 WALK agents-b-keep at 0ec4d994, second run: 1 FAIL, "1280 rooms: decline then approve from two tabs", the second tab never showed "The app confirmed the change." (scripts/walk/rooms.ts:165). Read in the code, not a fault of this branch: when two tabs press Approve at once, the tab that comes second loads the room once, before the app has answered the first one, and RoomView.tsx:237-242 does not look again. Older than all cloud branches, and not the fault of Bun. For the person: the change is done once, only the second tab is silent until the next load. It wants a small repair, one more look while an approved change has no receipt; it is in nobody's row. Third run queued
 15:17 guide-keep 17394d8f FAIL 2: a next page gets no look while a small spinner or a countdown moves inside its text; everyday names of secrets ("the six digits we sent you", a passport number, in Hebrew too) get no warning. Held: no look while a film or a person on camera plays, all 25 requests for a secret and all 14 good steps, EXIF and XMP gone, cost, privacy
