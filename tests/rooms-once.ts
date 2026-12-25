@@ -115,6 +115,7 @@ if (socket) {
     await add("writer");
     // Fresh workers have no process-local state from the first send.
     const [dying, living] = await Promise.all([start(), start()]);
+    await living.call("/go");
     assert.deepEqual(await living.room(post), receipt);
     const hold = (handle: string) => ({ ...post, requestId: crypto.randomUUID(), body: "@" + handle + " hold" });
     const lost = dying.room(hold("coach")).catch(() => null);

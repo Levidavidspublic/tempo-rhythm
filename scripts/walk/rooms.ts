@@ -296,8 +296,8 @@ export const steps: AreaStep[] = [
       const { page, rows, user, width, beta } = walk;
       const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
       // What remains in Postgres when the process exits. Only one deadline has passed.
-      await rows`update room_agents set status='working', updated_at=clock_timestamp() -
-        case when handle='coach' then interval '10 minutes' else interval '0' end
+      await rows`update room_agents set status='working', turn_id=gen_random_uuid(),
+        turn_until=clock_timestamp()+case when handle='coach' then interval '-1 second' else interval '55 seconds' end
         where user_id=${user.id} and room_id=${id}`;
       await page.goto(beta + "/rooms/" + id);
       const stop = page.locator('[data-handle="conductor"] [data-action="stop"]');
@@ -311,7 +311,7 @@ export const steps: AreaStep[] = [
       await expect(stop).toHaveCount(0);
       await page.reload();
       await expect(page.locator('[data-status="working"]')).toHaveCount(0);
-      await expect(page.getByText("@conductor did not answer. You can ask again.", { exact: true })).toHaveCount(1);
+      await expect(page.getByText("Stopped @conductor.", { exact: true })).toHaveCount(1);
       await fits(walk);
     },
   },

@@ -240,14 +240,19 @@ export function RoomScreen({ id }: { id: string }) {
     return () => clearInterval(timer);
   }, [busy, working, anyBusy, load]);
 
+  const pendingSend = useRef<{ room: string; body: string; requestId: string } | null>(null);
   const send = async (text: string) => {
     setBusy(true);
     setError(null);
     try {
-      const pending = roomsApi({ op: "post", room: id, body: text });
+      if (pendingSend.current?.room !== id || pendingSend.current.body !== text)
+        pendingSend.current = { room: id, body: text, requestId: crypto.randomUUID() };
+      const sending = pendingSend.current;
+      const pending = roomsApi({ op: "post", ...sending });
       setTimeout(() => void load(), 300);
       const out = await pending;
-      if (out.ok === false) throw new Error(String(out.error ?? "not_sent"));
+      if (out.ok !== true) throw new Error(String(out.error ?? "not_sent"));
+      if (pendingSend.current === sending) pendingSend.current = null;
       return true;
     } catch {
       setError(t("rooms.sendError"));

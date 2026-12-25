@@ -42,7 +42,7 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
   const timestamp = () => new Date(++last).toISOString();
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const room = { id: ROOM, title: "Test", answer_rule: opts.answer_rule ?? "conductor", max_hops: opts.max_hops ?? 6, archived_at: null };
-  const agents: RoomAgent[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
+  const agents: (RoomAgent & {turn_id?: string; turn_until?: number})[] = (opts.handles ?? ["conductor", "coach", "writer"]).map((h) => ({
     id: id(),
     room_id: ROOM,
     handle: h,
@@ -61,20 +61,48 @@ function world(opts: { handles?: string[]; kind?: string; answer_rule?: string; 
     expect(name).toBe("room");
     expect(args.u).toBe(U);
     const a = args.a as Row;
+    const current = agents.find((g) => g.handle === a.handle);
+    if (args.op === "heartbeat") return { ok: current?.turn_id === a.turn_id && current?.status === "working" };
+    if (args.op === "stop") {
+      const stopped = agents.filter((g) => g.status === "working" && (!a.handle || g.handle === a.handle));
+      for (const g of stopped) g.status = "idle";
+      if (stopped.length) messages.push({ sender_kind: "system", body: a.handle ? `Stopped @${a.handle}.` : "Stopped." });
+      return { turns: stopped.map((g) => g.turn_id) };
+    }
+    if (args.op === "post" || args.op === "approval_add") {
+      if (a.turn_id && (!current || current.turn_id !== a.turn_id || current.status !== "working"))
+        return { error: "stopped" };
+      if (a.phase === "callback" && current?.turn_id !== a.turn_id) return { error: "stopped" };
+      if (a.turn_id && current) current.status = (a.status ?? "idle") as RoomAgent["status"];
+    }
     switch (args.op) {
       case "get":
+        for (const g of agents) {
+          if (g.status === "working" && g.turn_until && g.turn_until <= Date.now()) {
+            g.status = "offline";
+            messages.push({ sender_kind: "system", body: `@${g.handle} did not answer. You can ask again.` });
+          }
+        }
         return { room, agents, rules: opts.rules ?? [], brief: { room_id: ROOM, purpose: "Ship", roles: [], decisions: [], open_questions: [], version: 1 }, messages: [...messages] };
       case "post": {
+        if (a.request_id) {
+          const prior = messages.find((m) => m.request_id === a.request_id);
+          if (prior) return prior.body === a.body ? { message: prior, replayed: true } : { error: "request_conflict" };
+          for (const g of agents) {
+            const turn = (a.turns as Row)[g.id];
+            if (turn) Object.assign(g, { turn_id: turn, status: "working" });
+          }
+        }
         if (a.sender_kind === "agent" && !agents.some((g) => g.handle === a.sender_handle))
           return { message: null, error: "unknown_sender" };
-        const m = { id: id(), room_id: ROOM, sender_kind: a.sender_kind, sender_handle: a.sender_handle ?? null, verb: a.verb ?? "chat", body: a.body, mentions: a.mentions ?? [], hop: a.hop ?? 0, task_id: a.task_id ?? null, artifact: a.artifact ?? null, created_at: new Date().toISOString() };
+        const m = { request_id: a.request_id, id: id(), room_id: ROOM, sender_kind: a.sender_kind, sender_handle: a.sender_handle ?? null, verb: a.verb ?? "chat", body: a.body, mentions: a.mentions ?? [], hop: a.hop ?? 0, task_id: a.task_id ?? null, artifact: a.artifact ?? null, created_at: new Date().toISOString() };
         messages.push(m);
         return { message: m };
       }
       case "set_status": {
         statuses.push({ handle: a.handle as string, status: a.status as string });
         const g = agents.find((x) => x.handle === a.handle);
-        if (g) Object.assign(g, { status: a.status, updated_at: timestamp() });
+        if (g) Object.assign(g, { status: a.status, updated_at: timestamp(), turn_id: a.turn_id ?? id(), turn_until: Date.now() + 55000 });
         return { ok: !!g, agent: g ?? null };
       }
       case "approval_add": {
@@ -410,6 +438,8 @@ describe("room recovery", () => {
     const w = world();
     const old = new Date(Date.now() - 600_000).toISOString();
     for (const a of w.agents) Object.assign(a, { status: "working", updated_at: old });
+    w.agents[0].turn_until = Date.now() - 1;
+    w.agents[1].turn_until = Date.now() + 55000;
     w.agents[1].timeout_s = 900;
     w.agents[2].kind = "webhook";
     const read = () => roomsOp(U, { op: "get", room: ROOM }, { db: w.db, adapters: {} });
@@ -431,7 +461,7 @@ describe("room recovery", () => {
     expect(await stop()).toEqual({ stopped: 1 });
     expect(await stop()).toEqual({ stopped: 0 });
     expect(w.agents.map((a) => a.status)).toEqual(["idle", "working"]);
-    expect(w.messages).toMatchObject([{ sender_kind: "system", body: "@coach did not answer. You can ask again." }]);
+    expect(w.messages).toMatchObject([{ sender_kind: "system", body: "Stopped @coach." }]);
   });
 
   test("a remote Stop followed by another turn cannot publish the old answer", async () => {
@@ -442,7 +472,7 @@ describe("room recovery", () => {
       kind: "builtin",
       async send() {
         stopped = (await remote.stopRoom(U, ROOM, { db: w.db, adapters: {} }, "coach")).stopped;
-        Object.assign(w.agents[0], { status: "working", updated_at: new Date(Date.now() + 1).toISOString() });
+        Object.assign(w.agents[0], { status: "working", turn_id: crypto.randomUUID() });
         return { kind: "final", text: "too late" };
       },
     };
@@ -464,7 +494,8 @@ describe("room recovery", () => {
     expect(second).toEqual(first);
     const retry = await (await freshEngine()).roomsOp(U, input, {
       db: async (name, args) => {
-        expect(args.op).toBe("get");
+        if (args.op === "post") expect((args.a as Row).request_id).toBe(input.requestId);
+        else expect(args.op).toBe("get");
         return structuredClone(await w.db(name, args));
       },
       adapters: {},
@@ -551,11 +582,25 @@ test("identical unkeyed sends stay distinct and malformed request IDs save nothi
   const fake = fakeAdapter();
   const deps = { db: w.db, adapters: { builtin: fake } };
   const input = { op: "post", room: ROOM, body: "Same words" };
-  const [first, second] = await Promise.all([roomsOp(U, input, deps), roomsOp(U, input, deps)]);
+  const first = await roomsOp(U, input, deps);
+  const second = await roomsOp(U, input, deps);
   expect(first.message).not.toEqual(second.message);
   expect(fake.calls).toHaveLength(2);
   for (const requestId of ["", false, {}, null, "short"]) {
     await expect(roomsOp(U, { ...input, requestId }, deps)).rejects.toThrow("bad_request_id");
   }
   expect(w.messages.map((m) => m.sender_kind).sort()).toEqual(["agent", "agent", "human", "human"]);
+});
+
+test("concurrent unkeyed questions both save, only the current turn may answer", async () => {
+  const w = world();
+  const fake = fakeAdapter({ delayMs: 10 });
+  const deps = { db: w.db, adapters: { builtin: fake } };
+  const input = { op: "post", room: ROOM, body: "Same words" };
+  const [first, second] = await Promise.all([roomsOp(U, input, deps), roomsOp(U, input, deps)]);
+  expect(first.message).not.toEqual(second.message);
+  expect(fake.calls).toHaveLength(2);
+  expect(w.messages.map((m) => m.sender_kind)).toEqual(["human", "human", "agent"]);
+  expect(first.results).toMatchObject([{ outcome: "stopped" }]);
+  expect(second.results).toMatchObject([{ outcome: "reply" }]);
 });

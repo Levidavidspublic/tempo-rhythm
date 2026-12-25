@@ -302,9 +302,9 @@ describe("P14 server pieces for the screens", () => {
     const reads: unknown[] = [];
     const missing = async (name: string, args: unknown) => {
       reads.push({ name, args });
-      return { room: null };
+      return { turns: [] };
     };
     expect(await roomsOp(U, { op: "stop", room: ROOM, handle: "coach" }, { db: missing, adapters: {} })).toEqual({ stopped: 0 });
-    expect(reads).toEqual([{ name: "room", args: { u: U, op: "get", a: { room: ROOM } } }]);
+    expect(reads).toEqual([{ name: "room", args: { u: U, op: "stop", a: { room: ROOM, handle: "coach" } } }]);
   });
 });
