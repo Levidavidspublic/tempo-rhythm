@@ -223,26 +223,6 @@ function plainLine(value: unknown) {
   return line;
 }
 
-function asksForSecret(step: string) {
-  // A quoted button label such as “Send me a code” is a page action.
-  if (/^(?:click|tap|press|לחצו?|הקישו?)\s+(?:on |על )?["“'״][^"”'״]+["”'״][.!]?$/i.test(step))
-    return false;
-  if (
-    !/\b(?:password|passcode|code|pin|cvv|card number)\b|סיסמ|(?:^|[^א-ת])ה?קוד|מספר (?:ה?כרטיס|ה?אשראי)/i.test(
-      step
-    )
-  )
-    return false;
-  return (
-    /\b(?:tell me|say|read (?:me|out)|aloud|out loud)\b|\b(?:send|paste|read|tell)\b.*\b(?:me|here|chat|guide|this conversation)\b/i.test(
-      step
-    ) ||
-    /(?:^|\s)ו?(?:הקר[יא]|תקריא|אמר|אמור|אימר|תגיד)|בקול|(?:^|\s)ו?ת?(?:ספר|שלח|ה?דב[יק]|מסר|קרא)\S*.*\s(?:לי|אליי?|כאן|פה|בצ['׳]?אט|למדריך|בשיחה)/.test(
-      step
-    )
-  );
-}
-
 function readAnswer(text: string) {
   const fenced = /^`{3}(?:json)?\s*([\s\S]*?)\s*`{3}$/i.exec(text.trim());
   const a = JSON.parse(fenced?.[1] ?? text);
@@ -252,8 +232,7 @@ function readAnswer(text: string) {
   const step = plainLine(a.step);
   if (
     /(?:^|\s)\d+[.)]\s+.+\s\d+[.)]\s+|[•▪]\s+.+[•▪]\s+/.test(step) ||
-    /\S\s*(?:→|←|⇒|->|<-|=>)\s*\S|\s[-–—]\s.+\s[-–—]\s/.test(step) ||
-    asksForSecret(step)
+    /\S\s*(?:→|←|⇒|->|<-|=>)\s*\S|\s[-–—]\s.+\s[-–—]\s/.test(step)
   )
     throw Error();
   return guideWords(sees, step);
@@ -262,7 +241,13 @@ function readAnswer(text: string) {
 // All model words, including Hebrew and the fake, pass here before display or speech.
 // Apply the shared dose.ts check to both lines here when it lands.
 function guideWords(sees: string, step: string | null) {
-  return { sees: sees.trim(), step: step?.trim() ?? null, finished: step === null };
+  // Match terms, including prefixed Hebrew, regardless of what the sentence asks.
+  const words = [sees, step].join(" ").normalize("NFKD").replace(/\p{M}/gu, "");
+  const sensitive =
+    /password|passphrase|code|pin|cvv|cvc|otp|one.?time|card|account|\bid\b|id.?number|identification|סי?סמ|קוד|פין|חד.?פעמ|כרטיס|אשראי|חשבו[ןנ]|זהות|זיהוי|ת["'״׳. ]*ז|סי.?וי.?וי/i.test(
+      words
+    );
+  return { sees, step, finished: step === null, ...(sensitive && { sensitive }) };
 }
 
 export function makeGuide(deps?: ProviderDeps): AreaHandler {

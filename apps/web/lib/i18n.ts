@@ -28,6 +28,18 @@ export function resolveLang(_param?: string | null, _stored?: string | null): "e
   return "en";
 }
 
+// These lines follow the guide goal, independently of the shell language.
+export const guideCopy = {
+  en: {
+    hint: "Keep passwords, codes and private numbers out of this box.",
+    warning: "Type it only on the page itself. Never tell it to me.",
+  },
+  he: {
+    hint: "אל תכתבו כאן סיסמאות, קודים או מספרים אישיים.",
+    warning: "הקלידו את הפרט רק בעמוד עצמו. לעולם אל תמסרו לי אותו.",
+  },
+};
+
 const en = {
   skip: "Skip to page",
   "search.title": "Search",

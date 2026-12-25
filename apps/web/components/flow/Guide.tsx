@@ -5,10 +5,11 @@ import { Character } from "../guide/Character";
 import { Input } from "../ui/input";
 import { picture, prefix } from "../../lib/guide/picture";
 import { Changes, gap, shareLimit } from "../../lib/guide/watch";
+import { guideCopy } from "../../lib/i18n";
 import { useVoice } from "../../lib/guide/voice";
 import { Button, Field, useFlow } from "./ui";
 
-type Answer = { sees: string; step: string | null; finished: boolean };
+type Answer = { sees: string; step: string | null; finished: boolean; sensitive?: boolean };
 type Session = {
   controller: AbortController;
   changes?: Changes;
@@ -293,10 +294,17 @@ function SessionGuide() {
     }
   }
 
+  const lang = /^[^\p{L}]*[\u0590-\u05ff]/u.test(goal) ? "he" : "en";
+  const warning = answer?.sensitive ? guideCopy[lang].warning : "";
   const say = voice.say;
   useEffect(() => {
-    if (answer) say(answer.step ? `${answer.sees}. ${answer.step}` : answer.sees);
-  }, [answer, say]);
+    if (answer)
+      say(
+        [answer.step ? answer.sees + "." : answer.sees, answer.step, warning]
+          .filter(Boolean)
+          .join(" ")
+      );
+  }, [answer, say, warning]);
   const locked = sharing || busy;
   const disabled = !goal.trim() || voice.listening || locked;
   const pose = voice.listening
@@ -332,6 +340,11 @@ function SessionGuide() {
                 <>
                   <p dir="auto">{answer.sees}</p>
                   {answer.step && <h2 dir="auto">{answer.step}</h2>}
+                  {warning && (
+                    <strong lang={lang} dir="auto">
+                      {warning}
+                    </strong>
+                  )}
                 </>
               ) : (
                 <h2>{busy ? "Looking now…" : "One step at a time"}</h2>
@@ -342,6 +355,7 @@ function SessionGuide() {
           {busy && answer && <p>Looking now…</p>}
           <Field
             label="What do you want to do?"
+            aria-describedby="guide-hint"
             value={goal}
             maxLength={2000}
             autoComplete="off"
@@ -351,6 +365,9 @@ function SessionGuide() {
               changeGoal(event.target.value);
             }}
           />
+          <small id="guide-hint" lang={lang} dir="auto">
+            {guideCopy[lang].hint}
+          </small>
           {voice.canTalk && !locked && (
             <small>Your browser may send your voice to its maker.</small>
           )}
