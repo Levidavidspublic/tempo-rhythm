@@ -28,6 +28,8 @@ Every control that `components/flow/ui.tsx` and `ProposalCard.tsx` draw is a sha
 - Colour does not fade. When it did, a change of theme left dark text on dark for seconds on a slow machine.
 - `Progress` takes `value` and `max` (100 when left out). No `value` means waiting. 0 of 0 is an empty bar.
 - `Slider` with no value starts at its lowest one, a range `Field` in the middle, as the browser's own does. Each sends one entry. With two handles each sends one, under `name[]`: read them with `getAll("name[]")`. One that is off sends nothing.
+- When a `Sheet` closes, the focus goes back to what opened it, as soon as the save is done and it is on again. If that is gone or moved to another list: the next row, else the list's heading, else the page. Whoever went somewhere else stays there. For this, keep a list in a `section`, `ul` or `ol` with its heading, and give its rows the same tag and `className`.
+- A checkbox, a switch and a radio button are drawn small, and their press area is larger: 44 px high for the first two, 31 for a radio, so two in a column do not overlap. Keep rows at least 44 px high.
 - A press beside a sheet does not close it, as before, so typed text is safe. Escape and Close do.
 
 ### The bar
