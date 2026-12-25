@@ -97,7 +97,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
           </div>
         </div>
       ) : null}
-      <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--tp-space-2, 8px)" }}>
+      <div className="room-input" style={{ display: "grid", gap: "var(--tp-space-2, 8px)" }}>
         <textarea
           id={`${id}-input`}
           ref={props.textareaRef}
@@ -111,20 +111,26 @@ export function RoomComposerView(props: RoomComposerViewProps) {
           aria-describedby={open ? `${id}-hint` : undefined}
           aria-activedescendant={open && options.length > 0 ? optionId(active) : undefined}
           onChange={(event) =>
-            props.onChange(event.target.value, event.target.selectionStart ?? event.target.value.length)
+            props.onChange(
+              event.target.value,
+              event.target.selectionStart ?? event.target.value.length
+            )
           }
           onSelect={(event) => props.onCaret(event.currentTarget.selectionStart ?? 0)}
           onKeyDown={props.onKeyDown}
           style={{ flex: "1 1 auto", minWidth: 0, minHeight: "calc(var(--tp-space-10, 40px) * 2)" }}
         />
-        <button
-          type="submit"
-          className="tp-btn tp-btn--primary"
-          disabled={busy || !value.trim()}
-          style={{ flex: "0 0 auto" }}
-        >
-          {busy ? t("rooms.sending") : t("rooms.send")}
-        </button>
+        <div className="room-actions">
+          <span>Use @ to choose who answers.</span>
+          <button
+            type="submit"
+            className="tp-btn tp-btn--primary primary"
+            disabled={busy || !value.trim()}
+            style={{ flex: "0 0 auto" }}
+          >
+            {busy ? t("rooms.sending") : t("rooms.send")}
+          </button>
+        </div>
       </div>
       {error ? (
         <p className="tp-error-text" role="alert" style={{ margin: 0 }}>
@@ -145,7 +151,13 @@ export type RoomComposerProps = {
   onSend: (text: string) => Promise<boolean> | boolean;
 };
 
-export function RoomComposer({ agents, busy, error, initialValue = "", onSend }: RoomComposerProps) {
+export function RoomComposer({
+  agents,
+  busy,
+  error,
+  initialValue = "",
+  onSend,
+}: RoomComposerProps) {
   const [value, setValue] = useState(initialValue);
   const [caret, setCaret] = useState(initialValue.length);
   const [active, setActive] = useState(0);
