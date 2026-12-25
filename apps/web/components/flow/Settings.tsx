@@ -1,31 +1,65 @@
 import { Skills } from "./Skills";
 import { Executor } from "./Executor";
 import { TokensCard } from "./Connections";
-import { useState } from "react";
-import { type Fields, fail } from "@/lib/insforge/flow/contract";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
+import { type Fields, fail, reason } from "@/lib/insforge/flow/contract";
+import { callFlow } from "@/lib/insforge/flow/operations";
 import { Notifications } from "./Reach";
 import { routes, type Screen } from "./routes";
 import { Area, Button, Empty, Field, Form, Missing, Select, To, useFlow, value } from "./ui";
 
+/** The zone goes along only when the person touched that field: the database counts a zone that is sent as chosen. */
+export function zonePatch(touched: boolean, typed: string): { timeZone?: string } {
+  return touched ? { timeZone: presentZone(typed) ?? fail("validation") } : {};
+}
+/** Which zone is used while none was chosen. `shown` is the zone of the screens. */
+export function zoneNote({ chosen, seenTimeZone }: SavedZone, shown: string): string | null {
+  const seen = presentZone(seenTimeZone);
+  if (chosen || !seen) return null;
+  const here = presentZone(shown) ?? shown;
+  return here === seen
+    ? `Tempo uses your device’s time zone: ${seen}`
+    : `Your screens use ${here} and the coach uses your device’s time zone: ${seen}. Choose one here to use it everywhere.`;
+}
+
 function Preferences() {
-  const { prefs, preferences, device, toggle, cal } = useFlow();
+  const { prefs, preferences, device, toggle, cal, mock } = useFlow();
+  const shown = presentZone(cal.timeZone) ?? cal.timeZone;
+  const touched = useRef(false);
+  const [unknown, setUnknown] = useState(false);
+  const [saved, setSaved] = useState<SavedZone>();
+  const look = useCallback(async () => {
+    if (mock) return;
+    setSaved(await callFlow<SavedZone>("reach", "seen", { timeZone: deviceZone() }).catch(() => undefined));
+  }, [mock]);
+  useEffect(() => void look(), [look]);
+  const note = saved ? zoneNote(saved, shown) : mock && !prefs.timeZone ? zoneNote({ seenTimeZone: shown }, shown) : null;
   return (
     <>
       <h2>Display</h2>
       <Form
         className="set-card"
+        after={() => {
+          touched.current = false;
+          void look();
+        }}
         submit={async (d) => {
-          const timeZone = value(d, "zone");
+          setUnknown(false);
           try {
-            new Intl.DateTimeFormat("en", { timeZone });
-          } catch {
-            return fail("validation");
+            const zone = zonePatch(touched.current, value(d, "zone"));
+            // A first row of preferences takes the zone this browser was seen in, so the screens keep their clock.
+            if (!mock && !prefs.timeZone && !zone.timeZone)
+              await callFlow("reach", "seen", { timeZone: deviceZone() });
+            await preferences({
+              weekStartsOn: Number(value(d, "week")) as 0 | 1 | 6,
+              theme: value(d, "theme") as Fields["user_preferences"]["theme"],
+              ...zone,
+            });
+          } catch (error) {
+            setUnknown(touched.current && reason(error) === "validation");
+            throw error;
           }
-          return preferences({
-            weekStartsOn: Number(value(d, "week")) as 0 | 1 | 6,
-            timeZone,
-            theme: value(d, "theme") as Fields["user_preferences"]["theme"],
-          });
         }}
       >
         <Select
@@ -53,8 +87,19 @@ function Preferences() {
           required
           dir="ltr"
           label="Time zone (IANA)"
-          defaultValue={cal.timeZone}
+          key={shown}
+          defaultValue={shown}
+          aria-invalid={unknown || undefined}
+          aria-describedby={unknown || note ? "zone-note" : undefined}
+          onChange={() => {
+            touched.current = true;
+          }}
         />
+        {(unknown || note) && (
+          <p id="zone-note" className="quiet">
+            {unknown ? "Tempo doesn’t know this time zone. Type a name such as Asia/Kolkata." : note}
+          </p>
+        )}
       </Form>
       <section className="set-card">
         <h2>Accessibility</h2>

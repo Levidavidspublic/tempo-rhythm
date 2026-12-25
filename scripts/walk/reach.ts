@@ -254,7 +254,8 @@ export const steps: AreaStep[] = [
 			// The walk's browser is set to English (US): hours, minutes, then AM or PM.
 			await types(walk, form.getByLabel("Evening wrap-up"), "0715PM", 95);
 			await expect(form.getByLabel("Evening wrap-up")).toHaveValue("19:15");
-			await form.getByLabel("At most in a day").selectOption("3");
+			await form.getByLabel("At most in a day").click();
+			await page.getByRole("option", { name: "3 messages", exact: true }).click();
 			await form.getByRole("button", { name: "Save", exact: true }).click();
 			await expect
 				.poll(async () => [...(await walk.rows`select to_char(evening_at,'HH24:MI') as evening, max_per_day::int as most from outreach_settings where user_id = ${walk.user.id}`)])
@@ -292,6 +293,85 @@ export const steps: AreaStep[] = [
 				// Out of the way of the other tester's own walk.
 				await walk.rows`update coach_outreach set state = 'opened' where id = ${theirs.id}`;
 			}
+		},
+	},
+	{
+		name: "two ticks send one start",
+		needs: ["zone"],
+		run: async (walk) => {
+			const title = `Scheduled block ${walk.width}`;
+			await blocks(walk, 8, [{ title, time: "10:00" }]);
+			const sent = (await twice(walk, 8, "10:00")).filter((r: { kind: string }) => r.kind === "start");
+			assert.equal(sent.length, 1);
+			await sees(walk, sent[0].body);
+			const ended = Date.now();
+			await walk.rows`update time_blocks set starts_at_ms = ${ended - 60_000}, ends_at_ms = ${ended - 1} where user_id = ${walk.user.id} and title = ${title}`;
+			await opens(walk, "today");
+			await expect(card(walk).locator(".reach-said").filter({ hasText: sent[0].body })).toHaveCount(0);
+			await opens(walk, "notifications");
+			await walk.page.getByText(sent[0].body).waitFor();
+			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+			await walk.rows`update coach_outreach set state = 'opened' where id = ${sent[0].id}`;
+		},
+	},
+	{
+		name: "ended start leaves Today",
+		needs: ["zone"],
+		run: async (walk) => {
+			const title = `Ended block ${walk.width}`;
+			// Start already passed, so only the end can move and ends_at_ms stays after starts_at_ms.
+			const start = Date.now() - 60_000;
+			const end = Date.now() + 20 * 60_000;
+			const { today, at } = await clock(walk);
+			// Later walk ticks leave messages dated days ahead. This one must be the newest.
+			const sentAt = at(9, "12:00");
+			// A morning just before it, so after this start ends the next card is not another Start.
+			await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
+				values (${walk.user.id}, 'morning', ${at(9, "11:00")}, ${at(9, "11:00")}, ${"Good morning. Ended block " + walk.width + "."}, 'sent', ${"morning:" + shift(today, 9)}, 1, 1)`;
+			const [block] = await walk.rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+				values (${walk.user.id}, ${title}, ${today}, 600, 30, ${start}, ${end}, 'task', 'planned', 'user', 1, 1) returning id`;
+			assert.ok(block?.id);
+			const body = `Time to start: ${title}`;
+			const [row] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, target_id, state, once_key, created_at, updated_at)
+				values (${walk.user.id}, 'start', ${start}, ${sentAt}, ${body}, ${block.id}, 'sent', ${"start:" + block.id + ":" + start}, 1, 1) returning id`;
+			assert.ok(row?.id);
+			await sees(walk, body);
+			const ended = Date.now();
+			await walk.rows`update time_blocks set ends_at_ms = ${ended - 1} where id = ${block.id}`;
+			await opens(walk, "today");
+			await expect(card(walk).locator(".reach-said").filter({ hasText: body })).toHaveCount(0);
+			await opens(walk, "notifications");
+			await walk.page.getByText(body).waitFor();
+			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+			await walk.rows`update coach_outreach set state = 'opened' where user_id = ${walk.user.id} and once_key = ${"morning:" + shift(today, 9)}`;
+			await walk.rows`update coach_outreach set state = 'opened' where id = ${row.id}`;
+		},
+	},
+	{
+		name: "ended start moves to history while Notifications stays open",
+		needs: ["zone"],
+		run: async (walk) => {
+			const title = `Live end ${walk.width}`;
+			const start = Date.now() - 60_000;
+			// Long enough for a slow machine to open the screen first.
+			const end = Date.now() + 20_000;
+			const { today, at } = await clock(walk);
+			const sentAt = at(9, "12:01");
+			await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, state, once_key, created_at, updated_at)
+				values (${walk.user.id}, 'morning', ${at(9, "11:30")}, ${at(9, "11:30")}, ${"Good morning. Live end " + walk.width + "."}, 'sent', ${"morning:live:" + walk.width}, 1, 1)`;
+			const [block] = await walk.rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+				values (${walk.user.id}, ${title}, ${today}, 600, 30, ${start}, ${end}, 'task', 'planned', 'user', 1, 1) returning id`;
+			assert.ok(block?.id);
+			const body = `Time to start: ${title}`;
+			const [row] = await walk.rows`insert into coach_outreach(user_id, kind, due_at, sent_at, body, target_id, state, once_key, created_at, updated_at)
+				values (${walk.user.id}, 'start', ${start}, ${sentAt}, ${body}, ${block.id}, 'sent', ${"start:" + block.id + ":" + start}, 1, 1) returning id`;
+			assert.ok(row?.id);
+			await opens(walk, "notifications");
+			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(1);
+			await expect(walk.page.locator(".reach-list .reach-said").filter({ hasText: body })).toHaveCount(1, { timeout: 30_000 });
+			await expect(walk.page.locator(".reach-card").getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+			await walk.rows`update coach_outreach set state = 'opened' where user_id = ${walk.user.id} and once_key = ${"morning:live:" + walk.width}`;
+			await walk.rows`update coach_outreach set state = 'opened' where id = ${row.id}`;
 		},
 	},
 	{
@@ -356,6 +436,69 @@ export const steps: AreaStep[] = [
 				await tab.evaluate(() => localStorage.removeItem("walk-push")).catch(() => {});
 				await tab.close();
 				await walk.rows`update coach_outreach set state = 'opened' where id = ${theirs.id}`;
+			}
+		},
+	},
+	{
+		name: "device zone and chosen zone",
+		needs: ["zone"],
+		run: async (walk) => {
+			const { rows, user, beta } = walk;
+			const live = () => rows`select time_zone, zone_chosen, theme from user_preferences where user_id = ${user.id} and deleted_at is null`;
+			const coach = async () => (await rows`select timezone from outreach_settings where user_id = ${user.id}`)[0]?.timezone;
+			// As on the first day: no preferences. What the other areas saved is put back at the end.
+			const old = await rows`update user_preferences set deleted_at = 1 where user_id = ${user.id} and deleted_at is null returning id`;
+			const tab = await walk.page.context().newPage();
+			try {
+				// Chromium calls this zone Asia/Katmandu.
+				const session = await tab.context().newCDPSession(tab);
+				await session.send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Kathmandu" });
+				const field = tab.locator("[name=zone]");
+				const note = tab.getByText("Tempo uses your device’s time zone: Asia/Kathmandu", { exact: true });
+				const open = async () => {
+					await tab.goto(beta + "/settings/preferences");
+					await expect(field).toHaveValue("Asia/Kathmandu");
+					await note.waitFor();
+				};
+				const save = async () => {
+					await tab.locator("form").filter({ has: field }).getByRole("button", { name: "Save", exact: true }).click();
+				};
+				// The first save, with UTC typed over the shown zone, is a choice.
+				await open();
+				assert.equal((await live()).length, 0);
+				await field.fill("UTC");
+				await save();
+				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "UTC", zone_chosen: true, theme: "system" }]);
+				await expect(note).toHaveCount(0);
+				await rows`delete from user_preferences where user_id = ${user.id} and deleted_at is null`;
+				// The first save of only a theme is none, and the clock of the screens stays.
+				await open();
+				await tab.locator("select[name=theme]").selectOption("dark");
+				await save();
+				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "Asia/Kathmandu", zone_chosen: false, theme: "dark" }]);
+				await open();
+				if (await tab.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow preferences");
+				await tab.goto(beta + "/today");
+				await expect.poll(coach).toBe("Asia/Kathmandu");
+				// A name that is no zone is refused in words, and nothing changes.
+				await open();
+				await field.fill("Mars/Olympus");
+				await save();
+				await tab.getByText("Tempo doesn’t know this time zone.").waitFor();
+				assert.equal((await live())[0].time_zone, "Asia/Kathmandu");
+				// An old name is saved under its present one. After that, a theme keeps the choice.
+				await field.fill("Asia/Calcutta");
+				await save();
+				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "Asia/Kolkata", zone_chosen: true, theme: "dark" }]);
+				await expect(field).toHaveValue("Asia/Kolkata");
+				await tab.locator("select[name=theme]").selectOption("light");
+				await save();
+				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "Asia/Kolkata", zone_chosen: true, theme: "light" }]);
+			} finally {
+				await tab.close();
+				await rows`delete from user_preferences where user_id = ${user.id} and deleted_at is null`;
+				for (const { id } of old) await rows`update user_preferences set deleted_at = null where id = ${id}`;
+				await opens(walk, "today");
 			}
 		},
 	},
