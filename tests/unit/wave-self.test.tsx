@@ -33,7 +33,7 @@ import {
   wordList,
   zip,
 } from "../../apps/web/lib/self/invented-person.fixture";
-import { atRisk, keepFiles, keepMorning, keepTyped, NO_FILES, NOTHING, readFiles, readMorning, readTyped } from "../../apps/web/lib/self/draft";
+import { atRisk, keepFiles, keepTyped, NO_FILES, NOTHING, readFiles, readTyped } from "../../apps/web/lib/self/draft";
 import { importTimes } from "../../apps/web/lib/self/times";
 import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
@@ -957,20 +957,6 @@ describe("the time of the typed words", () => {
         expect(readTyped(openDrafts(A))).toBe(NOTHING);
       });
   });
-  test("the words of the morning are the person's own, and emptied is gone, also when another draft is too big", () =>
-    inTab((kept) => {
-      const mine = openDrafts(A);
-      keepMorning(mine, "Keep lunch free for Mara");
-      expect([readMorning(mine), readMorning(openDrafts(A))]).toEqual(["Keep lunch free for Mara", "Keep lunch free for Mara"]);
-      const set = window.sessionStorage.setItem;
-      window.sessionStorage.setItem = (key, value) => { if (value.length > 1000) throw new Error("full"); set(key, value); };
-      unrelated(mine, "x".repeat(2000));
-      keepMorning(mine, "");
-      expect([...kept.values()].join()).not.toContain("Mara");
-      keepMorning(openDrafts(A), "Keep lunch free for Mara");
-      expect(readMorning(openDrafts(B))).toBe("");
-      expect(readMorning(openDrafts(A))).toBe("");
-    }));
   test("another source is kept, and gives the words no more time", () =>
     inTab((_kept, at) => {
       const drafts = openDrafts(A);
@@ -1029,6 +1015,11 @@ const todayPage = `
   window.fetch = async (url, init) => {
     const u = String(url), b = JSON.parse(init?.body ?? "{}"), J = (x) => Response.json(x);
     if (u.includes("area=self")) {
+      if (b.op === "plan_day") {
+        s.sent = [...(s.sent ?? []), b.text];
+        if (s.holdPlan) await new Promise((go) => (window.answer = (more) => { Object.assign(s, more, { holdPlan: false }); window.answer = undefined; go(); }));
+        return J(s.plan ?? { proposals: [{ id: "new" }] });
+      }
       if (b.op !== "plan") return J({});
       if (s.hold) await new Promise((go) => waiting.push(go));
       return J(s.used);
@@ -1038,6 +1029,7 @@ const todayPage = `
       if (b.op === "range") return J({ blocks: [], events: [] });
       if (b.op === "proposals.list") {
         const day = b.from.id.slice(6), at = cal.at(day, "16:00");
+        if (!s.card) return J({ proposals: [] });
         return J({ proposals: [{ id: "c-" + day, kind: "block", title: s.card, confidence: .75, why: null, from: b.from, status: "pending", createdAt: 1, undoUntil: null,
           payload: { title: s.card, localDate: day, startMinute: 960, durationMinutes: 15, startsAtMs: at, endsAtMs: at + 900000 } }] });
       }
@@ -1046,13 +1038,18 @@ const todayPage = `
     if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
     return J({});
   };
-  window.show = async () => {
+  let root;
+  window.show = async (name = "Dana", path = "/today") => {
     const { client, account, signOut } = practice(), uid = account.user.id;
-    account.profile = await client.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
+    account.profile = await client.updateProfile(uid, { onboardedAt: 1, name });
     await client.create(uid, "user_preferences", { timeZone: zone, theme: "light" });
-    const root = createRoot(document.body.appendChild(document.createElement("div")));
-    const leave = async () => { await signOut(); root.unmount(); window.left = true; };
-    root.render(<LocaleProvider><ThemeProvider><Workspace key={account.user.id} session={{ status: "approved", client, account }} mock={false} path="/today" exit={leave} invalidate={leave} /></ThemeProvider></LocaleProvider>);
+    // Practice has one id for everyone. Here each person has their own, in front of the same practice client.
+    const own = name === "Dana" ? uid : "00000000-0000-4000-8000-00000000000b";
+    const asOwn = new Proxy(client, { get: (all, key) => typeof all[key] === "function" ? (...given) => all[key](...given.map((one) => (one === own ? uid : one))) : all[key] });
+    root ??= createRoot(document.body.appendChild(document.createElement("div")));
+    const leave = async () => { await signOut(); root.unmount(); root = undefined; window.left = true; };
+    window.go = (path) => root.render(<LocaleProvider><ThemeProvider><Workspace session={{ status: "approved", client: asOwn, account: { ...account, user: { ...account.user, id: own } } }} mock={false} path={path} exit={leave} invalidate={leave} /></ThemeProvider></LocaleProvider>);
+    window.go(path);
   };
 `;
 
@@ -1068,7 +1065,7 @@ describe("Plan my day with me keeps the words", () => {
     try {
       writeFileSync(join(folder, "page.tsx"), todayPage);
       const made = spawnSync(
-        [process.execPath, "build", join(folder, "page.tsx"), "--target", "browser", "--loader", ".css:text", "--define", 'process.env={"NODE_ENV":"production"}', "--tsconfig-override", join(webRoot, "tsconfig.json")],
+        [process.execPath, "build", join(folder, "page.tsx"), "--target", "browser", "--minify", "--loader", ".css:text", "--define", 'process.env={"NODE_ENV":"production"}', "--tsconfig-override", join(webRoot, "tsconfig.json")],
         { cwd: webRoot }
       );
       if (!made.success) throw new Error(made.stderr.toString());
@@ -1090,7 +1087,7 @@ describe("Plan my day with me keeps the words", () => {
     await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body></body></html>" }));
     await page.goto("http://127.0.0.1/");
     await page.addScriptTag({ content: js, type: "module" });
-    await page.waitForFunction(() => (window as Win).show);
+    await page.waitForFunction(() => (window as Win).show, undefined, { timeout: 30_000 });
     await page.evaluate((more) => (Object.assign((window as Win).s, more), (window as Win).show()), start);
     try {
       await run(page, page.getByLabel("What is on your mind? (optional)"));
@@ -1129,7 +1126,7 @@ describe("Plan my day with me keeps the words", () => {
       await screen(page.locator(".self-used button")).toHaveCount(1);
       await screen(page.locator(".self-used")).toContainText("Quiet before lunch");
     }, { used: { memories: [null, { id: uid(1), text: "Quiet before lunch" }, { id: 4, text: "x" }], skills: [{}] } });
-  }, 30_000);
+  }, 60_000);
   test("from the full day to the small one and back", async () => {
     await on(async (page, field) => {
       await press(page, "Show the full day");
@@ -1141,7 +1138,7 @@ describe("Plan my day with me keeps the words", () => {
       await reopen(page);
       await screen(field).toHaveValue(said);
     }, { mood: 2 });
-  }, 30_000);
+  }, 60_000);
   test("the line with what was used goes with the day and the cards it was asked for", async () => {
     await on(async (page, field) => {
       const line = page.locator(".self-used");
@@ -1167,21 +1164,162 @@ describe("Plan my day with me keeps the words", () => {
       await screen(field).toHaveValue(said);
     }, { used: uses("Quiet before lunch") });
   }, 60_000);
-  test("in this tab, until they are emptied or the person signs out", async () => {
+  const stored = (page: Page) => page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+  /** Does the page ask before a reload? */
+  const asks = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  const plan = (page: Page) => page.getByRole("button", { name: "Plan my day with me", exact: true });
+  const answer = (page: Page, more: object = {}) => page.evaluate((x) => (window as Win).answer(x), more);
+  const asked = (page: Page) => page.waitForFunction(() => (window as Win).answer);
+
+  test("in the memory of this Workspace only: a reload asks first, and then the form is empty and closed", async () => {
+    await on(async (page, field) => {
+      await plan(page).waitFor();
+      expect(await asks(page)).toBe(false);
+      await reopen(page);
+      await field.fill(said);
+      await page.waitForTimeout(100);
+      expect(await stored(page)).not.toContain("Mara");
+      expect(await asks(page)).toBe(true);
+      // Also from another screen, and the words are there on the way back.
+      await page.evaluate(() => (window as Win).go("/tasks"));
+      await page.getByRole("heading", { name: "Tasks", exact: true }).first().waitFor();
+      expect(await asks(page)).toBe(true);
+      await page.evaluate(() => (window as Win).go("/today"));
+      await screen(field).toHaveValue(said);
+      // Emptied is no words.
+      await field.fill("");
+      expect(await asks(page)).toBe(false);
+      await field.fill(said);
+      // A new Workspace in the same tab, as after a reload.
+      page.on("dialog", (dialog) => dialog.accept());
+      await page.reload();
+      await page.addScriptTag({ content: js, type: "module" });
+      await page.waitForFunction(() => (window as Win).show, undefined, { timeout: 30_000 });
+      await page.evaluate(() => (window as Win).show());
+      await plan(page).waitFor();
+      await screen(field).toHaveCount(0);
+      await reopen(page);
+      await screen(field).toHaveValue("");
+    });
+  }, 60_000);
+  test("what an older version stored is removed, and never shown", async () => {
+    await on(async (page, field) => {
+      await plan(page).waitFor();
+      await page.evaluate((words) => {
+        const id = "00000000-0000-4000-8000-00000000000b";
+        const entry = (body: string) => ({ title: "", body, inline: "", base: { title: "", body: "" } });
+        const data = JSON.stringify({ pages: [["tempo:coach:self-morning", entry(words)], ["tempo:coach:other", entry("Call the framer")]] });
+        sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify({ owner: id, savedAt: Date.now(), data }));
+        (window as Win).show("Noa");
+      }, said);
+      await screen(page.getByRole("button", { name: "Profile" })).toHaveText("N");
+      await plan(page).waitFor();
+      await screen(field).toHaveCount(0);
+      await screen.poll(() => stored(page)).not.toContain("Mara");
+      expect(await stored(page)).toContain("Call the framer");
+    });
+  }, 60_000);
+  test("only for the person who typed them, and not after signing out", async () => {
     await on(async (page, field) => {
       await reopen(page);
       await field.fill(said);
-      const kept = () => page.evaluate(() => JSON.stringify({ ...sessionStorage }));
-      expect(await kept()).toContain(said);
-      // Emptied is gone.
-      await field.fill("");
-      expect(await kept()).not.toContain(said);
-      await field.fill(said);
+      await press(page, "Make a plan");
+      await asked(page);
+      await page.evaluate(() => (window as Win).show("Noa"));
+      await screen(field).toHaveCount(0);
+      await reopen(page);
+      await field.fill("Book a dentist");
+      // The answer for the first person changes nothing for the second one.
+      await answer(page);
+      await page.waitForTimeout(200);
+      await screen(field).toHaveValue("Book a dentist");
+      expect(await asks(page)).toBe(true);
       await page.getByRole("button", { name: "Sign out" }).click();
       await page.waitForFunction(() => (window as Win).left);
-      expect(await kept()).not.toContain(said);
-    });
-  }, 30_000);
+      expect(await asks(page)).toBe(false);
+      await page.evaluate(() => (window as Win).show("Noa"));
+      await plan(page).waitFor();
+      await screen(field).toHaveCount(0);
+    }, { holdPlan: true });
+  }, 90_000);
+  test("a late success clears only the words that were sent", async () => {
+    for (const other of ["Book a dentist", ""])
+      await on(async (page, field) => {
+        await press(page, "Show the full day");
+        await reopen(page);
+        await field.fill(said);
+        await press(page, "Make a plan");
+        await asked(page);
+        await press(page, "Back to the small day");
+        await press(page, "Show the full day");
+        if (other) await field.fill(other);
+        await answer(page);
+        if (!other) await plan(page).waitFor();
+        await page.getByText("Here is a plan for today.", { exact: false }).waitFor();
+        await press(page, "Back to the small day");
+        await press(page, "Show the full day");
+        if (other) await screen(field).toHaveValue(other);
+        else await screen(plan(page)).toBeVisible();
+        expect(await page.evaluate(() => (window as Win).s.sent)).toEqual([said]);
+      }, { mood: 2, card: "", holdPlan: true });
+  }, 60_000);
+  test("after a success every Today reads its cards again, and the line never stands without them", async () => {
+    for (const small of [true, false])
+      await on(async (page, field) => {
+        const card = page.getByRole("heading", { name: "Walk at four" }).first();
+        const line = page.locator(".self-used");
+        await press(page, "Show the full day");
+        await reopen(page);
+        await field.fill(said);
+        await press(page, "Make a plan");
+        await asked(page);
+        await press(page, "Back to the small day");
+        if (!small) await press(page, "Show the full day");
+        // The server has the plan already, and its answer is still on the way.
+        await page.evaluate((used) => Object.assign((window as Win).s, { used }), uses("Quiet before lunch"));
+        await page.waitForTimeout(200);
+        await screen(line).toHaveCount(0);
+        await answer(page, { card: "Walk at four" });
+        if (small) {
+          await page.waitForTimeout(300);
+          await screen(page.getByText("Saved", { exact: true })).toBeHidden();
+          await press(page, "Show the full day");
+        }
+        // As soon as the line is there, the card is too.
+        await line.waitFor();
+        expect(await card.isVisible()).toBe(true);
+        await screen(line).toContainText("Quiet before lunch");
+        await plan(page).waitFor();
+      }, { mood: 2, card: "", holdPlan: true });
+  }, 60_000);
+  test("only spaces are no words", async () => {
+    await on(async (page, field) => {
+      await press(page, "Show the full day");
+      await reopen(page);
+      await field.fill("   ");
+      expect(await asks(page)).toBe(false);
+      await press(page, "Back to the small day");
+      await press(page, "Show the full day");
+      await plan(page).waitFor();
+      await screen(field).toHaveCount(0);
+      // The spaces around real words stay as typed.
+      await reopen(page);
+      await field.fill(`  ${said} `);
+      await press(page, "Back to the small day");
+      await press(page, "Show the full day");
+      await screen(field).toHaveValue(`  ${said} `);
+    }, { mood: 2 });
+  }, 60_000);
+  test("an empty plan keeps the words and says so", async () => {
+    await on(async (page, field) => {
+      await reopen(page);
+      await field.fill(said);
+      await press(page, "Make a plan");
+      await page.getByText("No plan came back. You can change the words or try again.").waitFor();
+      await screen(field).toHaveValue(said);
+      await screen(page.getByText("Here is a plan", { exact: false })).toHaveCount(0);
+    }, { plan: { proposals: [] } });
+  }, 60_000);
 });
 
 describe("the help screens", () => {

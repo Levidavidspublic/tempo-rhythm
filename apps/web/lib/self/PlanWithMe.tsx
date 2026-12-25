@@ -6,9 +6,10 @@ import { Area, Button, To, useFlow } from "@/components/flow/ui";
 import { reason } from "../insforge/flow/contract";
 import { Safe } from "@/components/today/Safe";
 import { callSelf, readUsed, type Used } from "./client";
-import { keepMorning, readMorning } from "./draft";
+import { useMorning } from "./morning";
 
 type Answer = { proposals?: unknown[]; waiting?: boolean; full?: boolean; cut?: boolean };
+export const EMPTY = "No plan came back. You can change the words or try again.";
 export const NO_PLAN = "I couldn’t plan with you just now. Nothing changed. “Suggest my day” below still works.";
 
 /** One small line with what the plan used. Each one opens right here. */
@@ -60,43 +61,68 @@ export function UsedLine({ used }: { used: Used }) {
   );
 }
 
+/**
+ * After a plan was made the open Today, small or full, reads its cards again. It also hides the "Saved" of that reload:
+ * nothing was saved, so self.css leaves it out once.
+ */
+export function FreshCards() {
+  const { run } = useFlow();
+  const { morning: { stale }, change } = useMorning(useContext(Drafts));
+  const [fresh, setFresh] = useState(false);
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => {
+    if (!stale) return;
+    let timer: ReturnType<typeof setTimeout>;
+    setFresh(true);
+    const go = async () => {
+      let ran = false;
+      await latest.current(async () => {
+        ran = true;
+      });
+      // Another write is on its way. Then this waits for its turn.
+      if (ran) change({ stale: false });
+      else timer = setTimeout(go, 500);
+    };
+    void go();
+    return () => clearTimeout(timer);
+  }, [stale, change]);
+  useEffect(() => {
+    if (stale || !fresh) return;
+    const timer = setTimeout(() => setFresh(false), 3000);
+    return () => clearTimeout(timer);
+  }, [stale, fresh]);
+  return <span className="self-fresh" hidden data-fresh={fresh || undefined} />;
+}
+
 /** `cards`: the day as the server gave it, together with its cards. A new one each time they are read. */
 export function PlanWithMe({ day, cards }: { day: string; cards?: { plan: { date: string } } }) {
   const { rows, run } = useFlow();
-  const drafts = useContext(Drafts);
-  const [text, setText] = useState(() => readMorning(drafts));
-  // Words that wait here are shown, so nobody thinks they are gone.
-  const [opened, open] = useState(text !== "");
-  const write = (next: string) => {
-    setText(next);
-    keepMorning(drafts, next);
-  };
+  const { morning, read: here, change } = useMorning(useContext(Drafts));
+  const { text, opened, note, asking, stale } = morning;
+  const write = (next: string) => change({ text: next });
   const [busy, setBusy] = useState(false);
-  const [note, say] = useState("");
   const [used, setUsed] = useState<Used & { of: unknown }>();
-  // The new cards come with a reload, and that flashes "Saved". It would be wrong here, so self.css hides it once.
-  const [fresh, setFresh] = useState(false);
-  useEffect(() => {
-    if (!fresh) return;
-    const timer = setTimeout(() => setFresh(false), 3000);
-    return () => clearTimeout(timer);
-  }, [fresh]);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
+      // Words that wait are shown when the form comes back. Without words it is closed.
+      const { text } = here();
+      change({ note: "", opened: text.trim() !== "" });
     };
-  }, []);
+  }, [here, change]);
   // Every write loads the Workspace again, and then the cards. What the plan used belongs to the cards that are read now:
-  // before that, and until its own answer is there, nothing is named.
+  // before that, and until its own answer is there, nothing is named. Also not while a plan is made: the server can have it
+  // already, and these cards are the old ones.
   const [read, setRead] = useState<{ cards: typeof cards; rows: unknown }>();
   const latest = useRef(rows.tasks);
   latest.current = rows.tasks;
   useEffect(() => setRead({ cards, rows: latest.current }), [cards]);
-  const now = read && read.cards === cards && read.rows === rows.tasks && cards?.plan.date === day ? read : undefined;
+  const now = !asking && !stale && read && read.cards === cards && read.rows === rows.tasks && cards?.plan.date === day ? read : undefined;
   useEffect(() => {
-    if (!now) return;
+    if (!now) return setUsed(undefined);
     let on = true;
     callSelf("plan", { date: now.cards?.plan.date }).then(
       (out) => on && setUsed({ ...readUsed(out), of: now }),
@@ -108,32 +134,36 @@ export function PlanWithMe({ day, cards }: { day: string; cards?: { plan: { date
   }, [now]);
 
   async function plan() {
+    if (here().asking) return;
     setBusy(true);
-    say("");
+    change({ asking: true, note: "" });
+    // The form can be gone by the time of the answer. What it says is for these words, of this person.
+    const say = (note: string) => change({ note });
     try {
       const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const out = await callSelf<Answer>("plan_day", { date: day, browserZone, text });
-      // The plan is made, so its words are done, also when this part is not on the screen any more.
-      if (!live.current) return void (!out.waiting && !out.full && keepMorning(drafts, ""));
       if (out.waiting) return say("Some cards still wait for your yes or no. Decide on those first, then ask again.");
       if (out.full) return say("There’s no free time left today. You can move a block to make space.");
-      open(false);
-      write("");
-      say(`Here is a plan for today. Nothing is saved until you accept a card.${out.cut ? " I left out a part of your text, because it repeats something you changed or forgot." : ""}`);
-      setFresh(true);
-      run(async () => {});
+      if (!Array.isArray(out.proposals) || !out.proposals.length) return say(EMPTY);
+      change({
+        stale: true,
+        note: `Here is a plan for today. Nothing is saved until you accept a card.${out.cut ? " I left out a part of your text, because it repeats something you changed or forgot." : ""}`,
+        // Other words that stand there by now were not sent, so they stay.
+        ...(here().text === text ? { text: "", opened: false } : {}),
+      });
     } catch (error) {
-      if (!live.current) return;
-      if (["session", "approval", "forbidden"].includes(reason(error))) run(async () => { throw error; });
-      else say(NO_PLAN);
+      if (!["session", "approval", "forbidden"].includes(reason(error))) return say(NO_PLAN);
+      if (live.current) run(async () => { throw error; });
     } finally {
+      change({ asking: false });
       if (live.current) setBusy(false);
     }
   }
   return (
-    <section className="self-plan" aria-busy={busy} data-fresh={fresh || undefined}>
+    <section className="self-plan" aria-busy={busy}>
+      <FreshCards />
       {!opened ? (
-        <Button onClick={() => open(true)}>Plan my day with me</Button>
+        <Button onClick={() => change({ opened: true })}>Plan my day with me</Button>
       ) : crisis(text) ? (
         <div role="alert">
           <h2>Help is available</h2>
@@ -159,10 +189,10 @@ export function PlanWithMe({ day, cards }: { day: string; cards?: { plan: { date
             onChange={(e) => write(e.target.value)}
           />
           <div className="line">
-            <Button className="primary" type="submit" disabled={busy}>
-              {busy ? "Planning…" : "Make a plan"}
+            <Button className="primary" type="submit" disabled={asking}>
+              {asking ? "Planning…" : "Make a plan"}
             </Button>
-            <Button disabled={busy} onClick={() => open(false)}>Close</Button>
+            <Button disabled={busy} onClick={() => change({ opened: false })}>Close</Button>
           </div>
         </form>
       )}

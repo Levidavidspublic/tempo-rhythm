@@ -313,5 +313,6 @@ After the review FAIL 4 at 971a24c.
 
 ## fix/tempo-self-join
 
-- "Plan my day with me" stands above "Suggest my day" on the new Today. Its words lie in the Workspace's drafts (`readMorning`, `keepMorning` in `lib/self/draft.ts`), so they come back after "Back to the small day", "Try again" or a reload, and are gone after a plan, when emptied, and at sign-out.
+- "Plan my day with me" stands above "Suggest my day" on the new Today. Its words live in the memory of the running Workspace only (`lib/self/morning.ts`), for the person signed in. They stay through a small day, another screen and a failed answer. They are never stored: a reload asks first, and then the form is empty and closed. A success clears only the words that were sent, and an empty plan keeps them.
+- After a plan was made, the open Today reads its cards again (`FreshCards`), small or full, also when the form that asked is gone.
 - "This plan used" is read once (`readUsed`) and belongs to the cards it was asked for. While the day or the cards are read again, nothing is named. The line has its own `Safe` place and never takes the form with it.

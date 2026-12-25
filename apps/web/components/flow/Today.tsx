@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { PlanWithMe } from "@/lib/self/PlanWithMe";
+import { FreshCards, PlanWithMe } from "@/lib/self/PlanWithMe";
 import { words } from "@/lib/time/words";
 import { HabitStrip } from "./Life";
 import { BlockEditor, callToday, DayShape, savedStep, useDay } from "./Plan";
@@ -220,6 +220,7 @@ export function Today() {
   if (quiet)
     return (
       <div className="today-main today-small">
+        <FreshCards />
         {mood}
         <CoachSays resting={!first}>{word}</CoachSays>
         {steps(first && step(target ?? { _id: first.id }))}

@@ -5,6 +5,7 @@
 // person last changed them they are gone, whatever else was typed since.
 import type { SessionDrafts } from "@/components/flow/Pages";
 import { TASK_DRAFT_TTL_MS } from "../task-draft-session";
+import { hasWords } from "./morning";
 import type { Box, Source } from "./review";
 import type { Doc } from "./zip";
 
@@ -30,11 +31,11 @@ export function readTyped(drafts: SessionDrafts | null): Typed {
 }
 
 /** Takes these words out of the stored drafts, also when the whole map is too big to write. The other drafts stay as stored. */
-function forgetStored(own = KEY) {
+function forgetStored() {
   try {
     const all = JSON.parse(window.sessionStorage.getItem(STORED) ?? "");
     const data = JSON.parse(all.data);
-    const pages = data.pages.filter(([key]: [string]) => key !== own);
+    const pages = data.pages.filter(([key]: [string]) => key !== KEY);
     if (pages.length === data.pages.length) return;
     if (pages.length || data.focus || data.capture) window.sessionStorage.setItem(STORED, JSON.stringify({ ...all, data: JSON.stringify({ ...data, pages }) }));
     else window.sessionStorage.removeItem(STORED);
@@ -56,17 +57,6 @@ export function keepTyped(drafts: SessionDrafts | null, typed: Typed, edited: "t
   if (empty) forgetStored();
 }
 
-/** The words in "Plan my day with me" lie in the same drafts, so no part of Today that goes away takes them along. */
-const MORNING = "tempo:coach:self-morning";
-export const readMorning = (drafts: SessionDrafts | null) => drafts?.pages.get(MORNING)?.body ?? "";
-export function keepMorning(drafts: SessionDrafts | null, body: string) {
-  if (!drafts) return;
-  if (body) drafts.pages.set(MORNING, { title: "", body, inline: "", base: { title: "", body: "" } });
-  else drafts.pages.delete(MORNING);
-  drafts.flush();
-  if (!body) forgetStored(MORNING);
-}
-
 export type Files = Record<Box, Doc[]>;
 export const NO_FILES: Files = { memories: [], words: [], skills: [] };
 /** The chosen files stay in memory only, for this signed-in session: so leaving the screen does not lose the rest of a long one. */
@@ -76,9 +66,9 @@ export function keepFiles(drafts: SessionDrafts | null, files: Files) {
   if (drafts) chosen.set(drafts, files);
 }
 
-/** Is there something here that a reload would lose: a chosen file, or words that the browser did not keep (blocked, or full)? */
+/** Is there something here that a reload would lose: a chosen file, words for the plan of the day, or words that the browser did not keep (blocked, or full)? */
 export function atRisk(drafts: SessionDrafts | null): boolean {
-  if (Object.values(readFiles(drafts)).some((docs) => docs.length)) return true;
+  if (Object.values(readFiles(drafts)).some((docs) => docs.length) || hasWords(drafts)) return true;
   const typed = readTyped(drafts);
   if (typed === NOTHING) return false;
   try {
@@ -90,16 +80,19 @@ export function atRisk(drafts: SessionDrafts | null): boolean {
   }
 }
 
-let watched: SessionDrafts | null = null;
+const watched = new Set<{ drafts: SessionDrafts | null }>();
 let listening = false;
-/** Asks before a reload while words are at risk, also when the person is on another screen by then. */
+/** Asks before a reload while something is at risk. Each open screen of the Workspace says whose drafts these are. */
 export function watchTyped(drafts: SessionDrafts | null) {
-  watched = drafts;
-  if (listening) return;
-  listening = true;
-  window.addEventListener("beforeunload", (event) => {
-    if (!atRisk(watched)) return;
-    event.preventDefault();
-    event.returnValue = true;
-  });
+  const one = { drafts };
+  watched.add(one);
+  if (!listening) {
+    listening = true;
+    window.addEventListener("beforeunload", (event) => {
+      if (![...watched].some((open) => atRisk(open.drafts))) return;
+      event.preventDefault();
+      event.returnValue = true;
+    });
+  }
+  return () => void watched.delete(one);
 }

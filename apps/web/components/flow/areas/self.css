@@ -64,7 +64,7 @@
   align-items: center;
   gap: 0 var(--tp-space-3);
 }
-.tf[data-tempo-flow]:has(.self-plan[data-fresh]) output.saved {
+.tf[data-tempo-flow]:has(.self-fresh[data-fresh]) output.saved {
   display: none;
 }
 .tf[data-tempo-flow] .self-used > button {

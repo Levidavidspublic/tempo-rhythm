@@ -5,7 +5,7 @@ import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
 import { reason, uuid } from "../insforge/flow/contract";
 import { words as dateWords } from "../time/words";
 import { callSelf, type Import, type Mine, until } from "./client";
-import { type Files, keepFiles, keepTyped, NO_FILES, NOTHING, readFiles, readTyped, type Typed, watchTyped } from "./draft";
+import { type Files, keepFiles, keepTyped, NO_FILES, NOTHING, readFiles, readTyped, type Typed } from "./draft";
 import { importTimes } from "./times";
 import { type Box, type Candidate, checked, checkedAgain, firstLines, importCalls, MAX_LINES, MOST_PRESSES, pressed, reviewMemories, reviewSkills, reviewWords, type Source, tick, tickAll, toSave, wordsAfter } from "./review";
 import { MAX_WORDS_TOTAL } from "./split";
@@ -159,7 +159,6 @@ export function BringIn() {
     setTyped(all);
     keepTyped(drafts, all, edited);
   };
-  useEffect(() => watchTyped(drafts), [drafts]);
   const [files, setFiles] = useState<Files>(() => readFiles(drafts));
   useEffect(() => keepFiles(drafts, files), [drafts, files]);
   const [problem, warn] = useState("");
