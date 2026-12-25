@@ -3,7 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { request } from "@/lib/habits/client";
 import { recall, touch as remember } from "@/lib/habits/recent";
-import { action, canGoOn, needsCheck, countLabel, goal, isSmall, keepsDay, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
+import { action, needsCheck, countLabel, goal, isSmall, opensAgain, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { tabSessionStore } from "@/lib/task-draft-session";
@@ -13,7 +13,8 @@ import { HabitForm } from "./HabitForm";
 import { Progress, Week } from "./History";
 import "../flow/areas/habits.css";
 
-type Touch = (id: string) => void;
+/** After a save: asks the server for its day, and remembers the habit under that day. */
+type Touch = (id: string) => Promise<void>;
 
 function HabitRow({ habit, day, record, select, selected }: {
   habit: Habit; day: string; record: RecordAction; select?: () => void; selected?: boolean;
@@ -57,8 +58,8 @@ function Removed({ item, detail, touch }: {item: Journal["removed"][number]; det
   );
 }
 
-function Detail({ habit, data, record, simple, touch }: {
-  habit: Habit; data: Journal; record: RecordAction; simple: boolean; touch: Touch;
+function Detail({ habit, data, record, simple, touch, choose }: {
+  habit: Habit; data: Journal; record: RecordAction; simple: boolean; touch: Touch; choose: (id: string) => void;
 }) {
   const { go, run, remove } = useFlow();
   const [draft, setEdit] = useState<{date:string; amount:string; seen?:string}>();
@@ -67,9 +68,8 @@ function Detail({ habit, data, record, simple, touch }: {
   const edit = changed ? {...draft, amount:String(latest?.count ?? 0), seen:latest?.seen} : draft;
   const close = () => setEdit(undefined);
   const amount = Number(edit?.amount);
-  // Done before the goal was made larger. Any other amount below today's goal is saved without the tick.
-  const reopens = !!edit?.amount && !!latest?.done && canGoOn(habit, edit.date) &&
-    !keepsDay(habit, edit.date, amount) && amount < (habit.amount ?? 1);
+  const { id } = habit;
+  useEffect(() => choose(id), [choose, id]);
   return (
     <>
       <HabitForm habit={habit} blocks={data.blocks} simple={simple} touch={touch} close={() => go("habits")} />
@@ -96,10 +96,10 @@ function Detail({ habit, data, record, simple, touch }: {
         {changed && <p role="alert">This day changed in another tab. The latest amount is shown.</p>}
         <Field type="number" label={"Amount in " + habit.unit} min={0} max={9999}
           value={edit.amount} onChange={e => setEdit({...edit, amount:e.target.value})} />
-        {reopens && <output>This day is done. The goal is now {habit.amount}, so another amount below that opens it again.</output>}
+        {edit.amount && opensAgain(habit, edit.date, amount) &&
+          <output>That is under the goal of {habit.amount ?? 1}. Once saved, this day opens again. Undo then gives its tick back.</output>}
         <Button className="primary" disabled={!edit.amount || !Number.isInteger(amount) || amount<0 || amount>9999}
-          onClick={() => keepsDay(habit,edit.date,amount) ? close()
-            : record("history",habit,{date:edit.date, seen:edit.seen, count:amount},close)}>
+          onClick={() => record("history",habit,{date:edit.date, seen:edit.seen, count:amount},close)}>
           Save amount
         </Button>
         {edit.seen && <Button aria-label={habit.name + " Undo " + edit.date}
@@ -114,8 +114,9 @@ function Detail({ habit, data, record, simple, touch }: {
   );
 }
 
-function Overview({ data, record, simple, recent = null, touch = () => {} }: {
-  data: Journal; record: RecordAction; simple: boolean; recent?: string | null; touch?: Touch;
+const nothing = () => {};
+function Overview({ data, record, simple, recent = null, touch = async () => {}, choose = nothing }: {
+  data: Journal; record: RecordAction; simple: boolean; recent?: string | null; touch?: Touch; choose?: (id: string) => void;
 }) {
   const { prefs, screen, id } = useFlow();
   const [adding, add] = useState(false);
@@ -129,7 +130,7 @@ function Overview({ data, record, simple, recent = null, touch = () => {} }: {
   const small = isSmall(mood);
   const removed = data.removed.find(item => item.id === id);
   if (id && !strip && removed) return <Removed item={removed} detail touch={touch} />;
-  if (id && !strip) return habit ? <Detail habit={habit} data={data} record={record} simple={simple} touch={touch} /> : <Missing back="habits" />;
+  if (id && !strip) return habit ? <Detail habit={habit} data={data} record={record} simple={simple} touch={touch} choose={choose} /> : <Missing back="habits" />;
   if (strip) return current ? <>{list.map(h =>
     <HabitRow key={h.id} habit={h} day={day} record={record} />)}</> : <p>Add a habit to see it here.</p>;
   const form = <HabitForm simple={simple} blocks={data.blocks} touch={touch} close={() => add(false)} />;
@@ -152,7 +153,7 @@ function Overview({ data, record, simple, recent = null, touch = () => {} }: {
                 return group.length > 0 && <div key={key} className="habit-group">
                   <h2>{title}</h2>
                   {group.map(h => <HabitRow key={h.id} habit={h} day={day} record={record}
-                    selected={current.id === h.id} select={simple ? undefined : () => select(h.id)} />)}
+                    selected={current.id === h.id} select={simple ? undefined : () => { select(h.id); choose(h.id); }} />)}
                 </div>;
               })}
               {!simple && items.length > 1 && <div className="line">
@@ -215,20 +216,31 @@ function JournalScreen() {
   const { rows, screen, uid } = useFlow();
   const [data, set] = useState<Journal>();
   const latest = useRef<Journal>(undefined);
-  const touch = (id: string) => { if (latest.current) remember(tabSessionStore(), uid, latest.current, id); };
+  // The order of the taps, not of the answers: a late answer never replaces a later touch.
+  const taps = useRef(0);
+  const kept = useRef(0);
+  const keep = useCallback((now: Journal, id: string, tap = ++taps.current) => {
+    if (tap < kept.current) return;
+    kept.current = tap;
+    remember(tabSessionStore(), uid, now, id);
+  }, [uid]);
+  const choose = useCallback((id: string) => { if (latest.current) keep(latest.current, id); }, [keep]);
   const [error, report] = useState("");
   const sequence = useRef(0);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (touched?: string, tap?: number) => {
     const n = ++sequence.current;
     try {
       const next = await request<Journal>("list");
+      if (touched) keep(next, touched, tap);
       if (sequence.current !== n) return;
       latest.current = next;
       set(next);
     } catch {
+      // The save itself was answered, so its habit counts under the last day known.
+      if (touched && latest.current) keep(latest.current, touched, tap);
       if (sequence.current === n) report("Could not load habits. Try again.");
     }
-  }, []);
+  }, [keep]);
   useEffect(() => {
     // A Today snapshot without habits already has everything the strip needs.
     // A new Workspace snapshot follows an add, edit or mood change.
@@ -245,8 +257,10 @@ function JournalScreen() {
   const pending = useRef(new Map<string, {seen?:string}>());
   const record: RecordAction = (op,h,args,after) => {
     if (!data) return;
-    if (op !== "keep" && op !== "show") touch(h.id);
-    if (op === "start") return;
+    if (op === "start") return choose(h.id);
+    // A choice for the day is no touch: it wins by itself.
+    const touched = op === "keep" || op === "show" ? undefined : h.id;
+    const tap = ++taps.current;
     const date = String(args?.date ?? data.day);
     const payload = {id:h.id,version:h.version,request:uuid(),date,seen:h.history[date]?.seen,...args};
     const key = h.id + ":" + date;
@@ -260,8 +274,8 @@ function JournalScreen() {
         type Reply = {seen?:string; newDay?:string};
         let result = await request<Reply>(op,{...payload, today:date===data.day});
         if (result.newDay) {
-          await refresh();
-          touch(h.id);
+          // An Undo ends here. Another tap still has to be saved under the new day.
+          await refresh(op === "undo" ? touched : undefined, tap);
           if (op === "undo") {
             report("A new day has started. The previous day is unchanged.");
             return;
@@ -270,7 +284,7 @@ function JournalScreen() {
         }
         receipt.seen = result.seen;
         report("");
-        await refresh();
+        await refresh(touched, tap);
         after?.();
       } catch (e) {
         report(reason(e)==="stale" ? "This changed in another tab. Check the latest entry and try again." :
@@ -284,7 +298,7 @@ function JournalScreen() {
   if (screen === "today" && !rows.habits.length) return <p>Add a habit to see it here.</p>;
   return <>
     {error && <div role="alert">{error} <Button onClick={() => { report(""); void refresh(); }}>Reload</Button></div>}
-    {data ? <Overview data={data} record={record} simple={false} touch={touch}
+    {data ? <Overview data={data} record={record} simple={false} touch={refresh} choose={choose}
       recent={recall(tabSessionStore(), uid, data)} /> :
       error ? !rows.habits.length && screen==="habits" && <Practice /> :
         <Skeleton className="h-16" aria-label="Loading habits" />}

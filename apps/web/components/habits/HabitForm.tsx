@@ -12,7 +12,7 @@ export function HabitForm({ habit, blocks, close, simple, touch }: {
   blocks: Block[];
   close: () => void;
   simple?: boolean;
-  touch?: (id: string) => void;
+  touch?: (id: string) => Promise<void>;
 }) {
   const { create, update } = useFlow();
   const [id] = useState(() => habit?.id ?? uuid());
@@ -47,7 +47,7 @@ export function HabitForm({ habit, blocks, close, simple, touch }: {
         amount: Number(f.amount), unit: f.unit === "custom" ? f.custom.trim() : f.unit,
         days: f.days ? Number(f.days) : null, part: f.part, after, blockId: blockId || null,
       });
-      touch?.(id);
+      await touch?.(id);
     }}>
       {draft.notice}
       <Field name="name" required maxLength={120} label="Habit" {...draft.title} />

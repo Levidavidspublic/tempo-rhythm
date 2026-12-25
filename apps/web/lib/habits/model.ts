@@ -42,9 +42,10 @@ export function canGoOn(h: Habit, day: string) {
   const entry = h.history[day];
   return !entry?.done || entry.count < (h.amount ?? 1);
 }
-/** This amount is what the day already has, so there is nothing to save. */
-export function keepsDay(h: Habit, day: string, count: number) {
-  return count === (h.history[day]?.count ?? 0) && !needsCheck(h, day);
+/** Saving this amount takes the day's tick: it goes down, and under the goal. Going up never does. */
+export function opensAgain(h: Habit, day: string, count: number) {
+  const entry = h.history[day];
+  return !!entry?.done && count < entry.count && count < (h.amount ?? 1);
 }
 export function action(h: Habit) {
   if (h.unit === "minutes") return "Start";

@@ -64,6 +64,8 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
   };
   const open = canGoOn(habit, day);
   const confirm = needsCheck(habit, day);
+  // Did it and its Undo switch one tick. The others add, start or confirm an amount.
+  const toggles = action(habit) === "Did it" && !confirm;
   const label = confirm ? "Did it" : action(habit);
   const { focus } = useFlow();
   const timing = (focus as HabitTimer | undefined)?.habitId === habit.id;
@@ -72,7 +74,7 @@ export function HabitAction({ habit, day, record }: { habit: Habit; day: string;
       {!!entry?.count && open && <Button className="text" aria-label={habit.name + " Undo"} onClick={undo}>Undo</Button>}
       {timing || (label === "Start" && open) ? <Minutes habit={habit} record={record} /> :
         <Button aria-label={habit.name + " " + (open ? label : "Undo")}
-          aria-pressed={!open} onClick={open ? () => record("add",habit,{confirm}) : undo}>
+          aria-pressed={toggles ? !open : undefined} onClick={open ? () => record("add",habit,{confirm}) : undo}>
           {open ? label : "Undo"}
         </Button>}
     </div>
