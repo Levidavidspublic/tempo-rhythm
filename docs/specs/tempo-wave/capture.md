@@ -1,5 +1,21 @@
 # wave1/tempo-capture: results
 
+## Brain dump prices and earlier days
+
+Compare prices without changing the box, card, quote or saved title. In `2€ 30` the price is 2€. In `2 €30` it is €30. These two thoughts stay distinct. With spaces on both sides, `2 € 30` matches either reading. Compare each sign independently, including ₪ in Hebrew and prices next to dates and times.
+
+After a number or its currency sign, `-`, `–` and `−` mark a range. `30 €-40 €` and `30€-40€` match. A minus can start a number at the start of the text, after a space or after an opening bracket.
+
+On entry, show cards from today in the person's calendar. Use the creation time, even if a task is planned for another day. Earlier unanswered cards wait in **From before (n)**, closed at first. After sorting, **Your cards** shows the whole result in sort order, including earlier cards returned by the sort. A reused earlier card has a match note and starts unticked. Other unanswered cards wait in the fold. Earlier decisions keep their Undo when available.
+
+The server returns up to 200 waiting cards. When it returns 200, the fold and its announcement say “or more” after the number shown. Older cards can appear after answering some and reloading. A card missing from a full list might still be waiting, so keep its draft.
+
+Midnight leaves the current list, ticks and focus in place. This includes a sort still running when the day changes. The next sort sets a new order. The next visit groups cards by day again. Editing, saving and cancelling keep the result order. A card being edited while a sort finishes stays in its list until the form closes.
+
+Accept counts only ticked cards in the main list outside open edits. Cards in From before are answered individually, even when expanded. The box and changed card fields use the same account's existing two-hour tab draft. Cancel discards that edit. A confirmed save clears only its own edit, even after leaving the screen. A failed save keeps the edit. Adding a plan clears the box and plan rows while keeping card edits.
+
+When checking for decisions made elsewhere, wait for both waiting and undoable cards to load successfully. A failed or partial load keeps drafts for retry. If the page is busy saving, edits reopen when controls become available. Typed fields stay in the form alongside any new details from another device until the person saves or cancels.
+
 ## fix/tempo-capture-again (24 December)
 
 A second dump names what the person already has. The server matches saved open tasks and waiting cards. Small words, case, punctuation and word order do not matter. A match is never dropped and never merged. The card says "You already have this" with the saved title, and starts unticked. Numbers and “from” count. Events and planned tasks compare days in the person’s time zone. Sorting again and reloading both check the waiting cards against saved tasks and earlier cards. A second occurrence in one text says “You wrote this twice” and starts unticked. The Accept button counts ticked cards outside open edit forms. It leaves edits in place. Only IDs returned by the latest sort belong under Your cards. Other unanswered cards, including late arrivals, go under a closed heading "From before (n)" as soon as a new text is sent. Account B's tasks never match account A.
