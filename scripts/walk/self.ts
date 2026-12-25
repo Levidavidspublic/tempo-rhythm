@@ -333,7 +333,7 @@ export const steps: AreaStep[] = [
       await takeBack();
       assert.deepEqual(await live(), ["Late dock"]);
       await fits(w);
-      assert((await undoCases(w.rows as unknown as Db)) >= 32);
+      assert((await undoCases(w.rows as unknown as Db)) >= 36);
     },
   },
   {
@@ -783,6 +783,164 @@ export const steps: AreaStep[] = [
       await w.button("Done").click();
       await page.reload();
       await page.locator(ready).waitFor();
+    },
+  },
+  {
+    name: "undo after a retry leaves the other tab alone",
+    async run(w) {
+      const { page, user } = w;
+      const other = await page.context().newPage();
+      const skill = async () => (await w.rows`select body from connect_skills where user_id = ${user.id} and name = 'Arrow' and deleted_at is null`).map((r: { body: string }) => r.body);
+      const list = async (tab: typeof page, text: string) => {
+        await tab.goto(`${w.beta}/settings/memory/import`);
+        await tab.getByLabel("Paste one skill").fill(text);
+        await tab.getByRole("button", { name: "Show me the list" }).click();
+        await tab.getByRole("heading", { name: "Keep what is right" }).waitFor();
+      };
+      try {
+        await list(page, "# Arrow\nStart with a map");
+        await hook(w, "import", "lose", "settle");
+        await w.button("Save 1").click();
+        await w.button("Check what was saved").waitFor();
+        await list(other, "# Arrow\nStart with a list");
+        await other.getByRole("button", { name: "Save 1", exact: true }).click();
+        await other.getByText("Saved 1 skill.").waitFor();
+        assert.deepEqual(await skill(), ["# Arrow\nStart with a list"]);
+        await hook(w, "release");
+        await w.button("Check what was saved").click();
+        const line = page.getByLabel("Arrow: Start with a map");
+        await expect(line).toBeEnabled();
+        await expect(line).not.toBeChecked();
+        await fits(w);
+        await line.check();
+        await w.button("Save 1").click();
+        await page.locator(".self-done").waitFor();
+        await page.locator(ready).waitFor();
+        assert.deepEqual(await skill(), ["# Arrow\nStart with a map"]);
+        await fits(w);
+        await page.locator(".self-done").getByRole("button", { name: /^Undo/ }).click();
+        await page.locator(".self-done").waitFor({ state: "detached" });
+        await page.locator(ready).waitFor();
+        assert.deepEqual(await skill(), ["# Arrow\nStart with a list"]);
+      } finally {
+        await other.close();
+      }
+    },
+  },
+  {
+    name: "typed words outlive a reload",
+    async run(w) {
+      const { page, user } = w;
+      const oaks = async () => (await w.rows`select content from memories where user_id = ${user.id} and deleted_at is null and content like 'Oak %' order by content`).map((r: { content: string }) => r.content);
+      const memories = page.getByLabel("Paste your memories");
+      const words = page.getByLabel("Paste your words and rules");
+      await open(w);
+      await memories.fill("- Oak unheard\n- Oak remaining");
+      await words.fill("oak = new");
+      await w.button("Show me the list").click();
+      await hook(w, "import", "lose", "settle");
+      await w.button("Save 3").click();
+      await w.button("Check what was saved").waitFor();
+      assert.deepEqual(await oaks(), []);
+      await page.reload();
+      await expect(memories).toHaveValue("- Oak unheard\n- Oak remaining");
+      await expect(words).toHaveValue("oak = new");
+      await w.button("Show me the list").click();
+      await page.getByText("You already have this").waitFor();
+      await fits(w);
+      await w.button("Save 3").click();
+      await page.getByText("Saved 2 memories, 1 word or rule.").waitFor();
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await oaks(), ["Oak remaining", "Oak unheard"]);
+      assert.equal((await w.rows`select id from self_words where user_id = ${user.id} and word = 'oak' and deleted_at is null`).length, 1);
+      // Saved, so nothing comes back.
+      await page.reload();
+      await expect(memories).toHaveValue("");
+      // Where the browser keeps nothing, the page works, and a reload asks first.
+      const asks = (tab: typeof page) => tab.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      await memories.fill("- Oak later");
+      assert.equal(await asks(page), false);
+      await memories.fill("");
+      const blocked = await page.context().newPage();
+      try {
+        await blocked.addInitScript(() => Object.defineProperty(window, "sessionStorage", { get() { throw new Error("Blocked"); } }));
+        await blocked.goto(`${w.beta}/settings/memory/import`);
+        await blocked.getByLabel("Paste your memories").fill("- Oak blocked");
+        assert.equal(await asks(blocked), true);
+        await blocked.getByRole("button", { name: "Show me the list" }).click();
+        await blocked.getByRole("button", { name: "Save 1", exact: true }).click();
+        await blocked.getByText("Saved 1 memory.").waitFor();
+        assert.equal(await asks(blocked), false);
+      } finally {
+        await blocked.close();
+      }
+      assert.deepEqual(await oaks(), ["Oak blocked", "Oak remaining", "Oak unheard"]);
+    },
+  },
+  {
+    name: "the sentence at the end counts what is live",
+    async run(w) {
+      const { page, user } = w;
+      const cove = async () => (await w.rows`select meaning, deleted_at is null as live from self_words where user_id = ${user.id} and word = 'cove' order by created_at, id`).map((r: { meaning: string; live: boolean }) => [r.meaning, r.live]);
+      const lake = async () => (await w.rows`select content, deleted_at is null as live from memories where user_id = ${user.id} and content like 'Lake %' order by content`).map((r: { content: string; live: boolean }) => [r.content, r.live]);
+      const show = async (label: string, text: string) => {
+        await open(w);
+        await page.getByLabel(label).fill(text);
+        await w.button("Show me the list").click();
+        await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
+      };
+      await show("Paste your words and rules", "cove = lime\ncove = purple");
+      await hook(w, "import", "lose");
+      await w.button("Save 1").click();
+      await page.getByText("1 line is saved.", { exact: false }).first().waitFor();
+      await page.locator(ready).waitFor();
+      await page.getByLabel(/cove = purple/).check();
+      await w.button("Save 1").click();
+      await page.locator(".self-done").waitFor();
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await cove(), [["lime", false], ["purple", true]]);
+      await expect(page.locator(".self-done output")).toContainText("Saved 1 word or rule.");
+      await expect(page.locator(".self-done output")).toContainText("1 line you saved before was changed or replaced since.");
+      await fits(w);
+      await w.button("Undo all 2 imports of this list").click();
+      await page.locator(".self-done").waitFor({ state: "detached" });
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await cove(), [["lime", false], ["purple", false]]);
+      // The tick says what it does, on both lines.
+      await show("Paste your words and rules", "cove = lime\ncove = purple");
+      await hook(w, "import", "lose");
+      await w.button("Save 1").click();
+      await page.getByText("Tick this one to replace “lime”, which is saved").waitFor();
+      await page.locator(ready).waitFor();
+      await page.getByLabel(/cove = purple/).check();
+      await page.getByText("Saved. The line you ticked takes its place when you press Save").waitFor();
+      await expect(page.getByLabel(/cove = lime/)).not.toBeChecked();
+      await fits(w);
+      await page.getByLabel(/cove = purple/).uncheck();
+      await expect(page.getByLabel(/cove = lime/)).toBeChecked();
+      await w.button("Done").click();
+      await page.getByText("Saved 1 word or rule.").waitFor();
+      await w.button("Undo this import").click();
+      await page.locator(".self-done").waitFor({ state: "detached" });
+      // A fact that was corrected in between.
+      await show("Paste your memories", "- Lake first\n- Lake second");
+      await page.getByLabel("Lake second").uncheck();
+      await hook(w, "import", "lose");
+      await w.button("Save 1").click();
+      await page.getByText("1 line is saved.", { exact: false }).first().waitFor();
+      await page.locator(ready).waitFor();
+      const [first] = await w.rows`select id from memories where user_id = ${user.id} and content = 'Lake first' and deleted_at is null`;
+      await area(w, "coach", "remember", { content: "Lake corrected", replaces: first.id });
+      await page.getByLabel("Lake second").check();
+      await w.button("Save 1").click();
+      await page.getByText("Saved 1 memory.").waitFor();
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await lake(), [["Lake corrected", true], ["Lake first", false], ["Lake second", true]]);
+      await fits(w);
+      await w.button("Undo all 2 imports of this list").click();
+      await page.locator(".self-done").waitFor({ state: "detached" });
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await lake(), [["Lake corrected", true], ["Lake first", false], ["Lake second", false]]);
     },
   },
   {

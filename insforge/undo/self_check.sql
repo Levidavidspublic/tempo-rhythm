@@ -1,5 +1,5 @@
 -- Undo for 20261225170700_self-check.sql. Run it before self_chain.sql. Puts the save of 20261225170500_self-import.sql back in its place.
--- No data changes, only the count of questions (self_imports.turn) goes.
+-- No data changes, only the time of a question (self_imports.settled_at) goes.
 do $do$
 declare
   body text;
@@ -15,11 +15,13 @@ begin
   body := pg_get_functiondef('public.flow_self(uuid,text,jsonb)'::regprocedure);
   if strpos(body,$q$  if op = 'check' then return public.self_check(u,a); end if;
   if op = 'settle' then return public.self_settle(u,a); end if;
+  if op = 'live' then return public.self_live(u,a); end if;
   if op = 'import' then return public.self_save(u,a); end if;
 
 $q$) = 0 then raise exception 'undo self-check: flow_self is not as expected'; end if;
   execute replace(body,$q$  if op = 'check' then return public.self_check(u,a); end if;
   if op = 'settle' then return public.self_settle(u,a); end if;
+  if op = 'live' then return public.self_live(u,a); end if;
   if op = 'import' then return public.self_save(u,a); end if;
 
 $q$,$q$  if op = 'import' then
@@ -105,10 +107,12 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
 $$;
 drop function public.self_save(uuid,jsonb);
 drop function public.self_settle(uuid,jsonb);
+drop function public.self_live(uuid,jsonb);
 drop function public.self_check(uuid,jsonb);
 drop function public.self_marked(jsonb,jsonb,text);
-drop function public.self_has(uuid,uuid,text,uuid);
+drop function public.self_has(uuid,uuid[],text,uuid);
+drop function public.self_ids(jsonb);
 drop function public.self_word_key(text,text);
 drop function public.self_name(text);
 drop function public.self_fact(text);
-alter table public.self_imports drop column turn;
+alter table public.self_imports drop column settled_at;

@@ -15,11 +15,18 @@ language sql immutable parallel safe as $$ select lower(t) $$;
 create function public.self_word_key(word text, meaning text) returns text
 language sql immutable parallel safe as $$ select case when word is null then 'rule '||lower(meaning) else 'word '||lower(word) end $$;
 
--- Is this row in this import, and was that import not taken back?
-create function public.self_has(u uuid, k uuid, what text, r uuid) returns boolean
+-- The import ids that came with a question. One list never needs more than 100 presses of Save.
+create function public.self_ids(a jsonb) returns uuid[]
+language plpgsql immutable set search_path = pg_catalog, pg_temp as $$
+begin
+  if coalesce(jsonb_typeof(a->'ids'),'array') <> 'array' or jsonb_array_length(coalesce(a->'ids','[]')) > 100 then raise invalid_parameter_value; end if;
+  return array(select x::uuid from jsonb_array_elements_text(coalesce(a->'ids','[]')) x);
+end $$;
+-- Is this row in one of these imports, and was that import not taken back?
+create function public.self_has(u uuid, k uuid[], what text, r uuid) returns boolean
 language sql stable set search_path = pg_catalog, pg_temp as $$
   select exists(select from public.self_items i join public.self_imports m on m.id=i.import_id
-    where i.import_id=k and i.user_id=u and i.kind=what and i.ref=r and m.undone_at is null)
+    where i.import_id=any(k) and i.user_id=u and i.kind=what and i.ref=r and m.undone_at is null)
 $$;
 -- Each line of a save with the mark it came with and what 'check' says now, in the order of the list.
 create function public.self_marked(a jsonb, now_is jsonb, f text) returns table(item jsonb, mark text, said jsonb)
@@ -27,14 +34,15 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
   select i,m,s from rows from(jsonb_array_elements(coalesce(a->f,'[]')),jsonb_array_elements_text(coalesce(a->'seen'->f,'[]')),
     jsonb_array_elements(now_is->f)) with ordinality x(i,m,s,n) order by n
 $$;
--- How often the page asked what of an import arrived. A request from before that question comes too late ('settle').
-alter table public.self_imports add column turn integer not null default 0;
+-- When the page asked what of an import arrived. A request of that import that comes later saves nothing ('settle').
+alter table public.self_imports add column settled_at bigint;
 
--- flow_self 'check': {id, memories, words, skills}, the same lists and the same limits as one call of 'import'. It only reads.
+-- flow_self 'check': {ids, memories, words, skills}, the same lists and the same limits as one call of 'import'. It only reads.
 -- For each one, in the same order:
 --   key    two with the same key are the same for the save
 --   seen   what is there now: the row, in this version, or 'new' or 'gone'
---   saved  it is in the import with this id already, and still says this
+--   saved  one of the imports with these ids has it, and it still says this
+--   was    one of them had it, and it is not there any more: 'replaced' (changed or removed since) or 'undone'
 -- and memories: is         'live' when the person has it now, 'gone' when they corrected or forgot it, or 'new'
 --     words:    old        the word or rule that this one takes the place of
 --               same       that one means exactly this already
@@ -44,9 +52,11 @@ create function public.self_check(u uuid, a jsonb) returns jsonb
 language plpgsql stable set search_path = pg_catalog, pg_temp as $$
 declare
   gone text[];
-  k uuid := (a->>'id')::uuid;
+  k uuid[] := public.self_ids(a);
+  had text[];
+  back text[];
 begin
-  if a - array['id','memories','words','skills'] <> '{}'
+  if a - array['ids','memories','words','skills'] <> '{}'
     or exists(select from unnest(array['memories','words','skills']) f
       where coalesce(jsonb_typeof(a->f),'array') <> 'array' or jsonb_array_length(coalesce(a->f,'[]')) > 200)
     or exists(select from jsonb_array_elements(coalesce(a->'memories','[]')) x where x - array['content','validFrom'] <> '{}')
@@ -65,9 +75,20 @@ begin
         and public.self_fact(m.content)=public.self_fact(g->>'said')));
   end if;
 
+  -- What these imports brought, in the words of the save.
+  if cardinality(k) > 0 then
+    select array_agg(x.tag) filter (where not x.away),array_agg(x.tag) filter (where x.away) into had,back from (
+      select m.undone_at is not null away,md5(case i.kind
+        when 'memory' then (select 'memory '||public.self_fact(o.content) from public.memories o where o.user_id=u and o.id=i.ref)
+        when 'word' then (select public.self_word_key(o.word,o.meaning)||E'\n'||o.meaning from public.self_words o where o.user_id=u and o.id=i.ref)
+        else (select 'skill '||public.self_name(o.name)||(i.after::text) from public.connect_skills o where o.user_id=u and o.id=i.ref) end) tag
+      from public.self_items i join public.self_imports m on m.id=i.import_id where i.import_id=any(k) and i.user_id=u) x;
+  end if;
+
   return jsonb_build_object(
     'memories',(select coalesce(jsonb_agg(jsonb_build_object('key',md5(y.fact),'is',y.state,
-        'seen',case when y.state='live' then 'live '||y.ref else y.state end,'saved',public.self_has(u,k,'memory',y.ref)) order by y.n),'[]')
+        'seen',case when y.state='live' then 'live '||y.ref else y.state end,'saved',public.self_has(u,k,'memory',y.ref),
+        'was',case when y.state='live' then null when md5('memory '||y.fact)=any(had) then 'replaced' when md5('memory '||y.fact)=any(back) then 'undone' end) order by y.n),'[]')
       from (select x.fact,x.n,m.id ref,case when m.id is not null then 'live' when x.fact = any(gone) then 'gone' else 'new' end state
         from (select public.self_fact(public.flow_proposal_text(i,'content',2000,true)) fact,n
           from jsonb_array_elements(coalesce(a->'memories','[]')) with ordinality r(i,n)) x
@@ -76,6 +97,7 @@ begin
     'words',(select coalesce(jsonb_agg(jsonb_build_object('key',md5(x.key),'line',md5(x.key||E'\n'||x.meaning),
         'same',coalesce(w.meaning=x.meaning,false),'seen',coalesce(w.id||' '||md5(w.meaning),'new'),
         'saved',coalesce(w.meaning=x.meaning,false) and public.self_has(u,k,'word',w.id),
+        'was',case when w.meaning=x.meaning then null when md5(x.key||E'\n'||x.meaning)=any(had) then 'replaced' when md5(x.key||E'\n'||x.meaning)=any(back) then 'undone' end,
         'old',case when w.id is not null then jsonb_build_object('word',w.word,'meaning',w.meaning) end) order by x.n),'[]')
       from (select y.meaning,y.n,public.self_word_key(y.word,y.meaning) key
         from (select btrim(public.flow_proposal_text(i,'word',60)) word,btrim(public.flow_proposal_text(i,'meaning',1000,true)) meaning,n
@@ -84,33 +106,58 @@ begin
         and public.self_word_key(o.word,o.meaning)=x.key order by o.created_at,o.id limit 1) w on true),
     'skills',(select coalesce(jsonb_agg(jsonb_build_object('key',md5(x.key),'same',x.same,'old',x.name,
         'seen',coalesce(x.id||' '||md5(jsonb_build_array(x.name,x.old_description,x.old_body)::text),'new'),
-        'saved',x.same and public.self_has(u,k,'skill',x.id)) order by x.n),'[]')
-      from (select y.key,y.n,s.id,s.name,s.description old_description,s.body old_body,coalesce(s.description=y.description and s.body=y.body,false) same
+        'saved',x.same and public.self_has(u,k,'skill',x.id),
+        'was',case when x.same then null when x.tag=any(had) then 'replaced' when x.tag=any(back) then 'undone' end) order by x.n),'[]')
+      from (select y.key,y.n,s.id,s.name,s.description old_description,s.body old_body,coalesce(s.description=y.description and s.body=y.body,false) same,
+          md5('skill '||y.key||jsonb_build_object('description',y.description,'body',y.body)::text) tag
         from (select public.self_name(public.flow_proposal_text(i,'name',100,true)) key,public.flow_proposal_text(i,'description',1500,true) description,
             public.flow_proposal_text(i,'body',131072,true) body,n
           from jsonb_array_elements(coalesce(a->'skills','[]')) with ordinality r(i,n)) y
         left join public.connect_skills s on s.user_id=u and s.deleted_at is null and public.self_name(s.name)=y.key) x));
 end $$;
 
--- flow_self 'settle': {id}, after an answer that did not come. From now on no earlier request of this import can save
--- anything, so what 'check' then says about it stays true. {turn}: the next requests carry it. Or {undone: true} when nothing
--- of it is here: that id is used up, and the rest is a new import.
+-- flow_self 'settle': {id}, after an answer that did not come. From now on nothing can be saved under that id, so what
+-- 'check' then says about it stays true. The next press of Save is an import of its own.
 create function public.self_settle(u uuid, a jsonb) returns jsonb
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 declare
   k uuid := (a->>'id')::uuid;
   stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
-  it public.self_imports%rowtype;
 begin
   if k is null or a - array['id'] <> '{}' then raise invalid_parameter_value; end if;
   perform pg_advisory_xact_lock(hashtextextended('self:'||u::text,0));
+  -- When nothing arrived, this row only keeps the id shut. It is no import of the person.
   insert into public.self_imports(id,user_id,created_at,undone_at) values(k,u,stamp,stamp) on conflict(id) do nothing;
-  update public.self_imports set turn=turn+1 where id=k and user_id=u returning * into it;
+  update public.self_imports set settled_at=coalesce(settled_at,stamp) where id=k and user_id=u;
   if not found then raise no_data_found; end if;
-  return case when it.undone_at is null then jsonb_build_object('turn',it.turn) else '{"undone":true}' end;
+  return '{}';
 end $$;
 
--- flow_self 'import': {id, source, turn, memories, words, skills, seen: {memories, words, skills}}. seen has the mark of each
+-- flow_self 'live': {ids}, the imports of one list. What of them the person has now, each row once:
+--   {memories, words, skills}  replaced: how many rows of them are not there any more, or say something else now
+--   ids                        the ones of these imports that can be taken back
+create function public.self_live(u uuid, a jsonb) returns jsonb
+language plpgsql stable set search_path = pg_catalog, pg_temp as $$
+declare k uuid[] := public.self_ids(a);
+begin
+  if a - array['ids'] <> '{}' then raise invalid_parameter_value; end if;
+  return (with it as (
+      select i.kind,i.ref,bool_or(case i.kind
+          when 'memory' then exists(select from public.memories o where o.user_id=u and o.id=i.ref and o.deleted_at is null)
+          when 'word' then exists(select from public.self_words o where o.user_id=u and o.id=i.ref and o.deleted_at is null)
+          else exists(select from public.connect_skills o where o.user_id=u and o.id=i.ref and o.deleted_at is null
+            and i.after=jsonb_build_object('description',o.description,'body',o.body)) end) live
+      from public.self_items i join public.self_imports m on m.id=i.import_id
+      where i.import_id=any(k) and i.user_id=u and m.undone_at is null group by i.kind,i.ref)
+    select jsonb_build_object('memories',count(*) filter (where live and kind='memory'),'words',count(*) filter (where live and kind='word'),
+      'skills',count(*) filter (where live and kind='skill'),'replaced',count(*) filter (where not live),
+      'ids',(select coalesce(jsonb_agg(m.id),'[]') from public.self_imports m where m.user_id=u and m.id=any(k) and m.undone_at is null
+        and exists(select from public.self_items i where i.import_id=m.id)))
+    from it);
+end $$;
+
+-- One press of Save is one import, and a big one comes in several calls with the same id. The same call again changes nothing.
+-- flow_self 'import': {id, source, memories, words, skills, seen: {memories, words, skills}}. seen has the mark of each
 -- line as 'check' gave it. A line that has another mark now is not saved, and the others are.
 --   {id, memories, words, skills}  how many are in this import now
 --   changed                        how many of this call were not saved, because something else is there now
@@ -133,8 +180,9 @@ declare
   was jsonb;
   changed integer := 0;
   yours integer := 0;
+  fresh boolean;
 begin
-  if k is null or a - array['id','source','turn','memories','words','skills','seen'] <> '{}'
+  if k is null or a - array['id','source','memories','words','skills','seen'] <> '{}'
     or coalesce(a->>'source','other') not in ('chatgpt','claude','grok','other')
     or exists(select from unnest(array['memories','words','skills']) f
       where coalesce(jsonb_typeof(a->f),'array') <> 'array' or jsonb_array_length(coalesce(a->f,'[]')) > 200)
@@ -146,9 +194,10 @@ begin
   -- One import at a time for one person, so a double press makes one.
   perform pg_advisory_xact_lock(hashtextextended('self:'||u::text,0));
   insert into public.self_imports(id,user_id,created_at) values(k,u,stamp) on conflict(id) do nothing;
+  fresh := found;
   select * into it from public.self_imports where id=k and user_id=u;
   if not found then raise no_data_found; end if;
-  if it.undone_at is not null or it.turn <> coalesce(public.flow_proposal_int(a,'turn'),0) then raise serialization_failure; end if;
+  if it.undone_at is not null or it.settled_at is not null then raise serialization_failure; end if;
 
   -- Nobody changes these rows between the look and the save: not "Remember", and no other screen.
   perform pg_advisory_xact_lock(hashtextextended('coach-memory:'||u::text,0));
@@ -157,7 +206,7 @@ begin
   perform from public.self_words where user_id=u and deleted_at is null order by id for update;
   perform from public.connect_skills c where c.user_id=u and c.deleted_at is null
     and public.self_name(c.name) = any(array(select public.self_name(x->>'name') from jsonb_array_elements(coalesce(a->'skills','[]')) x)) order by c.id for update;
-  now_is := public.self_check(u,a - array['source','turn','seen']);
+  now_is := public.self_check(u,(a - array['id','source','seen'])||jsonb_build_object('ids',jsonb_build_array(k)));
 
   for item,mark,said in select * from public.self_marked(a,now_is,'memories') loop
     continue when (said->>'saved')::boolean;
@@ -219,9 +268,10 @@ begin
       select * into strict s from public.connect_skills where id=s.id;
     end if;
     insert into public.self_items(import_id,user_id,kind,ref,before,after)
-      values(k,u,'skill',s.id,was,jsonb_build_object('description',s.description,'body',s.body))
-      on conflict(import_id,kind,ref) do update set after=excluded.after;
+      values(k,u,'skill',s.id,was,jsonb_build_object('description',s.description,'body',s.body));
   end loop;
+  -- Nothing was saved, so there was no import. The row is from this very call, and nobody has seen it.
+  if fresh and not exists(select from public.self_items where import_id=k) then delete from public.self_imports where id=k and user_id=u; end if;
   return jsonb_build_object('id',k,'changed',changed,'yours',yours,
     'memories',(select count(*) from public.self_items where import_id=k and kind='memory'),
     'skills',(select count(*) from public.self_items where import_id=k and kind='skill'),
@@ -235,7 +285,7 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
     from public.self_words where user_id=u and deleted_at is null
 $$;
 
--- coach_ops 'remember' now asks the same function, and flow_self hands three operations to the functions above. Only these places
+-- coach_ops 'remember' now asks the same function, and flow_self hands four operations to the functions above. Only these places
 -- change, in the functions as they stand, and the migration stops when one is not as expected. Grants and everything else stay.
 do $do$
 declare
@@ -257,6 +307,7 @@ begin
   if first = 0 or md5(part) <> '53c734c7e3e847084a0b66cecaf66ab8' then raise exception 'self-check: flow_self is not as expected'; end if;
   execute replace(body,part,$q$  if op = 'check' then return public.self_check(u,a); end if;
   if op = 'settle' then return public.self_settle(u,a); end if;
+  if op = 'live' then return public.self_live(u,a); end if;
   if op = 'import' then return public.self_save(u,a); end if;
 
 $q$);
@@ -267,8 +318,10 @@ revoke execute on function
   public.self_name(text),
   public.self_word_key(text,text),
   public.self_check(uuid,jsonb),
-  public.self_has(uuid,uuid,text,uuid),
+  public.self_ids(jsonb),
+  public.self_has(uuid,uuid[],text,uuid),
   public.self_marked(jsonb,jsonb,text),
   public.self_settle(uuid,jsonb),
+  public.self_live(uuid,jsonb),
   public.self_save(uuid,jsonb)
   from public, anon, authenticated;

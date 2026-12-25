@@ -277,8 +277,18 @@ After the review FAIL 4 at 1745718. The builder does not mark this as passed.
 
 - **A list is a picture of one moment.** `check` gives each line a mark, `seen`: the row that is there now, in this version, or `new` or `gone`. `import` needs that mark for every line and refuses a call without it. Inside the save the same function makes the marks again, with the rows locked. A line whose mark is another one now is not saved; the others are.
 - **What changed comes back** without a tick, with what is there now. A tick on it is a new choice, and is saved with the new mark.
-- **After an answer that did not come** the page first calls `settle`. From then on no earlier request of that import can save anything (`self_imports.turn`). Then `check` with the import id says what arrived. Those lines are locked as "Saved", and the rest goes into the same import, so one undo still takes all of it back. When nobody can say yet, nothing can be ticked and the only button is "Check what was saved".
+- **After an answer that did not come** the page first calls `settle`. From then on nothing can be saved under that id (`self_imports.settled_at`). Then `check` with the ids of this list says what arrived. Those lines are locked as "Saved". When nobody can say yet, nothing can be ticked and the only button is "Check what was saved".
 - **While the list is made** the words, files and source are fixed. Cancel stops it, and half a minute without an answer does too. The words stay.
 - **A meaning is compared exactly**, as the save always did: "blue" and "BLUE" are two meanings. So two rules that differ only in case are "the same rule twice", and the person chooses.
 - `self_save` in 20261225170700 replaces the import part of `flow_self`. The undo puts the old part back exactly. A skill that is new goes straight into `connect_skills`, because `connect_library` writes over a skill that another screen saved in the same moment.
 - When more than 2,000 lines are new, the text stays in its box after the save, for the next list.
+
+## Round 2: one press is one import
+
+After the review FAIL 3 at e57594c.
+
+- **Each press of Save is an import with an id of its own**, also after a lost answer. The calls of one press share the id, and the same call again changes nothing. So `before` is what was live at that press, and Undo puts exactly that back. After several presses the button says "Undo all 2 imports of this list": the newest first. "Earlier imports" has each one with its own Undo.
+- **The words in the boxes outlive a reload of the tab** (`lib/self/draft.ts`). They are in the Workspace's own drafts: sessionStorage, tied to the account, gone after a save, when emptied, after signing out, and after two hours, which is the rule for every draft there. Files are not kept: a reload asks first while some are chosen. It also asks when the browser did not keep the words.
+- **The sentence at the end comes from the new operation `live`**: the rows of all imports of this list that are there now, each once. What was changed or replaced since is named apart.
+- **A line with the name of a saved one says that it replaces it**, and with a tick the saved line says so too.
+- **An import of which every line was refused, or was the person's own already, leaves no row.**

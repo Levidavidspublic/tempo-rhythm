@@ -20,6 +20,8 @@ const PATIENCE_MS = 60_000;
 type Row = { id: string; content: string };
 const rows = <T>(value: unknown) => (Array.isArray(value) ? (value as T[]) : []);
 const id = (input: Input) => (typeof input.id === "string" && validId(input.id) ? input.id : fail("validation"));
+const ids = (input: Input) =>
+  Array.isArray(input.ids) && input.ids.length <= 100 && input.ids.every((one) => typeof one === "string" && validId(one)) ? input.ids : fail("validation");
 const guardOf = (db: Rpc, u: string) => retiredGuard(() => flowSql(db, "flow_coach", u, "retired", {}));
 
 /** The person's words and rules for a prompt, in every chat and plan. Null when there are none or they can't be read. */
@@ -119,21 +121,23 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
       return { ...out, left: wordings ? sortWords(out.words, wordings).left : null };
     }
     case "import": {
-      const { source, turn, memories, words, skills, seen } = input;
-      return run(op, { id: id(input), source, turn, memories, words, skills, seen });
+      const { source, memories, words, skills, seen } = input;
+      return run(op, { id: id(input), source, memories, words, skills, seen });
     }
     case "settle":
     case "undo":
     case "remove_word":
     case "skill":
       return run(op, { id: id(input) });
+    case "live":
+      return run(op, { ids: ids(input) });
     case "held":
       return held(db, u);
     case "check": {
       // Before the list is shown: which lines are here, out or new, as the database compares them when it saves.
-      // With an id also: which ones that import has already.
+      // With the imports of this list also: which lines they have already.
       const { memories, words, skills } = input;
-      return askInParts({ memories, words, skills, id: input.id === undefined ? undefined : id(input) }, (part) => run(op, part as Input) as Promise<Answers>);
+      return askInParts({ memories, words, skills, ids: input.ids === undefined ? undefined : ids(input) }, (part) => run(op, part as Input) as Promise<Answers>);
     }
     case "plan":
       return run(op, { date: input.date });

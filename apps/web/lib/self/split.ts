@@ -1,5 +1,6 @@
 // Splits what a person brings in into single facts, word pairs, rules and skills (tempo-wave.md section 11b).
-// RAM-ONLY: this runs in the browser. The text and the files are never sent or saved, only the lines the person keeps.
+// This runs in the browser. The text and the files are never sent or saved, only the lines the person keeps. What is typed in
+// the boxes also waits in this tab until it is saved or emptied (draft.ts).
 // The text is data. Nothing here runs it, and nothing in it can choose where it goes: the box does.
 
 export const MAX_FACT = 2000;

@@ -1,10 +1,12 @@
 // "Bring yourself in": three boxes, one list to look through, one press to save and one press to take it back.
-import { type DragEvent, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Drafts } from "@/components/flow/Pages";
 import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
 import { reason, uuid } from "../insforge/flow/contract";
 import { words as dateWords } from "../time/words";
 import { callSelf, type Import, type Mine, until } from "./client";
-import { type Box, type Candidate, checked, checkedAgain, firstLines, importCalls, MAX_LINES, reviewMemories, reviewSkills, reviewWords, type Source, tick, toSave, wordsAfter } from "./review";
+import { keepTyped, NOTHING, readTyped, type Typed, watchTyped } from "./draft";
+import { type Box, type Candidate, checked, checkedAgain, firstLines, importCalls, MAX_LINES, reviewMemories, reviewSkills, reviewWords, type Source, tick, tickAll, toSave, wordsAfter } from "./review";
 import { MAX_WORDS_TOTAL } from "./split";
 import { type Doc, FileError, readFile } from "./zip";
 
@@ -75,11 +77,18 @@ const PATIENCE = 30_000;
 /** A save of one part that takes longer than this counts as "no answer". */
 const SAVE_PATIENCE = 60_000;
 /**
- * The import that the list on the screen belongs to, once Save was pressed. The list outlives this screen, so this does too.
- * unclear: a request went out and its answer is not known, so nobody can say yet which lines are saved.
+ * The list on the screen, once Save was pressed. It outlives this screen, so this does too.
+ * ids: its imports, one for each press of Save, the oldest first.
+ * unclear: the last one went out and its answer is not known, so nobody can say yet which lines are saved.
  */
-let current: { id: string; turn: number; unclear: boolean } | undefined;
-type Saving = Omit<Import, "createdAt"> & { full?: boolean; changed: number; yours: number };
+let current: { ids: string[]; unclear: boolean } | undefined;
+/** What the imports of one list left behind, as it is now. ids: the ones that can be taken back, the oldest first. */
+type Done = Pick<Import, "memories" | "words" | "skills"> & { replaced: number; ids: string[]; yours: number };
+async function tally(ids: string[], yours = 0): Promise<Done> {
+  const now = await callSelf<Omit<Done, "yours">>("live", { ids }, until(AbortSignal.timeout(PATIENCE)));
+  return { ...now, ids: ids.filter((id) => now.ids.includes(id)), yours };
+}
+type Saving = { full?: boolean; changed: number; yours: number };
 const lines = (n: number) => `${number(n)} ${n === 1 ? "line" : "lines"}`;
 
 // The list can have 2,000 lines, so a tick draws its own line again and no other one.
@@ -137,9 +146,28 @@ function Lines({ list, day, change }: RowsProps) {
 export function BringIn() {
   const { rows, run, cal, memoryReview: review, setMemoryReview: show } = useFlow();
   const { mine, failed, refresh } = useMine();
-  const [text, write] = useState<Record<Box, string>>({ memories: "", words: "", skills: "" });
+  const drafts = useContext(Drafts);
+  // The words and the source come back after a reload of this tab.
+  const [typed, setTyped] = useState<Typed>(() => readTyped(drafts));
+  const { source, ...text } = typed;
+  const write = (next: Partial<Typed>) => {
+    const all = { ...typed, ...next };
+    setTyped(all);
+    keepTyped(drafts, all);
+  };
+  useEffect(() => watchTyped(drafts), [drafts]);
   const [files, setFiles] = useState<Record<Box, Doc[]>>({ memories: [], words: [], skills: [] });
-  const [source, setSource] = useState<Source>("other");
+  const chosenFiles = BOXES.some(({ box }) => files[box].length > 0);
+  useEffect(() => {
+    if (!chosenFiles) return;
+    // Files are not kept in the tab, so a reload would lose the choice.
+    const ask = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [chosenFiles]);
   const [problem, warn] = useState("");
   /** The list is being made. The words, the files and the source stay as they are until it is there. */
   const [busy, setBusy] = useState(false);
@@ -148,7 +176,7 @@ export function BringIn() {
   const [more, setMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [unclear, setUnclear] = useState(() => review.length > 0 && !!current?.unclear);
-  const [done, finish] = useState<Import & { yours: number }>();
+  const [done, finish] = useState<Done>();
   const shown = useRef(true);
   const submit = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -246,60 +274,67 @@ export function BringIn() {
   function clear(keep = false) {
     show([]);
     if (!keep) {
-      write({ memories: "", words: "", skills: "" });
+      write(NOTHING);
       setFiles({ memories: [], words: [], skills: [] });
     }
     setMore(false);
     current = undefined;
     setUnclear(false);
   }
-  /** Away from a list of which a part is saved already: that part is an import like any other. */
-  function close(keep: boolean) {
-    const made = current && mine.imports.find((one) => one.id === current?.id);
+  /** Away from a list of which a part is saved already: the page says what of it is there now. */
+  async function close(keep: boolean) {
     warn("");
+    let made: Done | undefined;
+    if (current) {
+      setSaving(true);
+      try {
+        made = await tally(current.ids);
+      } catch {
+        warn("A part of this list was saved. You find it under “Earlier imports”.");
+      }
+      if (!shown.current) return;
+      setSaving(false);
+    }
     clear(keep);
-    finish(made && review.some((c) => c.saved) ? { ...made, yours: 0 } : undefined);
+    finish(made && (made.ids.length || made.replaced) ? made : undefined);
   }
   const kept = toSave(review);
   const arrived = review.filter((c) => c.saved).length;
   const size = wordsAfter(mine.words, review);
   const full = size > mine.limit;
 
-  /** Asks the database what of this import is there, and locks it. The other lines show what is there now. */
-  async function lookAgain(why: "unclear" | "changed" | "full") {
+  /** Asks the database what of this list is there, and locks it. The other lines show what is there now. */
+  async function lookAgain(why: "no answer" | "stopped" | "changed" | "full") {
     const at = current;
     if (!at) return setUnclear(false);
     try {
       const patience = () => until(AbortSignal.timeout(PATIENCE));
-      let undone = false;
-      if (why === "unclear") {
-        // First: no request that is still on its way can save anything after this answer.
-        const out = await callSelf<{ turn?: number; undone?: boolean }>("settle", { id: at.id }, patience());
-        undone = !!out.undone;
-        at.turn = out.turn ?? 0;
-      }
-      const [list] = await Promise.all([checkedAgain(review, at.id, (input) => callSelf("check", input, patience())), refresh(patience())]);
+      // First: nothing that is still on its way can be saved after this answer.
+      if (why === "no answer" || why === "stopped") await callSelf("settle", { id: at.ids.at(-1) }, patience());
+      const [list] = await Promise.all([checkedAgain(review, at.ids, (input) => callSelf("check", input, patience())), refresh(patience())]);
       if (!shown.current) return;
       const saved = list.filter((c) => c.saved).length;
-      const changed = list.filter((c, i) => review[i].selected && !c.selected).length;
-      const left = list.length > saved;
-      const other = `${lines(changed)} changed after you made this list, so I didn’t save ${changed === 1 ? "it" : "them"}. Look at what is there now and choose again.`;
-      if (undone) current = undefined;
-      else at.unclear = false;
+      const lost = list.filter((c, i) => c.lost && !review[i].lost).length;
+      const changed = list.filter((c, i) => review[i].selected && !review[i].saved && !c.selected && !c.lost && !c.second).length;
+      const it = (n: number) => (n === 1 ? "it" : "them");
+      at.unclear = false;
       show(list);
       setUnclear(false);
-      if (why === "full") warn(saved ? `Your words are full, so only ${lines(saved)} ${saved === 1 ? "was" : "were"} saved. Take some out and save again.` : "Your words are full, so nothing was saved. Take some out and save again.");
-      else if (why === "changed") warn(`${other}${saved ? ` ${lines(saved)} ${saved === 1 ? "is" : "are"} saved.` : ""}`);
-      else
-        warn(
-          [
-            "No answer came, so I looked at what arrived.",
-            saved ? `${lines(saved)} ${saved === 1 ? "is" : "are"} saved.` : "Nothing was saved.",
-            changed ? other : left ? "The rest is still here. Choose, and save again." : "",
-          ].filter(Boolean).join(" ")
-        );
+      const nothing = !saved && !list.some((c) => c.lost);
+      warn(
+        [
+          why === "no answer" && "No answer came, so I looked at what arrived.",
+          why === "stopped" && "The save stopped halfway, so I looked at what arrived.",
+          why === "full" && (nothing ? "Your words are full, so nothing was saved. Take some out and save again." : "Your words are full, so not everything was saved. Take some out and save again."),
+          changed > 0 && `${lines(changed)} changed after you made this list, so I didn’t save ${it(changed)}. Look at what is there now and choose again.`,
+          saved > 0 && `${lines(saved)} ${saved === 1 ? "is" : "are"} saved.`,
+          lost > 0 && `${lines(lost)} ${lost === 1 ? "was" : "were"} saved and then changed or taken back somewhere else.`,
+          nothing && why !== "full" && !changed && "Nothing was saved.",
+          (why === "no answer" || why === "stopped") && !changed && list.length > saved && "The rest is still here. Choose, and save again.",
+        ].filter(Boolean).join(" ")
+      );
       // The other screens get what was saved.
-      if (saved) run(async () => {});
+      if (!nothing) run(async () => {});
     } catch (error) {
       at.unclear = true;
       if (!shown.current) return;
@@ -318,51 +353,64 @@ export function BringIn() {
   }
   async function checkSaved() {
     setSaving(true);
-    await lookAgain("unclear");
+    await lookAgain("no answer");
     if (shown.current) setSaving(false);
   }
   async function save() {
     if (saving || unclear) return;
     setSaving(true);
     warn("");
-    current ??= { id: uuid(), turn: 0, unclear: false };
+    // One press is one import. Its parts share the id, and the next press gets a new one.
+    const id = uuid();
+    current = { ids: [...(current?.ids ?? []), id].slice(-100), unclear: true };
     const at = current;
-    at.unclear = true;
-    let last: Saving = { id: at.id, memories: 0, words: 0, skills: 0, changed: 0, yours: 0 };
+    let full = false;
     let changed = 0;
     let yours = 0;
     try {
-      for (const call of importCalls(at.id, review, mine.words, at.turn)) {
-        last = await callSelf<Saving>("import", call, until(AbortSignal.timeout(SAVE_PATIENCE)));
-        if (last.full) break;
-        changed += last.changed;
-        yours += last.yours;
+      for (const call of importCalls(id, review, mine.words)) {
+        const out = await callSelf<Saving>("import", call, until(AbortSignal.timeout(SAVE_PATIENCE)));
+        full = !!out.full;
+        if (full) break;
+        changed += out.changed;
+        yours += out.yours;
       }
+      // What the page says at the end is what is there now, not what went out.
+      const made = full || changed ? undefined : await tally(at.ids, yours);
       // Someone who left this screen finds the list again, and it asks first what was saved.
       if (!shown.current) return;
       at.unclear = false;
-      if (last.full || changed) return await lookAgain(last.full ? "full" : "changed");
+      if (!made) return await lookAgain(full ? "full" : "changed");
       if (more) warn("That was the first part. Press “Show me the list” again for the rest.");
       clear(more);
-      finish({ ...last, yours, createdAt: Date.now() });
+      finish(made);
       run(async () => {});
     } catch (error) {
       if (!shown.current) return;
       setUnclear(true);
-      if (!locked(error)) await lookAgain("unclear");
+      if (!locked(error)) await lookAgain(reason(error) === "unavailable" ? "no answer" : "stopped");
     } finally {
       if (shown.current) setSaving(false);
     }
   }
-  async function undo(id: string) {
+  /** Takes these imports back, the newest first, so each one puts back what was there before it. */
+  async function undo(ids: string[]) {
+    let left = [...ids];
     try {
-      const { over } = await callSelf<{ over?: number }>("undo", { id });
-      // Not a failure of the screen: nothing changed, and this one line says what helps.
-      if (over) return warn(tooMany(over));
-      run(async () => {
-        warn("");
-        finish(undefined);
-      });
+      for (const id of [...ids].reverse()) {
+        const { over } = await callSelf<{ over?: number }>("undo", { id });
+        // Not a failure of the screen: this one did not change, and this one line says what helps.
+        if (over) {
+          warn(tooMany(over));
+          break;
+        }
+        left = left.filter((one) => one !== id);
+      }
+      if (left.length === ids.length) return;
+      if (!left.length) warn("");
+      const rest = done?.ids.filter((id) => !ids.includes(id) || left.includes(id)) ?? [];
+      finish(rest.length ? await tally(rest) : undefined);
+      run(async () => {});
     } catch (error) {
       run(async () => {
         throw error;
@@ -377,12 +425,16 @@ export function BringIn() {
       {done && (
         <section className="self-done">
           <output>
-            Saved {inside(done)}.{done.yours > 0 && ` ${lines(done.yours)} ${done.yours === 1 ? "was" : "were"} yours already.`} The coach can use them now.
+            {done.replaced > 0 && !(done.memories + done.words + done.skills) ? "Nothing of this list is in use now." : `Saved ${inside(done)}.`}
+            {done.yours > 0 && ` ${lines(done.yours)} ${done.yours === 1 ? "was" : "were"} yours already.`}
+            {done.replaced > 0 && ` ${lines(done.replaced)} you saved before ${done.replaced === 1 ? "was" : "were"} changed or replaced since.`}
+            {done.memories + done.words + done.skills + done.yours > 0 && " The coach can use them now."}
           </output>
           <div className="line">
             <To screen="today" className="primary">Plan my day</To>
-            <Button onClick={() => undo(done.id)}>Undo this import</Button>
+            {done.ids.length > 0 && <Button onClick={() => undo(done.ids)}>{done.ids.length === 1 ? "Undo this import" : `Undo all ${done.ids.length} imports of this list`}</Button>}
           </div>
+          {done.ids.length > 1 && <small>Each press of Save was an import of its own. This takes back all of them, the newest first. Under “Earlier imports” you can take back one.</small>}
           <small>{OLD_CHATS}</small>
         </section>
       )}
@@ -405,7 +457,7 @@ export function BringIn() {
                 placeholder={example}
                 value={text[box]}
                 readOnly={busy}
-                onChange={(e) => !asking.current && write({ ...text, [box]: e.target.value })}
+                onChange={(e) => !asking.current && write({ [box]: e.target.value })}
               />
               <Field
                 type="file"
@@ -437,7 +489,7 @@ export function BringIn() {
             name="source"
             value={source}
             disabled={busy}
-            onChange={(e) => !asking.current && setSource(e.target.value as Source)}
+            onChange={(e) => !asking.current && write({ source: e.target.value as Source })}
             items={{ other: "Other", chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" }}
           />
           <div className="line">
@@ -500,7 +552,7 @@ export function BringIn() {
                     {title} · {number(on)} of {number(list.length)}
                   </summary>
                   <fieldset className="self-lines" disabled={saving || unclear}>
-                    <Button onClick={() => show(review.map((c) => (c.box === box && !c.saved ? { ...c, selected: !on && c.fits && !c.duplicate && !c.second } : c)))}>
+                    <Button onClick={() => show(tickAll(review, box, !on))}>
                       {on ? "Untick all" : "Tick all"}
                     </Button>
                     <Lines list={list} day={day} change={toggle} />
@@ -540,7 +592,7 @@ export function BringIn() {
                 <span>
                   {dateWords(cal.timeZone).when(item.createdAt)}: {inside(item)}
                 </span>
-                <Button onClick={() => undo(item.id)}>Undo</Button>
+                <Button onClick={() => undo([item.id])}>Undo</Button>
               </li>
             ))}
           </ul>

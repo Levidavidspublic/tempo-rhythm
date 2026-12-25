@@ -8,6 +8,7 @@ import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { crisis } from "../../apps/web/components/flow/Coach";
 import { candidates, HeldBack, Memories, normalize } from "../../apps/web/components/flow/Memory";
+import { openDrafts } from "../../apps/web/components/flow/Pages";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { fakePlan } from "../../apps/web/lib/ai/fakes/self";
 import { retiredGuard, tellsRetired, textWithoutRetired } from "../../apps/web/lib/ai/retired-guard";
@@ -29,11 +30,12 @@ import {
   wordList,
   zip,
 } from "../../apps/web/lib/self/invented-person.fixture";
+import { atRisk, keepTyped, NOTHING, readTyped } from "../../apps/web/lib/self/draft";
 import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
 import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
 import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
-import { type Candidate, checked, checkedAgain, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "../../apps/web/lib/self/review";
+import { type Candidate, checked, checkedAgain, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, tickAll, wordsAfter } from "../../apps/web/lib/self/review";
 import { LOCALES, onPostgres, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
 import { readSkill, type Skill, splitFacts, splitWords, type Word } from "../../apps/web/lib/self/split";
 import { FileError, readFile, unzip } from "../../apps/web/lib/self/zip";
@@ -146,7 +148,7 @@ const said = (have: Have) =>
     memories: (input.memories as { content: string }[] | undefined)?.map(({ content }) => {
       const has = (all?: string[]) => all?.some((text) => keyOf(text) === keyOf(content));
       const is = has(have.memories) ? "live" : has(have.gone) ? "gone" : "new";
-      return { key: keyOf(content), is, seen: is, saved: !!input.id && !!has(have.saved) };
+      return { key: keyOf(content), is, seen: is, saved: !!input.ids && !!has(have.saved) };
     }),
     words: (input.words as Word[] | undefined)?.map((w) => {
       const old = have.words?.find((one) => wordKey(one) === wordKey(w)) ?? null;
@@ -253,7 +255,7 @@ describe("the list before saving", () => {
     expect(importCalls(A, list)).toEqual([{ id: A, source: "other", memories: text.split("\n").map((line) => ({ content: line.slice(2) })), seen: { memories: ["new", "new", "live", "new", "new"] } }]);
     const off = tick(list, list[4].id);
     // One arrived. Another tab forgot the figs and saved the pears.
-    const again = await checkedAgain(off, A, said({ saved: ["Reply stone"], memories: ["Reply stone", "Likes pears"], gone: ["Likes figs"] }));
+    const again = await checkedAgain(off, [A], said({ saved: ["Reply stone"], memories: ["Reply stone", "Likes pears"], gone: ["Likes figs"] }));
     const why = "Changed after you made this list: ";
     expect(again.map((c) => [c.saved, c.selected, c.note])).toEqual([
       [true, true, "Saved"],
@@ -264,11 +266,18 @@ describe("the list before saving", () => {
     ]);
     expect(tick(again, again[0].id)[0].selected).toBe(true);
     // Only what is ticked and not saved goes out, with what the person sees now.
-    expect(importCalls(A, tick(again, again[2].id), [], 3)).toEqual([{ id: A, source: "other", memories: [{ content: "Reply paper" }, { content: "Likes figs" }], seen: { memories: ["new", "gone"] }, turn: 3 }]);
-    // Two skills with one name: when one is saved, a tick on the other can't take that away.
+    expect(importCalls(A, tick(again, again[2].id))).toEqual([{ id: A, source: "other", memories: [{ content: "Reply paper" }, { content: "Likes figs" }], seen: { memories: ["new", "gone"] } }]);
+    // Two skills with one name: when one is saved, a tick on the other takes its place, and both lines say so.
     const pair = await judged(reviewSkills(["# Clay\nFirst", "# CLAY\nSecond"].map((one) => ({ name: "", text: one })), "other"));
     const locked = pair.map((c, i) => ({ ...c, saved: i === 0 }));
-    expect(tick(locked, locked[1].id).map((c) => c.selected)).toEqual([true, true]);
+    const over = tick(locked, locked[1].id);
+    expect(over.map((c) => [c.saved, c.selected])).toEqual([[true, false], [false, true]]);
+    expect(over[0].note).toBe("Saved. The line you ticked takes its place when you press Save");
+    expect(importCalls(A, over)[0].skills).toHaveLength(1);
+    for (const back of [tick(over, over[1].id), tickAll(over, "skills", false)]) expect(back.map((c) => [c.selected, c.note])).toEqual([[true, "Saved"], [false, pair[1].note]]);
+    // The size counts the meaning that will be there, also when the saved line stands below the ticked one.
+    const [long, short] = await judged(reviewWords("leaf = longish\nleaf = b", "other"));
+    expect(wordsAfter(withKeys([{ word: "leaf", meaning: "b" }]), tick([long, short].map((c, i) => ({ ...c, saved: i === 1, selected: i === 1 })), long.id))).toBe(4 + 3 + 7);
   });
   test("what the database knows takes no place in a long list, live or out", async () => {
     const old = clay(2000).map((line) => line.slice(2));
@@ -334,7 +343,7 @@ describe("the list before saving", () => {
   });
   test("the real SQL, on a database that folds only A to Z and on one that folds every letter: the list says what the save does, and what an undo may do", async () => {
     const counts = await Promise.all(LOCALES.map((locale) => onPostgres(locale, (one, two) => undoCases([one, two] as never))));
-    expect(counts.every((n) => n >= 32)).toBe(true);
+    expect(counts.every((n) => n >= 36)).toBe(true);
   }, { timeout: 240_000 });
   test("lines between two rules are not taken for the top part of a file", () => {
     expect(facts("---\n- Likes figs\n---\n- Likes pears")).toEqual(["Likes figs", "Likes pears"]);
@@ -745,6 +754,48 @@ describe("the whole chain of a corrected fact", () => {
     const say = (now: string | null) => renderToStaticMarkup(createElement(HeldBack, { note: { id: uid(1), old: "Pier Nine", now } })).replace(/<[^>]+>/g, "");
     expect(say("Pier Ten")).toBe("The coach doesn’t use this line. It repeats “Pier Nine”, which you changed to “Pier Ten”. Correct it here to use it again.");
     expect(say(null)).toContain("which you asked to forget");
+  });
+});
+
+describe("typed words", () => {
+  test("stay in this tab for this account until they are emptied, and a browser that keeps nothing is asked about", () => {
+    const kept = new Map<string, string>();
+    let full = false;
+    const storage = {
+      get length() { return kept.size; },
+      key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => { if (full) throw new Error("full"); kept.set(key, value); },
+      removeItem: (key: string) => void kept.delete(key),
+    };
+    const real = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { sessionStorage: storage } });
+    try {
+      const typed = { memories: "- Oak unheard", words: "oak = new", skills: "", source: "claude" as const };
+      const mine = openDrafts(A);
+      keepTyped(mine, typed);
+      expect(atRisk(mine)).toBe(false);
+      expect(readTyped(openDrafts(A))).toEqual(typed);
+      // Full: the older words are still there, and the newer ones would be lost.
+      full = true;
+      keepTyped(mine, { ...typed, memories: "- Oak unheard\n- Oak remaining" });
+      expect(atRisk(mine)).toBe(true);
+      full = false;
+      // Another account sees nothing, and what was there is gone.
+      expect(readTyped(openDrafts(B))).toBe(NOTHING);
+      expect([...kept.values()].join()).not.toContain("Oak");
+      keepTyped(mine, typed);
+      keepTyped(mine, NOTHING);
+      expect([kept.size, atRisk(mine)]).toEqual([0, false]);
+      // Signing out.
+      keepTyped(mine, { ...typed, words: "oak = newer" });
+      expect(kept.size).toBe(1);
+      mine.clear();
+      expect([kept.size, atRisk(mine), readTyped(mine)]).toEqual([0, false, NOTHING]);
+    } finally {
+      if (real) Object.defineProperty(globalThis, "window", real);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
   });
 });
 
