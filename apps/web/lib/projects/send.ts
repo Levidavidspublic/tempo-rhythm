@@ -1,5 +1,7 @@
 import { reason, validId } from "@/lib/insforge/flow/contract";
+import { validDay } from "@/lib/insforge/flow/dates";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
+import { ReceiptRateLimit } from "./store";
 
 export type OpenSend = Readonly<{
   id: string;
@@ -30,13 +32,15 @@ export async function settleQuickAdd({ send, check, look, create }: {
       return { kind: "refused", message: "Please wait before trying again." } as const;
     return {
       kind: "unknown",
-      message: code === "rate-limit" ? "I couldn't check yet. Try Check again in a moment." : "",
+      message: code === "rate-limit" || error instanceof ReceiptRateLimit
+        ? "I couldn't check yet. Try Check again in a moment."
+        : "",
     } as const;
   }
 }
 
 // openDrafts discards the whole expired tab before QuickAdd mounts. Reduce it to
-// unconfirmed titles in the same account-bound draft. Never renew other drafts or retry an expired ID.
+// unconfirmed titles and days in the same account-bound draft. Never renew other drafts or retry an expired ID.
 function recoverExpiredQuickAdds() {
   const store = tabSessionStore();
   const key = "tempo:flow:tab:v1";
@@ -51,10 +55,13 @@ function recoverExpiredQuickAdds() {
       if (!Array.isArray(entry)) continue;
       const [scope, draft] = entry;
       if (typeof scope !== "string" || !scope.startsWith("form:add:")) continue;
-      if (typeof draft?.fields?.id !== "string" || !validId(draft.fields.id)) continue;
+      const fields = draft?.fields;
+      // An unopened project may still be waiting to show its warning.
+      if (fields?.expired !== "yes" && !(typeof fields?.id === "string" && validId(fields.id))) continue;
       if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 500) continue;
       pages.push([scope, {
-        title: draft.title, body: "", inline: "", base: { title: "", body: "" }, fields: { expired: "yes" },
+        title: draft.title, body: "", inline: "", base: { title: "", body: "" },
+        fields: { expired: "yes", doOn: typeof fields.doOn === "string" && validDay(fields.doOn) ? fields.doOn : "" },
       }]);
     }
     if (pages.length) store.setItem(key, JSON.stringify({ owner, savedAt: now, data: JSON.stringify({ pages }) }));

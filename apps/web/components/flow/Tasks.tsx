@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Agents } from "./Agents";
-import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
+import { type Level, type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { DatePicker } from "@/components/ui/date-picker";
 import { settleQuickAdd } from "@/lib/projects/send";
@@ -150,7 +150,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
   primary?: boolean;
   reload?: () => Promise<void>;
 }) {
-  const { create, day, uid, mock, run } = useFlow();
+  const { create, day, uid, mock, run, refreshAccount } = useFlow();
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
   const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: "", projectName: "" });
@@ -190,6 +190,15 @@ export function QuickAdd({ project, primary = !project, reload }: {
       text.clear();
       run(async () => { await reload?.(); });
     } catch (error) {
+      // A single denied request can be transient. Only the same approved account may keep the send.
+      if (active.current && reason(error) === "session") {
+        try {
+          await refreshAccount();
+          return;
+        } catch {
+          // The workspace guard clears drafts if access cannot be confirmed.
+        }
+      }
       if (active.current) run(async () => { throw error; });
     } finally {
       pending.current = false;

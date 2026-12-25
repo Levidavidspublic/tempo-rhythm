@@ -13,6 +13,11 @@ export type TaskSave = {
   waitingFor?: string | null;
   completedAt?: number | null;
 };
+// Even on the first submit, a throttled receipt lookup says nothing about the POST.
+export class ReceiptRateLimit extends Error {
+  readonly code = "unconfirmed";
+}
+
 export type TaskCreate = {
   id: string;
   title: string;
@@ -154,7 +159,7 @@ export function liveStore(uid: string, mock: boolean): Live {
       // A receipt lookup includes soft-deleted tasks. The list still filters them out.
       const { data, error, status } = await db.from("tasks").select(columns).eq("id", id).eq("user_id", uid);
       if (status === 401 || status === 403) fail("session");
-      if (status === 429) fail("rate-limit");
+      if (status === 429) throw new ReceiptRateLimit();
       if (error || !Array.isArray(data)) fail("unavailable");
       if (!data.length) return null;
       if (data[0]?.id !== id) fail("unconfirmed");
