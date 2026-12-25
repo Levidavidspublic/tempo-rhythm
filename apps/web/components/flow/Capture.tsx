@@ -193,7 +193,7 @@ export function sortedWords(ids: string[], cards: Proposal[]) {
  * The cards of the brain dump (`id` null) or of one task. They are in the database, so they are still here
  * after leaving the screen or a reload, and so is Undo for as long as it works.
  */
-export function useCards(off: boolean, id: string | null = null, onLoaded?: (found: Proposal[]) => void) {
+export function useCards(off: boolean, id: string | null = null, onLoaded?: (found: Proposal[], full: boolean) => void) {
   const { cal } = useFlow();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [cards, set] = useState<Proposal[]>([]);
@@ -222,7 +222,7 @@ export function useCards(off: boolean, id: string | null = null, onLoaded?: (fou
       const undoable = await callFlow<Found>("capture", "undoable", { id });
       if (mine !== turn.current) return;
       const found = openCards(waiting.proposals, undoable.proposals, Date.now()).map(shownProposal);
-      onLoaded?.(found);
+      onLoaded?.(found, waiting.proposals.length >= 200);
       set((shown) => addCards(fresh ? shown.filter((p) => p.status !== "pending") : shown, found));
       setNotes((was) => ({ ...notesFor(waiting), ...was }));
       setFailed(false);
@@ -302,12 +302,13 @@ function FromBefore({
   cards,
   change,
   notes,
-}: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes">) {
+  count,
+}: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes"> & { count: string }) {
   const { day } = useFlow();
   if (!cards.length) return null;
   return (
     <details className="capture-from-before">
-      <summary>{`From before (${cards.length})`}</summary>
+      <summary>{`From before (${count})`}</summary>
       <ul>
         {cards.map((p) => (
           <li key={p.id} data-id={p.id}>
@@ -337,11 +338,15 @@ export function Capture() {
   }, [drafts, text, rows, keep, noteId, planDay, saved, edits]);
   const accepted = rows.filter((r) => r.decision === "keep");
   const restore = useRef(new Map(Object.entries(initial?.edits ?? {})));
-  const reconcileEdits = useCallback((found: Proposal[]) => {
+  const [full, setFull] = useState(false);
+  const reconcileEdits = useCallback((found: Proposal[], capped: boolean) => {
+    setFull(capped);
     // Both reads succeeded. Only reconcile edits from entry, never new typing during a slow load.
     if (!restore.current.size) return;
-    const waiting = new Set(found.filter((p) => p.status === "pending").map((p) => p.id));
-    const answered = [...restore.current.keys()].filter((id) => !waiting.has(id));
+    // At the limit, an absent card could still be waiting beyond the page.
+    const status = new Map(found.map((p) => [p.id, p.status]));
+    const answered = [...restore.current.keys()].filter((id) =>
+      status.has(id) ? status.get(id) !== "pending" : !capped);
     for (const id of answered) restore.current.delete(id);
     if (answered.length) setEdits((was) => {
       const next = { ...was };
@@ -374,6 +379,7 @@ export function Capture() {
   const [entryStart] = useState(() => cal.startOfDay(day));
   const grouped = groupCards(cards, result, entryStart);
   const { before, fresh, decided } = holdPlaces(grouped, cards, pins);
+  const beforeCount = `${before.length}${full ? " or more" : ""}`;
   useLayoutEffect(() => {
     let previous: Record<string, CardPlace> = {};
     const sync = () => {
@@ -599,9 +605,10 @@ export function Capture() {
           />
         )}
         <output className="sr-only" aria-live="polite" aria-atomic="true">
-          {before.length > 0 && `Cards in From before: ${before.length}.`}
+          {before.length > 0 && `Cards in From before: ${beforeCount}.`}
         </output>
-        <FromBefore cards={before} change={change} notes={notes} />
+        {full && <p className="quiet">Older cards may appear as you answer these and reload.</p>}
+        <FromBefore cards={before} change={change} notes={notes} count={beforeCount} />
         {!!decided.length && (
           <section>
             <h2>Earlier decisions</h2>
