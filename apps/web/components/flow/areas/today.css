@@ -721,7 +721,7 @@
   align-self: flex-start;
 }
 
-@media (min-width: 1180px) {
+@container today-page (min-width: 940px) {
   .tf[data-tempo-flow][data-screen="today"] .content {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 372px;
@@ -729,7 +729,7 @@
     gap: 0 20px;
     max-width: 1240px;
     width: calc(100% - 40px);
-    margin: 16px auto 40px;
+    margin: 4px auto 12px;
     padding: 0;
     border: 0;
     background: none;
@@ -777,8 +777,8 @@
     grid-row: 1 / -1;
     align-self: start;
     position: sticky;
-    top: 80px;
-    max-height: calc(100dvh - 96px);
+    top: 0;
+    max-height: calc(100dvh - 72px);
     padding: 16px 8px 8px 20px;
     border-radius: 18px;
     background: var(--tp-paper);
@@ -791,7 +791,7 @@
     padding-inline-end: 10px;
   }
 }
-@media (max-width: 1179px) {
+@container today-page (width < 940px) {
   .tf[data-tempo-flow] .today-day {
     padding-block-start: 0;
   }
