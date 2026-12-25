@@ -41,7 +41,8 @@ async function bring(w: AreaWalk, id: string, lists: Record<string, unknown[]>) 
 }
 const area = (w: AreaWalk, name: string, op: string, input: Record<string, unknown> = {}) => post(w, `/api/flow/${name}`, { ...input, op });
 /**
- * What can go wrong between the page and the server, inside the page itself. "hold": the answer waits for "release".
+ * What can go wrong between the page and the server, inside the page itself. "hold": the answer waits for "release", and
+ * with "hold first" only the first one does.
  * "lose": the server gets the request, and the page does not get the answer. "drop second": the second request never leaves.
  * `also`: every request of that operation fails too. "release" puts everything right again.
  */
@@ -66,7 +67,7 @@ const hook = (w: AreaWalk, op: string, how = "", also = "") =>
         n++;
         if (how === "drop second" && n === 2) throw new TypeError("lost");
         const answer = it.realFetch(url, init);
-        if (how === "hold") {
+        if (how === "hold" || (how === "hold first" && n === 1)) {
           const stop = new Promise<never>((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal?.reason)));
           await Promise.race([free, stop]);
         }
@@ -126,6 +127,36 @@ async function open(w: AreaWalk) {
   await w.page.getByLabel("Paste your memories").waitFor();
 }
 const summary = (w: AreaWalk, text: string) => w.page.locator(".self-in summary").filter({ hasText: text });
+
+/** The three boxes of the import, and the kept drafts of this tab as if time went by. */
+function boxesOf({ page }: AreaWalk) {
+  const boxes = [page.getByLabel("Paste your memories"), page.getByLabel("Paste your words and rules"), page.getByLabel("Paste one skill")];
+  const texts = ["- Archive pine", "pine = shelter", "# Pine\nPick a trail"];
+  const stand = async (want: string[]) => {
+    await page.reload();
+    for (const [i, box] of boxes.entries()) await expect(box).toHaveValue(want[i], { timeout: 30000 });
+  };
+  /** The kept drafts as if so many minutes went by. `older`: as the version before wrote them, without a time of the words. */
+  const change = (minutes: number, older = false) =>
+    page.evaluate(
+      ([ms, older]) => {
+        const all = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1") ?? "");
+        all.savedAt -= ms;
+        const data = JSON.parse(all.data);
+        for (const [, one] of data.pages) {
+          if (older && one.fields) delete one.fields.changedAt;
+          if (one.fields?.changedAt) one.fields.changedAt = String(Number(one.fields.changedAt) - ms);
+        }
+        all.data = JSON.stringify(data);
+        sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify(all));
+      },
+      [minutes * 60_000, older] as const
+    );
+  const fill = async () => {
+    for (const [i, box] of boxes.entries()) await box.fill(texts[i]);
+  };
+  return { texts, stand, change, fill };
+}
 
 export const steps: AreaStep[] = [
   {
@@ -1133,39 +1164,25 @@ export const steps: AreaStep[] = [
     },
   },
   {
-    name: "words from the version before, and another source",
+    name: "words from the version before stay",
     async run(w) {
-      const { page } = w;
-      const boxes = [page.getByLabel("Paste your memories"), page.getByLabel("Paste your words and rules"), page.getByLabel("Paste one skill")];
-      const texts = ["- Archive pine", "pine = shelter", "# Pine\nPick a trail"];
-      const stand = async (want: string[]) => {
-        await page.reload();
-        for (const [i, box] of boxes.entries()) await expect(box).toHaveValue(want[i], { timeout: 30000 });
-      };
-      /** The kept drafts as if so many minutes went by. `older`: as the version before wrote them, without a time of the words. */
-      const change = (minutes: number, older = false) =>
-        page.evaluate(
-          ([ms, older]) => {
-            const all = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1") ?? "");
-            all.savedAt -= ms;
-            const data = JSON.parse(all.data);
-            for (const [, one] of data.pages) {
-              if (older && one.fields) delete one.fields.changedAt;
-              if (one.fields?.changedAt) one.fields.changedAt = String(Number(one.fields.changedAt) - ms);
-            }
-            all.data = JSON.stringify(data);
-            sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify(all));
-          },
-          [minutes * 60_000, older] as const
-        );
+      const { texts, stand, change, fill } = boxesOf(w);
       await open(w);
-      for (const [i, box] of boxes.entries()) await box.fill(texts[i]);
+      await fill();
       await change(1, true);
       await stand(texts);
       await stand(texts);
-      // 110 minutes later only the source changes. A quarter of an hour after that the two hours are over.
-      await boxes[1].fill("pine = shelter!");
-      await boxes[1].fill("pine = shelter");
+      await change(119);
+      await stand(["", "", ""]);
+    },
+  },
+  {
+    name: "another source gives the words no more time",
+    async run(w) {
+      const { page } = w;
+      const { texts, stand, change, fill } = boxesOf(w);
+      await open(w);
+      await fill();
       await change(110);
       await stand(texts);
       await page.getByLabel("Where are the memories from?").click();
@@ -1174,6 +1191,7 @@ export const steps: AreaStep[] = [
       await fits(w);
       await change(5);
       await stand(texts);
+      await expect(page.getByLabel("Where are the memories from?")).toContainText("ChatGPT");
       await change(10);
       await stand(["", "", ""]);
     },
@@ -1199,12 +1217,15 @@ export const steps: AreaStep[] = [
       await summary(w, "Earlier imports").click();
       // The newest is white. Its undo is done, and the count after it is held back.
       const undo = page.locator(".self-imports li button");
-      await hook(w, "live", "hold");
+      await hook(w, "live", "hold first");
       await undo.nth(0).click();
       await expect.poll(talon).toEqual(["Talon blue"]);
       // The person presses the other one too, when the page lets them.
       const second = await undo.nth(1).click({ timeout: 2500 }).then(() => true, () => false);
-      if (second) await expect.poll(talon).toEqual([]);
+      if (second) {
+        await expect.poll(talon).toEqual([]);
+        await page.locator(".self-done").waitFor({ state: "detached" });
+      }
       await hook(w, "release");
       await page.waitForTimeout(500);
       await page.locator(ready).waitFor();
