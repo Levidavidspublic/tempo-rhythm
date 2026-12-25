@@ -407,6 +407,8 @@ const keepSteps: AreaStep[] = [
 			await editor.getByText("keep words").click();
 			await page.keyboard.press("End");
 			await page.keyboard.type(" across tabs", {delay: 30});
+			const focus = await page.context().newCDPSession(page);
+			await focus.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 			const other = await page.context().newPage();
 			try {
 				await other.goto(new URL("/tasks", page.url()).href);
@@ -416,13 +418,30 @@ const keepSteps: AreaStep[] = [
 				await verify(true);
 				await expect(editor).toContainText("keep words across tabs");
 				await save(area);
-			} finally { await other.close(); }
+			} finally { await other.close(); await focus.detach(); }
 			await page.reload();
 			await verify(true);
 			expect((await read())[0].body).toContain("keep words across tabs");
+			await boxes.first().click();
+			await verify(false);
+			await editor.getByText("keep words across tabs").click();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" in draft", {delay: 30});
+			await expect(page.getByText("Unsaved changes")).toBeVisible();
+			page.once("dialog", dialog => dialog.accept());
+			await flow("tasks");
+			await page.getByRole("checkbox", { name: title, exact: true }).click();
+			await expect.poll(async () => (await read())[0].status).toBe("done");
+			await flow("daily-note");
+			await button("Continue editing my draft").click();
+			await verify(true);
+			await save(area);
+			await page.reload();
+			await verify(true);
+			expect((await read())[0].body).toContain("keep words across tabs in draft");
 		},
 	},
-	...["undo", "same", "move", "copy"].map((kind): AreaStep => ({
+	...["undo", "same", "move", "copy", "standing"].map((kind): AreaStep => ({
 		name: "Row " + kind,
 		async run(area) {
 			const { flow, rows, user, page, width } = area;
@@ -449,7 +468,13 @@ const keepSteps: AreaStep[] = [
 				await save(area);
 				expect((await read()).map(t => t.id)).toEqual([first.id]);
 			}
-			if (kind === "move" || kind === "copy") await flow("notes/" + b.id);
+			if (kind === "standing") {
+				await editor.locator("p").first().click();
+				await press("Control+z");
+				await save(area);
+				expect(await read()).toEqual([first]);
+			}
+			if (kind === "move" || kind === "copy" || kind === "standing") await flow("notes/" + b.id);
 			await editor.locator("p").first().click();
 			await press("End");
 			await press(kind === "undo" ? "Control+z" : "Control+v");
@@ -458,7 +483,7 @@ const keepSteps: AreaStep[] = [
 			await page.reload();
 			await expect(editor.locator(".page-tempo")).toHaveText(title);
 			const result = await read();
-			if (kind === "copy") {
+			if (kind === "copy" || kind === "standing") {
 				expect(result).toHaveLength(2);
 				expect(result[0]).toEqual(first);
 				expect(result[1].block_id).not.toBe(block.id);
@@ -960,6 +985,7 @@ export const steps: AreaStep[] = [
 			await expect(page.getByText(/^This page is too long to save in one go/)).toBeVisible();
 			expect(await source.inputValue()).toBe("Keep" + body);
 			expect((await rows`select body from notes where id=${note.id}`)[0].body).toBe(body);
+			page.once("dialog", dialog => dialog.accept());
 			await page.reload();
 			await expect(source).toHaveValue("Keep" + body);
 		},
