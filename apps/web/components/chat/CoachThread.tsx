@@ -273,7 +273,7 @@ export function CoachThread({
             </Button>
           )}
         </div>
-        {mock && <small>Chat is off in practice. Not on yet.</small>}
+        {mock && <small>Live replies · Not on yet. Chat is off in practice.</small>}
       </form>
     </div>
   );
