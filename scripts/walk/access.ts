@@ -29,6 +29,7 @@ export const steps: AreaStep[] = [
 			assert.deepEqual(await api("access" as never, "me"), { status: 200, data: { state: "in", admin: false } });
 			for (const op of ["admin_list", "agent_visits"])
 				assert.deepEqual(await api("access" as never, op), { status: 403, data: { error: "forbidden" } });
+			assert.deepEqual(await api("access" as never, "delete_person", { id: crypto.randomUUID() }), { status: 403, data: { error: "forbidden" } });
 			assert.equal((await page.request.get(beta + "/admin/approvals")).status(), 404);
 		},
 	},
@@ -96,6 +97,8 @@ async function main() {
 		const errors: string[] = [];
 		/** People whose sign-out InsForge does not answer. Their tokens stay good there. */
 		const stuck = new Set<string>();
+		/** People InsForge gives no answer about when they are to be deleted. Nothing happens to them. */
+		const silent = new Set<string>();
 		async function add(email: string) {
 			const user = { id: crypto.randomUUID(), email, emailVerified: true };
 			await db`insert into auth.users(id,email,email_verified) values(${user.id},${email},true)`;
@@ -135,6 +138,23 @@ async function main() {
 						passwords.set(body.email, body.password);
 						return json({ user: await add(body.email), accessToken: null });
 					}
+					if (road === "DELETE /api/auth/users") {
+						if (token !== service || !Array.isArray(body.userIds) || !body.userIds.length) return json({}, 403);
+						// The server never follows this, so for it there is no answer.
+						if (body.userIds.some((id: string) => silent.has(id))) return new Response(null, { status: 307, headers: { location: "/" } });
+						// The real row, with the rights of the role that owns Tempo's tables. So the cascade is really tried.
+						const gone = await db.begin(async (tx) => {
+							await tx`set local role project_admin`;
+							const rows = [];
+							for (const id of body.userIds) rows.push(...(await tx`delete from auth.users where id=${id} returning email`));
+							return rows as { email: string }[];
+						});
+						for (const { email } of gone) {
+							users.delete(email);
+							passwords.delete(email);
+						}
+						return json({ message: "Users deleted successfully", deletedCount: gone.length });
+					}
 					if (road === "POST /api/auth/sessions") {
 						const right =
 							body.method === "otp"
@@ -147,7 +167,8 @@ async function main() {
 					const user = sessions.get(token);
 					const admin = token === service && url.pathname.startsWith("/api/database/rpc/");
 					if (!user && !admin) return json({ message: "signed out" }, 401);
-					if (user && url.pathname === "/api/auth/sessions/current") return json({ user });
+					// A token outlives its account here, and the data must refuse it by itself.
+					if (user && url.pathname === "/api/auth/sessions/current") return users.get(user.email)?.id === user.id ? json({ user }) : json({}, 401);
 					if (user && road === "POST /api/auth/logout") {
 						if (stuck.has(user.email)) return json({}, 503);
 						sessions.delete(token);
@@ -171,7 +192,7 @@ async function main() {
 				}
 			},
 		});
-		return { users, passwords, sessions, inbox, errors, stuck, add, server };
+		return { users, passwords, sessions, inbox, errors, stuck, silent, add, server };
 	}
 	type Local = Awaited<ReturnType<typeof insforge>>;
 
@@ -673,6 +694,228 @@ async function main() {
 			await refused(page, "/api/flow/today", "list");
 			assert.equal((await call(page, "/today")).status, 307);
 		}
+
+		// ---- Deleting an account ----
+		const shot = (page: Page, name: string) => page.screenshot({ path: join(output, `${width}-delete-${name}.jpg`), quality: 82 });
+		/** Every table that names a person, and what it holds of one. */
+		async function rowsOf(id: string) {
+			const tables = await db`select c.table_name as name from information_schema.columns c join information_schema.tables t
+				on t.table_schema='public' and t.table_name=c.table_name and t.table_type='BASE TABLE'
+				where c.table_schema='public' and c.column_name='user_id' order by 1`;
+			assert(tables.length > 50);
+			const found: Record<string, string> = {};
+			for (const { name } of tables) {
+				const [row] = await db.unsafe(`select count(*)::int as n, md5(string_agg(to_jsonb(x)::text,'|' order by to_jsonb(x)::text)) as sum from public."${name}" x where user_id::text=$1`, [id]);
+				if (row.n) found[name] = `${row.n} ${row.sum}`;
+			}
+			return found;
+		}
+		/** Rows a person makes in every part of the app. */
+		async function fill(id: string) {
+			await db`insert into tasks(user_id,title,status,priority,created_at,updated_at) values(${id},'A task','todo','low',1,1)`;
+			await db`insert into habits(user_id,name,cadence,created_at,updated_at) values(${id},'A habit','daily',1,1)`;
+			await db`insert into notes(user_id,title,body,created_at,updated_at) values(${id},'A page','Words',1,1)`;
+			const [chat] = await db`insert into conversations(user_id,title,created_at,updated_at) values(${id},'A chat',1,1) returning id`;
+			await db`insert into messages(user_id,conversation_id,role,content,created_at,updated_at) values(${id},${chat.id},'user','Hello',1,1)`;
+			const store = { name: "a.txt", kind: "text", mime: "text/plain", size: 5, status: "ready", conversation_id: chat.id, chunks: ["Words"] };
+			await db.begin(async (tx) => {
+				await tx`set local role project_admin`;
+				await tx`select source_store(${id}::uuid,'add',${JSON.stringify(store)}::text::jsonb)`;
+			});
+		}
+		const parts = ["tasks", "habits", "notes", "conversations", "messages", "sources", "source_chunks", "profiles", "account_gate"];
+		const leaver = await person();
+		const twin = await leaver.context().newPage();
+		const device = await person();
+		made.push(twin);
+		for (const page of [leaver, twin, device]) keep.add(page);
+		const gone = await local.add(mail("leaver"));
+		await db`update account_gate set approval_status='approved' where user_id=${gone.id}`;
+		const beside = local.users.get(mail("stranger"))!.id;
+		const composer = (page: Page) => page.locator("[data-component=Composer] textarea");
+		const question = leaver.getByRole("alertdialog", { name: "Delete your account?" });
+		const kept = question.getByRole("button", { name: "Keep my account" });
+		const opener = leaver.getByRole("button", { name: "Delete my account", exact: true });
+		let theirs: Record<string, string> = {};
+		await step("delete my account is two steps from the menu", leaver, async () => {
+			await code(leaver, gone.email, "/sign-in");
+			await named(leaver, "Leaver");
+			await fill(gone.id);
+			await fill(beside);
+			const found = await rowsOf(gone.id);
+			assert.deepEqual(parts.filter((name) => !found[name]), []);
+			// Words that were never sent, in two tabs, and a second device.
+			for (const page of [leaver, twin]) {
+				await page.goto(beta + "/coach");
+				await types(page, composer(page), "Nobody else may read this");
+				assert(await page.evaluate(() => JSON.stringify(sessionStorage).includes("Nobody else may read this")));
+			}
+			await code(device, gone.email, "/sign-in");
+			await device.locator(".tf[data-screen=today]").waitFor();
+			const menu = leaver.getByRole("navigation", { name: width === 390 ? "Main" : "More" }).filter({ visible: true }).first();
+			await menu.getByRole("button", { name: width === 390 ? "More" : "Settings", exact: true }).click();
+			await leaver.locator(".content").getByRole("button", { name: "Privacy", exact: true }).click();
+			await opener.waitFor();
+			await expect(leaver).toHaveURL(beta + "/settings/privacy");
+		});
+		await step("one question, and the focus is on keeping", leaver, async () => {
+			// By keyboard, to the button and back.
+			await opener.focus();
+			await leaver.keyboard.press("Enter");
+			await expect(kept).toBeFocused();
+			await expect(question).toContainText("It can’t be brought back");
+			assert.equal(await question.locator("input,textarea,select").count(), 0);
+			assert.equal(await question.getByRole("button").count(), 2);
+			await shot(leaver, "question-light");
+			await leaver.keyboard.press("Tab");
+			await expect(question.getByRole("button", { name: "Delete my account" })).toBeFocused();
+			await leaver.keyboard.press("Tab");
+			await expect(kept).toBeFocused();
+			await leaver.keyboard.press("Enter");
+			await expect(question).toHaveCount(0);
+			await expect(opener).toBeFocused();
+			await leaver.keyboard.press("Enter");
+			await leaver.keyboard.press("Escape");
+			await expect(question).toHaveCount(0);
+			assert.equal(await gate(gone.email), "approved");
+		});
+		await step("the question in dark and at 200 percent text", leaver, async () => {
+			const dark = (on: boolean) => leaver.locator(".tf").evaluate((node, to) => node.setAttribute("data-zen-theme", to), on ? "dark" : "light");
+			const large = (on: boolean) => leaver.evaluate((to) => { document.documentElement.style.fontSize = to; }, on ? "200%" : "");
+			await opener.click();
+			await dark(true);
+			await shot(leaver, "question-dark");
+			await large(true);
+			await shot(leaver, "question-dark-200");
+			await dark(false);
+			await shot(leaver, "question-light-200");
+			const box = (await question.boundingBox())!;
+			if (box.x < 0 || box.x + box.width > width || box.y < 0) throw Error("overflow of the question");
+			for (const button of await question.getByRole("button").all()) {
+				await button.scrollIntoViewIfNeeded();
+				await expect(button).toBeInViewport({ ratio: 0.9 });
+			}
+			await large(false);
+			await kept.click();
+		});
+		const deleteOf = async (page: Page, input: Record<string, unknown> = {}) => (await access(page, "delete_me", input)).status;
+		await step("another id in the body deletes nobody", leaver, async () => {
+			theirs = await rowsOf(beside);
+			assert.equal(await deleteOf(leaver, { id: beside }), 400);
+			assert.equal(await deleteOf(leaver, { userIds: [beside] }), 400);
+			await refused(leaver, "/api/flow/access", "delete_person", { id: beside });
+			assert.equal(await deleteOf(await person()), 403);
+			assert(local.users.has(gone.email) && local.users.has(mail("stranger")));
+			assert.deepEqual(await rowsOf(beside), theirs);
+		});
+		await step("no clear answer is not called deleted", leaver, async () => {
+			local.silent.add(gone.id);
+			await opener.click();
+			await question.getByRole("button", { name: "Delete my account" }).click();
+			await expect(question).toContainText("We couldn’t confirm this yet");
+			await expect(question.getByRole("button", { name: "Try again" })).toBeVisible();
+			await shot(leaver, "unsure");
+			assert.equal(await gate(gone.email), "approved");
+			local.silent.delete(gone.id);
+		});
+		let token = "";
+		await step("try again deletes it, and nothing of them is left", leaver, async () => {
+			token = (await tokenOf(device))!;
+			assert((await reads(token)).length > 0);
+			await question.getByRole("button", { name: "Try again" }).click();
+			const title = leaver.getByRole("heading", { name: "Your account is deleted." });
+			await expect(title).toBeFocused();
+			assert.deepEqual(await rowsOf(gone.id), {});
+			assert.equal((await db`select 1 from auth.users where id=${gone.id}`).length, 0);
+			assert.deepEqual(await rowsOf(beside), theirs);
+			assert.equal(await tokenOf(leaver), undefined);
+			// The other tab heard it.
+			await twin.getByRole("heading", { name: "Your account is deleted." }).waitFor();
+			for (const page of [leaver, twin]) {
+				const left = await page.evaluate(() => [...Object.keys(sessionStorage), ...Object.keys(localStorage)]);
+				assert.deepEqual(left.filter((key) => !["tempo-theme", "tempo-dyslexia", "tempo-text-size", "tempo-lang"].includes(key)), []);
+			}
+			await shot(leaver, "done-light");
+			await leaver.locator(".tf").evaluate((node) => node.setAttribute("data-zen-theme", "dark"));
+			await shot(leaver, "done-dark");
+		});
+		await step("every other tab and device is out", device, async () => {
+			assert.equal(await deleteOf(device), 403);
+			// The token still counts for InsForge here. The data gives it nothing.
+			for (const [table, column] of [["tasks", "id"], ["notes", "id"], ["profiles", "user_id"]]) assert.deepEqual(await reads(token, table, column), []);
+			for (const page of [device, twin]) {
+				await page.goto(beta + "/tasks");
+				await page.locator("#sign-in-email").waitFor();
+			}
+			await leaver.getByRole("link", { name: "Back to the start" }).click();
+			await leaver.waitForURL(beta + "/");
+			assert.deepEqual(await rowsOf(gone.id), {});
+		});
+		await step("the same email opens nothing of the old account", twin, async () => {
+			await code(twin, gone.email, "/sign-in");
+			await waiting(twin).waitFor();
+			assert.notEqual(local.users.get(gone.email)!.id, gone.id);
+			assert.equal((await rowsOf(local.users.get(gone.email)!.id)).tasks, undefined);
+			assert.deepEqual(await rowsOf(gone.id), {});
+		});
+		const lost = await person();
+		await step("a reply that gets lost still ends as deleted", lost, async () => {
+			const user = await local.add(mail("lost"));
+			await db`update account_gate set approval_status='approved' where user_id=${user.id}`;
+			await code(lost, user.email, "/sign-in");
+			await named(lost, "Lost");
+			await lost.goto(beta + "/settings/privacy");
+			await lost.route("**/api/flow/access", async (route) => {
+				if (route.request().postDataJSON()?.op !== "delete_me") return route.fallback();
+				await route.fetch();
+				await route.abort();
+			});
+			await button(lost, "Delete my account").click();
+			await lost.getByRole("alertdialog").getByRole("button", { name: "Delete my account" }).click();
+			await lost.getByRole("heading", { name: "Your account is deleted." }).waitFor();
+			assert.deepEqual(await rowsOf(user.id), {});
+		});
+		const removed = await person();
+		keep.add(removed);
+		await step("the admin deletes a person", admin, async () => {
+			const email = mail("removed");
+			await types(admin, admin.getByLabel("Let an email in early"), email);
+			await button(admin, "Approve email").click();
+			await expect(line(email)).toContainText("Gets in at sign-up");
+			await code(removed, email);
+			await named(removed, "Removed");
+			const { id } = local.users.get(email)!;
+			await fill(id);
+			await refused(removed, "/api/flow/access", "delete_person", { id: boss.id });
+			await refused(admin, "/api/flow/access", "delete_person", { id: boss.id });
+			await approvals();
+			await button(admin, `Delete ${email}`).click();
+			const ask = admin.getByRole("alertdialog", { name: "Delete this account?" });
+			await expect(ask).toContainText(email);
+			await expect(ask.getByRole("button", { name: "Keep the account" })).toBeFocused();
+			await shot(admin, "admin-question");
+			await ask.getByRole("button", { name: "Delete the account" }).click();
+			await admin.getByRole("status").filter({ hasText: "The account is deleted." }).waitFor();
+			await expect(admin.locator("#access-people")).toBeFocused();
+			assert.deepEqual(await rowsOf(id), {});
+			assert.deepEqual(await rowsOf(beside), theirs);
+			// A yes for the address is kept, and the line says so.
+			await expect(line(email)).toContainText("Gets in at sign-up");
+			assert.deepEqual(await access(admin, "delete_person", { id }), { status: 200, data: { state: "deleted" } });
+			await removed.goto(beta + "/today");
+			await removed.locator("#sign-in-email").waitFor();
+		});
+		await step("the agent account goes only by the admin", admin, async () => {
+			await agent.goto(beta + "/settings/privacy");
+			await button(agent, "Delete my account").click();
+			await agent.getByRole("alertdialog").getByRole("button", { name: "Delete my account" }).click();
+			await expect(agent.getByRole("alertdialog")).toContainText("Only the admin can delete this account");
+			const robotId = id();
+			await card.getByRole("button", { name: `Delete ${robot}` }).click();
+			await admin.getByRole("alertdialog").getByRole("button", { name: "Delete the account" }).click();
+			await expect(card).toHaveCount(0);
+			assert.deepEqual(await rowsOf(robotId), {});
+		});
 		for (const page of made) await page.context().close();
 	}
 
