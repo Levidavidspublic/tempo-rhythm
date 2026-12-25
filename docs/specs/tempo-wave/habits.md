@@ -21,9 +21,19 @@ At both widths the browser signed in on the local invite surface, opened `/habit
 
 ## Editing and Undo
 
-Lowering a goal leaves all dates as they were. If the saved amount now meets the goal, Did it checks the day without adding more. Saving the existing amount in the past-day editor does the same. Week and Progress count only checked days. Undo restores both the previous total and whether the day was checked, even if the goal has changed again.
+Lowering a goal leaves all dates as they were. If the saved amount now meets the goal, Did it checks the day without adding more. Saving the existing amount in the past-day editor does the same. Otherwise, saving a past day without changing its amount sends nothing, so a tick earned under a smaller goal stays. Week and Progress count only checked days. Undo restores both the previous total and whether the day was checked, even if the goal has changed again.
 
 The past-day editor shows the latest saved amount after a conflict. An Undo across midnight leaves the previous day untouched. Removed habits can be restored from details or the list for five minutes. To credit a timer to a habit, use Save minutes on that habit. Saving on Focus & time records only a focus block.
+
+## A larger goal, a small day and a new day
+
+A goal made larger on a day that is already done reads `Done · 1 glass · The goal is now 3`. The row offers Undo and the next step for that habit (+ 1, or Start for minutes).
+
+Known limit, in SQL. `flow_habits` compares every new amount with today's goal. Going on from 1 to 2 of 3 today, or changing a past day from 1 to 2 of 3, removes the tick until 3 is reached. Undo brings it back, and the past-day editor says so before saving. To keep the tick, a new migration would replace `done_after := coalesce(done_after,n>=target)` with `done_after := coalesce(done_after,n>=target or (tick.id is not null and n>=before_count))`. Tried on a throwaway Postgres: both ticks stay and `insforge/tests/habits-wave4.sql` still passes.
+
+On a small day the one habit in view is the one last made, changed, restored or tapped in this tab today. Without one it is the day's choice, then the first habit. A later choice wins. The tab keeps only the person's id, the habit's id, the day and the choice it was made under (`lib/habits/recent.ts`).
+
+`.habits` is not a size container. In Chromium 151 a size container inside a fieldset, at any depth, loses its content when one update both adds an element to the fieldset and changes the container's content. That happens when the first tap after midnight is Undo: the message appears above and the row changes. The list then had a height of 0 until the 15-second clock drew the page again. A message alone or a changed row alone did no harm, nor did the same in a `div`, nor Chromium 156. The two columns now come from wrapping.
 
 ## Verification
 
