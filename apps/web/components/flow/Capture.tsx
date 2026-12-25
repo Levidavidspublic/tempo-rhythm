@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { Drafts } from "./Pages";
+import { Drafts, type SessionDrafts } from "./Pages";
 import { crisis } from "./Personal";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, To, useFlow } from "./ui";
@@ -18,6 +18,11 @@ export type CaptureDraft = {
 };
 
 const MAX_TEXT = 20000;
+
+function keepDraft(drafts: SessionDrafts, draft: CaptureDraft) {
+  drafts.capture = draft.text || draft.rows.length || Object.keys(draft.edits ?? {}).length ? draft : undefined;
+  drafts.flush();
+}
 
 /** The day a task is for, in words. The card itself does not show it. */
 export function dayWords({ kind, payload }: Proposal, today: string) {
@@ -328,13 +333,7 @@ export function Capture() {
   const [saved, setSaved] = useState(initial?.saved ?? false);
   const [edits, setEdits] = useState(initial?.edits ?? {});
   useLayoutEffect(() => {
-    if (!drafts) return;
-    if (text || rows.length || Object.keys(edits).length) {
-      drafts.capture = { text, rows, keep, noteId, planDay, saved, edits };
-    } else {
-      drafts.capture = undefined;
-    }
-    drafts.flush();
+    if (drafts) keepDraft(drafts, { text, rows, keep, noteId, planDay, saved, edits });
   }, [drafts, text, rows, keep, noteId, planDay, saved, edits]);
   const accepted = rows.filter((r) => r.decision === "keep");
   const restore = useRef(new Map(Object.entries(initial?.edits ?? {})));
@@ -350,7 +349,17 @@ export function Capture() {
       return next;
     });
   }, []);
-  const { cards, add, change, load, failed, notes } = useCards(mock, null, reconcileEdits);
+  const { cards, add, change: updateCard, load, failed, notes } = useCards(mock, null, reconcileEdits);
+  function change(next: Proposal) {
+    // The reply can outlive this screen. Clear only the edit that was actually submitted.
+    const draft = drafts?.capture;
+    if (drafts && draft?.edits && next.status === "accepted" && edits[next.id] && draft.edits[next.id] === edits[next.id]) {
+      const remaining = { ...draft.edits };
+      delete remaining[next.id];
+      keepDraft(drafts, { ...draft, edits: remaining });
+    }
+    updateCard(next);
+  }
   const [sorting, setSorting] = useState(false);
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
   const [result, setResult] = useState<string[] | null>(null);
@@ -660,8 +669,10 @@ export function Capture() {
             },
             () => {
               if (drafts) {
-                drafts.capture = undefined;
-                drafts.flush();
+                keepDraft(drafts, {
+                  text: "", rows: [], keep: false, noteId: uuid(), planDay: day, saved: false,
+                  edits: drafts.capture?.edits,
+                });
               }
               go("tasks");
             }
