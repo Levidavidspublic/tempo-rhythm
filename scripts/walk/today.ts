@@ -959,7 +959,8 @@ export const steps: AreaStep[] = [
       assert.equal(accepted.status, 200);
       await page.reload();
       await expect(small.locator(".day-start")).toContainText("Put the lamp on.");
-      await expect(page.getByText(bread, { exact: true })).toHaveCount(0);
+      // At some hours fewer tasks are of this day, and it is also folded behind "Pick another small thing".
+      await expect(page.getByText(bread, { exact: true }).filter({ visible: true })).toHaveCount(0);
       await page.getByRole("button", { name: /more things? (is|are) waiting$/ }).click();
       await expect(page.locator("[data-task]").getByText(bread, { exact: true })).toBeVisible();
       await button("The coach left you a message").click();
