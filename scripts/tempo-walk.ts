@@ -22,7 +22,8 @@ type WalkArea = FlowArea | (typeof wave3Areas)[number];
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
 export type AreaWalk = {
 	/** Independent login for sign-out checks. The caller closes its context. */
-	signedInTab: () => Promise<Page>;
+	signedInTab: (existing?: Page) => Promise<Page>;
+	failInsforge: (fault: "insforge" | "account_gate" | null) => void;
 	page: Page;
 	/** 1280 or 390. */
 	width: number;
@@ -428,6 +429,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 			});
 		},
 	});
+	let fault: "insforge" | "account_gate" | null = null;
 	const server = serve({
 		hostname: "127.0.0.1",
 		port: ports.insforge,
@@ -443,6 +445,8 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 			};
 			const json = (value: unknown, status = 200) =>
 				Response.json(value, { headers, status });
+			if (fault === "insforge" || (fault === "account_gate" && url.pathname === "/api/database/records/account_gate"))
+				return json({}, 503);
 			if (req.method === "OPTIONS")
 				return new Response(null, { headers, status: 204 });
 			try {
@@ -506,6 +510,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 		},
 	});
 	return {
+		failInsforge(next: typeof fault) { fault = next; },
 		db,
 		inbox,
 		users,
@@ -709,8 +714,9 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		return row.result.proposals as Proposal[];
 	}
 	const area: AreaWalk = {
-		async signedInTab() {
-			const tab = await context();
+		failInsforge: server.failInsforge,
+		async signedInTab(existing) {
+			const tab = existing ?? await context();
 			await submit(tab, await request(tab, name));
 			await tab.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
 			return tab;

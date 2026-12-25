@@ -36,6 +36,44 @@ async function holdReply(tab: Page, saving: boolean) {
 }
 
 export const steps: AreaStep[] = [
+  ...(["insforge", "account_gate", "expired"] as const).map((fault): AreaStep => ({
+    name: "Coach draft survives proxy refusal during " + fault,
+    async run({ page, width, beta, signedInTab, failInsforge, user }) {
+      const expired = fault === "expired";
+      const tab = expired ? await signedInTab() : await page.context().newPage();
+      const words = "Keep this thought " + fault + width;
+      const text = tab.getByRole("textbox", { name: "Message", exact: true });
+      try {
+        await tab.goto(beta + "/coach");
+        await text.fill(words);
+        await tab.waitForLoadState("networkidle");
+        if (expired) {
+          await tab.context().clearCookies({ name: "insforge_access_token" });
+          const names = (await tab.context().cookies()).map((cookie) => cookie.name);
+          expect(names).not.toContain("insforge_access_token");
+          expect(names).toContain("insforge_refresh_token");
+        } else failInsforge(fault);
+        const response = tab.waitForResponse("**/api/auth/insforge/refresh");
+        await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+        expect((await response).status()).toBe(403);
+        await expect(tab.locator(".tp-auth").getByRole("alert")).toHaveText("We couldn’t verify access.");
+        await expect(tab.locator(".tf")).toHaveCount(0);
+        const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
+        failInsforge(null);
+        if (expired) {
+          await signedInTab(tab);
+          await tab.goto(beta + "/coach");
+        } else await tab.getByRole("button", { name: "Retry" }).click();
+        await expect(text).toHaveValue(words);
+        expect(JSON.parse(stored ?? "null")?.owner).toBe(user.id);
+        expect(stored).toContain(words);
+      } finally {
+        failInsforge(null);
+        if (expired) await tab.context().close();
+        else await tab.close();
+      }
+    },
+  })),
   ...["offline", "503"].map((fault): AreaStep => ({
     name: "Coach draft survives an access check while " + fault,
     async run({ page, width, beta, user }) {
@@ -111,6 +149,11 @@ export const steps: AreaStep[] = [
         await unsent.goto(beta + "/coach");
         await text(unsent).fill("Unsent thought");
         expect(await unsent.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toContain("Unsent thought");
+        // Simulate a sleeping tab that misses both forms of notification.
+        await second.addInitScript(() => {
+          Object.defineProperty(window, "BroadcastChannel", { value: undefined });
+          window.addEventListener("storage", (event) => event.stopImmediatePropagation(), true);
+        });
         await second.goto(beta + "/coach");
         await text(second).fill(words);
         await tab.goto(beta + "/coach");
@@ -124,6 +167,8 @@ export const steps: AreaStep[] = [
           (select conversation_id from messages where user_id=${user.id} and content=${words})`).length).toBe(2);
         await press("Sign out");
         await tab.locator("#sign-in-email").waitFor();
+        await expect(unsent.locator(".tf")).toHaveCount(0);
+        expect(await unsent.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
         await unsent.bringToFront();
         await unsent.evaluate(() => window.dispatchEvent(new Event("focus")));
         await expect(unsent.locator(".tf")).toHaveCount(0);
