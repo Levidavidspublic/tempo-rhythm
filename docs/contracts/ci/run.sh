@@ -55,12 +55,13 @@ lane_sql() {
   pg_ctl -D "$D/data" -m fast stop > /dev/null 2>&1; took sql "$s"
 }
 
-lane_build() { tree build && step build env NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build || line "build tree installs" false ""; }
+lane_build() { tree build && slot && step build env NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud bun run build || line "build tree installs" false ""; }
 
 fails() { grep -E '^\(fail\)' "$1" | sed -E 's/ \[[0-9.]+ms\]$//' | sort -u | head -30 | tr '\n|' ';/' | head -c 1200; }
-pool() { # pool <how many at once>   runs each line of standard input as a command; its log is $O/<first word>.log, its seconds go to times
-  local n=$1 l; while read -r l; do while [ "$(jobs -rp | wc -l)" -ge "$n" ]; do wait -n; done
-    ( s=$(date +%s); eval "${l#* }" > "$O/${l%% *}.log" 2>&1; echo $? > "$O/${l%% *}.rc"; took "${l%% *}" "$s" ) 8>&- & done; wait; }
+slot() { # one of a fixed number of places for heavy work. More at once is slower, and steps time out that are fine (measured: 11 walks on 8 cores).
+  local i; while :; do for i in $(seq 1 "${CI_SLOTS:-7}"); do exec 7>"$C/slot.$i"; flock -n 7 && return; done; sleep 0.3; done; }
+pool() { # runs each line of standard input as a command in a slot; its log is $O/<first word>.log, its seconds go to times
+  local l; while read -r l; do ( slot; s=$(date +%s); eval "${l#* }" > "$O/${l%% *}.log" 2>&1 < /dev/null 7>&-; echo $? > "$O/${l%% *}.rc"; took "${l%% *}" "$s" ) 8>&- & sleep 0.05; done; wait; }
 suites() { bun -e 'const t = await Bun.file("scripts/test-suites.ts").text(); const re = new RegExp(/BROWSER_SUITE = \/(.+)\/;/.exec(t)[1]); const own = [...(/COMPONENT_BROWSER_SUITES = \[([^\]]*)\]/.exec(t)[1]).matchAll(/"([^"]+)"/g)].map((m) => m[1]); const all = [...new Bun.Glob("tests/unit/**/*").scanSync({ onlyFiles: true })].filter((p) => /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i.test(p)).sort(); console.log([...all.filter((p) => re.test(p)), ...own].map((p) => "B " + p).join("\n") + "\n" + all.filter((p) => !re.test(p)).map((p) => "U " + p).join("\n"))'; }
 ran() { cat "$@" 2>/dev/null | grep -oE '^Ran [0-9]+ tests' | awk '{s+=$2} END {print s+0}'; }
 lane_test() { # the same files as "bun run test", in separate processes beside each other. Every group must have run; the total is written down.
@@ -69,7 +70,7 @@ lane_test() { # the same files as "bun run test", in separate processes beside e
   if [ -z "$L" ] || ! grep -q '^B ' <<< "$L" || ! grep -q '^U ' <<< "$L"; then bun run test > "$O/test.log" 2>&1; echo $? > "$O/test.rc"; took test "$s"; return; fi
   { echo "t-convex bun test convex"; echo "t-lib bun test apps/web/lib"; echo "t-components bun test apps/web/components"
     echo "t-unit bun test packages $(sed -n 's/^U //p' <<< "$L" | tr '\n' ' ')"
-    sed -n 's/^B //p' <<< "$L" | while read -r f; do echo "t-$(basename "$f" | sed 's/\..*//') bun test $f --max-concurrency=1"; done; } | pool "${TEST_AT_ONCE:-6}"
+    sed -n 's/^B //p' <<< "$L" | awk '{k=($0 ~ /kb-(59|61|64|74)|habit-goal/) ? 0 : 1; print k, $0}' | sort -s -n -k1,1 | cut -d' ' -f2- | while read -r f; do echo "t-$(basename "$f" | sed 's/\..*//') bun test $f --max-concurrency=1"; done; } | pool
   cat "$O"/t-*.log > "$O/test.log"; local bad; bad=$(grep -Lx 0 "$O"/t-*.rc | wc -l); [ "$bad" = 0 ] && [ "$(ls "$O"/t-*.rc | wc -l)" = $(( 4 + $(grep -c '^B ' <<< "$L") )) ]; echo $? > "$O/test.rc"
   took test "$s"
 }
@@ -81,31 +82,32 @@ areas() { # the areas the main walk knows, read from the commit itself (run insi
 own() { grep -l 'import.meta.main' scripts/walk/*.ts | xargs -rn1 basename | sed 's/\.ts$//'; }   # areas with a walk of their own (sign-up and waiting list)
 lane_own() {
   tree own || { line "own walks tree installs" false ""; return; }
+  slot
   local s a i=5 rc; for a in $(own); do s=$(date +%s); env $(wenv $i) bun scripts/walk/$a.ts > "$O/own-$a.log" 2>&1; rc=$?
     grep -qE '^FAIL' "$O/own-$a.log" && rc=1
     [ $rc = 0 ] || { env $(wenv $i) bun scripts/walk/$a.ts > "$O/own-$a-again.log" 2>&1; rc=$?; grep -qE '^FAIL' "$O/own-$a-again.log" && rc=1; }
     took "own-$a" "$s"; [ $rc = 0 ] && line "own walk of $a passes" true "$(grep -cE '^PASS' "$O/own-$a.log") PASS" || line "own walk of $a passes" false "twice: $(grep -hE '^FAIL|rror:' "$O/own-$a-again.log" | head -4 | tr '\n|' ';/' | cut -c1-500)"; done; }
 parts() { # name|environment for each part of the walk. Together they are the whole walk; the step list proves it below.
-  local w b; echo "basic|TEMPO_WALK_BASIC=1"
+  local w b; echo "basic|TEMPO_WALK_BASIC=1"   # both widths in one, because the second tries what the first saved
   for w in 1280 390; do echo "pages1-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=pages TEMPO_WALK_SLICE=1/2"; echo "pages2-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=pages TEMPO_WALK_SLICE=2/2"
     for b in "$@"; do echo "${b//,/_}-$w|TEMPO_WALK_WIDTHS=$w TEMPO_WALK_AREAS=$b"; done; done; }
 bins() { # the other areas in three groups of about the same size
   local a; for a in $(areas | grep -vx pages); do grep -q 'steps: AreaStep\[\] = \[\];' "scripts/walk/$a.ts" || echo "$(stat -c %s "scripts/walk/$a.ts") $a"; done | sort -rn | awk '{m=1; for(i=2;i<=3;i++) if (n[i]+0<n[m]+0) m=i; n[m]+=$1; l[m]=l[m] (l[m]?",":"") $2} END {for(i=1;i<=3;i++) if (l[i]) print l[i]}'; }
-one_walk() { # one_walk <name> <environment> <log>   one part, on the shared build, with a network and ports of its own; it can only write its pictures
-  local s T=$C/trees/walk1; s=$(date +%s)
+one_walk() ( # one_walk <name> <environment> <log>   one part, on the shared build, with a network and ports of its own; it can only write its pictures
+  slot; T=$C/trees/walk1; s=$(date +%s)
   bwrap --unshare-net --dev-bind / / --ro-bind "$T" "$T" --bind "$T/playwright-report" "$T/playwright-report" --tmpfs "$T/apps/web/.next/cache" --chdir "$T" \
-    env $(wenv 1) TEMPO_WALK_BUILT=1 $2 bun scripts/tempo-walk.ts > "$O/$3" 2>&1; took "walk-$1" "$s"; }
+    env $(wenv 1) TEMPO_WALK_BUILT=1 $2 bun scripts/tempo-walk.ts > "$O/$3" 2>&1 7>&-; took "walk-$1" "$s" )
 lane_walk() {
   tree walk1 || { line "walk tree installs" false ""; return; }
   local s p e; s=$(date +%s)
   if ! grep -q TEMPO_WALK_BUILD_ONLY scripts/tempo-walk.ts || ! bwrap --unshare-net --dev-bind / / true; then env $(wenv 1) bun scripts/tempo-walk.ts > "$O/walk.log" 2>&1; took walk "$s"; return; fi
   TEMPO_WALK_LIST=1 bun scripts/tempo-walk.ts | grep -E '^(1280|390) ' | sort -u > "$O/walk.list"; parts $(bins) > "$O/walk.parts"
   rm -rf apps/web/.next; mkdir -p playwright-report; env $(wenv 1) TEMPO_WALK_BUILD_ONLY=1 bun scripts/tempo-walk.ts > "$O/walk-build.log" 2>&1; took walk-build "$s"; mkdir -p apps/web/.next/cache
-  while IFS='|' read -r p e; do one_walk "$p" "$e" "walk-$p.log" & done < "$O/walk.parts"; wait
+  while IFS='|' read -r p e; do one_walk "$p" "$e" "walk-$p.log" < /dev/null & sleep 0.05; done < "$O/walk.parts"; wait
   cat "$O"/walk-*.log > "$O/walk.log"; took walk "$s"
 }
 
-# First the build and the short checks beside the whole test command. Then the walk, still beside the tests. Then, alone, whatever failed.
+# Everything starts at once and waits for a slot. What failed runs again afterwards, alone.
 # Everything at the same moment was tried on 24 December: load 36 on 8 cores, and steps timed out that are fine.
 # 8>&-: a leftover child must never keep the lock
 lane_test 8>&- & LT=$!
