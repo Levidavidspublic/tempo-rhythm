@@ -1,3 +1,4 @@
+-- The app and its scheduler are stopped while this runs (docs/contracts/tempo-run.md, database changes).
 -- Undo for 20261227110000_jobs-team.sql. The columns and every saved step stay, so the migration can run again.
 -- Run it in one transaction: the first line refuses anything else. It locks in the order of every function, the jobs, the
 -- settings of the updates, the plans, the updates. So nobody starts, approves or claims from here on, and who waits meets the guard.
@@ -27,6 +28,7 @@ drop trigger jobs_team_tell on public.agent_updates;
 drop function public.jobs_team_tell();
 drop trigger jobs_team_update on public.agent_updates;
 drop function public.jobs_team_update();
+drop function public.jobs_team_goes(public.harness_runs);
 drop function public.jobs_team_words(public.harness_runs,text);
 drop function public.jobs_team_label(public.harness_runs,text);
 drop function public.flow_jobs(uuid,text,jsonb);
