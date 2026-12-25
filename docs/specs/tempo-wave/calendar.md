@@ -298,4 +298,43 @@ Code diff from 69429f4 to e8b2e75
  6 files changed, 259 insertions(+), 82 deletions(-)
 ```
 
-STUCK wave4/tempo-calendar external browser selectors outside allow file
+### Browser selectors after the scope update
+
+The lead added all three browser files to the allow list. Commit `761031af92cb0db07519296c37eee618cb204f88` supersedes the earlier selector blockers. Only the form-opening steps and calendar date selection changed. All subsequent assertions, the Plan date input and every timeout are unchanged.
+
+Each changed line below is relative to apps/web/components/flow at 761031a.
+
+| File | Line | Change |
+| --- | --- | --- |
+| review.browser.ts | 73 | Open New in place of the old text lookup at 73 |
+| review.browser.ts | 74 | Wait for the exact Add event button by role |
+| review.browser.ts | 219 | Open the calendar heading instead of filling the date input at old line 218 |
+| review.browser.ts | 220 | Locate the shared picker |
+| review.browser.ts | 221 | Read the selected cell’s ISO date |
+| review.browser.ts | 222 | Extract year and month |
+| review.browser.ts | 223 | Calculate the signed offset to September 2026 |
+| review.browser.ts | 224 | Select previous or next month by role |
+| review.browser.ts | 225 | Click once for each month of the offset |
+| review.browser.ts | 226 | Choose September 1, 2026 |
+| reload.browser.ts | 184 | Open New before the first calendar action |
+| reload.browser.ts | 203 | Open New after reloading the draft |
+| reload.browser.ts | 222 | Open New after saving and reloading |
+| reload.browser.ts | 230 | Open New after closing, before discarding the draft |
+| practice.browser.ts | 125 | Open New before Add event |
+
+Sequential through /home/user/w/heavy with Bun 1.3.9 and Node 24.22.1. Browser paths below are relative to apps/web/components/flow. The two timeouts were retried once each.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| bun run lint | 0 | 5 tasks succeeded |
+| bun run typecheck | 0 | 5 tasks succeeded, web uncached |
+| env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts | 0 | 10 passed, including focus navigation and Santiago |
+| env -u CLAUDECODE bun test ./apps/web/components/flow/Flow.test.tsx | 0 | 7 passed, including the browser wrapper |
+| env -u CLAUDECODE bun test ./apps/web/components/flow/reload.browser.ts | 1 twice | 120000 ms test timeout after 96 then 191 expect calls. No failed assertion printed. The same limit was hit on afff5ab’s base during review. |
+| node apps/web/components/flow/practice.browser.ts | 1 twice | Playwright config’s local dev server on localhost:3000 returned HTTP 200 for sign-in. Line 30 timed out after 10000 ms waiting for .tf-entry button before the calendar step. No component renders that class at afff5ab. |
+
+Done · WALK. Selector changes committed. The earlier review and Flow failures are resolved. No whole test or whole walk run here.
+Needs me · Lead to check the practice entry point and run reload on the checking machine. S8 remains as requested.
+UNKNOWN · Reload completion and practice coverage of the calendar. No change to sign-in or time limits.
+
+DONE wave4/tempo-calendar 761031af92cb0db07519296c37eee618cb204f88
