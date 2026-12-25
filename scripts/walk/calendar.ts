@@ -2198,6 +2198,21 @@ for (const block of [false, true]) {
 							assert.deepEqual(await read(), before);
 							return;
 						}
+						// Cancelling a pending request can itself record an uncertain write.
+						// Reproduce a reload with no receipt for the interrupted create.
+						if (mode === "reload sending")
+							await page.evaluate((id) => {
+								const get = Storage.prototype.getItem;
+								Storage.prototype.getItem = function (key) {
+									const value = get.call(this, key);
+									return key.startsWith("tempo-calendar-sent:") && value
+										? value
+												.split(",")
+												.filter((entry) => entry !== id)
+												.join(",")
+										: value;
+								};
+							}, before[0].id);
 						if (mode === "evicted")
 							await page.evaluate(() => {
 								const get = Storage.prototype.getItem;
