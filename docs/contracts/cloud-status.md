@@ -3,8 +3,8 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:44  STATE building
-CREDITS 41571 plan left (921 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:45  STATE building
+CREDITS 41454 plan left (1038 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
   cloud/capture-small  507e4544 review FAIL 5 (Opus 5.6), repair running (Codex gpt-6.3-astra)  try 2 of 3
@@ -12,17 +12,35 @@ BRANCHES
   cloud/agents-b       e4b673b9 built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
   cloud/rooms-small    building (Codex gpt-6.3-astra; Opus 5.6 reviews)  from ebb96428  try 1 of 3
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
-  fix/tempo-fast-checks  69535a82 (not mine) in review by Codex gpt-6.3-astra: can a step or a test go missing
+  fix/tempo-fast-checks  69535a82 review FAIL 11 (Codex gpt-6.3-astra): the supervising chat repairs it, the cases are below. I review the next commit at once
 READY none
 NEEDS AMIT none
+NEEDS THE SUPERVISING CHAT  the repair of fix/tempo-fast-checks (cases below); cloud/speed waits for it
 NEEDS THE SUPERVISING CHAT  one migration for cloud/habits-small, no number is in its row (proposal 20261227120000_habits-keep-tick.sql with its undo): in flow_habits, done_after := coalesce(done_after, n>=target or (tick.id is not null and n>=before_count)). Without it "+ 1" on a day that was done under a smaller goal takes the tick away until the new goal is reached. The screen says so, and Undo brings it back
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
+FAIL 11 fix/tempo-fast-checks 69535a82: can a step or a test go missing, or count as passed, without having run? Yes. Lines are of docs/contracts/ci/run.sh unless named. "Lead" = I read or tried it too
+  New, the old way caught these:
+   1  :65 suites() copies only part of test-suites.ts: a file that looks like a test but does not match (lost.test.mtsx) is left out silently. The old command stops with exit 2
+   2  :65 it reads the list of browser suites by double quotes: one written in single quotes is left out
+   3  :64,72 names go through eval without quotes: route[id].test.ts beside routei.test.ts runs routei twice and route[id] never (lead: the shell does exactly that)
+  Holes in the new list of steps:
+   4  :105,128 if the list command fails, walk.list is empty and the comparison is skipped; a lost pages1 passes with 546 steps (lead)
+   5  tempo-walk.ts:576,878,927 the same label twice at one width (plan): sort -u makes one of the two enough. 582 entries, 580 different names
+   6  :108,128,139 in a rerun, a part that leaves out "390 login" borrows the PASS of another part. Compare each part with a list of its own
+   7  :128 a line "PASS ..." that a step prints itself counts, also beside its own NOT RUN
+   8  :78,128 the known exception is taken out by its start only: "390 pages: viewport 390 diagnostics check" missing passes. Match the whole name
+   9  :100,107,139 the exit code of a part is not kept: killed (137) after its last PASS is a pass; killed half way is not run again
+  Older than this branch:
+  10  :74,118-121 a file with 0 tests, test.skip or test.only and exit 0 passes. Each file needs a count above 0
+  11  :65-74 and test-suites.ts:24 drafts, phone, planner-forms and reload .browser.ts in components/flow are run by nobody. Run by hand here: drafts and reload pass, phone fails while loading CSS, planner-forms times out
+  Held: a missing step with its own name, one width left out, ordinary NOT RUN, uneven slices, an area without a part, errors while loading, a missing receipt of a test process, two checks at once. Not tried: the whole machine, an old build left behind
 AGREED FILES cloud/agents-b (before the first line of code)
   new      insforge/migrations/20261227110000_jobs-team.sql, insforge/undo/jobs_team.sql, apps/web/lib/harness/team.ts, apps/web/components/flow/JobTeam.tsx, tests/unit/wave-jobs-team.test.tsx
   changed  apps/web/lib/server/ops/flow/jobs.ts, apps/web/lib/ai/fakes/jobs.ts, apps/web/components/flow/Jobs.tsx (as few lines as possible), apps/web/components/flow/areas/jobs.css, scripts/walk/jobs.ts (steps added), docs/specs/tempo-wave/agents-b.md
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:45 fix/tempo-fast-checks 69535a82: Codex says FAIL 11, cases above. Nothing in it is slow or wrong in a normal run: these are ways in which a gap would not be seen
 12:44 agents-b built at e4b673b9, wave merged in: B1 to B7 each with a test that failed first, 27 new tests, walk of jobs, rooms, updates 94 PASS 0 FAIL (80 before), the builder's own numbers; the 13 agreed files. About 800 lines of product instead of 400. Codex review started
 12:44 NOTE for the lead on the server: scripts/walk/updates.ts:222 expects that a person has no `job` message at all. With teams that is true for single jobs only. agents-b removes its own two test rows in the walk; better is to narrow that line to its own job
 12:43 guide e16c74ad: Opus 5.6 FAIL 4: a blinking cursor gave 11 calls in 20 s and the step vanished; a shown step was sent as done; 1920x1080 became 960x540; a lost connection ended the sharing. Privacy, rights, limits and bad pictures held. Second try started with provider.ts for pictures (section 8)
