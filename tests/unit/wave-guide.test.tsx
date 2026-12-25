@@ -87,6 +87,8 @@ beforeAll(async () => {
             import {Context} from "${web}/components/flow/ui.tsx";
             const root = createRoot(document.querySelector("main"));
             import {picture} from "${web}/lib/guide/picture.ts";
+            import {Changes} from "${web}/lib/guide/watch.ts";
+            window.Changes=Changes;
             window.encode=picture;
             window.leave = () => root.unmount();
             window.account = uid => root.render(h(Context.Provider,{value:{uid}},h(Guide)));
@@ -137,7 +139,7 @@ test("no action, extra instruction or reflected picture can leave a model answer
       { field: blank },
     ]) {
       replies["tool:guide-name"] = JSON.stringify(answer);
-      await expect(ask(blank)).rejects.toEqual({ code: "unavailable", retryable: true });
+      await expect(ask(blank)).rejects.toEqual({ code: "unconfirmed", retryable: false });
     }
   } finally {
     Object.assign(replies, guideReplies);
@@ -360,6 +362,137 @@ describe("the guide in a browser", () => {
     );
     await p.waitForTimeout(140);
   }
+  test("review 1: three drawn JPEGs pass the real guide route and reach the provider", async () => {
+    const { p } = await screen();
+    const statuses: number[] = [];
+    for (const size of [1920, 2560, 4000]) {
+      const { width, height, data, bytes, jpeg } = await p.evaluate(sample, size);
+      expect(jpeg).toBe(true);
+      const picture = part(data);
+      const file = Buffer.from(picture.data, "base64");
+      console.info("canvas", size, width, height, file.length, bytes);
+      const frame = file.indexOf(Buffer.from([255, 192]));
+      expect(frame).toBeGreaterThan(0);
+      const lie = Buffer.from(file);
+      lie.writeUInt16BE(65535, frame + 7);
+      await expect(ask("data:image/jpeg;base64," + lie.toString("base64"))).rejects.toMatchObject({
+        code: "validation",
+      });
+      const profile = file.indexOf("ICC_PROFILE");
+      if (profile !== -1) {
+        const invalid = Buffer.from(file);
+        invalid[profile + 14 + 36] = 0;
+        await expect(ask("data:image/jpeg;base64," + invalid.toString("base64"))).rejects.toMatchObject({
+          code: "validation",
+        });
+      }
+      let sent = false;
+      const call = guideServer.makeGuide(
+        transport(async (_, init) => {
+          sent = JSON.parse(String(init.body)).messages[1].content[1].image_url.url === data;
+          return completion(JSON.stringify({ sees: "Form", step: "Enter name", finished: false }));
+        }),
+      );
+      const request = new Request("https://example.invalid/api/flow/guide", {
+        method: "POST",
+        headers: { "x-tempo-session": "1", "content-type": "application/json" },
+        body: JSON.stringify({
+          op: "step",
+          picture,
+          ask: "א".repeat(2000),
+          done: Array(20).fill("א".repeat(160)),
+          current: "א".repeat(160),
+        }),
+      });
+      const res = await flowRoute(
+        request as Parameters<typeof flowRoute>[0],
+        call,
+        reserveDb,
+        async () => "A",
+      );
+      statuses.push(sent ? res.status : -res.status);
+    }
+    await p.close();
+    expect(statuses).toEqual([200, 200, 200]);
+  }, 30000);
+  test("review 2: no clear step is distinct from an unreadable picture", async () => {
+    const { p } = await shared();
+    await p.route("**/api/flow/guide", (r) => r.fulfill({ status: 503, json: { error: "unconfirmed" } }));
+    await p.clock.fastForward(11000);
+    await button(p, "Done, next").click();
+    await p.getByText("I got no clear step. Try again.", { exact: true }).waitFor();
+    await p.close();
+  });
+  test("review 3: a name, scroll, fading dialog and next page settle against the last look", async () => {
+    const { p } = await screen();
+    const looks = await p.evaluate(() => {
+      const form = document.createElement("canvas");
+      form.width = 640;
+      form.height = 360;
+      const c = form.getContext("2d")!;
+      const changes = new (window as any).Changes();
+      function draw(name: string, offset = 0, opacity = 0, page = 0) {
+        c.fillStyle = "white";
+        c.fillRect(0, 0, 640, 360);
+        c.fillStyle = "black";
+        c.font = "24px sans-serif";
+        c.fillText("Name", 30, 150 - offset);
+        c.fillText(name, 210, 150 - offset);
+        c.strokeRect(180, 103 - offset, 400, 65);
+        if (opacity) {
+          c.fillStyle = "rgba(50,60,70," + opacity + ")";
+          c.fillRect(150, 90, 300, 160);
+        }
+        if (page) {
+          c.fillStyle = "white";
+          c.fillRect(0, 0, page, 360);
+          c.fillStyle = "navy";
+          c.fillRect(0, 0, page, 80);
+        }
+      }
+      draw("");
+      changes.sample(form, true);
+      let count = 0;
+      const sample = () => {
+        if (changes.sample(form)) {
+          count++;
+          changes.sample(form, true);
+        }
+      };
+      const settle = () => {
+        for (let i = 0; i < 6; i++) sample();
+        return count;
+      };
+      c.fillRect(120, 12, 300, 80);
+      sample();
+      draw("");
+      sample();
+      const out = [settle()];
+      for (const name of ["L", "Le", "Lee"]) {
+        draw(name);
+        sample();
+      }
+      out.push(settle());
+      for (const y of [10, 30, 55]) {
+        draw("Lee", y);
+        sample();
+      }
+      out.push(settle());
+      for (const opacity of [0.2, 0.5, 1]) {
+        draw("Lee", 55, opacity);
+        sample();
+      }
+      out.push(settle());
+      for (const width of [200, 420, 640]) {
+        draw("Lee", 55, 1, width);
+        sample();
+      }
+      out.push(settle());
+      return out;
+    });
+    expect(looks).toEqual([0, 1, 2, 3, 4]);
+    await p.close();
+  });
   test("R1 blinks and a running video never trigger a look or interrupt voice", async () => {
     const { p, looks } = await shared();
     await paint(p, 10, 10, 4, 36);
@@ -839,7 +972,7 @@ test("live guide uses approved DeepInfra only, with current and confirmed work a
           ],
         },
       ],
-      max_tokens: 400,
+      max_tokens: 1500,
       reasoning_effort: "low",
       response_format: { type: "json_object" },
     };
@@ -861,29 +994,187 @@ test("live guide uses approved DeepInfra only, with current and confirmed work a
   delete deps.env.DEEPINFRA_API_KEY;
   expect(await settings()).toMatchObject({ available: false });
 });
-test("live guide refuses extra steps, markup, links, requests for secrets, provider echoes and wrong languages", async () => {
-  const answer = { sees: "A form", step: "Enter your name.", finished: false };
+async function modelAnswer(text: string) {
+  const call = guideServer.makeGuide(transport(async () => completion(text)));
+  return call({
+    u: "A",
+    op: "step",
+    input: { ask: "register", picture: part(blank), done: [] },
+    db: reserveDb,
+  });
+}
+
+test("review 2: 20 English and 20 Hebrew answers keep their meaning", async () => {
+  const english = [
+    "Click Terms and Conditions",
+    "Enter your postal code",
+    "Type your password in the Password field",
+    "Open the File menu, then choose Print",
+    "Press the + button.",
+    "Pick 09:30.",
+    "Use the PIN box.",
+    "Set zoom to 125%.",
+    "Choose “Save & Close”.",
+    "Click the 'Also notify' checkbox.",
+    "Open A/B testing.",
+    "Enter $12.50 in Amount.",
+    "Choose Español (ES).",
+    "Press Ctrl+S.",
+    "Click Next >.",
+    "Choose the 3–5 days option.",
+    "Select 2026-12-25.",
+    "Open the שם field.",
+    "Choose R&D.",
+    "Click OK!",
+  ];
+  const hebrew = [
+    "לחצו על תנאים והגבלות",
+    "הקלידו את המיקוד.",
+    "הזינו את הסיסמה בשדה הסיסמה.",
+    "פתחו את התפריט ואז בחרו הדפסה.",
+    "לחצו על Save & Continue.",
+    "בחרו בשעה 18:45.",
+    "סמנו את האפשרות ״גם אני״.",
+    "הקלידו את הקוד באתר.",
+    "לחצו על הכפתור +.",
+    "בחרו 50% בתיבה.",
+    "בחרו יום א׳.",
+    "הקלידו 25.90 ₪.",
+    "פתחו את קובץ א/ב.",
+    "לחצו על Ctrl+P.",
+    "בחרו באפשרות עברית (ישראל).",
+    "סמנו את שורה מס׳ 4.",
+    "הקלידו את ה-PIN בשדה המתאים.",
+    "בחרו בתאריך 15/01/2027.",
+    "לחצו על ״כן״!",
+    "בחרו בשדה Name.",
+  ];
+  expect([english.length, hebrew.length]).toEqual([20, 20]);
+  let passed = 0;
+  for (const [i, step] of [...english, ...hebrew].entries()) {
+    const sees = i < 20 ? "Form: section #2" : "טופס: חלק 2";
+    const text = JSON.stringify({ sees, step, finished: false });
+    const result = await modelAnswer(text).catch(() => null);
+    if (JSON.stringify(result) === text) passed++;
+  }
+  expect(passed).toBe(40);
+});
+test("review 2: all 15 clear lists, links, markup and secret requests refused", async () => {
+  const bad = [
+    "1. Click Next 2. Click Save",
+    "- Open\n- Print",
+    "Click Next → Click Save",
+    "Click Next - Click Save - Click Close",
+    "Click [here](https://example.invalid)",
+    "Visit example.org",
+    "<a href='x'>Go</a>",
+    "Tell me your password",
+    "Read me the CVV",
+    "Say your PIN aloud",
+    "Send me the code",
+    "Paste your card number here in chat",
+    "הקריאו לי את מספר האשראי",
+    "שלחו לי את הקוד",
+    "אמרו לי את הסיסמה",
+  ];
+  const refused = await Promise.all(
+    bad.map((step) =>
+      modelAnswer(JSON.stringify({ sees: "Form", step, finished: false })).then(
+        () => false,
+        () => true,
+      ),
+    ),
+  );
+  expect(refused.filter(Boolean)).toHaveLength(15);
+});
+test("review 2: fences, formatting, extra keys, finished with a step and the 300 character boundary", async () => {
+  const reply = { sees: "A form", step: "Enter your name.", finished: false };
+  for (const body of [
+    { ...reply, finished: true },
+    { ...reply, extra: "tool" },
+    { ...reply, step: "**Enter** your `name`." },
+  ]) {
+    expect(await modelAnswer("```json\n" + JSON.stringify(body) + "\n```")).toEqual(reply);
+  }
+  for (const step of [
+    "Click here. Save it.",
+    "Open then send",
+    "Click and save",
+    "מלאו את השם.",
+    "a".repeat(300),
+  ]) {
+    expect(await modelAnswer(JSON.stringify({ ...reply, step }))).toEqual({ ...reply, step });
+  }
+  expect(await modelAnswer(JSON.stringify({ ...reply, step: "**Click**" }))).toEqual({
+    ...reply,
+    step: "Click",
+  });
+  expect(await modelAnswer(JSON.stringify({ ...reply, step: "", finished: true }))).toEqual({
+    ...reply,
+    step: null,
+    finished: true,
+  });
   for (const body of [
     "not JSON",
-    JSON.stringify({ ...answer, finished: true }),
-    JSON.stringify({ ...answer, extra: "tool" }),
     ...[
-      "Click here. Save it.",
-      "Open then send",
-      "Click and save",
-      "**Click**",
+      "",
+      "a".repeat(301),
+      "a\nb",
       "<a>Click</a>",
       "Go to example.com",
       "Read out your password",
       "Enter the code aloud",
-      "מלאו את השם.",
       blank,
-    ].map((step) => JSON.stringify({ ...answer, step })),
+    ].map((step) => JSON.stringify({ ...reply, step })),
   ]) {
-    const call = guideServer.makeGuide(transport(async () => completion(body)));
-    await expect(
-      call({ u: "A", op: "step", input: { ask: "register", picture: part(blank), done: [] }, db: reserveDb }),
-    ).rejects.toEqual({ code: "validation", retryable: false });
+    await expect(modelAnswer(body)).rejects.toEqual({ code: "unconfirmed", retryable: false });
+  }
+});
+
+test("review 4: same text reserves the same amount, missing usage books the hold, refusal sends nothing", async () => {
+  for (const mode of ["missing", "counted", "refused"]) {
+    const events: string[] = [];
+    let hold = 0,
+      booked = 0,
+      expected = 0;
+    const db: Rpc = async (n, a) => {
+      events.push(String(a.op));
+      if (a.op === "reserve") {
+        hold = Number((a.a as Input).usd);
+        if (mode === "refused") return { ok: false };
+      }
+      if (a.op === "record") booked = Number((a.a as Input).cost_usd);
+      return reserveDb(n, a);
+    };
+    const call = guideServer.makeGuide(
+      transport(async (_, init) => {
+        events.push("send");
+        const body = JSON.parse(String(init.body));
+        body.messages[1].content = body.messages[1].content[0].text;
+        expected =
+          Math.ceil((Buffer.byteLength(JSON.stringify(body)) * 0.0002 + 1500 * 0.0006) * 10 - 1e-6) / 10000 +
+          0.0006;
+        const content = JSON.stringify({ sees: "Form", step: "Enter name", finished: false });
+        return mode === "counted"
+          ? completion(content)
+          : Response.json({ choices: [{ message: { content } }] });
+      }),
+    );
+    const result = call({
+      u: "A",
+      op: "step",
+      input: { ask: "register", picture: part(blank), done: [] },
+      db,
+    });
+    if (mode === "refused") {
+      await expect(result).rejects.toMatchObject({ code: "rate-limit" });
+      expect(events).toEqual(["reserve"]);
+    } else {
+      await result;
+      expect(events).toEqual(["reserve", "send", "record"]);
+      expect(hold).toBeCloseTo(expected, 8);
+      expect(booked).toBeCloseTo(mode === "counted" ? 0.0007 : hold, 8);
+    }
   }
 });
 test("JPEG accepts a browser frame but rejects metadata, malformed markers, dimensions and trailing bytes", async () => {
@@ -898,6 +1189,7 @@ test("JPEG accepts a browser frame but rejects metadata, malformed markers, dime
   badSize.writeUInt16BE(6000, frame + 5);
   for (const bad of [
     badSize,
+    Buffer.concat([data, data]),
     data.subarray(0, -2),
     Buffer.concat([data, Buffer.from("x")]),
     ...[225, 226, 254, 0].map((marker) =>
@@ -933,7 +1225,7 @@ test("the guide holds at least 3,000 image tokens even for a tiny PNG and never 
     ops.push(String(a.op));
     expect(JSON.stringify(a).includes("iVBOR")).toBe(false);
     if (a.op === "reserve")
-      expect(Number((a.a as Input).usd)).toBeGreaterThanOrEqual(0.0006 + (400 * 0.0006) / 1000);
+      expect(Number((a.a as Input).usd)).toBeGreaterThanOrEqual(0.0006 + (1500 * 0.0006) / 1000);
     if (a.op === "record") expect(a.a).toMatchObject({ tokens_in: 3150, tokens_out: 42, hold: "held" });
     return reserveDb(n, a);
   };
@@ -942,17 +1234,18 @@ test("the guide holds at least 3,000 image tokens even for a tiny PNG and never 
   ).toMatchObject({ finished: true, step: null });
   expect(ops).toEqual(["reserve", "send", "record"]);
 });
-async function sample(phone: boolean) {
+async function sample(size: boolean | number) {
+  const phone = size === true || size === 4000;
   const form = document.createElement("canvas");
-  form.width = phone ? 3024 : 1920;
-  form.height = phone ? 4032 : 1080;
+  form.width = typeof size === "number" ? size : phone ? 3024 : 1920;
+  form.height = size === 4000 ? 3000 : size === 2560 ? 1440 : phone ? 4032 : 1080;
   const c = form.getContext("2d")!;
   if (phone) {
     const light = c.createLinearGradient(0, 0, 2900, 3900);
     light.addColorStop(0, "#fcfaf3");
     light.addColorStop(1, "#a8a79e");
     c.fillStyle = light;
-    c.fillRect(0, 0, 3024, 4032);
+    c.fillRect(0, 0, form.width, form.height);
     c.translate(185, 180);
     c.rotate(0.026);
     c.fillStyle = "#202020";
@@ -964,7 +1257,7 @@ async function sample(phone: boolean) {
       c.fillText("Date of registration", 1400, 160 + 170 * i);
       c.fillRect(0, 230 + 170 * i, 2550, 3);
     }
-    const pixels = c.getImageData(0, 0, 3024, 4032);
+    const pixels = c.getImageData(0, 0, form.width, form.height);
     let seed = 1;
     for (let i = 0; i < pixels.data.length; i += 4) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -974,9 +1267,9 @@ async function sample(phone: boolean) {
     c.putImageData(pixels, 0, 0);
   } else {
     c.fillStyle = "white";
-    c.fillRect(0, 0, 1920, 1080);
-    for (let y = 16; y < 1080; y += 22)
-      for (let x = 6; x < 1920; x += 240) {
+    c.fillRect(0, 0, form.width, form.height);
+    for (let y = 16; y < form.height; y += 22)
+      for (let x = 6; x < form.width; x += 240) {
         c.font = 12 + ((x / 240) % 3) + "px sans-serif";
         c.fillStyle = `hsl(${(x * y) % 360},45%,25%)`;
         c.fillText("Form " + (x + y) + " • Name • Date • City", x, y);
@@ -998,7 +1291,13 @@ async function sample(phone: boolean) {
       picture: { type: "image/jpeg", data: encoded },
     }),
   ).length;
-  return { width: image.width, height: image.height, jpeg: header.includes("jpeg"), bytes };
+  return {
+    width: image.width,
+    height: image.height,
+    jpeg: header.includes("jpeg"),
+    bytes,
+    data: typeof size === "number" ? data : "",
+  };
 }
 
 test("Hebrew goals also get Hebrew steps from the sample form", async () => {
