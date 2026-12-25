@@ -13,12 +13,13 @@ Median seconds from three serial 1280 runs per variant on one local build. Timin
 | Task twice | 4.71 | 3.45 |
 | Blocks | 5.57 | 4.27 |
 | Mixed Markdown | 5.18 | 3.92 |
-| Typing | 4.71 | 2.37 |
 | Proposal | 3.42 | 1.82 |
 
-Pages slices 1–3 fell from 52.56, 63.75 and 69.61 to 41.50, 53.94 and 55.45. Slice 4 fell from 52.21 to 42.04 in the full-area trial. Legacy Markdown slowed from 4.87 to 5.90, so it, Tempo block and privacy kept their original pace. Three separate runs of the final fourth slice gave 31.72 s. All key presses remain. Of the 56 shared cases, Heading in checklist and K6 trailing rose by 0.08 and 0.10 s respectively. Habits already advances its timers. The preliminary Postgres experiment saved only 0.6 s on Habits and was discarded.
+Pages slices 1–3 fell from 52.56, 63.75 and 69.61 to 41.50, 53.94 and 55.45. Slice 4 fell from 52.21 to 42.04 in the full-area trial. Legacy Markdown slowed from 4.87 to 5.90, so it, Tempo block and privacy kept their original pace. Three separate runs of the fourth slice gave 31.72 s before restoring slow typing. All key presses remain. Of the 56 shared cases, Heading in checklist and K6 trailing rose by 0.08 and 0.10 s respectively. Habits already advances its timers. The preliminary Postgres experiment saved only 0.6 s on Habits and was discarded.
 
-Scratch runs failed on the late block end, wrong custom wording, a corrupted saved title in all 56 editor cases, wrong second line, wrong block text, changed heading and wrong stored proposal. The original-pace cases caught a missing tea checkbox, missing milk and a copied private note. The list stayed byte-identical at 311 steps per width.
+Pages `typing` again waits 30 ms per key so a delayed caret jump can surface. In one run of slice 58/66 the step took 3.95 s at 1280 and 3.74 s at 390.
+
+Scratch runs failed on the late block end, wrong custom wording, a corrupted saved title in all 56 editor cases, wrong second line, wrong block text, changed heading and wrong stored proposal. The original-pace cases caught a missing tea checkbox, missing milk and a copied private note. The list matches wave `68ff27f1` byte for byte at 328 steps per width.
 
 ## Previously unregistered browser files
 

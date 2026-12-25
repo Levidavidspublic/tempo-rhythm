@@ -397,7 +397,7 @@ export const steps: AreaStep[] = [
 		name: "typing",
 		async run({ flow, page, button, width }) {
 			await flow("notes/new");
-			await write(page.locator("input[name=title]"), "Typing " + width);
+			await write(page.locator("input[name=title]"), "Typing " + width, 30);
 			await button("Start blank").click();
 			const editor = page.locator(".milkdown .ProseMirror");
 			await editor.click();
@@ -406,12 +406,12 @@ export const steps: AreaStep[] = [
 				"ArrowUp", "Home", "ArrowRight", "Enter", "c"]) {
 				if (["Enter", "Backspace", "ArrowUp", "Home", "ArrowRight"].includes(key))
 					await page.keyboard.press(key);
-				else await page.keyboard.type(key);
+				else await page.keyboard.type(key, { delay: 30 });
 			}
 			await expect(editor.locator("pre code")).toHaveText("a\ncb");
 			await page.keyboard.press("Control+End");
 			await page.keyboard.press("Enter");
-			await page.keyboard.type("* [ ] tea");
+			await page.keyboard.type("* [ ] tea", { delay: 30 });
 			await expect(editor.locator("p")).toHaveText(["Hello there", "Second line", "milk and eggs", "bread", "", "tea"]);
 			await expect(page.locator(".page-grip")).toHaveCount(7);
 			await expect(editor.getByRole("checkbox")).toHaveCount(3);
