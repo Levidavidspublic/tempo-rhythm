@@ -288,7 +288,9 @@ export const steps: AreaStep[] = [
 				const { op } = route.request().postDataJSON();
 				if (op === "get") asked++;
 				if (op !== "list") return route.continue();
-				const response = await route.fetch();
+				const response = await route.fetch({
+					headers: { ...route.request().headers(), "accept-encoding": "identity" },
+				});
 				const { runs } = await response.json();
 				await route.fulfill({ response, json: { runs: runs.slice(0, 1) } });
 			});
