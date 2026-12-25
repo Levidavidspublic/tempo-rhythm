@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 12:50  STATE building
-CREDITS 41256 plan left (1236 used on the account since the start at 12:11; the bought 20000 untouched)
+UPDATED 2026-12-25 12:53  STATE building
+CREDITS 41182 plan left (1310 used on the account since the start at 12:11; the bought 20000 untouched)
 BRANCHES
   cloud/habits-small   bf95c7dd review FAIL 5 (Codex gpt-6.3-astra), repair and the allowed migration running (Opus 5.6)  try 2 of 3
   cloud/capture-small  8b6b88e5 repaired (Codex gpt-6.3-astra), second look by Opus 5.6 running  try 2 of 3
   cloud/guide          e16c74ad review FAIL 4 (Opus 5.6), repair and the real model running (Codex gpt-6.3-astra)  try 2 of 3
-  cloud/agents-b       e4b673b9 built (Opus 5.6), Codex gpt-6.3-astra review running  try 1 of 3
+  cloud/agents-b       e4b673b9 review FAIL 11 (Codex gpt-6.3-astra), repair running (Opus 5.6)  try 2 of 3
   cloud/rooms-small    7be31250 built as far as its files allow, waits for the answer under NEEDS (Codex gpt-6.3-astra)  try 1 of 3, not reviewed
   cloud/speed          waiting: starts when fix/tempo-fast-checks has its PASS
   fix/tempo-fast-checks  69535a82 review FAIL 11 (Codex gpt-6.3-astra): the supervising chat repairs it, the cases are below. I review the next commit at once
@@ -44,6 +44,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+12:53 agents-b e4b673b9: Codex FAIL 11, one a blocker: after the UNDO the older product runs the step that waited for a yes. Others: a team stuck after undo and migrate again, roles that differ by a space only, one start planned and paid twice, "You stopped" when it was not the person, a second signature list, a split emoji that blocks the join, an old request after the end, the message opens far from its team, focus lost, a wrong heading. Held: the normal yes, double yeses, account B, SQL rights, races, single jobs
 12:50 habits-small bf95c7dd: Codex FAIL 5: an unchanged save hides that another tab changed the day (new); an old tick jumps from 1 to 4; "+ 1" is announced as a switch that is off; a habit made over midnight stays hidden on a small day; a habit chosen by name is not kept in view. Point 1 held: the midnight fault was seen in the base at both widths and is gone
 12:48 habits-small: the allowed migration is being built, with its four conditions, as commits of its own
 12:48 Told that the counter-test of the faster checks ended in FAIL as it should. That shows it catches that case. The 11 cases above are other ones and stay open at 69535a82, so cloud/speed still waits
