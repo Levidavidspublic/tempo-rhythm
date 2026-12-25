@@ -17,7 +17,7 @@ import {
 	chromium,
 	type Page,
 } from "@playwright/test";
-import { launchChrome } from "./launch-chrome";
+import { clearOldPipes, launchChrome } from "./launch-chrome";
 
 const root = resolve(import.meta.dir, "../..");
 const exec = promisify(execFile);
@@ -108,6 +108,7 @@ beforeAll(async () => {
     main { margin: var(--tp-space-4); padding: var(--tp-space-4); max-width: var(--tp-measure); }
     button { margin-block-start: var(--tp-space-4); min-height: var(--tp-touch); }
     </style></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>`;
+	clearOldPipes(); // Before the server opens: launchChrome clears them too, and could close the server's own connection.
 	server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
