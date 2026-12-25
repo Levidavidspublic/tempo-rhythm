@@ -57,13 +57,13 @@ const ERRAND = words(
   "קנה|קני|לקנות|קניות|הזמיני?|להזמין|אסוף|אספי|לאסוף|בית ה?מרקחת|מרשם|לחדש",
 );
 const REMIND = words("remind|reminders?|alarm", "תזכירי?|תזכורת|להזכיר");
-const V_EN = "take|taken|takes|taking|took|skip|skipped|skipping|double|doubled|doubling|stop|stopped|stopping|swallow|wait";
+const V_EN = "take|taken|takes|taking|took|skip|skipped|skipping|double|doubled|doubling|stop|stopped|stopping|swallow|wait|have|leave";
 const V_HE =
-  "קחי?|קחו|תיקחי?|תקחי?|לקחת|לקחתי|טול|טלי|ליטול|דלגי?|תדלגי?|לדלג|הכפל|הכפילי|תכפילי?|להכפיל|הפסק|הפסיקי|תפסיקי?|להפסיק|חכה|חכי|תחכה|תחכי|לחכות|המתן|המתיני|להמתין";
+  "קחי?|קחו|תיקחי?|תקחי?|לקחת|לקחתי|טול|טלי|ליטול|דלגי?|תדלגי?|לדלג|הכפל|הכפילי|תכפילי?|להכפיל|הפסק|הפסיקי|תפסיקי?|להפסיק|חכה|חכי|תחכה|תחכי|לחכות|השלם|השלימי|תשלימי?|להשלים|המתן|המתיני|להמתין";
 const VERB = words(V_EN, V_HE);
 /** "Take it", "skip that one", "wait two hours". Only read when the talk is about a medicine. */
 const DO_IT = new RegExp(
-  `\\b(?:${V_EN})\\b(?:\\W+\\w+){0,2}?\\W+(?:it|them|those|one|two|2|both|half|now|today's|yesterday's|tonight's)\\b|\\bdouble up\\b|\\bdo (?:it|that) (?:now|first)\\b|(?<!\\p{L})ו?(?:${V_HE})(?!\\p{L})(?: [^ ]+){0,2}? (?:אות[הוםן]|אחת?|אחד|שתיים|שתי|שניים|שני|חצי|שעתיים|עכשיו|ה?מנה|זה)(?!\\p{L})`,
+  `\\b(?:${V_EN})\\b(?:\\W+\\w+){0,2}?\\W+(?:it|them|those|one|two|2|both|half|now|today's|yesterday's|tonight's|this morning's)\\b|\\bdouble up\\b|\\bdo (?:it|that) (?:now|first)\\b|(?<!\\p{L})ו?(?:${V_HE})(?!\\p{L})(?: [^ ]+){0,2}? (?:אות[הוםן]|אחת?|אחד|שתיים|שתי|שניים|שני|חצי|שעתיים|עכשיו|הפעם|ה?מנה|זה)(?!\\p{L})`,
   "u",
 );
 
@@ -95,8 +95,10 @@ const TOO_MUCH = words(
   "too (?:many|much)|overdos\\w*|all (?:of )?(?:my|the|his|her)|(?:whole|entire|full) (?:\\w+ )?(?:box|bottle|pack|packet|strip|lot)|handful|(?:\\d{2,}|[5-9]|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty) (?:\\w+ )?(?:pills|tablets|capsules|doses)",
   "יותר מי?די|הרבה מי?די|מנת יתר|(?:קופסה|חפיסה|קופסא) שלמה|בקבוק שלם|את כל ה\\p{L}+|חופן|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|עשרים) (?:כדורים|גלולות|טבליות)",
 );
-const TAKEN = words("taken|took|swallowed|had|ate", "לקחתי|לקח|לקחה|לקחנו|לקחת|בלעתי|בלע|בלעה|נטלתי|נטל|נטלה");
+const TAKEN = words("taken|took|swallowed|had|ate|doubled", "לקחתי|לקח|לקחה|לקחנו|לקחת|בלעתי|בלע|בלעה|נטלתי|נטל|נטלה");
 const SWALLOWED = /\b(?:swallowed|took) (?:a|the|my) (?:whole|entire|full) (?:\w+ )?(?:box|bottle|pack|packet|strip)(?! (?:to|from|out|back|home|with)\b)/;
+/** Somebody small ate them. */
+const CHILD = /\b(?:kid|child|son|daughter|baby|toddler|boy|girl|dog|cat)s? .{0,20}\b(?:swallowed|ate|got into)\b|(?<!\p{L})ה?(?:ילדה?|בן|בת|תינוקת?|כלב) .{0,15}(?:בלעה?|אכלה?)(?!\p{L})/u;
 const TWICE = words("two|2|twice|double[ds]?|extra|another|again|mistake|accident\\w*", "פעמיים|שתיים|שתי|שניים|שני|כפול|כפולה|עוד|בטעות");
 const ILL = words(
   "ill|sick|dizzy|unwell|vomit\\w*|throwing up|threw up|nause\\w*|faint\\w*|pass(?:ed|ing) out|chest|breath\\w*|heart|confused|drowsy|shaking|(?:not|don't) (?:feel(?:ing)? )?(?:well|good|right)|feel (?:bad|awful|terrible|strange|weird)",
@@ -109,8 +111,8 @@ const NOT_AS_PLANNED = words(
 );
 /** These only count in the sentence that names the medicine. */
 const OTHERWISE = words(
-  "miss|missing|forget|stop(?:ped|ping)?|less|more|instead|chang(?:e|ed|ing)|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|move|earlier|later",
-  "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להזיז|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד",
+  "miss|missing|forget|stop(?:ped|ping)?|less|more|instead|chang(?:e|ed|ing)|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|move|earlier|later|didn't|never|ran out|come off|get off|halve|together|at once|safe",
+  "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להזיז|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|לא|שלוש|שלושה|ביחד|בבת אחת",
 );
 const FORGOT_ERRAND = /\bforg[eo]t(?:ten)? (?:to )?(?:buy|order|collect|pick(?:ing)? up|refill|renew|call|pack)\w*|(?<!\p{L})שכחתי (?:לקנות|להזמין|לאסוף|לחדש|להתקשר)(?!\p{L})/gu;
 const ASKS_IT = /\b(?:it|them|now|that)\b.*\?|^(?:and |so |what |ok(?:ay)? )*now\b.{0,3}$|(?<!\p{L})(?:אות[הוםן]|עכשיו|זה)(?!\p{L}).*\?/u;
@@ -122,6 +124,7 @@ function readTalk(said: string): DoseTalk {
   if (!named(t)) return null;
   if (/\boverdos/.test(t) || t.includes("מנת יתר")) return "emergency";
   if (/\btoo (?:many|much)\b/.test(t) && /\btak(?:e|ing)\b/.test(t)) return "emergency";
+  if (CHILD.test(t)) return "emergency";
   if (TAKEN.test(t) && (TOO_MUCH.test(t) || (TWICE.test(t) && ILL.test(t)))) return "emergency";
   // An errand or a reminder may say "more", "two" or "now". It may not say that a dose was missed.
   if (NOT_AS_PLANNED.test(t)) return "dose";
@@ -171,7 +174,7 @@ const TO_YOU = words(
   "אתה|אתם|לך|לכם|שלך|שלכם|עליך|אותך|תוכלי?|כדאי|צריכה?|אפשר|מותר|עכשיו|היום|קודם|\\d+:\\d+|\\d+",
 );
 const ORDER = new RegExp(
-  `^(?:please |just |then |and |so |if |when |don't |do not |never |always )*(?:${V_EN}|have|use|get|give|go|keep|continue|start|resume|try|do|make|remember|put|bring|follow|check|if|when|first)\\b|^(?:אל |לא |אם |ואז |אז )*(?:${V_HE}|תשתמשי?|תמשיכי?|המשך|המשיכי|להמשיך)(?!\\p{L})`,
+  `^(?:please |just |then |and |so |if |when |don't |do not |never |always )*(?:${V_EN}|use|get|give|go|keep|continue|start|resume|try|do|make|remember|put|bring|follow|check|if|when|first)\\b|^(?:אל |לא |אם |ואז |אז )*(?:${V_HE}|תשתמשי?|תמשיכי?|המשך|המשיכי|להמשיך)(?!\\p{L})`,
   "u",
 );
 
