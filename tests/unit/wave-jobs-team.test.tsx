@@ -388,6 +388,27 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     expect(body).toContain("## Prices\nTen each.");
   });
 
+  test("a report that says what is missing in 120 rooms becomes a draft, under the longest lists too", async () => {
+    const report = Array.from({ length: 120 }, (_, i) => `What is missing: ${`room ${i + 1} `.padEnd(42, "x")}`).join("\n");
+    expect(report).toHaveLength(7_199);
+    const steps = Array(5).fill("Look for useful details in your chats and sources");
+    const long = await makeRoom("Long", ["*".repeat(200), "_".repeat(200)]);
+    await db`update public.room_agents set display_name = repeat('#', 80) where room_id = ${long}`;
+    for (const [place, body] of [[room, report], [long, report], [long, "Who made what\n".repeat(700).slice(0, 9_000)]]) {
+      Object.assign(FAKE_REPLIES, { "tool:jobs-merge": JSON.stringify({ complete: true, body }) });
+      if (place === long) Object.assign(FAKE_REPLIES, { "tool:jobs-team": JSON.stringify({ parts: ["conductor", "coach"].map((handle, i) => ({ handle, part: "*".repeat(499) + i, steps, missing: [] })) }) });
+      const { run } = await act("start", { goal: "Rooms", room: place, key: crypto.randomUUID() });
+      await approve(run.id);
+      await tick();
+      await change("stop", (await pair(run.id))[1].id);
+      for (let i = 0; i < 6; i++) await tick();
+      expect((await row(run.id)).status).toBe("done");
+      const saved = ((await drafts(run.id))[0].payload as { body: string }).body;
+      expect(saved.length).toBeLessThanOrEqual(12_000);
+      expect(saved.split("not checked by Tempo")).toHaveLength(11);
+    }
+  });
+
   test("both stopped gives no draft and says so, and one that goes on brings the team back", async () => {
     const { id, one, two } = await going();
     await tick();
@@ -1297,6 +1318,34 @@ test("the draft keeps every word, and a title like ours says whose it is", () =>
   const [ours] = signed("## What is missing", parts).split("\n---\n");
   expect(ours).toContain("Tempo wrote everything above this line. The agents’ draft starts below it.");
   expect(ours).not.toContain("What is missing");
+});
+
+test("ten lines at most get the note, and the draft with its lists fits the database", () => {
+  const note = " (the draft’s own words, not checked by Tempo)";
+  const rest = " (the draft’s own words, not checked by Tempo, like every such line below)";
+  const split = (body: string, parts: Part[]) => signed(body, parts).split("\n\n---\n\n");
+  for (const count of [1, 9, 10, 11, 120]) {
+    const lines = Array.from({ length: count }, (_, i) => `What is missing: room ${i + 1}`);
+    expect(split(lines.join("\n\n"), [])[1]).toBe(lines.map((x, i) => x + (i < 9 ? note : i === 9 ? rest : "")).join("\n\n"));
+  }
+  // The longest that two agents can have: every mark in a name, a role and a part is written with a backslash.
+  const steps = (done: number) => Array.from({ length: 5 }, (_, i) => ({ text: "Look for useful details in your chats and sources", result: i < done ? "x" : null }));
+  const agent = (mark: string, done: number, status: string): Part =>
+    ({ name: mark.repeat(80), role: mark.repeat(200), goal: mark.repeat(500), status, reason: "It failed.", steps: steps(done) });
+  const report = Array.from({ length: 120 }, (_, i) => `What is missing: ${`room ${i + 1} `.padEnd(42, "x")}`).join("\n");
+  const drafts = [report, "x".repeat(9_000), ...["Who made what", "מה חסר", "What is missing"].map((x) => `${x}\n`.repeat(1_500).slice(0, 9_000))];
+  for (const mark of ["a", "*", "ש"]) for (const [one, two] of [[5, 0], [5, 1], [5, 5], [4, 4], [1, 1]]) {
+    const parts = [agent(mark, one, one === 5 ? "done" : "stopped"), agent(mark, two, two === 5 ? "done" : "stopped")];
+    for (const body of drafts) {
+      const [ours, theirs] = split(body, parts);
+      expect(signed(body, parts).length).toBeLessThanOrEqual(12_000);
+      // Nothing of the draft is gone, and every step is still named in full.
+      expect(theirs.replaceAll(note, "").replaceAll(rest, "")).toBe(body);
+      expect(ours.split(steps(1)[0].text)).toHaveLength(11);
+    }
+    // A draft of an ordinary length leaves the lists as they were.
+    expect(split("Short.", parts)[0]).toContain(`${mark === "*" ? "\\*".repeat(199) : mark.repeat(199)}…`);
+  }
 });
 
 test("a broken draft of any length is read at once", () => {
