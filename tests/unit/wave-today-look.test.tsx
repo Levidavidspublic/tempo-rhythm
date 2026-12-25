@@ -461,6 +461,7 @@ describe("Today on the screen", () => {
         await seen(button("Very low")).toBeDisabled();
         await seen(button("Low")).toBeDisabled();
         await seen(button("Good")).toBeEnabled();
+        await seen(button("Okay")).toHaveAttribute("aria-pressed", "true");
         await page.keyboard.press("Escape");
       }
       await seen(button("Back to the small day")).toHaveCount(0);

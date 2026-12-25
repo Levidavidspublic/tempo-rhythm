@@ -34,7 +34,8 @@
   color: var(--tp-accent);
 }
 .tf[data-tempo-flow] .day-scale [aria-pressed="true"]::after {
-  content: "today";
+  /* Seen, not said: "pressed" already says it. */
+  content: "today" / "";
   margin-inline-start: auto;
   font-weight: 400;
 }
