@@ -9,6 +9,15 @@ from pg_constraint c
 join pg_attribute a on a.attrelid=c.conrelid and a.attnum=c.conkey[1]
 where c.contype='f' and c.confrelid='auth.users'::regclass;
 
+-- Public ownership must also work through indirect cascades. Include tables
+-- even when no FK declares how their user_id is meant to be cleaned up.
+insert into person_links(relation,col,action,width)
+select c.oid::regclass,a.attname,'c',1
+from pg_class c join pg_attribute a on a.attrelid=c.oid
+where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')
+  and a.attname='user_id' and not a.attisdropped
+  and not exists (select from person_links l where l.relation=c.oid and l.col=a.attname);
+
 -- These server-only revokes must survive even a successful cascade.
 create function pg_temp.check_direct_deletes(person uuid) returns void language plpgsql as $$
 declare
@@ -40,6 +49,9 @@ declare
   receipt uuid;
   habit uuid;
   chat uuid;
+  upload uuid;
+  space_id uuid;
+  msg uuid;
   task uuid;
   job uuid;
   link record;
@@ -83,6 +95,25 @@ begin
     insert into public.calendar_events(user_id,title,starts_at_ms,created_at,updated_at) values(u,'Event',1,1,1);
     insert into public.focus_blocks(user_id,started_at_ms,duration_ms,created_at,updated_at) values(u,1,1000,1,1);
     insert into public.conversations(user_id,created_at,updated_at) values(u,1,1) returning id into chat;
+    insert into public.sources(user_id,conversation_id,name,kind,size_bytes,status,chunk_count,created_at)
+      values(u,chat,'fixture.txt','text',1,'ready',1,1) returning id into upload;
+    insert into public.source_chunks(user_id,source_id,ord,content) values(u,upload,0,'x');
+    insert into public.source_links(user_id,conversation_id,source_id,url,status,created_at)
+      values(u,chat,upload,'https://example.invalid/fixture','ready',1);
+    -- Unattached uploads and failed links cannot rely on a chat cascade.
+    insert into public.sources(user_id,name,kind,size_bytes,status,created_at)
+      values(u,'other.txt','text',1,'not_read',1);
+    insert into public.source_links(user_id,url,status,error_code,created_at)
+      values(u,'https://example.invalid/other','failed','fixture',1);
+    insert into public.rooms(user_id,title) values(u,'Room') returning id into space_id;
+    insert into public.room_agents(user_id,room_id,handle,display_name,kind)
+      values(u,space_id,'scribe','Scribe','builtin');
+    insert into public.room_messages(user_id,room_id,sender_kind,body)
+      values(u,space_id,'human','Hello') returning id into msg;
+    insert into public.room_rules(user_id,room_id,from_handle,to_handle,verbs)
+      values(u,space_id,'*','scribe','{chat}');
+    insert into public.room_briefs(user_id,room_id,purpose) values(u,space_id,'Plan');
+    insert into public.room_approvals(user_id,room_id,message_id,reason) values(u,space_id,msg,'send');
     insert into public.messages(user_id,conversation_id,role,created_at,updated_at) values(u,chat,'user',1,1);
     insert into public.memories(user_id,content,sector,salience,decay_rate,last_accessed,access_count,created_at,updated_at)
       values(u,'Memory','general',1,0,1,1,1,1);
@@ -141,6 +172,16 @@ begin
     insert into public.update_settings(user_id,created_at,updated_at) values(u,1,1);
     insert into public.agent_updates(user_id,who_kind,who_id,who_key,name,kind,run,body,at,once_key,created_at,updated_at)
       values(u,'job',job,'job','Job','start','run','Hi',1,'once',1,1);
+    insert into public.connect_jobs(user_id,task_id,connection_id,path,input,state)
+      values(u,task,conn,'fixture','{}','waiting');
+    insert into public.harness_steps(user_id,run_id,position,action_id,instruction)
+      values(u,job,1,'order','Put the steps in order');
+    insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior)
+      values(u,gen_random_uuid(),habit,current_date,'add',1,0);
+    insert into public.agent_visits(user_id,kind,session_hash,device,started_at,seen_at)
+      values(u,'sign-in',repeat('a',64),'fixture',1,1);
+    insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
+      values(u,repeat('a',64),'fixture1',2);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
   end loop;
 
@@ -159,7 +200,7 @@ begin
     if n_gone=0 or n_kept=0 then raise exception 'Missing fixture for %.%',link.relation,link.col; end if;
     update person_links set expected=actual where relation=link.relation and col=link.col;
   end loop;
-  raise notice 'Seeded both people across % auth links', (select count(*) from person_links);
+  raise notice 'Seeded both people across % account links', (select count(*) from person_links);
 
   perform pg_temp.check_direct_deletes(kept);
   delete from auth.users where id=gone;
