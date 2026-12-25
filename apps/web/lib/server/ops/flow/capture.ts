@@ -42,6 +42,7 @@ Answer with one JSON object: {"items": [...]}. Make one item for each separate t
  "confidence": 0 to 1}
 A task is something to do. An event happens at a day or time. A note is an idea or a fact to keep.
 Write a day as "today", "tomorrow", a weekday such as "monday" for the next one, or YYYY-MM-DD.
+Keep quantities, prices and other identifying numbers in titles. Return repeated thoughts in input order.
 Give a task the day "today" when the text says today or now, or when it is small and pressing. Else null.
 Every thing in the text must be in the quote of an item, also when it shares a sentence with another thing.
 Never invent a thing, a day, a time or a project. When you are not sure what something is, use a confidence under 0.5.`;
@@ -270,13 +271,24 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     const item = toItem(raw, text.slice(spans[0].start, spans[0].end), text, ctx);
     const key = saves(item);
     const twin = seen.get(key);
-    // The same card from other words does not get a second card, so those words come back.
-    if (twin ? !spans.every((s) => twin.some((t) => t.start <= s.start && t.end >= s.end)) : items.length === MAX_CARDS) {
+    // Two quotes of the same words at one location are one suggestion. Two whole
+    // lines can be a real repeat, even if the model gave them one normalized title.
+    const line = ({ start, end }: Span) =>
+      (!start || /[\r\n]/.test(text[start - 1])) && (end === text.length || /[\r\n]/.test(text[end]));
+    const separate = twin && !spans.every((s) => twin.some((t) => t.start <= s.start && t.end >= s.end));
+    const repeated = twin && separate && item.kind !== "page" && line(twin[0]) && line(spans[0]) &&
+      sameCaptureThing(text.slice(twin[0].start, twin[0].end), text.slice(spans[0].start, spans[0].end));
+    if ((separate && !repeated) || ((!twin || repeated) && items.length === MAX_CARDS)) {
       loose.push(...spans);
       continue;
     }
     if (!twin) {
       seen.set(key, spans);
+      items.push(item);
+      if (item.kind !== "page" && spans.filter(line).length > 1 && items.length < MAX_CARDS)
+        items.push(item);
+    } else if (repeated) {
+      twin.push(...spans);
       items.push(item);
     }
     covered.push(...spans);
@@ -349,6 +361,106 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
 const waiting = async (db: Rpc, u: string, from: ProposalSource) =>
   (await flowSql(db, "flow_proposal", u, "list", { status: "pending", from })).proposals as Proposal[];
 
+const utc = calendar("UTC");
+const SMALL = new Set([
+  "a", "an", "the", "to", "of", "for", "and", "or", "in", "on", "at", "about", "my", "me", "our", "your",
+  "with", "by", "is", "it", "this", "that", "as",
+]);
+const DAY_WORD = new Set(["today", "tomorrow", ...WEEKDAYS]);
+const latinOnly = (s: string) => !/[^\p{Script=Latin}\p{N}\p{P}\p{Z}\p{S}]/u.test(s);
+const collapse = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+
+type Marks = { times: string[]; dates: string[] };
+const sortedUnique = (values: string[]) => [...new Set(values)].sort();
+
+/** Clock times and calendar days named in the title or the saved payload. */
+function marksOf(title: string, payload: Record<string, unknown> | undefined, cal: Cal): Marks {
+  const times: string[] = [];
+  const dates: string[] = [];
+  for (const hit of title.matchAll(/\b(\d{1,2}):(\d{2})\b/g))
+    times.push(`${hit[1].padStart(2, "0")}:${hit[2]}`);
+  for (const hit of title.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)) dates.push(hit[1]);
+  for (const word of collapse(title).split(/[^\p{L}\p{N}-]+/u)) if (DAY_WORD.has(word)) dates.push(word);
+  if (payload) {
+    if (typeof payload.startsAtMs === "number") {
+      dates.push(cal.date(payload.startsAtMs));
+      times.push(`ms:${payload.startsAtMs}`);
+    }
+    if (typeof payload.doOn === "string") dates.push(payload.doOn);
+    if (typeof payload.startDate === "string") dates.push(payload.startDate);
+    if (typeof payload.dueAt === "number") dates.push(`due:${payload.dueAt}`);
+  }
+  return { times: sortedUnique(times), dates: sortedUnique(dates) };
+}
+
+/** Times or dates conflict only when both sides name them and they are not the same. */
+const marksConflict = (a: Marks, b: Marks) =>
+  (a.times.length > 0 && b.times.length > 0 && a.times.join("\0") !== b.times.join("\0")) ||
+  (a.dates.length > 0 && b.dates.length > 0 && a.dates.join("\0") !== b.dates.join("\0"));
+
+/**
+ * True when two titles are the same thing. Small words, case, punctuation and word order do not matter.
+ * Other scripts match only after case and spaces. Times or dates that differ never match.
+ */
+export function sameCaptureThing(
+  a: string,
+  b: string,
+  payloadA?: Record<string, unknown>,
+  payloadB?: Record<string, unknown>,
+  cal: Cal = utc
+) {
+  if (marksConflict(marksOf(a, payloadA, cal), marksOf(b, payloadB, cal))) return false;
+  if (!latinOnly(a) || !latinOnly(b)) return collapse(a) === collapse(b);
+  // Keep the order and separators of quantities, dates, prices and times even when words move.
+  const numbers = (s: string) =>
+    s.replace(/(\p{Sc}) +(?=\p{N})/gu, "$1").replace(/(\p{N}) +(?=\p{Sc})/gu, "$1")
+      .match(/[\p{Sc}+−-]?\p{N}+(?:[.,:/-]\p{N}+)*\p{Sc}?/gu)?.join(" ");
+  if (numbers(a) !== numbers(b)) return false;
+  const tokens = (s: string) =>
+    collapse(s)
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .split(/\s+/)
+      .filter((w) => w && !SMALL.has(w))
+      .sort();
+  const left = tokens(a);
+  const right = tokens(b);
+  if (!left.length || !right.length) return collapse(a) === collapse(b);
+  return left.join("\0") === right.join("\0");
+}
+
+type OpenTask = { id?: string; title?: string; status?: string; doOn?: string | null; dueAt?: number | null };
+type Already = { id: string; title: string; twice?: boolean };
+const twice = "You wrote this twice. ";
+
+// Show the repeat as a separate note only while its match exists. Keep the original quote.
+function withQuote(p: Proposal): Proposal {
+  return p.why?.startsWith(twice) ? { ...p, why: p.why.slice(twice.length) } : p;
+}
+
+function sameItem(a: ProposalItem, b: ProposalItem, cal: Cal) {
+  if (a.kind === "page" || b.kind === "page") return saves(a) === saves(b);
+  return sameCaptureThing(a.title, b.title, a.payload, b.payload, cal);
+}
+
+/** SQL lists proposals oldest first. A later repeat must never untick the original on reload. */
+function notesFor(cards: Proposal[], tasks: OpenTask[], cal: Cal) {
+  const already: Already[] = [];
+  const earlier: Proposal[] = [];
+  for (const card of cards) {
+    const task = card.kind !== "page" && tasks.find((t) =>
+      (t.status === "todo" || t.status === "in_progress") && typeof t.title === "string" &&
+      sameCaptureThing(card.title, t.title, card.payload, t, cal));
+    const title = (task && task.title) || earlier.find((p) => sameItem(card, p, cal))?.title;
+    if (title) {
+      const note: Already = { id: card.id, title };
+      if (card.why?.startsWith(twice)) note.twice = true;
+      already.push(note);
+    }
+    earlier.push(card);
+  }
+  return already;
+}
+
 /** The saved time zone, else the one the browser sent, else UTC. */
 function zoned(saved: unknown, sent: unknown): Cal {
   for (const zone of [saved, sent]) {
@@ -362,13 +474,18 @@ function zoned(saved: unknown, sent: unknown): Cal {
   return calendar("UTC");
 }
 
-async function split(db: Rpc, u: string, input: Input) {
-  if (typeof input.text !== "string" || !input.text.trim() || input.text.length > MAX_TEXT)
-    return fail("validation");
-  const text = clean(input.text);
+async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
+  const text = typeof input.text === "string" ? clean(input.text) : "";
+  if (!loadOnly && (!text.trim() || text.length > MAX_TEXT)) return fail("validation");
   const known = await flowSql(db, "flow_capture", u, "split", {});
   const cal = zoned(known.timeZone, input.timeZone);
   const projects = Array.isArray(known.projects) ? (known.projects as SplitContext["projects"]) : [];
+  const openTasks = Array.isArray(known.openTasks) ? (known.openTasks as OpenTask[]) : [];
+  const from: ProposalSource = { area: "capture", id: null };
+  if (loadOnly) {
+    const proposals = await waiting(db, u, from);
+    return { proposals: proposals.map(withQuote), already: notesFor(proposals, openTasks, cal) };
+  }
   const today = cal.date();
   const system = [
     "[[tool:capture-split]]",
@@ -377,14 +494,23 @@ async function split(db: Rpc, u: string, input: Input) {
     `Projects the person already has, as data: ${JSON.stringify(projects.map((p) => p.title.slice(0, 100)))}`,
   ].join("\n");
   const { items, later } = readSplit(await think(db, u, system, text, 6000), text, { cal, today, projects });
-  // Sorting the same text again shows the cards that already wait, not a second copy of them.
-  const from: ProposalSource = { area: "capture", id: null };
-  const wanted = new Set(items.map(saves));
-  const old = (await waiting(db, u, from)).filter((p) => wanted.has(saves(p)));
-  const here = new Set(old.map(saves));
-  const fresh = items.filter((item) => !here.has(saves(item)));
+  // Consume each waiting id at most once, even for two identical lines.
+  const pending = await waiting(db, u, from);
+  const unused = [...pending];
+  const fresh: ProposalItem[] = [];
+  const order = items.map((item) => {
+    const key = saves(item);
+    const index = unused.findIndex((p) => saves(p) === key);
+    if (index >= 0) return unused.splice(index, 1)[0];
+    // Keep the origin of a repeat in the explanation, without changing the saved payload.
+    const repeated = fresh.some((p) => sameItem(item, p, cal));
+    return fresh.push(repeated ? { ...item, why: twice + item.why } : item) - 1;
+  });
   const made = fresh.length ? (await propose(db, u, { items: fresh, from })).proposals : [];
-  return { proposals: [...old, ...made], later };
+  const proposals = order.map((slot) => typeof slot === "number" ? made[slot] : slot);
+  const ids = new Set(proposals.map((p) => p.id));
+  const already = notesFor([...pending, ...made], openTasks, cal).filter((note) => ids.has(note.id));
+  return { proposals: proposals.map(withQuote), later, already };
 }
 
 async function breakDown(db: Rpc, u: string, input: Input) {
@@ -424,6 +550,7 @@ async function breakDown(db: Rpc, u: string, input: Input) {
 }
 
 export const capture: AreaHandler = ({ u, op, input, db }) => {
+  if (op === "waiting") return split(db, u, input, true);
   if (op === "split") return split(db, u, input);
   if (op === "break_down") return breakDown(db, u, input);
   return flowSql(db, "flow_capture", u, op, input);

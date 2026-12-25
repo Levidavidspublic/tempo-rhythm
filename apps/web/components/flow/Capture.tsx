@@ -42,6 +42,119 @@ export function openCards(waiting: Proposal[], undoable: Proposal[], now: number
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** The plain note on a card that is already an open task or a waiting card. */
+export function alreadyNote(title: string) {
+  return `You already have this: ${title}`;
+}
+
+/** A matching card starts unticked. Every other new card starts ticked. */
+export function startsTicked(id: string, already: Record<string, string>) {
+  return !already[id];
+}
+
+/** Accept all saves only the cards the person left ticked. */
+export function tickedToSave(ids: string[], ticks: Record<string, boolean>) {
+  return ids.filter((id) => ticks[id]);
+}
+
+const twiceLead = "You wrote this twice. ";
+const holdSort = "First save or cancel the card you are changing.";
+const staleSort = "This card changed while you were editing. Your words are still here.";
+
+/** The list takes the first sentence off a repeated card. Accept must show the same words. */
+export function shownProposal(p: Proposal): Proposal {
+  return p.why?.startsWith(twiceLead) ? { ...p, why: p.why.slice(twiceLead.length) } : p;
+}
+
+/** An open card form whose fields no longer match what Edit first showed. */
+export function changedCardForm(root: ParentNode = document) {
+  return [...root.querySelectorAll<HTMLFormElement>(".proposal-card form")].find((form) =>
+    [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")]
+      .some((field) => field.value !== field.defaultValue)
+  );
+}
+
+/** Ids of cards whose edit form is open, changed or not. */
+export function openCardIds(root: ParentNode = document) {
+  return [...root.querySelectorAll(".proposal-card form")]
+    .map((form) => (form.closest("li") as HTMLElement | null)?.dataset.id)
+    .filter((id): id is string => !!id);
+}
+
+type CardPlace = "fresh" | "before";
+
+/** Open cards stay in the list they were in. The others follow the latest sort. */
+export function holdPlaces(
+  grouped: { fresh: Proposal[]; before: Proposal[]; decided: Proposal[] },
+  cards: Proposal[],
+  pins: Record<string, CardPlace>
+) {
+  const ids = Object.keys(pins);
+  if (!ids.length) return grouped;
+  const pinned = new Set(ids);
+  const inPlace = (list: Proposal[], place: CardPlace) =>
+    cards.filter((p) => pins[p.id] === place || (!pinned.has(p.id) && list.some((g) => g.id === p.id)));
+  return {
+    fresh: inPlace(grouped.fresh, "fresh"),
+    before: inPlace(grouped.before, "before"),
+    decided: grouped.decided.filter((p) => !pinned.has(p.id)),
+  };
+}
+
+function placeOf(id: string, grouped: { before: Proposal[] }): CardPlace {
+  return grouped.before.some((p) => p.id === id) ? "before" : "fresh";
+}
+
+function pinsNow(grouped: { before: Proposal[] }) {
+  return Object.fromEntries(openCardIds().map((id) => [id, placeOf(id, grouped)])) as Record<string, CardPlace>;
+}
+
+function cardMovedOn(was: Proposal, next: Proposal) {
+  return was.status !== next.status || was.title !== next.title || JSON.stringify(was.payload) !== JSON.stringify(next.payload);
+}
+
+/** Open a closed From before fold so the typed card can take the focus. */
+export function showOpenCard(form: HTMLFormElement) {
+  const fold = form.closest("details");
+  if (fold instanceof HTMLDetailsElement) fold.open = true;
+  (form.querySelector<HTMLElement>("input, textarea") ?? form).focus();
+}
+
+/** Old unanswered cards, once a new text has been sent. */
+export function fromBeforeCards(cards: Proposal[], held: string[] | null) {
+  if (!held) return [];
+  return cards.filter((p) => p.status === "pending" && held.includes(p.id));
+}
+
+/** The new result, and anything that can still be undone. With no new text, every card as today. */
+export function newResultCards(cards: Proposal[], held: string[] | null) {
+  if (!held) return cards;
+  return cards.filter((p) => p.status !== "pending" || !held.includes(p.id));
+}
+
+/** null before the first sort, empty during a sort or after a failure. */
+export function groupCards(cards: Proposal[], result: string[] | null) {
+  if (!result) return { fresh: cards, before: [], decided: [] };
+  const byId = new Map(cards.map((p) => [p.id, p]));
+  const outside = cards.filter((p) => !result.includes(p.id));
+  return {
+    fresh: result.flatMap((id) => byId.get(id) ?? []),
+    before: outside.filter((p) => p.status === "pending"),
+    decided: outside.filter((p) => p.status !== "pending"),
+  };
+}
+
+export function selectedCards(
+  ids: string[], notes: Record<string, string>, choices: Record<string, boolean>, editing: string[]
+) {
+  const ticks = Object.fromEntries(ids.map((id) => [id, choices[id] ?? startsTicked(id, notes)]));
+  return { ticks, save: tickedToSave(ids, ticks).filter((id) => !editing.includes(id)) };
+}
+
+type Found = { proposals: Proposal[]; already?: { id: string; title: string; twice?: boolean }[] };
+const notesFor = (out: Found) => Object.fromEntries((out.already ?? []).map((row) =>
+  [row.id, row.twice ? "You wrote this twice" : alreadyNote(row.title)]));
+
 /** What the screen says after sorting. It changes with every decision about those cards. */
 export function sortedWords(ids: string[], cards: Proposal[]) {
   if (!ids.length) return "No cards this time. Your words are still here.";
@@ -56,55 +169,132 @@ export function sortedWords(ids: string[], cards: Proposal[]) {
  * after leaving the screen or a reload, and so is Undo for as long as it works.
  */
 export function useCards(off: boolean, id: string | null = null) {
+  const { cal } = useFlow();
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [cards, set] = useState<Proposal[]>([]);
   const [failed, setFailed] = useState(false);
-  const add = useCallback((more: Proposal[]) => set((shown) => addCards(shown, more)), []);
+  const add = useCallback((out: Found) => {
+    set((shown) => addCards(shown, out.proposals.map(shownProposal)));
+    setNotes((was) => {
+      const next = { ...was };
+      for (const p of out.proposals) delete next[p.id];
+      return { ...next, ...notesFor(out) };
+    });
+  }, []);
   const turn = useRef(0);
   /** `fresh` drops the waiting cards on the screen first, because newer ones took their place. */
   const load = useCallback(async (fresh = false) => {
     if (off) return;
     const mine = ++turn.current;
-    type Found = { proposals: Proposal[] };
     try {
       // One after the other: a card that is accepted between the two is then in both, never in neither.
-      const waiting = await callFlow<Found>("capture", "proposals.list", { status: "pending", from: { area: "capture", id } });
+      const waiting = id === null
+        ? await callFlow<Found>("capture", "waiting", { timeZone: cal.timeZone })
+        : await callFlow<Found>("capture", "proposals.list", { status: "pending", from: { area: "capture", id } });
       const undoable = await callFlow<Found>("capture", "undoable", { id });
       if (mine !== turn.current) return;
-      const found = openCards(waiting.proposals, undoable.proposals, Date.now());
+      const found = openCards(waiting.proposals, undoable.proposals, Date.now()).map(shownProposal);
       set((shown) => addCards(fresh ? shown.filter((p) => p.status !== "pending") : shown, found));
+      setNotes((was) => ({ ...notesFor(waiting), ...was }));
       setFailed(false);
     } catch {
       if (mine === turn.current) setFailed(true);
     }
-  }, [off, id]);
+  }, [off, id, cal.timeZone]);
   useEffect(() => void load(), [load]);
   const change = (next: Proposal) =>
-    set((shown) => shown.map((p) => (p.id === next.id ? next : p)));
-  return { cards, add, change, load, failed };
+    set((shown) => shown.map((p) => (p.id === next.id ? shownProposal(next) : p)));
+  return { cards, add, change, load, failed, notes };
 }
 
-function Cards({ cards, change }: Pick<ReturnType<typeof useCards>, "cards" | "change">) {
+function Cards({
+  cards, change, notes, hasBefore, accept,
+}: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes"> & {
+  hasBefore: boolean;
+  accept: (ids: string[]) => void;
+}) {
   const { day } = useFlow();
-  if (!cards.length) return null;
-  const left = cards.filter((p) => p.status === "pending").length;
+  const [choices, choose] = useState<Record<string, boolean>>({});
+  const [editing, setEditing] = useState<string[]>([]);
+  const list = useRef<HTMLUListElement>(null);
+  const pending = cards.filter((p) => p.status === "pending").map((p) => p.id);
+  const { ticks, save } = selectedCards(pending, notes, choices, editing);
+  // ProposalCard owns the edit state. Observe the actual forms so keyboard and pointer edits agree.
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (!node) return;
+    const sync = () => {
+      const ids = [...node.querySelectorAll("form")].map((form) => form.closest("li")!.dataset.id!);
+      setEditing((was) => was.join() === ids.join() ? was : ids);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(node, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
   return (
     <section className="capture-cards" aria-labelledby="capture-cards">
       <h2 id="capture-cards">Your cards</h2>
       <output className="quiet">
-        {left
-          ? `Waiting for your yes: ${left}. Only what you accept is saved.`
-          : "Nothing is waiting. You went through all of them."}
+        {pending.length
+          ? `Waiting for your yes: ${pending.length}. Only what you accept is saved.`
+          : !hasBefore && "Nothing is waiting. You went through all of them."}
       </output>
-      <ul>
+      {pending.length > 0 && (
+        <Button className="primary" disabled={!save.length} onClick={() => accept(save)}>
+          Accept {save.length}
+        </Button>
+      )}
+      {!!editing.length && (
+        <output>{editing.length === 1 ? "One card is still being edited." : `${editing.length} cards are still being edited.`}</output>
+      )}
+      <ul ref={list}>
         {cards.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} data-id={p.id}>
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
+            {p.status === "pending" && notes[p.id] && <p>{notes[p.id]}</p>}
+            {p.status === "pending" && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={ticks[p.id]}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    choose((was) => ({ ...was, [p.id]: checked }));
+                  }}
+                />
+                Save this
+              </label>
+            )}
             <ProposalCard proposal={p} area="capture" onChange={change} />
           </li>
         ))}
       </ul>
       {cards.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
     </section>
+  );
+}
+
+function FromBefore({
+  cards,
+  change,
+  notes,
+}: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes">) {
+  const { day } = useFlow();
+  if (!cards.length) return null;
+  return (
+    <details className="capture-from-before">
+      <summary>{`From before (${cards.length})`}</summary>
+      <ul>
+        {cards.map((p) => (
+          <li key={p.id} data-id={p.id}>
+            {notes[p.id] && <p>{notes[p.id]}</p>}
+            {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
+            <ProposalCard proposal={p} area="capture" onChange={change} />
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -128,27 +318,109 @@ export function Capture() {
     drafts.flush();
   }, [drafts, text, rows, keep, noteId, planDay, saved]);
   const accepted = rows.filter((r) => r.decision === "keep");
-  const { cards, add, change, load, failed } = useCards(mock);
+  const { cards, add, change, load, failed, notes } = useCards(mock);
   const [sorting, setSorting] = useState(false);
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
+  const [result, setResult] = useState<string[] | null>(null);
+  const [hold, setHold] = useState(false);
+  const [pins, setPins] = useState<Record<string, CardPlace>>({});
+  const [staleNote, setStaleNote] = useState(false);
+  const staleIds = useRef(new Set<string>());
+  const cardsRef = useRef(cards);
+  const resultRef = useRef(result);
+  const pinsRef = useRef(pins);
+  cardsRef.current = cards;
+  resultRef.current = result;
+  pinsRef.current = pins;
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
+  const { before, fresh, decided } = holdPlaces(groupCards(cards, result), cards, pins);
+  const shownGroups = () =>
+    holdPlaces(groupCards(cardsRef.current, resultRef.current), cardsRef.current, pinsRef.current);
+  useLayoutEffect(() => {
+    const sync = () => {
+      const open = new Set(openCardIds());
+      setPins((was) => {
+        const next = { ...was };
+        let drop = false;
+        for (const id of Object.keys(next)) if (!open.has(id)) {
+          delete next[id];
+          drop = true;
+        }
+        return drop ? next : was;
+      });
+      for (const id of [...staleIds.current]) if (!open.has(id)) staleIds.current.delete(id);
+      if (!staleIds.current.size) setStaleNote(false);
+      if (!changedCardForm()) setHold(false);
+    };
+    const stopSave = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+      const id = (form.closest("li") as HTMLElement | null)?.dataset.id;
+      if (!id || !staleIds.current.has(id)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setStaleNote(true);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("input", sync);
+    document.addEventListener("submit", stopSave, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("input", sync);
+      document.removeEventListener("submit", stopSave, true);
+    };
+  }, []);
+  function stopForOpenCard() {
+    const form = changedCardForm();
+    if (!form) {
+      setHold(false);
+      return false;
+    }
+    setHold(true);
+    showOpenCard(form);
+    return true;
+  }
   // Not through run(): it would say "Saved", and sorting saves nothing.
+  function trySort() {
+    if (stopForOpenCard()) return;
+    void sort();
+  }
   async function sort() {
+    setPins(pinsNow(shownGroups()));
+    setResult([]);
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<{ proposals: Proposal[]; later: string[] }>("capture", "split", {
+      const out = await callFlow<Found & { later: string[] }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
-      add(out.proposals);
-      setSorted({ ids: out.proposals.map((p) => p.id), later: out.later });
+      const held = pinsNow(shownGroups());
+      setPins(held);
+      for (const next of out.proposals) {
+        const was = cardsRef.current.find((p) => p.id === next.id);
+        if (was && held[next.id] && cardMovedOn(was, shownProposal(next))) staleIds.current.add(next.id);
+      }
+      add(out);
+      const ids = out.proposals.map((p) => p.id);
+      setResult(ids);
+      setSorted({ ids, later: out.later });
     } catch (error) {
       run(() => Promise.reject(error));
     } finally {
       setSorting(false);
     }
+  }
+  function acceptAll(ids: string[]) {
+    run(async () => {
+      for (const id of ids) {
+        const out = await callFlow<{ proposal: Proposal }>("capture", "proposals.accept", { id });
+        change(out.proposal);
+      }
+    });
   }
   function edit(next: string) {
     set(next);
@@ -181,16 +453,21 @@ export function Capture() {
                 1201 for emotional support.
               </p>
               <p>Your text stays here. It was not sent to the AI.</p>
+              {hold && <output>{holdSort}</output>}
             </div>
           ) : (
             !mock && (
-              <Button
-                className="primary"
-                disabled={!text.trim() || tooLong || sorting || !!sorted}
-                onClick={sort}
-              >
-                {sorting ? "Sorting…" : "Sort it for me"}
-              </Button>
+              <div className="capture-sort">
+                <Button
+                  className="primary"
+                  disabled={!text.trim() || tooLong || sorting || !!sorted}
+                  onClick={trySort}
+                >
+                  {sorting ? "Sorting…" : "Sort it for me"}
+                </Button>
+                {hold && <output>{holdSort}</output>}
+                {staleNote && <output>{staleSort}</output>}
+              </div>
             )
           )}
           <output>
@@ -227,7 +504,8 @@ export function Capture() {
             <Button
               className={mock ? "primary" : undefined}
               disabled={!text.trim() || sorting}
-              onClick={() =>
+              onClick={() => {
+                if (stopForOpenCard()) return;
                 propose(
                   text
                     .split(/\r?\n/)
@@ -238,8 +516,8 @@ export function Capture() {
                       title: sourceLine.trim(),
                       decision: "keep",
                     }))
-                )
-              }
+                );
+              }}
             >
               Review tasks
             </Button>
@@ -251,7 +529,17 @@ export function Capture() {
             <Button onClick={() => load()}>Try again</Button>
           </p>
         )}
-        <Cards cards={cards} change={change} />
+        {!!fresh.length && (
+          <Cards cards={fresh} change={change} notes={notes} hasBefore={!!before.length} accept={acceptAll} />
+        )}
+        <FromBefore cards={before} change={change} notes={notes} />
+        {!!decided.length && (
+          <section>
+            <h2>Earlier decisions</h2>
+            {decided.map((p) => <ProposalCard key={p.id} proposal={p} area="capture" onChange={change} />)}
+            {decided.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
+          </section>
+        )}
       </>
     );
   return (
