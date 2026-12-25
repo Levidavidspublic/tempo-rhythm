@@ -407,3 +407,60 @@ Needs me · None for this scope. Independent review remains with the lead.
 UNKNOWN · Full suite and full walk on this new head. The targeted probe deliberately did not revoke a session. No physical phone.
 
 DONE wave4/tempo-calendar-forms 6e3facc46589780c62610efb5389db139228fea9
+
+## Forms, round 2
+
+WALK · Goal 17, Calendar forms. Started on 56e2146 and merged proto/tempo-wave-20261223 (3b9fd4f) first, producing 0bc3560. The merge left Calendar, Workspace, Pages and the Calendar walk identical to 56e2146. The diff below uses that merge as the base to exclude the other wave changes.
+
+### What failed first
+
+The production Calendar walk with the new probes ran against the pre-fix app on 0bc3560. At 1280 and 390, SQL showed a saved New event, New block, Edit event and block length after Back, and a saved New event after Escape and cancelling the discard question. All five then prompted on Sign out. In each case the write reached the server before the response was held for four seconds. The two length follow-ups failed their saved-start assertions after a second Save. The baseline also changed the New event request ID across reload and omitted 15:05 from the shifted count. Save was clipped on a refused edit at 390. That failed visibility check left the edit on the shared tab and later draft assertions there also failed. The seven required cases each ran on their own tab. The baseline had separate screenshot and navigation timeouts at 1280 and a slow intercepted response on the lost-answer case.
+
+### Changes and evidence
+
+- D1, B3/B4. The Move and length sheet and task placement use the current row on every opening. Their live controls survive background completions. Neither writes a tab draft. The walk switches a 10:00 event to Edit, saves 13:00 to 14:00, reopens length and saves again. It also leaves via Open in Plan, moves the block to 14:00 in SQL and reopens. Both tests compare the form with the fresh start and 60 minutes and reread the saved start. Old time-only entries are discarded on Calendar load.
+- D2. Confirmed writes compare the submitted ID and words with the tab entry before checking editor ownership. Only a match is cleared. The existing editor guard still owns closing, focus and feedback. A separate delayed edit reads back the earlier words and checks that newer words remain in the editor and tab. The Sign out probe opens a copy of the tab, verifies the draft keys, sees the actual Sign out request without a dialog and intercepts it before session revocation.
+- D3/D4. New event stores the first create ID alongside its words. A failed create, reload and retry must send the same ID twice and yield exactly one SQL row. The edit keeps its original title and schedule for conflict review. A full read clears matching words and reports Saved. A late matching title-only edit accepts a concurrent move without rewriting the time. A different requested time still requires a matching saved time.
+- D5. The account's completed Calendar list, independent of the dates in view, clears drafts for missing events and announces removal once. The walk checks this across two reloads. A refused edit of a removed event still offers the open words for copying. There is no automatic conversion into a new event after leaving. Doing that safely would need a separate choice when a New event draft already occupies the day.
+- Lost acknowledgements of a length or placement are recognized by row ID or task link and exact interval. The walk retries each, checks Saved and counts the rows. B5 shifted counts show their own start on the button and still have separate hit areas. The phone event dates and times use two columns at 390. The refused edit check requires the entire Save button in the viewport. B1, B2, B6 and B7 retain their earlier coverage. No dependency, schema, registration or other screen changed.
+
+### Test results (cloud agent sandbox)
+
+Bun 1.3.9. One command at a time through /home/user/w/heavy. Code and walk commit `cda8267b5fbba26121381e2b885553cb4e0266cb`.
+
+| Command | Exit | Evidence |
+| --- | --- | --- |
+| `bun run lint` | 0 | All five tasks. The first run flagged an unnecessary fields dependency. The layout effect now depends on the draft entry itself. |
+| `bun run typecheck` | 0 | All five tasks. The time comparison now accepts the editor's row shape without requiring createdAt. |
+| `bun run scan:forbidden-tech` | 0 | No forbidden dependencies or imports |
+| `bun run scan:ram-only-audit` | 0 | 6 hard deletes against a baseline of 10 |
+| `bun run scan:design-tokens` | 0 | 2/18 arbitrary and 2/2 raw |
+| `bun run check:notices` | 0 | 84 documented |
+| `env -u CLAUDECODE bun test tests/unit/wave-calendar.test.tsx` | 0 | 8 passed, 50 assertions |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts` | 0 | 10 passed, 21 assertions |
+
+Combined walk command `TEMPO_WALK_AREAS=calendar,today bun scripts/tempo-walk.ts` used 3113, 55513, 47213 and 47214 with PostgreSQL 16. The first run exited 1 with 123 passes. The Sign out probe copied session storage during the backend's post-write account checks in three cases. The probe now runs the same empty-draft assertion on the original tab before opening its copy. No timeout or assertion changed. The second run exited 1 with all 58 Calendar steps green across 1280 and 390. Today at 1280 failed at scripts/walk/today.ts:638 rejecting a pending proposal before opening Plan. Four dependent steps could not run. That check passed at both widths on the first run. No Today change in this round.
+
+**Combined walk FAIL after three runs.** The third run on unchanged code exited 1 with 115 of 126 passes. All 50 Today steps passed, including the proposal rejection and its dependents. All 14 new leave/switch cases passed again. At 390 the earlier pending-move event step timed out on waitForResponse at calendar.ts:719, then the length step timed out in goto. Neither produced a screenshot. Nine further checks of shared tab draft state failed after the interrupted edit. The last was the draft-key assertion at calendar.ts:1197. This pattern is consistent with the interrupted event test leaving its editor dirty. The cause of the two timeouts is unknown. Every individual step passed on the same final code across runs two and three, with no single green combined run.
+
+The timeout-only retry used `TEMPO_WALK_AREAS=calendar`, the smallest filter the harness provides. Exit 1. Both timed-out 390 steps and the subsequent Today Sign out check passed. A different 1280 step, pending move preserves stale form, timed out waiting for the sheet to close at calendar.ts:762. It passed in both combined runs on this code. At 390 the isolated run then stopped advancing for six minutes after leave during event save. Both Leave block rows existed and the local database was idle. I stopped the stuck Chromium renderer and then that walk's browser. The harness recorded the unavailable screenshot and subsequent closed-browser failures. This interrupted run is not green. No timeout increased and no test removed, skipped or loosened.
+
+Train20 proof read again before reporting. The lead stopped the run for 56e2146 at 12:24 after the two review findings. Install, lint and typecheck had passed. No ci-c15da9ca5117e25a3d1e4a911acf9dce33a38f93 log directory was available. No further Calendar failure was listed there. Whole test and walk reserved for the checking machine.
+
+Code and walk diff from 0bc3560
+
+```text
+ apps/web/components/calendar/Planner.tsx    | 109 ++++++---
+ apps/web/components/calendar/Timeline.tsx   |  64 ++---
+ apps/web/components/calendar/useSchedule.ts |  12 +
+ apps/web/components/flow/Calendar.tsx       |  60 +++--
+ apps/web/components/flow/areas/calendar.css |  20 +-
+ scripts/walk/calendar.ts                    | 352 ++++++++++++++++++++++++++--
+ 6 files changed, 508 insertions(+), 109 deletions(-)
+```
+
+Done · WALK. Local code and browser coverage committed on the forms branch only. No pictures in the diff.
+Needs me · Combined walk remains red at the route's three-run limit. Independent verification on the checking machine is outstanding.
+UNKNOWN · One uninterrupted green combined run, whole suite and whole walk, physical device behavior and the cause of the browser stalls.
+
+STUCK wave4/tempo-calendar-forms combined walk did not finish green in three runs on the forms round
