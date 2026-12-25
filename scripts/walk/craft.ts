@@ -82,6 +82,11 @@ export const steps: AreaStep[] = [
             }
             await expect(page.locator(".page-head h1")).toHaveText(name);
             await page.locator(".content > fieldset").waitFor();
+            if (key === "rooms") {
+              // Wait for the room list and its links before leaving this client-side route.
+              await page.locator('[data-component="RoomList"] :is([data-component="RoomRows"], .tp-empty)').waitFor();
+              await page.waitForLoadState("networkidle");
+            }
             const count = await page.locator('[data-slot="card"] [data-slot="card"]').count();
             console.log("craft", width, theme, key, "nested cards", count);
             expect(count).toBe(0);
