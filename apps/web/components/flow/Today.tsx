@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Help } from "@/components/coach-crisis/Help";
+import { crisis, emergencyAnswer } from "@/lib/ai/dose";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
 import { AboutDay, BesideDate } from "@/components/today/MoodPick";
@@ -29,23 +31,27 @@ export async function askForStep(taskId: string, send = fetch): Promise<Step> {
 }
 
 /** The one open thing: its small step, Start and "I'm stuck". */
-function FirstStep({ taskId, saved, remember }: {
+function FirstStep({ taskId, title, saved, remember }: {
+  title: string;
   taskId: string;
   saved?: string | null;
   remember: (text: string) => void;
 }) {
   const { focus, setFocus, go, run, mock } = useFlow();
   const [step, show] = useState<Step>();
+  const [help, setHelp] = useState(false);
+  const [dismissed, dismiss] = useState<string>();
   const [asking, wait] = useState(false);
   const { firstStep, minutes } = step ?? {
-    firstStep: saved || "Open it and look at it. You can stop after that.",
+    firstStep: (emergencyAnswer(saved) ? null : saved) || "Open it and look at it. You can stop after that.",
     minutes: 2,
   };
   async function ask() {
+    if (crisis(title)) return setHelp(true);
     wait(true);
     try {
       const reply = await askForStep(taskId);
-      remember(reply.firstStep);
+      if (!emergencyAnswer(reply.firstStep)) remember(reply.firstStep);
       show(reply);
     } catch (error) {
       // Preserve the Workspace session and access error handling.
@@ -57,6 +63,21 @@ function FirstStep({ taskId, saved, remember }: {
     } finally {
       wait(false);
     }
+  }
+  const answer = step?.firstStep ?? (dismissed !== saved ? saved : null);
+  if (help || emergencyAnswer(answer)) {
+    return (
+      <Card className="day-start gap-3 px-4 py-3.5">
+        {!help && <p dir="auto">{answer}</p>}
+        <Help close={() => {
+          if (!help) {
+            dismiss(saved ?? undefined);
+            show(undefined);
+          }
+          setHelp(false);
+        }} />
+      </Card>
+    );
   }
   return (
     <Card className="day-start gap-3 px-4 py-3.5" aria-live="polite">
@@ -152,8 +173,8 @@ export function Today() {
 
   const first = state?.tasks[0];
   const target = first && rows.tasks.find((t) => t._id === first.id);
-  const step = (task: Pick<Task, "_id" | "checklist">) => (
-    <FirstStep key={day + task._id} taskId={task._id}
+  const step = (task: Pick<Task, "_id" | "title" | "checklist">) => (
+    <FirstStep key={day + task._id} taskId={task._id} title={task.title}
       remember={(text) => remember({ day, taskId: task._id, text })}
       saved={(hint?.day === day && hint.taskId === task._id && hint.text) || savedStep(state?.blocks, task._id) ||
         task.checklist?.find((s) => !s.completed)?.text} />
@@ -221,7 +242,7 @@ export function Today() {
       <div className="today-main today-small">
         {mood}
         <CoachSays resting={!first}>{word}</CoachSays>
-        {steps(first && step(target ?? { _id: first.id }))}
+        {steps(first && step(target ?? { _id: first.id, title: first.title }))}
         {(opens || arrived.length > 0) && (
           <div className="line today-waiting">
             {opens && (

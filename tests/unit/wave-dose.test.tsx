@@ -2,8 +2,7 @@
 // operation that the screen calls, and reads what would be on the screen or in the database.
 import { describe, expect, test } from "bun:test";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
-import { crisis } from "../../apps/web/components/flow/Coach";
-import { DOSE_NAMES } from "../../apps/web/lib/ai/dose";
+import { crisis, DOSE_NAMES } from "../../apps/web/lib/ai/dose";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -278,7 +277,8 @@ describe.serial("the other places", () => {
     });
   };
   test("help panel server answers", async () => {
-    for (const said of ["I want to die", "I took too many pills", "I swallowed the whole box", "לקחתי יותר מדי כדורים", "בלעתי קופסה שלמה", "too many tabs", "I missed my pill"]) {
+    const urgent = ["I took too many pills", "I swallowed the whole box", "לקחתי יותר מדי כדורים", "בלעתי קופסה שלמה"];
+    for (const said of [...urgent, "I want to die", "too many tabs", "I missed my pill"]) {
       const results = [
         (await ask(said, "Okay.")).text,
         (await stuck("", { title: said })).firstStep,
@@ -286,8 +286,8 @@ describe.serial("the other places", () => {
         (await room("Okay.", said)).at(-1),
         (await withModel('{"complete":true,"body":"Rest."}', () => mergeJob(fakeDb(), { ...work, goal: said }))).body,
       ];
-      const emergency = !["I want to die", "too many tabs", "I missed my pill"].includes(said);
-      for (const result of results) expect(!!result?.includes("101")).toBe(emergency);
+      expect(crisis(said)).toBe(urgent.includes(said) || said === "I want to die");
+      for (const result of results) expect(!!result?.includes("101")).toBe(urgent.includes(said));
     }
   });
   test("an agent in a room", async () => {

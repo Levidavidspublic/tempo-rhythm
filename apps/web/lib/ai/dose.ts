@@ -217,6 +217,17 @@ export function doseTalk(said: string, earlier: readonly string[] = []): DoseTal
   return named(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;
 }
 
+export function crisis(input: string, earlier: readonly string[] = []) {
+  return /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i.test(
+    input.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase()
+  ) || doseTalk(input, earlier) === "emergency";
+}
+
+/** A saved answer, including a capture note whose reason starts with the person's quote. */
+export function emergencyAnswer(text?: string | null, quoted = false) {
+  return LINES.emergency.some((line) => quoted ? text?.endsWith(line) : text?.trim() === line);
+}
+
 /** The fixed sentence, and the whole answer to such words. No model is asked. */
 export const doseSentence = (kind: "emergency" | "dose", said: string) => line(kind, said);
 export const doseReply = (kind: "emergency" | "dose", said: string) =>

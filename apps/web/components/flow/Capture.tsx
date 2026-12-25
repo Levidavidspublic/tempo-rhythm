@@ -3,7 +3,8 @@ import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
-import { crisis } from "./Personal";
+import { crisis } from "@/lib/ai/dose";
+import { Help, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, To, useFlow } from "./ui";
 
@@ -287,6 +288,7 @@ function Cards({
               </label>
             )}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            <ReplyHelp text={p.why} quoted />
           </li>
         ))}
       </ul>
@@ -315,6 +317,7 @@ function FromBefore({
             {notes[p.id] && <p>{notes[p.id]}</p>}
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            <ReplyHelp text={p.why} quoted />
           </li>
         ))}
       </ul>
@@ -374,6 +377,8 @@ export function Capture() {
   const staleIds = useRef(new Set<string>());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
+  const [help, setHelp] = useState<"typing" | "closed" | "send">("typing");
+  const box = useRef<HTMLTextAreaElement>(null);
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
   const [entryStart] = useState(() => cal.startOfDay(day));
@@ -450,6 +455,7 @@ export function Capture() {
   }
   // Not through run(): it would say "Saved", and sorting saves nothing.
   function trySort() {
+    if (worried) return setHelp("send");
     if (stopForOpenCard()) return;
     void sort();
   }
@@ -488,6 +494,7 @@ export function Capture() {
     });
   }
   function edit(next: string) {
+    setHelp("typing");
     set(next);
     setSorted(undefined);
   }
@@ -497,6 +504,7 @@ export function Capture() {
         <section className="capture">
           <p className="quiet">Everything. Any order. Fragments are fine.</p>
           <Area
+            ref={box}
             label="What’s on your mind?"
             rows={8}
             value={text}
@@ -509,17 +517,11 @@ export function Capture() {
               This is a lot at once. Sort the first part, then the rest. {MAX_TEXT} characters fit.
             </p>
           )}
-          {worried ? (
-            <div role="alert">
-              <h2>Help is available</h2>
-              <p>
-                If you are in danger or thinking of hurting yourself, contact your local emergency
-                number now. Reach out to someone you trust. In Israel, call 101 for an emergency or
-                1201 for emotional support.
-              </p>
+          {worried && help !== "closed" ? (
+            <Help close={() => { setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>
               {hold && <output>{holdSort}</output>}
-            </div>
+            </Help>
           ) : (
             !mock && (
               <div className="capture-sort">
@@ -612,7 +614,12 @@ export function Capture() {
         {!!decided.length && (
           <section>
             <h2>Earlier decisions</h2>
-            {decided.map((p) => <ProposalCard key={p.id} proposal={p} area="capture" onChange={change} />)}
+            {decided.map((p) => (
+              <div key={p.id}>
+                <ProposalCard proposal={p} area="capture" onChange={change} />
+                <ReplyHelp text={p.why} quoted />
+              </div>
+            ))}
             {decided.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
           </section>
         )}

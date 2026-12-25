@@ -7,6 +7,8 @@
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { Help, ReplyHelp } from "@/components/coach-crisis/Help";
+import { crisis } from "@/lib/ai/dose";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -284,6 +286,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
               {turn.content}
             </p>
+            {turn.role === "assistant" && <ReplyHelp text={turn.content} />}
             {turn.role === "assistant" && turn.artifact ? (
               <LazyArtifact artifact={turn.artifact} />
             ) : null}
@@ -676,11 +679,23 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setNotice(null);
   }, [busy, reset]);
 
-  const helping = help?.(input, () => setInput(""));
-  const blocked = !!helping;
+  // A phrase can end differently ("I took the whole box to the car"). Keep the
+  // caret in the composer during typing, then focus the phone on Send.
+  const [typing, setTyping] = useState(false);
+  const [dismissed, dismiss] = useState<string>();
+  const earlier = turns.slice(-20).filter((turn) => turn.role === "user").map((turn) => turn.content);
+  const worried = crisis(input, earlier);
+  const helping = worried && dismissed !== input
+    ? <Help typing={typing} close={() => dismiss(input)} clear={() => { dismiss(undefined); setInput(""); }} />
+    : help?.(input, () => setInput(""));
   const send = async () => {
     const text = input.trim();
-    if (!text || busy || blocked || practice || uploading || request.current) return;
+    if (worried) {
+      setTyping(false);
+      dismiss(undefined);
+      return;
+    }
+    if (!text || busy || helping || practice || uploading || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     session?.pending(stop);
@@ -819,6 +834,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         onModel={setModel}
         onIntensity={setIntensity}
         onInput={(value) => {
+          setTyping(Math.abs(value.length - input.length) === 1);
+          dismiss(undefined);
           setInput(value);
           setError(null);
           if (!busy) setPhase("");
@@ -828,7 +845,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         uploading={uploading}
         onUpload={(file) => void upload(file)}
         cards={!practice && cards?.({ opened, made })}
-        help={helping}
+        inlineHelp={typing ? helping : null}
+        help={typing ? null : helping}
       />
     );
 
@@ -872,6 +890,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           onModel={setModel}
           onIntensity={setIntensity}
           onInput={(text) => {
+            dismiss(undefined);
             setInput(text);
             if (error) setError(null);
           }}

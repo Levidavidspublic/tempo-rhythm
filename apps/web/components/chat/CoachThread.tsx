@@ -1,3 +1,4 @@
+import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
@@ -29,6 +30,7 @@ const effort = { fast: "Quick", think: "Think", super: "Think deeply" };
 export function CoachThread({
   coach,
   history,
+  inlineHelp,
   phase,
   announcement,
   limited,
@@ -38,6 +40,7 @@ export function CoachThread({
 }: UniversalChatViewProps & {
   coach: CoachTools;
   history: ReactNode;
+  inlineHelp?: ReactNode;
   onNew: () => void;
   phase: string;
   announcement: string;
@@ -228,6 +231,7 @@ export function CoachThread({
                 </p>
                 {turn.role === "assistant" && (
                   <>
+                    <ReplyHelp text={turn.content} />
                     {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     <div className="coach-used">
                       <span>
@@ -275,6 +279,7 @@ export function CoachThread({
         }}
       >
         <Textarea
+          id="coach-message"
           ref={box}
           aria-label="Message"
           dir="auto"
@@ -290,6 +295,7 @@ export function CoachThread({
             }
           }}
         />
+        {inlineHelp}
         <div className="coach-row">
           {!mock && (
             <Input
