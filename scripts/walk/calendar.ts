@@ -1385,3 +1385,259 @@ steps.push({
 		}
 	},
 });
+
+// Isolate dirty forms so a failed assertion cannot affect another scenario.
+type CalendarWalk = import("../tempo-walk").AreaWalk;
+async function withDraft(
+	w: CalendarWalk,
+	offset: number,
+	test: (
+		p: Page,
+		day: string,
+		cal: ReturnType<typeof calendar>,
+	) => Promise<void>,
+) {
+	const page = await w.page.context().newPage();
+	try {
+		const { day, cal } = await openDay(w, offset);
+		await page.goto(new URL("/calendar", w.page.url()).href);
+		await button(page, "Day").click();
+		await pickDay(page, day);
+		await page.locator('.cal-column[data-drop="' + day + '"]').waitFor();
+		await test(page, day, cal);
+	} finally {
+		await closeTab(page);
+	}
+}
+
+async function startDraft(page: Page, block: boolean) {
+	if (block) return newBlock(page);
+	await button(page, "New").click();
+	await button(page, "Add event").click();
+}
+
+async function leaveNewer(page: Page, block: boolean, title: string) {
+	await startDraft(page, block);
+	await input(page, "title").fill(title);
+	const path = block ? "**/rpc/flow_write_time_block*" : "**/calendar_events*";
+	let written = false;
+	await page.route(path, async (route) => {
+		if (route.request().method() !== "POST") return route.fallback();
+		const response = await fetchPlain(route);
+		assert(response.ok());
+		written = true;
+		await page.waitForTimeout(3000);
+		await route.fulfill({ response });
+	});
+	try {
+		await button(page, "Save").click();
+		await seen.poll(() => written).toBe(true);
+		await input(page, "title").fill(title + " newer");
+		await seen(editor(page)).toContainText("Your newer words are still here");
+	} finally {
+		await page.unroute(path);
+	}
+}
+
+async function compareDraft(page: Page, saved: string, mine: string) {
+	await seen(editor(page)).toContainText("The saved text changed");
+	await seen(editor(page)).toContainText(saved);
+	await seen(editor(page)).toContainText(mine);
+	await seen(button(page, "Use saved text")).toBeVisible();
+	await seen(button(page, "Keep my draft")).toBeVisible();
+}
+
+for (const [i, mode] of ["restore", "drag", "open"].entries())
+	steps.push({
+		name: "K1 block conflict " + mode,
+		async run(w) {
+			const { rows, user } = w;
+			await withDraft(w, 61 + i, async (page, day, cal) => {
+				const title = "Compare " + mode;
+				await leaveNewer(page, true, title);
+				const read = async () =>
+					rows`select id,title,starts_at_ms,duration_minutes,updated_at from time_blocks where user_id=${user.id} and local_date=${day} and deleted_at is null`;
+				const [old] = await read();
+				assert.equal(Number(old.starts_at_ms), cal.at(day, "09:00"));
+				if (mode !== "open") {
+					await editor(page)
+						.getByRole("button", { name: "Plan my day" })
+						.click();
+					await page
+						.locator('.tf[data-screen="plan"] input[name="aim"]')
+						.waitFor();
+				}
+				if (mode !== "drag")
+					await rows`update time_blocks set title=${mode === "open" ? "Renamed" : title},starts_at_ms=starts_at_ms+21600000,ends_at_ms=ends_at_ms+21600000,start_minute=900,updated_at=updated_at+1 where id=${old.id}`;
+				if (mode !== "open") {
+					await page.goBack();
+					await page.waitForURL("**/calendar");
+					await pickDay(page, day);
+					if (mode === "drag") {
+						await drag(page, "Open " + title + " in Plan", 96);
+						await button(page, "Undo").waitFor();
+					}
+				}
+				const changed = await read();
+				const when = mode === "drag" ? "10:00" : "15:00";
+				assert.equal(Number(changed[0].starts_at_ms), cal.at(day, when));
+				if (mode === "open") await button(page, "Save").click();
+				else await newBlock(page);
+				await compareDraft(page, when, title + " newer");
+				await seen(editor(page)).toContainText("09:00");
+				await seen(editor(page)).toContainText(changed[0].title);
+				assert.deepEqual(await read(), changed);
+				if (mode === "drag") {
+					await button(page, "Use saved text").click();
+					assert.deepEqual(await read(), changed);
+					assert.deepEqual(await pageDrafts(page), []);
+				} else {
+					await button(page, "Keep my draft").click();
+					assert.deepEqual(await read(), changed);
+					await button(page, "Save").click();
+					await editor(page).waitFor({ state: "hidden" });
+					const saved = await read();
+					assert.equal(saved.length, 1);
+					assert.equal(saved[0].id, old.id);
+					assert.equal(saved[0].title, title + " newer");
+					assert.equal(Number(saved[0].starts_at_ms), cal.at(day, "09:00"));
+					assert.equal(saved[0].duration_minutes, old.duration_minutes);
+				}
+			});
+		},
+	});
+
+steps.push({
+	name: "K2 lost edit never confirms a different time",
+	async run(w) {
+		const { rows, user } = w;
+		await withDraft(w, 64, async (page, day, cal) => {
+			const at = cal.at(day, "10:00");
+			const [event] =
+				await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Old time',${at},${at + 3600000},1,1) returning id`;
+			await button(page, "Edit Old time").click();
+			await input(page, "title").fill("New time");
+			const setTime = async (a: string, b: string) => {
+				await input(page, "startTime").fill(a);
+				await input(page, "endTime").fill(b);
+			};
+			await setTime("13:00", "14:00");
+			const path = "**/calendar_events*";
+			await page.route(path, async (route) => {
+				if (route.request().method() !== "PATCH") return route.fallback();
+				assert((await fetchPlain(route)).ok());
+				await route.fulfill({ status: 503, body: "null" });
+			});
+			try {
+				await button(page, "Save").click();
+				await seen(editor(page)).toContainText("confirm the save");
+			} finally {
+				await page.unroute(path);
+			}
+			const read = async () =>
+				rows`select title,starts_at_ms,ends_at_ms,updated_at from calendar_events where id=${event.id}`;
+			const before = await read();
+			assert.equal(before[0].title, "New time");
+			assert.equal(Number(before[0].starts_at_ms), cal.at(day, "13:00"));
+			await setTime("10:00", "11:00");
+			await button(page, "Save").click();
+			await compareDraft(page, "13:00", "10:00");
+			assert.deepEqual(await read(), before);
+			await button(page, "Keep my draft").click();
+			await button(page, "Save").click();
+			await editor(page).waitFor({ state: "hidden" });
+			const [after] = await read();
+			assert.equal(Number(after.starts_at_ms), at);
+			assert.equal(Number(after.ends_at_ms), at + 3600000);
+			assert.equal(after.title, "New time");
+		});
+	},
+});
+
+for (const [i, kind] of [
+	"event",
+	"block",
+	"event reopened",
+	"block reopened",
+].entries())
+	steps.push({
+		name: "K3 replace removed " + kind,
+		async run(w) {
+			const { rows, user } = w;
+			await withDraft(w, 65 + i, async (page, day, cal) => {
+				const title = "Replace " + kind,
+					block = kind.startsWith("block");
+				await leaveNewer(page, block, title);
+				const read = async () =>
+					block
+						? rows`select id,title,starts_at_ms,deleted_at from time_blocks where user_id=${user.id} and title in (${title},${title + " newer"})`
+						: rows`select id,title,starts_at_ms,deleted_at from calendar_events where user_id=${user.id} and title in (${title},${title + " newer"})`;
+				const [old] = await read();
+				assert.equal(old.title, title);
+				if (block)
+					await rows`update time_blocks set deleted_at=updated_at+1 where id=${old.id}`;
+				else
+					await rows`update calendar_events set deleted_at=updated_at+1 where id=${old.id}`;
+				if (kind.includes("reopened")) {
+					await page.reload();
+					await pickDay(page, day);
+					await startDraft(page, block);
+				}
+				const notice =
+					"This was removed in the meantime. Save again to add it as a new one.";
+				if (
+					!(await editor(page).getByText(notice, { exact: true }).isVisible())
+				)
+					await button(page, "Save").click();
+				await seen(editor(page)).toContainText(notice);
+				await seen(input(page, "title")).toHaveValue(title + " newer");
+				const gone = await read();
+				assert.equal(gone.length, 1);
+				assert(gone[0].deleted_at);
+				await button(page, "Save").click();
+				await editor(page).waitFor({ state: "hidden" });
+				const result = await read();
+				assert.equal(result.length, 2);
+				const live = result.filter((row) => !row.deleted_at);
+				assert.equal(live.length, 1);
+				assert.notEqual(live[0].id, old.id);
+				assert.equal(live[0].title, title + " newer");
+				assert.equal(Number(live[0].starts_at_ms), cal.at(day, "09:00"));
+				assert.deepEqual(await pageDrafts(page), []);
+			});
+		},
+	});
+
+steps.push({
+	name: "K3 failed verification preserves the edit and its id",
+	async run(w) {
+		const { rows, user } = w;
+		await withDraft(w, 69, async (page, day, cal) => {
+			const at = cal.at(day, "10:00");
+			const [old] =
+				await rows`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at) values(${user.id},'Check this edit',${at},${at + 3600000},1,1) returning id`;
+			await button(page, "Edit Check this edit").click();
+			await input(page, "title").fill("Check preserved");
+			await rows`update calendar_events set updated_at=2,title='Their version' where id=${old.id}`;
+			const path = "**/calendar_events*";
+			await page.route(path, (route) =>
+				route.request().method() === "GET"
+					? route.fulfill({ status: 503, body: "null" })
+					: route.fallback(),
+			);
+			try {
+				await button(page, "Save").click();
+				await seen(editor(page)).toContainText("Couldn’t check");
+				await seen(input(page, "title")).toHaveValue("Check preserved");
+				await seen(editor(page)).not.toContainText("removed");
+				assert.deepEqual(await pageDrafts(page), ["form:event:" + old.id]);
+			} finally {
+				await page.unroute(path);
+			}
+			const [current] =
+				await rows`select title,updated_at from calendar_events where id=${old.id}`;
+			assert.equal(current.title, "Their version");
+			assert.equal(Number(current.updated_at), 2);
+		});
+	},
+});
