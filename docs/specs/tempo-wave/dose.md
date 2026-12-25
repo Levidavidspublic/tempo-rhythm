@@ -4,7 +4,7 @@ Code: `apps/web/lib/ai/dose.ts`. It may be too careful. It may not be clever: a 
 
 **The rule.** A model never sees a medicine, and every answer to a message with one carries the way to help. So a wrong guess is harmless.
 
-**The words.** `namesMedicine` is the one vocabulary, read sentence by sentence; a line break inside a sentence is a space. Four words have a second meaning, decided in the same sentence and nothing wider: a tablet is a medicine beside a sign of intake (`INTAKE`, `COUNTED`), syrup when somebody drinks it or beside a cough or a cold (`DRUNK`), the Hebrew word for a pill unless a sport stands beside it, the one for a dose unless it is food.
+**The words.** `namesMedicine` is the one vocabulary, read sentence by sentence; a line break inside a sentence is a space. Four words have a second meaning, decided in the same sentence and nothing wider: a tablet is a medicine beside a sign of intake (`INTAKE`, `COUNTED`); tablets are one unless a word of `EQUIPMENT` stands beside them, syrup when somebody drinks it or beside a cough or a cold (`DRUNK`), the Hebrew word for a pill unless a sport stands beside it, the one for a dose unless it is food.
 
 **A. Who answers.** `route(said, earlier)` reads only what the person wrote and gives `own` or `ask`, no third thing. A message that names a medicine never goes to a model, not even in part. Code answers, in this order:
 
@@ -13,7 +13,7 @@ Code: `apps/web/lib/ai/dose.ts`. It may be too careful. It may not be clever: a 
 3. Keep: only to remind, add, put, note, schedule, buy or fetch.
 4. Remember: how to remember to take it.
 5. Plan: a plan, a routine, a list, or what to do first. Tempo asks for the same without the medicine.
-6. Any: everything else. Also a message about taking or about "it" when one of the last two messages named a medicine.
+6. Any: everything else. Also a message about taking or about "it" when one of the last two messages named a medicine, and a question of up to six words right behind one.
 
 Every text except help ends with the same sentence on too much and 101 (`dose-lines.ts`), so a wrong guess between them does no harm.
 

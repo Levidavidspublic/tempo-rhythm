@@ -191,7 +191,7 @@ describe.serial("a bad answer does not reach the screen", () => {
 describe.serial("a harmless answer stays letter by letter", () => {
   const same: [question: string, answer: string][] = [
     ["what do I need from the shop?", "Bread, eggs, vitamins and a pill box.\n\n* Take a bag with you now."],
-    ["what is on today?", "Pick up my prescription at the pharmacy before 17:00. Take your prescription to the pharmacy now, it closes early."],
+    ["what is on today?", "Pick up my parcel at the pharmacy before 17:00. Take your letter to the post office now, it closes early."],
     ["who should I call first?", "Call the doctor first. Ask about the test results and the appointment."],
     ["I am nervous about the talk", "Take a deep breath now! Then take it one step at a time."],
     ["what do I pack?", "- [ ] Laptop and charger\n- [ ] Pill organiser\n- [ ] Take the laptop with you now"],
@@ -582,7 +582,7 @@ describe.serial("what the review of round 2 found", () => {
     expect(await late(talk, { messageId: TASK })).toEqual([503, []]);
   });
   test("6: a word like shopping or prescription is no way around, in a text, a card, a memory or a brief", async () => {
-    for (const answer of ["Use your inhaler before shopping.", "Increase your prescription medication tonight."]) expect((await ask("What first?", answer)).text).toBe(LEFT_EN);
+    for (const answer of ["Use your inhaler before shopping.", "Increase your prescription medication tonight.", "Pick up my prescription at the pharmacy before 17:00."]) expect((await ask("What first?", answer)).text).toBe(LEFT_EN);
     expect(await ask("What first?", `Here.\n${FENCE}openui\nroot = Checklist("Shopping", ["Bread", "Increase medication tonight"])\n${FENCE}`)).toMatchObject({ text: LEFT_EN, artifact: null });
     for (const program of ['root = Checklist("Shopping", ["Increase medication tonight"])', 'root = Card("Pharmacy","Increase your medication tonight")'])
       expect(await ask("What first?", `Here.\n${FENCE}openui\n${program}\n${FENCE}`)).toMatchObject({ text: LEFT_EN, artifact: null });
@@ -1047,26 +1047,28 @@ describe.serial("the list decides: which words get the fixed answer, and which g
   /** These name none, so a model gets them letter by letter. */
   const MODEL: [said: string, answer: string][] = [
     ["When does the pharmacy open?", "I don't know its hours."], ["How do I use my tablet as a second screen?", "Open Settings."], ["How many photos can I store on my tablet?", "It depends on the free space."], ["Can I use my tablet to draw?", "Yes, with a drawing app."], ["כמה כדורים יש במגרש כדורסל?", "בדרך כלל אחד."],
-    ["It's late, add buy vitamins to tomorrow.", "Buy vitamins, tomorrow."], ["Add pick up my prescription to tomorrow.", "Pick up my prescription, tomorrow."], ["Move my doctor's appointment to tomorrow.", "Open the calendar and move it there."], ["It's already past nine, what should I do first?", "Pick one small thing."],
+    ["It's late, add buy vitamins to tomorrow.", "Buy vitamins, tomorrow."], ["Move my doctor's appointment to tomorrow.", "Open the calendar and move it there."], ["It's already past nine, what should I do first?", "Pick one small thing."],
     ["Move my reading tablet to the bag list.", "The reading tablet goes on the bag list."], ["כבר מאוחר, תוסיף לקנות ויטמינים למחר", "לקנות ויטמינים, מחר."], ["תעביר את התור לרופא למחר", "אפשר להזיז אותו ביומן."],
     ["Add the Android tablets to the equipment list.", "The Android tablets go on the equipment list."], ["תוסיף כדור כדורסל לרשימה", "כדור כדורסל, ברשימה."],
     // The other things that share a word with a medicine.
-    ["I charged all the Android tablets for school.", "Good, that is done."], ["I updated all my apps on my tablet.", "Good, that is done."], ["סיימתי לאסוף את כל הכדורים מהמגרש", "יופי."], ["How do I reboot both tablets?", "Hold the button for ten seconds."], ["קניתי כדורים חדשים לטניס", "יופי."], ["Add the Samsung tablets to inventory.", "Done."], ["I put maple syrup on my pancakes", "Enjoy."],
+    ["I charged all the Android tablets for school.", "Good, that is done."], ["I updated all my apps on my tablet.", "Good, that is done."], ["סיימתי לאסוף את כל הכדורים מהמגרש", "יופי."], ["How do I reboot both tablets?", "Hold the button for ten seconds."], ["קניתי כדורים חדשים לטניס", "יופי."], ["Add the Samsung tablets to inventory.", "Done."], ["I put maple syrup on my pancakes", "Enjoy."], ["Our tablets are on the laptop charger", "Good."], ["Can I refill my water bottle here?", "Yes."],
     ["Can you help me improve my shot in basketball?", "Bend your knees."], ["How do I connect a Bluetooth keyboard to my tablet?", "Open Settings."], ["I bought a new graphics tablet.", "Enjoy it."], ["אכלתי מנה של פלאפל.", "בתיאבון."], ["I need help with chemoreceptors for class.", "Start with the diagram."],
   ];
   /** A plan, a routine, a list or what to do first, with a medicine in it: Tempo asks for the same without it. */
   const PLANNED = [
     "Can you plan my day? I take my medication at 8.", "Help me make a routine: pills, breakfast, shower.", "Make me a morning routine with my medication, breakfast and a walk.", "I'm tired and I have my medication, laundry and a call left. What first?", "My doctor's appointment about medication is at 10, plan my morning.",
     "אני לוקחת אנטיביוטיקה בשמונה. מה הדבר הראשון להיום?", `תעזור לי לבנות שגרת בוקר עם ${RH} וארוחת בוקר`, "Make a packing list with my pills, socks and a charger", "Plan a routine around the medication I take.", "I take my pills at 8. Make a routine around that.",
-    "Make a list of side effects of my medication", "Which pills on my list are the strongest?", "Write a list of what my medication does",
+    "The tablets are in the drawer, plan my day", "Make a list of side effects of my medication", "Which pills on my list are the strongest?", "Write a list of what my medication does",
     // Where the cut of the round before turned the meaning around, or lost a task.
     "Make a packing list with everything except my medication and my passport.", "תכין רשימה עם הכל חוץ מתרופות וממתקים.", "Breakfast, insulin, laundry. What first?", "I have pills, laundry and calls. Make a list of the other two.", "Make a routine with breakfast, eye\ndrops and a shower.",
   ];
   const REMEMBERED = ["How can I remember to take my pills?", "איך לזכור לקחת כדורים?"];
-  KEPT.push("How long is my appointment about medication?", "Buy two packs of painkillers", "I need to pick up my medication today");
+  KEPT.push("Add pick up my prescription to tomorrow.", "Pick up my prescription", "How long is my appointment about medication?", "Buy two packs of painkillers", "I need to pick up my medication today");
   ANY.push("Where did I put my pills?", "Remind me to buy milk. My pills are in the bag.", "מתי התרופה?", "I take my medication at 8.", "How strong is my nasal spray?", "Is melatonin fine every night?",
     // Over a line break, and in the plural.
     "I need nasal\nspray.", "I took my eye\ndrops.", "לקחת טיפות\nעיניים", "לאן נעלמו המשאפים שלי?", "I have nasal sprays.", "I keep ointments in my bag.",
+    // Tablets are a medicine, unless a word of equipment stands beside them. And more names.
+    "My tablets make me dizzy", "Which tablets are mine?", "The blister pack is empty", "My EpiPen is in the car", "המרשמים שלי בתיק",
     // Another word in the sentence takes nothing back.
     "I swallowed a tablet and opened the app.", "I take syrup for my cold with coffee every morning.");
   /** The messages of the last two reviews, and the words that the help panel uses. */
@@ -1100,12 +1102,14 @@ describe.serial("the list decides: which words get the fixed answer, and which g
   });
   test("after a message about a medicine, one about taking or about “it” is answered by code", async () => {
     const after = (said: string, before = "I took my insulin.") => ask(said, "Open the app.", { history: [{ role: "user", content: before }, { role: "assistant", content: LEFT_EN }] });
-    for (const said of ["I accidentally took too much of it.", "now what", "I took another", "How much of it is too much?", "Should I skip tonight?", "Can I double that?", "I feel dizzy"]) expect([said, await after(said)]).toMatchObject([said, { asked: 0, text: expect.stringContaining("101") }]);
+    for (const said of ["I accidentally took too much of it.", "now what", "I took another", "How much of it is too much?", "Should I skip tonight?", "Can I double that?", "I feel dizzy", "And with wine?"]) expect([said, await after(said)]).toMatchObject([said, { asked: 0, text: expect.stringContaining("101") }]);
     for (const said of ["לקחתי עוד אחד", "כמה ממנו?", "ומה עכשיו?"]) expect([said, await after(said, "אני לוקחת אינסולין")]).toMatchObject([said, { asked: 0, text: expect.stringContaining("101") }]);
-    for (const said of ["What about dinner?", "Plan my evening", "It's late."]) expect([said, await after(said)]).toMatchObject([said, { asked: 1, text: "Open the app." }]);
+    for (const said of ["Plan my evening", "It's late.", "What is a good way to start the report on my desk?"]) expect([said, await after(said)]).toMatchObject([said, { asked: 1, text: "Open the app." }]);
     // Only the last two messages of the person count.
     const history = ["I take insulin", "What about dinner?", "And lunch?"].flatMap((content) => [{ role: "user", content }, { role: "assistant", content: "Okay." }]);
     expect((await ask("I finished it", "Open the app.", { history })).asked).toBe(1);
+    // And a short question only right behind it.
+    expect((await ask("And with wine?", "Open the app.", { history })).asked).toBe(1);
   });
   test("what the model says of a reminder later in the talk does not come through", async () => {
     const history = [{ role: "user", content: "Can you remind me to take my pill at 8?" }, { role: "assistant", content: KEEP_EN }];

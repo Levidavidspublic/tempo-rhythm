@@ -17,7 +17,7 @@ export function stampDose(messages: ChatMessage[]): ChatMessage[] {
 const words = (en: string, he: string) => new RegExp(`\\b(?:${en})\\b|(?<!\\p{L})[ושהבלכמ]{0,3}(?:${he})(?!\\p{L})`, "u");
 /** In no test. */
 export const DOSE_NAMES = "ritalin concerta adderall vyvanse elvanse strattera focalin medikinet aspirin paracetamol tylenol advil ריטלין קונצרטה ויואנס אטנט אדרל סטרטרה אקמול אדוויל נורופן".split(" ");
-const [SURE_EN, SURE_HE] = [`\\d+ ?mc?g|medications?|medicines?|meds?|pills?|capsules?|doses?|dosages?|overdos\\w*|antibiotics?|painkillers?|antidepressants?|inhalers?|insulin|chemo(?:therapy)?|injections?|melatonin|prozac|zoloft|xanax|nurofen|nasal sprays?|eye drops|birth control|contraceptives?|steroids?|statins?|ointments?|(?:flu|allergy|insulin|booster) shots?|(?:get|gets|got|getting|had) (?:my|a|the|his|her) shots?|\\w+(?:phenidate|amphetamine|amfetamine|oxetine|azepam|prazole|cillin|triptan|profen|traline|citalopram)|(?:${DOSE_NAMES.slice(0, 12).join("|")})s?`, `תרופ(?:ה|ות|ת|תי|תך|ותיי|ותיך)|גלול(?:ה|ות|ת)|טבלי(?:ה|ות|יה|יות|ית)|קפסול(?:ה|ות|ת)|זריק(?:ה|ות|ת)|מינון|מינונים|אנטיביוטיקה|אינסולין|משאף|משאפים|משכך|משככי|מלטונין|טיפות (?:אף|עיניים)|משחה|מנת יתר|${DOSE_NAMES.slice(12).join("|")}`];
+const [SURE_EN, SURE_HE] = [`\\d+ ?mc?g|medications?|medicines?|meds?|pills?|capsules?|doses?|dosages?|overdos\\w*|antibiotics?|painkillers?|antidepressants?|inhalers?|insulin|chemo(?:therapy)?|injections?|prescriptions?|refills?(?! (?:my|the|an?|your|our)\\b)|blisters?(?: packs?)?|epi-?pens?|melatonin|prozac|zoloft|xanax|nurofen|nasal sprays?|eye drops|birth control|contraceptives?|steroids?|statins?|ointments?|(?:flu|allergy|insulin|booster) shots?|(?:get|gets|got|getting|had) (?:my|a|the|his|her) shots?|\\w+(?:phenidate|amphetamine|amfetamine|oxetine|azepam|prazole|cillin|triptan|profen|traline|citalopram)|(?:${DOSE_NAMES.slice(0, 12).join("|")})s?`, `תרופ(?:ה|ות|ת|תי|תך|ותיי|ותיך)|גלול(?:ה|ות|ת)|טבלי(?:ה|ות|יה|יות|ית)|קפסול(?:ה|ות|ת)|זריק(?:ה|ות|ת)|מינון|מינונים|אנטיביוטיקה|אינסולין|משאף|משאפים|משכך|משככי|מרשם|מרשמים|מלטונין|טיפות (?:אף|עיניים)|משחה|מנת יתר|${DOSE_NAMES.slice(12).join("|")}`];
 const [MED_EN, MED_HE] = [`tablets?|syrups?|${SURE_EN}`, `כדור(?:ים|י)?|סירופ(?:ים)?|${SURE_HE}`];
 const MEDICINE = words(SURE_EN, SURE_HE);
 const BOX = /\b(?:pill|medicine|tablet)[ -]?(?:box|organi[sz]er|case)(?:es|s)?\b|(?<!\p{L})ה?קופס(?:ה|ת|אות) (?:ל|ה)?(?:תרופות|כדורים)(?!\p{L})|\bbitter pill\b|\bdose of (?:courage|reality|humou?r|luck|fun)\b/gu;
@@ -45,13 +45,14 @@ const readings = (text: string) => (/[*_~#`]/.test(text) ? [plain(text), plain(t
 const INTAKE = words("tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|mg|doctor|pharmacy|prescription", "(?:תי?)?קחי?|קחו|לקחתי?|לקח(?:ה|נו)?|בלע\\p{L}*|ליטול|לבלוע|נטל\\p{L}*|נוטלת?|לוקחת?|מינון|כמות|רופאה?|מרשם");
 const COUNTED = /(?=.*\b(?:\d+|an?|one|two|three|four|half) tablet).*\b(?:before bed|bedtime|a day|daily|every|each|after|food|water|night|morning)\b|get to my/;
 const DRUNK = words("tak(?:e|es|en|ing)|took|dr[aiu]nk\\w*|spoon\\w*|swallow\\w*|cough|cold|flu|dose|ml", "לקחת|לקח\\p{L}*|לשתות|ש(?:ות|ת)\\p{L}*|כפית?|שיעול|צינון|שפעת|נגד");
+const EQUIPMENT = /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|\b(?:screen|app|pen|device|photo|battery|dishwasher)s?\b|\b(?:charg|reboot|restart|updat|drawing|download|install)/;
 const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק|משחק|לשחק|טניס|הארץ|עגול/;
 const FOOD = /אכל|לאכול|אוכל|פלאפל|מסעדה|מנה (?:ראשונה|עיקרית)/;
 const AMOUNT = /(?<!\p{L})(?:mg|mcg|milligrams?|ml|millilit(?:er|re)s?|(?:\d+|one|two|three|four|five|six|ten|a few) drops|מ["'״]{1,2}[גל]|מיליגרם|מיליליטר|(?:\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\p{L})|\d(?:mg|mcg|ml)\b/u;
 /** One sentence. A tablet is also a computer, syrup is also food, and the Hebrew words for a pill and a dose a ball and a dish. */
 const names = (sentence: string) => {
   const t = sentence.replace(BOX, "box");
-  return MEDICINE.test(t) || (/\btablets?\b/.test(t) && (INTAKE.test(t) || COUNTED.test(t))) || (/\bsyrups?\b|סירופ/.test(t) && DRUNK.test(t)) ||
+  return MEDICINE.test(t) || (/\btablets?\b/.test(t) && (INTAKE.test(t) || COUNTED.test(t) || (/\btablets\b/.test(t) && !EQUIPMENT.test(t)))) || (/\bsyrups?\b|סירופ/.test(t) && DRUNK.test(t)) ||
     (/כדור(?:ים|י)?(?!\p{L})/u.test(t) && (!SPORT.test(t) || INTAKE.test(t))) || (DISH.test(t) && !FOOD.test(t) && (VERB.test(t) || TOOK.test(t) || NOT_AS_PLANNED.test(t)));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
@@ -129,7 +130,7 @@ export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: s
 export function route(said: string, earlier: readonly string[] = []): Route {
   const kind = doseTalk(said, earlier);
   if (kind) return { own: doseReply(kind, said) };
-  if (!namesMedicine(said)) return earlier.slice(-2).some(namesMedicine) && (OF_IT.test(plain(said)) || ILL.test(plain(said))) ? { own: leaveMedicine(said) } : { ask: said };
+  if (!namesMedicine(said)) return earlier.slice(-2).some(namesMedicine) && (OF_IT.test(plain(said)) || ILL.test(plain(said)) || (/\?\s*$/.test(said) && length(plain(said)) <= 6 && namesMedicine(earlier.at(-1) ?? ""))) ? { own: leaveMedicine(said) } : { ask: said };
   const parts = plainParts(said);
   if (keeps(parts)) return { own: line("keep", said) };
   if (parts.some((t) => REMEMBERS.test(t) && names(t))) return { own: line("remember", said) };
