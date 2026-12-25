@@ -408,7 +408,8 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
         Skip to content
       </a>
       {!needsIntro && <Rail {...nav} counts={counts} find={() => open("find")} />}
-      <ResizablePanelGroup className="workspace-panes">
+      {/* Overlapping phone panes have no resize target. A hidden separator still captures pointerdown. */}
+      <ResizablePanelGroup className="workspace-panes" disabled={narrow || panel !== "open"}>
         <ResizablePanel id="workspace-page" minSize="43%">
           <main>
             <TopBar
