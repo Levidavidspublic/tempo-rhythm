@@ -1,6 +1,6 @@
 # Self area, goal 16 half A: results
 
-status: ready for review, attempt 2 of 3. Fix round 1 is at the end. What follows first is attempt 1, as it was. The builder does not mark this work as passed. A reviewer does.
+status: ready for review after fix round 2, which is at the end. What follows first is attempt 1, as it was. The builder does not mark this work as passed. A reviewer does.
 branch: wave3/tempo-self  base: bdfde2e  code: 4c1c20d (the commit with this file follows it)
 
 A person brings in their memories, words, rules and skills on one screen, and "Plan my day with me" makes day cards that follow them. **It ran only with the pretend model. How well a real model follows the facts is UNKNOWN**, and that is half A's own gate.
@@ -195,3 +195,63 @@ Saved rows were read back in the walk for M1, M2 and M3. M3 there uses the prete
 - My test database held the short queue's lock for about five minutes at about 21:53. Short checks of other trees waited, nothing failed. The script is fixed.
 - The test command leaves its pictures in `work/`. They are not committed.
 - UNKNOWN as before: a real model, a real drop of files, a screen reader.
+
+# Fix round 2 (the last)
+
+After the second review, FAIL 1 at 02b35dc. Merged first, without conflicts: `proto/tempo-wave-20261223` 910b0b0. The builder does not mark this as passed.
+
+| | What was wrong | What holds now | Proof |
+|---|---|---|---|
+| F1 | With more than 2,000 lines, the lines that were here already were thrown away, so the second import never claimed the shared fact | They stay, ticked, and are saved with the import. Only new lines count toward the 2,000. More than 200 known lines become one sentence with a "Show them" button | SQL case through the screen's own functions: the reviewer's lists, the shared line first and last, both undo orders, a line without a tick. Unit: 1,999, 2,000 and 2,001 new lines. Walk "one fact of a small and a very long list": 2,001 live facts with "Morning at dock" |
+| F2 | "Only the first 2,000 new lines are shown" also came for repeated lines | It comes only when new lines wait. Back and Discard take it away | Unit and walk |
+
+**The server has no limit on the lines of one import.** It takes 200 in one request and refuses more. The screen sends as many requests as the list needs, under one import id.
+
+## The same mistake elsewhere
+
+Fixed, each with a unit test that was red:
+- **Skills beside a ZIP:** a pasted skill, or one chosen as its own file, was dropped without a word when a ZIP of skill folders was there too. Only notes inside that ZIP are left out now.
+- **Skills behind a long list** could be cut with it. They are never cut now.
+- **Lines between two `---` rules** at the start of a text were taken for the top part of a file and dropped. That now needs a "name:" line.
+- **Lines that are too long** took places among the 2,000. They can't be saved, so they no longer count.
+- **A live fact could lose its tick** when the same wording was once forgotten. Then it was not claimed either.
+
+Looked at and left: the ZIP and file limits and the 4,000 characters all refuse in words. Words and rules go through the same list as memories.
+
+## What to know
+
+- **One new index on `public.memories`**: `self_memory_text`, in 20261225170500, dropped by its undo. Each saved line used to look through all of the person's memories. Measured with 600 lines: known ones 3.0 s before and 0.2 s now, new ones 2.0 s before and 0.5 s now.
+- Someone who pastes the same 5,000 lines again for the rest claims the first 2,000 a second time. To take everything back they undo both imports. That follows from "belongs to both".
+- "Earlier imports" shows the newest 20. Older ones come into view when newer ones are undone. Not changed.
+- If the person leaves the screen while a cut list is open and comes back, the list is still there, but the sentence about the rest is not. Not changed: it needs `App.tsx`, which is not in my files.
+- The first commit of this round moves the old cut into a function, unchanged, with the red tests. The fix is the second commit.
+- **Opening the import screen takes about 8 s for someone with about 2,200 memories.** The shared list reader (`packages/utils/src/tempo-backend.ts`) fetches 100 rows at a time, one request after the other. It is not in my files and is not changed.
+
+## Checks of round 2
+
+Code: b29fea5. All through `/home/user/w/heavy`, Bun 1.3.9. The rows marked 335c203 ran before two last commits that change only `scripts/walk/self.ts`.
+
+| Command | At | Exit | Result |
+|---|---|---:|---|
+| the new tests, before the fix | 5f6b9b5 | red | 5 unit tests fail. The SQL case fails on the lost "Morning at dock" |
+| `bun test tests/unit/wave-self.test.tsx tests/unit/wave-coach.test.tsx` | 335c203 | 0 | 95 pass |
+| migrations, undo, reapply on 55550 | 335c203 | 0 | after the undo every function is as before; 14 undo cases pass |
+| `env -u CLAUDECODE bun test ./apps/web/components/flow/review.browser.ts`, first | 335c203 | **1** | all 10 scenarios pass, but closing the browser took longer than 5 s |
+| the same, alone, once | 335c203 | 0 | 10 pass, 0 fail |
+| the three scans and `check:notices` | 335c203 | 0 | |
+| `bun run typecheck`, `bun run lint` | b29fea5 | 0, 0 | |
+| walk `self`, first | 335c203 | **1** | only the new step fails, at both widths: Playwright's `fill` takes over 15 s with 2,001 lines. It uses a real paste now |
+| walk `self`, second | ee28669 | **1** | only the new step again: the facts were right, but its 5 s limit also counted opening the screen. It counts from the paste now, as the 5,000-line step does |
+| walk `self`, third | b29fea5 | 0 | 48 PASS, 0 FAIL, 0 NOT RUN |
+| whole test and walk | | | whole test and walk: checking machine, asked. Not run here |
+
+| Third walk | 1280 | 390 |
+|---|---:|---:|
+| 2,000 new and 2,001 known lines: open the screen | 8.2 s | 7.5 s |
+| from the paste to the list | 1.2 s | 0.7 s |
+| one tick | 1.2 s | 0.3 s |
+| "Show them" and untick a known line | 1.3 s | 1.2 s |
+
+No test was removed, skipped or loosened. Only allowed files changed.
+
+UNKNOWN as before: a real model, a real drop of files, a screen reader.
