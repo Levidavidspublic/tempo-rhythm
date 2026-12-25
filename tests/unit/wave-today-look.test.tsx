@@ -78,6 +78,11 @@ describe("the wooden rule", () => {
       expect(part.placed[1].top > part.placed[0].top).toBe(!fits);
       expect(part.more.map((m) => m.items.map((i) => i.id))).toEqual([["c"]]);
     }
+    // Low cards when each name fits beside its time, so what comes later stays near its own time.
+    const later = [...three, item("call", "16:00", "17:00")];
+    const [low, high] = [true, false].map((line) => rule(later, at("10:12"), { fits: (_: string, __: number, l?: boolean) => !!l && line }).parts[0]);
+    expect(low.placed.at(-1)!.top).toBeCloseTo(low.placed.at(-1)!.from);
+    expect(high.placed.at(-1)!.top).toBeGreaterThan(low.placed.at(-1)!.top);
     // One long thing does not push a short one, that begins later, to its own end.
     const { parts: [long] } = rule([item("long", "11:00", "15:00"), item("in it", "12:00", "12:30")], at("10:12"), { fits: () => false });
     expect(long.placed[1].top - long.placed[1].from).toBeLessThan(8);

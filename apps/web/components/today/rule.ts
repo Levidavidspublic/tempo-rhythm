@@ -71,8 +71,8 @@ export function ruleDay({
   inParts?: boolean;
   /** The length that is there for the whole rule. */
   fit?: number;
-  /** Whether a name can be read in half the width, on a card of this height. */
-  fits?: (title: string, height: number) => boolean;
+  /** Whether a name can be read in half the width on a card of this height, or with `line` in one line beside its time. */
+  fits?: (title: string, height: number, line?: boolean) => boolean;
 }): { parts: Part[]; earlier: RuleItem[] } {
   const first = cal.startOfDay(day);
   const last = cal.startOfDay(shift(day, 1));
@@ -142,7 +142,9 @@ export function ruleDay({
       const lanes = shown.some((s) => s.lane) ? 2 : 1;
       /** Side by side, or all under each other in the whole width. */
       const lay = (beside: boolean) => {
-        const least = lanes === 1 ? min : beside ? 50 : 54;
+        // Low cards keep what comes later near its own time.
+        const low = lanes === 1 || (!beside && shown.every((s) => fits(s.item.title, min, true)));
+        const least = low ? min : beside ? 50 : 54;
         const bottoms = [floor, floor];
         const cards: (Box & { item: RuleItem })[] = [];
         const rows: Part["more"] = [];

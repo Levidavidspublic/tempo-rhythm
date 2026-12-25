@@ -45,10 +45,11 @@ export const useOneColumn = () =>
 
 /**
  * Whether a name can be read on a card of half the width: each word whole, and all lines on the card.
+ * With `line`: whether it stands whole beside its time on a card of the full width.
  * The numbers are those of .rule-item and .rule-open in today.css.
  */
 function useFits(rule: RefObject<HTMLDivElement | null>) {
-  const [size, set] = useState({ room: 0, unit: 1, font: "", letter: 16 });
+  const [size, set] = useState({ room: 0, whole: 0, unit: 1, font: "", letter: 16 });
   useLayoutEffect(() => {
     const el = rule.current;
     if (!el) return;
@@ -56,10 +57,12 @@ function useFits(rule: RefObject<HTMLDivElement | null>) {
       const all = getComputedStyle(el);
       const words = getComputedStyle(el.querySelector(".rule-open") ?? el);
       const handle = el.querySelector<HTMLElement>(".rule-handle")?.offsetWidth ?? 0;
+      const letter = Number.parseFloat(words.fontSize);
       const next = {
+        whole: Math.floor(el.clientWidth - 74 - 4 - 2 - 16 - 8 - handle - letter * 4.2),
         room: Math.floor((el.clientWidth - 74) / 2 - 4 - 2 - 16 - handle),
         unit: Number.parseFloat(all.fontSize) / 17,
-        letter: Number.parseFloat(words.fontSize),
+        letter,
         font: `${words.fontWeight} ${words.fontSize} ${words.fontFamily}`,
       };
       set((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
@@ -74,10 +77,11 @@ function useFits(rule: RefObject<HTMLDivElement | null>) {
       watch.disconnect();
     };
   });
-  return (title: string, height: number) => {
-    const pen = size.font && size.room >= 60 && document.createElement("canvas").getContext("2d");
+  return (title: string, height: number, line = false) => {
+    const pen = size.font && (line || size.room >= 60) && document.createElement("canvas").getContext("2d");
     if (!pen) return false;
     pen.font = size.font;
+    if (line) return pen.measureText(title.trim()).width <= size.whole;
     const blank = pen.measureText(" ").width;
     let lines = 1;
     let at = 0;
