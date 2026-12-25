@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:08  STATE building
+UPDATED 2026-12-25 15:11  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     started from abc458b4 (Codex gpt-6.3-astra builds, Claude Opus 5.6 reviews)  try 1 of 2
+  cloud/guide-keep     17394d8f built (Codex gpt-6.3-astra), review by Claude Opus 5.6 and my walk running; the check of dose.ts comes after its merge  try 1 of 2
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  0ec4d994 built (Claude Opus 5.6), review by Codex gpt-6.3-astra and my walk running; the check of dose.ts comes after its merge  try 1 of 2
   cloud/rooms-small    b39c2d3f READY  try 3 of 3
@@ -20,8 +20,8 @@ READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Co
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT  bring rm -f of the key (fcb5b778) into fix/tempo-fast-checks too, or say that run.sh of the wave counts. Then that branch is READY for me
+FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
 WAITS FOR THE LEAD ON THE SERVER  fix/tempo-dose in the wave. guide-keep and agents-b-keep are not READY before its check is in guideWords() and said(); rooms-small is READY without it; fix/tempo-dose changes rooms.ts too, so whichever comes second gets a small look at the merge
-UNKNOWN why "1280 rooms: two replies and an exact change" timed out in 2 of my 3 full walks of agents-b (13:12 and 13:50). It did not come back in 16 more walks. If it shows up in your proof: the plain POST to /api/rooms at scripts/walk/rooms.ts:132 got no answer in 15 s
 UNKNOWN how many tokens one picture takes at DeepInfra (docs.deepinfra.com/chat/vision.md: billed as input tokens, no number). The real try of the guide needs the link
 PARKED cloud/guide abc458b4, FAIL 3
    1  new since 799ce670, watch.ts: a video in the shared window costs looks, a person on camera 6 in 60 s and 4 in 45 s, a looping film 2 in 45 s (older version 1). A part that pauses for two samples counts as a change
@@ -45,6 +45,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+15:11 WALK agents-b-keep at 0ec4d994, first run: 1 FAIL, "1280 updates: opens the chosen job", a route.fetch that got 200 OK and never the end of the answer. That is the fault of Bun above, now proven. It runs again
+15:11 guide-keep built at 17394d8f: no step is refused for its meaning any more, one fixed warning from code in both languages, a playing video costs no look, EXIF, XMP and comments are taken out; 51 guide tests, walk 26 PASS 0 FAIL (the builder's own numbers). Review started
 15:08 capture-small and habits-small are in the wave (9a4b410c), thank you
 15:08 agents-b-keep built at 0ec4d994: 60 s in all for who waits, a linked title gets its note, the line of a team names who works or who waits for a yes, a deleted person takes the team along; 57 team tests, 420 neighbours, SQL 102, walk 96 PASS 0 FAIL (the builder's own numbers). Review started
 15:05 rooms-small READY at b39c2d3f: final look by Claude Opus 5.6 PASS, 160 tests, lint 0, typecheck 0, my walk rooms exit 0, 50 s, 44 PASS 0 FAIL. It merges clean with the wave, habits-small and capture-small. It brings 20261227130000_rooms-once.sql with its undo: stop the app and its scheduler while it runs, as tempo-run.md says
