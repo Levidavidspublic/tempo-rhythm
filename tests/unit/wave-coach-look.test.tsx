@@ -167,7 +167,7 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
 
 const budget = "Today's built-in AI budget is used up. Add your own key or try tomorrow.";
 const tooLong = "That message is too long. Try a shorter one.";
-const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft"] as const;
+const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft", "keep a task"] as const;
 for (const scenario of cases) {
   test("Coach " + scenario, async () => {
     const { browser, css, bundle } = await fixture();
@@ -188,6 +188,7 @@ for (const scenario of cases) {
       const turns = chats.map((chat, i) => ({
         ...chat, role: i % 2 ? "assistant" : "user", content: "Old " + i, createdAt: i,
       }));
+      let asks = 0;
       let step = 0;
       const open = async () => {
         await page.goto("http://localhost:3115/coach");
@@ -206,13 +207,14 @@ for (const scenario of cases) {
           proposal: { ...memory, status: "accepted", undoUntil: Date.now() + 300000 },
         } });
         if (op !== "ask") return route.fulfill({ json: { proposals: [] } });
+        asks++;
         if (text === "no model") return route.fulfill({
           status: 502, json: { error: "No AI model is set up yet.", code: "provider" },
         });
         if (text === "limit") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
         if (text.length > 8000) return route.fulfill({ status: 400, json: { error: tooLong, code: "bad_input" } });
         return route.fulfill({ json: {
-          text: "One whole answer.", meta: { intensity: "fast" },
+          text: scenario === "keep a task" ? "Add milk" : "One whole answer.", meta: { intensity: "fast" },
           proposals: scenario === "cards after help" ? [memory] : [],
         } });
       });
@@ -259,6 +261,24 @@ for (const scenario of cases) {
         await help();
         await check(button("Undo")).toBeVisible();
         await check(page.getByText(/Not saved yet/)).toHaveCount(0);
+      } else if (scenario === "keep a task") {
+        await send("How do I add a task?");
+        await check(page.getByText("Add milk")).toBeVisible();
+        await check(button("Keep as a task")).toHaveCount(0);
+        const words = "תזכירי לי לקחת  2.5 מ״ג בשעה 8";
+        await box.fill(words);
+        await button("Send").click();
+        const keep = button("לשמור כמשימה");
+        await check(keep).toBeEnabled();
+        await box.fill("Unsent draft");
+        await check(keep).toBeDisabled();
+        await box.fill("");
+        await keep.click();
+        await check(box).toHaveValue(words);
+        await button("Plan tasks").click();
+        expect(await page.locator(".coach-tools section p").textContent()).toBe(words);
+        await check(button("Accept and save")).toBeVisible();
+        expect(asks).toBe(2);
       } else if (scenario === "step and draft") {
         await button("I’m stuck").click();
         const obstacle = page.getByLabel(/What is in the way/);

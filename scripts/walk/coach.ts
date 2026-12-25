@@ -507,4 +507,30 @@ export const steps: AreaStep[] = [
 			assert(!(await live(w)).some((m: { content: string }) => m.content.includes("music")));
 		},
 	},
+	{
+		name: "keep a request only after review",
+		async run(w) {
+			await newChat(w);
+			await say(w, "What can I do today?");
+			await expect(w.button("Keep as a task")).toHaveCount(0);
+			const text = "Remind me at 8 to take  2.5 mg of medicine.";
+			const count = async () => (await w.rows`select count(*) as n from tasks where user_id = ${w.user.id}`)[0].n;
+			const before = await count();
+			await say(w, text);
+			await expect(w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" })).toBeVisible();
+			await fits(w);
+			await w.button("Keep as a task").click();
+			await expect(w.page.locator("[data-component=Composer] textarea")).toHaveValue(text);
+			await w.button("Plan tasks").click();
+			assert.equal(await w.page.locator(".coach-tools section p").textContent(), text);
+			assert.equal(await count(), before);
+			await w.button("Accept and save").click();
+			await w.page.getByText("Action saved.").waitFor();
+			const saved = await w.rows`select title, status from tasks where user_id = ${w.user.id}
+				and title = ${text} and deleted_at is null`;
+			assert.equal(saved.length, 1);
+			assert.deepEqual({ ...saved[0] }, { title: text, status: "todo" });
+			await fits(w);
+		},
+	},
 ];
