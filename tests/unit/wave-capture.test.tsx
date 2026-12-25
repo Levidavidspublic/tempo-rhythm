@@ -806,6 +806,39 @@ test("repetition requires separate thoughts, not a phrase inside a longer line",
   expect(read("Buy milk\nbuy the milk", ["Buy milk", "buy the milk"]).items).toHaveLength(2);
 });
 
+test("sorting keeps both ticket prices and marks only the repeated rent", async () => {
+  const titles = ["buy 2 €30 tickets", "buy 2€ 30 tickets", "rent March 1 $900", "rent March 1: $900"];
+  replies["tool:capture-split"] = JSON.stringify({
+    items: titles.map((title) => ({ kind: "task", title, quote: title, confidence: 1 })),
+  });
+  const sorted = await call("split", { text: titles.join("\n") });
+  for (const out of [sorted, await call("waiting", {})]) {
+    expect(out.already).toEqual([{ id: rows[3].id, title: titles[2], twice: true }]);
+    expect(out.proposals.map((p: Proposal) => p.title)).toEqual(titles);
+  }
+  expect(rows.map((p) => p.payload.title)).toEqual(titles);
+});
+
+test("spacing around a price keeps the sign with its own number", () => {
+  const same = [
+    ["rent March 1 $900", "rent March 1: $900"],
+    ["$ 900", "$900"], ["900 €", "900€"],
+    ["לשלם ₪ 900 היום", "לשלם ₪900 היום"],
+    ["לקנות 2 ₪30 היום", "לקנות 2 ₪ 30 היום"],
+    ["$ 15 and 30 €", "$15 and 30€"],
+    ["$10 €20", "$ 10, € 20"],
+    ["row 2 €30 seat 4", "row 2: € 30 seat 4"],
+  ];
+  for (const [a, b] of same) expect(sameCaptureThing(a, b), a).toBe(true);
+  const different = [
+    ["buy 2 €30 tickets", "buy 2€ 30 tickets"],
+    ["לקנות 2 ₪30 היום", "לקנות 2₪ 30 היום"],
+    ["$10 €20", "$10€ 20"],
+    ["row 2 €30 4", "row 2€ 30 4"],
+  ];
+  for (const [a, b] of different) expect(sameCaptureThing(a, b), a).toBe(false);
+});
+
 test("pay Sam 30€ and pay Sam 30$ are not the same thought", () => {
   expect(sameCaptureThing("pay Sam 30€", "pay Sam 30$")).toBe(false);
   expect(sameCaptureThing("pay Sam €30", "pay Sam $30")).toBe(false);
