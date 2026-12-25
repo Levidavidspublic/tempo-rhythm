@@ -62,9 +62,23 @@ Each test failed on `294c95d6` and passes now, in the same file. Twelve single f
 
 **The order of the locks:** `harness_runs`, `update_settings`, `jobs_team_plans`, `agent_updates`. The tick of the updates goes from the jobs to the settings, so a start takes a light lock on the jobs first. The place of a start hangs on the row of the settings and not on `auth.users`: dropping a table with a key to `auth.users` locks every account, and that tick already holds one.
 
-Run the undo in one transaction. Its first line refuses anything else.
+Run the undo in one transaction. Its first statement refuses anything else.
 
-All words of a model in a team pass one function: `said` in `apps/web/lib/harness/team.ts:28`. A check on the words is one line there.
+## Branch agents-b-keep: what the final look found
+
+Tested on the code of `0a953404` first, in the same file.
+
+| | Rule now | Test |
+|---|---|---|
+| a | The app and its scheduler are stopped while the migration or the undo runs. Both say so in the first line. The locks and the guard stay: the guard is what keeps the older product from going on with a team later | "the migration and its undo say first that the app and its scheduler are stopped" |
+| b | A start that waits for another one answers within 60 seconds, from the first line of `startTeam`. A call takes 10 seconds at most and is not tried again, so the last one begins before second 50 | "a start answers within 60 seconds in all, from its first line, with few calls" |
+| c | A title is compared as a person reads it: a link or a picture is its text, in Markdown and HTML, also with a reference. Nothing is erased | "the draft keeps every word, and a title like ours says whose it is" |
+| d | The line of a team names only who works now. When nobody does, it says who waits for a yes. The page of agents works it out each time, so it is never older than the agents beside it | "the line of a team names who works now, and else who waits for a yes", "after an undo, a tick and the return the page says the real state" |
+| e | The owner of `jobs_team_plans` keeps DELETE. A deleted person leaves nothing in the tables of a team. This held before; the test is new, and fails when the right or the link is taken away | "a deleted person takes the team, the plan under way and the messages along" |
+
+The model has its own limit for each answer (`provider.ts`, 180 seconds). So the start that plans can take longer than the one that waits for it, which then hears "Please wait".
+
+All words of a model in a team pass one function: `said` in `apps/web/lib/harness/team.ts:28`. The check of `lib/ai/dose.ts` belongs there, as one line, when `fix/tempo-dose` is merged.
 
 ## Where it differs from the plan below
 
@@ -75,7 +89,6 @@ All words of a model in a team pass one function: `said` in `apps/web/lib/harnes
 
 - The plan's own first yes does not go to Notifications. The person is looking at it. The page of agents shows it.
 - A question that waited in Notifications at an undo is asked again by the first tick after the migration.
-- An account that is deleted in the same moment as the undo can make Postgres stop one of the two. Nothing is half done, so run it again.
 - A message about a job that is gone opens Jobs with the line "This job no longer exists".
 - After a lost answer and a reload, the same goal typed again makes a second team. The page Jobs keeps no drafts, so there is no place for the key.
 - `updates_clip` of the wave still cuts the names of rooms and single jobs by code point. A team does not use it.
