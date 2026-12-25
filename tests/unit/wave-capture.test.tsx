@@ -902,6 +902,7 @@ beforeAll(async () => {
               import { calendar } from ${JSON.stringify(join(ROOT, "apps/web/lib/insforge/flow/dates.ts"))};
               import { Capture } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/Capture.tsx"))};
               import { Context } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/ui.tsx"))};
+              import { Drafts, openDrafts } from ${JSON.stringify(join(ROOT, "apps/web/components/flow/Pages.tsx"))};
               const cal = calendar("Asia/Jerusalem");
               const run = async (write, after) => {
                 try { await write(); after?.(); } catch {}
@@ -910,9 +911,14 @@ beforeAll(async () => {
                 cal, day: cal.date(), run, go() {}, screen: "dump", mock: false,
                 create: async () => "", client: {}, uid: "owner",
               };
-              createRoot(document.querySelector("main")).render(
-                createElement(Context.Provider, { value: view }, createElement(Capture))
+              const root = createRoot(document.querySelector("main"));
+              const drafts = openDrafts("owner");
+              const render = () => root.render(
+                createElement(Context.Provider, { value: { ...view, day: cal.date() } },
+                  createElement(Drafts.Provider, { value: drafts }, createElement(Capture)))
               );
+              window.addEventListener("clock-tick", render);
+              render();
             `,
           }));
         },
@@ -942,7 +948,10 @@ type ScreenCard = {
   undoUntil: number | null;
 };
 
-async function openCaptureScreen(width: number, splitStatus = 200, changeSplit?: (cards: ScreenCard[]) => void) {
+async function openCaptureScreen(
+  width: number, splitStatus = 200, changeSplit?: (cards: ScreenCard[]) => void,
+  seed?: { now: number; cards: [string, number][] }
+) {
   const page = await captureBrowser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(8000);
   const pending: ScreenCard[] = [];
@@ -956,9 +965,13 @@ async function openCaptureScreen(width: number, splitStatus = 200, changeSplit?:
     why: `You wrote: “${title}”`,
     from: { area: "capture", id: null },
     status: "pending",
-    createdAt: n,
+    createdAt: seed?.now ?? Date.now(),
     undoUntil: null,
   });
+  if (seed) {
+    await page.clock.setFixedTime(seed.now);
+    for (const [title, createdAt] of seed.cards) pending.push({ ...card(title), createdAt });
+  }
   await page.route("**/*", async (route) => {
     const request = route.request();
     if (request.url() === `${captureOrigin}/`)
@@ -1188,3 +1201,90 @@ for (const width of [390, 1280]) {
     }
   }, 30000);
 }
+
+const boundary = cal.startOfDay("2027-01-06");
+const daySeed: { now: number; cards: [string, number][] } = {
+  now: boundary + 60000,
+  cards: [["Old one", boundary - 1], ["ישן שני", boundary - 30000], ["New one", boundary]],
+};
+
+test("local midnight separates waiting cards and bulk Accept leaves From before alone", async () => {
+  const page = await openCaptureScreen(390, 200, undefined, daySeed);
+  try {
+    await page.getByText("New one", { exact: true }).waitFor();
+    const fold = page.locator("details.capture-from-before");
+    await see(page.locator(".capture-cards h3")).toHaveText(["New one"]);
+    await see(fold.locator("summary")).toHaveText("From before (2)");
+    await see(fold).not.toHaveAttribute("open", "");
+    const accept = page.getByRole("button", { name: "Accept 1", exact: true });
+    await see(accept).toHaveAccessibleDescription(/From before/);
+    await accept.click();
+    await see(page.locator(".capture-cards [data-status=accepted]")).toHaveCount(1);
+    await fold.locator("summary").press("Enter");
+    await see(fold.locator("[data-status=pending] h3")).toHaveText(["ישן שני", "Old one"]);
+    await fold.getByRole("button", { name: "Accept", exact: true }).first().click();
+    await see(fold.locator("summary")).toHaveText("From before (1)");
+    await see(fold.locator("h3")).toHaveText("Old one");
+    await see(page.locator("[data-status=accepted]")).toHaveCount(2);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("a day change folds waiting cards without unmounting the focused edit", async () => {
+  const page = await openCaptureScreen(1280, 200, undefined, {
+    now: boundary - 1000, cards: [["First", boundary - 3000], ["Second", boundary - 2000]],
+  });
+  try {
+    await page.getByRole("button", { name: "Edit" }).first().click();
+    const title = page.getByLabel("Title", { exact: true });
+    await title.fill("שלום first");
+    await page.clock.setFixedTime(boundary);
+    await page.evaluate(() => window.dispatchEvent(new Event("clock-tick")));
+    await see(page.locator("summary")).toHaveText("From before (1)");
+    await see(title).toBeFocused();
+    await see(title).toHaveValue("שלום first");
+    await see(page.getByRole("button", { name: "Accept 0" })).toBeDisabled();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await see(page.locator("summary")).toHaveText("From before (2)");
+    await see(page.locator("details [data-status=pending]")).toHaveCount(2);
+  } finally {
+    await page.close();
+  }
+}, 20000);
+
+test("a folded edit and the box survive reload, failed load, retry and an answer", async () => {
+  const page = await openCaptureScreen(390, 200, undefined, daySeed);
+  try {
+    const summary = page.locator("summary");
+    await summary.press("Space");
+    const box = page.getByLabel("What’s on your mind?");
+    await box.fill("שכר דירה $ 900");
+    await page.locator("details").getByRole("button", { name: "Edit" }).first().click();
+    const title = page.getByLabel("Title", { exact: true });
+    const details = page.getByLabel("Description");
+    await title.fill("ישן 2 €30");
+    await details.fill("Two lines\nשורה שנייה");
+    await summary.press("Enter");
+    await page.route("**/api/flow/capture", (route) =>
+      route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
+    await page.reload();
+    await page.addScriptTag({ content: captureBundle });
+    await page.getByRole("button", { name: "Try again" }).click();
+    await see(box).toHaveValue("שכר דירה $ 900");
+    await see(summary).toHaveText("From before (2)");
+    await see(page.locator("details")).not.toHaveAttribute("open", "");
+    await summary.press("Enter");
+    await see(title).toHaveValue("ישן 2 €30");
+    await see(details).toHaveValue("Two lines\nשורה שנייה");
+    await page.locator("details").getByRole("button", { name: "Accept", exact: true }).click();
+    await see(summary).toHaveText("From before (1)");
+    await see(details).toHaveValue("Two lines\nשורה שנייה");
+    await page.getByRole("button", { name: "Save and accept" }).click();
+    await see(page.locator("[data-status=accepted] h3")).toContainText(["ישן 2 €30"]);
+    await see(summary).toHaveCount(0);
+    await see(box).toHaveValue("שכר דירה $ 900");
+  } finally {
+    await page.close();
+  }
+}, 30000);
