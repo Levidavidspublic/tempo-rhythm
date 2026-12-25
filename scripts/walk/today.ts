@@ -1074,7 +1074,7 @@ export const steps: AreaStep[] = [
   {
     name: "a message line only with a message",
     needs: ["edit title on Plan"],
-    async run({ page, width, user, rows, flow, button }) {
+    async run({ page, width, user, rows, flow, button, api }) {
       const { preference: zone, date } = suggestionClocks.get(page)!;
       await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
       const open = await rows`select id from coach_outreach where user_id=${user.id} and state='sent'`;
@@ -1092,10 +1092,13 @@ export const steps: AreaStep[] = [
       const inbox = () => page.waitForResponse((r) => r.url().endsWith("/api/flow/reach") && r.request().postDataJSON().op === "inbox");
       const line = button("The coach left you a message");
       const reload = async () => {
+        const { data } = await api("reach", "inbox");
+        assert.equal(data.items.find((i: { id: string }) => i.id === message.id)?.state, "sent");
+        // Away first, so the answer that is waited for is the new page's own.
+        await page.goto("about:blank");
         const answer = inbox();
-        await page.reload();
-        const { items } = await (await answer).json();
-        assert.equal(items.find((i: { id: string }) => i.id === message.id)?.state, "sent");
+        await flow("today");
+        assert.equal((await answer).status(), 200);
         await page.locator(".small-steps").waitFor();
         await page.locator(ready).waitFor();
       };
