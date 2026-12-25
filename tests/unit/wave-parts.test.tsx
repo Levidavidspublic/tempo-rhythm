@@ -134,7 +134,7 @@ const values = `
   createRoot(document.querySelector("main")).render(<Values />);
 `;
 
-// The Workspace itself, with a save and a reload that take their time.
+// The Workspace itself. With window.hold on, a save has to wait for let(), and so has the reload after it.
 const slow = `
   /** @jsxRuntime classic */
   /** @jsx React.createElement */
@@ -150,10 +150,12 @@ const slow = `
   for (const title of ["First", "Second", "Third"])
     await client.create(uid, "tasks", { id: crypto.randomUUID(), title, status: "todo", priority: "medium", dueAt: Date.now() });
   const { update, list } = client;
-  const wait = () => new Promise((done) => setTimeout(done, 400));
+  let held = [];
+  const wait = () => window.hold && new Promise((done) => held.push(done));
+  window.waiting = () => held.length;
+  window.let = () => { const now = held; held = []; for (const done of now) done(); };
   client.update = async (...a) => { await wait(); return update(...a); };
-  client.list = async (...a) => { if (window.saving) await wait(); if (window.broken) throw new Error("offline"); return list(...a); };
-  window.saving = true;
+  client.list = async (...a) => { await wait(); if (window.broken) throw new Error("offline"); return list(...a); };
   createRoot(document.querySelector("main")).render(<LocaleProvider><ThemeProvider>
     <Workspace session={{ status: "approved", client, account }} mock path="/tasks" exit={signOut} invalidate={signOut} />
   </ThemeProvider></LocaleProvider>);
@@ -460,6 +462,23 @@ describe("the sheet", () => {
 });
 
 describe("the focus after a sheet, with a save that takes its time", () => {
+  type Slow = { hold: boolean; broken: boolean; waiting: () => number; let: () => void };
+  const saveSlowly = async (page: Page, press: () => Promise<unknown>) => {
+    await page.evaluate(() => Object.assign(window, { hold: true }));
+    await press();
+    const waits = () => page.waitForFunction(() => (window as unknown as Slow).waiting() > 0);
+    await waits();
+    await page.evaluate(() => (window as unknown as Slow).let());
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await waits();
+    // The list still loads: what opened the sheet is off, so this is the moment that went wrong.
+    expect(await page.locator(".content > fieldset").getAttribute("aria-busy")).toBe("true");
+  };
+  const finish = (page: Page, broken = false) =>
+    page.evaluate((broken) => {
+      Object.assign(window, { hold: false, broken });
+      (window as unknown as Slow).let();
+    }, broken);
   for (const width of [390, 1280])
     for (const by of ["keyboard", "thumb"] as const) {
       const start = async () => {
@@ -480,12 +499,7 @@ describe("the focus after a sheet, with a save that takes its time", () => {
           await press(option(t.page, name));
           await option(t.page, name).waitFor({ state: "detached" });
         };
-        const save = async () => {
-          await press(sheet.getByRole("button", { name: "Save", exact: true }));
-          await sheet.waitFor({ state: "detached" });
-          // The list still loads: what opened the sheet is off, so this is the moment that went wrong.
-          expect(await t.page.locator(".content > fieldset").getAttribute("aria-busy")).toBe("true");
-        };
+        const save = () => saveSlowly(t.page, () => press(sheet.getByRole("button", { name: "Save", exact: true })));
         const rested = () => t.page.locator(".content > fieldset[aria-busy=false]").waitFor();
         return { ...t, row, sheet, press, show, choose, save, rested };
       };
@@ -494,6 +508,7 @@ describe("the focus after a sheet, with a save that takes its time", () => {
         await t.show("Second");
         await t.choose("Priority", "Low");
         await t.save();
+        await finish(t.page);
         await seen(t.row("Second")).toBeFocused();
         await t.show("Second");
         await t.page.keyboard.press("Escape");
@@ -509,6 +524,7 @@ describe("the focus after a sheet, with a save that takes its time", () => {
           await t.show(name);
           await t.choose("Status", "Done");
           await t.save();
+          await finish(t.page);
           await seen(next ? t.row(next) : t.page.getByRole("heading", { name: /^Open ·/ })).toBeFocused();
         }
         await t.close();
@@ -519,6 +535,7 @@ describe("the focus after a sheet, with a save that takes its time", () => {
         await t.save();
         const skip = t.page.getByRole("link", { name: "Skip to content" });
         await skip.focus();
+        await finish(t.page);
         await t.rested();
         await t.page.waitForTimeout(200);
         await seen(skip).toBeFocused();
@@ -528,9 +545,8 @@ describe("the focus after a sheet, with a save that takes its time", () => {
   test("a list that could not load again gives the focus to the page, not to nothing", async () => {
     const t = await open(1280, "light", slowJs);
     await t.page.getByRole("button", { name: "First", exact: true }).press("Enter");
-    await t.page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).press("Enter");
-    await t.page.getByRole("dialog").waitFor({ state: "detached" });
-    await t.page.evaluate(() => Object.assign(window, { broken: true }));
+    await saveSlowly(t.page, () => t.page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).press("Enter"));
+    await finish(t.page, true);
     await t.page.getByRole("alert").waitFor();
     await seen(t.page.locator("#flow-content")).toBeFocused();
     await t.close();
