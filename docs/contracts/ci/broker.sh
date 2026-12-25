@@ -15,6 +15,8 @@ while :; do
   E=$(EP); log "$SHA start"
   GIT_SSH_COMMAND="$SB -p ${E#*:}" git -C "$HUB" fetch -q --no-tags "ssh://user@${E%:*}/home/user/w/hub.git" "+refs/ci/$SHA:refs/ci/$SHA" "+refs/ci/$BASE:refs/ci/$BASE" \
     && git -C "$HUB" push -q -f "ssh://$(cat "$O/rig-host")/~/$RD/home/ci/hub.git" "refs/ci/$SHA:refs/ci/$SHA" "refs/ci/$BASE:refs/ci/$BASE" || { answer "$SHA" LOST; continue; }
+  # A run whose tests timed out can leave programs behind; only our own unit is stopped, and only one run exists at a time.
+  "$O/rig" "systemctl --user stop tempo-ci-run.scope 2>/dev/null; systemctl --user reset-failed tempo-ci-run.scope 2>/dev/null; true"
   "$O/rig" "cd $RD && rm -f home/ci/run.exit; RIG_UNIT=tempo-ci-run setsid nohup ./rig.sh bash -c 'ci/run.sh $SHA $BASE > ci/last.out 2>&1; echo \$? > ci/run.exit' > rig.out 2>&1 < /dev/null & sleep 2"
   N=0; MISS=0; DOWN=0; A=LOST
   while [ $N -lt 360 ]; do sleep 10; N=$((N+1)); "$O/boat" "date +%s > w/ci-req/alive"
