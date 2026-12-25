@@ -1,10 +1,10 @@
 -- Undo: insforge/undo/today_by_day.sql. Match taskDay in lib/projects/board.ts.
--- A past day or deadline wins so the task appears once, with its recovery actions.
+-- Only a deadline today overrides the planned day.
 create function public.task_day_bucket(planned date, deadline bigint, d date, zone text)
 returns text language sql stable set search_path = pg_catalog, pg_temp as $$
   select case
-    when coalesce(planned,due)<d or due<d then 'left'
-    when coalesce(planned,due)=d or due=d then 'today'
+    when due=d or planned=d then 'today'
+    when coalesce(planned,due)<d then 'left'
     when coalesce(planned,due) is null then 'loose'
     else 'future' end
   from (select (to_timestamp(deadline/1000.0) at time zone zone)::date as due) dates
@@ -190,8 +190,7 @@ begin
     else
       if fresh.until_ms>stamp then return '{"error":"conflict"}'; end if;
       with old as (
-        select id,do_on from public.tasks where user_id=u and deleted_at is null and do_on is not null
-          and public.task_day_bucket(do_on,due_at,d,task_zone)='left'
+        select id,do_on from public.tasks where user_id=u and deleted_at is null and do_on<d
           and status in ('todo','in_progress') for update
       ), changed as (
         update public.tasks t set do_on=null,updated_at=greatest(stamp,t.updated_at+1)
@@ -341,13 +340,11 @@ begin
           join public.tasks t on t.user_id=u and t.id=top.id
           where d.user_id=u and d.local_date=day and d.deleted_at is null
             and t.deleted_at is null and t.status in ('todo','in_progress')
-            and public.task_day_bucket(t.do_on,t.due_at,day,zone) <> 'future'
         union all
         select coalesce(b.task_id,b.id)::text, b.id, b.title, 10, b.starts_at_ms from public.time_blocks b
           left join public.tasks t on t.user_id=u and t.id=b.task_id
           where b.user_id=u and b.local_date=day and b.deleted_at is null and b.status='planned' and b.kind <> 'break'
-            and b.ends_at_ms > now_ms and (t.id is null or (t.deleted_at is null and t.status in ('todo','in_progress')
-              and public.task_day_bucket(t.do_on,t.due_at,day,zone) <> 'future'))
+            and b.ends_at_ms > now_ms and (t.id is null or (t.deleted_at is null and t.status in ('todo','in_progress')))
         union all
         select t.id::text, t.id, t.title, case when slot.bucket='loose' then 21 else 20 end, null
           from public.tasks t
