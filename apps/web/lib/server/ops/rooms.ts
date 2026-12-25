@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { doseTalk, leaveMedicine, ownAnswer, saysMedicine, withoutMedicine } from "../../ai/dose";
+import { doseTalk, leaveMedicine, route, saysMedicine, withoutMedicine } from "../../ai/dose";
 import { userEndpointResolver } from "../../ai/byok";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
@@ -395,14 +395,20 @@ export type Skip = { rules?: boolean; hops?: boolean };
  * of it. What an app gives back is the person's own data and does not come through here.
  */
 function safeReply(reply: Reply, talks: string[][]): Reply {
-  const own = talks.map((talk) => ownAnswer(talk.at(-1) ?? "", talk.slice(0, -1)));
+  const own = talks.map((talk) => route(talk.at(-1) ?? "", talk.slice(0, -1)).own);
   const kinds = talks.map((talk) => doseTalk(talk.at(-1) ?? "", talk.slice(0, -1)));
   const fixed = own[kinds.indexOf("emergency")] ?? own[kinds.indexOf("dose")] ?? own.find((text) => text);
   if (fixed) return { kind: reply.kind === "progress" ? "progress" : "final", text: fixed };
   const talk = talks.at(-1) ?? [];
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
-  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { said: all }) || leaveMedicine(last) : "");
+  // Over a plan stands Tempo's own line: what it leaves out, and where help is.
+  const { note } = route(last, talk.slice(0, -1));
+  const safe = (text: string) => {
+    if (!text.trim()) return "";
+    const left = withoutMedicine(text, { said: all });
+    return !left ? leaveMedicine(last) : note ? `${note}\n\n${left}` : left;
+  };
   return {
     ...reply,
     text: safe(reply.text) || (reply.kind === "final" ? didNotCome(last) : ""),
@@ -520,6 +526,8 @@ async function runAgent(
     control.signal.addEventListener("abort", () => reject(control.signal.reason), { once: true });
   });
   aborted.catch(() => undefined);
+  const talk = talkUpTo(snap.messages, message);
+  const words = route(talk.at(-1) ?? "", talk.slice(0, -1));
   const env: Envelope = {
     contract: "tempo-room/v1",
     turnId: turn.turn_id,
@@ -527,7 +535,8 @@ async function runAgent(
     to: handle,
     from: { kind: sender.kind, handle: from },
     verb,
-    text: message.body,
+    // Tempo's own agent gets the words without a medicine. Another one gets what the person wrote.
+    text: (agent.kind === "builtin" && message.sender_kind === "human" && words.ask) || message.body,
     brief: snap.brief,
     history: historyOf(snap.messages),
     hop,
@@ -536,9 +545,8 @@ async function runAgent(
   };
   try {
     if (!adapter) return await fail(`@${handle} cannot be reached from here yet.`);
-    // About a dose Tempo answers itself, so its own agent is not asked: safeReply puts the fixed answer in.
-    const talk = talkUpTo(snap.messages, message);
-    const fixed = agent.kind === "builtin" && ownAnswer(talk.at(-1) ?? "", talk.slice(0, -1));
+    // About a medicine Tempo answers itself, so its own agent is not asked: safeReply puts the answer in.
+    const fixed = agent.kind === "builtin" && words.own !== undefined;
     const answer: Reply = fixed
       ? { kind: "final", text: "" }
       : await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]);
