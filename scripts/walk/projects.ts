@@ -8,18 +8,26 @@ import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const pictures = "/home/user/w/reports/projects";
 
-async function shot(page: AreaWalk["page"], name: string, width: number) {
+async function shot(walk: AreaWalk, name: string, width: number) {
+  const { page, rows, user } = walk;
   mkdirSync(pictures, { recursive: true });
+  const [saved] = await rows`select theme from user_preferences where user_id=${user.id} and deleted_at is null`;
+  if (!saved) await rows`insert into user_preferences(user_id) values(${user.id})`;
   for (const theme of ["light", "dark"] as const) {
-    await page.evaluate((next) => {
-      document.documentElement.dataset.theme = next;
-      document.documentElement.classList.toggle("dark", next === "dark");
-    }, theme);
+    await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
+    await page.reload();
+    await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+    await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme", theme);
+    await expect(page.getByText("Loading…", { exact: true })).toHaveCount(0);
     await page.screenshot({
       path: join(pictures, `${width}-${theme}-${name}.jpg`),
       quality: 82,
     });
   }
+  await rows`update user_preferences set theme=${saved?.theme ?? "light"} where user_id=${user.id}`;
+  await page.reload();
+  await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+  await expect(page.getByText("Loading…", { exact: true })).toHaveCount(0);
 }
 
 async function openProject(walk: AreaWalk, title: string) {
@@ -43,12 +51,13 @@ export const steps: AreaStep[] = [
           (${user.id},${"Buy tape " + width},'todo','medium',${project},${"Kitchen " + width},${now + 1},${now + 1}),
           (${user.id},${"Cover the floor " + width},'todo','medium',${project},${"Kitchen " + width},${now + 2},${now + 2})`;
       await walk.flow("projects");
+      await expect(page.getByRole("button", { name: "+ New", exact: true })).toBeVisible();
       await expect(page.getByText("Kitchen " + width)).toBeVisible();
-      await shot(page, "list", width);
+      await shot(walk, "projects", width);
       await openProject(walk, "Kitchen " + width);
       await expect(page.getByText("Next small step")).toBeVisible();
       await expect(page.getByRole("button", { name: "Measure the wall " + width, exact: true })).toBeVisible();
-      await shot(page, "next", width);
+      await shot(walk, "next", width);
     },
   },
   {
@@ -73,9 +82,13 @@ export const steps: AreaStep[] = [
       await openProject(walk, "Kitchen " + width);
       await page.getByRole("tab", { name: "Board" }).click();
       await expect(page.getByRole("heading", { name: "To do" })).toBeVisible();
-      await shot(page, "board", width);
+      await shot(walk, "board", width);
+      await openProject(walk, "Kitchen " + width);
+      await page.getByRole("tab", { name: "Board" }).click();
       const tape = page.locator(".projects-card").filter({ hasText: "Buy tape " + width });
       const doing = page.locator("section[aria-label='Doing now']");
+      await tape.scrollIntoViewIfNeeded();
+      await doing.scrollIntoViewIfNeeded();
       await tape.locator("bdi").dragTo(doing);
       await expect(doing.getByText("Buy tape " + width)).toBeVisible();
       const floor = page.locator(".projects-card").filter({ hasText: "Cover the floor " + width });
@@ -115,7 +128,12 @@ export const steps: AreaStep[] = [
       for (const name of ["Next step", "List", "Board", "Dates"] as const) {
         await page.getByRole("tab", { name }).click();
         await expect(page.getByText("Next small step")).toBeVisible();
-        await shot(page, name.toLowerCase().replace(" ", "-"), width);
+        if (name === "List") await expect(page.getByRole("button", { name: "Buy tape " + width, exact: true })).toBeVisible();
+        if (name === "Dates") {
+          await expect(page.getByText("Must be done by").first()).toBeVisible();
+          await expect(page.getByRole("button", { name: /Must be done by/ }).first()).toBeVisible();
+        }
+        await shot(walk, name.toLowerCase().replace(" ", "-"), width);
       }
     },
   },

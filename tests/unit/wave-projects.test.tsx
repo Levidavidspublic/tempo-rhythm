@@ -192,7 +192,7 @@ describe("the screens", () => {
   test("an empty list says one useful sentence and offers one button", () => {
     const html = draw({ rows: emptyRows, screen: "projects" });
     expect(html).toMatch(/project/i);
-    expect(html).toContain("Create project");
+    expect(html).toContain("+ New");
     expect(html).not.toMatch(/overdue|lazy|you failed|behind/i);
   });
   test("the list shows the next step, and Resting for a project on hold", () => {
@@ -212,6 +212,8 @@ describe("the screens", () => {
     expect(html).toContain("Ukulele");
     expect(html).toContain("of");
     expect(html).toContain("steps");
+    expect(html).toContain("+ New");
+    expect(html).toContain("primary");
   });
   test("one project has four views, and the next step sits at the top with Start and I'm stuck", () => {
     memoryStore.reset();
@@ -233,6 +235,15 @@ describe("the screens", () => {
     expect(html).toContain('data-slot="tabs"');
     expect(html).toContain('data-slot="progress"');
     expect(html).not.toMatch(/<progress[\s>]/);
+    expect(html).toContain("Buy tape");
+  });
+  test("List shows the tasks, and Dates uses the shared day picker", () => {
+    const source = readFileSync(join(ROOT, "apps/web/components/projects/Projects.tsx"), "utf8");
+    expect(source).toContain("DatePicker");
+    expect(source).toContain('value="list"');
+    expect(source).toMatch(/TabsContent value="list"[\s\S]*TaskRow/);
+    expect(source).not.toMatch(/type="date"/);
+    expect(source).toContain("+ New");
   });
   test("the board has four columns, a menu and a keyboard way, and Waiting for can name who", () => {
     memoryStore.reset();

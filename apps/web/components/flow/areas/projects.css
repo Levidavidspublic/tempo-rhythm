@@ -21,6 +21,13 @@
   display: grid;
   gap: var(--tp-space-2);
 }
+.tf[data-tempo-flow] .projects-board h2 {
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+.tf[data-tempo-flow] .projects-dates .line {
+  flex-wrap: wrap;
+}
 .tf[data-tempo-flow][data-still] .projects-card {
   transition: none;
 }

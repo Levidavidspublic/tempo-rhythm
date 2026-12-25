@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,7 +30,7 @@ import { matches } from "@/lib/projects/match";
 import { liveStore, loadExtras, mockSnapshot, saveNote, saveTask } from "@/lib/projects/store";
 import { MarkdownEditor, usePlannerText } from "../flow/Pages";
 import { askForStep } from "../flow/Today";
-import { QuickAdd, TaskRow, open } from "../flow/Tasks";
+import { TaskRow, open } from "../flow/Tasks";
 import {
   Button,
   Empty,
@@ -95,11 +96,21 @@ function ProjectList({
 }) {
   const awake = projects.filter((p) => !hold.resting[p._id]);
   const resting = projects.filter((p) => hold.resting[p._id]);
+  const [adding, setAdding] = useState(false);
+  const openNew = () => {
+    setAdding(true);
+    queueMicrotask(() => document.querySelector<HTMLInputElement>("[name=title]")?.focus());
+  };
   return (
     <>
-      <NewProject />
+      <div className="line">
+        <Button className="primary" onClick={openNew}>
+          + New
+        </Button>
+      </div>
+      {adding && <NewProject />}
       {!projects.length && (
-        <Empty action={{ label: "Create project", onClick: () => document.querySelector<HTMLInputElement>("[name=title]")?.focus() }}>
+        <Empty action={{ label: "+ New", onClick: openNew }}>
           A project holds the next small step. Add one when you are ready.
         </Empty>
       )}
@@ -163,6 +174,17 @@ function OneProject({
   const [view, setView] = useState<ViewName>(() => start ?? readView(project._id));
   const [note, setNote] = useState("");
   const [stuck, setStuck] = useState("");
+  const [wantAdd, setWantAdd] = useState(false);
+  const addTask = () => {
+    setView("list");
+    rememberView(project._id, "list");
+    setWantAdd(true);
+  };
+  useEffect(() => {
+    if (!wantAdd || view !== "list") return;
+    document.querySelector<HTMLInputElement>("[name=task]")?.focus();
+    setWantAdd(false);
+  }, [wantAdd, view]);
   const next = nextStep(tasks, hold.extras);
   const done = tasks.filter((t) => t.status === "done").length;
   const resting = !!hold.resting[project._id];
@@ -272,7 +294,11 @@ function OneProject({
           ))}
         </TabsList>
         <TabsContent value="next">
-          {!next && <Empty>Add one small task, and it will sit here as the next step.</Empty>}
+          {!next && (
+            <Empty action={{ label: "Add a task", onClick: addTask }}>
+              Add one small task, and it will sit here as the next step.
+            </Empty>
+          )}
           {next && <TaskRow task={next} removable />}
           {tasks
             .filter((task) => open(task) && task._id !== next?._id)
@@ -281,8 +307,6 @@ function OneProject({
             ))}
         </TabsContent>
         <TabsContent value="list">
-          <MarkdownEditor note={project} />
-          <QuickAdd project={project} />
           {!tasks.length && (
             <Empty action={{ label: "Add a task", onClick: () => document.querySelector<HTMLInputElement>("[name=task]")?.focus() }}>
               Add the first small step for this project.
@@ -294,12 +318,14 @@ function OneProject({
               <small>{dateWords({ doOn: hold.extras[task._id]?.doOn, dueAt: task.dueAt, today: day, cal, open: open(task) })}</small>
             </div>
           ))}
+          <ProjectAdd project={project} hold={hold} />
+          <MarkdownEditor note={project} />
         </TabsContent>
         <TabsContent value="board">
           <Board tasks={tasks} extras={hold.extras} move={move} />
         </TabsContent>
         <TabsContent value="dates">
-          <Dates tasks={tasks} extras={hold.extras} hold={hold} />
+          <Dates tasks={tasks} extras={hold.extras} hold={hold} onAdd={addTask} />
         </TabsContent>
       </Tabs>
       {tasks.some((task) => task.status === "cancelled") && (
@@ -392,11 +418,12 @@ function Board({
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
-                {column !== "waiting" && (
+                {column === "waiting" && (
                   <Field
                     name={`wait-${task._id}`}
                     label="Waiting for"
                     placeholder="Who or what"
+                    defaultValue={extras[task._id]?.waitingFor ?? ""}
                     onBlur={(e) => {
                       const who = e.currentTarget.value.trim();
                       if (who) move(task, "waiting", who);
@@ -415,10 +442,12 @@ function Dates({
   tasks,
   extras,
   hold,
+  onAdd,
 }: {
   tasks: Task[];
   extras: Record<string, { doOn?: string | null }>;
   hold: ReturnType<typeof useProjectState>;
+  onAdd: () => void;
 }) {
   const { day, cal, run } = useFlow();
   const rows = tasks
@@ -427,7 +456,12 @@ function Dates({
   const groups = weekGroups(rows, day, 1, cal);
   if (!rows.length)
     return (
-      <Empty action={{ label: "Add a task", onClick: () => document.querySelector<HTMLInputElement>("[name=task]")?.focus() }}>
+      <Empty
+        action={{
+          label: "Add a task",
+          onClick: onAdd,
+        }}
+      >
         Planned days and deadlines will show here, by week.
       </Empty>
     );
@@ -439,7 +473,7 @@ function Dates({
           {group.ids.map((id) => {
             const row = rows.find((item) => item.id === id)!;
             return (
-              <div key={id} className="line">
+              <div key={id} className="line projects-dates">
                 <bdi>{row.task.title}</bdi>
                 <small>{dateWords({ doOn: row.doOn, dueAt: row.dueAt, today: day, cal, open: open(row.task) }) || "No day yet"}</small>
                 <Button
@@ -452,21 +486,32 @@ function Dates({
                 >
                   Tomorrow
                 </Button>
-                <Field
+                <span>Must be done by</span>
+                <DatePicker
                   name={`due-${id}`}
-                  type="date"
                   label="Must be done by"
-                  defaultValue={row.dueAt == null ? "" : cal.date(row.dueAt)}
-                  onBlur={(e) => {
-                    const due = e.currentTarget.value;
+                  value={row.dueAt == null ? "" : cal.date(row.dueAt)}
+                  onValueChange={(due) =>
                     run(async () => {
                       await saveTask(hold.live, id, hold.versions[id] ?? row.task.updatedAt, {
                         dueAt: due ? cal.at(due) : null,
                       });
                       await hold.reload();
-                    });
-                  }}
+                    })
+                  }
                 />
+                {row.dueAt != null && (
+                  <Button
+                    onClick={() =>
+                      run(async () => {
+                        await saveTask(hold.live, id, hold.versions[id] ?? row.task.updatedAt, { dueAt: null });
+                        await hold.reload();
+                      })
+                    }
+                  >
+                    Clear date
+                  </Button>
+                )}
               </div>
             );
           })}
@@ -484,6 +529,7 @@ function NewProject() {
       after={draft.clear}
       className="line"
       clear
+      primary={false}
       label="Create project"
       submit={async (data) =>
         go(
@@ -498,6 +544,47 @@ function NewProject() {
     >
       <Field name="title" label="Project name" required {...draft.title} />
       {draft.notice}
+    </Form>
+  );
+}
+
+function ProjectAdd({ project, hold }: { project: Note; hold: ReturnType<typeof useProjectState> }) {
+  const { create, day, uid, mock } = useFlow();
+  const text = usePlannerText("add:" + project._id);
+  const [planned, setPlanned] = useState(day);
+  return (
+    <Form
+      after={() => {
+        text.clear();
+        setPlanned(day);
+        void hold.reload();
+      }}
+      clear
+      primary={false}
+      className="line"
+      label="Add task"
+      submit={async (data) => {
+        const id = await create("tasks", {
+          title: value(data, "task"),
+          status: "todo",
+          priority: "medium",
+          projectId: project._id,
+          projectName: project.title,
+        });
+        if (mock) {
+          const { memoryStore } = await import("@/lib/projects/store");
+          memoryStore.task(id, { userId: uid, updatedAt: 1, status: "todo" });
+        }
+        const live = liveStore(uid, mock);
+        const rows = await live.tasks();
+        const seen = rows.find((row) => row.id === id)?.updatedAt ?? Date.now();
+        await saveTask(live, id, seen, { doOn: planned || day });
+        return id;
+      }}
+    >
+      <Field label="Quick add" required maxLength={500} name="task" {...text.title} placeholder="A small thing to do" />
+      <DatePicker name="do" label="Day to work on it" value={planned} onValueChange={setPlanned} />
+      {text.notice}
     </Form>
   );
 }
