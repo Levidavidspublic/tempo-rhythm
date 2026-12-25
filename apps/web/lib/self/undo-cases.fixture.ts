@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
 import type { OwnWord } from "./client";
-import { askInParts, type Candidate, checked, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "./review";
+import { type Answers, askInParts, type Candidate, checked, checkedAgain, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "./review";
 
 /** Pairs that look alike. What the list says about the second one must be what saving it does. */
 export const SQL_PAIRS: [string, string][] = [
@@ -57,7 +57,7 @@ const sqlFile = (path: string) => readFileSync(join(top, path), "utf8");
 export const LOCALES = ["C", "C.utf8"] as const;
 
 /** A throwaway Postgres of this locale with every migration, in a folder of its own. It is gone afterwards. */
-export async function onPostgres<T>(locale: (typeof LOCALES)[number], use: (db: SQL) => Promise<T>): Promise<T> {
+export async function onPostgres<T>(locale: (typeof LOCALES)[number], use: (db: SQL, second: SQL) => Promise<T>): Promise<T> {
   const bin = pgBin();
   const home = mkdtempSync(join(tmpdir(), "self-cases-"));
   const run = (tool: string, ...args: string[]) => {
@@ -90,11 +90,12 @@ export async function onPostgres<T>(locale: (typeof LOCALES)[number], use: (db: 
     } finally {
       await db.close();
     }
-    const cases = connect(2);
+    // Two connections of their own, not a pool of two: there Bun can give one query the rows of the other.
+    const [first, second] = [connect(1), connect(1)];
     try {
-      return await use(cases);
+      return await use(first, second);
     } finally {
-      await cases.close();
+      await Promise.all([first.close(), second.close()]);
     }
   } finally {
     spawnSync(join(bin, "pg_ctl"), ["-D", `${home}/data`, "-m", "fast", "-w", "stop"], { stdio: "ignore" });
@@ -105,9 +106,11 @@ export async function onPostgres<T>(locale: (typeof LOCALES)[number], use: (db: 
 type Row = Record<string, unknown>;
 /** The tagged template of a database connection that may do everything. */
 export type Db = (text: TemplateStringsArray, ...values: unknown[]) => PromiseLike<Row[]>;
-type Reply = { error?: string; proposals: { id: string }[]; full?: boolean; over?: number; id?: string; memory: { id: string }; words: number; memories: number; skills: number };
+type Reply = { error?: string; proposals: { id: string }[]; full?: boolean; over?: number; id?: string; memory: { id: string }; words: number; memories: number; skills: number; changed?: number; yours?: number };
 type Brought = { memories?: string[]; words?: [string | null, string][]; skills?: [string, string][] };
 
+/** What `check` said about each line, for a save. */
+export const seenIn = (said: Answers) => Object.fromEntries(Object.entries(said).map(([box, all]) => [box, all.map((one) => one.seen)]));
 const bullets = (lines: string[]) => lines.map((line) => `- ${line}`).join("\n");
 const OLD = "you changed or forgot this before";
 const told = (list: Candidate[]) => list.map((c) => [c.content, c.selected, c.note]);
@@ -129,12 +132,12 @@ async function person(db: Db) {
     call,
     async bring({ memories = [], words = [], skills = [] }: Brought) {
       const id = crypto.randomUUID();
-      const out = await call("flow_self", "import", {
-        id,
+      const input = {
         memories: memories.map((content) => ({ content })),
         words: words.map(([word, meaning]) => ({ word, meaning })),
         skills: skills.map(([name, body]) => ({ name, description: `About ${name}`, body })),
-      });
+      };
+      const out = await call("flow_self", "import", { id, ...input, seen: seenIn((await call("flow_self", "check", input)) as never) });
       assert.equal(out.id, id);
       // The next import is a later one, also on a fast machine.
       await new Promise((done) => setTimeout(done, 3));
@@ -148,12 +151,13 @@ async function person(db: Db) {
       return { list, more, own, size: (now: Candidate[]) => wordsAfter(own, now) };
     },
     /** "Save": the requests the screen makes. */
-    async keep(list: Candidate[], own: OwnWord[] = []) {
-      const id = crypto.randomUUID();
+    async keep(list: Candidate[], own: OwnWord[] = [], id: string = crypto.randomUUID()) {
       const out = [];
       for (const input of importCalls(id, list, own)) out.push(await call("flow_self", "import", input));
       return { id, out };
     },
+    /** The list after a save that did not go through whole. */
+    again: (list: Candidate[], id: string) => checkedAgain(list, id, (input) => askInParts(input, (part) => call("flow_self", "check", part) as never)),
     /** A paste of memories: the list as it is shown, without the lines the person unticks, saved in its parts. */
     async paste(lines: string[], untick: string[] = []) {
       const { list, more } = await me.look({ memories: bullets(lines) });
@@ -214,7 +218,7 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
   "a fact nobody touched goes, and what was there before stays": async (me) => {
     await me.type("Red apron");
     const wrong = await me.bring({ memories: ["Red apron", "Green door"] });
-    assert.equal(wrong.out.memories, 1);
+    assert.deepEqual([wrong.out.memories, wrong.out.yours, wrong.out.changed], [1, 1, 0]);
     await me.undo(wrong);
     assert.deepEqual(await me.facts(), ["Red apron"]);
     assert.deepEqual(await me.gone(), []);
@@ -401,7 +405,7 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
       assert.deepEqual(await me.call("flow_self", "check", bad), { error: "validation" }, Object.keys(bad)[0]);
   },
   "the save and the list ask the same functions, and the index still helps": async (me) => {
-    const [{ body }] = await me.db`select string_agg(prosrc,'') as body from pg_proc where proname in ('coach_ops','flow_self','self_check')`;
+    const [{ body }] = await me.db`select string_agg(prosrc,'') as body from pg_proc where proname in ('coach_ops','flow_self','self_check','self_save')`;
     assert.equal(/lower\((?:regexp_replace|name|word|meaning)/.test(String(body)), false);
     const [{ index }] = await me.db`select pg_get_indexdef('public.self_memory_text'::regclass) as index`;
     const plan = JSON.stringify(await me.db`explain (verbose) select from public.memories where public.self_fact(content)='a'`);
@@ -471,11 +475,120 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
     // Only A to Z differ in these two names, so both databases say so.
     assert.equal(again.note, "instead of your skill “Élan”");
   },
+  // "Blue" is another meaning than "blue", as for the save.
   "a word that is there twice: the second meaning stays off until the person chooses it": async (me) => {
     const { list } = await me.look({ words: "cave = blue\nCAVE = gold\ncave = Blue" });
-    assert.deepEqual(list.map((c) => [c.selected, c.duplicate]), [[true, false], [false, false], [false, true]]);
+    assert.deepEqual(list.map((c) => [c.selected, c.duplicate]), [[true, false], [false, false], [false, false]]);
     await me.keep(tick(list, list[1].id));
     assert.deepEqual(await me.words(), ["CAVE = gold"]);
+  },
+  // -- from the review at 1745718
+  "a word that another screen changed after the list was made is not written over": async (me) => {
+    await me.bring({ words: [["spot", "east"]] });
+    const { list } = await me.look({ words: "spot = east\nmast = tall" });
+    await me.bring({ words: [["spot", "north"]] });
+    await me.keep(list);
+    assert.deepEqual(await me.words(), ["mast = tall", "spot = north"]);
+  },
+  "a fact that was corrected after the list was made does not come back": async (me) => {
+    await me.bring({ memories: ["I prefer sea green"] });
+    const { list } = await me.look({ memories: bullets(["I prefer sea green", "Fresh markers"]) });
+    await me.type("I prefer sea blue", "I prefer sea green");
+    await me.keep(list);
+    assert.deepEqual(await me.facts(), ["Fresh markers", "I prefer sea blue"]);
+    assert.deepEqual(await me.gone(), ["I prefer sea green"]);
+  },
+  "a skill that changed after the list was made is not written over": async (me) => {
+    await me.bring({ skills: [["Slow start", "one"]] });
+    const { list } = await me.look({ skills: ["# Slow start\nMine", "# Fast start\nOther"] });
+    await me.bring({ skills: [["Slow start", "two"], ["fast start", "three"]] });
+    await me.keep(list);
+    assert.deepEqual(await me.skills(), ["Slow start: two", "fast start: three"]);
+  },
+  "a meaning that differs only in its case is another meaning": async (me) => {
+    for (const [old, now] of [["ÉCOLE", "école"], ["BLUE", "blue"]]) {
+      const one = await me.fresh();
+      await one.bring({ words: [["bay", old], [null, old]] });
+      const { list } = await one.look({ words: `bay = ${now}` });
+      assert.deepEqual(told(list), [[`bay = ${now}`, true, `instead of “${old}”`]]);
+      const both = (await one.look({ words: `bay = ${old}\nbay = ${now}\nbay = ${now}` })).list;
+      assert.deepEqual(both.map((c) => [c.selected, c.here, c.duplicate]), [[true, true, false], [false, false, false], [false, false, true]]);
+      await one.keep(tick(both, both[1].id));
+      assert.deepEqual(await one.words(), [`bay = ${now}`, old].sort());
+    }
+  },
+  // -- until here
+  "what changed comes back with what is there now, and the person chooses again": async (me) => {
+    await me.bring({ words: [["spot", "east"], ["pier", "old"]], memories: ["I prefer sea green"], skills: [["Slow start", "one"]] });
+    const { list } = await me.look({ words: "spot = east\npier = new\nmast = tall", memories: bullets(["I prefer sea green", "Fresh markers", "Red apron"]), skills: ["# Slow start\nMine"] });
+    await me.bring({ words: [["spot", "north"]], memories: ["Red apron"], skills: [["Slow start", "two"]] });
+    const { words } = (await me.call("flow_self", "mine", {})) as unknown as { words: OwnWord[] };
+    await me.call("flow_self", "remove_word", { id: words.find((w) => w.word === "pier")?.id });
+    await me.type("I prefer sea blue", "I prefer sea green");
+    const { id, out } = await me.keep(list);
+    assert.equal(out.reduce((n, one) => n + (one.changed ?? 0), 0), 5);
+    const now = await me.again(list, id);
+    const why = "Changed after you made this list. ";
+    assert.deepEqual(now.map((c) => [c.content, c.saved, c.selected, c.note]), [
+      ["spot = east", false, false, `${why}instead of “north”`],
+      ["pier = new", false, false, `${why}you don’t have it any more`],
+      ["mast = tall", true, true, "Saved"],
+      ["Slow start: Mine", false, false, `${why}instead of your skill “Slow start”`],
+      ["I prefer sea green", false, false, `${why}${OLD}`],
+      ["Fresh markers", true, true, "Saved"],
+      ["Red apron", false, false, `${why}You already have this`],
+    ]);
+    // Now each line says what is there, so a tick on it is a choice.
+    const chosen = [0, 4].reduce((all, i) => tick(all, now[i].id), now);
+    await me.keep(chosen, [], id);
+    assert.deepEqual(await me.words(), ["mast = tall", "spot = east"]);
+    assert.deepEqual(await me.facts(), ["Fresh markers", "I prefer sea blue", "I prefer sea green", "Red apron"]);
+    assert.deepEqual(await me.skills(), ["Slow start: two"]);
+    // It is one import: one press takes all of it back.
+    await me.undo({ id });
+    assert.deepEqual([await me.words(), await me.facts()], [["spot = north"], ["I prefer sea blue", "Red apron"]]);
+  },
+  "after a lost answer the list knows what arrived, and what is still on its way comes too late": async (me) => {
+    const { list } = await me.look({ memories: bullets(Array.from({ length: 201 }, (_, i) => `Pebble diary ${i + 1}`)) });
+    const id = crypto.randomUUID();
+    const [first, second] = importCalls(id, list);
+    assert.equal((await me.call("flow_self", "import", first)).memories, 200);
+    assert.deepEqual(await me.call("flow_self", "settle", { id }), { turn: 1 });
+    assert.deepEqual(await me.call("flow_self", "import", second), { error: "stale" });
+    const now = await me.again(list, id);
+    assert.deepEqual([now.filter((c) => c.saved).length, now[200].saved, now[200].selected], [200, false, true]);
+    assert.equal(tick(now, now[0].id)[0].selected, true); // locked
+    // The rest goes into the same import. The same request twice makes one.
+    const [rest, ...more] = importCalls(id, now, [], 1);
+    assert.deepEqual([(rest.memories as unknown[]).length, more.length], [1, 0]);
+    for (let i = 0; i < 2; i++) assert.equal((await me.call("flow_self", "import", rest)).memories, 201);
+    assert.deepEqual([(await me.facts()).length, await me.standing()], [201, 1]);
+    // Nothing had arrived: that id is used up, and it is no import of the person.
+    const lost = crypto.randomUUID();
+    assert.deepEqual(await me.call("flow_self", "settle", { id: lost }), { undone: true });
+    assert.deepEqual(await me.call("flow_self", "import", importCalls(lost, (await me.look({ memories: "- Reply stone" })).list)[0]), { error: "stale" });
+    assert.deepEqual([(await me.facts()).length, await me.standing()], [201, 1]);
+    // Nobody else's import.
+    const other = await me.fresh();
+    assert.deepEqual(await other.call("flow_self", "settle", { id }), { error: "missing" });
+    assert.deepEqual((await other.again(list.slice(0, 2), id)).map((c) => c.saved), [false, false]);
+  },
+  "a line that was forgotten before is saved only from a list that said so": async (me) => {
+    await me.type("Red apron");
+    const before = (await me.look({ memories: "- Red apron" })).list;
+    await me.forget("Red apron");
+    await me.keep(before);
+    assert.deepEqual(await me.facts(), []);
+    const { list } = await me.look({ memories: "- Red apron" });
+    await me.keep(tick(list, list[0].id));
+    assert.deepEqual(await me.facts(), ["Red apron"]);
+    // No mark, a mark too few, or a date that is no number: refused, as in the question.
+    const id = crypto.randomUUID();
+    const memories = [{ content: "Green door" }];
+    for (const bad of [{ memories }, { memories, seen: { memories: [] } }, { memories, seen: { memories: [null] } }, { memories: [{ content: "Green door", validFrom: id }], seen: { memories: ["new"] } }])
+      assert.deepEqual(await me.call("flow_self", "import", { id, ...bad }), { error: "validation" });
+    assert.deepEqual(await me.call("flow_self", "check", { memories: [{ content: "Green door", validFrom: id }] }), { error: "validation" });
+    assert.deepEqual(await me.facts(), ["Red apron"]);
   },
   "a new meaning that fits is never full, and the count is the one that is saved": async (me) => {
     const folds = await me.folds("Élan", "élan");
@@ -502,12 +615,13 @@ const cases: Record<string, (me: Person) => Promise<void>> = {
 };
 type Said = { memories: { is: string }[]; words: { old: object | null }[]; skills: { old: string | null }[] };
 
-export async function undoCases(db: Db, log: (name: string) => void = () => {}) {
+/** `dbs`: one case at a time on each of these connections. */
+export async function undoCases(dbs: Db | Db[], log: (name: string) => void = () => {}) {
   const failed: unknown[] = [];
   const waiting = Object.entries(cases);
-  // Two at a time: each case has a person of its own.
+  // Each case has a person of its own.
   await Promise.all(
-    [1, 2].map(async () => {
+    [dbs].flat().map(async (db) => {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         const [name, run] = next;
         try {

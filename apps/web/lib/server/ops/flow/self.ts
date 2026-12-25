@@ -119,9 +119,10 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
       return { ...out, left: wordings ? sortWords(out.words, wordings).left : null };
     }
     case "import": {
-      const { source, memories, words, skills } = input;
-      return run(op, { id: id(input), source, memories, words, skills });
+      const { source, turn, memories, words, skills, seen } = input;
+      return run(op, { id: id(input), source, turn, memories, words, skills, seen });
     }
+    case "settle":
     case "undo":
     case "remove_word":
     case "skill":
@@ -130,8 +131,9 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
       return held(db, u);
     case "check": {
       // Before the list is shown: which lines are here, out or new, as the database compares them when it saves.
+      // With an id also: which ones that import has already.
       const { memories, words, skills } = input;
-      return askInParts({ memories, words, skills }, (part) => run(op, part as Input) as Promise<Answers>);
+      return askInParts({ memories, words, skills, id: input.id === undefined ? undefined : id(input) }, (part) => run(op, part as Input) as Promise<Answers>);
     }
     case "plan":
       return run(op, { date: input.date });

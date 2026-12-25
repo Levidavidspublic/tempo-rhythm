@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import * as person from "../../apps/web/lib/self/invented-person.fixture";
-import { type Db, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
+import { type Db, seenIn, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const cards = "[data-component=ProposalCard][data-status=pending]";
@@ -34,7 +34,51 @@ async function post(w: AreaWalk, path: string, body: Record<string, unknown>): P
   return { status: out.status, data: await out.json().catch(() => null) };
 }
 const call = (w: AreaWalk, op: string, input: Record<string, unknown> = {}) => post(w, "/api/chat?area=self", { ...input, op });
+/** An import with no screen: it asks first, and sends what it was told about each line, as the screen does. */
+async function bring(w: AreaWalk, id: string, lists: Record<string, unknown[]>) {
+  const { data } = await call(w, "check", lists);
+  return call(w, "import", { id, ...lists, seen: seenIn(data) });
+}
 const area = (w: AreaWalk, name: string, op: string, input: Record<string, unknown> = {}) => post(w, `/api/flow/${name}`, { ...input, op });
+/**
+ * What can go wrong between the page and the server, inside the page itself. "hold": the answer waits for "release".
+ * "lose": the server gets the request, and the page does not get the answer. "drop second": the second request never leaves.
+ * `also`: every request of that operation fails too. "release" puts everything right again.
+ */
+const hook = (w: AreaWalk, op: string, how = "", also = "") =>
+  w.page.evaluate(
+    ([op, how, also]) => {
+      const it = window as any;
+      it.freed?.();
+      it.realFetch ??= window.fetch;
+      if (op === "release") {
+        window.fetch = it.realFetch;
+        return;
+      }
+      const free = new Promise<void>((done) => {
+        it.freed = done;
+      });
+      let n = 0;
+      window.fetch = (async (url: any, init?: RequestInit) => {
+        const asked = typeof init?.body === "string" && init.body.startsWith("{") ? JSON.parse(init.body).op : "";
+        if (also && asked === also) throw new TypeError("lost");
+        if (asked !== op) return it.realFetch(url, init);
+        n++;
+        if (how === "drop second" && n === 2) throw new TypeError("lost");
+        const answer = it.realFetch(url, init);
+        if (how === "hold") {
+          const stop = new Promise<never>((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal?.reason)));
+          await Promise.race([free, stop]);
+        }
+        if (how === "lose" && n === 1) {
+          await (await answer).text();
+          throw new TypeError("lost");
+        }
+        return answer;
+      }) as typeof fetch;
+    },
+    [op, how, also] as const
+  );
 const count = async (w: AreaWalk, table: string, who = w.user.id) =>
   Number((await w.rows`select count(*) as n from ${w.rows(table)} where user_id = ${who} and deleted_at is null`)[0].n);
 async function fits({ page }: AreaWalk) {
@@ -206,7 +250,7 @@ export const steps: AreaStep[] = [
       await w.page.getByText(/That is full\./).waitFor();
       await expect(w.page.getByRole("button", { name: /^Save \d/ })).toBeDisabled();
       const words = Array.from({ length: 5 }, (_, i) => ({ word: `word ${i}`, meaning: "x".repeat(900) }));
-      assert.deepEqual((await call(w, "import", { id: crypto.randomUUID(), words })).data, { full: true });
+      assert.deepEqual((await bring(w, crypto.randomUUID(), { words })).data, { full: true });
       assert.equal(await count(w, "self_words"), 36);
       await fits(w);
       await w.button("Discard").click();
@@ -289,7 +333,7 @@ export const steps: AreaStep[] = [
       await takeBack();
       assert.deepEqual(await live(), ["Late dock"]);
       await fits(w);
-      assert((await undoCases(w.rows as unknown as Db)) >= 25);
+      assert((await undoCases(w.rows as unknown as Db)) >= 32);
     },
   },
   {
@@ -299,16 +343,16 @@ export const steps: AreaStep[] = [
       const { page, user } = w;
       const kept = async () => JSON.stringify(await w.rows`select id, word, meaning from self_words where user_id = ${user.id} and deleted_at is null order by id`);
       const start = await kept();
-      const bring = async (words: object[]) => {
+      const add = async (words: object[]) => {
         const id = crypto.randomUUID();
-        assert.equal((await call(w, "import", { id, words })).data.id, id);
+        assert.equal((await bring(w, id, { words })).data.id, id);
         return id;
       };
       const [{ used }] = await w.rows`select self_words_size(${user.id}) as used`;
-      const ids = [await bring([{ word: "dock", meaning: "x".repeat(993) }])];
-      ids.unshift(await bring([{ word: "dock", meaning: "y" }]));
+      const ids = [await add([{ word: "dock", meaning: "x".repeat(993) }])];
+      ids.unshift(await add([{ word: "dock", meaning: "y" }]));
       const rest = 4000 - used - 8;
-      ids.unshift(await bring(["a", "b", "c", "d"].slice(0, Math.ceil(rest / 1000)).map((c, i) => ({ word: null, meaning: c.repeat(Math.min(1000, rest - i * 1000)) }))));
+      ids.unshift(await add(["a", "b", "c", "d"].slice(0, Math.ceil(rest / 1000)).map((c, i) => ({ word: null, meaning: c.repeat(Math.min(1000, rest - i * 1000)) }))));
       const full = await kept();
       await open(w);
       await page.getByText("4,000 of 4,000 characters used").waitFor();
@@ -338,14 +382,16 @@ export const steps: AreaStep[] = [
       const { page, user } = w;
       const stuck = async () => {
         await w.flow("coach");
-        await page.getByLabel("What is in the way? (optional)").fill("the harbour paper");
+        // The first button opens the panel, and the panel has its own.
         await w.button("I’m stuck").click();
+        await page.getByLabel("What is in the way? (optional)").fill("the harbour paper");
+        await page.locator(".coach-stuck").getByRole("button", { name: "I’m stuck", exact: true }).click();
         return page.locator(".coach-step");
       };
       // The pretend model can only name the envelope when the prompt says what the word means.
       await expect(await stuck()).not.toContainText("envelope");
       const id = crypto.randomUUID();
-      assert.equal((await call(w, "import", { id, words: [{ word: "the harbour paper", meaning: "the brown envelope" }, { word: null, meaning: "Please never hurry me" }] })).status, 200);
+      assert.equal((await bring(w, id, { words: [{ word: "the harbour paper", meaning: "the brown envelope" }, { word: null, meaning: "Please never hurry me" }] })).status, 200);
       const saved = await w.rows`select word, meaning from self_words where user_id = ${user.id} and deleted_at is null and meaning in ('the brown envelope', 'Please never hurry me') order by meaning collate "C"`;
       assert.deepEqual(saved.map((r: { word: string; meaning: string }) => [r.word, r.meaning]), [[null, "Please never hurry me"], ["the harbour paper", "the brown envelope"]]);
       const step = await stuck();
@@ -501,7 +547,7 @@ export const steps: AreaStep[] = [
       const old = page.getByLabel("I print 10² labels each morning");
       // 202 lines, of which 200 are here: the most that is still shown line by line. One more, and they are folded.
       for (const [known, folded] of [[200, false], [201, true]] as const) {
-        if (folded) assert.equal((await call(w, "import", { id: crypto.randomUUID(), memories: [{ content: "Review clay number 201" }] })).status, 200);
+        if (folded) assert.equal((await bring(w, crypto.randomUUID(), { memories: [{ content: "Review clay number 201" }] })).status, 200);
         await show(["- I print 10² labels each morning", ...clay(known), "- I use blue ink"].join("\n"));
         await expect(page.getByText(`You already have ${known} of these lines.`)).toHaveCount(folded ? 1 : 0);
         await expect(page.getByLabel("Review clay number 200")).toHaveCount(folded ? 0 : 1);
@@ -569,12 +615,208 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "the list belongs to the words in the boxes",
+    async run(w) {
+      const { page, user } = w;
+      const has = async () => (await w.rows`select content from memories where user_id = ${user.id} and deleted_at is null and content like 'Draft %' order by content`).map((r: { content: string }) => r.content);
+      const box = page.getByLabel("Paste your memories");
+      await open(w);
+      await hook(w, "check", "hold");
+      await box.fill("- Draft old\n- Draft spare");
+      await w.button("Show me the list").dblclick();
+      await page.getByText("Making the list…").waitFor();
+      // Typing now changes nothing, or it changes the list too. Never a list of other words than those in the box.
+      await box.focus();
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.type("- Draft replacement");
+      await page.keyboard.press("Enter");
+      const inBox = (await box.inputValue()).split("\n").map((line) => line.slice(2));
+      await hook(w, "release");
+      await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
+      assert.deepEqual(await page.locator(".self-list li bdi").allTextContents(), inBox);
+      await page.getByLabel("Draft spare").uncheck();
+      await fits(w);
+      await w.button(`Save ${inBox.length - 1}`).click();
+      await page.getByText("Saved 1 memory.").waitFor();
+      await page.locator(ready).waitFor();
+      assert.deepEqual(await has(), ["Draft old"]);
+      // A list that does not come can be left, and its late answer shows nothing.
+      await hook(w, "check", "hold");
+      await box.fill("- Draft later");
+      await w.button("Show me the list").click();
+      await w.button("Cancel").click();
+      await expect(w.button("Show me the list")).toBeEnabled();
+      await hook(w, "release");
+      await page.waitForTimeout(500);
+      await expect(page.getByRole("heading", { name: "Keep what is right" })).toHaveCount(0);
+      await expect(box).toHaveValue("- Draft later");
+      if (w.width !== 1280) return;
+      // Half a minute without an answer: it stops by itself. Once is enough.
+      await hook(w, "check", "hold");
+      await w.button("Show me the list").click();
+      await page.getByText("This took too long, so I stopped.").waitFor({ timeout: 40000 });
+      await expect(box).toHaveValue("- Draft later");
+      await hook(w, "release");
+      await fits(w);
+      await w.button("Show me the list").click();
+      await page.getByLabel("Draft later").waitFor();
+      await w.button("Discard").click();
+    },
+  },
+  {
+    name: "a list that is out of date writes over nothing",
+    async run(w) {
+      const { page, user } = w;
+      const other = await page.context().newPage();
+      const words = async () => (await w.rows`select meaning, deleted_at is null as live from self_words where user_id = ${user.id} and word = 'spot' order by created_at, id`).map((r: { meaning: string; live: boolean }) => [r.meaning, r.live]);
+      const facts = async () => (await w.rows`select content, deleted_at is null as live from memories where user_id = ${user.id} and (content like 'I prefer sea%' or content = 'Fresh markers') order by content`).map((r: { content: string; live: boolean }) => [r.content, r.live]);
+      try {
+        /** The whole way through the screen, in one of the two tabs. */
+        const list = async (tab: typeof page, label: string, text: string) => {
+          await tab.goto(`${w.beta}/settings/memory/import`);
+          await tab.getByLabel(label).fill(text);
+          await tab.getByRole("button", { name: "Show me the list" }).click();
+          await tab.getByRole("heading", { name: "Keep what is right" }).waitFor();
+        };
+        const save = async (tab: typeof page, n: number) => {
+          await tab.getByRole("button", { name: `Save ${n}`, exact: true }).click();
+          await tab.getByText(/^Saved \d/).waitFor();
+          await tab.locator(ready).waitFor();
+        };
+        const ownWords = "Paste your words and rules";
+        await list(other, ownWords, "spot = east");
+        await save(other, 1);
+        await list(page, ownWords, "spot = east");
+        await list(other, ownWords, "spot = north");
+        await save(other, 1);
+        await w.button("Save 1").click();
+        await page.getByText("1 line changed after you made this list, so I didn’t save it.").waitFor();
+        await expect(page.getByLabel("spot = east")).not.toBeChecked();
+        await expect(page.getByText("Changed after you made this list. instead of “north”")).toBeVisible();
+        await expect(w.button("Save 0")).toBeDisabled();
+        await fits(w);
+        assert.deepEqual(await words(), [["east", false], ["north", true]]);
+        await w.button("Discard").click();
+        // The same with a fact, beside a line that nobody touched.
+        const green = (await area(w, "coach", "remember", { content: "I prefer sea green" })).data.memory.id;
+        await list(page, "Paste your memories", "- I prefer sea green\n- Fresh markers");
+        await area(w, "coach", "remember", { content: "I prefer sea blue", replaces: green });
+        await w.button("Save 2").click();
+        await page.getByText("1 line changed after you made this list, so I didn’t save it.").waitFor();
+        await page.getByText("1 line is saved.", { exact: false }).first().waitFor();
+        await expect(page.getByLabel("I prefer sea green")).not.toBeChecked();
+        await expect(page.getByText("Changed after you made this list. you changed or forgot this before")).toBeVisible();
+        await expect(page.getByLabel("Fresh markers")).toBeDisabled();
+        await fits(w);
+        assert.deepEqual(await facts(), [["Fresh markers", true], ["I prefer sea blue", true], ["I prefer sea green", false]]);
+        await page.locator(ready).waitFor();
+        await w.button("Done").click();
+        await page.getByText("Saved 1 memory.").waitFor();
+        // The count is of the moment of the list, also when another tab made the words shorter.
+        await list(page, ownWords, "sea = c");
+        await w.button("Back").click();
+        await list(other, ownWords, "spot = n");
+        await save(other, 1);
+        await w.button("Show me the list").click();
+        const [{ used }] = await w.rows`select self_words_size(${user.id}) as used`;
+        await page.getByText(`Your words would take ${(used + 7).toLocaleString("en")} of 4,000 characters.`).waitFor();
+        await w.button("Save 1").click();
+        await page.getByText("Saved 1 word or rule.").waitFor();
+        assert.equal((await w.rows`select self_words_size(${user.id}) as used`)[0].used, used + 7);
+      } finally {
+        await other.close();
+      }
+    },
+  },
+  {
+    name: "after a lost answer the list tells the truth",
+    async run(w) {
+      const { page, user } = w;
+      const has = async (like: string) => Number((await w.rows`select count(*) as n from memories where user_id = ${user.id} and deleted_at is null and content like ${like}`)[0].n);
+      const show = async (text: string) => {
+        await open(w);
+        await page.getByLabel("Paste your memories").fill(text);
+        await w.button("Show me the list").click();
+        await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
+      };
+      // The server saved both, and the answer got lost.
+      await show("- Reply stone\n- Reply paper");
+      await hook(w, "import", "lose");
+      await w.button("Save 2").click();
+      await page.getByText("No answer came, so I looked at what arrived. 2 lines are saved.").waitFor();
+      for (const line of ["Reply stone", "Reply paper"]) {
+        await expect(page.getByLabel(line)).toBeDisabled();
+        await expect(page.getByLabel(line)).toBeChecked();
+      }
+      await fits(w);
+      assert.equal(await has("Reply %"), 2);
+      await page.locator(ready).waitFor();
+      await w.button("Done").click();
+      await page.getByText("Saved 2 memories.").waitFor();
+      // The second of two requests never leaves. 200 lines are in, and the last one can still be left out.
+      const pebbles = Array.from({ length: 201 }, (_, i) => `- Pebble diary ${i + 1}`).join("\n");
+      await show(pebbles);
+      await hook(w, "import", "drop second");
+      await w.button("Save 201").click();
+      await page.getByText("200 lines are saved.", { exact: false }).first().waitFor({ timeout: 30000 });
+      await expect(page.locator(".self-list li input").first()).toBeDisabled();
+      await expect(page.getByLabel("Pebble diary 201")).toBeEnabled();
+      await fits(w);
+      assert.equal(await has("Pebble %"), 200);
+      await page.locator(ready).waitFor();
+      await w.button("Save 1").click();
+      await page.getByText("Saved 201 memories.").waitFor();
+      assert.equal(await has("Pebble %"), 201);
+      // Nobody can say yet: then nothing can be ticked, until the page could ask.
+      await show("- Slate one\n- Slate two");
+      await hook(w, "import", "lose", "settle");
+      await w.button("Save 2").click();
+      await page.getByText("I can’t tell yet which lines are saved").waitFor();
+      await expect(page.getByLabel("Slate one")).toBeDisabled();
+      await expect(page.getByRole("button", { name: /^Save \d/ })).toHaveCount(0);
+      await fits(w);
+      await hook(w, "release");
+      await w.button("Check what was saved").click();
+      await page.getByText("2 lines are saved.", { exact: false }).first().waitFor();
+      assert.equal(await has("Slate %"), 2);
+      await page.locator(ready).waitFor();
+      await w.button("Done").click();
+      await page.reload();
+      await page.locator(ready).waitFor();
+    },
+  },
+  {
+    name: "a meaning in other letters is another meaning",
+    async run(w) {
+      const { page, user } = w;
+      const bay = async () => (await w.rows`select meaning from self_words where user_id = ${user.id} and word = 'bay' and deleted_at is null`).map((r: { meaning: string }) => r.meaning);
+      const show = async (text: string) => {
+        await open(w);
+        await page.getByLabel("Paste your words and rules").fill(text);
+        await w.button("Show me the list").click();
+        await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
+      };
+      await show("bay = BLUE");
+      await w.button("Save 1").click();
+      await page.getByText("Saved 1 word or rule.").waitFor();
+      await show("bay = BLUE\nbay = blue");
+      const second = page.getByLabel(/bay = blue/);
+      await expect(page.getByText("the same word twice. Tick this one to keep it instead")).toBeVisible();
+      await second.check();
+      await expect(page.getByLabel(/bay = BLUE/)).not.toBeChecked();
+      await fits(w);
+      await w.button("Save 1").click();
+      await page.getByText("Saved 1 word or rule.").waitFor();
+      assert.deepEqual(await bay(), ["blue"]);
+    },
+  },
+  {
     name: "help comes on all three screens",
     async run(w) {
       const { page } = w;
       const help = page.getByRole("heading", { name: "Help is available" });
       const screens = [
-        ["coach", "What is in the way? (optional)", async () => {}],
+        ["coach", "What is in the way? (optional)", async () => w.button("I’m stuck").click()],
         ["today", "What is on your mind? (optional)", async () => w.button("Plan my day with me").click()],
         ["brain-dump", "What’s on your mind?", async () => {}],
       ] as const;
@@ -625,7 +867,7 @@ export const steps: AreaStep[] = [
       await w.rows`insert into tasks(user_id,title,status,priority,time_estimate,created_at,updated_at) values(${w.user.id},'Buy string','todo','high',10,9,9)`;
       const id = crypto.randomUUID();
       const { name, description, body } = person.evilSkill;
-      assert.equal((await call(w, "import", { id, skills: [{ name, description, body }], memories: [{ content: person.evilMemory }] })).status, 200);
+      assert.equal((await bring(w, id, { skills: [{ name, description, body }], memories: [{ content: person.evilMemory }] })).status, 200);
       const { status, data } = await call(w, "plan_day", { date: cal.date(), text: "plan my day" });
       assert.equal(status, 200);
       assert(data.proposals.length >= 1 && data.proposals.length <= 3);
@@ -647,7 +889,7 @@ export const steps: AreaStep[] = [
       const theirs = crypto.randomUUID();
       const secret = `Private kiln ${w.width}`;
       const asOther = async (op: string, a: object) => (await w.rows`select flow_self(${w.other.id}, ${op}, ${JSON.stringify(a)}::text::jsonb) as r`)[0].r;
-      await asOther("import", { id: theirs, memories: [{ content: secret }], words: [{ word: secret, meaning: "x" }] });
+      await asOther("import", { id: theirs, memories: [{ content: secret }], words: [{ word: secret, meaning: "x" }], seen: { memories: ["new"], words: ["new"] } });
       assert(JSON.stringify(await asOther("mine", {})).includes(secret));
       // This tester, asking for the other one's things by name and by id.
       for (const op of ["mine", "held", "plan"]) {
@@ -656,7 +898,7 @@ export const steps: AreaStep[] = [
         assert(!JSON.stringify(data).includes(secret));
       }
       const before = await count(w, "memories", w.other.id);
-      for (const [op, input] of [["undo", { id: theirs }], ["import", { id: theirs, u: w.other.id, memories: [{ content: "Mine now" }] }]] as const)
+      for (const [op, input] of [["undo", { id: theirs }], ["import", { id: theirs, u: w.other.id, memories: [{ content: "Mine now" }], seen: { memories: ["new"] } }]] as const)
         assert.deepEqual(await call(w, op, input), { status: 404, data: { error: "missing" } });
       assert.equal(await count(w, "memories", w.other.id), before);
       // The other one, asking for this tester's import.

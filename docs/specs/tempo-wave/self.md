@@ -270,3 +270,15 @@ After the review FAIL 5 at 3008ed3. The builder does not mark this as passed.
 - Out by the database's own rule: on a database that folds only A to Z, "ÉCOLE" is another line than a forgotten "école", so it is new there and has a tick. The coach's guard still folds every letter.
 
 The cases run on two databases, C and C.utf8, from `tests/unit/wave-self.test.tsx`. They need the Postgres 16 programs (or PG_BIN) and a user who is not root, and say so when those are missing.
+
+# fix/tempo-self-save: Save says which list it saves
+
+After the review FAIL 4 at 1745718. The builder does not mark this as passed.
+
+- **A list is a picture of one moment.** `check` gives each line a mark, `seen`: the row that is there now, in this version, or `new` or `gone`. `import` needs that mark for every line and refuses a call without it. Inside the save the same function makes the marks again, with the rows locked. A line whose mark is another one now is not saved; the others are.
+- **What changed comes back** without a tick, with what is there now. A tick on it is a new choice, and is saved with the new mark.
+- **After an answer that did not come** the page first calls `settle`. From then on no earlier request of that import can save anything (`self_imports.turn`). Then `check` with the import id says what arrived. Those lines are locked as "Saved", and the rest goes into the same import, so one undo still takes all of it back. When nobody can say yet, nothing can be ticked and the only button is "Check what was saved".
+- **While the list is made** the words, files and source are fixed. Cancel stops it, and half a minute without an answer does too. The words stay.
+- **A meaning is compared exactly**, as the save always did: "blue" and "BLUE" are two meanings. So two rules that differ only in case are "the same rule twice", and the person chooses.
+- `self_save` in 20261225170700 replaces the import part of `flow_self`. The undo puts the old part back exactly. A skill that is new goes straight into `connect_skills`, because `connect_library` writes over a skill that another screen saved in the same moment.
+- When more than 2,000 lines are new, the text stays in its box after the save, for the next list.

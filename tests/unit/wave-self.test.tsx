@@ -33,7 +33,7 @@ import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
 import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
 import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
-import { type Candidate, checked, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "../../apps/web/lib/self/review";
+import { type Candidate, checked, checkedAgain, firstLines, importCalls, reviewMemories, reviewSkills, reviewWords, tick, wordsAfter } from "../../apps/web/lib/self/review";
 import { LOCALES, onPostgres, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
 import { readSkill, type Skill, splitFacts, splitWords, type Word } from "../../apps/web/lib/self/split";
 import { FileError, readFile, unzip } from "../../apps/web/lib/self/zip";
@@ -140,22 +140,24 @@ describe("files", () => {
 const keyOf = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 const wordKey = (w: Word) => (w.word === null ? `rule ${keyOf(w.meaning)}` : `word ${keyOf(w.word)}`);
 const withKeys = (words: Word[]) => words.map((w) => ({ ...w, key: wordKey(w) }));
-type Have = { memories?: string[]; gone?: string[]; words?: Word[]; skills?: Skill[] };
-const judged = (list: Candidate[], have: Have = {}) =>
-  checked(list, async (input) => ({
+type Have = { saved?: string[]; memories?: string[]; gone?: string[]; words?: Word[]; skills?: Skill[] };
+const said = (have: Have) =>
+  (async (input) => ({
     memories: (input.memories as { content: string }[] | undefined)?.map(({ content }) => {
       const has = (all?: string[]) => all?.some((text) => keyOf(text) === keyOf(content));
-      return { key: keyOf(content), is: has(have.memories) ? "live" : has(have.gone) ? "gone" : "new" };
+      const is = has(have.memories) ? "live" : has(have.gone) ? "gone" : "new";
+      return { key: keyOf(content), is, seen: is, saved: !!input.id && !!has(have.saved) };
     }),
     words: (input.words as Word[] | undefined)?.map((w) => {
       const old = have.words?.find((one) => wordKey(one) === wordKey(w)) ?? null;
-      return { key: wordKey(w), line: `${wordKey(w)} ${keyOf(w.meaning)}`, old, same: !!old && keyOf(old.meaning) === keyOf(w.meaning) };
+      return { key: wordKey(w), line: `${wordKey(w)} ${w.meaning}`, old, same: old?.meaning === w.meaning, seen: old?.meaning ?? "new" };
     }),
     skills: (input.skills as Skill[] | undefined)?.map((one) => {
       const old = have.skills?.find((s) => keyOf(s.name) === keyOf(one.name));
-      return { key: keyOf(one.name), old: old?.name ?? null, same: old?.body === one.body };
+      return { key: keyOf(one.name), old: old?.name ?? null, same: old?.body === one.body, seen: old?.body ?? "new" };
     }),
-  }));
+  })) as Parameters<typeof checked>[1];
+const judged = (list: Candidate[], have: Have = {}) => checked(list, said(have));
 
 describe("the list before saving", () => {
   test("what is here already says so and can stay ticked, and a long line or a second copy can't be kept", async () => {
@@ -163,7 +165,7 @@ describe("the list before saving", () => {
     expect(list.map((c) => [c.selected, c.note])).toEqual([[true, "You already have this"], [true, null], [false, "the same line twice"], [false, "too long"]]);
     expect(list.map((c) => c.duplicate || !c.fits)).toEqual([false, false, true, true]);
     const words = await judged(reviewWords("cave = 1\nBe kind\nbe kind", "other"), { words: [{ word: "Cave", meaning: "1" }] });
-    expect(words.map((c) => [c.selected, c.note])).toEqual([[true, "You already have this"], [true, null], [false, "the same line twice"]]);
+    expect(words.map((c) => [c.selected, c.note])).toEqual([[true, "You already have this"], [true, null], [false, "the same rule twice. Tick this one to keep it instead"]]);
     // A line that both imports have goes along, so it belongs to both.
     expect(importCalls(A, list)[0].memories).toEqual([{ content: "Likes FIGS" }, { content: "Likes pears" }]);
     // Practice saves row by row and has no undo: there it stays without a tick.
@@ -245,6 +247,29 @@ describe("the list before saving", () => {
     const kept = await judged(reviewMemories(`- ${now}`, "other"), { memories: [now], gone: [now] });
     expect(kept.map((c) => [c.here, c.selected, c.note])).toEqual([[true, true, "You already have this"]]);
   });
+  test("each line is saved with what the list said about it, and a line that is saved is out of reach", async () => {
+    const text = "- Reply stone\n- Reply paper\n- Likes figs\n- Likes pears\n- Likes plums";
+    const list = tick(await judged(reviewMemories(text, "other"), { memories: ["Likes figs"] }), "none");
+    expect(importCalls(A, list)).toEqual([{ id: A, source: "other", memories: text.split("\n").map((line) => ({ content: line.slice(2) })), seen: { memories: ["new", "new", "live", "new", "new"] } }]);
+    const off = tick(list, list[4].id);
+    // One arrived. Another tab forgot the figs and saved the pears.
+    const again = await checkedAgain(off, A, said({ saved: ["Reply stone"], memories: ["Reply stone", "Likes pears"], gone: ["Likes figs"] }));
+    const why = "Changed after you made this list. ";
+    expect(again.map((c) => [c.saved, c.selected, c.note])).toEqual([
+      [true, true, "Saved"],
+      [false, true, null],
+      [false, false, `${why}you changed or forgot this before`],
+      [false, false, `${why}You already have this`],
+      [false, false, null],
+    ]);
+    expect(tick(again, again[0].id)[0].selected).toBe(true);
+    // Only what is ticked and not saved goes out, with what the person sees now.
+    expect(importCalls(A, tick(again, again[2].id), [], 3)).toEqual([{ id: A, source: "other", memories: [{ content: "Reply paper" }, { content: "Likes figs" }], seen: { memories: ["new", "gone"] }, turn: 3 }]);
+    // Two skills with one name: when one is saved, a tick on the other can't take that away.
+    const pair = await judged(reviewSkills(["# Clay\nFirst", "# CLAY\nSecond"].map((one) => ({ name: "", text: one })), "other"));
+    const locked = pair.map((c, i) => ({ ...c, saved: i === 0 }));
+    expect(tick(locked, locked[1].id).map((c) => c.selected)).toEqual([true, true]);
+  });
   test("what the database knows takes no place in a long list, live or out", async () => {
     const old = clay(2000).map((line) => line.slice(2));
     for (const [have, gone] of [[old, []], [[], old]]) {
@@ -280,7 +305,7 @@ describe("the list before saving", () => {
       return Object.fromEntries(
         Object.entries(a as Record<string, { content?: string; word?: string; meaning?: string }[]>).map(([box, items]) => {
           sizes.push(items.length);
-          return [box, items.map((one) => (box === "words" ? { key: `${one.word} ${one.meaning}`, line: "", same: false, old: null } : { key: one.content, is: one.content === "Clay note number 700" ? "gone" : "new" }))];
+          return [box, items.map((one) => (box === "words" ? { key: `${one.word} ${one.meaning}`, line: "", same: false, old: null, seen: "new" } : { key: one.content, seen: "new", is: one.content === "Clay note number 700" ? "gone" : "new" }))];
         })
       );
     };
@@ -295,7 +320,7 @@ describe("the list before saving", () => {
     const bodies: number[] = [];
     const answer = async (input: Record<string, unknown>) => {
       bodies.push(JSON.stringify({ op: "check", ...input }).length);
-      return { memories: (input.memories as object[]).map((_, i) => ({ key: `${bodies.length} ${i}`, is: "new" as const })) };
+      return { memories: (input.memories as object[]).map((_, i) => ({ key: `${bodies.length} ${i}`, seen: "new", is: "new" as const })) };
     };
     const shelf = (n: number, text: string) => reviewMemories(Array.from({ length: n }, (_, i) => `- Clay note number ${i + 1} ${text}`).join("\n"), "other");
     await checked(shelf(5000, "is on the long shelf"), answer);
@@ -308,8 +333,8 @@ describe("the list before saving", () => {
     for (const memories of ["Tea", Array(5001).fill({ content: "Tea" })]) await expect(self({ u: A, op: "check", input: { memories }, db })).rejects.toMatchObject({ code: "validation" });
   });
   test("the real SQL, on a database that folds only A to Z and on one that folds every letter: the list says what the save does, and what an undo may do", async () => {
-    const counts = await Promise.all(LOCALES.map((locale) => onPostgres(locale, (db) => undoCases(db as never))));
-    expect(counts.every((n) => n >= 25)).toBe(true);
+    const counts = await Promise.all(LOCALES.map((locale) => onPostgres(locale, (one, two) => undoCases([one, two] as never))));
+    expect(counts.every((n) => n >= 32)).toBe(true);
   }, { timeout: 240_000 });
   test("lines between two rules are not taken for the top part of a file", () => {
     expect(facts("---\n- Likes figs\n---\n- Likes pears")).toEqual(["Likes figs", "Likes pears"]);
@@ -710,7 +735,7 @@ describe("the whole chain of a corrected fact", () => {
   });
   test("an old export does not bring a changed fact back with a tick", async () => {
     const w = world();
-    const db: Rpc = async (name, args) => (args.op === "check" ? (await w.db(name, args), { memories: ["Tea", " i AM  tilda"].map((key, i) => ({ key, is: i ? "gone" : "new" })) }) : w.db(name, args));
+    const db: Rpc = async (name, args) => (args.op === "check" ? (await w.db(name, args), { memories: ["Tea", " i AM  tilda"].map((key, i) => ({ key, seen: "x", is: i ? "gone" : "new" })) }) : w.db(name, args));
     const list = await checked(reviewMemories("- Tea\n-  i AM  tilda", "other"), (input) => self({ u: A, op: "check", input: { ...input, u: B, limit: 9 }, db }) as never);
     expect(list.map((c) => c.selected)).toEqual([true, false]);
     // The owner is the one of the session, and only the three lists go along.
