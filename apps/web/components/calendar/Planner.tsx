@@ -340,7 +340,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     if (!draft) return;
     changeEditor();
     const keep =
-      (draft.compare || (draft.copy === "separate" && drafts?.pages.has(draft.key))) &&
+      (draft.compare || (draft.copy && drafts?.pages.has(draft.key))) &&
       !window.confirm(
         "Discard your changes? Cancel keeps a draft for the next time you open this block."
       );
@@ -553,7 +553,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         const key = "calendar:" + cal.date(d.at);
         function adopt(existing?: Block, id = d.id, compare = false, copy?: Draft["copy"]) {
           const saved = drafts?.pages.get(key);
-          if (!compare && saved?.inline === d.id) {
+          if (!compare && copy !== "offer" && saved?.inline === d.id) {
             saved.inline = id;
             saved.base = blockBase(existing);
             drafts?.flush();
@@ -934,7 +934,8 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                       title,
                       body: "",
                       inline: draft.id,
-                      base: blockBase(draft.existing),
+                      // An offer is not consent to edit the other tab's row.
+                      base: blockBase(draft.copy === "offer" ? undefined : draft.existing),
                       fields: { title, date, time, length },
                     });
                   drafts.flush();

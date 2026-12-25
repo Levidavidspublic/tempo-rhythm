@@ -260,6 +260,7 @@ function EventEditor({
   const [removed, setRemoved] = useState(() => !e && !!entry?.base.title);
   const [id, setId] = useState(() => (removed ? uuid() : e?._id || entry?.inline || uuid()));
   const version = useRef(e?.updatedAt);
+  const automaticEnd = useRef(!e && !entry);
   const [canSeparate, offerSeparate] = useState(false);
   const [conflict, compare] = useState<EventRow>();
   function defaults(row?: EventProps["event"]) {
@@ -365,10 +366,10 @@ function EventEditor({
               version.current,
               uid,
               id,
-              () => {
+              (wasRemoved) => {
                 version.current = undefined;
                 offerSeparate(false);
-                setRemoved(true);
+                setRemoved(wasRemoved);
                 setId(uuid());
               },
               (row) => {
@@ -451,7 +452,12 @@ function EventEditor({
                 onChange={(ev) => {
                   const start = ev.target.value;
                   text.change(
-                    !e && !all && !text.fields.endTime ? { start, end: start } : { start }
+                    automaticEnd.current &&
+                      !all &&
+                      !text.fields.endTime &&
+                      text.fields.end === text.fields.start
+                      ? { start, end: start }
+                      : { start }
                   );
                 }}
               />
@@ -469,7 +475,11 @@ function EventEditor({
                 type="date"
                 required
                 label={all ? "Ends before" : "Ends"}
-                {...text.field("end")}
+                value={text.fields.end}
+                onChange={(ev) => {
+                  automaticEnd.current = false;
+                  text.change({ end: ev.target.value });
+                }}
               />
               {!all && (
                 <Field

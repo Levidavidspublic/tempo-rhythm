@@ -201,7 +201,7 @@ export async function verifyDraft<T extends { updatedAt: number }>(
   version: number | undefined,
   uid: string,
   id: string,
-  removed: () => void,
+  resetId: (wasRemoved: boolean) => void,
   conflict: (row: T) => string
 ) {
   let refusal: unknown;
@@ -221,10 +221,12 @@ export async function verifyDraft<T extends { updatedAt: number }>(
   });
   if (!row) {
     if (!refusal) throw new ScheduleNotice(checkFailed);
-    if (version === undefined && !sentBefore(uid, id))
-      throw new ScheduleNotice("Couldn’t save this. Check it and try again.");
-    removed();
-    throw new ScheduleNotice(removedDraft);
+    // History may be unavailable. It only determines what we can tell the user.
+    const wasRemoved = version !== undefined || sentBefore(uid, id);
+    resetId(wasRemoved);
+    throw new ScheduleNotice(
+      wasRemoved ? removedDraft : "Couldn’t save this. Check it and try again."
+    );
   }
   if (reason(refusal) === "validation" && row.updatedAt === version)
     throw new ScheduleNotice(invalidTime);
