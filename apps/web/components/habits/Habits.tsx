@@ -162,7 +162,7 @@ function Practice() {
 }
 
 function JournalScreen() {
-  const { rows, day, screen } = useFlow();
+  const { rows, screen } = useFlow();
   const [data, set] = useState<Journal>();
   const [error, report] = useState("");
   const sequence = useRef(0);
@@ -176,11 +176,14 @@ function JournalScreen() {
     }
   }, []);
   useEffect(() => {
+    // A Today snapshot without habits already has everything the strip needs.
+    // A new Workspace snapshot follows an add, edit or mood change.
+    if (screen === "today" && rows.habits.length === 0) return;
     void refresh();
     const focus = () => void refresh();
     window.addEventListener("focus",focus);
     return () => { sequence.current++; window.removeEventListener("focus",focus); };
-  },[day, rows, refresh]);
+  },[screen, rows, refresh]);
 
   // The workspace save lock drops a second gesture while busy. Give every tap
   // its own receipt and serialize this screen's writes without disabling Add.
@@ -200,6 +203,7 @@ function JournalScreen() {
       await refresh();
     });
   };
+  if (screen === "today" && !rows.habits.length) return <p>Add a habit to see it here.</p>;
   return <>
     {error && <div role="alert">{error} <Button onClick={() => { report(""); void refresh(); }}>Reload</Button></div>}
     {data ? <Overview data={data} record={record} simple={false} /> :
@@ -209,7 +213,7 @@ function JournalScreen() {
 }
 
 export function Habits() {
-  const { mock, uid } = useFlow();
-  return mock ? <Practice /> : <JournalScreen key={uid} />;
+  const { mock, uid, day } = useFlow();
+  return mock ? <Practice /> : <JournalScreen key={uid + day} />;
 }
 export { Habits as HabitStrip };

@@ -97,6 +97,35 @@ export const steps: AreaStep[] = [{
         assert(await tab.evaluate(el=>getComputedStyle(el).outlineStyle!=="none"));
         await expect(page.locator('.habits :is(button,input,select):not([aria-hidden=true]):not([data-slot])')).toHaveCount(0);
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        const minimum = await page.locator(".habits").evaluate(root => {
+          const pixel = document.createElement("canvas").getContext("2d", {willReadFrequently:true})!;
+          function luminance() {
+            const values = Array.from(pixel.getImageData(0,0,1,1).data).map(c=>c/255)
+              .map(v=>v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4);
+            return values[0]*0.2126 + values[1]*0.7152 + values[2]*0.0722;
+          }
+          function paint(color:string) {
+            pixel.fillStyle = color;
+            pixel.fillRect(0,0,1,1);
+          }
+          const ratios = [];
+          for (const el of root.querySelectorAll("*")) {
+            if (!el.getClientRects().length || el.closest(".sr-only,[aria-hidden=true]") ||
+              !Array.from(el.childNodes).some(n=>n.nodeType===3 && n.textContent?.trim())) continue;
+            const layers = [];
+            for (let parent:Element|null=el;parent;parent=parent.parentElement)
+              layers.push(getComputedStyle(parent).backgroundColor);
+            pixel.clearRect(0,0,1,1);
+            layers.reverse().forEach(paint);
+            const paper = luminance()+0.05;
+            paint(getComputedStyle(el).color);
+            const ink = luminance()+0.05;
+            ratios.push(Math.max(ink/paper,paper/ink));
+          }
+          return ratios.length ? Math.min(...ratios) : 0;
+        });
+        console.log(width,theme,view,"minimum text contrast",minimum.toFixed(2));
+        assert(minimum>=4.5);
         await page.screenshot({path:`/home/user/w/reports/habits/${view}-${theme}-${width}.png`,fullPage:true});
       }
     }
