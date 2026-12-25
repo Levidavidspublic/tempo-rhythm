@@ -130,7 +130,7 @@ export const steps: AreaStep[] = [
       await expect(page.locator('[data-sender="agent"]').filter({ hasText: "From paper, as it came." })).toHaveCount(1);
       for (const op of ["decide", "decide_job"]) {
         const res = await page.request.post(beta + "/api/rooms", {
-          headers: { "x-tempo-session": "1" },
+          headers: { "accept-encoding": "identity", "x-tempo-session": "1" },
           data: { op, id, decision: "approved" },
         });
         expect((await res.json()).ok).toBe(false);

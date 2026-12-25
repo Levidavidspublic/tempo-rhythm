@@ -395,7 +395,7 @@ export const steps: AreaStep[] = [
 			assert.match(file.headers.get("content-type") ?? "", /javascript/);
 			assert((await file.text()).includes("Tempo has a message for you"));
 			assert.equal((await fetch(beta + "/notifications", { redirect: "manual" })).status, 307);
-			assert.equal((await page.request.get(beta + "/sw.js")).status(), 200);
+			assert.equal((await page.request.get(beta + "/sw.js", { headers: { "accept-encoding": "identity" } })).status(), 200);
 		},
 	},
 	{
